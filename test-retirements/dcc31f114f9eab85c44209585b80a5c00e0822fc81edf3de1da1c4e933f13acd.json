@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected.py::test_the_required_grader_leaves_equivalence_alone_before_its_base_grades": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}

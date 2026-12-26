@@ -24,10 +24,11 @@ SHOW = (
 )
 
 
-def _machine(folder: Path) -> dict[str, str]:
+def machine(folder: Path, files: str) -> dict[str, str]:
+    """The environment of a throwaway computer whose env file holds ``files``."""
     state = folder / ".agentihooks"
     state.mkdir()
-    (state / ".env").write_text(FILES)
+    (state / ".env").write_text(files)
     return {"HOME": str(folder), "AGENTIHOOKS_HOME": str(state), "PATH": os.environ.get("PATH", "")}
 
 
@@ -55,9 +56,9 @@ def _refused(machine: dict[str, str]) -> bool:
 
 def holds() -> bool:
     """Whether the proof keeps its own store, the normal swarm the env files' one and the unnamed proof is refused."""
-    own = {"AGENTIHOOKS_BUS": "nats", URL: OWN}
     with tempfile.TemporaryDirectory(prefix="proof-own-store-") as folder:
-        machine = _machine(Path(folder))
-        proof, normal = session(machine, PROOF, own), session(machine, NORMAL, own)
+        own = {"AGENTIHOOKS_BUS": "nats", URL: OWN, "LEDGER_DIR": f"{folder}/own-ledger"}
+        computer = machine(Path(folder), FILES)
+        proof, normal = session(computer, PROOF, own), session(computer, NORMAL, own)
         kept = (proof.get(URL), proof.get(STORE), proof.get(CREDENTIALS)) == (OWN, "records", "")
-        return kept and normal.get(URL) == LIVE and STORE not in normal and _refused(machine)
+        return kept and normal.get(URL) == LIVE and STORE not in normal and _refused(computer)

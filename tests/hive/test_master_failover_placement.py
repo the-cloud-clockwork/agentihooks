@@ -93,7 +93,7 @@ def test_a_recovered_front_door_opens_remote_control_on_its_new_hive(setup: Any,
     task = {**front_door(setup), "login_only": True}
     selected = setup.launcher.select(replace(setup.config, master_hives=["root", "vm"]), "master", task)
     assert (selected.hive, selected.route_kind) == ("vm", "master-login")
-    decided = remote_control.decision("master", "claude", "interactive", setup.config.slug, True)
+    decided = remote_control.decision("master", "claude", "interactive", setup.config.slug, True, "")
     assert remote_control.arguments(decided) == [
         "--remote-control",
         decided["detail"],

@@ -153,7 +153,7 @@ def directory_bytes(path: Path) -> int:
     return sum(_size(entry) for entry in path.rglob("*"))
 
 
-def _stop(pid: int) -> None:
+def stop_group(pid: int) -> None:
     try:
         os.killpg(pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -203,7 +203,7 @@ def measure(
         peaks.add(snapshot(proc, child.pid, time.monotonic()), directory_bytes(workdir))
         time.sleep(interval)
     timed_out = not _exited(child.pid)
-    _stop(child.pid)
+    stop_group(child.pid)
     _, status, usage = os.wait4(child.pid, 0)
     child.returncode = os.waitstatus_to_exitcode(status)
     peaks.store(directory_bytes(workdir))

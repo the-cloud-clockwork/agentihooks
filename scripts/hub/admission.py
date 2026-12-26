@@ -50,6 +50,7 @@ SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
 SWARM_BUSY = "another admission for the swarm is in progress"
 SWARM_LAPSED = "the swarm's admission lock lapsed before the agent was recorded, claim undone"
 ACCOUNT_HOLD = "no permitted harness has a free account seat"
+ROOM_FOR = "room for"
 NO_HARNESS = "the lane agent, required harness and profile permit no harness"
 REFUSAL_HELD = "a spawn on the asking hive refused this task"
 HOLD_MS = 24 * 60 * 60 * 1000
@@ -253,7 +254,7 @@ class Admission:
         """Counts the root slots kept for the waiting tasks only the root hive takes, so a claim for the root hive waits
         for no count of its own, and records the count on the root hive, whose spokes leave those slots to such tasks.
         A count or record that fails leaves one line and never raises: the last one is used until it is
-        WAITING_KEPT_MS old."""
+        WAITING_KEPT_MS old. The rooms kept for waiting experts are recorded beside it."""
         from scripts.hive import registry
 
         begun, failed = self.clock(), "waiting root tasks not counted"
@@ -263,6 +264,37 @@ class Admission:
             registry.keep_slots(self.store.redis, readiness.ROOT, count, begun)
         except (Exception, SystemExit) as exc:
             print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
+        self._record_expert_room(self._expert_rooms_kept)
+
+    def _expert_rooms_kept(self) -> dict[str, bool]:
+        """Whether a hold that already runs keeps the last measured room of each hive for the waiting experts, by the
+        room ``_expert_hold`` compares; starts no hold, and names no hive while no expert waits."""
+        from scripts.hive.launch import loaded_hives
+        from scripts.swarm import expert_lineage
+
+        waiting = [
+            (slug, lineage.id)
+            for slug in cast(list[str], self.store.slugs())
+            if expert_lineage.running(self.store, slug)
+            for lineage in expert_lineage.waiting(self.store, slug, self.store.execution_registry.agents(slug))
+        ]
+        now, kept = self.clock(), dict[str, bool]()
+        for hive in loaded_hives(self.store) if waiting else ():
+            held = sum(expert_lineage.hold_runs(self.store, slug, name, hive["id"], now) for slug, name in waiting)
+            room = self._room_for_expert(hive) if held else None
+            kept[hive["id"]] = room is not None and room <= held
+        return kept
+
+    def _record_expert_room(self, read: Callable[[], dict[str, bool]]) -> None:
+        """Records on each hive read names whether its last measured room is kept for a waiting expert, so its spokes
+        leave work offers to a hive with room. A failure leaves one line and never raises."""
+        from scripts.hive import registry
+
+        try:
+            for hive, kept in read().items():
+                registry.keep_slots(self.store.redis, hive, int(kept), self.clock(), registry.EXPERT_ROOM)
+        except (Exception, SystemExit) as exc:
+            print(f"hub: kept expert room not recorded: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def _counted(self, slugs: Iterable[str]) -> int:
         capabilities = readiness.declared(self.store, readiness.ROOT)
@@ -314,6 +346,8 @@ class Admission:
                 return kept
             if full := full or swarm.busy():
                 refused(slug, request, full)
+                if full.startswith(ROOM_FOR):
+                    self._record_expert_room(lambda: {request["hive"]: True})
                 return {hive_admission.HELD: full}
             timer.mark("full")
             heads = self._aside(partial(self._heads, slug, row))
@@ -686,22 +720,25 @@ class Admission:
         held = sum(expert_lineage.room_held(self.store, slug, lineage, hive, now) for slug, lineage in waiting)
         if not held or min(rooms) > held:
             return ""
-        shown = capped if free is not None and free <= held else f"room for {room} more on the hive"
+        shown = capped if free is not None and free <= held else f"{ROOM_FOR} {room} more on the hive"
         return f"{shown} with {held} kept for expert lineages waiting for an expert"
 
     def _expert_room(self, hive: str) -> int | None:
         """The room an expert launch reads on the hive; None without a fresh headroom reading."""
-        from scripts.hive import headroom, placement
         from scripts.hive.launch import loaded_hives
+
+        found = next((each for each in loaded_hives(self.store) if each["id"] == hive), None)
+        return None if found is None else self._room_for_expert(found)
+
+    def _room_for_expert(self, hive: dict[str, Any]) -> int | None:
+        """The room an expert launch reads on that loaded hive; None without a fresh headroom reading."""
+        from scripts.hive import headroom, placement
         from scripts.swarm import expert_launch
         from scripts.swarm import lease as swarm_lease
 
-        if headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store)) is None:
+        if headroom.read(self.store.redis, hive["id"], swarm_lease.now_ms(self.store)) is None:
             return None
-        found = next((each for each in loaded_hives(self.store) if each["id"] == hive), None)
-        if found is None:
-            return None
-        room: int = found[placement.FIRST_ROOM if placement.first(expert_launch.LANE, found) else "room"]
+        room: int = hive[placement.FIRST_ROOM if placement.first(expert_launch.LANE, hive) else "room"]
         return room
 
     def _claim(

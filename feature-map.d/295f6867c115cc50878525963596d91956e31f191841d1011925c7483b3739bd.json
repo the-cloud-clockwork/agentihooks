@@ -1,0 +1,18 @@
+{
+  "id": "quote-skips-pasted-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quote-check-skips-pasted-text",
+  "behaviour": "A quote stands for the operator only when he typed it outside a pasted block, in the quarantine release, the ledger relay and the task floor, from the local and the shared store. Words he typed before, between or after a paste count, also when a paste holds the same sentence or a newer prompt holds it only in a paste, and a quote put together across a paste is refused. The kept prompt stays whole, and the release of a locked focus still judges the whole message. The fresh session check quote-skips-pasted-text runs this over the installed code in a words store of its own.",
+  "seam": "hooks.context.operator_words.matching and message, scripts.swarm_ledger.ledger_relay.verified and recorded, and the fresh session check quote-skips-pasted-text",
+  "tests": [
+    "tests/context/test_quote_skips_pastes.py::test_a_sentence_only_in_a_paste_is_not_his",
+    "tests/context/test_quote_skips_pastes.py::test_a_sentence_he_typed_counts_beside_any_paste",
+    "tests/context/test_quote_skips_pastes.py::test_typed_words_beside_a_paste_do_not_carry_what_the_paste_asks",
+    "tests/context/test_quote_skips_pastes.py::test_a_newer_paste_does_not_hide_the_words_he_typed_before",
+    "tests/context/test_quote_skips_pastes.py::test_a_quote_put_together_across_a_paste_is_refused",
+    "tests/context/test_quote_skips_pastes.py::test_a_hosted_server_leaves_the_paste_out_too",
+    "tests/context/test_quote_skips_pastes.py::test_the_recorded_message_stays_whole_and_is_found_by_typed_words_alone",
+    "tests/test_quoted_words_check.py::test_the_check_passes_on_the_code_a_session_runs",
+    "tests/test_quoted_words_check.py::test_the_check_fails_on_a_reader_that_hands_back_a_paste_or_hears_nothing"
+  ]
+}

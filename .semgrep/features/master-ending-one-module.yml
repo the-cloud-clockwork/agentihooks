@@ -7,9 +7,8 @@ rules:
       scripts.swarm.operator_grace is the one module that writes a master as finished. Call operator_grace.end, which
       ends an agent of any lane, or put the ending of another agent under `if agent.lane != MASTER`. Left out by name:
       dispatch_seat._end ends only the dispatcher, expert_seat._end and close only experts, recorded_launch_check
-      compares two copies and writes nothing, cli._retire is reached only after its callers refused a master,
-      project_legacy and _resolve keep a record that is already finished as it is, and a record dropped in the next
-      statement is not there to bring back.
+      compares two copies and writes nothing, project_legacy and _resolve keep a record that is already finished as it
+      is, and a record dropped in the next statement is not there to bring back.
     patterns:
       - pattern-either:
           - pattern: dataclasses.replace($A, ..., state="finished", ...)
@@ -18,9 +17,6 @@ rules:
               - metavariable-regex:
                   metavariable: $STATE
                   regex: ^([A-Za-z_]+\.)*FINISHED$
-      - pattern-not-inside: |
-          def _retire(store, slug, agent, exit_text):
-              ...
       - pattern-not-inside: |
           def _end(slug, store, seat, why=CLOSED):
               ...

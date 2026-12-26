@@ -214,9 +214,9 @@ def _hook_decision(
         monkeypatch.setenv(name, value)
     for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET", "AGENTIHOOKS_MASTER_LOGIN_ORDER"):
         monkeypatch.delenv(name, raising=False)
-    spare = quota_policy.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
+    spare = quota_policy.Candidate("spare", 10.0, 0, 0.0, 6)
     monkeypatch.setattr(member, "explicit_authentication", lambda session_id, environ: False)
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, line, None, None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (line, None))
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "shared")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kwargs: {})

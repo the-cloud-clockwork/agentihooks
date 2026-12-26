@@ -12,6 +12,7 @@ BIND = "127.0.0.1"
 DATABASE_URL = "AGENTIHOOKS_SWARM_DATABASE_URL"
 COPIED_DATABASE = "SWARM_SESSION_DATABASE_SHA256"
 STACK_NATS = "nats:4222"
+BUS_CREDENTIALS = "SWARM_BUS_CREDENTIALS"
 
 
 def free_port(preferred: int) -> int:
@@ -90,6 +91,8 @@ def client_env(values: dict[str, str]) -> str:
     if url == nats_url(values, STACK_NATS):
         url = nats_url(values, f"{BIND}:{values['SWARM_NATS_PORT']}")
     text += f"AGENTIHOOKS_SWARM_STORE=records\nAGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={shlex.quote(url)}\n"
+    if login := values.get(BUS_CREDENTIALS):
+        text += f"AGENTIHOOKS_BUS_CREDENTIALS={shlex.quote(login)}\n"
     if database := values.get(DATABASE_URL):
         text += f"{DATABASE_URL}={shlex.quote(database)}\n"
     return text

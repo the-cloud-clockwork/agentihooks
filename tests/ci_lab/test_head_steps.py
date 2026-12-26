@@ -48,7 +48,7 @@ Step = Mapping[str, object]
 
 
 def _workflow(*steps: Step) -> str:
-    return yaml.safe_dump({"jobs": {"lint": {"steps": list(steps)}}})
+    return yaml.safe_dump({"jobs": {"lint": {"steps": list(steps)}, "gate-required": {"needs": ["lint"]}}})
 
 
 def _grade(

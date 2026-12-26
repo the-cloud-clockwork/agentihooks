@@ -63,6 +63,7 @@ from scripts.inbox.store import InboxError, InboxStore
 from scripts.review import gate as review_gate
 from scripts.swarm import (
     affinity,
+    after_save,
     agent_up,
     blockers,
     bottleneck,
@@ -74,7 +75,6 @@ from scripts.swarm import (
     delivery,
     dev_red,
     dispatch_seat,
-    doc_report,
     done_gate,
     expert_commands,
     expert_launch,
@@ -170,7 +170,6 @@ from scripts.swarm.store import (
     AUTONOMY,
     DEFAULT_MASTERS_STEP,
     DELEGATE,
-    DISPATCH,
     EVENTS_ENGINE,
     FULL,
     MASTER,
@@ -193,7 +192,7 @@ from scripts.swarm_ledger import (
     task_branches,
     workflow_task,
 )
-from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats
+from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats, stand_in
 from scripts.swarm_v2.runtime.routed import routed
 from scripts.tick import engine, hook_reads, pool
 from scripts.tick import registry as step_registry
@@ -1662,7 +1661,7 @@ def cmd_status(store: Any, args: Any) -> None:
     decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
-    held += incidents.status_lines(store, args.slug)
+    held += incidents.status_lines(store, args.slug) + stand_in.status_lines(store, args.slug)
     from scripts.hive import admission, join_report, placement_waits
     from scripts.hub import exit_holds
 
@@ -2322,23 +2321,17 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             raise
         return _leave_waiting(store, args.slug, agent, link or url)
     _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
-    waits.settle_notices(InboxStore(store.redis), agent, "done")
-    _retire(store, args.slug, agent, "finished its task and exited")
-    doc_report.report(
-        InboxStore(store.redis), ledger, args.slug, closed, now_ms(), store.config(args.slug).watchdog_address
-    )
+    left = after_save.done(store, ledger, args.slug, agent, closed, now_ms())
     fallback = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
-    print(
-        json.dumps({"task": agent.task, "state": "done", **fallback, "next": "stop now; the swarm closes this session"})
-    )
+    ended = {"task": agent.task, "state": "done", **fallback, **left}
+    print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
 
 
 def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str) -> None:
     """End the agent of a landed fix that waits for its fresh session check; the merge pass closes the task."""
-    waits.settle_notices(InboxStore(store.redis), agent, "a landing that waits for its fresh session check")
-    _retire(store, slug, agent, "landed its fix and exited")
+    left = after_save.landed(store, slug, agent)
     after = "stop now; the swarm closes the task once its fresh session check passes, and closes this session"
-    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, "next": after}
+    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, **left, "next": after}
     print(json.dumps(found))
 
 
@@ -2728,10 +2721,9 @@ def _seat(agent):
     return agent.seat
 
 
-def _retire(store, slug, agent, exit_text):
-    store.release(slug, agent.task, agent.name)
-    store.put_agent(slug, replace(agent, state="finished"))
-    exits.settle(InboxStore(store.redis), agent.name, agent.seat if agent.lane == DISPATCH else "", exit_text)
+def _retire(store: RedisStore, slug: str, agent: AgentRecord, exit_text: str) -> None:
+    after_save.free_seat(store, slug, agent)
+    after_save.settle_mail(store, agent, exit_text)
 
 
 def cmd_say(store, args):

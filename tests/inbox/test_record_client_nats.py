@@ -10,7 +10,7 @@ from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_layout, record_sweep
 from scripts.inbox import records as records_module
-from scripts.inbox.record_client import GATE, ON_RECORDS, Script, StoreClient, step
+from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import BOOT_CLOCK, boot_s
 from scripts.storage.errors import Changed, LockFailed, LockLost, StoreError, StoreGone
@@ -162,14 +162,13 @@ def test_a_step_sees_its_own_changes_and_stores_nothing_when_it_raises(client: S
         return redis.llen("from")
 
     client.rpush("from", "a", "b")
-    script = Script("unused", ("from", "to"))
-    assert step(client, move, script) == 1
+    assert step(client, move, ("from", "to")) == 1
     with pytest.raises(StoreError, match="refused"):
-        step(client, move, script)
+        step(client, move, ("from", "to"))
     assert client.lrange("from", 0, -1) == ["b"] and client.lrange("to", 0, -1) == ["a"]
     with client.pipeline() as pipe:
         pipe.set("before", 1)
-        step(pipe, lambda redis: redis.incr("before"), Script("unused", ("before",)))
+        step(pipe, lambda redis: redis.incr("before"), ("before",))
         assert pipe.execute() == [True, 2]
 
 

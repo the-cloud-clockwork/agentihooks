@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected.py::test_the_equivalence_grading_may_run_only_for_ledger_changes[False-paths2-1]": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}

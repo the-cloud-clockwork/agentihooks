@@ -1,7 +1,8 @@
 """A dead front door master brought back by its slave, played live: master up on a throwaway swarm with real Codex
-sessions, every process of the master killed once its slave sits, then the tick has to wake the slave with the one item
-that names the revive command, and the next master has to start before the two minutes after which the tick revives
-the seat itself. Only a start before them proves the slave did it.
+sessions, every process of the master killed once its slave sits and its own launch is over, then the tick has to wake
+the slave with the one item that names the revive command, and the next master has to start before the two minutes
+after which the tick revives the seat itself. Only a start before them proves the slave did it. A master that ends
+inside its launch is a failed launch, which the tick starts again by itself.
 
 It runs on the throwaway computer of ``hand_start_smoke`` with the same settings: its own home, herdr server, store,
 ledger server and hive daemon, the Codex quota tokens and no mail, brain, secret store or claude ai login. So no live
@@ -19,7 +20,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.store import CLOSED
 from scripts.swarm import hand_start_smoke as cut
@@ -35,8 +36,8 @@ SEATED_S, WOKEN_S, BACK_S, CLOSED_S = 600, 360, 240, 180
 
 
 def look(store: Any, slug: str) -> dict[str, Any]:
-    """What ``hand_start_smoke.look`` reads, with the down record of the front door seat and the state of every wake
-    item for that seat in the inbox of its slave seat."""
+    """What ``hand_start_smoke.look`` reads, with the masters whose launch is not over, the down record of the front
+    door seat and the state of every wake item for that seat in the inbox of its slave seat."""
     from scripts.inbox.seats import seat_address
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import slave_seats
@@ -46,15 +47,27 @@ def look(store: Any, slug: str) -> dict[str, Any]:
     items: list[Any] = [item for world in InboxStore(store.redis).worlds() for item in world.inbox(slave)]
     return {
         **cut.look(store, slug),
+        "launching": launching(store, slug, int(time.time() * 1000)),
         "down": slave_seats.down_records(store, slug).get(front, {}),
         "wakes": {item.id: item.state for item in items if item.text == wake},
     }
 
 
-def sits(master: Mapping[str, Any]) -> bool:
-    """Whether the record shows a master at work in a pane. A master that ``master up`` starts whole on this computer
-    names no hive and no execution, so ``hand_start_smoke.whole`` is not asked of it."""
-    return master["state"] == "working" and bool(master["pane_id"])
+def launching(store: Any, slug: str, now_ms: int) -> list[str]:
+    """The masters whose launch is not over: the launch check waits, the start is pending or the start deadline has
+    not passed. The tick takes the end of such a master as a failed launch and starts the next one itself."""
+    from scripts.swarm import launch_check, master_start
+
+    checks = cast("Mapping[str, Any]", launch_check.pending(store, slug))  # pyright: ignore[reportUnknownMemberType]
+    pending = cast("Mapping[str, Any]", master_start.read(store, slug))  # pyright: ignore[reportUnknownMemberType]
+    masters: list[Any] = [agent for agent in store.agents(slug) if agent.lane == MASTER]
+    return [
+        agent.name
+        for agent in masters
+        if agent.name in checks
+        or agent.name == pending.get("name")
+        or now_ms < max(agent.started_at, agent.launched_at) + master_start.deadline_ms(agent)
+    ]
 
 
 class Swarm(ABC):
@@ -118,10 +131,16 @@ class Play:
         return self.last
 
     def seated(self) -> bool:
-        """Whether one whole master and one slave with a pane stand now."""
+        """Whether one whole master whose launch is over and one slave with a pane stand now."""
         seen = self.see()
         masters, slaves = seen[MASTER], seen[SLAVE]
-        return len(masters) == 1 and sits(masters[0]) and len(slaves) == 1 and bool(slaves[0]["pane_id"])
+        return (
+            len(masters) == 1
+            and cut.whole(masters[0])
+            and not seen["launching"]
+            and len(slaves) == 1
+            and bool(slaves[0]["pane_id"])
+        )
 
     def woken(self, dead: Mapping[str, Any]) -> dict[str, Any]:
         """The down record of the seat once its wake item is the one open wake item of the slave; Red on a second
@@ -138,7 +157,7 @@ class Play:
         return {}
 
     def back(self, dead: Mapping[str, Any], since_ms: int) -> dict[str, Any]:
-        """The one other master of the seat once it is at work in a pane; Red as soon as its record shows a start
+        """The one other master of the seat once its record is whole; Red as soon as its record shows a start
         before the wake, which no slave made, or at or after the two minutes that end the slave's turn."""
         masters: list[dict[str, Any]] = self.see()[MASTER]
         if len(masters) != 1 or masters[0]["name"] == dead["name"]:
@@ -152,7 +171,7 @@ class Play:
             )
         if late >= REVIVE_GRACE_MS:
             raise Red(f"the next master started {late // 1000} s after the slave was woken, {TICK_DID_IT}")
-        return found if sits(found) else {}
+        return found if cut.whole(found) else {}
 
     def closed(self, item: str) -> bool:
         """Whether the down record is gone and its wake item is done."""
@@ -162,7 +181,7 @@ class Play:
     def holds(self, master: Mapping[str, Any], slave: Mapping[str, Any]) -> None:
         """Red when the seat holds another master, the woken slave left its seat or the page counts another hive."""
         masters, slaves, page = self.last[MASTER], self.last[SLAVE], self.last["page"]
-        if [one["name"] for one in masters] != [master["name"]] or not sits(masters[0]):
+        if [one["name"] for one in masters] != [master["name"]] or not cut.whole(masters[0]):
             raise Red("the next master did not stay whole in the seat")
         if [(one["name"], one["seat"]) for one in slaves] != [(slave["name"], slave["seat"])] or not slaves[0][
             "pane_id"
@@ -174,7 +193,7 @@ class Play:
     def run(self) -> None:
         """Every stage in order; Red at the first that does not come."""
         self.swarm.up()
-        wait("a whole master and its slave with a pane", SEATED_S, self.seated, every=cut.STEP_S)
+        wait("a whole master past its launch and its slave with a pane", SEATED_S, self.seated, every=cut.STEP_S)
         dead, slave = self.last[MASTER][0], self.last[SLAVE][0]
         self.came("master and slave seated", "master ended")
         self.swarm.end(dead["name"])

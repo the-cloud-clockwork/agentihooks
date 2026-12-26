@@ -1,5 +1,7 @@
 import hashlib
 import json
+import logging
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -13,6 +15,7 @@ if TYPE_CHECKING:
     from scripts.events.bus import StateStore
     from scripts.swarm.store import RedisStore
 
+_log = logging.getLogger(__name__)
 LOCAL = "local"
 HIVE = "hive"
 PLACEMENTS = (LOCAL, HIVE)
@@ -88,6 +91,32 @@ class InboxSlot:
             return
         if cron:
             replace_cron(inbox, sent)
+
+
+@dataclass(frozen=True)
+class QuickSlot:
+    """A quick swarm seat, which reads its room and no inbox; ``socket`` is the herdr server its pane is on."""
+
+    folder: str
+    seat: str
+    socket: str = ""
+
+    def record(self) -> dict[str, Any]:
+        return {"kind": "quick", **asdict(self)}
+
+    def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        """Post the text to the seat's room once and wake its idle pane; a stopped quick swarm gets nothing."""
+        from scripts.quick import registry, room, tick
+
+        folder = Path(self.folder)
+        swarm = registry.load(folder)
+        seat = swarm.seat(self.seat) if swarm else None
+        if seat is None or not first_delivery(state, event["owner"], delivery_id):
+            return
+        room.post(folder, event["owner"], self.seat, event["payload"], int(event["fired_at"]))
+        environ = {**os.environ, "HERDR_SOCKET_PATH": self.socket} if self.socket else dict(os.environ)
+        if tick.tell(folder, seat, tick.LiveHerdr(environ)) == "skipped-unknown":
+            _log.warning("herdr does not answer for %s of %s: its line waits in the room", self.seat, self.folder)
 
 
 @dataclass(frozen=True)
@@ -168,6 +197,7 @@ class WorkflowSlot:
 
 KINDS = {
     "inbox": InboxSlot,
+    "quick": QuickSlot,
     "broadcast": BroadcastSlot,
     "swarm": SwarmSlot,
     "workflow": WorkflowSlot,

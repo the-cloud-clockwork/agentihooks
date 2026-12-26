@@ -35,6 +35,19 @@
     "tests/test_copilot_e2e.py::TestGarbledStdin::test_garbled_pretooluse_denial_leaves_a_refusal_row",
     "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_declared_in_the_base_config",
     "tests/test_hook_manager.py::test_a_handler_json_decode_error_after_a_valid_payload_is_recorded_under_its_session",
-    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_pruned_through_the_real_lifecycle_sweep"
+    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_pruned_through_the_real_lifecycle_sweep",
+    "tests/context/test_refusal_trace.py::test_the_stored_row_of_a_block_holds_the_event_that_was_blocked",
+    "tests/context/test_refusal_trace.py::test_the_stored_row_of_a_deny_holds_every_field_and_the_block_after_it_adds_none",
+    "tests/context/test_refusal_trace.py::test_the_stored_row_of_an_unparsed_payload_holds_every_field_of_that_payload",
+    "tests/context/test_refusal_trace.py::test_a_condition_on_a_payload_that_names_no_event_or_tool_stores_them_empty",
+    "tests/context/test_refusal_trace.py::test_a_session_name_is_made_safe_for_the_file_and_keeps_its_letters",
+    "tests/context/test_refusal_trace.py::test_a_secret_is_not_written_when_the_secret_scan_is_off",
+    "tests/context/test_refusal_trace.py::test_a_refusal_is_recorded_when_the_home_does_not_exist_yet",
+    "tests/context/test_refusal_trace.py::test_a_block_that_was_never_raised_is_recorded_under_an_unknown_guard",
+    "tests/context/test_refusal_trace.py::test_a_record_that_cannot_be_written_is_named_in_the_hook_log_with_its_error",
+    "tests/context/test_refusal_trace.py::test_a_record_that_breaks_is_logged_with_what_broke_it",
+    "tests/context/test_refusal_trace.py::test_a_stored_row_without_a_time_is_counted_and_one_without_a_guard_is_not",
+    "tests/context/test_refusal_trace.py::test_a_refusal_at_the_first_moment_of_the_window_is_counted",
+    "tests/context/test_refusal_trace.py::test_the_start_of_the_window_is_that_many_hours_ago_in_utc"
   ]
 }

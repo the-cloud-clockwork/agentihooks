@@ -74,6 +74,9 @@ class _StateStore:
     def update(self, key: str, value: bytes, revision: int) -> int:
         return revision + 1
 
+    def delete(self, key: str, revision: int) -> int:
+        return revision
+
     def watch(self, key: str, from_revision: int = 0):
         return iter(())
 

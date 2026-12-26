@@ -41,8 +41,7 @@ def taken() -> bool:
         if reactor.name in NAMES
     ]
     groups = registry.Registry(
-        [reactor for reactor in ends if reactor.name not in declared.own_loop | declared.detached],
-        own_loop=[reactor for reactor in ends if reactor.name in declared.own_loop],
+        [reactor for reactor in ends if reactor.name not in declared.detached],
         detached=[reactor for reactor in ends if reactor.name in declared.detached],
     )
     hub = runner.HubRunner(bus, groups, "probe", lambda: 0)

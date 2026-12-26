@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from scripts.gates import log
+from scripts.gates import intent_carry, log
 from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import _pinned_args, simple_commands
 from scripts.gates.progress import Progress
@@ -114,8 +114,9 @@ def _flagged(slug, home):
 
 def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Path | None = None) -> None:
     """Bring the shared marks and this machine in line for the agents it runs, each named with its task: the time of
-    its progress line goes to its mark and its flag comes to the file its gate reads. A copy with no flag goes, and one
-    of an agent this caller does not run is left to lapse, since the tick and a hive can share a home."""
+    its progress line goes to its mark, its flag and its intent verdicts come to the files its gates read. A copy with
+    no flag goes, and one of an agent this caller does not run is left to lapse, since the tick and a hive can share a
+    home."""
     marks, flags = Progress(redis, slug), Verdicts(slug, NAME, home)
     for name, mark in marks.read_each(sorted({*tasks, *_flagged(slug, home)})).items():
         wrote = written_at(slug, tasks[name]) if name in tasks else 0
@@ -125,6 +126,8 @@ def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Pat
             flags.clear(name)
         elif name in tasks:
             flags.write(name, NAME, mark.quiet, mark.quiet_at, seen=now_ms)
+        if name in tasks:
+            intent_carry.keep(slug, name, tasks[name], mark.intent, now_ms, home)
 
 
 def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:

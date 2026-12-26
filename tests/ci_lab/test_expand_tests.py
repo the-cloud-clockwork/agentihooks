@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from scripts import dep_manifest
-from scripts.ci_lab import digests, expand_tests, scheduler
+from scripts.ci_lab import digests, expand_tests, pass_times, scheduler
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Unit
@@ -666,3 +666,12 @@ def test_a_stored_note_rekeys_an_unlisted_module_only_on_its_outside_files(
     after = expand_tests.unlisted_units(manifest, tree, [NEW], TOOLCHAIN)
     assert [unit.members for unit in after] == [(NEW,)]
     assert (before != after) is rekeyed
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_planning_test_units_counts_the_seconds_of_each_of_its_parts() -> None:
+    tree = {path: text.encode() for path, text in FILES.items()}
+    with pass_times.counted() as steps:
+        expand_tests.units({**MANIFEST, "loading": []}, tree, {}, {}, TOOLCHAIN)
+    parts = ["test_units", "source hashes", "loaded code", "test imports", "test digests", "test batches"]
+    assert {name: len(took) for name, took in steps.items()} == dict.fromkeys(parts, 1)

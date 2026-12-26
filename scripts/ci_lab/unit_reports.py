@@ -16,6 +16,7 @@ from scripts.ci_lab.checks import UnitReport
 from scripts.ci_lab.contract import METRICS_PORT, at_port
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
 from scripts.ci_lab.outcomes import LOST, PASSED, RETRIED, UNBUILT, UNGRADED, UNSTORED
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue import Job
 
 __all__ = ["address", "keep", "loss", "read", "report"]
@@ -59,6 +60,7 @@ def _replace(objects: Objects, path: str, data: bytes) -> None:
     objects.write_once(path, data)
 
 
+@step("unit record")
 def keep(objects: Objects, grade: Graded, unit: Final, job: Job | None, uploaded: object) -> None:
     """Record why a unit of a live grade ended with no stored verdict; one with a verdict keeps its report instead."""
     if grade.superseded or (job is not None and uploaded is not None and unit.outcome not in UNSTORED):

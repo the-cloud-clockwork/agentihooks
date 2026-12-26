@@ -65,7 +65,7 @@ and Relay cases; direct operator interaction retains its current behavior.
 | Bundle get-design-system, humanize and set-vanilla-dev-context skills, missing inputs | Route | Ask the master for the missing root, target or plan. |
 | Bundle set-orchestrator-agent skill, absent engineer launch | Route | The master decides whether to launch. |
 | Bundle global profile, screenshot annotation choice | Route | Send the missing annotation choice to the master. |
-| Bundle linkedin and job_seeker profiles, missing user values | Route | Obtain the missing values through the master; do not invent them. |
+| Bundle linkedin and lead_generator profiles, missing user values | Route | Obtain the missing values through the master; do not invent them. |
 | Bundle notebooklm profile, output type | Route | Resolve the output choice through the master. |
 | Bundle video-director-agent and finops profiles, login or credential setup | Route | Report the need to the master; preserve credential and password protections. |
 | Package master rule and swarm-master skill, relay commands | Relay | Keep quote validation against recorded operator words. |

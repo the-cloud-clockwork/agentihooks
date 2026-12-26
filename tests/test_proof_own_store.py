@@ -54,7 +54,8 @@ def _home(tmp_path: Path, live: dict[str, str]) -> dict[str, str]:
 
 def _session(machine: dict[str, str], named: dict[str, str], swarm: str, code: str) -> str:
     """What `code` prints in a session the launcher starts for `swarm`, after every env file had its turn."""
-    environ = {**machine, **named, "AGENTIHOOKS_SWARM": swarm, init_agent.SPAWN: "1"}
+    ledger = {"LEDGER_DIR": f"{machine['HOME']}/own-ledger"}
+    environ = {**machine, **ledger, **named, "AGENTIHOOKS_SWARM": swarm, init_agent.SPAWN: "1"}
     operator_env.fill(environ)
     launched = init_agent._launch_environ(environ, "master", False)
     script = operator_env.source_line(launched) + init_agent._swarm_exports(launched)

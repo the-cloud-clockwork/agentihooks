@@ -786,7 +786,7 @@ def test_resume_relaunches_on_the_profile_the_agent_was_spawned_with(tmp_path, r
 
 def test_a_proof_swarm_agent_launches_into_the_space_named_by_its_slug(tmp_path):
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee", harness="codex")
-    config.slug = "proof-a1b2c3-dn1-1"
+    config.slug, config.scratch = "proof-a1b2c3-dn1-1", False
     runtime.resume(config, agent, "you were restored")
     argv = seen["runs"][0]
     assert argv[argv.index("--workspace") + 1] == "proof-a1b2c3-dn1-1"
@@ -1050,6 +1050,12 @@ def test_a_successor_never_launches_a_saved_model_of_the_other_harness(
     assert _launched(tmp_path, monkeypatch, "eng", task, harness=harness) == launch
 
 
+def _past_the_login(passed: list[str], title: str) -> list[str]:
+    login = ["--route", "claude-ai", "--remote-control", title, "--remote-control-session-name-prefix"]
+    assert passed[: len(login)] == login
+    return passed[len(login) + 1 :]
+
+
 def _launched(tmp_path, monkeypatch, lane, task, lanes=None, harness="claude", env=None):
     for key in ("MODEL", "EFFORT"):
         for agent in ("CLAUDE", "CODEX"):
@@ -1090,8 +1096,8 @@ def _launched(tmp_path, monkeypatch, lane, task, lanes=None, harness="claude", e
     runtime.spawn(config, lane, "agent@a1b2c3-0001", task)
     passed = _passed(seen["argv"])
     if task.get("seat", "").startswith("master-") and harness == "claude":
-        assert passed[:2] == ["--route", "claude-ai"]
-        passed = passed[2:]
+        number = task["seat"].removeprefix("master-").partition("@")[0]
+        passed = _past_the_login(passed, f"master {number} · sw")
     if passed[-2:] == PLAN_MODE:
         return passed[:-2]
     if passed[-2:] == ["-c", 'default_permissions="planner"'] and passed[-3].startswith("permissions.planner="):
@@ -1292,7 +1298,8 @@ def test_a_non_front_door_master_successor_launches_at_its_high_ceiling_whatever
         "handoff_envelope": {"launch": launch},
     }
     runtime.spawn(config, "master", "master@a1b2c3-0002", task)
-    assert _passed(seen["argv"]) == ["--route", "claude-ai", "--model", "fable", "--effort", "high"]
+    launched = _past_the_login(_passed(seen["argv"]), "master 2 · sw")
+    assert launched == ["--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 
@@ -1314,7 +1321,8 @@ def test_a_non_front_door_resumed_master_launches_at_its_high_ceiling_whatever_i
         effort="medium",
     )
     runtime.resume(config, master, "you were restored")
-    assert _passed(seen["runs"][0]) == ["--route", "claude-ai", "--model", "fable", "--effort", "high"]
+    launched = _past_the_login(_passed(seen["runs"][0]), "master 2 · sw")
+    assert launched == ["--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 

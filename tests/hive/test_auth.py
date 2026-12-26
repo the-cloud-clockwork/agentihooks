@@ -103,6 +103,7 @@ def test_a_member_writes_only_its_granted_patterns() -> None:
         f"{ROOT}:swarm:*:stage-covers",
         f"{ROOT}:swarm:*:gate-lifts:tasks:*",
         f"{ROOT}:swarm:*:gate-lift-drops",
+        f"{ROOT}:swarm:*:plan-verdict:*",
         f"{ROOT}:swarm:*:expert-lineages",
         f"{ROOT}:swarm:*:expert-running",
         f"{ROOT}:swarm:*:expert-proofs",
@@ -170,6 +171,7 @@ def test_a_member_writes_its_own_inbox_and_readings_and_no_other_members(suffix,
         ("swarm:proof:stage-covers", True),
         ("swarm:proof:ledger-ready", False),
         ("swarm:proof:gate-lift-drops", True),
+        ("swarm:proof:plan-verdict:t1", True),
         ("swarm:proof:gate-lifts:tasks:t1", True),
         ("swarm:proof:gate-lifts:agents:engineer@0001-0001", False),
         ("swarm:proof:execution-publishing", True),
@@ -713,7 +715,7 @@ def _fenced_record_keys(client: object) -> list[str]:
     port = RedisRecords(client, touched=states.watch_key)
     sections = (*fencing.LOADED, fencing.ARCHIVE, fencing.ARCHIVED_NAMES)
     writes = tuple(RecordWrite("put", section, "k", -1, {}) for section in sections)
-    keys, _ = port.batch_call("proof", FencedBatch(writes, LeaseFence("owner", 1, 0)))
+    keys = port.batch_keys("proof", FencedBatch(writes, LeaseFence("owner", 1, 0)))
     return [*keys, states.watch_key, states.revision_key]
 
 

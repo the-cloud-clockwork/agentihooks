@@ -55,7 +55,7 @@ runs:
   using: composite
   steps:
   - name: Refuse a job no composite carries
-    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","count-record/count-record","coverage-stability/compare","dev-push/docs","dev-push/lint","dev-push/private-words","dev-push/select","dev-push/tick-pattern-tree","dev-push/type-gate-tree","hive-worker/contracts","hive-worker/kind","proofs/focused-tests","proofs/mutation","proofs/mutation-stats","proofs/operations-cpu","proofs/operations-receipts","proofs/queue-evidence-verify","proofs/tests-plan","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","swarm-image/publish","swarm-image/release","swarm-node-base/copy","swarm-node-image/hive","swarm-node-image/image","swarm-node-image/release","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
+    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","count-record/count-record","dev-push/docs","dev-push/lint","dev-push/private-words","dev-push/select","dev-push/tick-pattern-tree","dev-push/type-gate-tree","hive-worker/contracts","hive-worker/kind","proofs/focused-tests","proofs/mutation","proofs/mutation-stats","proofs/operations-cpu","proofs/operations-receipts","proofs/queue-evidence-verify","proofs/tests-plan","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","swarm-image/publish","swarm-image/release","swarm-node-base/copy","swarm-node-image/hive","swarm-node-image/image","swarm-node-image/release","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
     shell: bash
     env:
       JOB: ${{ fromJSON(inputs.context).job }}
@@ -90,11 +90,6 @@ runs:
   - id: job_count_record_count_record
     if: ${{ fromJSON(inputs.context).job == 'count-record/count-record' }}
     uses: ./source/.github/jobs/count-record/count-record
-    with:
-      context: ${{ inputs.context }}
-  - id: job_coverage_stability_compare
-    if: ${{ fromJSON(inputs.context).job == 'coverage-stability/compare' }}
-    uses: ./source/.github/jobs/coverage-stability/compare
     with:
       context: ${{ inputs.context }}
   - id: job_dev_push_docs

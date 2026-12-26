@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected.py::test_the_required_grader_refuses_any_other_dev_parent_selection[_full_history]": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}

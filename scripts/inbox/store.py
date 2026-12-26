@@ -50,6 +50,7 @@ POOL_HOLDER = "pool_holder"
 POOL_SKIP = "pool_skip"
 ITEM_KEYS = ("item", "history", "entry")
 ENDING = "ending"
+CLOSED_NAMES = "closed-names"
 CLOSED_LIFE_S = DEFAULT_TTL_MS // 1000
 OPEN_LIFE_S = 10 * 365 * 86_400
 SWEEP_ROWS = 1000
@@ -371,11 +372,29 @@ class InboxStore:
             pipe.expire(self.key(kind, item_id), OPEN_LIFE_S, xx=True)
         pipe.zrem(self.key(ENDING), _ending(item_id, address))
 
-    def endings(self, addresses: list[str]) -> dict[str, float]:
-        """The closed items of addresses in the ending index and when each ends."""
+    def note_closed(self, pipe: Any, item_id: str, address: str) -> None:
+        """Note an item that closed, for the hub: only its login may remove the item's send name from the bus."""
+        pipe.zadd(self.key(CLOSED_NAMES), {_ending(item_id, address): now_ms()})
+
+    def closed_names(self, now: int, limit: int) -> list[tuple[str, str]]:
+        """The id and the address of at most limit noted items, the one that waits longest first."""
+        rows: list[str] = self.redis.zrangebyscore(self.key(CLOSED_NAMES), "-inf", now, start=0, num=limit)
+        return [(item_id, address) for item_id, _, address in (row.partition("\n") for row in rows)]
+
+    def drop_note(self, item_id: str, address: str) -> None:
+        self.redis.zrem(self.key(CLOSED_NAMES), _ending(item_id, address))
+
+    def put_off_note(self, item_id: str, address: str, until: int) -> None:
+        self.redis.zadd(self.key(CLOSED_NAMES), {_ending(item_id, address): until}, xx=True)
+
+    def endings(self, addresses: list[str]) -> dict[str, dict[str, float]]:
+        """The closed items of addresses in the ending index and in the notes for the hub, by key, each with its time."""
         held = set(addresses)
-        rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
-        return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
+        found: dict[str, dict[str, float]] = {}
+        for key in (self.key(ENDING), self.key(CLOSED_NAMES)):
+            rows: list[tuple[str, float]] = self.redis.zrange(key, 0, -1, withscores=True)
+            found[key] = {member: at for member, at in rows if member.partition("\n")[2] in held}
+        return found
 
     def _sweep_ended(self, now: int) -> None:
         """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
@@ -987,6 +1006,7 @@ class InboxStore:
         pipe.rpush(self.key("history", item.id), transition)
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
+            self.note_closed(pipe, moved.id, moved.address)
         pipe.execute()
         return moved
 
@@ -1172,7 +1192,7 @@ class InboxStore:
         try:
             answer = self.send(replier, door, text, ref=item.id, fyi=fyi, item_id=answer_id)
         except DuplicateItem:
-            answer = self.get(answer_id)
+            answer = self.locate_anywhere(answer_id)
         self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
         return answer
 
@@ -1201,7 +1221,7 @@ class InboxStore:
         try:
             answer = self.send(replier, item.sender, text, ref=item_id, fyi=fyi, item_id=reply_id)
         except (DuplicateItem, Changed):
-            answer = self.get(reply_id)
+            answer = self.locate_anywhere(reply_id)
             legacy_recipient = not answer.ref and (
                 legacy or self.names.resolve(answer.address) == self.names.resolve(item.sender)
             )
@@ -1587,7 +1607,7 @@ class InboxStore:
         pipe.watch(pending)
         return pipe.zscore(pending, item.id) is not None and pipe.zcard(pending) == 1
 
-    def stage_move(self, pipe, item, moved, by, last, indexed=True):
+    def stage_move(self, pipe: Any, item: Item, moved: Item, by: str, last: bool, indexed: bool = True) -> None:
         """pipe is already in MULTI; indexed=False keeps a delivered item out of the redelivery index."""
         pipe.hset(self.key("item", item.id), mapping=_fields(moved))
         if moved.state in CLOSED:
@@ -1606,6 +1626,7 @@ class InboxStore:
         )
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
+            self.note_closed(pipe, moved.id, moved.address)
 
 
 def _ending(item_id: str, address: str) -> str:

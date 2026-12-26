@@ -86,7 +86,7 @@ class _Lapsing:
         self.takes = 0
         self.asked: list[str] = []
 
-    def eval(self, script: str, keys: int, *args: object) -> int:
+    def run_step(self, body: object, keys: tuple[str, ...]) -> int:
         self.takes += 1
         return int(self.takes > 1)
 

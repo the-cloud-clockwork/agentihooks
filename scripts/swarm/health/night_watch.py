@@ -15,7 +15,7 @@ from scripts.gates.base import Who
 from scripts.gates.enforcement import NIGHT_WATCH
 from scripts.hive import placement_waits
 from scripts.hive.placement import HAS_ROOM, LOCAL_FULL
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm import (
     capacity,
     lease,
@@ -73,7 +73,6 @@ class Watch:
     mail: Callable[..., Any] = operator_email.send
 
 
-CAS = "if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end redis.call('SET', KEYS[1], ARGV[2]) return 1"
 STALE = "night watch skipped a stale worker decision"
 
 
@@ -86,7 +85,7 @@ def swapped(client: Any, key: str, expected: str, value: str) -> bool:
         commands.set(key, value)
         return 1
 
-    return bool(step(client, body, Script(CAS, (key,), (expected, value))))
+    return bool(step(client, body, (key,)))
 
 
 @dataclass(frozen=True)

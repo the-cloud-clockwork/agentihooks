@@ -409,8 +409,8 @@ def build_slave(slug: str, repo: str, name: str, task: dict[str, Any], autonomy:
         "",
         "You hold your master's authority for the swarm's routine work and act on it yourself: canon notes, focus, "
         "freezes, swarm controls, queue priority, restores, follow ups and answers to agent questions. Never send a "
-        "decision up to your master. Page chat, the claude ai login, Remote Control and asking the operator stay "
-        "with the front door master.",
+        "decision up to your master. Page chat and asking the operator stay with the front door master, the "
+        "claude ai login and Remote Control with the masters.",
         NO_ASKS.format(slug=slug),
         "Messages for you arrive in this session as inbox messages: answer one with agentihooks msg reply <id> "
         '"<text>" or close it with agentihooks msg close <id> done "<where the work went>".',

@@ -145,12 +145,12 @@ def test_the_gone_grades_of_one_pass_are_retired_in_run_order(lab: Callable[...,
 
 
 @pytest.mark.feature("lab-retire-gone-merge-groups")
-def test_a_retired_merge_group_grade_posts_nothing_and_records_no_verdict(lab: Callable[..., Run]) -> None:
+def test_a_retired_merge_group_grade_records_no_verdict(lab: Callable[..., Run]) -> None:
     run = _queued(lab, unit(1))
     posts = len(run.lab.poster.posts)
     _listing(run).gone.add(HEAD_A)
     run.tick(1100)
-    assert len(run.lab.poster.posts) == posts
+    assert {post[3] for post in run.lab.poster.posts[posts:]} == {"cancelled"}
     assert list(run.lab.objects.keys(evidence.head_prefix(HEAD_A))) == []
     assert run.lab.client.get(f"{scheduler.TREES}{REPO}|{TREE}") is None
     assert not run.engine.registry.values.get(scheduler.contract.HEADS_GRADED_TOTAL)

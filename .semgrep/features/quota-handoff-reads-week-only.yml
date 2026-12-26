@@ -20,7 +20,11 @@ rules:
       - pattern: $ENV.get("AGENTIHOOKS_HANDOFF_WARN_5H_PCT", ...)
       - pattern: $ENV.get("AGENTIHOOKS_WAIT_MIN_WEEK_LEFT", ...)
       - pattern: reservation.master_five_floor()
-      - pattern: $C.five_used >= $LIMIT
-      - pattern: $C.five_used < $LIMIT
+      - pattern: $C.five_used
+      - pattern: |
+          class $CLASS:
+              ...
+              five_used: $TYPE
+              ...
       - pattern: $A.five_left
       - pattern: $A["five_left"]

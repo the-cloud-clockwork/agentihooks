@@ -1392,7 +1392,7 @@
       "id": "lab-retire-gone-merge-groups",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-gone-merge-groups",
-      "behaviour": "The CI lab scheduler ends a merge group grade whose merge group is gone: at the start of every pass Scheduler.tick lists the merge group refs of each repository that has a live merge group grade once and closes each such grade whose head no ref carries, so its grade document and its origin are deleted, the run leaves the live set with its revision and its demand record and the pending jobs of its head are dropped unless another live grade of any repository grades the same head, while its leased jobs keep their leases, each running to completion or, once its lease expires, requeued and lost as the lost retries allow, with no check run posted, no evidence or passed tree recorded and no graded head counted. A grade whose merge group ref is listed keeps its units and its verdict, a grade pushed to a grade ref and a grade of any other class are never retired, and a ref listing git cannot produce within its timeout retires nothing of that repository while the gone grades of every other repository are retired. The scheduler keeps the origin of each live grade, its class, repository, head and grade ref, written at grade start, filled once from the grade document of a live run that has none and removed for a run that is no longer live, so a steady pass reads no grade document for this step.",
+      "behaviour": "The CI lab scheduler ends a merge group grade whose merge group is gone: at the start of every pass Scheduler.tick lists the merge group refs of each repository that has a live merge group grade once and closes each such grade whose head no ref carries, so its grade document and its origin are deleted, the run leaves the live set with its revision and its demand record and the pending jobs of its head are dropped unless another live grade of any repository grades the same head, while its leased jobs keep their leases, each running to completion or, once its lease expires, requeued and lost as the lost retries allow, with its open check runs ended as cancelled, no evidence or passed tree recorded and no graded head counted. A grade whose merge group ref is listed keeps its units and its verdict, a grade pushed to a grade ref and a grade of any other class are never retired, and a ref listing git cannot produce within its timeout retires nothing of that repository while the gone grades of every other repository are retired. The scheduler keeps the origin of each live grade, its class, repository, head and grade ref, written at grade start, filled once from the grade document of a live run that has none and removed for a run that is no longer live, so a steady pass reads no grade document for this step.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store with an expander that lists merge group heads, scripts.ci_lab.queue.Queue.drop over the store double and scripts.ci_lab.scheduler.MirrorExpander.groups over a git origin fixture",
       "rules": [
         "lab-pass-skips-merge-group-retire"
@@ -1400,7 +1400,7 @@
       "tests": [
         "tests/ci_lab/test_scheduler_retire.py::test_a_merge_group_grade_whose_ref_is_gone_leaves_the_live_set_and_loses_its_pending_jobs",
         "tests/ci_lab/test_scheduler_retire.py::test_the_gone_grades_of_one_pass_are_retired_in_run_order",
-        "tests/ci_lab/test_scheduler_retire.py::test_a_retired_merge_group_grade_posts_nothing_and_records_no_verdict",
+        "tests/ci_lab/test_scheduler_retire.py::test_a_retired_merge_group_grade_records_no_verdict",
         "tests/ci_lab/test_scheduler_retire.py::test_a_retired_merge_group_grade_leaves_no_revision_and_no_demand_record",
         "tests/ci_lab/test_scheduler_retire.py::test_a_forget_that_ended_before_the_live_set_exit_is_finished_by_the_next_pass",
         "tests/ci_lab/test_scheduler_retire.py::test_a_forget_that_ended_before_the_origin_delete_is_retired_again_by_the_next_pass",
@@ -1432,7 +1432,7 @@
       "id": "lab-retire-stale-pull-request-heads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and posts nothing; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a plant branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads and never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
+      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and ends its open check runs as cancelled; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads, and one git listing of its branches, never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
       "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over the store double with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
       "rules": [
         "lab-pull-request-head-without-lane"
@@ -1895,7 +1895,8 @@
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_swarm_that_is_not_a_scratch_proof_swarm_and_leaves_it_untouched",
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_scratch_swarm_that_is_not_running_or_paused",
         "tests/swarm/test_master_drill.py::test_the_master_drill_command_prints_the_record_of_a_drill_through_the_routed_runtime",
-        "tests/swarm/test_master_drill.py::test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor"
+        "tests/swarm/test_drill_lease.py::test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor",
+        "tests/swarm/test_drill_lease.py::test_the_master_drill_command_starts_its_detached_launch_on_the_epoch_of_the_lease_it_holds"
       ]
     },
     {
@@ -3255,6 +3256,9 @@
         "tests/events/test_nats_batch_units.py::test_a_read_removes_its_reader_only_with_a_login_that_may",
         "tests/events/test_nats_batch_units.py::test_a_login_that_cannot_be_read_does_not_fail_the_read",
         "tests/events/test_nats_batch_units.py::test_a_page_that_fails_removes_its_reader",
+        "tests/events/test_nats_batch_units.py::test_a_page_goes_on_at_a_heartbeat_that_comes_before_its_first_message",
+        "tests/events/test_nats_batch_units.py::test_a_page_is_over_once_all_the_leader_held_came",
+        "tests/events/test_nats_batch_units.py::test_a_page_ends_only_at_a_heartbeat_past_all_the_leader_held",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_are_the_last_ones_sent_before_it",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_never_answer_with_less",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_fails_when_a_message_went_lost",
@@ -3358,7 +3362,7 @@
       "id": "hive-agent-token-placement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2449",
-      "behaviour": "A hive member gets and uses an agent token only for an agent placed on its hive. The hub and the controller write each agent's hive to the hive credential store at launch, which no member login reads or writes, so a member that rewrites another hive's agent record to name itself is refused. A master that a master member started itself belongs to the member that first got its token. An agent with no placement is allowed and logged once until AGENTIHOOKS_HIVE_PLACEMENTS=enforce refuses it.",
+      "behaviour": "A hive member gets and uses an agent token only for an agent placed on its hive. The hub and the controller write each agent's hive to the hive credential store at launch, which no member login reads or writes, so a member that rewrites another hive's agent record to name itself is refused. A master that a master member started itself belongs to the member that first got its token. An agent with no placement is allowed and logged once until AGENTIHOOKS_HIVE_PLACEMENTS=enforce refuses it. Each refusal prints one line per member, swarm and agent in a process, with the hive the placement names, if any.",
       "seam": "scripts.swarm_ledger.ledger_authority.hive_agent",
       "tests": [
         "tests/swarm_ledger/test_agent_placement.py::test_a_member_that_rewrites_an_agent_the_hub_placed_elsewhere_gets_no_token",
@@ -3367,6 +3371,11 @@
         "tests/swarm_ledger/test_agent_placement.py::test_an_agent_with_no_placement_is_logged_once_and_allowed_until_enforced",
         "tests/swarm_ledger/test_agent_placement.py::test_enforced_a_self_started_master_belongs_to_the_master_member_that_first_got_its_token",
         "tests/swarm_ledger/test_agent_placement.py::test_enforced_an_unplaced_master_needs_a_master_member_and_an_unplaced_worker_is_refused",
+        "tests/swarm_ledger/test_agent_placement.py::test_enforced_a_token_refused_for_a_missing_placement_prints_one_line",
+        "tests/swarm_ledger/test_agent_placement.py::test_a_token_refused_for_a_placement_on_another_hive_prints_one_line_with_that_hive",
+        "tests/swarm_ledger/test_agent_placement.py::test_a_refusal_never_prints_a_name_that_is_no_agent_name",
+        "tests/swarm_ledger/test_agent_placement.py::test_the_line_for_an_allowed_agent_never_prints_a_name_that_is_no_agent_name",
+        "tests/swarm_ledger/test_agent_placement.py::test_the_live_check_fails_once_a_refusal_is_silent",
         "tests/swarm_ledger/test_agent_placement.py::test_issue_records_no_placement_for_a_worker_and_keeps_the_one_a_master_has",
         "tests/swarm_ledger/test_agent_placement.py::test_a_placement_drops_the_names_the_swarm_no_longer_lists",
         "tests/swarm_ledger/test_agent_placement.py::test_no_member_login_reads_or_writes_the_placement_record",
@@ -3599,13 +3608,12 @@
       "id": "hub-wait-ends-own-loop",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2898",
-      "behaviour": "The hub serves the own loop group of a registry on one loop thread for as long as a pass of the other reactors runs, so a wait end event of that group published while another reactor's poll is held is handled within seconds and the pass reports both lanes in one result; that loop rests the idle wait after a round of only standby or failed passes, the rule the hub loop also idles on, and reports a reactor that stayed on standby once.",
-      "seam": "scripts.hub.runner.HubRunner.run_once with a scripts.hub.registry.Registry own loop, and the hub loop idle rule in scripts.hub.runner._run",
+      "behaviour": "The hub serves each detached wait end on a loop thread of its own, so a wait end event published while another reactor's poll is held, on the main lane or on a loop of its own, is handled within seconds. That loop rests the idle wait after a standby or failed round, the rule the hub loop also idles on, and the stop of the hub ends that rest at once.",
+      "seam": "scripts.hub.runner.HubRunner.run_once and HubRunner.stop with a detached wait end, and the hub loop idle rule in scripts.hub.runner._run",
       "tests": [
         "tests/hub/test_runner.py::test_the_hub_loop_idles_after_a_pass_in_which_a_reactor_failed",
         "tests/hub/test_runner.py::test_a_held_poll_never_holds_a_wait_end_delivery",
-        "tests/hub/test_runner.py::test_an_own_loop_reactor_on_standby_reports_standby_once_across_its_rounds",
-        "tests/hub/test_runner.py::test_an_own_loop_on_standby_rests_the_idle_wait_and_ends_with_the_main_lane"
+        "tests/hub/test_runner.py::test_a_loop_rests_the_idle_wait_after_a_standby_or_failed_round_and_ends_at_the_stop"
       ]
     },
     {
@@ -4460,7 +4468,7 @@
       "origin": "regression",
       "ordered_at": "2026-12-04",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2936",
-      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it or it took the master seat by hand. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
+      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it, it took the master seat by hand or it sits in a quick swarm seat, known by its launch variables or its herdr pane. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. A quick swarm seat is told the seat cron with its own address, and a schedule aimed at that address posts one line a firing to the quick room and tells the idle pane; an address with no live quick seat is refused. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
       "seam": "hooks.hook_manager.on_pre_tool_use on each harness, observed as BlockAction or a pass; scripts.scheduler.commands.add_cron through agentihooks cron add and the cron_add tool, observed as the refusal and an empty scheduler",
       "tests": [
         "tests/context/test_session_cron_guard.py::test_a_recurring_schedule_aimed_at_the_session_is_refused",
@@ -4475,6 +4483,21 @@
         "tests/context/test_session_cron_refused_check.py::test_the_registered_check_passes_on_this_build",
         "tests/context/test_session_cron_refused_check.py::test_the_check_fails_once_the_guard_answers_every_session_alike",
         "tests/context/test_session_cron_refused_check.py::test_the_check_fails_once_the_guard_misses_the_seat_taken_by_hand",
+        "tests/context/test_session_cron_guard.py::test_a_quick_swarm_seat_is_refused_with_the_seat_cron_that_reaches_it",
+        "tests/context/test_session_cron_guard.py::test_a_quick_swarm_seat_keeps_seat_crons_and_one_shot_wakes",
+        "tests/context/test_session_cron_guard.py::test_a_session_beside_a_quick_swarm_and_one_whose_quick_swarm_stopped_keep_their_session_crons",
+        "tests/context/test_session_cron_refused_check.py::test_the_check_fails_once_the_guard_misses_a_quick_seat",
+        "tests/context/test_session_cron_refused_check.py::test_the_check_fails_once_the_named_command_no_longer_reaches_a_quick_seat",
+        "tests/context/test_session_cron_refused_check.py::test_the_check_answers_the_same_from_inside_a_quick_seat",
+        "tests/scheduler/test_quick_seat.py::test_the_address_of_a_live_quick_seat_names_its_room_and_survives_the_store",
+        "tests/scheduler/test_quick_seat.py::test_a_quick_address_that_names_no_live_seat_is_refused",
+        "tests/scheduler/test_quick_seat.py::test_a_seat_of_a_ledger_swarm_keeps_its_inbox",
+        "tests/scheduler/test_quick_seat.py::test_a_due_seat_cron_posts_its_text_and_wakes_the_idle_pane_at_every_firing",
+        "tests/scheduler/test_quick_seat.py::test_a_busy_seat_keeps_the_line_in_its_room_and_its_pane_is_not_typed_into",
+        "tests/scheduler/test_quick_seat.py::test_a_wake_herdr_does_not_answer_is_logged_and_the_line_waits_in_the_room",
+        "tests/scheduler/test_quick_seat.py::test_a_wake_that_fails_half_way_keeps_one_line_and_the_cron_goes_on",
+        "tests/scheduler/test_quick_seat.py::test_one_firing_delivered_twice_posts_one_line",
+        "tests/scheduler/test_quick_seat.py::test_a_firing_after_the_quick_swarm_stopped_writes_nothing",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm",
         "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",
@@ -5456,7 +5479,9 @@
         "tests/swarm/test_night_watch_drill.py::test_the_redis_budget_rebinds_every_part_of_the_running_view",
         "tests/swarm/test_night_watch_drill.py::test_an_update_through_the_running_view_keeps_the_stored_state_paused",
         "tests/swarm/test_night_watch_drill.py::test_the_drill_refuses_a_scratch_swarm_whose_master_seat_a_live_master_holds",
-        "tests/swarm/test_night_watch_drill.py::test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat"
+        "tests/swarm/test_drill_lease.py::test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat",
+        "tests/swarm/test_drill_lease.py::test_the_night_watch_drill_command_starts_its_detached_launch_on_the_epoch_of_the_lease_it_holds",
+        "tests/swarm/test_drill_lease.py::test_a_drill_of_a_swarm_another_hive_leads_is_refused_before_any_pass"
       ]
     },
     {
@@ -10933,19 +10958,6 @@
       ]
     },
     {
-      "id": "protected-grader-accepts-equivalence-scm-pin",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-protected-equivalence-install-pin",
-      "behaviour": "The protected grader admits the ledger equivalence prefix of dev with or without SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS set to the run number dev version on each of its pip install steps, so the install can skip the setuptools-scm git scan and heads branched before dev took the pin keep passing, and refuses any other pin value, any other env change, and the pin on another step or on the job.",
-      "seam": "gate_protected._equivalence_problems over the pinned and unpinned install forms of the dev prefix",
-      "tests": [
-        "tests/test_gate_protected_scm_pin.py::test_the_required_grader_accepts_a_tuned_equivalence_install_with_or_without_the_scm_pin",
-        "tests/test_gate_protected_scm_pin.py::test_the_required_grader_refuses_any_other_equivalence_pin",
-        "tests/test_gate_protected_scm_pin.py::test_a_small_equivalence_form_admits_the_install_with_or_without_the_exact_scm_pin",
-        "tests/test_gate_protected_scm_pin.py::test_the_scm_pin_form_sets_or_drops_the_pin_on_every_pip_install_step_of_a_copy"
-      ]
-    },
-    {
       "id": "page-equivalence-reviewed-additions",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-page-addition-contract",
@@ -11898,12 +11910,15 @@
       "id": "priorities-sweep-budget",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-priorities-sweep-budget",
-      "behaviour": "The priorities sweep tick step clears every stale priority of a pass in bounded batched ledger writes, so a thousand stale priorities finish under the step floor budget.",
+      "behaviour": "The priorities sweep tick step clears every stale priority of a pass in bounded batched ledger writes, so a thousand stale priorities finish under the step floor budget. No write holds more than the 100 operations the ledger takes.",
       "seam": "scripts.swarm.priority_sweep.priority_pass and LedgerClient.clear_priorities",
       "tests": [
         "tests/swarm/test_priority_sweep.py::test_a_thousand_stale_priorities_clear_inside_the_step_floor",
         "tests/swarm/test_priority_sweep.py::test_the_sweep_clears_its_stale_priorities_in_one_batch",
-        "tests/swarm/test_ledger_client_priorities.py::test_clear_priorities_sends_every_clear_as_the_swarm_in_bounded_batches"
+        "tests/swarm/test_ledger_client_priorities.py::test_clear_priorities_sends_every_clear_as_the_swarm_in_bounded_batches",
+        "tests/swarm/test_priority_sweep.py::test_a_sweep_of_any_size_clears_every_stale_priority_in_writes_the_ledger_takes",
+        "tests/swarm/test_priority_sweep_writes_check.py::test_the_registered_check_sees_every_stale_priority_cleared",
+        "tests/swarm/test_priority_sweep_writes_check.py::test_the_registered_check_fails_once_a_write_is_too_large"
       ]
     },
     {
@@ -15650,7 +15665,7 @@
       "id": "operator-presence-automated-prompts",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-presence-cron-prompts",
-      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
+      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present. Inbox mail carries no line once the session was told the whole note.",
       "seam": "operator_words.typed, operator_mode.notice and operator_mode.automated_told on UserPromptSubmit, operator_mode.reset on SessionStart, scheduled_prompts.record on PostToolUse",
       "tests": [
         "tests/context/test_scheduled_prompts.py::test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_presence",
@@ -15661,6 +15676,7 @@
         "tests/context/test_scheduled_prompts.py::test_a_cron_inside_the_quiet_window_is_still_automated",
         "tests/context/test_scheduled_prompts.py::test_a_swarm_worker_starts_off_and_a_cron_keeps_it_off",
         "tests/context/test_scheduled_prompts.py::test_a_standalone_session_keeps_the_operator_present_and_gets_no_automated_notice",
+        "tests/context/test_scheduled_prompts.py::test_inbox_mail_carries_the_whole_note_when_it_comes_first_and_no_line_after",
         "tests/context/test_scheduled_prompts.py::test_a_cron_prompt_is_never_recorded_as_the_operator_words",
         "tests/context/test_scheduled_prompts.py::test_only_scheduler_tools_with_a_prompt_are_recorded_and_the_newest_are_kept",
         "tests/context/test_scheduled_prompts.py::test_an_unreadable_record_counts_no_prompt_as_scheduled",
@@ -17077,11 +17093,12 @@
       "id": "hosted-lane-users-pinned",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2678",
-      "behaviour": "Every workflow or job that holds a shared hosted lane is a pinned lane user listed in the CI timing guide, every lane run queues and is never cancelled, and any other group that queues every run, such as the Lab check group per head sha, is a named serial group with its reason.",
+      "behaviour": "Every workflow or job that holds a shared hosted lane is a pinned lane user listed in the CI timing guide, every lane run queues and is never cancelled, and any other group that queues every run, such as the Lab check group per head sha, is a named serial group with its reason. A Tests run started by hand on a branch waits in three lanes of its own and shares no group with another workflow, while the gate on dev keeps its group.",
       "seam": "concurrency blocks of the workflows under .github/workflows, resolved for each trigger, and the lane user table of the CI timing guide",
       "tests": [
         "tests/test_ci_hosted_lanes.py::test_every_non_required_trigger_is_on_a_lane_or_excluded_with_a_reason",
         "tests/test_ci_hosted_lanes.py::test_a_run_on_a_lane_queues_and_is_never_cancelled",
+        "tests/test_ci_hosted_lanes.py::test_a_tests_run_started_by_hand_on_a_branch_shares_no_group_with_another_workflow",
         "tests/test_ci_hosted_lanes.py::test_the_ci_timing_guide_lists_every_pinned_lane_user"
       ]
     },
@@ -17331,16 +17348,6 @@
       "seam": "tests.test_ci_test_dependencies._installed_packages over the named install steps of .github/workflows/test.yml and .github/workflows/semgrep.yml",
       "tests": [
         "tests/test_ci_test_dependencies.py::test_the_pinned_ci_tool_installs_keep_their_packages"
-      ]
-    },
-    {
-      "id": "coverage-stability-installs-locked-coverage-first",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-cipin-coverage-stability",
-      "behaviour": "The compare job of the coverage stability workflow installs coverage with pip under the test requirements lock in a step ahead of its compare step, so the comparison, which imports coverage, always runs on the locked coverage release.",
-      "seam": "the steps of the compare job in .github/workflows/coverage-stability.yml, read in step order",
-      "tests": [
-        "tests/test_coverage_stability.py::test_the_compare_job_installs_locked_coverage_before_it_compares"
       ]
     },
     {
@@ -18587,7 +18594,7 @@
       "id": "lab-obsolete-merged-retirement",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-obsolete-merged",
-      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade. The jobs of a head are dropped, superseded, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
+      "behaviour": "A merged queue grade retires only after a registered strict newer development descendant replaces it in the same repository. Exact jobs owned by current grades and active leases survive. Retirement is durable across completion, retry, reap, interruption, restart and budget reset and creates no synthetic check or grade: the check runs the grade left open end as cancelled. The jobs of a head are dropped, superseded, retired or retained 400 a transaction, and a second call ends one that stopped part way.",
       "seam": "Scheduler.tick over persisted grade identity and ancestry, exact job ownership and Queue pending, lease, retry and reap boundaries",
       "tests": [
         "tests/ci_lab/test_scheduler_obsolete_merged.py::test_registered_newer_development_grade_retires_merged_pending_work",
@@ -19275,6 +19282,16 @@
       "id": "seat-github-wait-logged",
       "reason": "The log only step ended: the GitHub watch of an expert or slave is refused instead of written down; seat-github-wait-refused holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts"
+    },
+    {
+      "id": "protected-grader-accepts-equivalence-scm-pin",
+      "reason": "The protected grader no longer grades the old ledger equivalence workflow: the gate to main compares the ledger itself, which ledger-equivalence-holds-the-release holds.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-workflow-out"
+    },
+    {
+      "id": "coverage-stability-installs-locked-coverage-first",
+      "reason": "The Coverage stability workflow is gone: it read only the first parts of a merge queue run, so it named lines that did run, and since work lands on dev by direct push no commit has two gate runs to compare. The coverage checks before main read every part.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3214"
     }
   ]
 }

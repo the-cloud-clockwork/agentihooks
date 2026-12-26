@@ -874,6 +874,25 @@ def test_guard_leaves_a_current_or_absent_supervisor_alone(tmp_path, monkeypatch
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
+@pytest.mark.parametrize(
+    ("loaded", "current", "recycled"),
+    [("", "new", True), ("old", "new", False), ("old", "", False), ("", "", False), ("new", "new", False)],
+)
+def test_guard_recycles_a_supervisor_of_an_installed_package_only_when_it_names_no_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, loaded: str, current: str, recycled: bool
+) -> None:
+    from scripts.scheduler import service
+
+    root = "/installed/site-packages"
+    monkeypatch.setattr(timer, "_roots", lambda: (root, root))
+    order: list[str] = []
+    _supervisor(monkeypatch, {**CURRENT, "root": root, "revision": loaded}, order)
+    monkeypatch.setattr(service, "build", lambda _root: current)
+    assert real_guard("/installed/bin/agentihooks", tmp_path, run=_systemctl([])) is True
+    assert order == (["drain 4242"] if recycled else []) + ["supervise"]
+
+
 def test_guard_says_when_a_drained_supervisor_holds_on_and_recycles_it_on_a_later_pass(tmp_path, monkeypatch, capsys):
     order = []
     _supervisor(monkeypatch, {**CURRENT, "root": "/main"}, order, drained=False)

@@ -27,6 +27,10 @@ def _identity(*parts: str) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def _send_key(item_id: str) -> str:
+    return f"send.{_identity(item_id)}"
+
+
 def _durable(swarm: str, address: str) -> str:
     return f"inbox-{_identity(swarm, address)}"
 
@@ -79,7 +83,7 @@ class SeatInbox:
             author=message.sender,
             data=asdict(message),
         )
-        key = f"send.{_identity(message.id)}"
+        key = _send_key(message.id)
         try:
             self.state.create(key, event.encode())
         except StateConflict:
@@ -89,6 +93,13 @@ class SeatInbox:
         self.bus.events.publish(_subject(self.swarm, address), event)
         publish_wake(self.bus, event)
         return event
+
+    def forget_send(self, item_id: str) -> None:
+        """Remove the send name of a closed item. Its receipt name stays: it refuses the event when it comes again."""
+        key = _send_key(item_id)
+        entry = self.state.get(key)
+        if entry is not None:
+            self.state.delete(key, entry.revision)
 
     def provision(self, address: str) -> None:
         self.bus.events.consumer(_durable(self.swarm, address), _subject(self.swarm, address))

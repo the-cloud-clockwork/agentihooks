@@ -1,8 +1,8 @@
 """The heads a repository still wants graded, and the live pull request grades that are none of them.
 
 `OpenHeads` is the scheduler's listing port, read from GitHub through the lab App: the head of every open pull
-request and of every plant branch of a repository, from paged listings read until two readings in a row agree and
-never one head at a time. `repositories` names the repositories the first pass of a scheduler lists, `stale` the
+request and of every plant branch of a repository, from paged listings read until two readings in a row agree, and the
+head of every branch, from one git listing, never one head at a time. `repositories` names the repositories the first pass of a scheduler lists, `stale` the
 grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
 head into those a closed pull request's base ends and those that stay. `branchless` names the promotion work a push
 that named no branch asks for, which intake refuses and the first pass retires, and `unbranched` the line that
@@ -17,7 +17,9 @@ from urllib.parse import urlencode, urlsplit
 import requests
 
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
+from scripts.ci_lab.git_auth import failure
 from scripts.ci_lab.outcomes import UNSERVED
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue import Job, Queue
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import PLANT_PREFIX
@@ -77,20 +79,25 @@ def _settled(slug: str, auth: Token) -> frozenset[str]:
 
 
 class OpenHeads:
-    """The open pull request heads and plant branch heads of a repository."""
+    """The open pull request heads and branch heads of a repository."""
 
-    def __init__(self, auth: Callable[[str], Token] = app) -> None:
+    def __init__(self, auth: Callable[[str], Token], branches: Callable[[str], frozenset[str]]) -> None:
         self.auth = auth
+        self.branches = branches
 
     def __call__(self, repo: str) -> frozenset[str]:
         """Return the heads the repository still wants graded. The listings are read until two readings in a row
         name the same heads, since a pull request closed between two pages moves a later one out of a single
-        reading. Whatever keeps a listing from being read or understood is raised as an OSError."""
+        reading. The branches are read once, after them, since git answers every branch at one time and thousands of
+        them never stand still for a second reading. Whatever keeps a listing from being read or understood is raised
+        as an OSError."""
         slug = urlsplit(repo).path.removeprefix("/")
         try:
-            return _settled(slug, self.auth(slug))
+            return _settled(slug, self.auth(slug)) | self.branches(repo)
         except (KeyError, TypeError, ValueError) as error:
             raise OSError(f"the listings of {slug} cannot be read: {error!r}") from error
+        except subprocess.SubprocessError as error:
+            raise OSError(f"the branches of {slug} cannot be listed: {failure(error)}") from error
 
 
 def _plain(origin: Mapping[str, Any]) -> bool:
@@ -113,6 +120,7 @@ def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, t
     }
 
 
+@step("unserved")
 def retire_unserved(queue: Queue, reachable: Callable[[str, str], bool], job: Job, repo: str, head: str) -> None:
     """Retire a finished unserved job only when no ref GitHub serves reaches its head, so a head nobody wants is never
     leased again; on a head still wanted, or when the refs cannot be read, the job fails its gate closed and stays

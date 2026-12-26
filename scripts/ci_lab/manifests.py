@@ -57,6 +57,7 @@ WORKERS = 4
 SEARCH_WAIT_S = 180.0
 FRESH_S = 300.0
 ABSENT_S = 3600.0
+JOIN_S = 300.0
 
 Nearest = Callable[[str, Sequence[str]], tuple[str, bytes] | None]
 
@@ -145,8 +146,11 @@ class Integers(dict[str, int]):
 
 
 def load(data: str | bytes) -> dict[str, Any]:
-    """Return a packed manifest file parsed, every mention of a number sharing one object."""
+    """Return a packed manifest file parsed, every mention of a number sharing one object, without the lines each test
+    ran, which no expansion reads."""
     found: dict[str, Any] = json.loads(data, parse_int=Integers().__getitem__)
+    if "lines" in found:
+        found.update(lines={}, spans=[])
     return found
 
 
@@ -240,8 +244,8 @@ class Search:
 class Background:
     """Manifest searches run off the scheduler pass on at most `workers` threads at once, one per first commit of a
     repository. A call starts the search and raises FetchPending until it finished; a failed search then raises its
-    error once. A search that found a manifest answers every call until `fresh_s` after it started, so no manifest
-    stays in memory longer. One that found none answers until `absent_s` after it started."""
+    error once. A search that found a manifest answers every call until `fresh_s` after it started, with an empty file
+    once `let_go` was told the file is stored. One that found none answers until `absent_s` after it started."""
 
     def __init__(
         self,
@@ -261,7 +265,8 @@ class Background:
 
     def __call__(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
         """Return the finished search of the commits of the owner/name repository, or raise FetchPending while it runs
-        and its error once it failed. The answer is the one of the first call that named their first commit."""
+        and its error once it failed. The answer is the one of the first call that named their first commit, or of the
+        search of a later one that `_searched` names, so commits that come faster than a search share one."""
         with self.lock:
             now = self.clock()
             self.fetches = {
@@ -269,15 +274,38 @@ class Background:
                 for key, (started, future) in self.fetches.items()
                 if not future.done() or now - started < self._kept_s(future)
             }
-            key = (slug, commits[0])
+            key = (slug, self._searched(slug, commits, now))
             if key not in self.fetches:
                 self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commits))
             future = self.fetches[key][1]
             if not future.done():
-                raise FetchPending(f"{slug} manifest of {commits[0]} is still fetching")
+                raise FetchPending(f"{slug} manifest of {key[1]} is still fetching")
             if future.exception() is not None:
                 del self.fetches[key]
         return future.result()
+
+    def let_go(self, slug: str, commit: str) -> None:
+        """Drop the file of every finished search of the repository that found the commit's manifest, now stored; the
+        search still answers the commit."""
+        with self.lock:
+            for key, (started, future) in self.fetches.items():
+                if key[0] != slug or not future.done() or future.exception() is not None:
+                    continue
+                found = future.result()
+                if found is not None and found[0] == commit:
+                    light: Future[tuple[str, bytes] | None] = Future()
+                    light.set_result((commit, b""))
+                    self.fetches[key] = (started, light)
+
+    def _searched(self, slug: str, commits: Sequence[str], now: float) -> str:
+        """Return the first of the commits whose own search answers: the first commit's while it is kept, else one that
+        started less than `JOIN_S` ago, so a search that never ends holds no newer commit for longer; the first
+        commit when none does."""
+        for commit in commits:
+            started, _ = self.fetches.get((slug, commit), (None, None))
+            if started is not None and (commit == commits[0] or now - started < JOIN_S):
+                return commit
+        return commits[0]
 
     def _kept_s(self, future: Future[tuple[str, bytes] | None]) -> float:
         """Return how long after its start a finished fetch keeps answering: the absent window when it found no

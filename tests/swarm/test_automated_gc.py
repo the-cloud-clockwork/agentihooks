@@ -253,7 +253,7 @@ def test_real_automated_launch_persists_swarm_and_seat(tmp_path, lane, seat):
 
     runtime = HerdrRuntime(home=tmp_path, run=launch, choose=lambda *_: ("claude", "open"))
     config = SimpleNamespace(
-        slug=SLUG, repo=str(tmp_path), code="323133", compact_limit=0, lanes={}, autonomy="delegate"
+        slug=SLUG, repo=str(tmp_path), code="323133", compact_limit=0, lanes={}, autonomy="delegate", scratch=False
     )
     address = f"{seat}@{SLUG}"
     placed = runtime.spawn(config, lane, NAME, {"id": "t1", "title": "work", "seat": address})

@@ -1,0 +1,10 @@
+{
+  "id": "lab-job-memory-charge-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-memory-real-charge",
+  "behaviour": "The fresh session check lab-job-memory-charge offers a 4 GiB lab worker that runs a Semgrep unit a second one. It passes when the worker is granted it within the memory the first leaves, and fails when a Semgrep unit is charged nearly a whole worker again.",
+  "seam": "scripts.swarm.lab_job_charge_check.side_by_side, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_job_charge_check.py::test_the_check_fails_once_a_semgrep_unit_is_charged_a_whole_worker"
+  ]
+}

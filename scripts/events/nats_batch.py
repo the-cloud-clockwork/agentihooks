@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -325,6 +325,10 @@ async def page_from(
     the sequence the next page begins at, 0 after the last one. begin is 1 or more. A page that takes PAGE_S ends early,
     since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them.
 
+    The last page ends with what the leader held when it began: one stored later is counted too, and may expire before
+    it is sent. A heartbeat ends the page only once it is past all of that, because the server starts at the first
+    message it still holds, and one that comes before that message names a place past begin.
+
     A server behind the leader has no last page before it holds what the leader held when the page began, and one that
     stays behind fails the page."""
     found: dict[str, Last] = {}
@@ -332,19 +336,45 @@ async def page_from(
         ends, number = time.monotonic() + PAGE_S, 0
         held, leader = await newest(js, stream)
         sub, info = await _consumer(js, stream, [subject], True, True, begin)
-        needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
+        behind = info.get("cluster", {}).get("leader", leader) != leader
         total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
         try:
-            while number < size and (number < total or after < needed) and not (number and time.monotonic() > ends):
+            while (more := after < held and (behind or number < total)) and number < size:
+                if number and time.monotonic() > ends:
+                    break
                 number += 1
-                if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
+                if (msg := await _numbered(js, sub, number, held - 1)) is None:
                     return found, 0
                 found.pop(msg.subject, None)
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
         finally:
             await _end(js, stream, sub, info)
-    return found, after + 1 if number < total or after < needed else 0
+    return found, after + 1 if more else 0
+
+
+def may_stream(js: JetStreamContext, stream: str) -> bool:
+    """Whether the login may make a consumer of stream and confirm what it is sent, as messages_from does."""
+    jwt = getattr(js._nc, "_user_jwt_cb", None)  # pyright: ignore[reportPrivateUsage]
+    asked = (f"{js._prefix}.CONSUMER.CREATE.{stream}", f"$JS.FC.{stream}.reader.1")  # pyright: ignore[reportPrivateUsage]
+    return jwt is None or all(permits(bytes(jwt()).decode(), subject) for subject in asked)
+
+
+async def messages_from(js: JetStreamContext, stream: str, begin: int) -> AsyncGenerator[Msg]:
+    """Every message of stream from the sequence begin on, 1 or more, in the order they were stored and up to what the
+    server that sends them holds. That server may be behind the leader, so the caller asks the leader for the end. It
+    raises BusTimeout when a message went lost or none came in time; what came before is whole."""
+    async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        sub, info = await _consumer(js, stream, [], False, True, begin)
+        total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
+        try:
+            for number in range(1, total + 1):
+                if (msg := await _numbered(js, sub, number, after)) is None:
+                    return
+                after = msg.metadata.sequence.stream
+                yield msg
+        finally:
+            await _end(js, stream, sub, info)
 
 
 async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:

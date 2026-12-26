@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
 from hooks.context.account_sessions import INTERACTIVE_PREFIX
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.routing import master_account
 from scripts.routing.slots import API, account_key
 
@@ -133,85 +133,13 @@ def is_master_session(environ: Mapping[str, str]) -> bool:
     return AGENT_NAME in environ and environ[AGENT_NAME].startswith((MASTER_NAME, SLAVE_NAME))
 
 
-_LAUNCH = """
-local mode, slot, execution = ARGV[1], ARGV[2], ARGV[3]
-local raw = redis.call('GET', KEYS[2])
-local held = raw and cjson.decode(raw) or nil
-local now = redis.call('TIME')
-local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-local seen, used, previous = {}, 0, nil
-local spellings = {slot}
-for _, spelling in ipairs({(string.gsub(slot, '%-', '_')), (string.gsub(slot, '_', '-'))}) do
-    if spelling ~= slot then spellings[#spellings + 1] = spelling end
-end
-for hive, heartbeat in pairs(cjson.decode(ARGV[8])) do
-    local key = ARGV[6] .. ':hive:' .. hive
-    local sessions = redis.call('GET', key .. ':sessions')
-    if heartbeat > 0 and millis - heartbeat <= 90000 and sessions then
-        local report = cjson.decode(sessions)
-        for _, name in ipairs(spellings) do
-            used = used + (report[name] or 0)
-            for _, id in ipairs((report._executions or {})[name] or {}) do
-                seen[id] = true
-            end
-        end
-    end
-end
-if mode == 'release' then
-    if not held or held.state == 'exited' then return 0 end
-    held.state = 'exited'
-    redis.call('SET', KEYS[2], cjson.encode(held), 'PX', 45000)
-    return 1
-end
-if mode == 'ack' then
-    if held and held.state == 'exited' then return 0 end
-    if held and held.state == 'live' then return 1 end
-    if not held then
-        if slot == '' then return 0 end
-        held = {slot=slot}
-        redis.call('SADD', KEYS[1], execution)
-    end
-    held.state = 'live'
-    redis.call('SET', KEYS[2], cjson.encode(held), 'PX', ARGV[5])
-    return 1
-end
-if held then
-    if held.slot ~= slot or held.state == 'exited' then return {0, used} end
-    return {1, used}
-end
-for _, id in ipairs(redis.call('SMEMBERS', KEYS[1])) do
-    local other = redis.call('GET', ARGV[6] .. ':launch-slot:' .. id)
-    if not other then
-        redis.call('SREM', KEYS[1], id)
-    else
-        local row = cjson.decode(other)
-        if row.slot == slot then
-            if row.state == 'exited' and seen[id] then used = used - 1 end
-            if row.state ~= 'exited' and not seen[id] then
-                if id == ARGV[7] and row.state == 'reserved' then previous = id
-                else used = used + 1 end
-            end
-        end
-    end
-end
-if used >= tonumber(ARGV[4]) then return {0, used} end
-if previous then
-    redis.call('DEL', ARGV[6] .. ':launch-slot:' .. previous)
-    redis.call('SREM', KEYS[1], previous)
-end
-redis.call('SET', KEYS[2], cjson.encode({slot=slot, state='reserved'}), 'PX', ARGV[5])
-redis.call('SADD', KEYS[1], execution)
-return {1, used}
-"""
-
-
 REPORT_MS = 90_000
 EXITED_MS = 45_000
 
 
 @dataclass(frozen=True)
 class _Launch:
-    """What _LAUNCH does, on records: one method for each of its modes, called by the mode's name."""
+    """One change of a launch slot: one method for each mode, called by the mode's name."""
 
     listed: str
     root: str
@@ -319,10 +247,7 @@ class LaunchSlots:
             {hive["id"]: hive["heartbeat_at"] for hive in registry.hives(self.redis)} if mode == "reserve" else {}
         )
         launch = _Launch(f"{ROOT}:launch-slots", ROOT, slot, execution, cap, ttl_ms, previous, heartbeats)
-        args = (mode, slot, execution, cap, ttl_ms, ROOT, previous, json.dumps(heartbeats))
-        return step(
-            self.redis, getattr(launch, mode), Script(_LAUNCH, (launch.listed, launch.row_key(execution)), args)
-        )
+        return step(self.redis, getattr(launch, mode), (launch.listed, launch.row_key(execution)))
 
     def reserve(self, slot: str, execution: str, cap: int, ttl_ms: int, previous: str = "") -> bool:
         return self.reserve_reading(slot, execution, cap, ttl_ms, previous).accepted

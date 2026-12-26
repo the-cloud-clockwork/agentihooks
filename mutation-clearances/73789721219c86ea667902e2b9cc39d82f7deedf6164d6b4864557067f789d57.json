@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x__write:e6fd146e189cc8aa2e9b9a7a89efa2c30f743b1739117a31c909193fc0d8fe60": {
+    "reader": "standards-reader",
+    "reason": "UTF-8 and utf-8 name the same codec: the codec lookup ignores case, so the same bytes are written."
+  }
+}

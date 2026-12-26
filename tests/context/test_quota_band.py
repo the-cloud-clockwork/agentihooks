@@ -74,6 +74,13 @@ def test_the_banner_names_no_cadence() -> None:
 
 
 @pytest.mark.feature("quota-banner-by-band")
+def test_the_banner_is_its_title_and_one_line_per_window() -> None:
+    _read(75)
+    title, week = (quota_usage.banner_on_change(SID) or "").splitlines()
+    assert title == "ATTENTION TO QOUTA USAGE" and week.startswith("7D REMAINING: 75% | reset")
+
+
+@pytest.mark.feature("quota-banner-by-band")
 def test_no_reading_tells_nothing_and_uses_up_nothing() -> None:
     assert quota_usage.banner_on_change(SID) is None
     assert _told(75)

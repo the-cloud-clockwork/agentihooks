@@ -50,7 +50,7 @@ def _config(tmp_path, lane, harness):
     )
 
 
-def _spawn(tmp_path, lane, harness, kind, seat=None, reported=""):
+def _spawn(tmp_path, lane, harness, kind, seat=None, reported="", name="agent", **extra):
     seen = []
 
     def run(argv, **kwargs):
@@ -59,8 +59,8 @@ def _spawn(tmp_path, lane, harness, kind, seat=None, reported=""):
         return SimpleNamespace(returncode=0, stdout=validated(argv, output), stderr="")
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: (harness, "requested"))
-    task = {"id": lane, "title": "proof", "route_kind": kind} | ({"seat": seat} if seat is not None else {})
-    placed = runtime.spawn(_config(tmp_path, lane, harness), lane, "agent", task)
+    task = {"id": lane, "title": "proof", "route_kind": kind, **extra} | ({"seat": seat} if seat is not None else {})
+    placed = runtime.spawn(_config(tmp_path, lane, harness), lane, name, task)
     return _passed(seen[0]), placed
 
 
@@ -92,20 +92,25 @@ def test_codex_masters_and_workers_never_take_the_master_login(tmp_path, lane, h
 
 
 @pytest.mark.parametrize(("lane", "harness"), [("master", "claude"), ("eng", "claude"), ("master", "codex")])
-def test_a_spawn_off_the_front_door_never_reaches_the_master_login_home(tmp_path, monkeypatch, lane, harness):
+def test_a_spawn_never_reaches_the_master_login_home_and_only_a_claude_master_has_remote_control(
+    tmp_path, monkeypatch, lane, harness
+):
     for name in ("build", "claim", "prepare", "publish", "restore"):
         monkeypatch.setattr(master_claude_login, name, lambda *_: pytest.fail("master login touched"))
     passed, _ = _spawn(tmp_path, lane, harness, "subscription", seat="master-2@proof")
-    assert not {"--settings", "master-login", "--remote-control"} & set(passed)
+    assert not {"--settings", "master-login"} & set(passed)
+    assert bool(_rc(passed)) is ((lane, harness) == ("master", "claude"))
 
 
-def test_a_master_placed_on_the_api_route_records_gateway(tmp_path):
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("seat", ["", "master-2@proof"])
+def test_a_master_placed_on_the_api_route_records_gateway(tmp_path, seat):
     def run(argv, **kwargs):
         output = "status=started\nroute_status=routed\naccount=api\n"
         return SimpleNamespace(returncode=0, stdout=validated(argv, output), stderr="")
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
-    task = {"id": "master", "title": "proof"}
+    task = {"id": "master", "title": "proof", "seat": seat}
     placed = runtime.spawn(_config(tmp_path, "master", "claude"), "master", "agent", task)
     assert (placed.route_kind, placed.remote_control) == ("api", {"state": "off", "detail": "gateway"})
 
@@ -185,12 +190,42 @@ def _resumed(tmp_path, lane, harness, kind, seat=""):
     return _passed(seen["runs"][0]), placed
 
 
+def _numbered(number):
+    return ["--remote-control", f"master {number} · proof", *RC[2:]], {**ON, "detail": f"master {number} · proof"}
+
+
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("number", [2, 3])
 @pytest.mark.parametrize("kind", ["interactive", "subscription"])
-def test_a_backend_master_spawns_on_the_login_without_remote_control(tmp_path, kind):
-    passed, placed = _spawn(tmp_path, "master", "claude", kind, seat="master-2@proof")
-    assert passed[:2] == ["--route", "claude-ai"]
+def test_a_numbered_master_spawns_with_remote_control_under_its_own_number(tmp_path, kind, number):
+    flags, decided = _numbered(number)
+    passed, placed = _spawn(tmp_path, "master", "claude", kind, seat=f"master-{number}@proof")
+    assert passed[:6] == ["--route", "claude-ai", *flags]
+    assert (placed.route_kind, placed.remote_control) == ("interactive", decided)
+
+
+@pytest.fixture
+def master_slot(monkeypatch):
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "a1"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda *_: False)
+
+
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
+def test_a_slave_on_the_login_of_its_master_spawns_without_remote_control(tmp_path, master_slot, seat):
+    launch = {"harness": "claude", "profile": "master", "model": "opus", "effort": "high", "account": "a1"}
+    name = "slave@a1b2c3-0002"
+    passed, placed = _spawn(tmp_path, "slave", "claude", "interactive", seat=seat, name=name, launch_assignment=launch)
+    assert passed[:4] == ["--route", "claude-ai", "--slot", "1"]
     assert _rc(passed) == [] and placed.remote_control == {}
-    assert placed.route_kind == "interactive"
+
+
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
+def test_a_slave_on_the_login_of_its_master_resumes_without_remote_control(tmp_path, master_slot, seat):
+    passed, placed = _resumed(tmp_path, "slave", "claude", "interactive", seat=seat)
+    assert passed[:4] == ["--route", "claude-ai", "--slot", "1"]
+    assert _rc(passed) == [] and placed.remote_control == {}
 
 
 def test_the_front_door_seat_spawns_with_remote_control(tmp_path):
@@ -206,11 +241,13 @@ def test_a_backend_master_never_reaches_the_master_login_home(tmp_path, monkeypa
     assert passed[:2] == ["--route", "claude-ai"]
 
 
-def test_a_backend_master_resumes_on_the_login_without_remote_control(tmp_path):
-    passed, placed = _resumed(tmp_path, "master", "claude", "interactive", seat="master-2@proof")
-    assert passed[:2] == ["--route", "claude-ai"]
-    assert "--remote-control" not in passed
-    assert (placed.route_kind, placed.remote_control) == ("interactive", {})
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("number", [2, 3])
+def test_a_numbered_master_resumes_with_remote_control_under_its_own_number(tmp_path, number):
+    flags, decided = _numbered(number)
+    passed, placed = _resumed(tmp_path, "master", "claude", "interactive", seat=f"master-{number}@proof")
+    assert passed[:6] == ["--route", "claude-ai", *flags]
+    assert (placed.route_kind, placed.remote_control) == ("interactive", decided)
 
 
 def test_the_front_door_seat_resumes_with_remote_control(tmp_path):
@@ -243,10 +280,37 @@ def test_other_resumes_keep_their_route_and_carry_no_remote_control(tmp_path, la
 
 
 def test_an_on_decision_names_the_front_door_seat_number_and_the_slug():
-    assert remote_control.decision("master", "claude", "interactive", "rig", True) == {
+    assert remote_control.decision("master", "claude", "interactive", "rig", True, "") == {
         "state": "on",
         "detail": "master 1 · rig",
     }
+
+
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize(("seat", "number"), [("master@rig", 1), ("master-2@rig", 2), ("master-3@rig", 3)])
+def test_a_decision_is_on_under_the_seat_number_and_off_on_a_token_route(seat, number):
+    on = remote_control.decision("master", "claude", "interactive", "rig", True, seat)
+    assert on == {"state": "on", "detail": f"master {number} · rig"}
+    off = remote_control.decision("master", "claude", "subscription", "rig", True, seat)
+    assert off == GATEWAY_OFF and remote_control.arguments(off) == []
+    assert remote_control.decision("master", "codex", "interactive", "rig", True, seat) == {}
+
+
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("own", [True, False])
+def test_the_registered_check_passes_and_fails_once_a_numbered_master_loses_its_title(
+    monkeypatch: pytest.MonkeyPatch, own: bool
+) -> None:
+    from scripts.feature_checks import master_remote_control
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_v2 import masters
+
+    assert fresh_proof.CHECKS["master-remote-control-seats"] is master_remote_control.numbered
+    if own:
+        assert master_remote_control.numbered() is True
+    else:
+        monkeypatch.setattr(masters, "title", lambda slug, _: f"master 1 · {slug}")
+    assert master_remote_control.probe() is own
 
 
 @pytest.mark.parametrize("kind", ["interactive", "api", "subscription"])

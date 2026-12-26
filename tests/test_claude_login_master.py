@@ -110,7 +110,10 @@ def test_the_login_slot_is_free_while_the_openbao_store_prompt_waits(ah: Path, m
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")
-@pytest.mark.parametrize(("stored", "written"), [({"epoch": "2"}, False), ({"epoch": "0"}, True)])
+@pytest.mark.parametrize(
+    ("stored", "written"),
+    [({"grant": json.dumps({"refreshToken": "later", "expiresAt": 8}), "epoch": "0"}, False), ({"epoch": "2"}, True)],
+)
 def test_the_recovery_publish_after_the_release_keeps_the_login_epoch(
     ah: Path, monkeypatch: pytest.MonkeyPatch, stored: dict[str, str], written: bool
 ) -> None:
@@ -136,11 +139,15 @@ def test_the_recovery_publish_after_the_release_keeps_the_login_epoch(
 
     monkeypatch.setattr(claude_login.openbao_step, "target", prompt)
     monkeypatch.setattr(openbao_kv, "read", read)
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(
+        openbao_kv,
+        "update",
+        lambda bao, path, change: (entries := change(read(bao, path)[0])) and merge(bao, path, entries),
+    )
     deps = claude_login.Deps(console=_console(), run=run, render=lambda profile: ah)
     assert claude_login.master(True, {}, deps) == 0
     entries = {"grant": json.dumps(grant), "account": json.dumps(account), "epoch": "1", "generation": "7"}
-    assert writes == ([(login.creds(), entries)] if written else [])
+    assert writes == ([(login.creds(), {**entries, "renewer": login.machine()})] if written else [])
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")
@@ -171,7 +178,7 @@ def test_master_mode_stores_the_recovery_copy_when_asked(ah, monkeypatch, capsys
             "bao" if (choice, environ, console, opener) == (True, {"A": "1"}, deps.console, "opener") else None
         ),
     )
-    monkeypatch.setattr(login, "publish", lambda bao, target, epoch: stored.append((bao, target, epoch)))
+    monkeypatch.setattr(login, "publish", lambda bao, target, epoch, replace: stored.append((bao, target, epoch)))
     assert claude_login.master(True, {"A": "1"}, deps) == 0
     assert stored == [("bao", login.home(), 1)]
     assert "Storing the master login recovery copy in OpenBao" in capsys.readouterr().out
@@ -185,7 +192,7 @@ def test_master_mode_reports_a_refused_or_failed_store(ah, monkeypatch, capsys):
     assert claude_login.master(True, {}, _deps(ah, [])) == 1
     assert "needs both" in capsys.readouterr().err
 
-    def failed(*_):
+    def failed(*_, **__):
         raise openbao_kv.OpenBaoError(503, "sealed")
 
     monkeypatch.setattr(openbao_step, "target", lambda *_: "bao")

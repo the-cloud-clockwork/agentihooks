@@ -1,0 +1,11 @@
+{
+  "id": "bundle-codex-version-checked",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-codex-check-version",
+  "behaviour": "A fresh session check, bundle-codex-version-checked, runs the loaded bundle's codex dependency check on planted programs. It passes when a codex older than the release the install pins is refused, a pinned codex that hides a newer complete copy further down the PATH is refused, and the pinned one before an older copy passes.",
+  "seam": "fresh_proof.CHECKS to the declared dependency list of the loaded bundle",
+  "tests": [
+    "tests/test_bundle_codex_version_check.py::test_the_check_passes_only_when_an_older_and_a_hiding_codex_are_refused",
+    "tests/test_bundle_codex_version_check.py::test_the_check_fails_without_the_dependency"
+  ]
+}

@@ -25,6 +25,7 @@ from mutmut.utils.format_utils import get_mutant_name
 from scripts.ci_lab import digests
 from scripts.ci_lab.expand_tests import is_test_module
 from scripts.ci_lab.module_walk import KeptInputs
+from scripts.ci_lab.pass_times import part
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.plan import MUTANT_SECONDS
 from scripts.ci_mutation.scope import changes_since, module_name
@@ -79,18 +80,22 @@ def stats_records(
 
     The key takes no run output, so it differs from the measured records a stats run stores for the same file.
     """
-    paths = tracked(root)
-    present = [path for path in paths if (root / path).is_file()]
-    sources = {path: file_digest(root / path) for path in present if path in CONFIGURATION or path.startswith(RUNNER)}
-    runtime = runtime_digest(root)
-    stored = StoredStats(root, root, dict(zip(CONTEXT_FIELDS, (SCHEMA, sources, options, runtime))), {})
-    modules = {module_name(Path(path)): path for path in paths if Path(path).suffix == ".py"}
-    resources = resources_of([path for path in present if path not in UNKEYED])
-    inputs = KeptInputs(root, modules, resources, {}, folder=walks)
+    with part("stats inputs"):
+        paths = tracked(root)
+        present = [path for path in paths if (root / path).is_file()]
+        keyed = [path for path in present if path in CONFIGURATION or path.startswith(RUNNER)]
+        sources = {path: file_digest(root / path) for path in keyed}
+        runtime = runtime_digest(root)
+        stored = StoredStats(root, root, dict(zip(CONTEXT_FIELDS, (SCHEMA, sources, options, runtime))), {})
+        modules = {module_name(Path(path)): path for path in paths if Path(path).suffix == ".py"}
+        resources = resources_of([path for path in present if path not in UNKEYED])
+        inputs = KeptInputs(root, modules, resources, {}, folder=walks)
     records: list[tuple[str, str]] = []
     for path in files:
-        found = inputs.for_test(path, None)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-        key = stored.identity(path, found, stored.scope(found), False, inputs.discovery(found))  # pyright: ignore[reportUnknownMemberType]
+        with part("closures"):
+            found = inputs.for_test(path, None)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        with part("stats keys"):
+            key = stored.identity(path, found, stored.scope(found), False, inputs.discovery(found))  # pyright: ignore[reportUnknownMemberType]
         records.append((key, stored.pointer(path).stem))
     return records
 

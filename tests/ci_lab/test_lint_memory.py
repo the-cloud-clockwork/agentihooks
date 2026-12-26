@@ -37,11 +37,21 @@ def test_a_four_gib_worker_runs_lint_units_side_by_side() -> None:
 
 
 @pytest.mark.feature("lab-lint-memory-reserve")
-@pytest.mark.parametrize("heavy", [TYPES, "semgrep/gates/rule-exceptions-only-shrink", "test-count/hold-the-count"])
+@pytest.mark.parametrize("heavy", [TYPES, "test-count/hold-the-count"])
 def test_a_heavy_static_unit_keeps_its_charge_and_leaves_no_room_for_lint(heavy: str) -> None:
     [grant] = lab(queued([heavy, *LINT])).lease("pod", 5, frozenset(), 0, LENT, LENT)
     assert grant.unit.members == (heavy,)
     assert grant.memory_bytes == 3 * GIB
+
+
+@pytest.mark.feature("lab-job-memory-charge")
+def test_a_worker_that_runs_a_semgrep_unit_takes_a_second_one_within_its_memory() -> None:
+    first, second = "semgrep/gates/rule-exceptions-only-shrink", "semgrep/scan/fail-on-findings-new-against-the-base"
+    pod = lab(queued([first, second]))
+    [running] = pod.lease("pod", 1, frozenset(), 0, LENT, LENT)
+    [beside] = pod.lease("pod", 4, frozenset(), 0, LENT - running.memory_bytes, LENT)
+    assert beside.unit.members == (second,)
+    assert running.memory_bytes == beside.memory_bytes == 3 * GIB // 2
 
 
 @pytest.mark.feature("lab-lint-memory-reserve")

@@ -1737,33 +1737,12 @@ def scheduled_run_failure_told() -> bool:
     store = MagicMock()
     store.redis.get.return_value = None
     with (
-        patch.object(watch, "_read", side_effect=[[], rows]),
+        patch.object(watch, "_read", side_effect=[[], rows, []]),
         patch.object(watch, "Mail", return_value=mail),
         patch.object(watch.release_wait, "repository", return_value=watch.REPO),
     ):
         watch._scheduled("probe", MagicMock(), store, watch.SCHEDULED_REFRESH_MS, Mock())
     return [call.args[:2] for call in mail.send.call_args_list] == [("scheduled-run-1", "master@probe")]
-
-
-def record_sweep_pages() -> bool:
-    """Whether the sweep of unused records reads page after page from its kept place and never lists every part."""
-    from scripts.inbox.record_client import GATE, ON_RECORDS
-    from scripts.inbox.record_sweep import PARTS, Sweeper
-    from scripts.inbox.records import Record
-
-    def get(key: str) -> Record:
-        return Record(ON_RECORDS.encode() if key == GATE else b"3", 1)
-
-    def many(keys: list[str]) -> dict[str, Record]:
-        return dict.fromkeys(keys, Record(None, 0))
-
-    records = cast(Any, MagicMock())
-    records.get.side_effect, records.many.side_effect = get, many
-    records.stored.side_effect = [({f"{PARTS}.probe.0a.f": 5}, 6), ({}, 0)]
-    records.names.return_value = []
-    swept = Sweeper(records).sweep()
-    listed = call(PARTS) in records.names.call_args_list
-    return swept is not None and records.stored.call_args_list == [call(3), call(6)] and not listed
 
 
 def batch_read_current() -> bool:

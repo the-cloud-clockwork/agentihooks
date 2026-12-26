@@ -163,6 +163,21 @@ class ScopedStateStore:
                 raise
             raise StateConflict(f"state key {key!r} is not at revision {revision}") from exc
 
+    def delete(self, key: str, revision: int) -> int:
+        """Remove the key's messages up to revision, oldest first, so its name leaves the stream; a delete marker would
+        keep it."""
+        current = self._root._loop.run(self._last(key))
+        if current is None or self._revision(current) != revision:
+            raise StateConflict(f"state key {key!r} is not at revision {revision}")
+        self._root._loop.run(self._erase(key, current.seq))
+        return revision
+
+    async def _erase(self, key: str, last: int) -> None:
+        sequence = 1
+        while sequence <= last and (message := await self._next(key, sequence)) is not None and message.seq <= last:
+            await self._root._js.delete_msg(self._stream, message.seq)
+            sequence = message.seq + 1
+
     async def _next(self, key: str, sequence: int):
         try:
             return await self._root._js.get_msg(self._stream, seq=sequence, subject=self._subject(key), next=True)

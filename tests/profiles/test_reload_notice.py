@@ -115,16 +115,24 @@ def test_a_session_is_told_of_each_content_of_its_home_once(
 ) -> None:
     monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    bundle = doctrine_world["bundle"]
+    shared = bundle / ".claude" / "CLAUDE.md"
+    skill = doctrine_world["profiles"] / "engineer" / ".claude" / "skills" / "eng-skill" / "SKILL.md"
+    changes = {
+        "a rule": (shared, shared.read_text().replace("ICON", "ICON CHANGED")),
+        "a skill": (skill, skill.read_text() + "\nOne more step.\n"),
+        "no text of a profile": (bundle / "notes.txt", "nothing a session reads"),
+    }
     heard: list[bool] = []
-    for changed in (False, False, True, False):
-        if changed:
-            shared = doctrine_world["bundle"] / ".claude" / "CLAUDE.md"
-            shared.write_text(shared.read_text().replace("ICON", "ICON CHANGED"))
-            _commit(doctrine_world["bundle"], "change a rule")
+    for change in ("", "", "a rule", "", "no text of a profile", "a skill", ""):
+        if change:
+            file, text = changes[change]
+            file.write_text(text)
+            _commit(bundle, change)
         _refresh(machine)
         heard.append("=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed))
 
-    assert heard == [True, False, True, False]
+    assert heard == [True, False, True, False, False, True, False]
 
 
 @pytest.mark.feature("profile-reload-notice")

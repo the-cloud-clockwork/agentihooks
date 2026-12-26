@@ -1,0 +1,14 @@
+{
+  "id": "hive-one-pod-resume",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-pod-hive-resumes-after-switch",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, the new pod of a hive that wants one pod resumes the agents its old pod lost, once no other pod of the hive is live, and is named on their records. The hub ends the executions of such a replaced pod without a reason and without a lost notice, so the usual resume checks decide and an agent that handed off is not resumed. A pod of a hive that wants two never resumes the agent of its neighbour, live or gone, and the hub still ends the agents of a quiet pod of a pair, and of a hive that went quiet as a whole, as lost. A hive record that names no wanted pods is no hive of one pod. The fresh session check hive-one-pod-resume plays the exit and the resume for a hive of one pod and for a pair.",
+  "seam": "scripts.hive.pod_owner.one_place and took_over, Consumer.resume, HiveLoss.poll",
+  "tests": [
+    "tests/hive/test_orders_pods.py::test_the_new_pod_of_a_one_pod_hive_resumes_the_agent_its_old_pod_lost",
+    "tests/hive/test_orders_pods.py::test_a_pod_never_resumes_the_agent_of_another_unless_it_took_its_place_alone",
+    "tests/hive/test_pod_owner.py::test_the_fresh_session_check_fails_once_a_new_single_pod_resumes_nothing_or_a_pair_resumes_its_neighbour",
+    "tests/hub/test_dead_resume_hub.py::test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off",
+    "tests/hub/test_hive_loss.py::test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss"
+  ]
+}

@@ -186,7 +186,7 @@ def _finish_request(store: Any, sender: str, item: str) -> None:
         _close(store, sender, item, "cancel")
 
 
-def _stop_login(process) -> None:
+def _stop_login(process: "subprocess.Popen[str]") -> None:
     if process.poll() is not None:
         return
     try:

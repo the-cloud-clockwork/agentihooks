@@ -76,7 +76,8 @@ def test_a_backend_master_spawns_on_the_login_whatever_route_its_task_orders(
     placed = runner.spawn(config, "master", "master@a1b2c3-0002", {"id": "master", "seat": seat, **ordered})
     assert _passed(seen[0])[:2] == ["--route", "claude-ai"]
     assert (placed.route_kind, placed.desired_route_kind) == ("interactive", "interactive")
-    assert placed.remote_control == {}
+    number = seat.removeprefix("master-").removesuffix("@proof")
+    assert placed.remote_control == {"state": "on", "detail": f"master {number} · proof"}
 
 
 @pytest.mark.feature("every-master-claude-ai-route")

@@ -1,6 +1,7 @@
 {
   "gate-protected.yml/grade": "pull_request_target starts it, also for a pull request from outside.",
   "gate-required.yml/report": "The end of a Tests run starts it, also the run of a pull request from outside.",
+  "lab-sandbox.yml/lab-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not.",
   "proofs.yml/planner-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not.",
   "protected-execution-fixture.yml/admission": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
   "protected-execution-fixture.yml/execute": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",

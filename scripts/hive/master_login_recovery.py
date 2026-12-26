@@ -20,6 +20,7 @@ def refresh(environ: Mapping[str, str]) -> None:
             if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
                 offered[number] = account
     _snapshot = (monotonic(), offered)
+    master_claude_login.tend_all(environ)
 
 
 def logins(now: float | None = None) -> dict[int, str]:

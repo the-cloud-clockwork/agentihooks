@@ -23,6 +23,7 @@ LOADED_AT_START = "scripts/events/config.py"
 LOADED_BY_THE_CALL = "hooks/context/broadcast.py"
 ADDED = "added_by_the_pull"
 RESTARTS = "server restarts"
+ANSWERED = '"success": true'
 COPY = """
 import shutil
 import sys
@@ -89,9 +90,10 @@ def _soon(holds: Callable[[], bool]) -> bool:
     return False
 
 
-def replayed() -> tuple[str, bool]:
-    """What the first call after a pull answers, and whether the same process then restarts and answers from the new
-    code."""
+@contextmanager
+def serving() -> Generator[tuple[Path, int, subprocess.Popen[bytes]]]:
+    """A server that runs from a copy of the project: the copy, its port and its process, once it took the time to
+    start."""
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -107,15 +109,30 @@ def replayed() -> tuple[str, bool]:
         command = [str(tool_deps.command_python() or sys.executable), "-m", "hooks.mcp"]
         server = subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            if not _soon(lambda: mcp_daemon.port_open(HOST, port)):
-                return "", False
-            pull(root)
-            first = called(port)
-            answers = RESTARTS in first and _soon(lambda: '"success": true' in called(port))
-            return first, answers and server.poll() is None
+            _soon(lambda: mcp_daemon.port_open(HOST, port))
+            yield root, port, server
         finally:
             server.kill()
             server.wait()
+
+
+def replayed() -> tuple[str, bool]:
+    """What the first call after a pull answers, and whether the same process then restarts and answers from the new
+    code."""
+    with serving() as (root, port, server):
+        pull(root)
+        first = called(port)
+        answers = RESTARTS in first and _soon(lambda: ANSWERED in called(port))
+        return first, answers and server.poll() is None
+
+
+def linked() -> bool:
+    """Whether the server answers a call after a file it loaded got a hard link and lost it."""
+    with serving() as (root, port, _server):
+        link = root / "linked.py"
+        link.hardlink_to(root / LOADED_AT_START)
+        link.unlink()
+        return ANSWERED in called(port)
 
 
 def one_state() -> bool:

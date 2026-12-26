@@ -51,7 +51,7 @@ def engineer_or_ci(store, slug, agent):
 
 def _retire(store, slug, agent, exit_text):
     store.release(slug, agent.task, agent.name)
-    # ok: feature-master-ending-one-module
+    # ruleid: feature-master-ending-one-module
     store.put_agent(slug, replace(agent, state="finished"))
 
 

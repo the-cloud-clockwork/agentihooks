@@ -13,9 +13,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TextIO
 
-from scripts.events.config import STORE_ENV
+from scripts.events.config import OPENBAO_SCHEME, STORE_ENV
 from scripts.swarm.stack_env import (
     BIND,
+    BUS_CREDENTIALS,
     DATABASE_URL,
     client_env,
     own_database,
@@ -30,6 +31,7 @@ BUNDLED = Path(__file__).with_name("stack")
 SERVICES = ("nats", "swarm", "api", "controller")
 HOST = "deploy/compose/host.yaml"
 ADOPTION = "deploy/compose/adopt.yaml"
+BUS_LOGIN = "deploy/compose/bus-login.yaml"
 REDIS_URL = "AGENTIHOOKS_SWARM_REDIS_URL"
 ON_REDIS = "this {what} keeps its keys in Redis, which the stack no longer starts"
 MOVE = (
@@ -156,8 +158,9 @@ def compose(home: Path, *args: str) -> list[str]:
     """A Compose command of the stack. Compose ranks a shell value above the stack's settings, so the command drops the
     session's database when the stack brings its own."""
     values = read_env(home / ".env")
-    adopted = values.get("SWARM_ADOPT_LEDGER_DIR")
-    overlays = [flag for name in (HOST, *([ADOPTION] if adopted else [])) for flag in ("--file", str(home / name))]
+    chosen = ((ADOPTION, "SWARM_ADOPT_LEDGER_DIR"), (BUS_LOGIN, BUS_CREDENTIALS))
+    names = [HOST, *(overlay for overlay, setting in chosen if values.get(setting))]
+    overlays = [flag for name in names for flag in ("--file", str(home / name))]
     return [
         *(["env", "-u", DATABASE_URL] if own_database(values) else []),
         "docker",
@@ -241,6 +244,11 @@ def init(argv: list[str], environ: Mapping[str, str], run: Run, opener: Callable
     if names_redis(home, environ):
         dropped = f"{REDIS_URL} from this shell, {home / '.env'} and {home.parent / PREPARED_CLIENT}"
         failed(out, paint, ON_REDIS.format(what="host"), MOVE.format(settings=dropped, again=AGAIN))
+        return 1
+    login = read_env(home / ".env").get(BUS_CREDENTIALS)
+    if login and not login.startswith(OPENBAO_SCHEME):
+        fix = f"write {BUS_CREDENTIALS}={OPENBAO_SCHEME}<record> in {home / '.env'}, {AGAIN}"
+        failed(out, paint, f"{BUS_CREDENTIALS} is not the name of an OpenBao record", fix)
         return 1
     if args.adopt:
         adopt(home / ".env", environ)

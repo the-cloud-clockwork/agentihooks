@@ -31,6 +31,7 @@ class Mark:
     wrote_at: int = 0
     quiet: str = ""
     quiet_at: int = 0
+    intent: str = ""
 
 
 def outcome_of(command: str | None) -> str:
@@ -46,6 +47,7 @@ def _mark(raw: dict[str, str]) -> Mark:
         int(raw.get("wrote_at") or 0),
         raw.get("quiet", ""),
         int(raw.get("quiet_at") or 0),
+        raw.get("intent", ""),
     )
 
 
@@ -98,6 +100,10 @@ class Progress:
     def unflag(self, agent: str) -> None:
         """Take the quiet flag off the agent."""
         self.redis.hdel(self.key(agent), "quiet", "quiet_at")
+
+    def judged(self, agent: str, verdicts: str) -> None:
+        """Record the intent verdicts of the pull requests the agent holds, as ``intent_carry`` writes them."""
+        self.redis.hset(self.key(agent), "intent", verdicts)
 
     def outcome_once(self, agent: str, kind: str, resolution: str, now_ms: int | None = None) -> bool:
         """Record an outcome unless this resolution was already recorded, True when it was recorded."""

@@ -1,0 +1,15 @@
+{
+  "id": "judge-send-backs-per-case",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-judge-send-backs-per-case",
+  "behaviour": "The filter that refuses a biased judge case counts its send backs for each case, so an agent whose first case reached the limit still has a different biased case refused. One and the same case passes flagged after its limit, the refusal keeps its wording, and an unbiased case passes at once. The fresh session check judge-send-backs-per-case runs this over the shipped filter in a home of its own.",
+  "seam": "hooks.filters.check.check for the judge tool, hooks.filters.rounds.target, and the fresh session check judge-send-backs-per-case",
+  "tests": [
+    "tests/filters/test_judge.py::test_a_different_biased_case_is_sent_back_after_the_limit_of_the_first",
+    "tests/filters/test_judge.py::test_the_same_biased_case_keeps_its_limit_and_its_refusal",
+    "tests/filters/test_judge.py::test_an_unbiased_case_passes_at_once_after_the_limit_of_another",
+    "tests/test_judge_send_backs_check.py::test_the_check_passes_on_the_code_a_session_runs",
+    "tests/test_judge_send_backs_check.py::test_the_check_fails_when_the_count_forgets_the_case",
+    "tests/test_judge_send_backs_check.py::test_the_check_fails_when_one_case_has_no_limit"
+  ]
+}

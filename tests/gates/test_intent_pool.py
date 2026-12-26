@@ -67,8 +67,8 @@ def test_judgments_overlap_with_two_workers_and_effects_keep_the_caller_order(tm
     assert history == ["t0", "t1", "t2", "t3"]
     assert [row[1] for row in ledger.updates] == history
     assert actions == [f"task t{i} intent check pass" for i in range(4)]
-    assert [subject for subject, verdict in effects if verdict == "pass"] == [
-        task for task in history for _ in range(2)
+    assert [subject.split(".")[0] for subject, verdict in effects if verdict == "pass"] == [
+        task for task in history for _ in range(3)
     ]
 
 

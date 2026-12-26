@@ -23,7 +23,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from hooks.context import brain_routes
-from scripts import gh_config
+from scripts import gh_config, proof_own_ledger
 from scripts.swarm import brain_binding
 
 _VALID_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -290,6 +290,8 @@ def _load_user_env(*, override_file_owned: bool = False) -> None:
         if "AGENTIHOOKS_SWARM_DATABASE_URL" in _FILE_OWNED_KEYS:
             _FILE_OWNED_KEYS.remove("AGENTIHOOKS_SWARM_DATABASE_URL")
             os.environ.pop("AGENTIHOOKS_SWARM_DATABASE_URL", None)
+    if proof_own_ledger.own(os.environ):
+        blocked |= proof_own_ledger.NAMES
     multiline = _parse_env_file(
         _home / ".env",
         override_file_owned=override_file_owned,

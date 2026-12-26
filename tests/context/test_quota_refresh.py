@@ -196,7 +196,7 @@ def test_a_newer_probe_of_the_same_account_replaces_the_old_reading_at_the_first
     told = quota_refresh.notice(SID)
     assert told is not None and "account one now has 95% of its 7-day quota left" in told
     windows = quota_policy._session_windows(SID)
-    assert windows is not None and windows[1] == 5
+    assert windows is not None and windows[0] == 5
     probed(tmp_path, clock.now - 200, 97)
     assert quota_refresh.notice(SID) is None
 

@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from scripts.ci_lab import caches, contract
 from scripts.ci_lab.capacity import Load, document, predicted_wait, slots_wanted
 from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab.pass_times import step
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -169,19 +170,21 @@ class Registry:
 
     def set(self, name: str, value: float, labels: Mapping[str, str] | None = None) -> None:
         """Set a gauge sample."""
-        metric = BY_NAME[name]
-        if metric.kind != "gauge" or isnan(value):
-            raise ValueError(f"{name} takes only a gauge value that is a number")
-        key = _labels(metric, labels or {})
+        key = self._gauge(name, value, labels or {})
         with self.lock:
             self.values[name][key] = float(value)
 
     def rise(self, name: str, value: float, labels: Mapping[str, str]) -> None:
-        """Set a gauge sample unless it already holds a higher value."""
-        key = _labels(BY_NAME[name], labels)
+        """Set a gauge sample unless it already holds a higher value, which another thread may raise meanwhile."""
+        key = self._gauge(name, value, labels)
         with self.lock:
-            held = self.values[name].get(key, value)
-        self.set(name, max(held, value), labels)
+            self.values[name][key] = max(self.values[name].get(key, float(value)), float(value))
+
+    def _gauge(self, name: str, value: float, labels: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+        metric = BY_NAME[name]
+        if metric.kind != "gauge" or isnan(value):
+            raise ValueError(f"{name} takes only a gauge value that is a number")
+        return _labels(metric, labels)
 
     def inc(self, name: str, value: float = 1.0, labels: Mapping[str, str] | None = None) -> None:
         """Add a non negative amount to a counter sample."""
@@ -227,6 +230,7 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
 
+@step("observe unit")
 def observe_unit(
     registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any], job: str = ""
 ) -> None:

@@ -159,8 +159,8 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 
 ## Master pool
 
-Claude and Codex masters run this loop identically; only a Claude front door
-gets Remote Control.
+Claude and Codex masters run this loop identically; every Claude master gets
+Remote Control under its seat number, a Codex master none.
 
 - Every Claude master, front door or backend, runs on a stored claude ai login,
   never on a pool token. Masters keep the current slot until 98% of its week is
@@ -190,8 +190,7 @@ gets Remote Control.
   A swarm below one step behaves exactly as a single master swarm.
 - The front door, `master@<slug>` or the lowest numbered live master while
   that seat is empty, alone receives page chat and every operator write and
-  holds Priorities. A Claude front door also gets Remote Control. A
-  backend master's page chat write is refused; ask the front door instead.
+  holds Priorities. A backend master's page chat write is refused; ask the front door instead.
 - Sync with the other masters, never with workers:
   `agentihooks swarm <slug> masters-channel say "<text>"` posts, and
   `agentihooks swarm <slug> masters-channel read` prints the posts you have
@@ -286,9 +285,9 @@ Engineers claim the tasks a planner adds at once; correct one with `task set` wh
   its tasks and the follow ups that really come from the troubleshooting at medium, high or critical priority.
 - Findings, follow ups, blocked tasks, releases, green promotions and hive drains arrive as seat inbox items;
   act on each item as it lands. The tick sends the master loop duties as one item every twenty minutes, evidence
-  only: clear each focus ready to move on unless he ordered it, unblock the urgent tasks and focused pull
-  requests, reopen a pull request task whose owner is gone, and put a pull request first in the queue only for
-  an outage fix.
+  only, what is new or changed first and the rest as counts: clear each focus ready to move on unless he ordered
+  it, unblock the urgent tasks and focused pull requests, reopen a pull request task whose owner is gone, and put
+  a pull request first in the queue only for an outage fix.
 - The code keeps one timer at your seat, the hourly safety nudge seat cron. The other standing seat crons
   (progress email due check, resource check, task completion check) go to your slave's seat, with the tick's
   wakes. `swarm start` and your orchestrator join keep them on the scheduler and cancel every retired one. Never recreate them as session crons. The agentihooks cron list shows them.

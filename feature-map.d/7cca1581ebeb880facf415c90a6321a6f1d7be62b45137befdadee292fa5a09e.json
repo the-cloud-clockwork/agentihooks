@@ -10,6 +10,9 @@
     "tests/test_reused_reports.py::test_a_full_run_after_a_reuse_renews_every_report",
     "tests/test_reused_reports.py::test_a_reused_test_whose_earlier_report_is_gone_runs_again_in_the_next_gate",
     "tests/test_reused_reports.py::test_the_unit_job_carries_reports_only_on_a_gate_run",
-    "tests/test_reused_reports.py::test_an_unusable_database_of_carried_coverage_fails_the_carry"
+    "tests/test_reused_reports.py::test_an_unusable_database_of_carried_coverage_fails_the_carry",
+    "tests/swarm/test_gate_reports_carried_check.py::test_the_registered_check_sees_a_report_carried_through_two_gates",
+    "tests/swarm/test_gate_reports_carried_check.py::test_the_registered_check_fails_once_the_reports_are_left_behind",
+    "tests/swarm/test_gate_reports_carried_check.py::test_the_registered_check_fails_once_the_record_forgets_the_commit"
   ]
 }

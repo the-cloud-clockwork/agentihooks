@@ -18,6 +18,7 @@ MASTER = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": "master@a1-1"}
 AGAIN = "Automated prompt, not the operator: act on it, write nothing to the operator."
 PRESENT = "Operator present in this pane during the quiet window. Answer his message."
 NUDGE = "Safety Nudge: In case the main tick or controller is down. Read the swarm status and act on what is stale."
+MAIL = '<channel source="inbox" item_id="a1" sender="ci@a1-2" sent_at_ms="1">\nThe run is green.\n</channel>'
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -198,6 +199,19 @@ def test_the_whole_automated_note_comes_once_then_one_short_line(
         assert AGAIN in later
         assert AUTOMATED not in later
     assert AUTOMATED in prompt(capsys, "m2", delivery.marked(NUDGE))
+
+
+@pytest.mark.feature("operator-presence-automated-prompts")
+def test_inbox_mail_carries_the_whole_note_when_it_comes_first_and_no_line_after(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bind(monkeypatch)
+    assert AUTOMATED in prompt(capsys, "m1", MAIL)
+    later = prompt(capsys, "m1", MAIL)
+    assert AUTOMATED not in later
+    assert AGAIN not in later
+    for other in (delivery.marked(NUDGE), MAIL.replace("inbox", "timer"), f"Read this: {MAIL}"):
+        assert AGAIN in prompt(capsys, "m1", other)
 
 
 @pytest.mark.feature("operator-presence-automated-prompts")

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import scheduler, webhooks
+from scripts.ci_lab import expand_tests, rerun_rows, scheduler, webhooks
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
@@ -38,6 +38,7 @@ from tests.ci_lab.test_scheduler_stale_heads import Listed, Wanted
 HEAD_C = "e" * 40
 PROMOTION = int(Priority.PROMOTION)
 DEV_LANE = f"{REPO}|dev|{PROMOTION}"
+HALF_HOUR = 30 * 60_000
 
 
 @pytest.fixture
@@ -240,6 +241,73 @@ def test_a_pass_cut_before_it_stores_the_ended_units_still_closes_the_dev_grade(
     assert f"completed {before} neutral" in run.tick(1200)
     run.tick(1300)
     assert run.grade(HEAD_B).lane == "dev"
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_a_dev_grade_half_an_hour_old_ends_its_pending_units_and_the_push_that_waits_is_graded(
+    lab: Callable[..., Run],
+) -> None:
+    held, waiting, static, newer = unit(1), unit(2, expand_tests.KIND), unit(3), unit(4)
+    run = lab({HEAD_A: plan({"lint": (held, static), "unit": (waiting,)}), HEAD_B: plan({"lint": (newer,)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    before = run.grade(HEAD_A).run
+    grant = run.lease(ttl_ms=2 * HALF_HOUR)[0]
+    left = set(run.engine.queue.pending())
+    assert len(left) == 2
+    _pushed(run, HEAD_B)
+    run.tick(999 + HALF_HOUR)
+    assert set(run.engine.queue.pending()) == left
+    ended = f"ended 2 pending units of {before}, live for 30 minutes: {HEAD_B} waits on dev"
+    assert ended in run.tick(1000 + HALF_HOUR)
+    assert run.engine.queue.pending() == []
+    assert [grade.head for grade in run.grades()] == [HEAD_A]
+    run.finish(grant, "passed", {})
+    assert f"completed {before} neutral" in run.tick(1100 + HALF_HOUR)
+    run.tick(1200 + HALF_HOUR)
+    assert run.grade(HEAD_B).lane == "dev"
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, newer)]
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_an_old_dev_grade_keeps_its_units_while_no_newer_push_waits(lab: Callable[..., Run]) -> None:
+    kept = unit(1)
+    run = lab({HEAD_A: plan({"lint": (kept,)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    run.tick(1000 + 2 * HALF_HOUR)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, kept)]
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_a_unit_another_live_grade_holds_outlives_the_end_of_an_old_dev_grade(lab: Callable[..., Run]) -> None:
+    shared = unit(1)
+    run = lab({HEAD_A: plan({"lint": (shared,)}), HEAD_B: plan({"lint": (unit(2),)})})
+    run.push(HEAD_A, lane="feature", event="pull_request", action="opened")
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1000 + HALF_HOUR)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, shared)]
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_the_end_of_an_old_dev_grade_removes_the_kept_flake_rows_of_a_test_unit_that_ran_again(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: plan({"unit": (unit(1, expand_tests.KIND),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    grant = run.lease()[0]
+    run.finish(grant, "failed")
+    job = run.engine.queue.job(grant.job)
+    assert job is not None and run.engine.queue.retry(job)
+    path = rerun_rows.failed_path(grant.job)
+    run.lab.objects.write_once(path, b"kept rows")
+    _pushed(run, HEAD_B)
+    run.tick(1000 + HALF_HOUR)
+    assert run.engine.queue.pending() == []
+    assert list(run.lab.objects.keys(path.rpartition("/")[0])) == []
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")

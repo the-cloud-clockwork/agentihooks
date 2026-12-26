@@ -1693,6 +1693,12 @@ pass sends the same item id again and closes the window when the stored item
 sits at any seat of the swarm, since the master pool may have given it to
 another master or its slave.
 
+The message names only the rows that are new or changed since the last one and
+stays under forty lines. The swarm mark `master-loop-told` holds a fingerprint
+of each row of the last message. When a retry gets back an item with another
+text than the one just built, the mark stays as it was, so a row first seen in
+that pass is named in the next message.
+
 ## Adding a step
 
 Run the [step scaffold](tick-step-scaffold.md) from the repository root with every field the pattern needs; see

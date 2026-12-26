@@ -18,6 +18,7 @@ from nats.js import JetStreamContext, api
 from hooks.memory import archive
 from scripts import bus_backup
 from scripts.cli_delegates import delegated_cli
+from scripts.events import nats_batch
 from tests.events import nats_server
 
 pytestmark = pytest.mark.unit
@@ -74,10 +75,17 @@ async def _seed(url: str) -> None:
 
 @pytest.fixture
 def source(tmp_path: Path) -> Iterator[str]:
-    """A server whose backup user may do the two calls on the two named streams alone; yields its address and port."""
-    allowed = [f"$JS.API.STREAM.{call}.{name}" for call in ("INFO", "MSG.GET") for name in NAMES]
+    """A server whose backup user may only read the two named streams; yields its address and port."""
+    calls = ("$JS.API.STREAM.INFO.{}", "$JS.API.STREAM.MSG.GET.{}", "$JS.API.CONSUMER.CREATE.{}")
+    calls = (*calls, "$JS.API.CONSUMER.DELETE.{}.*", "$JS.FC.{}.>")
+    allowed = [call.format(name) for call in calls for name in NAMES]
     permissions = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX_BACKUP.>"]}}
-    users = [{"user": "admin", "password": LOGIN}, {"user": "backup", "password": LOGIN, "permissions": permissions}]
+    single = {**permissions, "publish": {"allow": [subject for subject in allowed if ".STREAM." in subject]}}
+    users = [
+        {"user": "admin", "password": LOGIN},
+        {"user": "backup", "password": LOGIN, "permissions": permissions},
+        {"user": "single", "password": LOGIN, "permissions": single},
+    ]
     settings = {
         "jetstream": {"store_dir": str(tmp_path / "source"), "max_file_store": nats_server.STORE_LIMIT},
         "authorization": {"users": users},
@@ -148,6 +156,17 @@ def test_a_run_stores_a_copy_restores_it_and_ends_ok(live: Bucket, capsys: pytes
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
+def test_a_login_the_server_refuses_a_reader_still_gets_a_whole_copy(
+    source: str, live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://single:{LOGIN}@{source}")
+    monkeypatch.setattr(nats_batch, "TIMEOUT_S", 0.5)
+    code, lines = _ended(capsys, "run")
+    assert (code, lines[:-1]) == (0, COUNTS)
+    assert lines[-1].endswith(" restored, 2 streams, 3 messages")
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
 def test_a_kept_copy_is_restored_again_without_the_live_server(
     live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -184,6 +203,18 @@ def test_a_stream_the_server_lost_fails_the_run(
     monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://admin:{LOGIN}@{source}")
     monkeypatch.setenv("AGENTIHOOKS_BACKUP_STREAMS", "KV_names KV_lost")
     assert _failed(capsys, "run") == "FAILED: there is no stream KV_lost"
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+def test_a_copy_signs_in_with_a_password_its_setting_only_names(
+    source: str, bucket: Bucket, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login = tmp_path / "login"
+    login.write_text(f"backup:{LOGIN}\n")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://{source}")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_CREDENTIALS", str(login))
+    code, _ = _ended(capsys, "run")
+    assert code == 0
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

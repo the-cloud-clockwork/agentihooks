@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.ci_lab import rerun_rows
+from scripts.ci_lab import rerun_rows, retired_checks
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
@@ -24,6 +24,7 @@ SEQUENCE = f"{PREFIX}merged:sequence:"
 CURSORS = f"{PREFIX}merged:cursors"
 REGISTERED = f"{PREFIX}merged:registered"
 LOOKUPS_PER_PASS = 8
+LANE_HELD_MS = 30 * 60_000
 
 
 def _register(redis: Commands, keys: Sequence[str], args: Sequence[Any]) -> int:
@@ -183,6 +184,7 @@ def replay(ports: Ports) -> list[str]:
         exclusive = sorted(set(item.jobs) - owners)
         engine.queue.retain(shared)
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
+        refused = retired_checks.cancel(engine, run, f"replaced by {item.replacement}", journal)
         ports.forget(run)
         lane = f"{s.LANES}{item.repo}|{item.lane}|{int(Priority.QUEUE)}"
         Change(engine.client, _unlane)(keys=[lane], args=[run])
@@ -190,6 +192,7 @@ def replay(ports: Ports) -> list[str]:
         actions.append(
             f"retired {run}: replaced by {item.replacement}, dropped {len(dropped)} pending units, kept {len(shared)} shared jobs"
         )
+        actions += refused
     return actions
 
 
@@ -200,9 +203,23 @@ def retire(ports: Ports) -> list[str]:
     return actions + replay(ports)
 
 
-def overtake(ports: Ports) -> list[str]:
-    """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, so the grade closes
-    on its other units and the push starts. A unit a worker runs or another live grade holds stays."""
+def _dropped(ports: Ports, run: str, head: str, pending: set[str]) -> set[str]:
+    """Drop the pending jobs of a grade that no other live grade holds, with the flake rows they kept, and return
+    them; none while the demand of another live grade cannot be read."""
+    from scripts.ci_lab import scheduler as s
+
+    engine = ports.engine
+    owners = _owners(ports, sorted(engine.client.smembers(s.LIVE) - {run}))
+    if owners is None:
+        return set()
+    own = sorted(pending - owners)
+    return set(rerun_rows.dropped(engine.queue, engine.objects, head, lambda _: engine.queue.retire(own)))
+
+
+def overtake(ports: Ports, now_ms: int) -> list[str]:
+    """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, and every pending
+    unit once that grade is `LANE_HELD_MS` old, so the grade closes on its other units and the push starts. A unit a
+    worker runs or another live grade holds stays."""
     from scripts.ci_lab import scheduler as s
 
     engine = ports.engine
@@ -216,17 +233,20 @@ def overtake(ports: Ports) -> list[str]:
         origin = ports.origins().get(run)
         if origin is None or origin["ref"] or origin["head"] == request["head"]:
             continue
-        pending = {
-            job for job in engine.queue.members(origin["head"], "pending") if job.split(":")[1] in s.MUTATION_KINDS
-        }
-        owners = _owners(ports, sorted(engine.client.smembers(s.LIVE) - {run})) if pending else None
-        dropped = set[str]() if owners is None else set(engine.queue.retire(sorted(pending - owners)))
-        state = engine.grade(run) if dropped else None
+        waiting = engine.queue.members(origin["head"], "pending")
+        state = engine.grade(run) if waiting else None
         if state is None:
+            continue
+        old = now_ms - state.started_ms >= LANE_HELD_MS
+        pending = {job for job in waiting if old or job.split(":")[1] in s.MUTATION_KINDS}
+        dropped = _dropped(ports, run, state.head, pending) if pending else set[str]()
+        if not dropped:
             continue
         for slot in state.units.values():
             if slot.job in dropped:
                 slot.outcome = DROPPED
         engine.save(state)
-        actions.append(f"ended {len(dropped)} pending mutation units of {run}: {request['head']} waits on dev")
+        ended = f"pending units of {run}, live for {LANE_HELD_MS // 60_000} minutes"
+        named = ended if old else f"pending mutation units of {run}"
+        actions.append(f"ended {len(dropped)} {named}: {request['head']} waits on dev")
     return actions

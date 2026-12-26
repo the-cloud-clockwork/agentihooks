@@ -14,7 +14,7 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from scripts.ci_lab import lab_records, verdict_bus
-from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
+from scripts.events.bus import Bus, Delivery, OpensSwarms, StateConflict, StateStore
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
@@ -46,6 +46,7 @@ SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
 WAITING_S = 40.0
+OPEN_S = 20.0
 SAVED_CHANGES = 200
 SWITCH_INTERVAL_S = 0.0005
 DETACHED_THREAD = "hub-detached"
@@ -87,13 +88,10 @@ class HubRunner:
         self._bus = bus
         self._reactors = list(reactors)
         apart = reactors.detached if detach else frozenset[str]()
-        self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | apart]
-        self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
+        self._main = [reactor for reactor in self._reactors if reactor.name not in apart]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
         self._cost = ThreadCost()
-        self._own_loop = threading.Event(), threading.Event()
-        self._own_loop[1].set()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
@@ -115,46 +113,13 @@ class HubRunner:
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
         self._start_detached(batch, timeout_ms)
         self._cost.report(self._loops)
-        return {**self._lanes(batch, timeout_ms), **self._drain()}
+        return {**self._round(self._main, batch, timeout_ms), **self._drain()}
 
     @property
     def at_work(self) -> bool:
         """Whether this hub holds the lease of any reactor."""
         with self._lock:
             return bool(self._holding)
-
-    def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
-        if not self._looped:
-            return self._round(self._main, batch, timeout_ms)
-        ended, gone = self._own_loop = threading.Event(), threading.Event()
-        served: dict[str, list[str]] = {}
-        loop = threading.Thread(target=self._serve_own, args=(ended, gone, served, batch, timeout_ms), daemon=True)
-        try:
-            loop.start()
-            passes = self._round(self._main, batch, timeout_ms)
-            ended.set()
-            loop.join()
-        finally:
-            ended.set()
-        return {**passes, **served}
-
-    def _serve_own(
-        self,
-        ended: threading.Event,
-        gone: threading.Event,
-        served: dict[str, list[str]],
-        batch: int,
-        timeout_ms: int,
-    ) -> None:
-        """Serve the own loop reactors for one pass and say when the loop is gone, which an interrupted join cannot
-        tell. A loop that outlived the stop gives its leases back itself."""
-        try:
-            self._serve(ended, served, batch, timeout_ms)
-        finally:
-            gone.set()
-            if self.stopped.is_set():
-                for reactor in self._looped:
-                    self._give_back(reactor.name)
 
     def _start_detached(self, batch: int, timeout_ms: int) -> None:
         for reactor in self._detached:
@@ -200,20 +165,6 @@ class HubRunner:
         with self._served_lock:
             drained, self._detached_served = self._detached_served, {}
         return drained
-
-    def _serve(self, ended: threading.Event, served: dict[str, list[str]], batch: int, timeout_ms: int) -> None:
-        """Serve the own loop reactors round after round until the main lane has ended.
-
-        A round of only standby or failed passes rests the idle wait first, and a reactor that stays on standby is
-        reported once.
-        """
-        while True:
-            passes = self._round(self._looped, batch, timeout_ms)
-            for name, outcomes in passes.items():
-                if name not in served or outcomes != ["standby"]:
-                    served.setdefault(name, []).extend(outcomes)
-            if _rested(ended, passes):
-                return
 
     def _round(self, reactors: list[Reactor], batch: int, timeout_ms: int) -> dict[str, list[str]]:
         passes = {}
@@ -279,20 +230,15 @@ class HubRunner:
     def stop(self) -> None:
         """Stop the hub and release its singleton leases. Each detached loop gives its own back as it ends; one still
         running after a bounded join keeps its lease, which expires on its own instead of letting another replica run
-        beside it. The own loop reactors share one thread, so all their leases stay while one of them is at work."""
-        ended, gone = self._own_loop
+        beside it."""
         with self._lock:
             self.stopped.set()
             self._holding.clear()
-        ended.set()
         deadline = monotonic() + IDLE_S
         for loop in self._loops.values():
             loop.join(max(0.0, deadline - monotonic()))
-        kept = set(self._loops)
-        if not gone.wait(max(0.0, deadline - monotonic())):
-            kept |= {reactor.name for reactor in self._looped}
         for name in self._leases:
-            if name not in kept:
+            if name not in self._loops:
                 self._give_back(name)
 
     def _give_back(self, name: str) -> None:
@@ -386,7 +332,7 @@ def _resting(passes: dict[str, list[str]]) -> bool:
     )
 
 
-def _rested(ended: threading.Event, passes: dict[str, list[str]], quiet: float = 0.0) -> bool:
+def _rested(ended: threading.Event, passes: dict[str, list[str]], quiet: float) -> bool:
     return ended.wait(IDLE_S if _resting(passes) else quiet)
 
 
@@ -473,6 +419,28 @@ def _interrupted(*_: object) -> NoReturn:
     sys.exit(0)
 
 
+def report_ready(bus: Bus, serving: str | None) -> None:
+    """Open the bus of every swarm, so the first read waits for none, then create the serving file. A swarm that stays
+    closed is named and never keeps the hub from turning ready."""
+    if isinstance(bus, OpensSwarms):
+        began = monotonic()
+        try:
+            closed = bus.open_swarms(OPEN_S)
+        except Exception:
+            print("hub: the swarms are not opened before the first read", file=sys.stderr)
+            traceback.print_exc()
+        else:
+            for swarm, reason in closed.items():
+                print(f"hub: the bus of swarm {swarm!r} is not open yet: {reason}", file=sys.stderr)
+            took = f"{monotonic() - began:.1f} seconds"
+            said = (
+                f"swarms not open after {took}: {len(closed)}" if closed else f"opened the bus of every swarm in {took}"
+            )
+            print(f"hub: {said}", file=sys.stderr)
+    if serving:
+        Path(serving).touch()
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks hub")
     parser.add_argument("action", choices=("run",))
@@ -508,8 +476,7 @@ def main(argv: list[str]) -> int:
     slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
-    if serving:
-        Path(serving).touch()
+    report_ready(bus, serving)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)

@@ -19,7 +19,6 @@ NON_GATING: dict[str, str] = {
     "access-audit.yml": "audits collaborators and installed apps and alerts only on unapproved or unreadable access",
     "ci-lab-image.yml": "builds, smokes and publishes the CI lab image",
     "count-record.yml": "records the dev suite test count that later pull request bases read",
-    "coverage-stability.yml": "compares the measured lines of the newest dev commit's finished runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
     "dev-push.yml": "runs the short set, publishes the dev images and starts the gate, which grades the full suite",
     "pages.yml": "republishes the docs site and its dev log page, which grade no code and ship in no release",

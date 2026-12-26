@@ -33,6 +33,16 @@ def _bus(config: BusConfig):
     return bus
 
 
+def _forked() -> None:
+    """The lock is made anew too: a thread of the parent may have held it."""
+    global _lock
+    _lock = Lock()
+    _bus.cache_clear()
+
+
+state.after_fork(_forked)
+
+
 def backend(environ: Mapping[str, str] = os.environ) -> str:
     chosen = environ.get(BACKEND_ENV)
     return state.backend({state.BACKEND_ENV: chosen} if chosen else environ)

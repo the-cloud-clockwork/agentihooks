@@ -1,9 +1,10 @@
 """Hive agent token issue reads a placement the hub, the controller or the ledger wrote, never only the agent's row."""
 
 import importlib
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from fnmatch import fnmatchcase
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,9 @@ from unittest.mock import Mock, patch
 import pytest
 
 from scripts.events.bus import StateConflict
+from scripts.feature_checks import refused_agent_token
 from scripts.hive import auth, hive_state
+from scripts.swarm import fresh_proof
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger.api import routes
@@ -31,6 +34,7 @@ SLUG = "sw"
 WORKER = "engineer@a1b2c3-0001"
 SECOND = "engineer@a1b2c3-0003"
 MASTER = "master@a1b2c3-0002"
+MALFORMED = (f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line")
 SWITCH = "AGENTIHOOKS_HIVE_PLACEMENTS"
 
 
@@ -50,6 +54,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[RedisStore]:
 
     monkeypatch.delenv(SWITCH, raising=False)
     placements().logged.cache_clear()
+    placements().unsaid.cache_clear()
     held = RedisStore(StoreDouble())
     held.names.adopt(SLUG, "a1b2c3", "", "")
     for name in (WORKER, SECOND, MASTER):
@@ -167,6 +172,88 @@ def test_enforced_an_unplaced_master_needs_a_master_member_and_an_unplaced_worke
     run(store, WORKER, OWNER)
     assert authority.hive_agent(FORGER, SLUG, MASTER) is False
     assert authority.hive_agent(OWNER, SLUG, WORKER) is False
+
+
+def listed_by_member(store: RedisStore, name: str) -> None:
+    """An agent row the member's own login wrote, under a name no launch takes."""
+    row = json.dumps(asdict(AgentRecord(name, "eng", "t1", hive=OWNER)))
+    store.redis.hset(store.key(SLUG, "agents"), name, row)
+
+
+def refused_twice(member: str, name: str) -> None:
+    for _ in range(2):
+        with pytest.raises(APIError) as refused:
+            ask_token(member, SLUG, name)
+        assert (refused.value.status, str(refused.value)) == (403, REFUSED)
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_enforced_a_token_refused_for_a_missing_placement_prints_one_line(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(SWITCH, "enforce")
+    run(store, WORKER, OWNER)
+    run(store, SECOND, OWNER, seat="eng-2@sw")
+    refused_twice(OWNER, WORKER)
+    refused_twice(OWNER, SECOND)
+    placements().place(store, SLUG, WORKER, FORGER)
+    refused_twice(OWNER, WORKER)
+    assert capsys.readouterr().err == "".join(
+        f"hive agent token: refused {OWNER} the token of {name} in {SLUG}, no placement names its hive\n"
+        for name in (WORKER, SECOND)
+    )
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+@pytest.mark.parametrize("setting", ["", "enforce"])
+def test_a_token_refused_for_a_placement_on_another_hive_prints_one_line_with_that_hive(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], setting: str
+) -> None:
+    monkeypatch.setenv(SWITCH, setting)
+    run(store, WORKER, OWNER)
+    placements().place(store, SLUG, WORKER, OWNER)
+    assert ask_token(OWNER, SLUG, WORKER) == f"{OWNER} {SLUG} {WORKER}"
+    assert capsys.readouterr().err == ""
+    rewrite(store, SLUG, WORKER, FORGER)
+    refused_twice(FORGER, WORKER)
+    line = f"hive agent token: refused {FORGER} the token of {WORKER} in {SLUG}, its placement names {OWNER}\n"
+    assert capsys.readouterr().err == line
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_a_refusal_never_prints_a_name_that_is_no_agent_name(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(SWITCH, "enforce")
+    for name in MALFORMED:
+        listed_by_member(store, name)
+        refused_twice(OWNER, name)
+    assert capsys.readouterr().err == (
+        f"hive agent token: refused {OWNER} the token of an agent with a malformed name in {SLUG}, "
+        "no placement names its hive\n"
+    )
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_the_line_for_an_allowed_agent_never_prints_a_name_that_is_no_agent_name(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in MALFORMED:
+        listed_by_member(store, name)
+        assert ask_token(OWNER, SLUG, name) == f"{OWNER} {SLUG} {name}"
+    assert capsys.readouterr().err == (
+        f"hive agent token: no placement names the hive of an agent with a malformed name in {SLUG}, only its agent "
+        f"record names {OWNER}; AGENTIHOOKS_HIVE_PLACEMENTS=enforce refuses it\n"
+    )
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_the_live_check_fails_once_a_refusal_is_silent(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = refused_agent_token.told
+    assert fresh_proof.CHECKS["refused-agent-token-line"] is check
+    assert [check() for _ in range(2)] == [True, True]
+    monkeypatch.setattr(placements(), "refused", Mock())
+    assert check() is False
 
 
 @pytest.mark.feature("hive-agent-token-placement")

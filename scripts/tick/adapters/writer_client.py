@@ -5,6 +5,7 @@ import functools
 import importlib
 import io
 import json
+import os
 import socket
 import sys
 import urllib.error
@@ -16,6 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
+from scripts import proof_own_ledger
 from scripts.swarm import timing
 from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.api import client as api_client
@@ -65,7 +67,10 @@ def socket_path() -> Path:
 
 
 def connected(timeout: float, where: Path | None = None) -> socket.socket:
-    """A connection to the host's ledger writer."""
+    """A connection to the host's ledger writer, which works on the live ledger whatever folder its caller names; refused
+    to a proof on its own ledger."""
+    if proof_own_ledger.own(os.environ):
+        raise ConnectionRefusedError("this proof session works on its own ledger, not on this host's")
     sock = socket.socket(socket.AF_UNIX)
     sock.settimeout(timeout)
     try:

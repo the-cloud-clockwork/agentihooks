@@ -29,6 +29,7 @@ from hooks.common import inject_context, log
 from scripts.claude_config import claude_home
 
 MAX_AGE_SECONDS = 24 * 3600
+CANARY = "Profile binding canary:"
 TOLD = "rules-told"
 TOLD_SECONDS = 7 * 24 * 3600
 
@@ -85,10 +86,21 @@ def home_rules(home: Path) -> str:
 
 
 def _content(home: Path) -> str:
-    """The digest a rendered home that keeps its doctrine on demand is named by, "" for any other home."""
+    """The digest of what a session reads in a rendered home that keeps its doctrine on demand, "" for any other home.
+
+    The name of the home and its canary are new with each render, so they are left out.
+    """
+    from hooks.context.doctrine_triggers import INDEX
+
     if home_profile(home) is None or not disclosed(home):
         return ""
-    return home.resolve().parent.name.partition("-")[0]
+    own = home.resolve()
+    read = hashlib.sha256()
+    documents = sorted((own / INDEX.parent / "docs").iterdir())
+    for file in (own / "CLAUDE.md", *documents, *sorted(own.glob("skills/*/SKILL.md"))):
+        lines = file.read_text(encoding="utf-8", errors="replace").replace(own.parent.name, "").splitlines()
+        read.update("\n".join(line for line in lines if not line.startswith(CANARY)).encode())
+    return read.hexdigest()
 
 
 def _knows(session_id: str, content: str) -> bool:

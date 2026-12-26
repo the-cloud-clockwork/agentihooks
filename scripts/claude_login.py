@@ -49,6 +49,15 @@ SLOT_NEEDS_MASTER = "--slot picks a master login slot and needs --master"
 LISTED = "slot {number}: {account}, {state}, 5h {five:.0f}% used, 7d {week:.0f}% used"
 NONE_STORED = "no master claude ai login is stored: run agentihooks claude login --master"
 REMOVED = "master login slot {number} ({account}) removed"
+SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
+READ_ONLY = ", read only"
+RENEW_NEEDS_MASTER = "--renew signs in a master login slot again and needs --master"
+RENEW_STORES = "--renew stores the new login in OpenBao and takes no --no-openbao"
+RENEW_ALONE = "--renew stands alone and takes no --sync, --list or --remove"
+UNCHANGED = "master login slot {number} is unchanged: {reason}"
+SYNC_NEEDS_MASTER = "--sync brings a master login slot and its record to one login and needs --master"
+READ_NEEDS_SYNC = "--read only names the way of a sync and needs --sync"
+NO_STORE = "OPENBAO_URL and OPENBAO_TOKEN are not set: the master login has no record to sync with"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
 
@@ -165,6 +174,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--provenance", type=int, metavar="SLOT")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--remove", type=int, metavar="SLOT")
+    parser.add_argument("--sync", action="store_true")
+    parser.add_argument("--read", action="store_true")
+    parser.add_argument("--renew", action="store_true")
     store = parser.add_mutually_exclusive_group()
     store.add_argument("--openbao", action="store_true", default=None)
     store.add_argument("--no-openbao", dest="openbao", action="store_false")
@@ -176,6 +188,16 @@ def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         parser.error(MASTER_SLUG)
     if options.slot is not None and not options.master:
         parser.error(SLOT_NEEDS_MASTER)
+    if options.renew and not options.master:
+        parser.error(RENEW_NEEDS_MASTER)
+    if options.renew and options.openbao is False:
+        parser.error(RENEW_STORES)
+    if options.renew and (options.sync or options.list or options.remove is not None):
+        parser.error(RENEW_ALONE)
+    if options.sync and not options.master:
+        parser.error(SYNC_NEEDS_MASTER)
+    if options.read and not options.sync:
+        parser.error(READ_NEEDS_SYNC)
 
 
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:
@@ -253,7 +275,7 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     if bao is not None:
         print(term_colors.blue(STEP_RECOVERY))
         try:
-            login.publish(bao, target, epoch)
+            login.publish(bao, target, epoch, replace=True)
         except openbao_kv.OpenBaoError as exc:
             _fail(str(exc))
             return 1
@@ -293,6 +315,44 @@ def provenance(number: int) -> int:
     return 0
 
 
+def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
+    """Bring one slot of this machine and its OpenBao record to one login and print the way taken, keys never."""
+    from scripts import master_claude_login as login
+
+    number = number or login.slot()
+    if number not in login.numbers():
+        _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+        return 2
+    if openbao_kv.from_env(environ) is None:
+        _fail(NO_STORE)
+        return 1
+    found = login.sync(environ, number, read)
+    here, kept = login.marks(openbao_kv.from_env(environ), number)
+    account = login.login_account(number) or "unknown"
+    mode = READ_ONLY if read else ""
+    print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
+    return int(found in (login.FAILED, login.OTHER, login.UNREAD))
+
+
+def renewing(number: int | None, environ: Mapping[str, str], console: Console) -> int:
+    """Sign one slot in again under its live holders: by the person at this terminal, else in the browser that holds
+    the account. The link native Claude prints is shown only on a terminal."""
+    from scripts import master_claude_login as login
+    from scripts import master_login_renewal as renewal
+
+    number = login.slot() if number is None else number
+    if number not in login.numbers():
+        _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+        return 2
+    attended = console.tty() and sys.stdout.isatty()
+    try:
+        print(renewal.renew(number, environ, renewal.by_hand if attended else renewal.by_browser))
+    except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+        _fail(UNCHANGED.format(number=number, reason=exc))
+        return 1
+    return 0
+
+
 def removal(number: int, openbao: bool | None, environ: Mapping[str, str], deps: Deps) -> int:
     from scripts import master_claude_login as login
 
@@ -326,6 +386,10 @@ def main(
         return listing()
     if options.remove is not None:
         return removal(options.remove, options.openbao, environ, Deps(console=console, opener=opener))
+    if options.master and options.sync:
+        return syncing(options.slot, options.read, environ)
+    if options.renew:
+        return renewing(options.slot, environ, console)
     if options.master:
         return master(options.openbao, environ, Deps(console=console, opener=opener), options.slot)
     raw = _raw_slug(options.slug, console, parser)

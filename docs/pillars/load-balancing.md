@@ -683,12 +683,9 @@ Claude Code sessions see their own remaining quota in a banner built by
 printed with that spelling:
 
 ```text
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  ATTENTION TO QOUTA USAGE                                                    ║
-╠══════════════════════════════════════════════════════════════════════════════╣
-║  5H REMAINING: 96% | resets in 1h59m                                         ║
-║  7D REMAINING: 23% | resets Sun 11:00 UTC                                    ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+ATTENTION TO QOUTA USAGE
+5H REMAINING: 96% | resets in 1h59m
+7D REMAINING: 23% | resets Sun 11:00 UTC
 ```
 
 | When | Injected |

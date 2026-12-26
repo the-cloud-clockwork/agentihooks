@@ -110,11 +110,11 @@ def test_routing_uses_the_newest_fleet_observation_over_a_stale_local_cache(worl
     world.publish(EXHAUSTED)
     world.publish(STALE_FULL)
     world.publish(INPUTS["spare"], account=SPARE)
-    stale_local = replace(world.quota.latest(ACCOUNT, HARNESS), five_used=0.0, observed_ms=120000).probe()
+    stale_local = replace(world.quota.latest(ACCOUNT, HARNESS), week_used=10.0, observed_ms=120000).probe()
     monkeypatch.setattr(balancer, "cached_observations", lambda: [(120.0, stale_local)])
     fleet = quota.latest_all(world.store.redis, HARNESS)
     others = qp._other_accounts({}, [(found.observed_ms / 1000, found.probe()) for found in fleet.values()])
-    assert {c.account: c.five_used for c in others} == {ACCOUNT: 100.0, SPARE: 20.0}
+    assert {c.account: c.week_used for c in others} == {ACCOUNT: 100.0, SPARE: 30.0}
     decision = qp.decide(
         account="spent",
         week_used=100.0,

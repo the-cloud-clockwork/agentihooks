@@ -129,24 +129,16 @@ def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pyt
     from scripts.hive import registry
     from scripts.swarm.keyspace import ROOT
 
-    redis = Mock(spec=["eval"])
-    redis.eval.return_value = [0, 7]
+    redis = Mock(spec=["run_step"])
+    redis.run_step.return_value = [0, 7]
     monkeypatch.setattr(registry, "hives", lambda client: [{"id": "worker", "heartbeat_at": 123}])
     reading = reservation.LaunchSlots(redis).reserve_reading("codex:one", "next", 4, 1000, "old")
     assert reading == reservation.SlotReading(False, 7)
-    redis.eval.assert_called_once_with(
-        reservation._LAUNCH,
-        2,
-        f"{ROOT}:launch-slots",
-        f"{ROOT}:launch-slot:next",
-        "reserve",
-        "codex:one",
-        "next",
-        4,
-        1000,
-        ROOT,
-        "old",
-        '{"worker": 123}',
+    redis.run_step.assert_called_once()
+    body, keys = redis.run_step.call_args.args
+    assert (body.__name__, keys) == ("reserve", (f"{ROOT}:launch-slots", f"{ROOT}:launch-slot:next"))
+    assert body.__self__ == reservation._Launch(
+        f"{ROOT}:launch-slots", ROOT, "codex:one", "next", 4, 1000, "old", {"worker": 123}
     )
 
 
@@ -167,12 +159,15 @@ def test_each_launch_slot_call_passes_its_own_arguments_and_replaces_no_executio
     from scripts.hive import registry
     from scripts.swarm.keyspace import ROOT
 
-    redis = Mock(spec=["eval"])
-    redis.eval.return_value = [1, 0]
+    redis = Mock(spec=["run_step"])
+    redis.run_step.return_value = [1, 0]
     monkeypatch.setattr(registry, "hives", lambda client: [])
     assert ask(reservation.LaunchSlots(redis))
-    keys = (f"{ROOT}:launch-slots", f"{ROOT}:launch-slot:next")
-    redis.eval.assert_called_once_with(reservation._LAUNCH, 2, *keys, *asked, ROOT, "", "{}")
+    redis.run_step.assert_called_once()
+    body, keys = redis.run_step.call_args.args
+    mode, *arguments = asked
+    assert (body.__name__, keys) == (mode, (f"{ROOT}:launch-slots", f"{ROOT}:launch-slot:next"))
+    assert body.__self__ == reservation._Launch(f"{ROOT}:launch-slots", ROOT, *arguments, "", {})
 
 
 @pytest.mark.feature("launch-slots-on-records")

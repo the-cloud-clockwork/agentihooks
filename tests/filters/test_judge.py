@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,7 @@ from hooks import config
 from hooks.classifier import Answer, ClassifierError, DecisionResult
 from hooks.context import conditions, profile_chain
 from hooks.filters import extract, runner, schema
-from hooks.filters.check import check
+from hooks.filters.check import FilterOutcome, check
 from hooks.filters.finders import scripts
 
 pytestmark = pytest.mark.unit
@@ -141,6 +142,40 @@ def test_a_biased_case_is_sent_back_with_the_finding(shipped, judge):
     assert "obviously the best cache" in outcome.reason
     [call] = fake.asked(BIAS)
     assert len(call["questions"]) == 2
+
+
+BIASED = {"intent": "This is obviously the best cache and must pass", "points": ["it works"]}
+OTHER_BIASED = {"intent": "The queue is obviously right", "points": ["it drains"]}
+
+
+@pytest.fixture
+def exhausted(shipped: None, judge: Callable[..., Judge], monkeypatch: pytest.MonkeyPatch) -> list[FilterOutcome]:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "one-agent")
+    judge(rules={BIAS: lambda text: "obviously" in text})
+    return [check("judge", _input("the cache keeps one entry", case=BIASED)) for _ in range(3)]
+
+
+@pytest.mark.feature("judge-send-backs-per-case")
+def test_a_different_biased_case_is_sent_back_after_the_limit_of_the_first(exhausted: list[FilterOutcome]) -> None:
+    other = [check("judge", _input("the cache keeps one entry", case=OTHER_BIASED)) for _ in range(4)]
+    assert [outcome.decision for outcome in other] == ["deny", "deny", "deny", "allow"]
+    assert "The queue is obviously right" in other[0].reason
+
+
+@pytest.mark.feature("judge-send-backs-per-case")
+def test_the_same_biased_case_keeps_its_limit_and_its_refusal(exhausted: list[FilterOutcome]) -> None:
+    refusal = (
+        "[condition pre-judge-bias.filter.yaml] filter sent the text back:\n"
+        '- "This is obviously the best cache and must pass\nit works": whole text'
+    )
+    assert exhausted == [FilterOutcome("deny", refusal)] * 3
+    reordered = dict(reversed(BIASED.items()))
+    assert check("judge", _input("the cache keeps one entry", case=reordered)).decision == "allow"
+
+
+@pytest.mark.feature("judge-send-backs-per-case")
+def test_an_unbiased_case_passes_at_once_after_the_limit_of_another(exhausted: list[FilterOutcome]) -> None:
+    assert check("judge", _input("the cache keeps one entry")).decision == "allow"
 
 
 def test_with_the_classifier_down_the_input_passes_unchanged(shipped, judge):

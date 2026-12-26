@@ -610,6 +610,23 @@ class TestDoneLandedByPush(WtBase):
         self.assertTrue(self._on_origin("rebased"))
         self.assertIn("remote branch 'rebased' holds commits that are not on origin/dev", result.stderr)
 
+    @pytest.mark.feature("landed-branch-leaves-github")
+    def test_done_hands_the_published_branch_to_the_landed_check(self) -> None:
+        for flags in ((), ("--pushed",)):
+            with self.subTest(flags=flags):
+                dest = self._published(f"handed{len(flags)}")
+                _git(dest, "commit", "--quiet", "--amend", "-m", "work, rebased", env=self.gitenv)
+                _git(dest, "push", "--quiet", "origin", "HEAD:dev", env=self.gitenv)
+                asked = Path(self.tmp) / "asked"
+                stub = self.bin / "agentihooks"
+                stub.write_text(f'#!{BASH}\n[[ "$1" != gc ]] || echo "$*" > "{asked}"\n')
+                stub.chmod(0o755)
+                result = self.run_wt("done", dest.name, "--repo", str(self.primary), *flags)
+                stub.unlink()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(dest.exists())
+                self.assertEqual(asked.read_text(), f"gc --landed {self.primary} --branch {dest.name} --enforce\n")
+
     @pytest.mark.feature("worktree-done-landed-by-push")
     def test_done_never_deletes_a_protected_branch_the_landed_branch_follows(self) -> None:
         for upstream in ("dev", "main", "master", "v1", "trunk"):

@@ -2,8 +2,8 @@
   "id": "backend-master-transfer",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-backend-master-attach",
-  "behaviour": "A master launched in seat two or up, by the tick's fill or by master up beside a live front door, becomes the successor of the newest handoff transfer of its seat and carries it on the launch task, so its confirm handoff is accepted; an older transfer no occupant took is never picked up and the front door's transfer stays as it was. A launch refused for room gives the transfer back, any other failed launch and a master retired because it never started record the failed binding and leave a retry the next launch takes, and a launch whose session may be alive keeps it. The fresh session check backend-master-attach fails when either launch drops the transfer or a failed launch keeps it.",
-  "seam": "scripts.swarm_v2.master_fill.launch, place and retire_stuck and the master up command over a fake runtime and the stored handoff transfers; fresh_proof.CHECKS",
+  "behaviour": "A master launched in seat two or up, by the tick's fill or by master up beside a live front door, becomes the successor of the newest handoff transfer of its seat and carries it on the launch task, so its confirm handoff is accepted; an older transfer no occupant took is never picked up and the front door's transfer stays as it was. A launch refused for room gives the transfer back, any other failed launch and a master retired because it never started record the failed binding and leave a retry the next launch takes, and a launch whose session may be alive keeps it. The fresh session check backend-master-attach fails when either launch drops the transfer or a failed launch keeps it, and when the front door, a backend master or a slave drops a launch that reached its hive before the store went silent, or keeps one a later report of that hive leaves out.",
+  "seam": "scripts.swarm_v2.master_fill.launch, place and retire_stuck and the master up command, scripts.tick.steps.masters and scripts.swarm_v2.slave_seats over a fake runtime and the stored handoff transfers; fresh_proof.CHECKS",
   "tests": [
     "tests/swarm/test_backend_master_attach.py::test_a_filled_backend_master_confirms_the_handoff_its_predecessor_left",
     "tests/swarm/test_backend_master_attach.py::test_a_backend_master_takes_no_older_handoff_once_the_newest_was_taken",
@@ -13,6 +13,7 @@
     "tests/swarm/test_backend_master_attach.py::test_a_backend_launch_drops_a_remote_session_once_a_report_after_the_call_ended_leaves_it_out",
     "tests/swarm/test_backend_master_attach.py::test_a_new_master_whose_spawn_opened_a_session_on_another_hive_with_no_report_since_is_kept",
     "tests/swarm/test_backend_master_attach.py::test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer",
+    "tests/swarm/test_backend_master_attach.py::test_the_fresh_session_check_fails_when_a_launch_judges_a_silent_store_by_the_live_names_alone",
     "tests/swarm/test_master_launch.py::test_a_new_master_beside_a_live_front_door_confirms_the_handoff_left_in_its_seat"
   ]
 }

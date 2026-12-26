@@ -67,8 +67,13 @@ to its rendered master profile, as a standalone session on a stored login
 does. What an older version copied into the login folder is set aside beside
 it as `copy-<time>`, never deleted, and not while another holder may still be
 running inside it. A master launched from an order on an explicit subscription
-or API route takes the login too. The front door alone registers Remote Control,
-as `master 1 · <slug>`, the Doctor's included. `CLAUDE_CONFIG_DIR` points at the
+or API route takes the login too. Every Claude master registers Remote Control at
+its launch and its resume, titled with its own seat number: the front door as
+`master 1 · <slug>`, the Doctor's included, the next as `master 2 · <slug>` and so
+on, so a phone reaches each of them. A running master gets it at its next normal
+recycle. The swarm gives none to a slave, a worker, a Codex master or a master whose
+launch landed on a token or the API. The fresh session check
+`master-remote-control-seats` reads the same. `CLAUDE_CONFIG_DIR` points at the
 session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
 the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
@@ -92,6 +97,7 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 its account, the live master holding it and its five hour and week usage; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
+`--renew` is the form for a held slot, see [below](#sign-in-again-while-sessions-run).
 
 Every master of a hive uses one current slot, and several masters share it. They
 stay on it until 98% of its week is used, or `AGENTIHOOKS_HANDOFF_WEEK_PCT` when
@@ -154,11 +160,188 @@ At 98% of the week the quota policy hands the master's seat off, and the success
 runs the same chain on the next slot with room. The five hour window never moves a
 seat.
 
-Each claim takes an epoch above the one stored in OpenBao. With `--openbao`, and
-at each master launch and Stop where `OPENBAO_URL` and `OPENBAO_TOKEN` are set,
-the latest grant native Claude saved is copied to that slot's record with its
-owner epoch, never replacing a newer copy; a launch whose home has no login
-restores it from there.
+### One login in OpenBao
+
+The record of a slot in OpenBao is the login of that slot for every machine. Two
+logins are ordered by their own dates: the end date of the sign in first, which
+only a new sign in moves, then the end of the access, which each renewal moves.
+The holder epoch of a claim is kept in the record for the provenance file and
+orders nothing: a newer login of any machine is published, and an older login
+never replaces a newer one, in the record or in a slot folder, forced or not.
+The record is compared and written in one check-and-set step, so a login another
+machine published in between is not replaced either. A login saved without its
+sign in end date is ordered by the end of its access alone. Taking the stored
+login keeps every other entry of the login file.
+
+The record names its `renewer`, the machine that published the login. That
+machine holds the login whole. Every other machine holds it without the renewal
+key, so its Claude Code cannot renew, cannot be refused and cannot empty the
+login file; a record that names no renewer is restored whole.
+
+With `OPENBAO_URL` and `OPENBAO_TOKEN` set, a slot and its record are brought to
+one login at each master launch, at each Stop of a session on the slot, and by:
+
+```bash
+agentihooks claude login --master --sync --slot 1 --read
+agentihooks claude login --master --sync --slot 1
+```
+
+The sync publishes a newer local login that carries its renewal key, or takes
+the stored one this machine should hold, also while masters and slaves hold the
+slot: the file is replaced in one step and a running session reads it again.
+`--read` changes nothing. Each prints one line with the way, `publish`, `take`
+or `current`, and for the slot here and for the record a short digest of the
+access key and the time that access ends, never a key:
+
+```text
+master login slot 1 (operatoratexample_com): publish, read only; here 3f9a1c0b77d2 access ends 2026-12-26T22:58:08Z; stored 914479f125bb access ends 2026-12-26T15:03:06Z
+```
+
+Exit 1 with the way `not published` means the record could not be written, and
+with `another account, left alone` that the slot here and its record hold logins
+of two accounts: neither replaces the other, and only a sign in with
+`agentihooks claude login --master --slot N` puts another account into a record.
+Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
+a record that could not be read ends it with `record not read`, exit 1, and no
+change. `--read` needs `--sync`, `--sync` needs `--master`, and a slot outside
+1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` exits 2.
+
+```bash
+python -m scripts.feature_checks.master_login_one_store
+```
+
+The live check reads every slot that holds a login file on the machine against
+its record and prints one line a slot, digests and times only. It exits 1 when a
+slot holds the renewal key though the record names another renewer, holds a
+login file without an access key while the record holds a login, holds a
+login whose access ended while the record holds a newer one, or holds a login
+whose access ended while a session on the machine reads it. A slot whose access
+ended with no session on it reads `ended`, never `ok`, and does not fail the
+check.
+Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
+login file on the machine is left alone; a launch restores it from the record.
+
+### Sign in again while sessions run
+
+```bash
+agentihooks claude login --master --renew --slot 1
+```
+
+Native Claude signs in within a private folder beside the slot, `renew` in the slot's
+root, so masters and slaves keep running on the slot. The new login is stored only
+when all of this holds:
+
+- it belongs to the account of the slot;
+- `claude auth status --text` reads it as a Claude account and the service answers one
+  short turn on it, or names the usage limit of the account;
+- its sign in ends later than the one of the slot and the one of the record.
+
+It then goes to the record the way every login does, this machine becomes its renewer,
+and the slot takes it at once. Every other machine takes it at its next sync. The
+command needs `OPENBAO_URL` and `OPENBAO_TOKEN`, and a login of the slot on this
+machine. Without `--slot` it renews the slot in use.
+
+On a terminal native Claude shows its link to the person there. Without one, the page is
+clicked in the browser of the account, as the next section describes, and the link is
+printed nowhere. A captcha or a signed out browser needs a person: run the command on a
+terminal.
+
+Every other end removes the private folder, leaves the slot, its holders and the record
+as they were, and exits 1 with one line:
+
+```text
+agentihooks claude login: master login slot 1 is unchanged: the browser authorization ended in captcha
+```
+
+One renewal runs at a time on a machine. What a killed one left is removed by the next.
+
+### One renewer at a time
+
+Claude Code renews a login by itself when its access ends within five minutes,
+and it empties the login file when the renewal is refused. Two machines that
+send the same renewal key in the same second lose the login of one. So the
+`renewer` of the record is the lock every machine shares: only that machine
+holds the renewal key, and one check-and-set write in OpenBao decides who it
+is. The `renewer` field is a lease: a machine takes the renewal only where no
+machine holds it, when the record names no renewer or the named renewer is
+silent. A renewer is silent when the access of the stored login ends within two
+minutes, or has ended, and the record still holds that login, though the renewer
+should have renewed it from five minutes before the end. Only a machine with a
+session on the slot takes it over, so a workstation that is off hands the renewal
+to the machine that still runs masters, one holder at a time; when the first
+machine is back it takes the login without the renewal key and renews nothing.
+
+The hive service keeps the logins, one pass a minute over every slot that holds
+a login file on the machine:
+
+1. It syncs the slot with its record, as the command does.
+2. While a session on the machine reads the slot, it takes a renewal no machine
+   holds, or one whose renewer is silent, and restores the whole login.
+3. As the renewer of a slot in use here, or of the hive's current slot, it lets
+   Claude Code renew a login whose access ends within five minutes: one small
+   request from a folder of its own, `renewal` beside the slot's `claude`
+   folder, under Claude Code's own lock. It then publishes the renewed login,
+   and every other machine takes it at its next pass, before its copy ends.
+4. A renewal that was refused leaves no empty file: the pass takes the stored
+   login again and does not send the refused key a second time; the slot's
+   `renewal-refused.json` names the login by its dates.
+
+A launch on a slot nobody on the machine holds takes the renewal first when no
+machine holds it, so a slot that lay idle past the end of its access starts on a
+login its Claude Code can renew. A session on a login without renewal key keeps
+sending its access key up to the real end and never empties the file; it reads a
+replaced file by itself, with no restart.
+
+### The authorization page in the browser of the account
+
+`scripts/master_login_browser.py` clicks the authorization page of a new sign in
+with nobody at the keyboard. `authorize(link, account, environ)` returns one
+outcome, and so does the command, which reads the link on stdin so that it stands
+in no argument:
+
+```bash
+python -m scripts.master_login_browser operator@example.com < link-file
+```
+
+The table `login-browsers.json` in a bundle profile names the browser server of
+each account:
+
+```json
+{"operator@example.com": "playwright-ext-operator"}
+```
+
+The server itself is read from the `.mcp.json` of the same profile, and every
+`${NAME}` it refers to must be set where the command runs.
+
+One short Claude session on a pool token gets that one server and five of its
+tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
+page code or reads a file. It opens the link in one tab, reads the account the page
+shows, clicks authorize when it is the right one, and closes its tab. It solves no
+CAPTCHA and never signs out. It reports what it saw, and code decides:
+
+| Outcome | When |
+|---|---|
+| `success` | The page of the right account was clicked and is gone |
+| `captcha` | A CAPTCHA stands in place of the page or came after the click |
+| `signed_out` | Claude ai asks to sign in without a Google button, or Google asks for a password, a code, a phone or another proof, or shows the account as signed out |
+| `wrong_account` | The page shows another account, or none, or Google does not list the account |
+| `browser_not_reachable` | No row or token for the account on this machine, or the browser opened no page |
+| `timeout` | The limit of 300 seconds passed, or the page never came to an authorization |
+
+When claude ai asks to sign in and offers Continue with Google, the session clicks
+that button once and follows Google in the tab or in its small window. It picks the
+entry whose address is exactly the one of the login, only while Google shows it as
+signed in, confirms the question to go on to Claude and then works the authorization
+page. It adds and switches no Google account.
+
+`browser_not_reachable` and `timeout` are worth another try later. `captcha` and
+`signed_out` need a person.
+
+The session is not saved, its output is read from a pipe, and the page snapshots of
+the browser server go to a folder that is removed with it. A link that returns to
+`localhost` shows no code to anyone. A link that ends on a code page has the session
+click its Copy button, so that code passes through the session's context: prefer the
+first kind.
 
 ### Warning before a login ends
 
@@ -234,8 +417,8 @@ Codex rotation.
   folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
   home, so the grant is never copied: every session on that login reads and
   writes one credential store, and a rotated refresh token never leaves a stale
-  second copy behind. Whether native Claude serializes two refreshes that start
-  at the same moment from different config homes is not yet proven live.
+  second copy behind. Two machines never hold the same renewal key; see
+  [One renewer at a time](#one-renewer-at-a-time).
   Conversations are written into the linked folders. A slot folder copied by an
   older version is set aside beside the new one as `copy-<time>`, after its
   session files moved to the linked folders.

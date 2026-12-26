@@ -12,6 +12,7 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
 from scripts.ci_lab.units import Unit
 
@@ -152,8 +153,9 @@ class Queue:
 
     def __init__(self, client: Any) -> None:
         self.client = client
-        self.turn = Lock()
+        self.turn, self.offering = Lock(), Lock()
         self._taken: dict[str, float] = {}
+        self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._enqueue = Change(client, queue_steps.enqueue, self.turn)
         self._drop = Change(client, queue_steps.drop, self.turn)
@@ -164,7 +166,7 @@ class Queue:
         self._finish = Change(client, queue_steps.finish, self.turn)
         self._reap = Change(client, queue_steps.reap, self.turn)
         self._retry = Change(client, queue_steps.retry, self.turn)
-        self._prune = Change(client, queue_steps.prune, self.turn)
+        self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
         self._demote = Change(client, queue_steps.demote, self.turn)
 
@@ -302,6 +304,7 @@ class Queue:
         self._keep(order, read)
         return {job: read[job][1].requirement.slots for job, _ in order if job in read}
 
+    @step("records")
     def _keep(self, order: Sequence[tuple[str, float]], read: dict[str, tuple[float, Job]]) -> None:
         """Read the jobs of order that read does not hold yet and add them to it, each with its score."""
         unread = [(job, score) for job, score in order if job not in read]
@@ -309,6 +312,7 @@ class Queue:
             if record is not None:
                 read[job] = (score, record)
 
+    @step("order")
     def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
         """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
         holds of a pending record changes only together with its score. A lost connection drops all that was kept; what a
@@ -366,6 +370,7 @@ class Queue:
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
+    @step("claim")
     def claim(
         self,
         job: Job,
@@ -375,6 +380,10 @@ class Queue:
         leased_ms: int,
         memory_bytes: int = resources.UNBOUNDED,
     ) -> bool:
+        """Lease the job to the worker; False when it is no longer pending, does not fit the worker's memory or another
+        thread is claiming it now, which asks the store nothing."""
+        if job.id in self._claiming:
+            return False
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
         args = [
             job.id,
@@ -387,16 +396,21 @@ class Queue:
             _job(""),
             max(resources.MEMORY.values()),
         ]
-        won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
-        if won:
-            now = time.monotonic()
-            self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
+        self._claiming.add(job.id)
+        try:
+            won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
+            if won:
+                now = time.monotonic()
+                self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
+        finally:
+            self._claiming.discard(job.id)
         return won
 
     def _held(self) -> list[str]:
         """The records of every leased job, which a claim adds up."""
         return [_job(job) for job in self.leased()]
 
+    @step("tally")
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt. It never waits for
         the queue's turn: it changes only the job's own record, and runs again when another write changed that first."""
@@ -427,9 +441,11 @@ class Queue:
         """Whether the worker holds a live lease on any job."""
         return any(self.client.hget(_job(job), "worker") == worker for job in self.leased())
 
+    @step("offer")
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
-        """Record the free slots a worker offered on its latest lease poll and when."""
-        with self.turn:
+        """Record the free slots a worker offered on its latest lease poll and when. Offers stand in a record no other
+        write of the queue reads or changes, so they take turns among themselves alone."""
+        with self.offering:
             self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:

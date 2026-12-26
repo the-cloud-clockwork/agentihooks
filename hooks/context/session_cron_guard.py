@@ -15,6 +15,12 @@ REFUSAL = (
     '"<prompt>". One shot wakes stay open: agentihooks timer add, ScheduleWakeup, CronCreate with recurring false, '
     "or agentihooks swarm SLUG wait."
 )
+QUICK_REFUSAL = (
+    "A recurring schedule owned by this session is refused because it ends with the session. "
+    'Aim it at your quick swarm seat on the durable scheduler: agentihooks cron add --expr "<cron>" --tz UTC '
+    '--seat {seat} "<prompt>". One shot wakes stay open: agentihooks timer add, ScheduleWakeup or CronCreate with '
+    "recurring false."
+)
 SESSION = "--session"
 SHORTEST = len("--ses")
 
@@ -33,13 +39,19 @@ def refusal(payload: dict[str, Any]) -> str | None:
         refused = _shell(fields.get("command") or fields.get("cmd"))
     else:
         return None
-    return REFUSAL if refused and _seated(payload.get("session_id")) else None
+    return _seated(payload.get("session_id")) if refused else None
 
 
-def _seated(session_id: str | None) -> bool:
-    """Return True when the swarm launched this session under an agent name or it took a master seat by hand."""
+def _seated(session_id: str | None) -> str | None:
+    """The refusal for a session that holds a seat: launched by the swarm, a master seat taken by hand or a quick swarm
+    seat, which is told its own address; None for every other session."""
+    from scripts.quick import member
+
     names = (os.environ.get("AGENTIHOOKS_AGENT_NAME"), str(master_coding.seat(session_id).get("name")))
-    return any(parse(name) is not None for name in names)
+    if any(parse(name) is not None for name in names):
+        return REFUSAL
+    quick = member.find(os.environ)
+    return QUICK_REFUSAL.format(seat=quick.address) if quick else None
 
 
 def _mapping(value: object) -> TypeGuard[dict[str, object]]:

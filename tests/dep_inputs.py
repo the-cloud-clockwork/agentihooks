@@ -15,7 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from functools import cache
 from itertools import islice
 from pathlib import Path
@@ -52,6 +52,7 @@ SKIPPED = (
 TRACED = ".git-trace"
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
 TESTS = "tests/"
+TREES = ("hooks", "scripts", "tests")
 LOADERS = (
     "<frozen importlib",
     f"{os.sep}importlib{os.sep}",
@@ -155,6 +156,19 @@ def read_path(path: str | bytes) -> str | None:
         return None
 
 
+def answered(name: str, root: str) -> bool:
+    """Whether something loaded holds what an import names: the module itself, a value of its package, or for a name
+    outside the trees of the repository the standard library or an installed package."""
+    top, parent = name.partition(".")[0], name.rpartition(".")[0]
+    if top not in TREES and top in sys.modules:
+        first = sys.modules[top]
+        homes = [str(home) for home in (getattr(first, "__file__", None), *getattr(first, "__path__", ()))]
+        if not any(home.startswith(root) and not home[len(root) :].startswith(SKIPPED) for home in homes):
+            return True
+    held = getattr(sys.modules.get(parent), "__dict__", {})
+    return top in sys.stdlib_module_names or sys.modules.get(name) is not None or name.rpartition(".")[2] in held
+
+
 class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
@@ -188,9 +202,9 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
-        self.placed: dict[str, tuple[int, set[str]]] = {}
+        self.placed: dict[str, tuple[int, set[str], dict[str, tuple[str, ...]]]] = {}
         self.preloaded: set[str] = set()
-        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str]]] = {}
+        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str], list[str]]] = {}
         self.named: dict[str, set[str]] = {}
         self.marked: dict[str, set[Reason]] = {}
         machine = (sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), tempfile.gettempdir())
@@ -655,7 +669,7 @@ class DepInputs:
             cached = self.placed.get(path)
             if cached is None or cached[0] != len(asked):
                 names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
-                cached = self.placed[path] = len(asked), self.placed_files(path, names)
+                cached = self.placed[path] = len(asked), self.placed_files(path, names), self.missing(path, names)
         except (OSError, SyntaxError, ValueError):
             return set()
         return cached[1] | {name for name in found if name.startswith(TESTS) and self.file(self.root + name)}
@@ -666,15 +680,29 @@ class DepInputs:
         files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
         return {file for file in files if file.startswith(TESTS) and self.file(self.root + file)}
 
-    def loads(self, path: str) -> list[str]:
+    def missing(self, path: str, names: set[str]) -> dict[str, tuple[str, ...]]:
+        """The files that would hold a module of each name that has none: from the root for a name of the source trees
+        or of tests, else beside the path. Nothing can lie below a module that is a file."""
+        found: dict[str, tuple[str, ...]] = {}
+        for name in names:
+            parts = name.split(".")
+            folder = "" if parts[0] in TREES else f"{os.path.dirname(path)}/"
+            places = [folder + "/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+            files = f"{places[-1]}.py", f"{places[-1]}/__init__.py"
+            held = (*(f"{place}.py" for place in places), files[1])
+            if all(map(str.isidentifier, parts)) and not any(self.file(self.root + file) for file in held):
+                found[name] = files
+        return found
+
+    def loads(self, path: str) -> tuple[list[str], list[str]]:
         """The files under tests that a test module loads: itself, its conftests and packages, the plugins of the
-        command line and every one these reach."""
+        command line and every one these reach. Beside them the files these name that are missing."""
         if not path.startswith(TESTS):
-            return []
+            return [], []
         followed = len(sys.modules), next(reversed(sys.modules), None), sum(map(len, self.named.values()))
         cached = self.loaded.get(path)
         if cached and cached[0] == followed:
-            return cached[1]
+            return cached[1:]
         beside = (
             (parent / name).as_posix() for parent in Path(path).parents for name in ("conftest.py", "__init__.py")
         )
@@ -684,8 +712,10 @@ class DepInputs:
             fresh = self.helpers(pending.pop()) - seen
             pending.extend(fresh)
             seen |= fresh
-        self.loaded[path] = followed, sorted(seen)
-        return self.loaded[path][1]
+        asked = {found for at in seen & self.placed.keys() for found in self.placed[at][2].items()}
+        absent = {file for name, files in asked if not answered(name, self.root) for file in files}
+        self.loaded[path] = followed, sorted(seen), sorted(absent)
+        return self.loaded[path][1:]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_fixture_setup(
@@ -728,6 +758,15 @@ class DepInputs:
             test[1].update(escapes)
             self.finish(item.nodeid)
 
+    @contextmanager
+    def aside(self) -> Iterator[None]:
+        """Keep what a plugin of the harness looks at for itself out of the record of the test that runs."""
+        test, self.current = self.current, [set(), set()]
+        try:
+            yield
+        finally:
+            self.current = test
+
     def kept(self, opened: set[str]) -> dict[str, str]:
         kept = {}
         for full in opened:
@@ -764,8 +803,11 @@ class DepInputs:
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
-        if loaded := self.loads(test.split("::", 1)[0]):
+        loaded, absent = self.loads(test.split("::", 1)[0])
+        if loaded:
             found["loaded"] = loaded
+        if absent:
+            found["absent"] = absent
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:

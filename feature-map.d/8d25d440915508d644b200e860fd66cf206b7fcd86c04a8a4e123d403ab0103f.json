@@ -1,0 +1,12 @@
+{
+  "id": "mcp-server-memory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tool-server-skill-memory",
+  "behaviour": "The shared MCP server reads a profile home on one thread and each skill file in pieces, and leaves the node packages installed in a skill out of what it lists and watches, so its memory does not grow with every render of the homes.",
+  "seam": "hooks.mcp._library.Library and the skill manifests it serves",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_a_home_with_a_large_skill_file_is_read_without_holding_the_file",
+    "tests/test_mcp_disclosure.py::test_installed_node_packages_of_a_skill_are_neither_listed_nor_watched",
+    "tests/test_mcp_disclosure.py::test_one_thread_reads_every_home"
+  ]
+}

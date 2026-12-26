@@ -9,7 +9,9 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("swarm-unmarked-fresh-session-proof")
-@pytest.mark.parametrize("folder", [".semgrep/", ".semgrep-guards/", ".semgrep-incidents/", "test-retirements/"])
+@pytest.mark.parametrize(
+    "folder", [".semgrep/", ".semgrep-guards/", ".semgrep-incidents/", "test-retirements/", "mutation-clearances/"]
+)
 def test_the_rule_landing_check_fails_once_one_folder_asks_for_a_check(
     monkeypatch: pytest.MonkeyPatch, folder: str
 ) -> None:
