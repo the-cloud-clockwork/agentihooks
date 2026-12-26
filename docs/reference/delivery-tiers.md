@@ -136,11 +136,12 @@ few rows, so they cannot catch a step whose cost grows with stored data.
 
 ### Scheduling and runner isolation
 
-Tests puts every gate run in the single `promotion-dev` concurrency group, with
-`queue: single` and `cancel-in-progress: false`. A running run always finishes;
-a newer gate run replaces only the pending one, and `Start the gate` starts
-none for a commit older than one a proven gate already holds. At most one gate run waits behind the running one, and a red run holds
-only that pending slot. The
+Tests puts every gate run CI starts in the single `promotion-dev` concurrency group, with
+`queue: single` and `cancel-in-progress: false`; a run started by hand gets a
+group of its own and is refused by `admission`. A running run always finishes;
+a newer gate run replaces only what waits, and `Start the gate` starts
+none for a commit older than one a proven gate already holds. A rerun of a gate uses `queue: max`, so it waits beside the waiting gate and replaces nothing. A red run holds
+only what waits behind it. The
 promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
 older run cannot overwrite a newer `main`. A running proof is not cancelled
