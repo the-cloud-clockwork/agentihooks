@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import cli, commands
+from scripts.feature_checks import lane_settings_stored
+from scripts.swarm import cli, commands, fresh_proof, lane_settings
 from scripts.swarm.store import SwarmConfig, SwarmError
 from tests.swarm import test_status_member_reads
 from tests.swarm.test_master_clearance import ENGINEER, MASTER, STRANGER, acting, swarm  # noqa: F401
@@ -158,3 +159,22 @@ def test_the_settings_list_of_the_page_reads_a_set_back_at_once() -> None:
     config = SwarmConfig("demo", "/repo", 1, 1, lane_weights=[50, 30, 20], lane_intents={2: "Doc items"})
     shown = commands.live_config({"config": published}, config)
     assert (shown["lane_weights"], shown["lane_intents"]) == ([50, 30, 20], {2: "Doc items"})
+
+
+@pytest.mark.feature("swarm-lane-settings")
+@pytest.mark.parametrize("fault", ["", "takes any weights", "drops the intent", "asks no caller"])
+def test_the_registered_check_passes_and_fails_once_the_setting_breaks(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    assert fresh_proof.CHECKS["lane-settings-stored"] is lane_settings_stored.stored
+    change = lane_settings.change
+    if fault == "takes any weights":
+        monkeypatch.setattr(lane_settings, "refusal", lambda *_: "")
+    if fault == "drops the intent":
+        monkeypatch.setattr(lane_settings, "change", lambda *given: {**change(*given), "lane_intents": {}})
+    if fault == "asks no caller":
+        monkeypatch.setattr(lane_settings, "KEYS", ())
+        monkeypatch.setitem(cli.CONFIG_KEYS, "lane-weights", "lane_weights")
+        monkeypatch.setitem(cli.CONFIG_KEYS, "lane-2-intent", "lane_intents")
+        monkeypatch.setattr(cli, "config_value", lambda key, value: change(key, value, {}, {}).popitem()[1])
+    assert lane_settings_stored.stored() is (fault == "")
