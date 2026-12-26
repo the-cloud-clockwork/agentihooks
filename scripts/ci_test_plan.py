@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
-from scripts import dep_manifest, dep_names, gate_attempt
+from scripts import ci_cpu_quota, dep_manifest, dep_names, gate_attempt
 from scripts.ci_budget import rate_limit
 from scripts.ci_gate_dispatch import graded_head
 
@@ -41,10 +41,39 @@ SERVER_ERROR = re.compile(r"HTTP 5\d\d")
 SERVER_ATTEMPTS = 3
 SERVER_BACKOFF = 5
 RECORD_S = 150
+READ_RUN = "read the jobs of a run and download its record"
 
 
 class UnusableRecord(ValueError):
     pass
+
+
+class Steps:
+    """The seconds of each step of a plan. A step runs from the end of the one before, so together they are the whole."""
+
+    def __init__(self) -> None:
+        self.began = self.last = time.monotonic()
+        self.spent: dict[str, float] = {}
+
+    def ended(self, name: str) -> None:
+        now = time.monotonic()
+        self.spent[name] = self.spent.get(name, 0.0) + now - self.last
+        self.last = now
+
+    def report(self) -> None:
+        for name, seconds in self.spent.items():
+            print(f"The test planner spent {seconds:.1f} s to {name}", file=sys.stderr)
+        quota = ci_cpu_quota.quota_cpus()
+        limit = "" if quota is None else f" with a limit of {quota:g}"
+        processors = len(os.sched_getaffinity(0))
+        print(
+            f"The test planner took {self.last - self.began:.1f} s and saw {processors} processors{limit}",
+            file=sys.stderr,
+        )
+
+
+def _untimed(name: str) -> None:
+    """Take no time of a step, for a search outside the planner."""
 
 
 def _api(endpoint: str, timeout: int = 60) -> bytes:
@@ -157,11 +186,13 @@ def _usable(
     runs: list[dict[str, Any]],
     tally: Counter[str],
     changed: Callable[[str], str | None],
+    ended: Callable[[str], None],
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     listings = [pool.submit(_artifacts, f"{actions}/runs/{run['id']}/artifacts") for run in runs]
     for run, listing in zip(runs, listings):
         tally["searched"] += 1
         artifacts, pages = listing.result()
+        ended("list the artifacts of a run")
         tally["requests"] += pages
         live = {item["name"]: item for item in artifacts if not item["expired"]}
         kept = [live[name] for name in (PACKED, "dep-manifest") if name in live]
@@ -171,10 +202,12 @@ def _usable(
             tally["unavailable"] += 1
             continue
         cause = changed(graded_head(run))
+        ended("look for a change that reruns every test")
         jobs = pool.submit(read_jobs, f"{actions}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", JOB_PAGE)
         download = None if cause else pool.submit(_record, actions, kept[0]["id"])
         tally["requests"] += 1 if cause else 2
         passed = {job["name"] for job in jobs.result() if job["conclusion"] == "success"}
+        ended(READ_RUN)
         if not (UNIT_JOBS <= passed or COPY_JOB in passed):
             tally["failed"] += 1
             continue
@@ -186,10 +219,13 @@ def _usable(
             print(f"Dev run {run['id']} manifest download failed: {error}")
             tally["unavailable"] += 1
             continue
+        finally:
+            ended(READ_RUN)
         try:
             manifest = _manifest(data)
         except UnusableRecord as error:
             raise UnusableRecord(f"Dev run {run['id']}: {error}") from error
+        ended("unpack the record")
         if manifest.get("commit") != graded_head(run):
             print(f"Dev run {run['id']} recorded a manifest for {manifest.get('commit')}, not {graded_head(run)}")
             tally["incompatible"] += 1
@@ -203,6 +239,7 @@ def find_record(
     before: str,
     changed: Callable[[str], str | None] = lambda commit: None,
     usable: Callable[[str], bool] = lambda commit: True,
+    ended: Callable[[str], None] = _untimed,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     actions = f"repos/{repository}/actions"
     tally, seen = cast(Counter[str], Counter()), cast(set[int], set())
@@ -215,6 +252,7 @@ def find_record(
                 _api(f"{actions}/workflows/test.yml/runs?branch=dev&status=completed&per_page={CANDIDATES}&page={page}")
             )["workflow_runs"]
             tally["requests"] += 1
+            ended("list the dev runs")
             runs = [
                 run
                 for run in listed
@@ -224,7 +262,8 @@ def find_record(
                 and usable(graded_head(run))
             ]
             seen.update(run["id"] for run in listed)
-            if found := _usable(pool, actions, runs, tally, changed):
+            ended("look for their commits in the history")
+            if found := _usable(pool, actions, runs, tally, changed, ended):
                 return found
             if len(listed) < CANDIDATES:
                 reason = "no older dev push runs"
@@ -253,13 +292,14 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
     parser.add_argument("--before", required=True)
     args = parser.parse_args(argv)
     before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if gate else args.before
-    found = None
+    found, steps = None, Steps()
     try:
         found = find_record(
             args.repository,
             before,
             lambda commit: dep_manifest.global_change(args.repo, commit, args.head),
             lambda commit: not gate or _in_history(args.repo, commit, args.head),
+            steps.ended,
         )
     except UnusableRecord as error:
         print(f"::warning title=Unusable test record::{error}; every test runs.")
@@ -268,6 +308,7 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
             print(
                 "::notice title=No test record::No dev push run with passed unit shards kept a dependency manifest; every test runs."
             )
+    steps.ended("end the search")
     reused = 0
     run_id = commit = ""
     if found is not None:
@@ -277,15 +318,18 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
             print(f"Dev run {run_id} on {commit}: every test invalidated by {manifest['global']}, 0 reused")
         else:
             changed = dep_manifest.changes(args.repo, commit, args.head)
-            chosen = dep_manifest.plan(
-                manifest,
-                changed,
-                run_id,
-                lambda: (
-                    dep_names.readers_at(manifest, changed, args.repo, args.head)
-                    | dep_manifest.relisted(manifest, args.repo, args.head)
-                ),
-            )
+            steps.ended("read the changed files")
+
+            def readers() -> set[str]:
+                steps.ended("choose the tests")
+                named = dep_names.readers_at(manifest, changed, args.repo, args.head)
+                steps.ended("read the sources and follow the changed names")
+                listed = dep_manifest.relisted(manifest, args.repo, args.head)
+                steps.ended("compare the folder listings")
+                return named | listed
+
+            chosen = dep_manifest.plan(manifest, changed, run_id, readers)
+            steps.ended("choose the tests")
             args.out.write_text(json.dumps(chosen))
             reused = len(chosen["tests"])
             cause = f" by {chosen['global']}" if chosen["global"] else ""
@@ -296,6 +340,8 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
     if destination := os.environ.get("GITHUB_OUTPUT"):
         with Path(destination).open("a") as output:
             output.write(f"reused={reused}\nrun={run_id}\ncommit={commit}\n")
+    steps.ended("write the plan")
+    steps.report()
     rate_limit.report("The test planner")
     return 0
 

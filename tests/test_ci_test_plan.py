@@ -756,7 +756,7 @@ def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whol
         "The test planner spent 0.0 s to end the search",
         "The test planner spent 7.0 s to read the changed files",
         "The test planner spent 8.0 s to choose the tests",
-        "The test planner spent 48.2 s to follow the changed names",
+        "The test planner spent 48.2 s to read the sources and follow the changed names",
         "The test planner spent 9.0 s to compare the folder listings",
         "The test planner spent 0.0 s to write the plan",
         "The test planner took 93.2 s and saw 4 processors with a limit of 1.5",
