@@ -1,6 +1,8 @@
 """While another master stands in for the front door, every cron and item for the front door seat or its slave seat
 reaches the acting pair; with no stand in all of it goes where it always did."""
 
+import asyncio
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -378,8 +380,13 @@ def test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind(
     def refused(bucket: str) -> None:
         raise AssertionError(f"the check opened the live store {bucket}")
 
+    def outside(*_: object, **__: object) -> None:
+        raise AssertionError("the check opened an outside connection")
+
     monkeypatch.setattr(state, "backend", shared)
     monkeypatch.setattr(state, "open_state", refused)
+    monkeypatch.setattr(socket.socket, "connect", outside)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "create_connection", outside)
     assert fresh_proof.CHECKS["stand-in-seat-mail"] is stand_in_mail.moved
     assert stand_in_mail.main() == 0
     monkeypatch.setattr(stand_in, "take_mail", nothing)
