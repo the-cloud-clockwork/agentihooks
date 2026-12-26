@@ -1489,6 +1489,10 @@ master gets one inbox item for that email. The email's state is one record per r
 scheduler of any computer that serves the swarm's seat crons reads the same one, once a minute; see
 [`agentihooks progress-email`](../reference/cli-commands.md#agentihooks-progress-email).
 
+The same step asks the front door master for a copy of the doc the email is built from, 15 minutes before the due check
+that sends it and once per email. Only a master holds the Google sign in; the sender reads the copy from the swarm store,
+so it needs none on its machine.
+
 ### Task completion check
 
 Every 30 minutes, paused or not, a seat cron has the front door's slave check that the swarm's tasks are really

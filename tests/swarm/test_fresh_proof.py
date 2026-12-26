@@ -87,6 +87,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ledger_bytecode,
         ledger_light_imports,
         pages_from_home,
+        release_tag_newest,
     )
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
@@ -103,6 +104,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         starvation_store,
     )
     from tests.swarm.test_lab_start_check import pod
+    from tests.swarm.test_progress_email_doc_copy_check import with_doc_copy
     from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
     from tests.test_bundle_digests import digested_home
@@ -115,8 +117,9 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_overlay_skills_check import with_worn_overlay
     from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
+    from tests.test_release_tag_newest_check import public as released
 
-    state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
+    state = with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle")))
     loaded_bundle(tmp_path / "bundle")
     with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
@@ -151,6 +154,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
+    monkeypatch.setattr(release_tag_newest, "opened", released())
     dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
     monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
