@@ -2,6 +2,7 @@
 
 import copy
 import json
+import threading
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,7 +17,7 @@ from scripts.ci_lab.manifests import Fetcher
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
 from scripts.dep_manifest import _git
-from tests.ci_lab.test_manifests import COMMIT, archive, artifact, finished, github
+from tests.ci_lab.test_manifests import COMMIT, WAIT_S, archive, artifact, finished, github
 from tests.ci_lab.test_scheduler import (
     DELIVERY,
     FIRST_TEST,
@@ -226,9 +227,11 @@ def test_a_finished_search_lets_its_file_go_once_the_file_is_stored_and_not_befo
 ) -> None:
     packed = packed_file(SUITE_MANIFEST, "near")
     asked: list[list[str]] = []
+    release = threading.Event()
 
     def search(slug: str, commits: Sequence[str]) -> tuple[str, bytes]:
         asked.append(list(commits))
+        release.wait(WAIT_S)
         return "near", packed
 
     background = manifests.Background(search)
@@ -236,6 +239,7 @@ def test_a_finished_search_lets_its_file_go_once_the_file_is_stored_and_not_befo
     stored = scheduler.StoredManifests(objects, background)
     with pytest.raises(manifests.FetchPending):
         stored(REPO, ["head", "near"])
+    release.set()
     finished(background.fetches)
     with monkeypatch.context() as refused:
         refused.setattr(LocalObjects, "write_once", Mock(side_effect=OSError("the store refused the write")))
