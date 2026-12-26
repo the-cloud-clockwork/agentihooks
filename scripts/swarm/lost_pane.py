@@ -5,7 +5,7 @@ import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from hooks.proc import Process
 from scripts import herdr_host, terminate_agent
@@ -79,7 +79,7 @@ def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
     left = orphan(agent)
     if left is None:
         return False
-    decision: dict[str, Any] = {**agent.profile_decision}
+    decision: dict[str, Any] = cast(Any, agent).profile_decision
     recorded: dict[str, Any] = decision.get("validation") or {}
     aimed = replace(agent, profile_decision={**decision, "validation": {**recorded, "pid": left.pid}})
     return bool(calls.retire(aimed, homes=homes)) and _carrying(agent.name) == 0
