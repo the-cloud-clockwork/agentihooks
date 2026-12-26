@@ -15,7 +15,7 @@ from scripts.storage.errors import NotPermitted, StoreSilent
 from scripts.swarm import hook_redis
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("intent-ruling-every-machine")]
+pytestmark = pytest.mark.unit
 SLUG, ME, TASK, OTHER = "demo", "engineer@100001-0001", "t1", "t2"
 WORKSTATION, HIVE = "workstation", "hive"
 NOW = 1_000_000_000
@@ -77,6 +77,7 @@ def refused_before_the_store(rig: SimpleNamespace, **fields: Any) -> None:
     rig.down = held
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_ruling_judged_on_one_machine_closes_the_task_on_the_other(rig: SimpleNamespace) -> None:
     assert [rig.trace(WORKSTATION), rig.trace(HIVE)] == ["fail", "fail"]
     assert [rig.done(WORKSTATION), rig.done(HIVE)] == [False, False]
@@ -86,6 +87,7 @@ def test_a_ruling_judged_on_one_machine_closes_the_task_on_the_other(rig: Simple
     assert rig.done(WORKSTATION)
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_refusal_with_no_ruling_holds_on_every_machine_and_is_judged_once(rig: SimpleNamespace) -> None:
     assert rig.trace(WORKSTATION) == "fail"
     rig.unruled = PASSED
@@ -94,6 +96,7 @@ def test_a_refusal_with_no_ruling_holds_on_every_machine_and_is_judged_once(rig:
     assert rig.judged == 1
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_pass_another_machine_gave_with_no_ruling_clears_no_refusal(rig: SimpleNamespace) -> None:
     refused_before_the_store(rig)
     rig.unruled = PASSED
@@ -102,12 +105,14 @@ def test_a_pass_another_machine_gave_with_no_ruling_clears_no_refusal(rig: Simpl
     assert rig.trace(WORKSTATION, at=NOW + 20) == "fail"
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_ruling_clears_only_the_task_it_stands_on(rig: SimpleNamespace) -> None:
     assert [rig.trace(WORKSTATION), rig.trace(WORKSTATION, task=OTHER)] == ["fail", "fail"]
     assert rig.trace(HIVE, SCOPE, at=NOW + 10, task=OTHER) == "pass"
     assert [rig.done(WORKSTATION), rig.done(WORKSTATION, OTHER)] == [False, True]
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 @pytest.mark.parametrize("fault", [{"weakened": True}, {"missing_work": True}])
 @pytest.mark.parametrize(("comment", "clears"), [(SCOPE, False), (COVERED, True)])
 def test_a_fault_only_a_coverage_ruling_clears_outlives_a_scope_ruling(
@@ -120,6 +125,7 @@ def test_a_fault_only_a_coverage_ruling_clears_outlives_a_scope_ruling(
     assert rig.done(WORKSTATION) is clears
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_revised_plan_that_passed_elsewhere_replaces_the_refusal(rig: SimpleNamespace) -> None:
     assert rig.trace(WORKSTATION) == "fail"
     rig.unruled = PASSED
@@ -127,6 +133,7 @@ def test_a_revised_plan_that_passed_elsewhere_replaces_the_refusal(rig: SimpleNa
     assert rig.done(WORKSTATION)
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_an_older_shared_verdict_never_replaces_a_newer_refusal(rig: SimpleNamespace) -> None:
     assert rig.trace(HIVE, SCOPE, at=NOW - 10) == "pass"
     rig.acting = WORKSTATION
@@ -134,6 +141,7 @@ def test_an_older_shared_verdict_never_replaces_a_newer_refusal(rig: SimpleNames
     assert not rig.done(WORKSTATION)
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 @pytest.mark.parametrize("down", [StoreSilent("no answer"), NotPermitted("not this key")])
 def test_a_store_that_fails_changes_no_answer_and_is_counted(rig: SimpleNamespace, down: Exception) -> None:
     rig.down = down
@@ -146,6 +154,7 @@ def test_a_store_that_fails_changes_no_answer_and_is_counted(rig: SimpleNamespac
     assert all(str(down) in row["reason"] for row in counted)
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_write_the_store_refuses_keeps_the_verdict_on_its_machine(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -159,6 +168,7 @@ def test_a_write_the_store_refuses_keeps_the_verdict_on_its_machine(
     assert "not this key" in row["reason"]
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_plan_is_judged_again_on_a_ruling_once_the_task_holds_a_commit_link(rig: SimpleNamespace) -> None:
     assert rig.trace(WORKSTATION) == "fail"
     assert rig.trace(WORKSTATION, SCOPE, at=NOW + 10, pr_url=COMMIT) == "pass"
@@ -166,6 +176,7 @@ def test_a_plan_is_judged_again_on_a_ruling_once_the_task_holds_a_commit_link(ri
     assert rig.trace(WORKSTATION, SCOPE, at=NOW + 20, pr_url="https://github.com/o/r/pull/9") is None
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_call_the_machines_own_verdict_lets_through_opens_no_store(rig: SimpleNamespace) -> None:
     assert rig.trace(WORKSTATION, SCOPE) == "pass"
     before = rig.opened
@@ -173,6 +184,7 @@ def test_a_call_the_machines_own_verdict_lets_through_opens_no_store(rig: Simple
     assert rig.opened == before
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_an_unanswered_check_is_not_shared_and_a_shared_verdict_lapses(rig: SimpleNamespace) -> None:
     rig.unruled = {"verdict": "unchecked", "reason": "no answer"}
     assert rig.trace(HIVE) == "unchecked"
@@ -183,6 +195,7 @@ def test_an_unanswered_check_is_not_shared_and_a_shared_verdict_lapses(rig: Simp
     assert 0 < rig.client.ttl(key) <= 30 * 24 * 3600
 
 
+@pytest.mark.feature("intent-ruling-every-machine")
 def test_a_caller_that_names_its_home_keeps_to_it(rig: SimpleNamespace, tmp_path: Path) -> None:
     doc = {**DOC, "tasks": [{"id": TASK, "title": "t1", "description": "Close it.", "comments": []}]}
     assert intent.plan_check(SLUG, doc, TASK, TRACED, "enforce", NOW, home=tmp_path / "own") == REFUSED
