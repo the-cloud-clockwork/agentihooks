@@ -3,6 +3,7 @@ quarantine release and ledger relay with a words store of its own."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 
 AGENT = "master@a1b2c3-0001"
@@ -26,8 +27,8 @@ def _granted(said: str, quote: str) -> tuple[bool, bool]:
         patch.object(ledger_request, "find", return_value=None),
     ):
         operator_words.record(AGENT, said)
-        released = quarantine.operator_said("release", quote, ENVIRON) == "words"
-        return released, bool(ledger_relay.verified(AGENT, quote))
+        released = cast(Any, quarantine).operator_said("release", quote, ENVIRON)
+        return released == "words", bool(ledger_relay.verified(AGENT, quote))
 
 
 def typed_alone() -> bool:
