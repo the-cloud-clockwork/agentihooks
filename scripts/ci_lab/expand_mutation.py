@@ -160,15 +160,20 @@ def changed_tests(root: Path, base: str, head: str) -> list[str]:
     return sorted(path for path in names.decode().split("\0") if is_test_module(path))
 
 
+def mutates(root: Path, base: str, head: str) -> bool:
+    """Return whether head, checked out at root, changes a function mutants come from against base."""
+    return any(
+        changed_functions(path, (root / path).read_text(), lines)[1]
+        for path, lines in changes_since(root, base, head).items()
+    )
+
+
 def needs_manifest(checkout: AbstractContextManager[Path], base: str, head: str) -> bool:
     """Return whether head changes a test module or a function mutants come from against base, the only changes whose
     units are keyed on the dependency manifest. A change that cannot be checked out or parsed counts as one."""
     try:
         with checkout as root:
-            return bool(changed_tests(root, base, head)) or any(
-                changed_functions(path, (root / path).read_text(), lines)[1]
-                for path, lines in changes_since(root, base, head).items()
-            )
+            return bool(changed_tests(root, base, head)) or mutates(root, base, head)
     except (subprocess.CalledProcessError, SyntaxError):
         return True
 

@@ -3647,7 +3647,7 @@ count as a kill. A test that opens the browser in its own body is caught only wh
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there, and not at all when the head changes no function mutants come from |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3872,10 +3872,16 @@ its base, the commit and base the worker's mutation executor runs them on. `Mirr
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
 expansion still reads the mirror with `git ls-tree` and `git show`.
 
-The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
+For a hotfix or ordinary pull request head the names of the changed files are read first
+(`mutation_build.may_mutate`). When they hold no Python file but test modules under `tests/`, the head has
+no mutation units: it is graded in the same pass, queues no preparation and searches no manifest.
+
+The service prepares the units of any other such head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
-a time on its own thread, the most urgent class first, and does the work in two child processes of
-`python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
+a time on its own thread, the most urgent class first, and does the work in child processes of
+`python -m scripts.ci_lab.mutation_build`, one after the other. `changed` tells whether the head changes
+a function mutants come from; when it changes none, the preparation ends there, before any manifest is
+searched. A question git or the child cannot answer counts as a change to mutate. `mutants` takes the packed manifest
 file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
 about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
 `holding <head>: the mutation units of <head> are still prepared, <seconds> s of this pass`, the seconds
