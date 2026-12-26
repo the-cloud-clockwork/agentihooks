@@ -104,7 +104,7 @@ def _picked(new: str, **files: str) -> set[str]:
         "tests": {CLOCK_TESTS[name]: {"units": ran, "files": [], "escapes": False} for name, ran in CLOCK_RAN.items()},
     }
     changed: list[tuple[str, str | None, str | None]] = [("scripts/clock.py", CLOCK, new)]
-    changed += [(path, None, text) for path, text in files.items()]
+    changed += [(path, None, text) for path, text in files.items() if path.startswith("scripts/")]
     tree = {**CLOCK_TREE, "scripts/clock.py": new, **files}
     plan = dep_manifest.plan(manifest, changed, "1", lambda: dep_names.readers(manifest, changed, tree))
     return {name for name, test in CLOCK_TESTS.items() if test not in plan["tests"]}
