@@ -734,6 +734,77 @@ def test_a_gate_log_that_cannot_be_written_never_stops_the_loop(
     assert "loop over GitHub not logged: disk full" in capsys.readouterr().err
 
 
+SEATS = ["expert@abc123-0001", "slave@abc123-0002"]
+SEAT_WAITS = [
+    ("gh run watch 123", "Independent GitHub watches spend the shared GitHub hourly quota."),
+    ("gh pr checks 456 --watch", "Independent GitHub watches spend the shared GitHub hourly quota."),
+    (CHECK_LOOPS[0][1], "A loop over GitHub check status polls what the swarm already waits on."),
+    (COUNTED_LOOPS[0], "A loop over GitHub check status polls what the swarm already waits on."),
+]
+
+
+@pytest.mark.feature("seat-github-wait-logged")
+@pytest.mark.parametrize(("command", "reason"), SEAT_WAITS)
+@pytest.mark.parametrize("name", SEATS)
+@pytest.mark.parametrize("caller", [{}, {"agent_id": "a1", "agent_type": "general-purpose"}])
+def test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_and_keep_it(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, command: str, reason: str, name: str, caller: dict[str, str]
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    nudge.check_github_watch(_bash(command) | caller)
+    [row] = _loop_rows()
+    assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("seat-github-wait", "observe", name, "Bash")
+    assert row["reason"].startswith(reason)
+    assert "agentihooks swarm rig wait --on checks <pr url> or <run url>" in row["reason"]
+
+
+@pytest.mark.feature("seat-github-wait-logged")
+@pytest.mark.parametrize("name", SEATS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh run view 123 --json status",
+        "gh pr checks 456",
+        "echo 'gh run watch 123'",
+        "for r in 7 8; do gh run view $r --json status; sleep 2; done",
+        "while true; do gh run view 1 --log-failed; sleep 60; done",
+        "until pgrep build; do sleep 5; done",
+    ],
+)
+def test_an_expert_or_slave_leaves_no_row_for_a_single_read_or_another_loop(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, name: str, command: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("seat-github-wait-logged")
+@pytest.mark.parametrize("command", [command for command, _ in SEAT_WAITS])
+@pytest.mark.parametrize(
+    ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
+)
+def test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_github_wait(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
+) -> None:
+    monkeypatch.setenv(key, value)
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("seat-github-wait-logged")
+def test_a_gate_log_that_cannot_be_written_never_stops_the_wait_of_an_expert(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", SEATS[0])
+    monkeypatch.setattr(log, "append", full)
+    nudge.check_github_watch(_bash("gh run watch 123"))
+    assert "GitHub wait of a seat not logged: disk full" in capsys.readouterr().err
+
+
 @pytest.mark.feature("waited-run-read-told")
 @pytest.mark.parametrize(
     ("command", "runs"),
