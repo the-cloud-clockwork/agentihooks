@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from scripts import openbao_kv
 from scripts.hive import (
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
 
+T = TypeVar("T")
 POLL_S = 15
 RECOVERY_S = 180
 SAME_POD_MS = 5_000
@@ -309,7 +310,7 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
-def _answered[T](host: Host, end: float, step: Callable[[], T]) -> T:
+def _answered(host: Host, end: float, step: Callable[[], T]) -> T:
     """What ``step`` returns, tried again every POLL_S while the store misses an answer; from ``end`` on its error
     stands."""
     from scripts.events.bus import StateConflict
