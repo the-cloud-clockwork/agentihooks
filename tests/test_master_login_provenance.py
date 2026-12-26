@@ -149,7 +149,7 @@ def test_store_refusal_keeps_successful_completion(
     "stored,refresh,result,changed",
     [
         ({}, True, "published", True),
-        ({"epoch": "8", "generation": "3000"}, True, "superseded", False),
+        ({"grant": json.dumps({"expiresAt": 3000}), "epoch": "8", "generation": "3000"}, True, "superseded", False),
         ({}, False, "missing_refresh", False),
     ],
 )
@@ -231,9 +231,9 @@ def test_publication_failure_records_only_a_fixed_result(
         (
             {"grant": json.dumps({"expiresAt": 1000}), "account": "{}", "epoch": "8", "generation": "1000"},
             True,
-            "restored",
-            True,
-            1000,
+            "local_newer",
+            False,
+            2000,
         ),
     ],
 )

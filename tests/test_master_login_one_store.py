@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -169,16 +170,26 @@ def test_the_stop_of_a_session_takes_a_newer_stored_login(monkeypatch: pytest.Mo
     assert _held(target) == SHORT
 
 
-def test_the_sync_command_prints_the_way_of_its_slot(
+def test_the_sync_command_prints_the_way_of_its_slot_and_no_key(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     store = Store(monkeypatch, _record(OLD, epoch=537))
     target = _slot(NEW)
+    old, new = (hashlib.sha256(str(grant["accessToken"]).encode()).hexdigest()[:12] for grant in (OLD, NEW))
+    here = f"here {new} access ends 1970-01-01T00:00:02Z"
     assert claude_login.main(["--master", "--sync", "--read", "--slot", "1"], {}) == 0
-    assert capsys.readouterr().out == "master login slot 1 (masteratexample_com): publish, read only\n"
+    assert capsys.readouterr().out == (
+        f"master login slot 1 (masteratexample_com): publish, read only; {here}; "
+        f"stored {old} access ends 1970-01-01T00:00:01Z\n"
+    )
     assert store.writes == 0
     assert claude_login.main(["--master", "--sync", "--slot", "1"], {}) == 0
-    assert capsys.readouterr().out == "master login slot 1 (masteratexample_com): publish\n"
+    printed = capsys.readouterr().out
+    assert (
+        printed
+        == f"master login slot 1 (masteratexample_com): publish; {here}; stored {new} access ends 1970-01-01T00:00:02Z\n"
+    )
     assert store.grant() == NEW
     assert _held(target) == NEW
-    assert "new-access" not in capsys.readouterr().out
+    assert not any(key in printed for key in ("new-access", "new-renewal", "old-access"))
+    assert login.mark({}) == "no login"

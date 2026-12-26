@@ -328,6 +328,8 @@ def test_the_stop_checkpoint_finds_the_slot_by_the_storage_variable(ah: Path, mo
     slot = _slot(2)
     kept: list[tuple[Path, int]] = []
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: kept.append((target, number)) or True)
+    monkeypatch.setattr(login.openbao_kv, "from_env", lambda environ: "bao")
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: {})
     assert login.checkpoint({"CLAUDE_CONFIG_DIR": str(_folder(ah)), STORE: str(slot)}) is True
     assert login.checkpoint({"CLAUDE_CONFIG_DIR": str(_folder(ah))}) is False
     assert kept == [(slot, 2)]

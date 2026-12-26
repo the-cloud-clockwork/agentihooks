@@ -406,14 +406,20 @@ def test_publish_stores_only_the_native_grant_and_account_with_its_epoch(tmp_pat
     assert bao.writes == [
         (
             "agentihooks/master-claude-login",
-            {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "epoch": "4", "generation": "2000"},
+            {
+                "grant": json.dumps(GRANT),
+                "account": json.dumps(MASTER_ACCOUNT),
+                "epoch": "4",
+                "generation": "2000",
+                "renewer": login.machine(),
+            },
         )
     ]
 
 
-@pytest.mark.parametrize(("epoch", "generation"), [("5", "0"), ("4", "2000"), ("4", "3000")])
-def test_publish_never_replaces_a_newer_or_equal_copy(tmp_path, monkeypatch, epoch, generation):
-    bao = FakeBao({"epoch": epoch, "generation": generation}).install(monkeypatch)
+@pytest.mark.parametrize(("epoch", "expires"), [("1", 2000), ("4", 2000), ("4", 3000)])
+def test_publish_never_replaces_a_newer_or_equal_copy(tmp_path, monkeypatch, epoch, expires):
+    bao = FakeBao({"grant": json.dumps({**GRANT, "expiresAt": expires}), "epoch": epoch}).install(monkeypatch)
     assert login.publish("bao", _home(tmp_path), 4) is False
     assert bao.writes == []
 
@@ -475,8 +481,8 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
     older = {"grant": json.dumps({**GRANT, "accessToken": "older"}), "account": "{}", "generation": "1000"}
     assert login.restore(older, target) is False
-    assert login.restore(older, target, force=True) is True
-    assert json.loads((target / login.CREDENTIALS).read_text())[login.GRANT]["accessToken"] == "older"
+    assert login.restore(older, target, force=True) is False
+    assert json.loads((target / login.CREDENTIALS).read_text())[login.GRANT]["accessToken"] == "fresh"
 
 
 def test_restore_skips_an_identical_copy_and_one_no_newer_than_the_local_grant(tmp_path):
@@ -493,8 +499,8 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     target.mkdir(parents=True)
     (target / login.CONFIG).write_text("{}")
     _login(target)
-    fresh = {**GRANT, "accessToken": "fresh"}
-    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
+    fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
+    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 2) else {})
     assert login.recover(target, {}) is True
@@ -531,7 +537,7 @@ def test_restore_reads_a_missing_expiry_and_generation_as_zero(tmp_path):
     newer = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
     assert login.restore(newer, target) is True
     (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {**GRANT, "expiresAt": 0}}))
-    unnumbered = {"grant": json.dumps({**GRANT, "accessToken": "other"}), "account": "{}"}
+    unnumbered = {"grant": json.dumps({"accessToken": "other", "refreshToken": "refresh"}), "account": "{}"}
     assert login.restore(unnumbered, target) is False
 
 
@@ -627,6 +633,7 @@ def test_a_checkpoint_publishes_only_from_the_master_login_home(ah, rendered, mo
     kept = []
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: kept.append((bao, target, epoch)) or True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao" if environ.get("OPENBAO_URL") else None)
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: {})
     _seed(rendered)
     master = {"OPENBAO_URL": "u", STORE: str(login.home())}
     assert login.checkpoint(master) is True
@@ -1064,8 +1071,8 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     from scripts.routing import native_login
 
     _seed(rendered)
-    fresh = {**GRANT, "accessToken": "fresh"}
-    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
+    fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
+    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 1) else {})
     monkeypatch.setattr(login, "keep", lambda *_: False)

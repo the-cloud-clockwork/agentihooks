@@ -1,9 +1,11 @@
 """Native Claude is the only refresher of the master login; this module never asks for an OAuth grant."""
 
 import fcntl
+import hashlib
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import time
@@ -83,7 +85,10 @@ ALL_HELD = f"{ALL_HELD_PREFIX} ({{held}}): add one with agentihooks claude login
 RESERVED_MARKER = " reserved at "
 FULL = "all {cap} master login slots hold a login: remove one with agentihooks claude login --remove SLOT"
 EMPTY = "master login slot {number} holds no login"
-RECORD_KEYS = ("grant", "account", "epoch", "generation")
+RECORD_KEYS = ("grant", "account", "epoch", "generation", "renewer")
+RENEWAL = "refreshToken"
+ENDS = "refreshTokenExpiresAt"
+PUBLISH, TAKE, CURRENT, FAILED = "publish", "take", "current", "not published"
 
 
 class LoginRefused(RuntimeError):
@@ -413,15 +418,97 @@ def _claim(
     return epoch, bool(others)
 
 
+def machine() -> str:
+    return socket.gethostname()
+
+
+def _date(grant: Mapping[str, object], name: str) -> int:
+    found = grant.get(name)
+    return int(found) if isinstance(found, (int, float, str)) and found else 0
+
+
+def order(grant: Mapping[str, object]) -> tuple[int, int]:
+    """Where a login stands among the logins of one slot: by the end date of its sign in, which no renewal moves,
+    then by the end of its access, which each renewal moves. A holder counter never orders two logins."""
+    return _date(grant, ENDS), _date(grant, "expiresAt")
+
+
+def mark(grant: Mapping[str, object]) -> str:
+    """A login named without its keys: a short digest of its access key and the time that access ends."""
+    key = grant.get("accessToken")
+    if not isinstance(key, str) or not key:
+        return "no login"
+    ends = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(order(grant)[1] / 1000))
+    return f"{hashlib.sha256(key.encode()).hexdigest()[:12]} access ends {ends}"
+
+
+def _grant(target: Path) -> dict[str, object]:
+    return cast("dict[str, object]", _read(target / CREDENTIALS).get(GRANT) or {})
+
+
+def _stored_grant(stored: Mapping[str, str]) -> dict[str, object]:
+    return cast("dict[str, object]", json.loads(stored.get("grant") or "{}"))
+
+
+def _wanted(stored: Mapping[str, str]) -> dict[str, object]:
+    """The login this machine holds of a stored record: whole on the machine the record names as its renewer and
+    while it names none, without the renewal key on every other machine."""
+    full = _stored_grant(stored)
+    if (stored.get("renewer") or machine()) == machine():
+        return full
+    return {key: value for key, value in full.items() if key != RENEWAL}
+
+
+def _keeps(local: Mapping[str, object], full: Mapping[str, object]) -> bool:
+    """Whether the local login stays against the stored one: it holds a key, is another login and is no older."""
+    held = bool(local.get("accessToken") or local.get(RENEWAL))
+    return held and local.get("accessToken") != full.get("accessToken") and order(local) >= order(full)
+
+
+def marks(bao: openbao_kv.OpenBao | None, number: int) -> tuple[str, str]:
+    """The login of slot ``number`` here and in its record, each named without its keys."""
+    record = stored(bao, number) if bao is not None else {}
+    return mark(_grant(home(number))), mark(_stored_grant(record))
+
+
+def way(stored: Mapping[str, str], target: Path) -> str:
+    """How slot folder ``target`` and its stored record come to hold one login: this machine publishes a newer login
+    it holds with the renewal key, takes the stored one it should hold, or both are current."""
+    local, full = _grant(target), _stored_grant(stored)
+    if local.get(RENEWAL) and (not full or order(local) > order(full)):
+        return PUBLISH
+    if full and _wanted(stored) != local and not _keeps(local, full):
+        return TAKE
+    return CURRENT
+
+
+def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
+    """Bring slot ``number`` of this machine and its record in OpenBao to one login, also under live holders, and
+    name the way taken; ``read`` only names it. A slot with no login file here, or no store, stays as it is."""
+    bao, target = openbao_kv.from_env(environ), home(number)
+    if bao is None or _private(target) is None:
+        return CURRENT
+    with _locked(root(number)) as folder:
+        record = stored(bao, number)
+        found = way(record, target)
+        if read or found == CURRENT:
+            return found
+        if found == TAKE:
+            restore(record, target)
+            return found
+        epoch = int(_read(folder / OWNER).get("epoch", 0))
+        return found if keep(bao, target, epoch, number) else FAILED
+
+
 def publish(bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None) -> bool:
-    grant = _read(target / CREDENTIALS).get(GRANT) or {}
-    generation = int(grant.get("expiresAt", 0))
-    if not grant.get("refreshToken"):
+    grant = _grant(target)
+    generation = order(grant)[1]
+    if not grant.get(RENEWAL):
         master_login_provenance.publication(target.parent, "missing_refresh", epoch, generation)
         return False
     try:
         stored, _ = openbao_kv.read(bao, creds(number))
-        if (int(stored.get("epoch", 0)), int(stored.get("generation", 0))) >= (epoch, generation):
+        if stored.get("grant") and order(_stored_grant(stored)) >= order(grant):
             master_login_provenance.publication(target.parent, "superseded", epoch, generation)
             return False
         entries = {
@@ -429,6 +516,7 @@ def publish(bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | Non
             "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
             "epoch": str(epoch),
             "generation": str(generation),
+            "renewer": machine(),
         }
         openbao_kv.merge(bao, creds(number), entries)
     except openbao_kv.OpenBaoError:
@@ -439,17 +527,18 @@ def publish(bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | Non
 
 
 def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> bool:
+    """Write the stored login into ``target`` as this machine holds it. A local login that is another one and no
+    older stays, forced or not."""
     if not stored.get("grant"):
         master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
-    grant = json.loads(stored["grant"])
-    local = _read(target / CREDENTIALS).get(GRANT) or {}
+    full, grant, local = _stored_grant(stored), _wanted(stored), _grant(target)
     epoch, generation = int(stored.get("epoch", 0)), int(stored.get("generation", 0))
-    expires = int(local.get("expiresAt", 0))
+    expires = order(local)[1]
     if grant == local:
         master_login_provenance.recovery(target.parent, "identical", epoch, generation, expires, force)
         return False
-    if local and not force and expires >= generation:
+    if _keeps(local, full):
         master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
     try:
@@ -458,9 +547,7 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> boo
     except OSError:
         master_login_provenance.recovery(target.parent, "failed", epoch, generation, forced=force)
         raise
-    master_login_provenance.recovery(
-        target.parent, "restored", epoch, generation, int(grant.get("expiresAt", 0)), force
-    )
+    master_login_provenance.recovery(target.parent, "restored", epoch, generation, order(grant)[1], force)
     return True
 
 
@@ -515,11 +602,9 @@ def keep(bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int |
 
 
 def checkpoint(environ: Mapping[str, str]) -> bool:
+    """At the stop of a session on a slot, bring that slot and its record in OpenBao to one login."""
     number = next((found for found in numbers() if environ.get(SELECTORS[1]) == str(home(found))), None)
-    if number is None:
-        return False
-    epoch = int(_read(root(number) / OWNER).get("epoch", 0))
-    return keep(openbao_kv.from_env(environ), home(number), epoch, number)
+    return number is not None and sync(environ, number) in (PUBLISH, TAKE)
 
 
 def _offered(bao: openbao_kv.OpenBao | None) -> dict[int, dict[str, str]]:

@@ -49,6 +49,8 @@ SLOT_NEEDS_MASTER = "--slot picks a master login slot and needs --master"
 LISTED = "slot {number}: {account}, {state}, 5h {five:.0f}% used, 7d {week:.0f}% used"
 NONE_STORED = "no master claude ai login is stored: run agentihooks claude login --master"
 REMOVED = "master login slot {number} ({account}) removed"
+SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
+READ_ONLY = ", read only"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
 
@@ -165,6 +167,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--provenance", type=int, metavar="SLOT")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--remove", type=int, metavar="SLOT")
+    parser.add_argument("--sync", action="store_true")
+    parser.add_argument("--read", action="store_true")
     store = parser.add_mutually_exclusive_group()
     store.add_argument("--openbao", action="store_true", default=None)
     store.add_argument("--no-openbao", dest="openbao", action="store_false")
@@ -293,6 +297,19 @@ def provenance(number: int) -> int:
     return 0
 
 
+def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
+    """Bring one slot of this machine and its OpenBao record to one login and print the way taken, keys never."""
+    from scripts import master_claude_login as login
+
+    number = number or login.slot()
+    found = login.sync(environ, number, read)
+    here, kept = login.marks(openbao_kv.from_env(environ), number)
+    account = login.login_account(number) or "unknown"
+    mode = READ_ONLY if read else ""
+    print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
+    return int(found == login.FAILED)
+
+
 def removal(number: int, openbao: bool | None, environ: Mapping[str, str], deps: Deps) -> int:
     from scripts import master_claude_login as login
 
@@ -326,6 +343,8 @@ def main(
         return listing()
     if options.remove is not None:
         return removal(options.remove, options.openbao, environ, Deps(console=console, opener=opener))
+    if options.master and options.sync:
+        return syncing(options.slot, options.read, environ)
     if options.master:
         return master(options.openbao, environ, Deps(console=console, opener=opener), options.slot)
     raw = _raw_slug(options.slug, console, parser)
