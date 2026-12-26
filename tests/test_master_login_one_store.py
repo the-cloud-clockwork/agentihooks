@@ -462,6 +462,7 @@ def test_the_hive_keeper_tends_every_slot_that_holds_a_login_file(monkeypatch: p
     _slot(None, 3)
     tended: list[int] = []
     monkeypatch.setattr(login, "tend", lambda environ, number: tended.append(number) or "current")
+    monkeypatch.setattr(master_login_recovery, "_snapshot", (0.0, {}))
     master_login_recovery.refresh({})
     assert tended == [1]
 
