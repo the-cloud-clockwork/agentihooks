@@ -11,7 +11,7 @@ from scripts.gates import log
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import api_service
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_v2 import front_door
+from scripts.swarm_v2 import front_door, stand_in
 from tests import sv2_mst04_cases as cases
 from tests.sv2_mst04_cases import ENGINEER, LEAD, LEAD_NAME, SECOND, SECOND_NAME, SLUG
 
@@ -474,3 +474,52 @@ def test_the_server_write_gate_refuses_a_backend_master_chat_write_naming_the_fr
     assert set(rejected) == {"m-1"}
     assert state["_meta"]["warnings"] == [front_door.refusal(SLUG, SECOND)]
     assert chat_texts(world) == [(LEAD_NAME, "hello from the masters")]
+
+
+THIRD, THIRD_NAME = f"master-3@{SLUG}", "master@abcdef-0008"
+
+
+@pytest.fixture
+def stood_in(world: cases.World) -> cases.World:
+    """The world whose second master stands in for the front door, with a third master and a line of the operator."""
+    world.seat(THIRD_NAME, THIRD)
+    to_second = stand_in.Candidate(SECOND, "spare")
+    assert stand_in.open_record(world.redis, SLUG, 0, to_second, "root", "root is silent", 1)
+    operator_says(world)
+    return world
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+def test_the_acting_master_answers_an_operator_line(stood_in: cases.World) -> None:
+    assert write(stood_in, chat(SECOND_NAME)) == (True, [])
+    assert chat_texts(stood_in) == [(SECOND_NAME, "hello from the masters")]
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize(
+    ("by", "held"), [(LEAD_NAME, LEAD), (SEATLESS, SEATLESS), (THIRD_NAME, THIRD)], ids=["front", "seatless", "third"]
+)
+def test_every_other_master_is_refused_naming_the_acting_seat(stood_in: cases.World, by: str, held: str) -> None:
+    assert write(stood_in, chat(by)) == (
+        False,
+        [
+            f"page chat belongs to the front door master {SECOND}, so {held} cannot write it; send it to the front "
+            f'door master by inbox with agentihooks msg send {SECOND} "<text>"'
+        ],
+    )
+    assert chat_texts(stood_in) == []
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+def test_the_acting_master_never_starts_a_chat_line_or_asks(stood_in: cases.World) -> None:
+    assert write(stood_in, chat(SECOND_NAME, reply_to=""))[0] is False
+    asked = [write(stood_in, {**ask, "by": SECOND_NAME}) for ask in ASKS]
+    assert asked == [(False, [front_door.ask_refusal(SLUG, SECOND_NAME)])] * len(ASKS)
+    assert chat_texts(stood_in) == []
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+def test_the_front_door_answers_the_chat_again_after_the_close(stood_in: cases.World) -> None:
+    assert stand_in.close_record(stood_in.redis, SLUG, 1, 2)
+    assert write(stood_in, chat(SECOND_NAME, n=1)) == (False, [front_door.refusal(SLUG, SECOND)])
+    assert write(stood_in, chat(LEAD_NAME, n=2)) == (True, [])

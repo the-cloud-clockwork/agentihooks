@@ -1,8 +1,9 @@
 import pytest
 
-from scripts.inbox import channel, cli, exits
+from scripts.inbox import channel, cli, exits, outbox
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import stand_in
 
 pytestmark = pytest.mark.unit
 
@@ -131,3 +132,86 @@ def test_a_lane_agent_reply_to_a_closed_operator_item_is_refused(inbox):
     inbox.close(asked.id, ENG.name, "cancel")
     with pytest.raises(InboxError, match=f"message {asked.id} is closed"):
         inbox.reply(asked.id, ENG.name, "merged")
+
+
+SECOND_SEAT, THIRD_SEAT = f"master-2@{SLUG}", f"master-3@{SLUG}"
+THIRD = AgentRecord("sw-master-3", MASTER, MASTER, pane_id="pm3", seat=THIRD_SEAT)
+
+
+@pytest.fixture
+def stood_in(inbox: InboxStore) -> InboxStore:
+    """The inbox of a swarm whose second master stands in for the front door, with a third master beside it."""
+    store = RedisStore(inbox.redis)
+    store.put_agent(SLUG, THIRD)
+    store.seats.occupy(THIRD_SEAT, THIRD.name, 1)
+    to_second = stand_in.Candidate(SECOND_SEAT, "spare")
+    assert stand_in.open_record(inbox.redis, SLUG, 0, to_second, "root", "root is silent", 1)
+    return inbox
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+def test_the_acting_seat_reply_to_an_operator_item_posts(stood_in: InboxStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = stood_in.send("operator", SECOND_SEAT, "status")
+    assert run_as(monkeypatch, SPARE, "reply", asked.id, "two", "tasks", "left") == 0
+    [answer] = stood_in.inbox("operator")
+    assert (answer.sender, answer.text, answer.ref) == (SPARE.name, "two tasks left", asked.id)
+    assert stood_in.get(asked.id).state == "done"
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize("agent", [BOSS, THIRD, ENG], ids=lambda agent: agent.name)
+def test_any_other_answer_to_an_operator_item_goes_to_the_acting_seat_with_his_item(
+    stood_in: InboxStore, agent: AgentRecord
+) -> None:
+    asked = stood_in.send("operator", agent.name, "is the fix merged")
+    answer = stood_in.reply(asked.id, agent.name, "merged")
+    assert (answer.address, answer.ref) == (SECOND_SEAT, asked.id)
+    assert stood_in.get(asked.id).address == SECOND_SEAT
+    assert stood_in.inbox("operator") == []
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize("agent", [SPARE, BOSS], ids=["acting", "old-front-door"])
+def test_no_master_writes_to_the_operator_first_while_another_stands_in(
+    stood_in: InboxStore, monkeypatch: pytest.MonkeyPatch, agent: AgentRecord
+) -> None:
+    refused = run_as(monkeypatch, agent, "send", "operator", "the phase is planned")
+    referred = [item.sender for item in stood_in.open_mail(SECOND_SEAT)]
+    assert (refused, referred) == ((1, []) if agent is SPARE else (0, [BOSS.name]))
+    assert stood_in.inbox("operator") == []
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize("moved", [False, True], ids=["item-still-at-the-front-door", "item-already-moved"])
+def test_a_queued_answer_of_the_old_front_door_is_referred_at_replay(inbox: InboxStore, moved: bool) -> None:
+    asked = inbox.send("operator", DOOR, "status")
+    outbox.append(outbox.record("reply", BOSS.name, {"id": asked.id, "text": "two tasks left", "fyi": False}, "a1"))
+    to_second = stand_in.Candidate(SECOND_SEAT, "spare")
+    assert stand_in.open_record(inbox.redis, SLUG, 0, to_second, "root", "root is silent", 1)
+    if moved:
+        inbox.redirect(asked.id, "swarm", SECOND_SEAT, "the acting seat takes it")
+        inbox.deliver(asked.id, SPARE.name)
+    assert outbox.flush(inbox).applied == ["a1"]
+    answer = inbox.get("a1")
+    assert (answer.address, answer.ref, answer.text) == (SECOND_SEAT, asked.id, "two tasks left")
+    held = inbox.get(asked.id)
+    assert (held.address, held.state) == (SECOND_SEAT, "delivered" if moved else "pending")
+    assert inbox.inbox("operator") == []
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize("agent", [THIRD, ENG], ids=lambda agent: agent.name)
+def test_only_the_old_front_door_answers_an_item_that_moved_away_from_it(
+    stood_in: InboxStore, agent: AgentRecord
+) -> None:
+    asked = stood_in.send("operator", SECOND_SEAT, "status")
+    with pytest.raises(InboxError, match=f"message {asked.id} belongs to {SECOND_SEAT}"):
+        stood_in.reply(asked.id, agent.name, "two tasks left")
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+def test_the_front_door_answers_the_operator_again_after_the_close(stood_in: InboxStore) -> None:
+    assert stand_in.close_record(stood_in.redis, SLUG, 1, 2)
+    mine, theirs = (stood_in.send("operator", seat, "status") for seat in (DOOR, SECOND_SEAT))
+    assert stood_in.reply(mine.id, BOSS.name, "two tasks left").address == "operator"
+    assert stood_in.reply(theirs.id, SPARE.name, "two tasks left").address == DOOR
