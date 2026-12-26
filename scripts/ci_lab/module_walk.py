@@ -62,7 +62,7 @@ class KeptInputs(StatsInputs):
         except FileNotFoundError:
             return False
         paths: list[str] = kept["paths"]
-        sets = [{paths[index] for index in indexes} for indexes in kept["sets"]]
+        sets: list[set[str]] = [{paths[index] for index in indexes} for indexes in kept["sets"]]
         every = set(self.modules.values())
         whole: dict[int, set[str]] = {}
         closure: dict[str, str] = {}
