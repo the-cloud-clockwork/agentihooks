@@ -1132,8 +1132,21 @@ jobs:
       matrix:
         python-version: ["3.12"]
     steps:
-      - *count-checkout
-      - *count-checkout-retry
+      - name: Check out the graded commit without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &collect-checkout
+          ref: ${{ github.event.inputs.head || github.sha }}
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: blob:none
+
+      - name: Check out the graded commit without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *collect-checkout
 
       - *python
       - *day
