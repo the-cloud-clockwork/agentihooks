@@ -194,7 +194,7 @@ On a gate run each unit shard runs `python -m scripts.dep_manifest build --parti
 - a changed module level name (a constant, a class body, a signature) also invalidates the tests that can see it without running a line of its file. `scripts/dep_names.py`, which the gate and branch planners ask, follows the name by its spelling through every statement and function that uses it, and treats a changed function that ran while modules loaded, which the manifest lists under `loading`, as a changed name. A function that ran only while a test loaded its module counts for that test alone;
 - a changed test module invalidates its own tests and those of every module that loaded it;
 - any other changed Python file under `tests/` invalidates the tests of the modules that loaded it. The manifest lists, under `loaded`, the files under `tests/` each test module loads: by an import at the top or inside a function, by a written name, through another helper or a conftest, or as a plugin of the module or the command line. A new file also invalidates the modules that loaded a file of the same name, and every test when it is named like a standard library module; one named like a third party package in a folder without `__init__.py` is not followed. A changed `conftest.py`, `tests/dep_inputs.py` or `tests/dep_child.py` invalidates every test;
-- a test module whose entry under `loaded` is null has a test without a whole record, such as one the gate reused, whose coverage is kept but not its reads. Its tests always run. A manifest without `loaded` lets every changed helper invalidate every test;
+- a test module whose entry under `loaded` is null has a test without a whole record, such as a reused one whose earlier gate kept no input report. Its tests always run. A manifest without `loaded` lets every changed helper invalidate every test;
 - any other file invalidates the tests that opened it;
 - a file that appears or goes invalidates the tests that listed its folder, when the folder then holds other names;
 - any change under `hooks/`, `scripts/` or `tests/` invalidates every test that carries a mark, such as one that started a process without a report.
@@ -362,6 +362,10 @@ On every 3.12 unit shard of a full scope run that reuses at least one test, outs
 - **Page captures.** Browser and node captures now record the test that took them in a `test` field (`tests/browser_coverage.py` reads `PYTEST_CURRENT_TEST` when the page opens, `tests/node_capture.cjs` when the node process starts). A capture whose test is not reused is dropped. A capture with no test, taken outside a test or written before captures carried the field, is kept whole.
 
 The step prints `Kept the dev coverage of <n> reused tests and <m> page captures from <commit>; <k> changed files remapped`. Each shard uploads `reused-coverage/` inside its `coverage-3.12-<shard>` artifact.
+
+A record run can itself have reused tests. Their coverage lies in `reused-coverage/.coverage` of the same artifact, and the step keeps from both databases.
+
+On a gate run the step also keeps the reused tests' input reports: it copies their lines from the artifact's `dep-inputs/` into `carried.jsonl` in the shard's own `dep-inputs/`, each with the `commit` its report was made on, and prints `Kept the input reports of <n> reused tests`. A line that already names a commit keeps it. So the new record holds what a reused test read, and the next gate can reuse the test again. The manifest lists these tests under `carried`, by that commit, and the `dep-manifest` job prints how many each commit gave. A test is reused only when no file its report names changed since the record commit, so each gate in the chain checks a carried report again. A gate that runs every test holds no `carried`.
 
 ### Old file fetch in the remap
 

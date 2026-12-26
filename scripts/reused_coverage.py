@@ -71,6 +71,40 @@ def keep(source: Path, out: Path, tests: set[str], moved: dict[str, dict[int, in
     return len({node(context.rsplit("|", 1)[0]) for _, context in contexts if context} & tests)
 
 
+def keep_each(sources: list[Path], out: Path, tests: set[str], moved: dict[str, dict[int, int] | None]) -> int:
+    """Keep the tests' coverage of each source in one database and return the tests found, each source's own."""
+    from coverage import CoverageData
+
+    first, *rest = sources
+    count = keep(first, out, tests, moved)
+    for source in rest:
+        part = out.with_name(f"{out.name}-part")
+        count += keep(source, part, tests, moved)
+        whole, added = CoverageData(basename=str(out)), CoverageData(basename=str(part))
+        whole.read()
+        added.read()
+        whole.update(added)
+        whole.close()
+        added.close()
+        part.unlink()
+    return count
+
+
+def keep_reports(source: Path, out: Path, tests: set[str], commit: str) -> int:
+    """Keep the tests' input reports, each with the commit it was made on, and return how many tests they name."""
+    out.mkdir(parents=True, exist_ok=True)
+    found: set[str] = set()
+    with (out / "carried.jsonl").open("w", encoding="utf-8") as kept:
+        for report in sorted(source.rglob("*.jsonl")):
+            with report.open(encoding="utf-8") as lines:
+                for line in filter(str.strip, lines):
+                    seen = json.loads(line)
+                    if node(seen["test"]) in tests:
+                        found.add(seen["test"])
+                        kept.write(json.dumps({"commit": commit, **seen}) + "\n")
+    return len(found)
+
+
 def keep_captures(source: Path, out: Path, tests: set[str]) -> int:
     count = 0
     for capture in sorted(source.glob("capture-*.json")):
@@ -112,21 +146,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--captures", type=Path, required=True, help="the dev shard's page capture folder")
     parser.add_argument("--captures-out", type=Path, required=True)
+    parser.add_argument("--inputs", type=Path, help="the dev shard's input reports, kept only when given")
+    parser.add_argument("--inputs-out", type=Path, help="the folder of this shard's input reports")
     args = parser.parse_args(argv)
-    unusable = coverage_check.problem(args.coverage)
-    if unusable:
-        artifact = os.environ.get("ARTIFACT", str(args.coverage))
-        print(f"::error::The dev coverage {artifact} from {args.commit} is unusable ({unusable})")
-        return 1
+    if bool(args.inputs) != bool(args.inputs_out):
+        parser.error("--inputs and --inputs-out go together")
+    carried = args.coverage.parent / "reused-coverage" / ".coverage"
+    sources = [args.coverage, *([carried] if carried.exists() else [])]
+    for source in sources:
+        if unusable := coverage_check.problem(source):
+            artifact = os.environ.get("ARTIFACT", str(source))
+            print(f"::error::The dev coverage {artifact} from {args.commit} is unusable ({unusable})")
+            return 1
     deselected = json.loads(args.reused.read_text())
     tests = set(deselected["tests"]) - set(deselected.get("branch", []))
     moved = moved_lines(args.repo, args.commit, args.head)
-    count = keep(args.coverage, args.out, tests, moved)
+    count = keep_each(sources, args.out, tests, moved)
     captures = keep_captures(args.captures, args.captures_out, tests)
     print(
         f"Kept the dev coverage of {count} reused tests and {captures} page captures from {args.commit};"
         f" {len(moved)} changed files remapped"
     )
+    if args.inputs:
+        reports = keep_reports(args.inputs, args.inputs_out, tests, args.commit)
+        print(f"Kept the input reports of {reports} reused tests")
     return 0
 
 
