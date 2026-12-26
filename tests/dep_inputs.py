@@ -32,6 +32,7 @@ from tests.dep_child import (
     entries,
     extending,
     placed,
+    recording,
     started,
     unfollowed,
 )
@@ -466,8 +467,7 @@ class DepInputs:
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
             opened = read_path(path)
-            recorder = frame is not None and frame.f_globals.get("__name__") == "tests.dep_child"
-            if opened is None or opened.startswith(self.own) or recorder or digesting(frame):
+            if opened is None or opened.startswith(self.own) or recording(frame) or digesting(frame):
                 return
             if (
                 opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")

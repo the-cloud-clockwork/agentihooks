@@ -27,6 +27,7 @@ LOADERS = ("<frozen importlib", f"{os.sep}importlib{os.sep}", "linecache.py", "<
 DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 PKGUTIL = f"{os.sep}pkgutil.py"
 RECORDERS = {"dep_child", "tests.dep_child", "tests.dep_inputs"}
+WRAPPERS = {"opening", "metadata"}
 HARNESS = ("_pytest.", "coverage.", "pytest_cov.")
 ESCAPES = {"os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 LISTINGS = {"os.listdir", "os.scandir"}
@@ -67,6 +68,11 @@ def past(frame: FrameType | None, helpers: tuple[str, ...]) -> FrameType | None:
     ):
         frame = frame.f_back
     return frame
+
+
+def recording(frame: FrameType | None) -> bool:
+    """Whether a recorder itself looks at a file, not a program that calls through a recorder's wrapper."""
+    return frame is not None and frame.f_globals.get("__name__") in RECORDERS and frame.f_code.co_name not in WRAPPERS
 
 
 def loading(frame: FrameType | None) -> bool:
