@@ -28,7 +28,7 @@ def _name(text: str) -> str:
 
 def _confirmed(store: InboxStore, item_id: str) -> bool:
     ours = False
-    for entry in store.history(item_id):
+    for entry in store.history(item_id):  # pyright: ignore[reportUnknownMemberType]
         state = entry.get("state")
         if state in ("pending", "delivered"):
             ours = entry.get("session_id") == store.session_id

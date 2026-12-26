@@ -96,6 +96,7 @@ def test_a_whole_text_the_session_never_confirmed_is_whole_again(store: InboxSto
     assert CHECK in delivery.pending_context("s1")
     store.requeue(first.id, "bob", "never shown")
     assert CHECK in delivery.pending_context("s1")
+    store.settle(first.id, first.sender, "done", "replaced by the next one of its cron")
     _fire(store)
     assert CHECK in _seen(store)
     _fire(store)
@@ -144,11 +145,11 @@ def test_the_channel_pushes_the_line_for_a_repeated_firing(store: InboxStore) ->
             sent.append(message.message.params)
 
     store.session_id = "s1"
-    pushed = channel.Pushed()
+    pushed, items = channel.Pushed(), list[Item]()
     for _ in range(2):
-        item = _fire(store)
+        items.append(_fire(store))
         anyio.run(channel._deliver, store, "bob", Session(), pushed)  # pyright: ignore[reportPrivateUsage]
         store.confirm_shown("bob", now_ms() + 1)
     assert sent[0]["content"] == CHECK
     assert sent[1]["content"].startswith(LINE) and BODY not in sent[1]["content"]
-    assert sent[1]["meta"]["item_id"] == item.id
+    assert sent[1]["meta"]["item_id"] == items[1].id
