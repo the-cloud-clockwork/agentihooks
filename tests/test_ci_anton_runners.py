@@ -78,7 +78,6 @@ MOVED = {
     ("hive-worker.yml", "kind"): STANDARD,
     ("brain-smoke.yml", "smoke"): STANDARD,
     ("codex-cache.yml", "seed"): STANDARD,
-    ("coverage-stability.yml", "compare"): BATCH,
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
     ("release-equivalence.yml", "compare"): STANDARD,
     ("tick-equivalence.yml", "tick-equivalence"): BATCH,

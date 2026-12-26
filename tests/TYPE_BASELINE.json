@@ -984,7 +984,6 @@
   "tests/count_floor.py": 14,
   "tests/coverage_grade.py": 10,
   "tests/coverage_history.py": 3,
-  "tests/coverage_stability.py": 1,
   "tests/dep_child.py": 2,
   "tests/deployment/test_worker_brain.py": 1,
   "tests/deployment/test_worker_hive.py": 1,

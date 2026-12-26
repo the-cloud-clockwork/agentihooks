@@ -1919,7 +1919,6 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `ci-templates.yml` | push to a task branch that changes the templates, dispatch | own events | keep: checks the packaged CI templates | [51249722309](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51249722309) |
 | `codex-cache.yml` | push to `main`, every six hours, dispatch | own events | keep: seeds the caches the unit jobs restore | [51525946539](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51525946539) |
 | `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
-| `coverage-stability.yml` | push to `dev` that changes it, every six hours, dispatch | own events | keep: blocks neither `dev` nor `main`; its last run failed | [51528555119](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51528555119) |
 | `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
 | `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
 | `equivalence.yml` | pull request into `dev` that touches the ledger | own events | keep: replays ledger storage and pages | [50953033339](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953033339) |
