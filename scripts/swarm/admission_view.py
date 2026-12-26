@@ -6,9 +6,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import change_class, freeze, readiness
+from scripts.swarm import change_class, freeze, lane_lines, readiness
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm_ledger import ledger_swarm_lane
 
 NAMES = ("depends_on", "parked_on", "group_members")
 RUNNING = ("claimed", "pr")
@@ -46,11 +47,13 @@ Admitting = Callable[[RedisStore, str, SwarmConfig, dict[str, Any]], Callable[[d
 
 @dataclass(frozen=True)
 class View:
-    """The snapshot the readiness checks judge, the document the claim seeds read and the ledger's hold verdict."""
+    """The snapshot the readiness checks judge, the document the claim seeds read, the ledger's hold verdict and the
+    swarm lane line of a task, from that same verdict."""
 
     snapshot: readiness.Snapshot
     doc: dict[str, Any]
     held: Callable[[dict[str, Any]], str]
+    lane_line: Callable[[str], dict[str, str]]
 
     @property
     def rows(self) -> dict[str, Any]:
@@ -117,7 +120,13 @@ class Narrow:
         mark("rows")
         doc = self._doc(slug, row, rows)
         mark("parts")
-        return View(self._snapshot(slug, rows), doc, self._held(slug))
+        judged = self._judged(slug)
+        return View(
+            self._snapshot(slug, rows),
+            doc,
+            lambda task: verdict(judged(task["id"]), task["id"]),
+            lambda task_id: self._lane_line(slug, judged(task_id)),
+        )
 
     def copy(self, slug: str) -> None:
         """Reads the swarm's claim gate and running rows for no task, so this process holds the ledger copy and the
@@ -185,12 +194,21 @@ class Narrow:
             slug, rows, doc, {}, fix, self._claims(store, slug), self._admitting(store, slug, config, rows)
         )
 
-    def _held(self, slug: str) -> Callable[[dict[str, Any]], str]:
-        judged: dict[str, str] = {}
+    def _judged(self, slug: str) -> Callable[[str], dict[str, Any] | None]:
+        judged: dict[str, dict[str, Any] | None] = {}
 
-        def held(task: dict[str, Any]) -> str:
-            if task["id"] not in judged:
-                judged[task["id"]] = verdict(self._ledger.focus_verdicts(slug, f"tasks/{task['id']}"), task["id"])
-            return judged[task["id"]]
+        def found(task_id: str) -> dict[str, Any] | None:
+            if task_id not in judged:
+                judged[task_id] = self._ledger.focus_verdicts(slug, f"tasks/{task_id}")
+            return judged[task_id]
 
-        return held
+        return found
+
+    def _lane_line(self, slug: str, found: dict[str, Any] | None) -> dict[str, str]:
+        """The line a task's opening prompt has for the swarm lane its verdict names; nothing for lane 1 or a lane
+        without an intent."""
+        for row in (found or {}).get("tasks", []):
+            if lane := row.get(ledger_swarm_lane.FIELD):
+                line = lane_lines.work(lane, self._store().config(slug).lane_intents)
+                return {lane_lines.WORK: line} if line else {}
+        return {}
