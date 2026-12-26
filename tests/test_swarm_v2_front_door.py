@@ -523,3 +523,28 @@ def test_the_front_door_answers_the_chat_again_after_the_close(stood_in: cases.W
     assert stand_in.close_record(stood_in.redis, SLUG, 1, 2)
     assert write(stood_in, chat(SECOND_NAME, n=1)) == (False, [front_door.refusal(SLUG, SECOND)])
     assert write(stood_in, chat(LEAD_NAME, n=2)) == (True, [])
+
+
+@pytest.mark.feature("stand-in-operator-answers")
+@pytest.mark.parametrize("gate", ["chat", "replies"])
+def test_the_live_check_plays_a_stand_in_and_fails_once_the_old_front_door_still_answers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gate: str
+) -> None:
+    from scripts.feature_checks import stand_in_operator_answers as check
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import fresh_proof
+
+    def always_front(redis: object, slug: str) -> str:
+        return front_door.seat(slug)
+
+    def front(inbox: InboxStore, sender: str) -> tuple[str, bool]:
+        return check.FRONT, inbox.seats.seat_of(sender) == check.FRONT
+
+    assert fresh_proof.CHECKS["stand-in-operator-answers"] is check.only_the_acting_seat
+    assert check.main() == 0
+    if gate == "chat":
+        monkeypatch.setattr(front_door, "stand_in", SimpleNamespace(acting_seat=always_front))
+    else:
+        monkeypatch.setattr(InboxStore, "front_door_of", front)
+    assert check.main() == 1
+    assert "FAIL" in capsys.readouterr().out
