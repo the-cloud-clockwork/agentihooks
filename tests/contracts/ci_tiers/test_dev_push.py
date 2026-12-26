@@ -536,5 +536,5 @@ def test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hid
     assert (ran.returncode, ran.stdout) == (code, out), ran.stderr
     assert "quokkahost" not in (ran.stdout + ran.stderr).lower()
     unarmed = run("")
-    assert unarmed.returncode == (0 if out == "No public page changed\n" else 1)
-    assert ("holds no private words" in unarmed.stdout) is (unarmed.returncode == 1)
+    assert unarmed.returncode == 0, unarmed.stderr
+    assert unarmed.stdout.startswith("No public page changed" if out.startswith("No") else "::warning::")

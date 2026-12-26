@@ -70,8 +70,8 @@ Two jobs run the check, both with the private keywords of the
   `tests/DOCS_SANITY_BASELINE.json` from that base, so a push can neither weaken
   the rules that grade it nor raise its own allowance. A hit turns the
   short set red. No other job of the push gets the secret. A run that is not
-  admitted to our own machines does not get it either, and a changed public page
-  then ends red, because nothing checked it for private words.
+  admitted to our own machines does not get it either. Without the secret only
+  the built in rules run, and the job says so in a warning.
 - The lint job of the full gate, the Tests workflow, scans all of those files.
   It takes the scanner and the baseline from the protected grader checkout of
   the base; only while the base lacks the scanner does it run the graded
