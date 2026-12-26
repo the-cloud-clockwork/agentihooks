@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import queue, retired_checks, scheduler
+from scripts.ci_lab import merged_retirement, queue, retired_checks, scheduler
 from scripts.feature_checks import lab_newer_push, lab_retired_checks
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
@@ -50,6 +50,17 @@ def test_the_newer_push_check_fails_once_the_mutation_units_stay_or_the_static_u
         assert not check()
     with patch.object(scheduler, "MUTATION_KINDS", frozenset({"stats", "mutant", "static"})):
         assert not check()
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_the_old_dev_grade_check_fails_once_its_units_stay_or_go_too_early() -> None:
+    check = fresh_proof.CHECKS["lab-old-dev-grade-lets-go"]
+    assert check()
+    with patch.object(queue.Queue, "retire", return_value=[]):
+        assert not check()
+    for limit in (0, 2 * merged_retirement.LANE_HELD_MS):
+        with patch.object(merged_retirement, "LANE_HELD_MS", limit):
+            assert not check()
 
 
 @pytest.mark.feature("lab-retired-grade-ends-its-checks")
