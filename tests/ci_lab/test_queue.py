@@ -735,6 +735,7 @@ def test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_miss
     assert opened == [((), {"transaction": False})] * 2
 
 
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone(jobs: queue.Queue) -> None:
     waiting, running, ended = jobs.enqueue([unit("a"), unit("b"), unit("c")], "h1", {})
     before = jobs.places()
