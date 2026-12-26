@@ -199,6 +199,11 @@ def _loaded(held: dict[str, set[str] | None]) -> dict[str, list[str] | None]:
     return {module: None if files is None else sorted(files) for module, files in sorted(held.items())}
 
 
+def _origins(carried: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
+    """Return the record's field of tests whose report an earlier gate made, by its commit, none when all ran."""
+    return {"carried": {origin: sorted(tests) for origin, tests in sorted(carried.items())}} if carried else {}
+
+
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
     executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
@@ -210,11 +215,14 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
     shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
     held: dict[str, set[str] | None] = {}
     unreported = set(tests)
+    carried: dict[str, set[str]] = {}
     for report in inputs:
         with report.open() as handle:
             for line in filter(str.strip, handle):
                 seen = json.loads(line)
                 unreported.discard(seen["test"])
+                if "commit" in seen:
+                    carried.setdefault(seen["commit"], set()).add(seen["test"])
                 _load(held, _module(seen["test"]), seen.get("loaded"))
                 test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
                 test["files"] = sorted(set(test["files"]) | set(seen["files"]))
@@ -231,6 +239,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "units": units,
         "loading": sorted(loading),
         **({"loaded": _loaded(held)} if inputs else {}),
+        **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -256,7 +265,10 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
     loads: dict[str, set[str] | None] = {}
+    carried: dict[str, set[str]] = {}
     for part in parts:
+        for origin, held_over in part.get("carried", {}).items():
+            carried.setdefault(origin, set()).update(held_over)
         for module in set(map(_module, part["tests"])):
             _load(loads, module, part.get("loaded", {}).get(module))
         numbers = [index[name] for name in part["units"]]
@@ -274,6 +286,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
         **({"loaded": _loaded(loads)} if any("loaded" in part for part in parts) else {}),
+        **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -668,6 +681,8 @@ def _write(manifest: dict[str, Any], out: Path, packed: Path | None) -> int:
         packed.write_text(json.dumps(pack(manifest), separators=(",", ":")))
     escaping = sum(found["escapes"] for found in manifest["tests"].values())
     print(f"Dependency manifest: {len(manifest['tests'])} tests, {len(manifest['units'])} units, {escaping} escape")
+    for origin, tests in manifest.get("carried", {}).items():
+        print(f"{len(tests)} tests keep the input report made on {origin}")
     return 0
 
 
