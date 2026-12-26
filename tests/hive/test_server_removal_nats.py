@@ -101,10 +101,11 @@ async def removal(four: Cluster, confirm: str = "") -> str:
     return "\n".join(said)
 
 
-async def until_said(four: Cluster, wanted: str) -> str:
+async def until_said(four: Cluster, *wanted: str) -> str:
     said = ""
     for _ in range(150):
-        if wanted in (said := await removal(four)):
+        said = await removal(four)
+        if any(one in said for one in wanted):
             return said
         await asyncio.sleep(0.2)
     raise AssertionError(f"never said {wanted!r}, last:\n{said}")
@@ -131,7 +132,7 @@ async def leaves(four: Cluster) -> None:
     js = writer.jetstream(timeout=5)
     there = Placement(tags=[GONE])
     await again(lambda: js.add_stream(name="only-there", subjects=["only.>"], placement=there))
-    said = await until_said(four, f"the group does not show {GONE} as stopped")
+    said = await until_said(four, f"the group does not show {GONE} as stopped", f"{GONE} leads the group")
     assert f"{GONE} answers" in said
 
     four.stop(GONE)

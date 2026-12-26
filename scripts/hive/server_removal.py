@@ -149,7 +149,11 @@ def _group(reading: Reading) -> tuple[str, Answer]:
 def _membership(asked: Asked, reading: Reading) -> Iterator[str]:
     leader, meta = _group(reading)
     if not leader:
-        yield "the running servers do not name one of them as the group's leader"
+        led_by = {_part(status, "meta_cluster").get("leader") for status in reading.status.values()}
+        if led_by == {asked.name}:
+            yield f"{asked.name} leads the group"
+        else:
+            yield "the running servers do not name one of them as the group's leader"
         return
     members: dict[str, Answer] = {member["peer"]: member for member in _items(meta, "replicas")}
     number = member_id(asked.name)
@@ -240,7 +244,7 @@ def shown(asked: Asked, reading: Reading) -> str:
     """The group in lines, as its leader sees it."""
     leader, meta = _group(reading)
     if not leader:
-        return "the group: no leader that every server names"
+        return "the group: none of the servers that stay is named as its leader by all of them"
     lines = [f"the group of {meta.get('cluster_size')}, {meta.get('quorum_needed')} must agree:", f"  {leader}: leads"]
     for member in _items(meta, "replicas"):
         name = asked.name if member["peer"] == member_id(asked.name) else member.get("name")
