@@ -112,12 +112,21 @@ def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_ch
     }
 
 
-ONE_ENVIRONMENT_RELEASE = "caaeb5395c5857398d296539f433f880eb8a8897"
+EXCEPTED = "caaeb5395c5857398d296539f433f880eb8a8897"
+EXCEPTION = {
+    "BASE": "${{ steps.base.outputs.sha }}",
+    "EXCEPTION_CONTROL": "the ledger comparison in the gate to main",
+    "EXCEPTION_REASON": "the copy in release 2.17.1584 cannot start its two sides in separate environments",
+    "EXCEPTION_OWNER": "master-2@rig-grade-swarm",
+    "EXCEPTION_EXPIRES": "2026-12-28T23:59:00Z",
+    "EXCEPTION_BASE": EXCEPTED,
+}
+IN_TIME = "2026-12-28T23:58:59Z"
 START = {"equivalence.sh", "repository_replay.py"}
 RULES = {"expected_changes.py", "page_replay.py", "page_replay.json", "repository_requests.json"}
 
 
-def _picked(folder: Path, base: str, script: str = "base") -> tuple[Path, str]:
+def _picked(folder: Path, base: str, now: str = IN_TIME, script: str = "base") -> tuple[Path, str]:
     """Run the step that picks the grader over a released and a head tree; return the grader and what it printed."""
     for side in ("base", "head"):
         tools = folder / side / "tests/swarm_ledger"
@@ -125,12 +134,17 @@ def _picked(folder: Path, base: str, script: str = "base") -> tuple[Path, str]:
         for name in START | RULES:
             (tools / name).write_text(side)
     (folder / "base/tests/swarm_ledger/equivalence.sh").write_text(script)
+    clock = folder / "bin/date"
+    clock.parent.mkdir()
+    clock.write_text(f'#!/usr/bin/env bash\n[[ "$*" == "-u +%Y-%m-%dT%H:%M:%SZ" ]] && echo {now}\n')
+    clock.chmod(0o755)
     [pick] = [step for step in _steps() if step.get("id") == "grader"]
-    assert pick["env"] == {"BASE": "${{ steps.base.outputs.sha }}", "ONE_ENVIRONMENT_RELEASE": ONE_ENVIRONMENT_RELEASE}
+    assert pick["env"] == EXCEPTION
+    env = {**os.environ, **EXCEPTION, "BASE": base, "GITHUB_ENV": str(folder / "env")}
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
         cwd=folder,
-        env={**os.environ, **pick["env"], "BASE": base, "GITHUB_ENV": str(folder / "env")},
+        env={**env, "PATH": f"{clock.parent}:{os.environ['PATH']}"},
         check=True,
         capture_output=True,
         text=True,
@@ -142,25 +156,38 @@ def _picked(folder: Path, base: str, script: str = "base") -> tuple[Path, str]:
 
 @pytest.mark.feature("ledger-equivalence-holds-the-release")
 def test_only_the_one_environment_release_takes_the_start_of_the_sides_from_the_head(tmp_path: Path) -> None:
-    grader, printed = _picked(tmp_path, ONE_ENVIRONMENT_RELEASE)
+    grader, printed = _picked(tmp_path, EXCEPTED)
     tools = grader / "tests/swarm_ledger"
     assert {path.name for path in tools.iterdir() if path.read_text() == "head"} == START
     assert {path.name for path in tools.iterdir() if path.read_text() == "base"} == RULES
-    assert printed.startswith(f"::warning::Release 2.17.1584 ({ONE_ENVIRONMENT_RELEASE}) is graded with the start")
+    assert printed.startswith("::warning::Exception for ")
+    assert all(EXCEPTION[f"EXCEPTION_{part}"] in printed for part in ("CONTROL", "REASON", "OWNER", "EXPIRES", "BASE"))
+    assert not enabled(_gate_jobs()["ledger-equivalence"]["if"], "workflow_dispatch", {}, ref="refs/heads/a-branch")
 
 
 @pytest.mark.feature("ledger-equivalence-holds-the-release")
-@pytest.mark.parametrize("base", ["e62a593007" + "0" * 30, "f" * 40, ONE_ENVIRONMENT_RELEASE[:10], ""])
-def test_every_other_base_is_graded_by_its_released_copy(tmp_path: Path, base: str) -> None:
-    grader, printed = _picked(tmp_path, base)
+@pytest.mark.parametrize(
+    ("base", "now"),
+    [
+        ("e62a593007" + "0" * 30, IN_TIME),
+        ("f" * 40, IN_TIME),
+        (EXCEPTED[:10], IN_TIME),
+        ("", IN_TIME),
+        (EXCEPTED, "2026-12-28T23:59:00Z"),
+        (EXCEPTED, "2027-01-01T00:00:00Z"),
+    ],
+)
+def test_another_base_or_a_passed_end_is_graded_by_the_released_copy(tmp_path: Path, base: str, now: str) -> None:
+    grader, printed = _picked(tmp_path, base, now)
     assert grader == tmp_path / "base"
     assert printed == ""
 
 
 @pytest.mark.feature("ledger-equivalence-holds-the-release")
 @pytest.mark.parametrize("part", ["plant", "store", "page"])
-def test_a_released_copy_that_cannot_run_is_red(tmp_path: Path, part: str) -> None:
-    grader, _ = _picked(tmp_path, "f" * 40, script="echo 'No module named redis' >&2; exit 1")
+@pytest.mark.parametrize(("base", "now"), [("f" * 40, IN_TIME), (EXCEPTED, "2026-12-29T00:00:00Z")])
+def test_a_released_copy_that_cannot_run_is_red(tmp_path: Path, part: str, base: str, now: str) -> None:
+    grader, _ = _picked(tmp_path, base, now, script="echo 'No module named redis' >&2; exit 1")
     [step] = [step for step in _steps() if step.get("run", "").endswith(f'equivalence.sh" {part}')]
     assert "continue-on-error" not in step and "||" not in step["run"]
     env = {**os.environ, "GRADER": str(grader)}

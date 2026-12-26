@@ -53,12 +53,16 @@ jobs:
         if: steps.base.outputs.changed == 'true'
         env:
           BASE: ${{ steps.base.outputs.sha }}
-          ONE_ENVIRONMENT_RELEASE: caaeb5395c5857398d296539f433f880eb8a8897
+          EXCEPTION_CONTROL: the ledger comparison in the gate to main
+          EXCEPTION_REASON: the copy in release 2.17.1584 cannot start its two sides in separate environments
+          EXCEPTION_OWNER: master-2@rig-grade-swarm
+          EXCEPTION_EXPIRES: '2026-12-28T23:59:00Z'
+          EXCEPTION_BASE: caaeb5395c5857398d296539f433f880eb8a8897
         run: |
-          if [[ "$BASE" == "$ONE_ENVIRONMENT_RELEASE" ]]; then
+          if [[ "$BASE" == "$EXCEPTION_BASE" && "$(date -u +%Y-%m-%dT%H:%M:%SZ)" < "$EXCEPTION_EXPIRES" ]]; then
             cp -a base grader
             cp head/tests/swarm_ledger/equivalence.sh head/tests/swarm_ledger/repository_replay.py grader/tests/swarm_ledger/
-            echo "::warning::Release 2.17.1584 ($BASE) is graded with the start of the two sides from dev: its own copy runs both in one environment, and dev no longer installs the Redis package that release imports. What counts as a difference stays the released one."
+            echo "::warning::Exception for $EXCEPTION_CONTROL, base $BASE: $EXCEPTION_REASON, so the start of the two sides comes from the graded commit of dev. What counts as a difference stays the released one. Owner $EXCEPTION_OWNER, ends $EXCEPTION_EXPIRES."
             echo "GRADER=$PWD/grader" >> "$GITHUB_ENV"
           else
             echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
