@@ -458,6 +458,75 @@ def test_the_browser_of_an_account_is_here_only_with_its_row_its_token_and_its_c
     assert not browser.held(ACCOUNT, {**here, TOKEN: ""})
 
 
+@pytest.fixture
+def windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "System32"
+    folder.mkdir()
+    command = folder / "npx"
+    command.write_text("#!/bin/sh\n")
+    command.chmod(0o755)
+    monkeypatch.setattr(browser, "WINDOWS", str(folder))
+    return command
+
+
+def _bare(home: Path) -> dict[str, str]:
+    empty = home / "empty"
+    empty.mkdir(exist_ok=True)
+    return {"HOME": str(home), "PATH": str(empty)}
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_what_the_browser_of_an_account_lacks_is_named_and_an_account_without_a_row_lacks_nothing(
+    environ: Environ, tmp_path: Path
+) -> None:
+    bare = _bare(tmp_path)
+    assert browser.missing(ACCOUNT, bare) == [TOKEN, "npx"]
+    assert browser.missing(ACCOUNT, {**bare, TOKEN: "value-of-the-token"}) == ["npx"]
+    assert browser.missing("lost@example.com", bare) == ["nowhere"]
+    assert browser.missing("unknown@example.com", bare) == []
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_command_of_the_browser_is_found_in_the_windows_folder_without_a_path_to_it(
+    environ: Environ, windows: Path, tmp_path: Path
+) -> None:
+    bare = {**_bare(tmp_path), TOKEN: "value-of-the-token"}
+    assert browser.held(ACCOUNT, bare)
+    windows.unlink()
+    assert not browser.held(ACCOUNT, bare)
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_session_gets_the_command_by_its_whole_path(
+    environ: Environ, page: Imitate, windows: Path, tmp_path: Path
+) -> None:
+    command = windows.rename(windows.with_name("in-no-path"))
+    registered = tmp_path / "bundle" / "profiles" / "one" / ".claude" / ".mcp.json"
+    registered.write_text(json.dumps({"mcpServers": {SERVER: {"command": command.name, "args": []}}}))
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
+    args = shown.session()["args"]
+    server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"][SERVER]
+    assert server["command"] == str(command)
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_names_a_browser_needs_come_from_the_login_shell_and_only_for_an_account_with_a_row(
+    environ: Environ, tmp_path: Path
+) -> None:
+    (tmp_path / ".profile").write_text(f"export {TOKEN}=from-the-shell\nexport ANOTHER=not-asked-for\n")
+    bare = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    unknown = dict(bare)
+    browser.fill(["unknown@example.com", "lost@example.com"], unknown)
+    assert unknown == bare
+    kept = {**bare, TOKEN: "set-already"}
+    browser.fill([ACCOUNT], kept)
+    assert kept[TOKEN] == "set-already"
+    browser.fill(["unknown@example.com", ACCOUNT], bare)
+    assert bare[TOKEN] == "from-the-shell"
+    assert "ANOTHER" not in bare
+
+
 @pytest.mark.feature("master-login-browser-click")
 def test_the_time_limit_ends_the_session_and_all_it_started(environ: Environ, page: Imitate) -> None:
     shown = page(AUTHORIZE.format(EMAIL), hangs=True)
