@@ -136,7 +136,7 @@ def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     home = _backoff_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
-        atomic_write(home / "github-backoff.json", json.dumps({"until": until}).encode(), 0o644)
+        atomic_write(home / "github-backoff.json", json.dumps({"until": until}).encode(), 0o600)
     except OSError:
         pass
     _record({"at": now, "endpoint": endpoint, "until": until})
