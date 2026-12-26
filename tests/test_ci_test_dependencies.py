@@ -225,7 +225,7 @@ def test_mutation_jobs_keep_the_head_lock_when_the_head_has_one(tmp_path: Path, 
     branch = tmp_path / "branch"
     (branch / ".github").mkdir(parents=True)
     (branch / ".github/test-requirements.lock").write_text("pytest==8.0\n")
-    probe = 'uv() { echo "constraint=$5"; }\nexport -f uv\n'
+    probe = 'uv() { [[ "$3" != --offline ]] || return 1; echo "constraint=$5"; }\nexport -f uv\n'
     result = subprocess.run(
         ["bash", "-euc", probe + install],
         cwd=branch,
@@ -235,7 +235,7 @@ def test_mutation_jobs_keep_the_head_lock_when_the_head_has_one(tmp_path: Path, 
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip() == "constraint=./.github/test-requirements.lock"
+    assert result.stdout.splitlines()[-1] == "constraint=./.github/test-requirements.lock"
 
 
 CI_TOOLS_PREFIX = ".github/ci-tools/"
