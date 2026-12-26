@@ -411,6 +411,23 @@ def test_seat_mail_a_leaving_member_agent_took_reaches_its_seats_next_occupant_o
     assert member.inbox(SEAT) == []
 
 
+@pytest.mark.feature("relay-leaves-seat-mail")
+@pytest.mark.parametrize("hive", ["", "m2"])
+def test_seat_mail_handed_back_outlives_a_relay_pass_and_reaches_the_next_occupant(
+    store: RedisStore, agent: AgentRecord, mail: tuple[InboxStore, Any], hive: str
+) -> None:
+    from scripts.inbox import relay
+
+    member, item = mail
+    exits.settle(InboxStore(store.redis), agent.name, SEAT, "handed off its seat")
+    store.put_agent("sw", replace(agent, state="finished"))
+    successor = seat_successor(store, agent, hive)
+    assert relay.relay(store.redis) == []
+    assert [waiting.id for waiting in member.pending_items(SEAT)] == [item.id]
+    exits.sweep(InboxStore(store.redis), "sw", store, lambda: {})
+    assert [moved.id for moved in InboxStore(store.redis, world=hive).pending_mail(successor)] == [item.id]
+
+
 @pytest.mark.parametrize("hive", ["", "m2"])
 def test_a_redirect_moves_a_member_item_with_its_history_into_the_inbox_its_address_resolves_to(
     store, agent, mail, hive

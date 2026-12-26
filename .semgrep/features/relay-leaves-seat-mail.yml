@@ -1,0 +1,17 @@
+rules:
+  - id: feature-relay-leaves-seat-mail
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The mail relay refuses an item whose sender its hive member does not run only at an address that is no seat
+      moving with its occupant. Mail handed back to such a seat waits for the exits sweep, which moves it to the host
+      of the next occupant. Refuse a foreign sender only below a check of exits.MOVING_SEAT.
+    patterns:
+      - pattern: $WORLD.withdraw(..., FOREIGN_SENDER)
+      - pattern-not-inside: |
+          if not MOVING_SEAT.fullmatch(...):
+              ...
+    paths:
+      include:
+        - /scripts/inbox/relay.py
+        - '*.test.py'
