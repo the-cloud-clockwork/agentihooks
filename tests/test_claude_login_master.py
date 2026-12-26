@@ -110,7 +110,10 @@ def test_the_login_slot_is_free_while_the_openbao_store_prompt_waits(ah: Path, m
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")
-@pytest.mark.parametrize(("stored", "written"), [({"epoch": "2"}, False), ({"epoch": "0"}, True)])
+@pytest.mark.parametrize(
+    ("stored", "written"),
+    [({"grant": json.dumps({"refreshToken": "later", "expiresAt": 8}), "epoch": "0"}, False), ({"epoch": "2"}, True)],
+)
 def test_the_recovery_publish_after_the_release_keeps_the_login_epoch(
     ah: Path, monkeypatch: pytest.MonkeyPatch, stored: dict[str, str], written: bool
 ) -> None:
@@ -140,7 +143,7 @@ def test_the_recovery_publish_after_the_release_keeps_the_login_epoch(
     deps = claude_login.Deps(console=_console(), run=run, render=lambda profile: ah)
     assert claude_login.master(True, {}, deps) == 0
     entries = {"grant": json.dumps(grant), "account": json.dumps(account), "epoch": "1", "generation": "7"}
-    assert writes == ([(login.creds(), entries)] if written else [])
+    assert writes == ([(login.creds(), {**entries, "renewer": login.machine()})] if written else [])
 
 
 @pytest.mark.feature("master-login-slot-free-at-store-prompt")

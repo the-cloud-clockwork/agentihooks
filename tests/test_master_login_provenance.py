@@ -54,7 +54,7 @@ def test_existing_publication_contract_stays_exact(isolated: Path, monkeypatch: 
     monkeypatch.setattr(openbao_kv, "merge", merge)
     assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is True
     entries = merge.call_args.args[2]
-    assert set(entries) == {"grant", "account", "epoch", "generation"}
+    assert set(entries) == {"grant", "account", "epoch", "generation", "renewer"}
     assert entries["epoch"] == "4"
     assert entries["generation"] == "2000"
     assert json.loads(entries["grant"])["refreshToken"] == "synthetic-refresh"
@@ -578,6 +578,7 @@ def test_missing_and_identical_restore_preserve_force(isolated: Path, provenance
 @pytest.mark.feature("master-login-provenance-passive")
 def test_restore_without_cached_expiry_preserves_unknown_metadata(isolated: Path, provenance: Any) -> None:
     target = _target(isolated)
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {}}))
     assert login.restore({"grant": '{"refreshToken":"synthetic"}', "account": "{}"}, target, force=True) is True
     record = provenance.read(isolated)
     assert record["recovery_epoch"] is None

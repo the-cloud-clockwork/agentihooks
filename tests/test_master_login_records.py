@@ -86,7 +86,7 @@ def test_a_second_slot_reads_and_writes_only_its_own_record(monkeypatch):
     assert login.stored("bao", 2) == {}
     assert login.checkpoint({login.SELECTORS[1]: str(login.home(2))}) is True
     entries = {"grant": json.dumps(GRANT), "account": json.dumps(TWO), "epoch": "3", "generation": "7"}
-    assert bao.merges == [("agentihooks/master-claude-login-2", entries, ())]
+    assert bao.merges == [("agentihooks/master-claude-login-2", {**entries, "renewer": login.machine()}, ())]
 
 
 def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered, tmp_path):
@@ -105,8 +105,7 @@ def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered
     assert (target, found) == (login.home(2), "twoatexample_com")
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
     assert store.all()["master-account-claude-2"] == "twoatexample_com"
-    assert [path for path, _, _ in bao.merges] == ["agentihooks/master-claude-login-2"]
-    assert bao.merges[0][1]["epoch"] == "5"
+    assert bao.merges == []
 
 
 def _environ(rendered, name="master@doctor-1"):
