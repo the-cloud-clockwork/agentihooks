@@ -1426,6 +1426,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "gate-keeps-newest-proven": gate_newest_proven.kept,
     "gate-notices-missing-document": gate_missing_helper.document_noticed,
     "gate-notices-missing-helper": gate_missing_helper.noticed,
+    "gate-notices-second-missing-file": gate_missing_helper.second_file_noticed,
     "unpromoted-gate-starts-again": gate_unpromoted_again.started_again,
     "gate-record-outlives-deciding-jobs": gate_record_kept.kept_past_deciding_jobs,
     "gate-record-outlives-owners": gate_record_kept.kept,
