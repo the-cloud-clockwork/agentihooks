@@ -65,6 +65,7 @@ UPDATABLE = (
     "seams",
     "intended_files",
     "watchdog",
+    "swarm_lane",
     "recovery",
     "review_rounds",
     "review_readers",
@@ -75,7 +76,6 @@ UPDATABLE = (
     "change",
     "repairs",
     "fresh_check",
-    "swarm_lane",
 )
 CLASS_FIELDS = ("change", "repairs", "fresh_check")
 BOOL_FIELDS = ("artifact", "follow_up", "critical", "workstation")
