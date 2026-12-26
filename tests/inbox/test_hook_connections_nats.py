@@ -293,6 +293,35 @@ def test_the_state_store_starts_tls_at_once_and_goes_the_usual_way_where_the_ser
     assert tried == ([True, False, False] if stock else [True, True])
 
 
+@pytest.mark.feature("claim-check-answers-in-time")
+@pytest.mark.parametrize("tls_url", ["handshake first", "greets first"], indirect=True)
+def test_the_claim_check_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    from hooks.context import claim_fence
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+
+    stock = "greets first" in request.node.callspec.id
+    hub = nats.open_bus(BusConfig(backend="nats", url=tls_url, tls_first=not stock))
+    hub.state("spoke-work").create("work", json.dumps({"state": "started", "claim_revision": 7}).encode())
+    fenced = {**settings(tls_url, tmp_path), "AGENTIHOOKS_BUS_BIND": "1", "AGENTIHOOKS_SWARM": "sw"}
+    for name, value in fenced.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(claim_fence, "READ_S", 5.0)
+    opened, tried = claim_fence.open_bus, list[bool]()
+
+    def noted(config: BusConfig) -> Any:
+        tried.append(config.tls_first)
+        return opened(config)
+
+    monkeypatch.setattr(claim_fence, "open_bus", noted)
+    answers = [claim_fence.owned(json.dumps({"key": "work", "revision": revision})) for revision in (7, 6)]
+    hub.close()
+    assert answers == [True, False]
+    assert tried == ([True, False, False] if stock else [True, True])
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
