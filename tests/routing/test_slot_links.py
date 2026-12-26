@@ -42,7 +42,7 @@ def test_a_new_slot_links_the_main_folder_and_keeps_its_own_account(tmp_path: Pa
 
 
 @pytest.mark.feature("claude-ai-slot-links-home")
-def test_a_rebuilt_slot_keeps_its_login_and_its_plan_and_moves_a_session_file_to_the_main_folder(
+def test_a_rebuilt_slot_keeps_its_plan_moves_a_session_file_to_the_main_folder_and_carries_no_login(
     tmp_path: Path, source: Path
 ) -> None:
     folder = tmp_path / "slot"
@@ -54,9 +54,8 @@ def test_a_rebuilt_slot_keeps_its_login_and_its_plan_and_moves_a_session_file_to
 
     built = slot_links.build(folder, source, ACCOUNT)
 
-    grant = built / login.CREDENTIALS
-    assert grant.read_text() == GRANT
-    assert grant.stat().st_mode & 0o777 == login.PRIVATE_FILE
+    assert not (built / login.CREDENTIALS).exists()
+    assert (built / login.CONFIG).stat().st_mode & 0o777 == login.PRIVATE_FILE
     assert (built / slot_links.PLANS / "slot.md").read_text() == "slot plan"
     assert not (source / slot_links.PLANS / "slot.md").exists()
     assert (source / "history.jsonl").read_text() == "line"

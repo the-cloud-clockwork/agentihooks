@@ -23,7 +23,7 @@ LINT_CONTROLS = [
     "Hold swallowed exceptions in hooks and gates",
     "Hold dead code in hooks and scripts",
     "Hold the locked guard tests",
-    "Report a check step dropped or silenced without a record",
+    "Refuse a check step dropped or silenced without a record",
     "Pin thresholds, floors and allowlists against the base",
 ]
 LINT_SETUP = [
@@ -63,7 +63,7 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
     [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
     assert "GITHUB_OUTPUT" not in unset["run"]
     assert "select.outputs.source" not in str(jobs)
-    assert "select" in jobs["split"]["needs"]
+    assert "select" in jobs["unit"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
     assert "UNIT_SOURCE" not in jobs["split"]["env"]
     assert any(
@@ -77,10 +77,12 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
 @pytest.mark.parametrize("shard_path", ["split", "unit-selected"])
 def test_each_shard_path_restores_selected_durations_red_on_a_cache_miss(shard_path):
     steps = _workflow()["jobs"][shard_path]["steps"]
-    restore = next(step for step in steps if step.get("name") == "Restore latest dev durations")
-    assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
-    assert restore["with"]["fail-on-cache-miss"] is True
-    assert "needs.select.outputs.key != ''" in restore["if"]
+    restores = [step for step in steps if step.get("name") == "Restore latest dev durations"]
+    assert len(restores) == (shard_path == "unit-selected")
+    for restore in restores:
+        assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
+        assert restore["with"]["fail-on-cache-miss"] is True
+        assert "needs.select.outputs.key != ''" in restore["if"]
     adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
     assert "tests.dev_durations" in adopt["run"]
 
@@ -161,11 +163,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
     )
     assert gate["if"] == "${{ always() }}"
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission"],
-        ["select", "reuse", "admission"],
-        ["test-count", "select", "reuse", "admission"],
-    )
+    assert jobs["split"]["needs"] == ["admission"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
     if "swarm-image" in gate["needs"]:
         assert jobs["swarm-image"]["uses"] == "./.github/workflows/swarm-smoke.yml"
@@ -1080,8 +1078,8 @@ def test_coverage_ratchet_refuses_a_base_without_its_grader(tmp_path):
 @pytest.mark.parametrize("unit", ["success", "failure", "skipped", "cancelled", "pending"])
 @pytest.mark.parametrize("lint", ["success", "failure", "skipped", "cancelled", "pending"])
 def test_required_gate_rejects_every_non_success_result(unit, lint):
-    step = _workflow()["jobs"]["gate-required"]["steps"][0]
-    assert step["env"]["NEEDS"] == "${{ toJSON(needs) }}"
+    step = _workflow()["jobs"]["gate-required"]["steps"][-1]
+    assert step["env"]["NEEDS"] == "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
     env = dict(os.environ, NEEDS=json.dumps({"unit": {"result": unit}, "lint": {"result": lint}}))
     result = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
     assert (result.returncode == 0) == (unit == lint == "success"), result.stdout + result.stderr
@@ -1097,7 +1095,7 @@ def test_required_gate_is_red_when_the_durations_lookup_did_not_succeed(duration
     assert producer in gate["needs"]
     needs = {producer: {"result": durations}, "unit": {"result": "skipped" if durations != "success" else "success"}}
     env = dict(os.environ, NEEDS=json.dumps(needs), MUTATION="false")
-    result = subprocess.run(["bash", "-e", "-c", gate["steps"][0]["run"]], env=env, capture_output=True, text=True)
+    result = subprocess.run(["bash", "-e", "-c", gate["steps"][-1]["run"]], env=env, capture_output=True, text=True)
     assert (result.returncode == 0) == (durations == "success"), result.stdout + result.stderr
 
 
@@ -1127,7 +1125,7 @@ def test_required_gate_is_red_unless_mutation_passed_or_was_not_due(job, mutatio
 def test_required_gate_accepts_a_skipped_chart_proof_only_when_its_path_rule_said_not_due(due_job, kind, due):
     jobs = _workflow()["jobs"]
     gate = jobs["gate-required"]
-    step = gate["steps"][0]
+    step = gate["steps"][-1]
     assert {"kind-due", "helm-kind"} <= set(gate["needs"])
     assert jobs["helm-kind"]["needs"] == "kind-due"
     assert jobs["helm-kind"]["if"] in (
@@ -1237,7 +1235,7 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
         )
 
         assert all("steps.lookup" not in step.get("if", "") for step in job["steps"])
-    step = jobs["gate-required"]["steps"][0]
+    step = jobs["gate-required"]["steps"][-1]
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env=dict(os.environ, NEEDS=json.dumps({"unit": {"result": "success"}, "lint": {"result": "success"}})),

@@ -80,6 +80,21 @@ def dead(agent: AgentRecord, live: set[str], at: int) -> bool:
     return agent.state == "starting" and agent.name not in live and at - since >= deadline_ms(agent)
 
 
+def killed(store: RedisStore, agent: AgentRecord, live: set[str], at: int) -> bool:
+    """A working master past its start deadline whose session ended without leaving its seat: missing from ``live`` on
+    this host, or left out by a report its own hive wrote after that deadline, which also decides where one hive runs
+    as several pods. A hive that cannot be read tells nothing."""
+    from scripts.hive import pod_identity, reports
+
+    launched = max(agent.started_at, agent.launched_at)
+    due = launched + deadline_ms(agent)
+    if agent.state != "working" or not launched or agent.name in live or at < due:
+        return False
+    if reports.workspace_host(agent) or pod_identity.enabled():
+        return reports.Reports(store.redis).leaves_out(agent, due)
+    return True
+
+
 def hooked(store: RedisStore, slug: str, agent: AgentRecord) -> bool:
     """The master's own hooks beat since its launch, which proves a live session where no hive report reaches."""
     from scripts.swarm import idle

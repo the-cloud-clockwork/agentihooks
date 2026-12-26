@@ -94,9 +94,8 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MEMORY_AUTO_SAVE` | `true` | Auto-save session digest to memory store on `Stop` event. |
-| `REDIS_URL` | -- | Redis address, read by swarm readers only while the swarm's records are switched off. Hooks do not read it: they keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
+| `REDIS_URL` | -- | Names a Redis of an older release. The swarm keeps its keys in NATS records only, so a process that sets this, `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` without `AGENTIHOOKS_SWARM_STORE=records` is refused. Release 2.17.1581 is the last one that moves the keys. Hooks keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
 | `REDIS_KEY_PREFIX` | `agenticore` | Prefix of the scheduler's keys and of the event relay's streams. |
-| `REDIS_SOCKET_TIMEOUT` | `5.0` | Socket timeout in seconds of the client at `REDIS_URL`. The hive endpoint does not read it. |
 
 ---
 
@@ -508,7 +507,7 @@ See [Grafana bottleneck alerts](grafana-bottleneck-alerts.md). The swarm tick re
 ## Instructions register engine
 
 The [instructions register engine](instruction-register-engine.md) reads gateway
-settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
+settings on each adapter call.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

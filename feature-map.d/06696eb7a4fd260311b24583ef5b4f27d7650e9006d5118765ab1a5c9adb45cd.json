@@ -2,7 +2,7 @@
   "id": "ledger-page-bounded-section-loads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-page-section-reland",
-  "behaviour": "The ledger page loads each section and swarm part through its own read, and a failed read blanks only its own section. The page runs at most a fixed number of section reads at once, retries included. The scalar list sections and a warm meta section read their cache key from the ledger generation without loading task rows, many swarm part reads of one published status share one parse, an open read marks only the rows of its page window, and the page seed with its change rereads at one revision stays under half a task rows dump of traced memory. A partial final open read page preserves each task's distinct frozen and held marks across frozen, focused and held phases. When a burst is recovered with a later open frame while the first load still runs, the parts whose read began before that frame are read again once the load ends; the first frame of a page repeats no read. The fresh session check page-burst-during-load replays that on the installed page script with node, and says it cannot tell where there is none.",
+  "behaviour": "The ledger page loads each section and swarm part through its own read, and a failed read blanks only its own section. The page runs at most a fixed number of section reads at once, retries included. The scalar list sections and a warm meta section read their cache key from the ledger generation without loading task rows, many swarm part reads of one published status share one parse and fetch its large value from the message store once, an open read marks only the rows of its page window, and the page seed with its change rereads at one revision stays under half a task rows dump of traced memory. A partial final open read page preserves each task's distinct frozen and held marks across frozen, focused and held phases. When a burst is recovered with a later open frame while the first load still runs, the parts whose read began before that frame are read again once the load ends; the first frame of a page repeats no read. The fresh session check page-burst-during-load replays that on the installed page script with node, and says it cannot tell where there is none.",
   "seam": "GET ledger sections/name and swarm/key from the page seed; repository generation",
   "tests": [
     "tests/swarm_ledger/test_page_section_bounds.py::test_the_repository_reads_one_ledger_generation_without_loading_its_tasks",
@@ -26,6 +26,8 @@
     "tests/swarm_ledger/test_design_system.py::test_the_unreadable_section_rule_is_mirrored",
     "tests/swarm_ledger/test_page_section_loads.py::test_the_page_holds_its_section_reads_to_the_read_cap",
     "tests/swarm/test_swarm_part_reads.py::test_shared_parses_keep_only_the_newest_published_values",
+    "tests/swarm/test_swarm_part_reads.py::test_the_parts_of_one_page_load_fetch_a_large_published_value_once",
+    "tests/swarm/test_swarm_part_reads.py::test_a_part_read_waits_for_a_stuck_one_only_so_long",
     "tests/swarm_ledger/test_page_section_bounds.py::test_the_task_order_holds_one_order_per_stored_rows_up_to_its_bound",
     "tests/swarm_ledger/test_page_section_bounds.py::test_the_task_order_drops_closed_tasks_beyond_the_kept_window",
     "tests/swarm_ledger/test_page_section_bounds.py::test_a_generation_read_adopts_only_the_legacy_ledger_it_names",

@@ -1,4 +1,4 @@
-"""A launch slot is reserved, acknowledged and released the same on Redis, by the script, and on NATS records, by the
+"""A launch slot is reserved, acknowledged and released the same in memory, by the double, and on NATS records, by the
 step."""
 
 import json
@@ -44,16 +44,16 @@ def ask(slots: LaunchSlots, pick: random.Random) -> Any:
 
 @pytest.mark.feature("launch-slots-on-records")
 def test_random_launches_answer_and_store_the_same(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
-    now = redis.time()[0] * 1000
+    memory: Any = StoreDouble()
+    now = memory.time()[0] * 1000
     hives = [{"id": "fresh", "heartbeat_at": now + 60_000}, {"id": "stale", "heartbeat_at": now - 600_000}]
     monkeypatch.setattr(registry, "hives", lambda client: hives)
     report = {"codex:a-b": 1, "codex:a_b": 1, "_executions": {"codex:a_b": ["e1", "e2"], "claude:one": ["e3"]}}
     answers: list[Any] = []
     with opened(url, "slots") as records:
-        clients = (redis, records)
+        clients = (memory, records)
         for client in clients:
             for hive in hives:
                 client.set(f"{ROOT}:hive:{hive['id']}:sessions", json.dumps(report))
@@ -61,10 +61,10 @@ def test_random_launches_answer_and_store_the_same(url: str, monkeypatch: pytest
             if number % 11 == 0:
                 for client in clients:
                     client.delete(f"{ROOT}:launch-slot:e{number % 9 + 1}")
-            on_redis, on_records = (ask(LaunchSlots(client), random.Random(number)) for client in clients)
-            assert on_records == on_redis, number
-            assert stored(records) == stored(redis), number
-            answers.append(on_redis)
+            on_memory, on_records = (ask(LaunchSlots(client), random.Random(number)) for client in clients)
+            assert on_records == on_memory, number
+            assert stored(records) == stored(memory), number
+            answers.append(on_memory)
     assert {found for found in answers if isinstance(found, bool)} == {True, False}
     assert {found.accepted for found in answers if not isinstance(found, bool)} == {True, False}
 

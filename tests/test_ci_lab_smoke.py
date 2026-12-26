@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SWARM_IMAGE = "local/agentihooks-swarm:clients-check"
 SWARM_STEP = "Import the lab scheduler's modules inside the swarm image"
 LAB_PYTHON = "/opt/agentihooks-venv/bin/python"
-LAB_EXTRAS = ["pytest", "xdist", "redis", "nats", "yaml", "boto3"]
+LAB_EXTRAS = ["pytest", "xdist", "nats", "yaml", "boto3"]
 PLANTED = f"{scripts.ci_lab.__name__}.planted"
 
 

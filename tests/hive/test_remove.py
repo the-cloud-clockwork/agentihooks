@@ -242,7 +242,8 @@ def _hive(hive_id, **fields):
 
 
 def test_a_draining_hive_takes_no_agent_and_no_master():
-    hives = [_hive("gone", draining="yes", prefer={"eng": 1}), _hive("kept")]
+    login = {"master_login": {"claude": "a"}}
+    hives = [_hive("gone", draining="yes", prefer={"eng": 1}, **login), _hive("kept", **login)]
     assert choose("eng", "claude", "a", "subscription", "r", hives, 1000).hive == "kept"
     assert place_master("claude", "", "r", hives, 1000).hive == "kept"
     assert registry.parse(["draining=yes"]) == {"draining": "yes"}

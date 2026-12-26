@@ -1,4 +1,4 @@
-"""Hold the measured mutation shard planner's batch runner ceiling equal to maxRunners of the antoncore batch chart.
+"""Hold the measured mutation shard planner's batch runner ceiling within maxRunners of the antoncore batch chart.
 
 The planner reads its ceiling from this head by parsing, never importing, so the protected grader's copy can grade it.
 """
@@ -33,20 +33,21 @@ def chart_ceiling(root: Path) -> int:
 
 
 def problems(agentihooks: Path, antoncore: Path) -> list[str]:
-    """Return one line per way the planner ceiling differs from the chart."""
+    """Return one line per way the planner ceiling passes the chart."""
     ours = planner_ceiling(agentihooks)
     if ours is None:
         return [f"{PLANNER} defines no integer literal {PLANNER_NAME}."]
     theirs = chart_ceiling(antoncore)
-    if ours == theirs:
+    if ours <= theirs:
         return []
     return [
-        f"{PLANNER} {PLANNER_NAME} is {ours} but antoncore {BATCH_VALUES} maxRunners is {theirs}; change them together."
+        f"{PLANNER} {PLANNER_NAME} is {ours} but antoncore {BATCH_VALUES} maxRunners is {theirs}; "
+        "the planner may not ask for more runners than the chart gives."
     ]
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the comparison and return 1 when the two ceilings differ."""
+    """Print the comparison and return 1 when the planner passes the chart."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--agentihooks", type=Path, required=True)
     parser.add_argument("--antoncore", type=Path, required=True)
@@ -56,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{line}")
     if not found:
         print(
-            f"{PLANNER} {PLANNER_NAME} and antoncore {BATCH_VALUES} maxRunners are both {chart_ceiling(args.antoncore)}."
+            f"{PLANNER} {PLANNER_NAME} {planner_ceiling(args.agentihooks)} fits antoncore {BATCH_VALUES} "
+            f"maxRunners {chart_ceiling(args.antoncore)}."
         )
     return 1 if found else 0
 

@@ -21,7 +21,7 @@ from scripts.swarm.runtime import SWARM_HOME
 from scripts.swarm.store import PREFIX
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 FIELDS = "state,mergedAt,additions,deletions,files"
 OPEN_TTL_S = 300
@@ -76,7 +76,7 @@ def fetch(url, run=subprocess.run):
 
 
 def pulls(
-    redis: Redis,
+    redis: StoreClient,
     slug: str,
     urls: Iterable[str],
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,

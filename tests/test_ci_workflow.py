@@ -1011,11 +1011,7 @@ def _workflow() -> dict:
 def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission", "queue-order"],
-        ["select", "reuse", "admission", "queue-order"],
-        ["test-count", "select", "reuse", "admission", "queue-order"],
-    )
+    assert jobs["split"]["needs"] == ["admission", "queue-order"]
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
@@ -1349,7 +1345,7 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
     assert {
         *("unit", "mutation-plan", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
-        *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
+        *("mutation-stats", "coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
     } <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
@@ -1673,7 +1669,6 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"].split() == [
         "durations.json",
-        "cpu.json",
         "cpu.jsonl",
         "leg-evidence/",
         "durations.sha256",
@@ -2320,7 +2315,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
         ),
         (
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
+            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev') }}",
             "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && contains(needs.*.result, 'failure')) && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
         ),
     )
@@ -2431,13 +2426,18 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         )
         and step.get("with", {}).get("path") != ".mutation-stats-cache"
         and step.get("name") != "Restore latest dev durations"
+        and "actions/checkout@" not in step.get("uses", "")
     ]
     stats_steps = [
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
         and step.get("name") != "Restore latest dev durations"
+        and "actions/checkout@" not in step.get("uses", "")
     ]
+    checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]
+    assert len(checkouts) == 3
+    assert len({(step["with"]["ref"], step["with"]["fetch-depth"]) for step in checkouts}) == 1
     assert stats_steps[: len(setup)] == setup
     collect = stats_steps[len(setup)]
     cache_steps = [step for step in stats["steps"] if step.get("with", {}).get("path") == ".mutation-stats-cache"]
@@ -2730,14 +2730,18 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
         "needs.mutation-replan.result == 'success'",
         "steps.stats-arrival.outputs.missing != ''",
     )
+    first = stats["steps"][0]
+    assert first["id"] == "checkout" and "if" not in first and skipped in stats["if"]
     for job in (stats, mutation):
-        guarded = {step.get("id") for step in job["steps"] if step["if"] == skipped or step["if"] in unguarded}
+        steps = [step for step in job["steps"] if step is not first]
+        guarded = {step.get("id") for step in steps if step["if"] == skipped or step["if"] in unguarded}
+        guarded.add("checkout")
         assert all(
             step["if"] == skipped
             or step["if"] in unguarded
             or (retry := re.fullmatch(r"steps\.(.+)\.outcome == 'failure'", step["if"])) is not None
             and retry[1] in guarded
-            for step in job["steps"]
+            for step in steps
         )
     steps = {step.get("name"): step for step in mutation["steps"]}
     assert steps["Mutate changed Python files"]["if"] == f"github.event_name == 'pull_request' && {skipped}"
@@ -2926,10 +2930,10 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-leg-live-evidence")
 def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
     steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run tests")["run"]
     upload = next(step for step in steps if step.get("name") == "Upload durations")
-    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
-    assert "cpu.json" in upload["with"]["path"].split()
+    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.jsonl " in run
+    assert "cpu.jsonl" in upload["with"]["path"].split()

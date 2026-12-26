@@ -351,7 +351,7 @@ def test_a_member_beat_leaves_the_index_and_launch_slots_to_the_controller(redis
 
 
 def test_a_beat_refused_the_index_write_still_reports_the_heartbeat(redis, monkeypatch):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "other")
     monkeypatch.setattr(
@@ -359,7 +359,7 @@ def test_a_beat_refused_the_index_write_still_reports_the_heartbeat(redis, monke
     )
 
     def refuse(key, *members):
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     monkeypatch.setattr(redis, "sadd", refuse)
 
@@ -612,17 +612,16 @@ def test_headroom_never_registers_a_hive_it_does_not_find(redis, monkeypatch):
     assert beats == [(redis, "gone")]
 
 
-@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "ResponseError", "JSONDecodeError", "KeyError"])
+@pytest.mark.parametrize("error", ["StoreGone", "StoreSilent", "StoreRefused", "JSONDecodeError", "KeyError"])
 def test_headroom_keeps_its_cadence_through_a_failed_publish(monkeypatch, capsys, error):
-    from redis import exceptions
-
     from scripts.hive import headroom
+    from scripts.storage import errors
 
     calls = []
     failure = {
         "JSONDecodeError": json.JSONDecodeError("gone", "", 0),
         "KeyError": KeyError("gone"),
-    }.get(error) or getattr(exceptions, error)("gone")
+    }.get(error) or getattr(errors, error)("gone")
 
     def publish(client, hive, now_ms):
         calls.append(now_ms)
@@ -682,21 +681,20 @@ def test_a_failed_headroom_wait_logs_and_holds_one_headroom_interval(capsys: pyt
     assert capsys.readouterr().err == "hive headroom wait failed (OSError: gone)\n"
 
 
-@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "NoPermissionError", "ResponseError", "OSError"])
+@pytest.mark.parametrize("error", ["StoreGone", "StoreSilent", "NotPermitted", "StoreRefused", "OSError"])
 @pytest.mark.feature("hive-ready-through-launch")
 def test_headroom_logs_a_failed_wait_and_keeps_its_cadence(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.hive import headroom, orders
+    from scripts.storage import errors
 
     class Instant(threading.Event):
         def wait(self, timeout: float | None = None) -> bool:
             return self.is_set()
 
     stop, waits, published = Instant(), [], []
-    failure = {"OSError": OSError}.get(error) or getattr(exceptions, error)
+    failure = {"OSError": OSError}.get(error) or getattr(errors, error)
 
     def wait(seconds: float, timeout: float) -> None:
         waits.append(seconds)
@@ -811,9 +809,8 @@ def test_the_ready_marker_stays_fresh_through_a_failed_headroom_wait_during_a_sl
     import os
     import time
 
-    from redis.exceptions import TimeoutError
-
     from scripts.hive import headroom, orders, rollout
+    from scripts.storage.errors import StoreSilent
 
     marker = tmp_path / "ready"
     monkeypatch.setenv("HIVE_READY_FILE", str(marker))
@@ -832,7 +829,7 @@ def test_the_ready_marker_stays_fresh_through_a_failed_headroom_wait_during_a_sl
             stale = time.time() - 120
             os.utime(marker, (stale, stale))
             failed.append(True)
-            raise TimeoutError("Timeout reading from socket")
+            raise StoreSilent("Timeout reading from socket")
         threading.Event().wait(0.001)
 
     def beat(redis: object, hive: str) -> None:
@@ -895,15 +892,14 @@ def test_headroom_leaves_the_ready_marker_alone_when_its_publish_fails(
 ) -> None:
     import os
 
-    from redis.exceptions import ConnectionError
-
     from scripts.hive import headroom
+    from scripts.storage.errors import StoreGone
 
     marker = tmp_path / "ready"
     marker.touch()
     os.utime(marker, (5, 5))
     monkeypatch.setenv("HIVE_READY_FILE", str(marker))
-    monkeypatch.setattr(headroom, "publish", Mock(side_effect=ConnectionError("gone")))
+    monkeypatch.setattr(headroom, "publish", Mock(side_effect=StoreGone("gone")))
     stop, _, _ = _paced(monkeypatch, 2)
     PUBLISH_HEADROOM(Mock(), Mock(), "local", stop)
     assert marker.stat().st_mtime == 5
@@ -925,7 +921,7 @@ def test_headroom_ignores_an_unset_ready_marker(monkeypatch: pytest.MonkeyPatch,
 
 
 def test_run_publishes_headroom_beside_each_connection_and_stops_it_on_reconnect(monkeypatch):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     _quiet_quota(monkeypatch)
     monkeypatch.setattr(daemon, "hive_id", lambda: "local")
@@ -949,7 +945,7 @@ def test_run_publishes_headroom_beside_each_connection_and_stops_it_on_reconnect
     def beat(redis, hive):
         beats.append(redis)
         if redis is first:
-            raise ConnectionError("lost")
+            raise StoreGone("lost")
 
     monkeypatch.setattr(daemon, "start_holding", lambda: None)
     monkeypatch.setattr(daemon.threading, "Thread", Thread)
@@ -1007,16 +1003,15 @@ def test_herdr_stats_keep_their_cadence_through_a_failed_publish(redis, monkeypa
     assert capsys.readouterr().err.count("hive herdr stats publish failed (StoreError: down)") == 2
 
 
-@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "StateConflict"])
+@pytest.mark.parametrize("error", ["StoreGone", "StoreSilent", "StateConflict"])
 def test_herdr_stats_resume_when_their_wait_loses_the_connection(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.events.bus import StateConflict
     from scripts.hive import herdr_stats
+    from scripts.storage import errors
 
-    failure = StateConflict if error == "StateConflict" else getattr(exceptions, error)
+    failure = StateConflict if error == "StateConflict" else getattr(errors, error)
     stop = threading.Event()
     recovery = Mock(side_effect=lambda delay: stop.set())
     monkeypatch.setattr(stop, "wait", recovery)
@@ -1451,18 +1446,18 @@ def test_run_resumes_registration_after_a_dropped_and_restored_redis(monkeypatch
 def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError, TimeoutError
+    from scripts.storage.errors import StoreGone, StoreSilent
 
     report = Mock()
     monkeypatch.setattr(registry, "beat", report)
-    outcomes = iter([ConnectionError] * 6 + [None, None, TimeoutError, None])
+    outcomes = iter([StoreGone] * 6 + [None, None, StoreSilent, None])
     connections, sleeps, waits = [], [], []
 
     def connect():
         assert len(connections) < 10
         connections.append(object())
         if len(connections) == 1:
-            raise ConnectionError("refused")
+            raise StoreGone("refused")
         return connections[-1], connections[-1]
 
     def beat(redis, hive):
@@ -1474,7 +1469,7 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     def wait(seconds, timeout):
         waits.append(seconds)
         if len(waits) == 1:
-            raise ConnectionError("lost while waiting")
+            raise StoreGone("lost while waiting")
         if len(waits) == 3:
             raise KeyboardInterrupt
 
@@ -1489,8 +1484,8 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     report.assert_called_once_with(connections[8], "local", {"daemon_write_failures": []})
     assert sleeps == [1, 2, 4, 8, 16, 30, 30, 30, 1]
     lines = capsys.readouterr().err.splitlines()
-    assert lines[0] == "hive store connection lost (ConnectionError: refused); reconnecting in 1s"
-    assert lines[2] == "hive store connection lost (ConnectionError: lost); reconnecting in 4s"
+    assert lines[0] == "hive store connection lost (StoreGone: refused); reconnecting in 1s"
+    assert lines[2] == "hive store connection lost (StoreGone: lost); reconnecting in 4s"
     assert len(connections) == 10
 
 
@@ -1506,17 +1501,17 @@ def test_run_lets_errors_other_than_a_lost_connection_escape(monkeypatch: pytest
 def test_back_off_logs_the_cause_and_sleeps_the_capped_delay(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     sleep = Mock()
     _daemon_sleeps(monkeypatch, sleep)
-    daemon._back_off(TimeoutError("lost"), 2)
-    daemon._back_off(TimeoutError("lost"), 99)
+    daemon._back_off(StoreSilent("lost"), 2)
+    daemon._back_off(StoreSilent("lost"), 99)
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "hive store connection lost (TimeoutError: lost); reconnecting in 4s\n"
-        "hive store connection lost (TimeoutError: lost); reconnecting in 30s\n"
+        "hive store connection lost (StoreSilent: lost); reconnecting in 4s\n"
+        "hive store connection lost (StoreSilent: lost); reconnecting in 30s\n"
     )
     assert sleep.call_args_list == [((4,),), ((30,),)]
 

@@ -159,10 +159,9 @@ def test_a_tool_call_writes_the_join_report_a_failed_start_left_missing(
 ) -> None:
     from unittest.mock import Mock
 
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from hooks.context import hive_join
     from scripts.hive import join_checks, join_report
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm import launch_check
 
     client, agent, payload = _root_session(monkeypatch, tmp_path)

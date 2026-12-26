@@ -19,6 +19,7 @@ NONE = "no usable claude ai login: {reasons}"
 SPENT = "{account} has {left:.0f}% left"
 RESERVED = "{account} is the primary login reserve at {left:.0f}% of the week left"
 SLOT = "--slot"
+NO_SLOT = "{folder} is the login folder of no slot"
 
 
 def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[str, str]]]:
@@ -45,6 +46,13 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
     if report and binding.pending(Path(report)):
         binding.rehome(Path(report), target)
     return target
+
+
+def session(environ: Mapping[str, str], target: Path, found: str) -> dict[str, str]:
+    number = next((number for number in login.numbers() if login.home(number) == target), None)
+    if number is None:
+        raise login.LoginRefused(NO_SLOT.format(folder=target))
+    return {**login.child(environ, _home(environ, number), found), STORE: str(target)}
 
 
 def _slot(args: list[str]) -> tuple[str | None, list[str]]:
@@ -93,7 +101,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
     for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
         _restored(number, copy)
-        child = {**login.child(environ, _home(environ, number), found), STORE: str(login.home(number))}
+        child = session(environ, login.home(number), found)
         try:
             native_login.check(child, found)
         except native_login.LoginError as exc:
@@ -107,7 +115,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
 
 def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, int]:
     target, found = login.prepare(environ, cwd)
-    child = login.child(environ, target, found)
+    child = session(environ, target, found)
     try:
         native_login.check(child, found)
         if native_login.rejected(child, found):
@@ -118,7 +126,7 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
             login.release(target, environ)
             raise login.LoginRefused(str(exc)) from exc
         target, found = moved
-        child = login.child(environ, target, found)
+        child = session(environ, target, found)
     number = next(number for number in login.numbers() if login.home(number) == target)
     return child, found, number
 
@@ -133,7 +141,7 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
-        if front:
+        if front and environ.get("AGENTIHOOKS_AGENT_NAME"):
             child, found, number = _front(environ, Path.cwd())
         elif chosen is None:
             child, found, number = prepare(environ, Path.cwd())

@@ -108,7 +108,6 @@ def test_a_front_door_resume_counts_a_login_at_the_hooks_week_line_as_drained(
     [
         ("eng", "claude", "master", "master@sw"),
         (MASTER, "codex", "master", "master@sw"),
-        (MASTER, "claude", "master", "master-2@sw"),
         (MASTER, "claude", "custom-master", "master@sw"),
     ],
 )

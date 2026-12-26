@@ -449,7 +449,7 @@ def test_kept_beats_only_while_its_block_runs(store, clock, monkeypatch):
 
 
 def test_beat_keeps_beating_through_a_redis_error(store, clock, monkeypatch):
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     held, renewals = lease.acquire(store, "sw", "home"), []
 

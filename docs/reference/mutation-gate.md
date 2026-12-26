@@ -26,7 +26,7 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 
 ## Beside the release
 
-Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. The mutation jobs run in every full gate and keep their own colour: a survivor, a killed shard or a file left over is red in the run.
+Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. A gate on dev starts them in [a run of its own](#in-a-run-of-its-own), where they keep their own colour: a survivor, a killed shard or a file left over is red in that run. The status the promotion posts on `main` says that mutation is not graded there, so a missing or cut mutation run never reads as green.
 
 `Gate — Required` neither needs nor reads the mutation jobs: `mutation-plan`, `mutation-stats` and `mutation` are not among its needs, its summing step sets `MUTATION` to `false` and has no `INLINE` input, and `.github/gate-wiring.json` names the three under `not_gates` with the reason and an owner. It is the grade of the release again: `Promotion ready` and `promote` need it, and `.github/scripts/promote.cjs` reads it. The `EXEMPT` list of that script names the mutation jobs and `test-summary`; every other job holds a release by its name, a new and unknown one too.
 
@@ -43,6 +43,12 @@ A run whose only red jobs are mutation jobs still concludes `failure` in GitHub.
 ## Self plant
 
 The `lint-actions` job of a full gate proves the mutation gate on a small sample: with the real test every mutant must be killed, with a weakened test the gate must fail. The three steps run at the end of the job, only when `scripts/ci_mutation` or another input of the gate changed since the base of the run, and `tests/mutation_self_plant/plant.py` of the protected grader grades them. Until 26 December 2026 22:00 UTC a failed plant is only reported, as an error and a warning on the run; from then on it fails `lint-actions`, and with it `Gate — Required` and `Promotion ready`. The install stops after 180 seconds and each plant after 120. The install leaves out `basedpyright`, whose Node package was the last and largest download of the plant and which the plant does not use. In the first two gate runs, with that download, the install took 70 seconds and more than 90, the plants 4 seconds, and the job without them took up to 247 of its 600 seconds.
+
+## In a run of its own
+
+`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
+
+`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. In the Tests workflow the eight jobs themselves run only for a dispatch on another branch. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
 
 ## Required gate proof
 
@@ -1312,12 +1318,11 @@ rest of the unit suite in CI:
 | Test | Contract |
 |---|---|
 | `test_suite_never_runs_the_real_deps_preflight` | Under the suite, the dependency preflight finds no manifest even when the linked bundle holds `deps.json` |
-| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` or `store_double` loads neither `fakeredis` nor `redis` |
-| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` or `store_double` carries an `xdist_group` mark in its module `pytestmark` |
+| `test_modules_on_the_store_double_run_on_every_worker` | No test module that names `store_double` carries an `xdist_group` mark in its module `pytestmark` |
 
-A broken contract fails the unit suite with the test name above. Move the
-`fakeredis` or `redis` import into a fixture or test, or remove the module's
-`xdist_group` mark, then push again.
+A broken contract fails the unit suite with the test name above. Fix the
+module that raises on import, or remove the module's `xdist_group` mark, then
+push again.
 
 ## Measured shards and split mutants
 
@@ -1961,7 +1966,7 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests runs
 
 ### Size of one gate
 
-`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard; the slowest early job of run 51409572628 took 202 seconds. The statistics parts are full at 90 percent (`GATE_STATS_FILL`) of 12 parts whose buckets hold `STATS_BUCKET_SECONDS` each, so all parts run at once and the uneven rest of a split adds no thirteenth. Run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302) had room for 24 parts: its 23 parts ran in two waves for 19 minutes. A file that needs more alone is graded last and alone, on up to 24 parts.
+`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 90 percent (`GATE_SHARD_FILL`) of 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The slowest early job took 202 seconds in run 51409572628 and 351 in run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445). That run kept 240 seconds for it and filled the rest, so the replan refused the whole batch and no file was graded; now 360 are kept. The statistics parts are full at 90 percent (`GATE_STATS_FILL`) of 12 parts whose buckets hold `STATS_BUCKET_SECONDS` each, so all parts run at once and the uneven rest of a split adds no thirteenth. Run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302) had room for 24 parts: its 23 parts ran in two waves for 19 minutes. A file that needs more alone is graded last and alone, on up to 24 parts.
 
 ### Troubleshooting
 

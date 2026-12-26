@@ -26,9 +26,9 @@ def url(tmp_path: Path) -> Iterator[str]:
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -133,7 +133,7 @@ class Down:
         return getattr(self.redis, name)
 
     def pipeline(self, *_: object, **__: object) -> Any:
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        from scripts.storage.errors import StoreGone as RedisConnectionError
 
         raise RedisConnectionError("down")
 
@@ -154,8 +154,8 @@ def test_a_write_stands_on_nats_while_redis_is_down_and_a_revocation_waits_for_r
     credential = auth.issue_controller(down)
 
     said = capsys.readouterr().err
-    assert "hives: a record write reached NATS but not Redis (ConnectionError)\n" in said
-    assert "hive-credentials: a controller write reached NATS but not Redis (ConnectionError)\n" in said
+    assert "hives: a record write reached NATS but not Redis (StoreGone)\n" in said
+    assert "hive-credentials: a controller write reached NATS but not Redis (StoreGone)\n" in said
     assert auth.controller(redis, credential)
     assert [hive["heartbeat_at"] for hive in registry.hives(redis)] == [2]
     with pytest.raises(auth.HiveError, match="is incomplete"):

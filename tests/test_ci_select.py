@@ -507,7 +507,7 @@ def test_a_nested_test_that_names_a_changed_file_is_selected(repo):
 
 
 SUITE_SPEED = "tests/test_suite_speed.py"
-UNREGISTERED_FAKEREDIS = "import fakeredis\nfrom hooks import sample\n"
+ON_THE_DOUBLE = "from tests import store_double\nfrom hooks import sample\n"
 
 
 @pytest.mark.parametrize(
@@ -520,31 +520,24 @@ UNREGISTERED_FAKEREDIS = "import fakeredis\nfrom hooks import sample\n"
     ],
 )
 def test_a_changed_test_module_selects_the_suite_speed_checks(repo, changed):
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": UNREGISTERED_FAKEREDIS})
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": ON_THE_DOUBLE})
     write(repo, {"tests/swarm/test_plain.py": "import os\n"})
     scope, legs = decide(repo, changed)
     assert scope == "selected"
     assert SUITE_SPEED in set().union(*map(set, legs))
 
 
-def test_a_source_a_fakeredis_test_imports_selects_the_suite_speed_checks(repo):
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": UNREGISTERED_FAKEREDIS})
-    scope, legs = decide(repo, ["hooks/sample.py"])
-    assert scope == "selected"
-    assert set().union(*map(set, legs)) == {SUITE_SPEED, "tests/test_sample.py", "tests/test_store.py"}
-
-
 @pytest.mark.feature("store-test-double")
 def test_a_source_a_test_of_the_store_double_imports_selects_the_suite_speed_checks_and_the_gate(repo: Path) -> None:
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_redis_double_gate.py": "import os\n"})
-    write(repo, {"tests/test_store.py": "from tests import store_double\nfrom hooks import sample\n"})
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_no_redis_client.py": "import os\n"})
+    write(repo, {"tests/test_store.py": ON_THE_DOUBLE})
     scope, legs = decide(repo, ["hooks/sample.py"])
     assert scope == "selected"
-    chosen = {SUITE_SPEED, "tests/test_redis_double_gate.py", "tests/test_sample.py", "tests/test_store.py"}
+    chosen = {SUITE_SPEED, "tests/test_no_redis_client.py", "tests/test_sample.py", "tests/test_store.py"}
     assert set().union(*map(set, legs)) == chosen
 
 
-def test_a_source_no_fakeredis_test_imports_leaves_the_suite_speed_checks_out(repo):
+def test_a_source_no_test_of_the_store_double_imports_leaves_the_suite_speed_checks_out(repo: Path) -> None:
     write(repo, {SUITE_SPEED: "import os\n"})
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
 

@@ -354,7 +354,7 @@ def test_a_failed_shard_check_still_logs_its_end_budget(monkeypatch, capsys):
 
 def test_the_test_planner_reports_its_calls(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(rate_limit, "calls", 6)
-    monkeypatch.setattr(ci_test_plan, "find_record", lambda repository, before: None)
+    monkeypatch.setattr(ci_test_plan, "find_record", lambda *_: None)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     ci_test_plan.main(["--repository", "o/r", "--head", "h", "--out", str(tmp_path / "plan.json"), "--before", "t"])
     assert capsys.readouterr().err == "The test planner made 6 GitHub API calls\n"

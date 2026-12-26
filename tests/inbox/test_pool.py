@@ -554,7 +554,7 @@ def test_a_closed_pool_item_is_not_reopened_when_its_holder_leaves(swarm, inbox)
 
 
 def test_a_contended_return_stays_discoverable_for_the_next_pool_pass(swarm, inbox, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     _masters(swarm, 2)
     item = inbox.send("swarm", FRONT, "work")
@@ -567,7 +567,7 @@ def test_a_contended_return_stays_discoverable_for_the_next_pool_pass(swarm, inb
     def contend_once(*args):
         attempts.append(1)
         if len(attempts) == 1:
-            raise WatchError
+            raise Changed
         return original(*args)
 
     monkeypatch.setattr(inbox, "_stage_pool_return", contend_once)
@@ -711,7 +711,7 @@ def test_an_item_a_gone_master_claimed_but_never_took_goes_to_a_live_master(swar
 
 
 def test_claims_give_up_after_repeated_contention(swarm, inbox, held, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     _masters(swarm, 2)
     item = inbox.send("swarm", FRONT, "first")
@@ -720,7 +720,7 @@ def test_claims_give_up_after_repeated_contention(swarm, inbox, held, monkeypatc
 
     def contended(self, slug, live, routed):
         calls.append(slug)
-        raise WatchError
+        raise Changed
 
     monkeypatch.setattr(MasterPool, "_try_claim", contended)
     assert inbox.pool.distribute(SLUG) == []

@@ -51,7 +51,8 @@ def test_master_mode_runs_the_native_login_in_the_private_home_only(ah, capsys):
     assert argv == ["/opt/claude", "--settings", '{"forceLoginMethod":"claudeai"}', "auth", "login"]
     home = str(login.home())
     assert env == {"HOME": "/home/op", "CLAUDE_CONFIG_DIR": home, "CLAUDE_SECURESTORAGE_CONFIG_DIR": home}
-    assert (login.home() / "settings.json").read_text() == "{}"
+    assert not (login.home() / "settings.json").exists()
+    assert {path.name for path in login.home().iterdir()} == {login.CONFIG}
     out = capsys.readouterr().out
     assert f"Sign in to the master claude ai account in the browser; the login stays in {home}" in out
     owner = json.loads((login.root() / login.OWNER).read_text())

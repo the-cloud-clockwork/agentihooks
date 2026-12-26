@@ -184,6 +184,18 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
+def _disclosed(dirs: list[tuple[str, Path]]) -> doctrine.Disclosure | None:
+    """The chain's disclosure with the skills its overlays ship among the front door ones: a profile that named one
+    would be refused whenever the overlay is not worn."""
+    found = doctrine.declared(dirs)
+    if found is None:
+        return None
+    worn = _overlays(dirs)
+    folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
+    shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
+    return replace(found, skills=tuple(dict.fromkeys([*found.skills, *shipped])))
+
+
 def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
     digest = hashlib.sha256()
     for root in [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *(d for _, d in dirs)]:
@@ -212,7 +224,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     return {
         "bundle_commit": commit,
         **({doctrine.KEY: list(disclosure.skills)} if disclosure is not None else {}),
@@ -502,7 +514,7 @@ def _plan(
 def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
     """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
     nobody ships is warned of and left out, as in a live render."""
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     if disclosure is None:
         return None
     bundle = _bundle()
@@ -538,7 +550,7 @@ def _persona(
     later = {"shared bundle": shared, "user bundle": user}
     rules: list[tuple[str, str, str]] | doctrine.Plan
     lapsed = operator_rules.lapsed(bundle)
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     if disclosure is None:
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     else:

@@ -11,6 +11,16 @@ if TYPE_CHECKING:
     from hooks.connectors.host import Caller
 
 NAME = "brain"
+SHARED, DIRECT = "mcp__agentihooks__", "mcp__agentibrain__"
+OWN = frozenset({"brain_refresh", "brain_status"})
+
+
+def direct_name(tool: str) -> str:
+    """A brain tool of the shared server by its name on the direct server; any other name, OWN's too, as it is."""
+    name = tool.removeprefix(SHARED)
+    if name == tool or name in OWN or not name.startswith(f"{NAME}_"):
+        return tool
+    return DIRECT + name.removeprefix(f"{NAME}_")
 
 
 def served(caller: Caller | None = None) -> bool:

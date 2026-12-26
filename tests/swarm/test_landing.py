@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import landing, publish
+from scripts.swarm import landing, merge_queue, publish, run_wait
 from scripts.swarm.store import AgentRecord, SwarmError
 
 pytestmark = pytest.mark.unit
@@ -197,6 +197,63 @@ def test_a_red_check_stops_the_landing_with_its_reason(bench: Bench) -> None:
         bench.land()
 
     assert bench.dev() == dev
+
+
+NAMED = "mine.txt:1: planted-rule: Say why."
+PROOF = "https://github.com/team/repo/actions/runs/5"
+
+
+def _proven(bench: Bench, monkeypatch: pytest.MonkeyPatch, answer: Exception | None = None) -> None:
+    """Have GitHub hold one type proof of the head as it stands, whose rule scan names a line of mine.txt."""
+    graded, tree = git(bench.root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    suite = {
+        "branch": {"name": "engineer-test"},
+        "commit": {"tree": {"oid": tree}},
+        "checkRuns": {"nodes": [{"status": "COMPLETED", "conclusion": "SUCCESS"}]},
+    }
+
+    def graphql(query: str, variables: dict[str, str], timeout: float) -> dict[str, Any]:
+        return {"resource": {"runs": {"nodes": [{"url": PROOF, "checkSuite": suite}]}}}
+
+    def findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]]]:
+        assert target == PROOF
+        if answer:
+            raise answer
+        return graded, [("mine.txt", NAMED)]
+
+    monkeypatch.setattr(landing.publish_queue, "github", lambda remote: ("team", "repo"))
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.setattr(run_wait, "static_findings", findings)
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_finding_of_the_type_proof_stops_the_landing_also_after_a_rebase(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _proven(bench, monkeypatch)
+    theirs = bench.move("theirs.txt")
+
+    with pytest.raises(SwarmError, match=f"(?s)type proof {PROOF} holds this landing.*{NAMED}"):
+        bench.land()
+
+    assert bench.dev() == theirs
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_finding_whose_file_changed_since_the_proof_stops_no_landing(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _proven(bench, monkeypatch)
+    repaired = commit(bench.root, "mine.txt", "repaired\n")
+
+    assert bench.land()["head"] == repaired
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_proof_github_does_not_answer_for_stops_no_landing(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    _proven(bench, monkeypatch, run_wait.Unreachable("HTTP 502"))
+
+    assert bench.land()["head"] == bench.dev()
 
 
 @pytest.mark.feature("one-landing-step")

@@ -35,6 +35,7 @@ from scripts.ci_lab import (
     contract,
     head_steps,
     metrics,
+    rule_packs,
     run_mutation,
     run_static,
     run_tests,
@@ -187,7 +188,8 @@ class Pod:
     whitelist, the unit time limit, the clock that times a unit, the secrets static steps read, by name, and the
     scheduler's bundle port a static unit asks for a lease's graded commit its own store cannot fetch, when it
     serves one, and the node's uv cache a venv build reads offline, when the worker names one, and the stats records
-    it shares with the lab's other workers, when it does."""
+    it shares with the lab's other workers, when it does, and the folder of the Semgrep registry packs a static step
+    reads instead of the registry, when it has one."""
 
     trees: Trees
     root: Path
@@ -200,6 +202,7 @@ class Pod:
     trampolines: Trampolines = field(default_factory=Trampolines)
     node_cache: Path | None = None
     records: Shared | None = None
+    rule_packs: Path | None = None
 
     @property
     def runs(self) -> Path:
@@ -333,7 +336,9 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         context = _context(lease, found, pod.secrets)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
         viewed = private.enter_context(venvs.graded(venv, tree, root))
-        options = run_static.Settings(root, viewed, pod.ports, pod.whitelist, pod.timeout, context, slots=lease.slots)
+        packs = {rule_packs.VARIABLE: str(pod.rule_packs)} if pod.rule_packs else {}
+        whitelist = {**pod.whitelist, **packs}
+        options = run_static.Settings(root, viewed, pod.ports, whitelist, pod.timeout, context, slots=lease.slots)
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)
         seconds = pod.clock() - started
@@ -447,8 +452,9 @@ def _recorded(
     pod: Pod, settings: Mutation, lease: Lease, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, Path]:
     """Run a stats request. In a pod that shares records the runner first names the ones it lacks, which come from the
-    object store where another worker stored them, and the records this run makes are stored for the others; a run that
-    cannot name them, or a store that answers nothing, only leaves more to trace."""
+    object store where another worker stored them, and the records this run makes are stored for the others, also when it
+    failed or was stopped, since the runner keeps each batch it finished; a run that cannot name them, or a store that
+    answers nothing, only leaves more to trace."""
     if pod.records is None:
         return _run(pod, root, grader, venv, request)
     asked, log = _run(pod, root, grader, venv, {**request, "share": True})
@@ -456,8 +462,7 @@ def _recorded(
         return asked, log
     lacking = pod.records.fetch(lease.job, lease.token, settings.cache, asked["wanted"] if asked else ())
     result, log = _run(pod, root, grader, venv, request)
-    if result is not None:
-        pod.records.publish(lease.job, lease.token, settings.cache, lacking)
+    pod.records.publish(lease.job, lease.token, settings.cache, lacking)
     return result, log
 
 
@@ -533,6 +538,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
         bundler=bundler,
         node_cache=node_cache,
         records=records,
+        rule_packs=rule_packs.beside(node),
     )
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)

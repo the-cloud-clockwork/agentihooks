@@ -91,13 +91,12 @@ def test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests() ->
 
 
 @pytest.mark.feature("events-smoke-pull-request-tier")
-def test_the_events_smoke_runs_every_seam_on_a_real_nats_server_and_redis_service() -> None:
+def test_the_events_smoke_runs_every_seam_on_a_real_nats_server_alone() -> None:
     called = workflow("events-smoke")
     assert "workflow_call" in called[True]
     job = called["jobs"]["smoke"]
-    assert job["services"]["redis"]["image"].endswith("/redis:7-alpine")
-    assert job["env"]["AGENTIHOOKS_EVENTS_SMOKE"] == "1"
-    assert job["env"]["AGENTIHOOKS_EVENTS_SMOKE_REDIS_URL"] == "redis://127.0.0.1:6381/0"
+    assert "services" not in job
+    assert job["env"] == {"AGENTIHOOKS_EVENTS_SMOKE": "1"}
     steps = job["steps"]
     assert any(step.get("uses") == "./.github/actions/nats-server" for step in steps)
     [run] = [step for step in steps if "tests/events_smoke" in step.get("run", "")]

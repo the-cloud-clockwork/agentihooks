@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import time
 from pathlib import Path
 
@@ -646,7 +647,8 @@ def test_conversations_copied_into_an_older_route_home_move_to_the_default_folde
     shared.mkdir(parents=True)
     (shared / "kept.jsonl").write_text("operator\n")
     folder = login.root(1).parent / "claude-ai" / "s_251026"
-    older = login._rebuild(folder, operator / ".claude")
+    older = folder / "claude"
+    shutil.copytree(operator / ".claude", older, symlinks=True)
     assert not (older / "projects").is_symlink()
     (shared / "appended.jsonl").write_text("operator\n")
     os.utime(shared / "appended.jsonl", (1000, 1000))
@@ -750,7 +752,8 @@ def test_an_old_copied_slot_folder_is_set_aside_and_its_session_files_survive(
     main = _plain_shell(tmp_path, monkeypatch) / ".claude"
     _slot(1, PREFERRED)
     monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
-    older = login._rebuild(_slot_home("quick").parent, main)
+    older = _slot_home("quick")
+    older.mkdir(parents=True)
     (older / "CLAUDE.md").write_text("four days old")
     (older / login.CREDENTIALS).write_text("private")
     for name in ("projects/repo", "session-env/s1", "shell-snapshots"):
@@ -761,12 +764,13 @@ def test_an_old_copied_slot_folder_is_set_aside_and_its_session_files_survive(
     claude_ai.launch_claude("/opt/claude", [], environ, "")
     assert (older / "CLAUDE.md").readlink() == main / "CLAUDE.md"
     assert (older / "CLAUDE.md").read_text() == "today"
-    assert (older / login.CREDENTIALS).read_text() == "private"
+    assert not (older / login.CREDENTIALS).exists()
     for name in ("projects/repo", "session-env/s1", "shell-snapshots"):
         assert (main / name / "kept").read_text() == name
         assert (older / name / "kept").read_text() == name
     [aside] = older.parent.glob("copy-*")
     assert (aside / "CLAUDE.md").read_text() == "four days old"
+    assert (aside / login.CREDENTIALS).read_text() == "private"
 
 
 @pytest.mark.feature("claude-ai-slot-links-home")
@@ -838,7 +842,9 @@ def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
 
 @pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
-@pytest.mark.parametrize(("title", "chosen"), [("master 1 · rig", "_front"), ("master 2 · rig", "prepare")])
+@pytest.mark.parametrize(
+    ("title", "chosen"), [("master 1 · rig", "_front"), ("master 2 · rig", "_front"), ("slave@rig", "prepare")]
+)
 def test_a_refused_login_fails_the_route_with_its_reason(
     rendered: Path,
     monkeypatch: pytest.MonkeyPatch,

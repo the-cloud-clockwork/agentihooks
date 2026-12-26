@@ -9,6 +9,8 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
+from scripts import ci_jobs
+from scripts.ci_budget import GATE
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import FINISHED, WORKFLOW
 from scripts.swarm.store import PREFIX
@@ -24,6 +26,7 @@ GRADED_JQ = (
 JQ = f".workflow_runs[] | {{id, conclusion, {GRADED_JQ}, html_url}} | @json"
 REOPENED = "Dev Tests passed again after the red run that blocked this task, so the swarm reopened it."
 BESIDE = (
+    "mutation-start",
     "mutation-stats-seed",
     "mutation-plan",
     "mutation-stats",
@@ -33,8 +36,13 @@ BESIDE = (
     "mutation-shard",
     "mutation",
 )
-RED_JOBS = "repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
-RED_JQ = '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name'
+RED_JOBS = f"repos/{{{{owner}}}}/{{{{repo}}}}/actions/runs/{{run_id}}/jobs?per_page={ci_jobs.PAGE}"
+PROMOTE_JOB = "promote"
+PROMOTED = "its promote job passed"
+RED_JQ = (
+    '.jobs[] | if (.conclusion | IN("success", "skipped", "neutral") | not) then .name '
+    f'elif .conclusion == "success" and (.name | split(" / ")[0]) == "{PROMOTE_JOB}" then "{PROMOTED}" else empty end'
+)
 READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError)
 
 
@@ -68,6 +76,11 @@ def only_beside(red: Iterable[str]) -> bool:
     return bool(names) and all(map(beside, names))
 
 
+def released(red: Iterable[str], promoted: bool) -> bool:
+    """Whether the run released: its promote job passed and only the gate summary or jobs beside the release are red."""
+    return promoted and all(name == GATE or beside(name) for name in red)
+
+
 def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> bool:
     """Whether a finished dev gate run passed, one whose only red jobs run beside the release included."""
     if last["conclusion"] != "failure":
@@ -82,7 +95,9 @@ def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subpro
         check=True,
         timeout=60,
     ).stdout
-    return only_beside(output.splitlines())
+    lines = output.splitlines()
+    red = [name for name in lines if name != PROMOTED]
+    return only_beside(red) or released(red, PROMOTED in lines)
 
 
 def failing_run(repo_dir: str, run: Callable = subprocess.run) -> int | None:

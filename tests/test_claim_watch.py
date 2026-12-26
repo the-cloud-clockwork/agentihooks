@@ -40,10 +40,10 @@ class Down:
         self.reads: list[str] = []
 
     def get(self, key: str) -> str | None:
-        import redis
+        from scripts.swarm.store_faults import StoreGone
 
         self.reads.append(key)
-        raise redis.ConnectionError("refused")
+        raise StoreGone("refused")
 
 
 class Spawn:

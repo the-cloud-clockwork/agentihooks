@@ -39,17 +39,11 @@ def _named(path: Path) -> set[str]:
 
 
 @pytest.fixture
-def store(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """The swarm's records, refusing every command only a Redis server answers."""
+def store() -> Any:
+    """The swarm's records, which refuse every command only a Redis server answers."""
     from tests.store_double import StoreDouble
 
-    held: Any = StoreDouble()
-
-    def refuse(name: str) -> Any:
-        raise AssertionError(f"{name} asks a Redis server")
-
-    monkeypatch.setattr(held, "_on_the_server", refuse)
-    return held
+    return StoreDouble()
 
 
 @pytest.fixture

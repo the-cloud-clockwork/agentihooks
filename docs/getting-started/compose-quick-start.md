@@ -161,13 +161,14 @@ A standalone Claude Code or Codex session uses profiles and hooks without a swar
 
 ## Move an older stack off its Redis
 
-Older releases kept the swarm's keys in a `redis` service of the stack. The stack no longer starts one, so `swarm init` refuses a stack whose `.env` still holds `SWARM_REDIS_PASSWORD`, changes nothing and leaves it running. A plain `docker compose up` with that `.env` never opens an empty store in NATS either: the swarm's commands fail there until the keys are moved. Move its keys into the stack's NATS once, while the old stack files are still in place:
+Older releases kept the swarm's keys in a `redis` service of the stack. The stack no longer starts one, so `swarm init` refuses a stack whose `.env` still holds `SWARM_REDIS_PASSWORD`, changes nothing and leaves it running. Release 2.17.1581 is the last one that carries the move command, so the steps below run that image. A plain `docker compose up` with that `.env` never opens an empty store in NATS either: the swarm's commands fail there until the keys are moved. Move its keys into the stack's NATS once, while the old stack files are still in place:
 
-1. Go to the stack, take the image that has the move command and stop everything but `redis` and `nats`. Stop hives and agents that use the stack too:
+1. Go to the stack, take the image of release 2.17.1581 and stop everything but `redis` and `nats`. Stop hives and agents that use the stack too:
 
    ```bash
    cd "${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/swarm-stack"
    project="$(sed -n 's/^SWARM_COMPOSE_PROJECT=//p' .env)"; project="${project:-agentihooks-swarm}"
+   export SWARM_IMAGE_TAG=2.17.1581
    docker compose --project-name "$project" pull controller
    docker compose --project-name "$project" stop front controller api swarm
    ```
@@ -188,11 +189,11 @@ Older releases kept the swarm's keys in a `redis` service of the stack. The stac
    ```bash
    docker compose --project-name "$project" down
    sed -i '/^SWARM_REDIS_/d' .env
-   unset AGENTIHOOKS_SWARM_REDIS_URL
+   unset AGENTIHOOKS_SWARM_REDIS_URL SWARM_IMAGE_TAG
    agentihooks swarm init my-swarm
    ```
 
-   The `unset` matters: a shell that loaded the old `client.env` still names the old Redis, and a named Redis wins over the stack's NATS. Source the new `client.env` in every shell that uses the stack. Keep the `redis-data` volume until the swarm has run on NATS for as long as you want a way back.
+   The `unset` matters: a shell that loaded the old `client.env` still names the old Redis, and `swarm init` refuses it, as every swarm command does until the shell names the records store. It also gives the stack its own image tag back. Source the new `client.env` in every shell that uses the stack. Keep the `redis-data` volume until the swarm has run on NATS for as long as you want a way back.
 
 ## Adopt an existing workstation ledger
 
@@ -214,7 +215,7 @@ SWARM_ADOPT_CODE=/home/me/agentihooks
 SWARM_PORT=8765
 ```
 
-It refuses, and records nothing, while `AGENTIHOOKS_SWARM_REDIS_URL` in the shell, the stack `.env` or `swarm-client.env` names a Redis on this host: the stack's NATS does not have that Redis's keys. Move them with `python -m scripts.inbox.records_move` into the NATS the workstation will use, as the steps above do inside a stack, then drop the setting. A Redis or a Postgres on another host is kept and written to `.env`.
+Every `swarm init`, with `--adopt` or without, refuses and records nothing while `AGENTIHOOKS_SWARM_REDIS_URL` is set in the stack `.env`, or in the shell or `swarm-client.env` without `AGENTIHOOKS_SWARM_STORE=records`: the stack's NATS does not have that Redis's keys, on this host or another. Move them with release 2.17.1581, as the steps above do inside a stack, then drop the setting. A Redis address is never written to the stack's files. A Postgres on another host is kept and written to `.env`.
 
 The recording persists: later `agentihooks swarm init` runs without `--adopt` keep it, and each run with `--adopt` writes the values again, resetting `SWARM_PORT` to 8765. `--no-start` still checks Docker and the Compose plugin, then writes the stack files, `.env` and `client.env` and starts no service, swarm or ledger; use it to check the recorded values first.
 

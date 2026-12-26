@@ -2698,7 +2698,7 @@ def test_a_pending_hive_launch_and_a_full_reservation_fail_no_step(
     seen: list[bool] = []
     _quiet_watch(monkeypatch, seen)
     full = "account reservation is full: account=claude:a sessions=1 cap=1"
-    pending = SpawnError("hive launch ordered, waiting for its acknowledgement", "pending")
+    pending = SpawnError("hive start placed, waiting for its acknowledgement", "pending")
     recorded: dict[str, Any] = {}
     with timing.tick(SLUG, store), timing.pass_record(store, SLUG):
         with spawn_stall.watch(store, SLUG, None, lambda: 9_000, None):
@@ -2730,7 +2730,7 @@ def test_a_real_launch_failure_still_fails_its_step(
 @pytest.mark.parametrize(
     ("status", "detail", "waits"),
     [
-        ("pending", "hive launch ordered, waiting for its acknowledgement", True),
+        ("pending", "hive start placed, waiting for its acknowledgement", True),
         ("unavailable", "account reservation is full: account=claude:a sessions=1 cap=1", True),
         ("unavailable", "no hive has room for the lane", False),
         ("refused", "account reservation is full: account=claude:a sessions=1 cap=1", False),

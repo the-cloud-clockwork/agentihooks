@@ -7,14 +7,20 @@ it chooses what is shown and authorizes no write.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, TypeVar
+import asyncio
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, TypeVar, cast
 
 from fastmcp.server.transforms import Transform, Visibility
 from fastmcp.utilities.components import FastMCPComponent
 from mcp.types import ToolAnnotations
 
+from hooks.connectors import brain
+from hooks.context import profile_chain
+from hooks.mcp import _session
 from hooks.mcp._library import UNREADABLE, Home, caller_home
+from scripts.swarm import brain_binding
 
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
@@ -48,10 +54,19 @@ async def allowed(component: FastMCPComponent) -> bool:
     return home is not None and (not roles or home.role in roles) and connectors <= home.connectors
 
 
+def _refused_a_brain(home: Path) -> bool:
+    """Whether the calling session was refused a brain: its process says so, else the launch its home was rendered for."""
+    current = cast("Callable[[Mapping[str, str]], dict[str, str] | None]", brain_binding.current)
+    binding = current(_session.launched_with(brain_binding.VARIABLE)) or profile_chain.rendered_brain(home)
+    return bool(binding) and binding.get("status") != brain_binding.BOUND
+
+
 async def names_connector(name: str) -> bool:
-    """Whether the current caller's home names this connector."""
+    """Whether the current caller's home names this connector, and for the brain, whether its session may have one."""
     home = await _home()
-    return home is not None and name in home.connectors
+    if home is None or name not in home.connectors:
+        return False
+    return name != brain.NAME or not await asyncio.to_thread(_refused_a_brain, home.root)
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:

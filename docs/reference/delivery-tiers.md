@@ -56,6 +56,41 @@ A pull request or hotfix grade runs lab units only for the jobs the pull request
 
 A long lab wait is back pressure, never a red. Each tick pass reads the lab's capacity document. When its predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20), the Doctor raises its `lab-behind` verdict; no claim is held. A reading older than ten minutes raises nothing. Nobody retries or dispatches to catch up. [Lab wait and capacity](../ci-timing.md#lab-wait-and-capacity) shows how to read the wait.
 
+## Ledger comparison at promotion
+
+The gate run calls `release-equivalence.yml` as `ledger-equivalence`. When a file under `scripts/swarm_ledger`, under
+`tests/swarm_ledger` or the workflow itself changed since the released revision, it replays the same recorded requests
+and page steps on the released revision and on the graded head and compares the stored answers and the pages. Otherwise
+the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
+release. A push to `dev` never starts it and waits for nothing. The released revision's own copy of the check grades; the
+head's copy grades only while the released revision cannot read declared changes yet, and the run warns about it.
+
+### Declare a wanted ledger change
+
+Add one JSON file of your own to `scripts/swarm_ledger/expected_changes/`, named after the task, in the same landing as
+the change. The run counts every file the released revision lacks or holds with other content, so all wanted changes
+since the last release count together and nobody edits another author's file. It prints each reason.
+
+```json
+{
+  "reviewed_by": ["spec-reader"],
+  "added": [{"selector": "#sec-orders", "order": "Operator: show the open orders", "matches": 1}],
+  "stored": [{"path": "stored.owner", "order": "Operator: keep who made the ledger", "matches": 11}]
+}
+```
+
+| List | Names | Counts |
+|---|---|---|
+| `removed` | a CSS `selector`, or a `request` as `METHOD /path`, that only the released page has | the most the released page shows at once, or the requests it makes |
+| `added` | the same, that only the new page has | the same on the new page |
+| `stored` | the `path` of a stored answer that differs, list positions written as `[]`, such as `stored.tasks[].owner` or `response.body.owner` | the places that differ over the whole replay |
+
+A red run prints each undeclared path of the stored answers with its count, ready to copy. `reviewed_by`, `order` and an
+exact `matches` are required. A path names that one place, never a
+difference below it; a key that holds a dot or a bracket is written in quotes. A `selector` hides the element with
+everything inside it from the compare, so name the smallest element that changed. When a later change alters what an
+unreleased file names, correct that file. A file that has been released has no effect and can be deleted.
+
 ## Hierarchy CPU proof at promotion
 
 The Tests workflow calls `Hierarchy CPU proof` as `hierarchy-cpu` on the gate's
@@ -258,10 +293,7 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 | `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
 
-The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis` or `store_double`:
-
-- `test_fakeredis_test_modules_import_without_loading_redis`: importing those modules loads neither `redis` nor `fakeredis`. Import `fakeredis` inside the test or fixture that uses it, not at module level. On failure the assertion names the first module that loaded each package.
-- `test_fakeredis_test_modules_run_on_every_worker`: no such module carries an `xdist_group` mark, so the fakeredis modules spread across every pytest worker.
+The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds a whole suite check that reads every test module mentioning `store_double`: `test_modules_on_the_store_double_run_on_every_worker`. Each of those modules imports, and none carries an `xdist_group` mark, so they spread across every pytest worker.
 
 Before pull request 4220 these checks ran only in full suite runs, so a pull request with a `selected` scope could pass its own tier and then be ejected from the queue. On 17 October that happened to two Doctor pull requests. Each ejection cost a merge group run.
 
@@ -271,24 +303,24 @@ Before pull request 4220 these checks ran only in full suite runs, so a pull req
 
 1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, no tests.
 2. `tests/test_suite_speed.py` exists in the pull request checkout.
-3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis` or `store_double`.
+3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `store_double`.
 
-The same rule adds `tests/test_redis_double_gate.py`, the check of [the store double](#the-store-double-and-the-redis-fake).
+The same rule adds `tests/test_no_redis_client.py`, the check that [nothing loads the Redis client](#the-store-double).
 
-The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use either double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
+The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use the double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
 
 | Change | Suite speed checks |
 |---|---|
 | Adds or edits `tests/swarm/test_plain.py` | selected |
 | Deletes `tests/test_gone.py` and edits `tests/test_other.py` | selected |
-| Edits `hooks/sample.py`, imported by a test module that uses fakeredis | selected |
-| Edits `hooks/sample.py`, whose selected tests never mention fakeredis | not selected |
-| Edits only a non-Python file such as `scripts/static/ledger.js` | not selected, unless a selected test mentions fakeredis |
+| Edits `hooks/sample.py`, imported by a test module that uses the store double | selected |
+| Edits `hooks/sample.py`, whose selected tests never mention the store double | not selected |
+| Edits only a non-Python file such as `scripts/static/ledger.js` | not selected, unless a selected test mentions the store double |
 | Changes `pyproject.toml` or a `conftest.py` | full suite, which already runs them |
 
 There is no setting to configure. The `select` step runs the selector from the base branch copy checked out under `$RUNNER_TEMP/grader`, so a pull request that changes `scripts/ci_select.py` is still graded by the rule already on `dev`. The rule applied to pull requests whose runs started after pull request 4220 merged.
 
-### The store double and the Redis fake
+### The store double
 
 A test that needs the swarm's store takes `StoreDouble` of `tests/store_double.py`: the production `StoreClient` over records held in memory. Doubles of one `StoreServer` share their keys.
 
@@ -315,7 +347,7 @@ The double may be imported at the top of a test module too: it loads `redis` onl
 | The store gone | `server.connected = False`: each command raises `StoreGone` |
 | To count, read or fail commands | `server.on_command = seen`; `seen("HGET", key, field)` runs before each command and may raise |
 
-`tests/redis_double_allowed.txt` names the files that may still load `fakeredis`, each with its reason. `tests/test_redis_double_gate.py` fails and prints the path when another file loads it, when a listed file no longer does, when the list is longer than at its base, and when a module with a Lua script has no listed proof.
+No file may load the Redis client or its fake, and no dependency or lock may name them: `tests/test_no_redis_client.py` reads the whole repository and prints the path of a file that does.
 
 ### Checking a run
 
@@ -337,16 +369,15 @@ files_1=tests/doctor/test_empty_seats.py tests/doctor/test_read.py tests/test_su
 
 The checks then fail inside `unit-selected` on the pull request instead of in the merge group.
 
-Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered fakeredis module, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
+Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered module on the Redis fake of that time, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
 
 ### Troubleshooting
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `unit-selected` fails `test_fakeredis_test_modules_import_without_loading_redis` | A fakeredis test module imports `fakeredis` or `redis`, directly or through a module it imports, at module level. The assertion message names the module. | Move the import into the test or fixture. |
-| `unit-selected` fails `test_fakeredis_test_modules_run_on_every_worker` | A fakeredis test module sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
-| `unit-selected` fails with `Import probe exited` | A test module that mentions fakeredis raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
-| The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions fakeredis, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
+| `unit-selected` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
+| `unit-selected` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
+| The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions the store double, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
 
 ## Rules
 
@@ -874,7 +905,7 @@ import pytest
 pytestmark = pytest.mark.xdist_group("remote_control_mutation")
 ```
 
-Keep the mark off fakeredis test modules; the [suite speed checks](#suite-speed-checks-on-pull-requests) refuse it there. Files in different modules that share a group name are separate units: the planner may place them on different shards, and on one shard their times add to the same group load.
+Keep the mark off test modules on the store double; the [suite speed checks](#suite-speed-checks-on-pull-requests) refuse it there. Files in different modules that share a group name are separate units: the planner may place them on different shards, and on one shard their times add to the same group load.
 
 ### Checking a grouped file placement
 

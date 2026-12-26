@@ -51,7 +51,7 @@ uv venv .venv
 uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 ```
 
-The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `redis`, `pyyaml`, `playwright`, and others.
+The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `pyyaml`, `playwright`, and others.
 
 Verify:
 

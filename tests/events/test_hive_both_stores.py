@@ -29,9 +29,9 @@ def url(tmp_path: Path) -> Iterator[str]:
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -679,19 +679,19 @@ def test_a_release_that_adds_no_store_passes_the_hook_while_redis_and_nats_are_d
 
 
 @pytest.mark.feature("fleet-state-cutover")
-@pytest.mark.parametrize("down", ["redis", "nats"])
+@pytest.mark.parametrize("down", ["store", "nats"])
 def test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read(
     redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], down: str
 ) -> None:
     from nats.errors import NoServersError
-    from redis.exceptions import ConnectionError as Unreachable
 
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
     from scripts.swarm_v2.kubernetes import client
 
     def opened() -> Any:
-        if down == "redis":
-            raise Unreachable("closed")
+        if down == "store":
+            raise StoreGone("closed")
         return redis
 
     def unreachable(*_: object) -> Any:
@@ -714,7 +714,7 @@ def test_a_release_that_adds_the_stores_says_in_one_line_that_one_cannot_be_read
         monkeypatch.setenv(name, value)
 
     assert state_copy.main(["all", "--cutover", "controller/controller"]) == 2
-    kind = "redis ConnectionError" if down == "redis" else "nats NoServersError"
+    kind = "scripts StoreGone" if down == "store" else "nats NoServersError"
     said = capsys.readouterr()
     assert (said.out, said.err) == (
         "",

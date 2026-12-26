@@ -44,7 +44,7 @@ def test_a_merge_group_that_stops_testing_a_line_is_refused_before_it_merges() -
 @pytest.mark.feature("coverage-ratchet-refuses-a-queue-entry-before-it-merges")
 @pytest.mark.parametrize("conclusion", ["success", "failure", "cancelled", "skipped"])
 def test_the_queue_gate_summary_requires_the_ratchet_to_succeed_in_a_merge_group(conclusion: str) -> None:
-    [step, *_] = yaml.safe_load(WORKFLOW.read_text())["jobs"]["gate-required"]["steps"]
+    [*_, step] = yaml.safe_load(WORKFLOW.read_text())["jobs"]["gate-required"]["steps"]
     assert '["select", "split", "shard-check", "test-count", "collect", "coverage-ratchet"]' in step["run"]
     needs: dict[str, dict[str, Any]] = {
         name: {"result": "success"} for name in ("select", "split", "shard-check", "test-count", "collect")
@@ -64,7 +64,7 @@ def test_the_queue_gate_summary_requires_the_ratchet_to_succeed_in_a_merge_group
 
 
 def _summary_passes(unit: str, lost: str, rerun: str, ratchet: str) -> bool:
-    [step, *_] = yaml.safe_load(WORKFLOW.read_text())["jobs"]["gate-required"]["steps"]
+    [*_, step] = yaml.safe_load(WORKFLOW.read_text())["jobs"]["gate-required"]["steps"]
     needs: dict[str, dict[str, Any]] = {
         name: {"result": "success"} for name in ("select", "split", "shard-check", "test-count", "collect")
     }

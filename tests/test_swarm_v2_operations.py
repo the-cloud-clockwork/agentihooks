@@ -479,19 +479,6 @@ def test_nonfinite_payload_is_rejected_without_persistence_or_dispatch(fixture, 
     assert not transport.lookups
 
 
-def test_runtime_journal_uses_one_redis_connection_per_transaction() -> None:
-    import fakeredis
-
-    store, agent, transport, operations = launched(fakeredis.FakeRedis(decode_responses=True))
-    store.redis.connection_pool.max_connections = 1
-    first = operations.execute("fixture", request(agent))
-    applied = operations.execute("fixture", request(agent))
-    assert first.phase is Phase.UNKNOWN
-    assert applied.phase is Phase.APPLIED
-    assert applied.result == {"uid": "object-1"}
-    assert transport.creations == 1
-
-
 @pytest.mark.parametrize("phase", ["applied", "unsupported"])
 def test_untyped_observation_state_cannot_bypass_ownership(fixture, phase):
     store, agent, transport, operations = fixture

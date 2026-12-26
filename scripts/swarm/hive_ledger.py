@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING
 from scripts.swarm import idle
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import RedisStore
 
 KIND = "hive-ledger"
@@ -27,12 +26,12 @@ def _key(redis, slug, name):
     return idle.key(slug, "ledger-writes", name, prefix)
 
 
-def read(redis: Redis, slug: str, name: str) -> dict:
+def read(redis: StoreClient, slug: str, name: str) -> dict:
     raw = redis.get(_key(redis, slug, name))
     return json.loads(raw) if raw else {}
 
 
-def record(redis: Redis, slug: str, name: str, code: int | None, now_ms: int) -> None:
+def record(redis: StoreClient, slug: str, name: str, code: int | None, now_ms: int) -> None:
     if code is None:
         result = {"ok_at": now_ms}
     else:
@@ -44,7 +43,7 @@ def record(redis: Redis, slug: str, name: str, code: int | None, now_ms: int) ->
 def report(
     code: int | None,
     environ: Mapping[str, str] | None = None,
-    redis: Redis | None = None,
+    redis: StoreClient | None = None,
     now_ms: int | None = None,
 ) -> bool:
     from scripts.hive import scope

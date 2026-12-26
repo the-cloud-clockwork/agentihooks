@@ -2,6 +2,7 @@
 
 import json
 import socket
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -202,24 +203,86 @@ def test_a_retiring_seat_is_not_handed_over_and_a_request_that_waited_is_not_ser
 
 
 @pytest.mark.feature("slave-revives-master")
-def test_a_revive_on_the_leading_host_respawns_at_once_and_blames_the_lock_only_when_it_is_held(
+def test_a_revive_on_the_leading_host_respawns_at_once(
     swarm: RedisStore, respawns: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client: Any = swarm.redis
-    client.set(swarm.key(SLUG, "controller-host"), HERE)
-    held = lease.acquire(swarm, SLUG, HERE)
+    led_here(swarm, monkeypatch)
+    assert ask(swarm) == ["spawned master sw-master-1"]
+    assert respawns == ["master"]
+    assert revive_requests.take(swarm, SLUG, START_MS) == []
+
+
+def led_here(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> lease.Lease:
+    """Give this host the lease of the swarm and let its revives act through the store's own locks."""
+    client: Any = store.redis
+    client.set(store.key(SLUG, "controller-host"), HERE)
+    held = lease.acquire(store, SLUG, HERE)
     assert held is not None
     tools = SimpleNamespace(
         runtime=SimpleNamespace(fence=lambda held, deployment, deadline: Runtime()),
-        coordination=StoreCoordination(swarm, SLUG, HERE),
+        coordination=StoreCoordination(store, SLUG, HERE),
     )
     monkeypatch.setattr(master_steps, "_master_tools", lambda *args: tools)
-    token = controller.take_tick_lock(swarm, SLUG, held, 60_000, "a running pass")
+    return held
+
+
+@pytest.fixture
+def running_pass(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
+    """A tick pass of this host that holds the tick lock; calling it ends the pass."""
+    token = controller.take_tick_lock(swarm, SLUG, led_here(swarm, monkeypatch), 60_000, "a running pass")
     assert token is not None
-    assert ask(swarm) == [slave_seats.REVIVE_NOT_RUN.format(master=FRONT)] and respawns == []
-    controller.release_tick_lock(swarm, SLUG, token)
-    assert ask(swarm) == ["spawned master sw-master-1"]
+    return lambda: controller.release_tick_lock(swarm, SLUG, token)
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+def test_a_revive_refused_by_the_running_pass_is_served_by_the_next_with_no_grace(
+    swarm: RedisStore, respawns: list[str], running_pass: Callable[[], None]
+) -> None:
+    [answer] = ask(swarm)
+    assert FRONT in answer and "next pass" in answer
+    assert respawns == []
+    running_pass()
+    runtime = Runtime("sw-slave-1")
+    assert "spawned master sw-master-1" in leader_pass(swarm, runtime, START_MS + 1)
+    leader_pass(swarm, runtime, START_MS + 2)
     assert respawns == ["master"]
+    assert night_watch.read(swarm, SLUG)["respawns"] == [START_MS + 1]
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+def test_a_revive_refused_by_the_running_pass_ends_the_wait_for_the_next(
+    swarm: RedisStore, naps: list[float], running_pass: Callable[[], None]
+) -> None:
+    ask(swarm)
+    controller._cadence_wait(0.0, swarm, [SLUG], set())
+    assert naps == []
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+def test_a_waiting_revive_and_the_two_minute_fallback_give_one_master(
+    swarm: RedisStore, respawns: list[str], running_pass: Callable[[], None]
+) -> None:
+    runtime = Runtime("sw-slave-1")
+    leader_pass(swarm, runtime, START_MS)
+    ask(swarm, START_MS + 1)
+    running_pass()
+    leader_pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS)
+    assert respawns == ["master"]
+    assert revive_requests.take(swarm, SLUG, START_MS + slave_seats.REVIVE_GRACE_MS) == []
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+def test_a_refused_revive_with_a_spent_budget_or_a_stopping_swarm_leaves_nothing_waiting(
+    swarm: RedisStore, running_pass: Callable[[], None]
+) -> None:
+    client: Any = swarm.redis
+    client.set(swarm.key(SLUG, night_watch.KEY), json.dumps({"respawns": [START_MS - 1]}))
+    until = slave_seats.clock(START_MS - 1 + night_watch.REVIVE_GAP_MS)
+    assert ask(swarm) == [slave_seats.REVIVE_WAITS.format(master=FRONT, at=until)]
+    client.delete(swarm.key(SLUG, night_watch.KEY))
+    swarm.update(SLUG, state="stopping")
+    assert ask(swarm) == [f"master seat {FRONT} was not revived: the swarm is stopping"]
+    assert revive_requests.take(swarm, SLUG, START_MS) == []
 
 
 @pytest.fixture
@@ -268,10 +331,10 @@ def test_a_request_in_a_swarm_the_pass_did_not_tick_ends_no_wait(swarm: RedisSto
 def test_a_store_that_cannot_answer_leaves_the_wait_running(
     swarm: RedisStore, naps: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import redis
+    from scripts.storage import errors
 
     def refused(*args: Any) -> bool:
-        raise redis.ConnectionError("refused")
+        raise errors.StoreGone("refused")
 
     monkeypatch.setattr(revive_requests, "fresh", refused)
     controller._cadence_wait(0.0, swarm, [SLUG], set())

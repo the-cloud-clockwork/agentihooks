@@ -222,6 +222,9 @@ beside the shell; the script's own arguments, and shells run with `-c`, `-s` or
 `mcp__<server>` matches the whole server here, unlike a Claude Code settings
 matcher, where the same string matches no tool.
 
+In an enforcement or a doctrine trigger, `mcp__agentibrain` also matches the brain's tools on the
+[shared server](../reference/connectors.md#the-brain). A condition matches the name as the harness gives it.
+
 ## Script contract
 
 **stdin** is the hook payload as JSON, after target normalization:

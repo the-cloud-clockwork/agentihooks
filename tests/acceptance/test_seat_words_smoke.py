@@ -1,8 +1,15 @@
 """The live run of the master's seat words: how it judges each stage, whom it tells, when a hive starts it and what the
 fresh session check reads. No session, herdr or store server runs here."""
 
+import contextlib
+import hashlib
+import io
 import json
 import os
+import subprocess
+import sys
+import tarfile
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,7 +22,7 @@ from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import fresh_proof, idle
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 
@@ -275,6 +282,65 @@ def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monk
     assert [argv[-3:] for argv in started] == [["swarm", "sw", "seat-words-smoke"]] * 2
 
 
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a machine with no nats-server of its own asks for; the answer is a small archive pinned for this test."""
+    name = f"nats-server-{smoke.NATS_RELEASE}-linux-amd64"
+    program = b"the pinned server"
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+        entry = tarfile.TarInfo(f"{name}/nats-server")
+        entry.size = len(program)
+        archive.addfile(entry, io.BytesIO(program))
+    asked: list[str] = []
+
+    def answer(url: str, timeout: float) -> io.BytesIO:
+        asked.append(url)
+        return io.BytesIO(packed.getvalue())
+
+    monkeypatch.setattr(smoke.shutil, "which", lambda program: None)
+    monkeypatch.setattr(smoke.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", answer)
+    monkeypatch.setitem(smoke.NATS_BUILDS, "x86_64", ("amd64", hashlib.sha256(packed.getvalue()).hexdigest()))
+    return asked
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_machine_without_a_nats_server_fetches_the_pinned_one(tmp_path: Path, fetched: list[str]) -> None:
+    found = Path(smoke.nats_binary(tmp_path))
+    release = smoke.NATS_RELEASE
+    assert fetched == [f"{smoke.NATS_DOWNLOADS}/{release}/nats-server-{release}-linux-amd64.tar.gz"]
+    assert found == tmp_path / "nats-server" and found.read_bytes() == b"the pinned server"
+    assert os.access(found, os.X_OK)
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_fetched_server_that_is_not_the_pinned_one_never_runs(
+    tmp_path: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(smoke.NATS_BUILDS, "x86_64", ("amd64", "0" * 64))
+    with pytest.raises(smoke.Red, match="not the pinned one"):
+        smoke.nats_binary(tmp_path)
+    assert not (tmp_path / "nats-server").exists()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_an_installed_nats_server_is_used_and_nothing_is_fetched(
+    tmp_path: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(smoke.shutil, "which", lambda program: f"/bin/{program}")
+    assert smoke.nats_binary(tmp_path) == "/bin/nats-server" and fetched == []
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_live_run_and_github_pin_the_same_nats_server() -> None:
+    action = Path(__file__).resolve().parents[2] / ".github/actions/nats-server/action.yml"
+    pinned = action.read_text(encoding="utf-8")
+    assert f"NATS_SERVER_RELEASE: {smoke.NATS_RELEASE}\n" in pinned
+    for build, digest in smoke.NATS_BUILDS.values():
+        assert f"NATS_SERVER_SHA256_{build.upper()}: {digest}\n" in pinned
+
+
 @pytest.mark.feature("master-seat-words-smoke")
 def test_an_image_is_named_by_its_installed_files_and_a_checkout_has_none(tmp_path: Path) -> None:
     installed = tmp_path / "agentihooks-1.dist-info" / "RECORD"
@@ -330,13 +396,33 @@ def test_the_throwaway_computer_reaches_no_secret_store_and_carries_no_master_lo
 
 
 @pytest.mark.feature("master-seat-words-smoke")
+def test_the_store_program_of_the_ledger_half_gets_no_secret_store_setting_or_quota_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[tuple[str, dict[str, str]]] = []
+
+    def serve(rig: smoke.Rig, name: str, *_command: str, environ: dict[str, str] | None = None) -> None:
+        given.append((name, dict(rig.environ if environ is None else environ)))
+        raise smoke.Red("stop here")
+
+    monkeypatch.setattr(smoke.Rig, "serve", serve)
+    for name, value in {**HIVE, "AH_CX_TOKEN_worker": "x"}.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(smoke.Red, match="stop here"):
+        smoke.Ledger(smoke.Rig(tmp_path, smoke._environ(tmp_path, HIVE, "normal"))).seat()
+    ((name, seen),) = given
+    assert name == "store"
+    assert not [name for name in seen if name.startswith(("OPENBAO", "AGENTIHOOKS_MASTER", "AH_C"))]
+    assert (seen["HOME"], seen["PATH"]) == (os.environ["HOME"], os.environ["PATH"])
+
+
+@pytest.mark.feature("master-seat-words-smoke")
 def test_the_seeded_login_is_the_longest_valid_one_without_the_part_that_renews_it(
     kept: dict[str, dict[str, str]],
 ) -> None:
     kept[login.creds(1)] = _stored(2 * HOUR_MS)
     kept[login.creds(2)] = _stored(5 * HOUR_MS, "other")
-    seeded = smoke.seed(HIVE, 0.0)
-    assert seeded == {
+    assert smoke.seeds(HIVE, 0.0)[0].login == {
         login.GRANT: {"accessToken": "other", "expiresAt": 5 * HOUR_MS},
         login.ACCOUNT: {"emailAddress": "other@example.com"},
     }
@@ -371,6 +457,163 @@ def test_without_a_login_valid_for_an_hour_nothing_is_played_told_or_kept_and_th
     assert not InboxStore(store.redis).pending_items("master@sw")
 
 
+def _commanded(
+    store: Any, home: Path, monkeypatch: pytest.MonkeyPatch, during: Callable[[], None] = lambda: None
+) -> list[str]:
+    """The access tokens the command played with, on a hive whose image claimed its run; ``during`` runs in the run."""
+    from argparse import Namespace
+
+    tokens: list[str] = []
+
+    def played(_kinds: Any, seeded: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        tokens.append(seeded[login.GRANT]["accessToken"])
+        during()
+        return _record()
+
+    for name, value in HIVE.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", home)
+    monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
+    monkeypatch.setattr(smoke, "image", lambda: "one")
+    monkeypatch.setattr(smoke, "played", played)
+    store.redis.set(store.key("sw", smoke.KEY, "one"), 1)
+    smoke.command(store, Namespace(slug="sw", kind=None))
+    return tokens
+
+
+def _claimed(monkeypatch: pytest.MonkeyPatch, number: int) -> int:
+    """A master of this host takes login ``number``, in another process: the lock never refuses its own holder's."""
+    monkeypatch.setenv(login.SLOT_ENV, str(number))
+    return login.claim("master@5ea700-0002", os.getppid())
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["a run that ends", "a run that breaks"])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_no_master_of_this_host_can_take_the_played_login_until_the_run_is_over(
+    store: Any, kept: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    kept[login.creds(2)] = _stored(2 * HOUR_MS, "other")
+    ran: list[str] = []
+
+    def during() -> None:
+        with pytest.raises(login.LoginRefused, match=smoke.KEY):
+            _claimed(monkeypatch, 1)
+        assert _claimed(monkeypatch, 2)
+        ran.append("refused")
+        if fails:
+            raise RuntimeError("the run broke")
+
+    with pytest.raises(RuntimeError, match="the run broke") if fails else contextlib.nullcontext():
+        _commanded(store, tmp_path, monkeypatch, during)
+    assert ran == ["refused"]
+    assert _claimed(monkeypatch, 1)
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_killed_run_leaves_its_login_free_for_the_next_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    killed = (
+        "import os\nfrom scripts import master_claude_login as login\n"
+        f"with login.holding({smoke.KEY!r}, os.getpid(), alone=True, number=2):\n    os._exit(9)\n"
+    )
+    environ = {**os.environ, "AGENTIHOOKS_HOME": str(tmp_path)}
+    assert subprocess.run([sys.executable, "-c", killed], cwd=smoke.ROOT, env=environ, check=False).returncode == 9
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path)
+    assert list(json.loads((login.root(2) / login.OWNER).read_text())["holders"]) == [smoke.KEY]
+    assert _claimed(monkeypatch, 2)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [None, _stored(-1, "drained"), _stored(-1, "over", refreshTokenExpiresAt=-1)],
+    ids=["the only login", "the other one is used up", "the other one can not be renewed"],
+)
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_last_login_with_room_is_left_to_the_masters(
+    store: Any,
+    kept: dict[str, dict[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    other: dict[str, str] | None,
+) -> None:
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    if other:
+        kept[login.creds(2)] = other
+    monkeypatch.setattr(login, "drained", lambda account, _now: account == "drainedatexample_com")
+    assert _commanded(store, tmp_path, monkeypatch) == []
+    said = capsys.readouterr().out
+    assert "masteratexample_com is the last login with room for a master" in said
+    assert store.redis.get(store.key("sw", smoke.KEY, "one")) is None
+    assert store.redis.get(store.key("sw", smoke.KEY)) is None
+
+
+def _master(account: str, harness: str = "claude", state: str = "working") -> AgentRecord:
+    name = f"master@5ea700-{harness}-{state}-{account}"
+    return AgentRecord(name, "master", "master", harness=harness, account=account, state=state)
+
+
+@pytest.mark.parametrize(
+    "holder",
+    [
+        None,
+        _master("masteratexample_com"),
+        _master("", harness="", state="starting"),
+        _master("", harness="", state="working"),
+        _master("", state="launching"),
+    ],
+    ids=[
+        "a slot of this host",
+        "another hive",
+        "a starting master",
+        "a working master with no harness",
+        "no account yet",
+    ],
+)
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_login_a_live_master_holds_is_never_played_and_the_reason_is_named(
+    store: Any,
+    kept: dict[str, dict[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    holder: AgentRecord | None,
+) -> None:
+    from scripts.inbox.store import InboxStore
+
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    kept[login.creds(2)] = _stored(-1, "other")
+    store.create(SwarmConfig("other", "/repo", max_eng=0, max_ci=0))
+    if holder:
+        store.put_agent("other", holder)
+    else:
+        slot = tmp_path / "master-login"
+        (slot / "claude").mkdir(parents=True)
+        (slot / login.OWNER).write_text(json.dumps({"holders": {"master@5ea700-0001": os.getppid()}}))
+        account = {login.ACCOUNT: {"emailAddress": "master@example.com"}}
+        (slot / "claude" / login.CONFIG).write_text(json.dumps(account))
+    assert _commanded(store, tmp_path, monkeypatch) == []
+    said = capsys.readouterr().out
+    assert "held by a live master" in said and "masteratexample_com" in said
+    assert store.redis.get(store.key("sw", smoke.KEY, "one")) is None
+    assert store.redis.get(store.key("sw", smoke.KEY)) is None
+    assert not InboxStore(store.redis).pending_items("master@sw")
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_free_login_is_played_though_a_longer_valid_one_is_held(
+    store: Any, kept: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept[login.creds(1)] = _stored(2 * HOUR_MS)
+    kept[login.creds(2)] = _stored(5 * HOUR_MS, "other")
+    store.put_agent("sw", _master("otheratexample_com"))
+    store.put_agent("sw", _master("masteratexample_com", state="finished"))
+    store.put_agent("sw", _master("masteratexample_com", harness="codex"))
+    assert _commanded(store, tmp_path, monkeypatch) == ["master"]
+
+
 @pytest.mark.feature("master-seat-words-smoke")
 def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_as_it_was(
     kept: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -378,7 +621,7 @@ def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_
     kept[login.creds(1)] = _stored(5 * HOUR_MS)
     before = json.dumps(kept)
     rig = smoke.Rig(tmp_path, smoke._environ(tmp_path, HIVE, "normal"))
-    smoke.sign_in(rig, smoke.seed(HIVE, 0.0))
+    smoke.sign_in(rig, smoke.seeds(HIVE, 0.0)[0].login)
     monkeypatch.setenv("HOME", rig.environ["HOME"])
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", Path(rig.environ["AGENTIHOOKS_HOME"]))
     monkeypatch.setattr(login, "MANAGED", tmp_path / "none.json")

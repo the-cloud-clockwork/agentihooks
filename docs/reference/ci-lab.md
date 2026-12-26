@@ -3857,9 +3857,10 @@ expansion still reads the mirror with `git ls-tree` and `git show`.
 
 The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
-a time on its own thread, the most urgent class first, and computes the stats keys in a child process
-(`python -m scripts.ci_lab.mutation_build`), whose memory, about 1.2 GiB at its peak, is given back
-when it ends. Until the units are there the head keeps waiting and each pass prints
+a time on its own thread, the most urgent class first, and does the work in two child processes of
+`python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
+file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
+about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
 `holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
 merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
@@ -4327,10 +4328,12 @@ publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 `python -m scripts.ci_lab_verdict current <grader root> <repo> <head> <app>` reads those checks once
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
-graded against another base publishes `failure`. `Gate — Required` does not call it yet: a gate run
-grades the workflow with the protected grader of the last promoted revision, so the announced
-`scripts/gate_protected.py` that admits the call lands after a promotion carries its announcement,
-and the workflow steps land after a promotion carries that grader.
+graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
+the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
+`success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
+never replaces a red check. A read GitHub does not answer, for the rate limit, a timeout, a network
+or a server fault, is repeated every 10 seconds (`RETRY_S`) for at most 60 (`AGAIN_S`) over all checks;
+a fault that lasts longer fails the gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
 non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and
@@ -4782,7 +4785,13 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
 3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
    and traces only the test files no record fits.
-4. The worker stores the records that run made and no object held.
+   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own, and keeps the
+   records of a batch in `CI_LAB_MUTATION_CACHE` when that batch ends green, before the next one starts.
+4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
+   unit's time limit, so the next worker traces only the files that are left.
+
+A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
+25 December 2026, against 8 seconds an average test file takes to trace.
 
 The key is the one of the test file's stats unit: the sha256 over the content of the test file and all it
 reaches, the configuration, the lockfile and the options. The object's name also covers the content of
@@ -6657,7 +6666,7 @@ calling job filter for pull requests and merge groups. A missing catalog preserv
 and malformed policy refuses expansion. The protected catalog records the reason
 for each exclusion.
 
-The command creates an unchanged twin and its planted child from `origin/dev`, with fixed
+The command creates a twin, unchanged unless the plant has `twin` edits, and its planted child from `origin/dev`, with fixed
 commit identity and dates. It preserves the checkout, HEAD and normal index. `--base`
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
 `origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
@@ -6665,6 +6674,16 @@ selects another protected revision; `--repository` overrides the GitHub URL infe
 Each edit names a file of the base and an old text found there exactly once. A path missing in the
 base and an empty old text are refused. The one exception is a single edit with an empty old text that
 adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+
+A plant grade runs only the test modules its head adds or changes, so an unchanged twin gets no `unit` check. Two
+optional keys let a pair prove a test fault, as `unit.broken-batch` does:
+
+| Key | Holds | Effect |
+|---|---|---|
+| `twin` | Edits in the same form as `edits` | They make up the twin commit, and the plant's own edits apply on top of them. Together they add at most one module |
+| `also` | Names of further jobs, such as `test-count` | The plant must turn each of them red beside the job of its `gate`, and no other; the twin must pass each of them |
+
+A twin without a passing check of every named job is refused.
 
 Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
 The twin is pushed and must pass before the plant is pushed. A rerun on the same base
@@ -6676,7 +6695,7 @@ Proofs runners hold no lab notice secret and make no request to the receiver. An
 promotion grade cannot satisfy this proof: its grade identity and grader differ.
 
 Only checks carrying the exact grade key are read. The twin's required check must pass;
-the plant's required check must fail with `lint` as its only failing static gate. Failed
+the plant's required check must fail with the jobs the plant names as its only failing ones. Failed
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
 `forbidden comment`. A check title or summary cannot satisfy that requirement.

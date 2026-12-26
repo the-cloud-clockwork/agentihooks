@@ -1,6 +1,10 @@
 """Refusal trace: each refusal a guard makes is recorded once with the guard's name, and counted per guard."""
 
 import json
+import sys
+from itertools import islice
+from traceback import walk_stack
+from types import FrameType, SimpleNamespace
 
 import pytest
 
@@ -125,7 +129,22 @@ def test_the_next_event_is_recorded_again() -> None:
     assert len(_rows()) == 2
 
 
+@pytest.fixture
+def without_trampoline_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a mutated copy the trampoline adds its own frames below the caller; leave them out of the stack."""
+    if not hasattr(refusal_trace.decision, "__wrapped__"):
+        return
+    trampoline = refusal_trace.decision.__code__.co_filename
+
+    def frame(depth: int) -> FrameType:
+        frames = (found for found, _ in walk_stack(sys._getframe(1)) if found.f_code.co_filename != trampoline)
+        return next(islice(frames, depth, None))
+
+    monkeypatch.setattr(refusal_trace, "sys", SimpleNamespace(_getframe=frame))
+
+
 @pytest.mark.feature("guard-refusal-record")
+@pytest.mark.usefixtures("without_trampoline_frames")
 def test_a_deny_that_leaves_as_a_decision_is_recorded_by_its_caller() -> None:
     _prompt_guard()
     [row] = _rows()
@@ -157,8 +176,35 @@ def test_a_record_that_cannot_be_written_never_stops_the_refusal(monkeypatch: py
     occupied.write_text("")
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(occupied))
     refusal_trace.block("PreToolUse", _blocked())
-    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
     _prompt_guard()
+    assert (refused.decisions, _rows()) == (["deny"], [])
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.parametrize("part", ["_write", "_raised_in", "_named"])
+def test_a_record_that_breaks_in_any_way_leaves_the_refusal_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("the record broke")
+
+    monkeypatch.setattr(refusal_trace, part, broken)
+    refusal_trace.block("PreToolUse", _blocked())
+    refusal_trace.begin(dict(PAYLOAD))
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refusal_trace.begin(dict(PAYLOAD))
+    _prompt_guard()
+    assert refused.decisions == ["deny"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none() -> None:
+    owner = {"file": "pre-bash.owner.sh", "path": "/x/pre-bash.owner.sh"}
+    refused = {"returncode": 2, "stderr": "no"}
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, refused), (owner, refused)])
+    refusal_trace.block("PreToolUse", _blocked())
+    assert [row["guard"] for row in _rows()] == ["condition pre-bash.guard.sh", "condition pre-bash.owner.sh"]
 
 
 @pytest.mark.feature("guard-refusal-record")

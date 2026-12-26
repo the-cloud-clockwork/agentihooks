@@ -1,4 +1,4 @@
-"""A hive admits launches the same on Redis, by the scripts, and on NATS records, by the steps."""
+"""A hive admits launches the same in memory, by the double, and on NATS records, by the steps."""
 
 import random
 from collections.abc import Iterator
@@ -21,13 +21,13 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 
 @pytest.mark.feature("hive-admission-on-records")
 def test_random_reservations_answer_and_store_the_same(url: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     pick, admitted = random.Random(11), set[bool]()
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    memory: Any = StoreDouble()
     key = admission.key("anton")
     with opened(url, "admission") as records:
-        clients = (redis, records)
+        clients = (memory, records)
         for client in clients:
             client.zadd(key, {"s/past": 1})
         for _ in range(60):
@@ -40,14 +40,14 @@ def test_random_reservations_answer_and_store_the_same(url: str) -> None:
                 elif act < 0.5:
                     admission.release(client, "anton", member)
             if act >= 0.5:
-                on_redis, on_records = (admission.reserve(client, "anton", member, limit) for client in clients)
-                assert on_records == on_redis
-                admitted.add(on_redis[0])
-            assert records.zcard(key) == redis.zcard(key)
-            assert set(records.zrange(key, 0, -1)) == set(redis.zrange(key, 0, -1))
-            assert (records.pttl(key) > 0) == (redis.pttl(key) > 0)
-        assert admission.pending(records, "anton") == admission.pending(redis, "anton")
-        assert records.hgetall("totals") == redis.hgetall("totals") != {}
+                on_memory, on_records = (admission.reserve(client, "anton", member, limit) for client in clients)
+                assert on_records == on_memory
+                admitted.add(on_memory[0])
+            assert records.zcard(key) == memory.zcard(key)
+            assert set(records.zrange(key, 0, -1)) == set(memory.zrange(key, 0, -1))
+            assert (records.pttl(key) > 0) == (memory.pttl(key) > 0)
+        assert admission.pending(records, "anton") == admission.pending(memory, "anton")
+        assert records.hgetall("totals") == memory.hgetall("totals") != {}
     assert admitted == {True, False}
 
 

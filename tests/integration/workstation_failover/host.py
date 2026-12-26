@@ -18,9 +18,8 @@ from scripts.packaging.failover_evidence import crons
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import InboxSlot
-from scripts.storage.redis_backend import redis
 from scripts.swarm import master_move
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, redis_client
 from scripts.swarm_v2 import front_door
 from scripts.swarm_v2.masters import MasterSeats
 
@@ -78,7 +77,7 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
 
 
 def context() -> tuple[Any, RedisStore, Scheduler, SwarmConfig]:
-    client = cast(Callable[..., Any], redis.Redis.from_url)(os.environ["FAILOVER_REDIS"], decode_responses=True)
+    client = redis_client()
     config = SwarmConfig("proof-failover", "/repo", 0, 0, max_plan=0, scratch=True, master_move_grace=1)
     state = RedisStateStore(client, "failover")
     scheduler = Scheduler(state, namespace="proof:failover", seat=front_door.seat(config.slug))

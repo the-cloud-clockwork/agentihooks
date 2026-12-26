@@ -953,26 +953,31 @@ reopens its conversation in the same pane.
   `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The pane comes back on its own account
   and profile; when that account is no longer configured, the router says so in
   the pane and starts nothing. A session the router sent to the API or to an
-  interactive login names no account:
-  `agentihooks claude --agentihooks-fallback-bare --resume <id>`.
+  interactive login names that login instead: `--route api` or
+  `--route interactive`. When the endpoint or the login is gone, the router says
+  so and starts nothing.
+- A Claude pane on a stored claude ai login (routes `master-login` and
+  `claude-ai`) comes back as a shell with one line that says why and names the
+  conversation. Those logins belong to the masters, and the hook cannot tell a
+  master there from any other pane.
 - herdr takes the command once it has detected the agent, about a second after
   the start, and answers `resume_not_accepted` before that. The report is offered
   again every half second, at most 20 times.
 - herdr takes a resume command from 0.9.2 on; the pinned release is 0.9.5. An
   older client answers `unknown option: --`, and an older server still running
   under a new client answers ok and keeps nothing. In both cases a pane outside a
-  swarm reports its session id instead, and herdr types its own
-  `claude --resume <id>` or `codex resume <id>` into the restored shell: the
-  conversation comes back on the default login. `agentihooks init` never restarts
+  swarm and off the stored claude ai logins reports its session id instead, and
+  herdr types its own `claude --resume <id>` or `codex resume <id>` into the
+  restored shell: the conversation comes back on the default login. `agentihooks init` never restarts
   a running herdr server; `herdr status server` shows the version it runs.
 - A pane whose launcher exported `AGENTIHOOKS_RESUME_LAUNCHER` (for example
   `smith claude ultra`, which sets up the gateway in the shell) reports that
   launcher with the resume arguments: `smith claude ultra --resume <id>` or
   `<launcher> resume <id>` for Codex. herdr types it into the restored shell, so
   the conversation comes back with the same login and model.
-- A pane on an API key, Bedrock or a single default login with no launcher
-  reports nothing, and herdr runs its own `claude --resume <id>` or
-  `codex resume <id>`.
+- A pane the router did not start, on an API key, Bedrock or a single default
+  login, with no launcher reports nothing, and herdr runs its own
+  `claude --resume <id>` or `codex resume <id>`.
 - A swarm agent (`AGENTIHOOKS_SWARM`) reports a placeholder,
   `echo agentihooks swarm <slug> reopens <agent>`, so herdr brings its pane back
   as a shell and never resumes it on the default login. The swarm's reboot
@@ -1188,6 +1193,12 @@ agentihooks progress-email due agentihooks
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
 | `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+| `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
+| `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+
+Only a master holds the Google sign in, so a master saves the copy and the sender, on any
+computer, builds the email from it. See
+[Overdue progress email](../pillars/swarm.md#overdue-progress-email).
 
 A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
 brings its values into the record at its first command, while there is no record.
@@ -1960,12 +1971,7 @@ after a lost connection. Name one or more families to count or write only those.
 ```bash
 agentihooks unread-keys                      # count every family
 agentihooks unread-keys order-acks --apply   # give one family its 7 day life
-agentihooks unread-keys --given 2026-12-22T14:28Z 2026-12-22T14:30Z --end-in 600   # count what to end sooner
 ```
-
-`--given FROM TO --end-in SECONDS` counts only the keys whose 7 days began in that time and that nothing read or wrote
-since, and with `--apply` ends them that many seconds from now, 60 at least. No option takes this back. After a restart
-of Redis every key counts as used, so it ends none.
 
 | Family | Keys |
 |---|---|

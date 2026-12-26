@@ -1,5 +1,6 @@
 import json
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +23,8 @@ def actions(monkeypatch):
         "run": {"status": "in_progress", "conclusion": None},
         "jobs": {"jobs": []},
         "jobs_code": 0,
+        "notes": [],
+        "notes_code": 0,
         "code": 0,
         "stderr": b"",
         "asked": [],
@@ -35,6 +38,9 @@ def actions(monkeypatch):
         if args == ["gh", "api", JOBS]:
             out = json.dumps(state["jobs"]).encode() if state["jobs_code"] == 0 else b""
             return subprocess.CompletedProcess(args, state["jobs_code"], out, b"HTTP 502: Bad Gateway")
+        if args == ["gh", "api", NOTES]:
+            out = json.dumps(state["notes"]).encode() if state["notes_code"] == 0 else b""
+            return subprocess.CompletedProcess(args, state["notes_code"], out, b"HTTP 502: Bad Gateway")
         out = json.dumps(state["run"]).encode() if state["code"] == 0 else b""
         return subprocess.CompletedProcess(args, state["code"], out, state["stderr"])
 
@@ -123,47 +129,118 @@ def test_a_missing_run_ends_the_wait_with_that_reason(tick, actions):  # noqa: F
 TYPE_PROOF = {"status": "in_progress", "conclusion": None, "path": ".github/workflows/proofs.yml"}
 
 
-def _proof_jobs(status: str, conclusion: str | None) -> dict[str, Any]:
-    gate = {"name": "branch-type-gate", "status": status, "conclusion": conclusion}
-    return {"jobs": [{"name": "branch-own-rules", "status": "queued", "conclusion": None}, gate]}
+NOTES = "repos/org/repo/check-runs/8/annotations?per_page=100"
+NAMED = "scripts/a.py:7: planted-rule: Say why."
+FINDINGS = [
+    {"path": ".github", "annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+    {"path": "scripts/a.py", "annotation_level": "warning", "title": "other", "message": "not a finding"},
+    {"path": "scripts/a.py", "annotation_level": "failure", "title": "planted-rule", "message": NAMED},
+]
+RUNNING = {"status": "queued", "conclusion": None}
+PASSED = {"status": "completed", "conclusion": "success"}
+LOST = {"status": "completed", "conclusion": "failure", "steps": [{"name": "Set up job", "conclusion": "failure"}]}
+HELD = {
+    "status": "completed",
+    "conclusion": "failure",
+    "steps": [{"name": "Hold the landing on a new finding", "conclusion": "failure"}],
+}
+
+
+def _proof_jobs(
+    status: str, conclusion: str | None, static: dict[str, Any] = PASSED, ended: str = ""
+) -> dict[str, Any]:
+    gate = {"name": "branch-type-gate", "status": status, "conclusion": conclusion, "completed_at": ended or None}
+    dead_code = {"name": "branch-dead-code", "id": 7, **PASSED}
+    return {"jobs": [dead_code, {"name": "branch-own-rules", "id": 8, "head_sha": "graded", **static}, gate]}
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize("ended", [False, True])
 @pytest.mark.parametrize(
-    ("conclusion", "outcome"),
+    ("conclusion", "static", "outcome"),
     [
-        ("success", "now green"),
-        ("failure", "now red; the run concluded failure; failed jobs: branch-type-gate failure"),
-        ("cancelled", "cancelled; dispatch the run again and wait on the new one"),
+        ("success", PASSED, "now green"),
+        ("success", LOST, "now green"),
+        (
+            "success",
+            HELD,
+            f"now red; the run concluded failure; failed jobs: branch-own-rules failure; new findings: {NAMED}",
+        ),
+        ("failure", PASSED, "now red; the run concluded failure; failed jobs: branch-type-gate failure"),
+        (
+            "failure",
+            HELD,
+            "now red; the run concluded failure; failed jobs: branch-own-rules failure, branch-type-gate failure; "
+            f"new findings: {NAMED}",
+        ),
+        ("cancelled", PASSED, "cancelled; dispatch the run again and wait on the new one"),
     ],
 )
-def test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs(
+def test_a_wait_on_a_type_proof_reads_its_three_jobs_and_passes_over_a_broken_one(
     tick: Any,  # noqa: F811
     actions: dict[str, Any],
+    ended: bool,
     conclusion: str,
+    static: dict[str, Any],
     outcome: str,
 ) -> None:
-    actions["run"] = TYPE_PROOF
-    actions["jobs"] = _proof_jobs("completed", conclusion)
+    actions["run"] = {**TYPE_PROOF, "status": "completed", "conclusion": "failure"} if ended else TYPE_PROOF
+    actions["jobs"], actions["notes"] = _proof_jobs("completed", conclusion, static), FINDINGS
     hold_run(tick)
     assert tick.end() == [f"ended the wait of {ME}: checks on {RUN}, {outcome}"]
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize(
-    ("conclusion", "outcome"),
-    [
-        ("success", "now green"),
-        ("skipped", "now red; the run concluded failure; failed jobs: branch-own-rules failure"),
-    ],
-)
-def test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate(
-    actions: dict[str, Any], conclusion: str, outcome: str
+@pytest.mark.parametrize(("after", "outcome"), [(299, ""), (301, f"checks on {RUN}, now green")])
+def test_a_static_job_still_going_is_waited_for_five_minutes_past_the_type_gate(
+    actions: dict[str, Any], monkeypatch: pytest.MonkeyPatch, after: int, outcome: str
 ) -> None:
+    ended = datetime(2026, 12, 26, tzinfo=timezone.utc)
+    monkeypatch.setattr(run_wait, "_now", lambda: ended.timestamp() + after)
+    actions["run"] = TYPE_PROOF
+    actions["jobs"] = _proof_jobs("completed", "success", RUNNING, "2026-12-26T00:00:00Z")
+    assert run_wait.run_resolution(RUN) == outcome
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_finished_proof_is_judged_by_its_jobs_as_they_stand_now(actions: dict[str, Any]) -> None:
+    actions["run"], actions["jobs"] = TYPE_PROOF, _proof_jobs("in_progress", None)
+    assert run_wait.run_resolution(RUN) == ""
+
+    run_wait.forget(RUN)
     actions["run"] = {**TYPE_PROOF, "status": "completed", "conclusion": "failure"}
-    gate = {"name": "branch-type-gate", "status": "completed", "conclusion": conclusion}
-    actions["jobs"] = {"jobs": [{"name": "branch-own-rules", "status": "completed", "conclusion": "failure"}, gate]}
-    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, {outcome}"
+    actions["jobs"] = _proof_jobs("completed", "success", LOST)
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, now green"
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize("code", [0, 1])
+def test_a_held_proof_whose_findings_cannot_be_read_is_still_red(actions: dict[str, Any], code: int) -> None:
+    actions["run"], actions["notes_code"] = TYPE_PROOF, code
+    actions["jobs"] = _proof_jobs("completed", "success", HELD)
+    assert run_wait.run_resolution(RUN).endswith("branch-own-rules failure; its findings could not be read")
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_the_static_findings_of_a_proof_come_with_the_commit_they_were_found_in(actions: dict[str, Any]) -> None:
+    actions["jobs"], actions["notes"] = _proof_jobs("completed", "success", HELD), FINDINGS
+    assert run_wait.static_findings(RUN, "probe") == ("graded", [("scripts/a.py", NAMED)])
+
+    actions["jobs"] = _proof_jobs("completed", "failure", LOST)
+    assert run_wait.static_findings(RUN, "probe") == ("", [])
+    assert run_wait.static_findings("https://example.com/1", "probe") == ("", [])
+
+    actions["jobs"] = _proof_jobs("completed", "success", RUNNING)
+    with pytest.raises(run_wait.Unfinished):
+        run_wait.static_findings(RUN, "probe")
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_proof_with_a_skipped_type_gate_reads_as_its_run(actions: dict[str, Any]) -> None:
+    actions["run"] = {**TYPE_PROOF, "status": "completed", "conclusion": "failure"}
+    actions["jobs"] = _proof_jobs("completed", "skipped", LOST)
+    red = "now red; the run concluded failure; failed jobs: branch-own-rules failure"
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, {red}"
 
 
 @pytest.mark.feature("type-proof-names-static-findings")

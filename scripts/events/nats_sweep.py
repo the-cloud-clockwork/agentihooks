@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
@@ -63,36 +63,57 @@ async def _state_streams(js: JetStreamContext) -> list[tuple[StreamConfig, str]]
 
 
 async def _stale(js: JetStreamContext, stream: str, prefix: str) -> list[str]:
-    """The parts to remove. The names of all keys are asked for only when a group of parts is old enough to go."""
+    """The parts to remove. The names of all keys are asked for only when a group old enough to go names no key."""
     groups: dict[str, list[str]] = {}
     for name in await nats_batch.subjects_under(js, stream, f"{prefix}_chunks.>"):
         if part := nats_payload.STAGED.fullmatch(name.removeprefix(prefix)):
             groups.setdefault(part[1], []).append(name)
-    idle = [token for token, names in groups.items() if await _idle(js, stream, names)]
-    if not idle:
-        return []
-    named = await _named(js, stream, prefix, {token.split(".")[0] for token in idle})
+    idle: dict[str, str] = {}
+    for token, names in groups.items():
+        newest = await _newest(js, stream, names)
+        if newest is not None and _old(newest):
+            idle[token] = _key(newest, token)
+    named: set[str] = set()
+    for key in {key for key in idle.values() if key}:
+        named |= await _held(js, stream, f"{prefix}{key}")
+    if unnamed := {token.split(".")[0] for token, key in idle.items() if not key}:
+        named |= await _named(js, stream, prefix, unnamed)
     return [name for token in idle if token not in named for name in groups[token]]
 
 
-async def _idle(js: JetStreamContext, stream: str, names: list[str]) -> bool:
-    """Whether the last part of a group is old enough that no writer is still about to name the group."""
+async def _newest(js: JetStreamContext, stream: str, names: list[str]) -> Any:
+    """The last part of a group as the stream holds it, or None when a writer removed it meanwhile."""
     newest = max(names, key=lambda name: int(name.rsplit(".", 1)[1]))
     try:
-        stored = (await js.get_last_msg(stream, newest)).time
+        return await js.get_last_msg(stream, newest)
     except NotFoundError:
-        return False
-    return stored is not None and datetime.datetime.now(datetime.UTC) - stored >= nats_payload.IDLE
+        return None
+
+
+def _old(part: Any) -> bool:
+    """Whether a part is old enough that no writer is still about to name its group."""
+    return part.time is not None and datetime.datetime.now(datetime.UTC) - part.time >= nats_payload.IDLE
+
+
+def _key(part: Any, token: str) -> str:
+    """The key a part names, when that key is the one its group stands under; else empty, as for a part a build
+    before the key header stored."""
+    key = nats_payload.named_key(part.headers or {})
+    return key if nats_payload.owner(key) == token.split(".")[0] else ""
+
+
+async def _held(js: JetStreamContext, stream: str, subject: str) -> set[str]:
+    """The groups of parts that the kept revisions of one key name."""
+    values = await nats_payload.history(js, stream, subject)
+    return {json.loads(value[len(nats_payload.PAGED) :])[0] for value in values if value.startswith(nats_payload.PAGED)}
 
 
 async def _named(js: JetStreamContext, stream: str, prefix: str, owners: set[str]) -> set[str]:
-    """The groups of parts that the kept revisions of these owners' keys name."""
+    """The groups of parts that the kept revisions of these owners' keys name, found by the names of all keys."""
     named: set[str] = set()
     for name in await nats_batch.subjects_under(js, stream, f"{prefix}>"):
         if nats_payload.owner(name.removeprefix(prefix)) in owners:
-            for value in await nats_payload.history(js, stream, name):
-                if value.startswith(nats_payload.PAGED):
-                    named.add(json.loads(value[len(nats_payload.PAGED) :])[0])
+            named |= await _held(js, stream, name)
     return named
 
 

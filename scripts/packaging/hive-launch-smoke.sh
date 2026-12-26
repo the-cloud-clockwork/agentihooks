@@ -8,7 +8,7 @@ cleanup() {
   docker compose -f "$fixture" down --volumes --remove-orphans || true
 }
 trap cleanup EXIT
-bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
 build=(--build)
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
   docker tag "$SWARM_SMOKE_IMAGE" local/agentihooks-hive-proof
@@ -16,6 +16,6 @@ if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
 else
   bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/python:3.12.12-slim-bookworm
 fi
-docker compose -f "$fixture" up --pull never "${build[@]}" --wait --wait-timeout 180 redis worker
+docker compose -f "$fixture" up --pull never "${build[@]}" --wait --wait-timeout 180 nats worker
 docker compose -f "$fixture" run --rm controller
 printf 'Remote hive scratch agent launch passed\n'

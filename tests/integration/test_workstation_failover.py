@@ -138,7 +138,7 @@ def observed_contract() -> dict[str, Any]:
         details={"holder": "vm", "seat": "master@sw", "dispatch_token": "current", "current_token": "current"},
     )
     record["isolation"] = {
-        "shared": ["cluster", "nats", "redis"],
+        "shared": ["cluster", "nats"],
         "writable_mounts": [],
         "workstation": "killed and disconnected",
     }

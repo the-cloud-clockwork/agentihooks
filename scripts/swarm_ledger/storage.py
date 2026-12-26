@@ -66,6 +66,14 @@ def ledger_life_probe(folder: Path) -> list[dict[str, Any]]:
     return sqlite.old_row_without_created_at(folder)
 
 
+def reads_commit_first(folder: Path) -> bool:
+    """Whether the reads of a fresh store under ``folder`` end their transaction before they assemble, as fresh_proof's
+    ledger-reads-commit-first check reads it."""
+    from scripts.swarm_ledger.repository import read_probe
+
+    return read_probe.commit_first(folder)
+
+
 def build(path: Path | None = None, domain: object | None = None) -> LedgerRepository:
     address = shared()
     if path is None and address:

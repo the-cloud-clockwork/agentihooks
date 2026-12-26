@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -9,25 +9,22 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.scheduler.core import Scheduler
 
-if TYPE_CHECKING:
-    import fakeredis
-
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def scheduler(monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, fakeredis.FakeRedis]:
-    import fakeredis
+def scheduler(monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, Any]:
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     return Scheduler(RedisStateStore(redis, "scheduler-member"), machine="automation"), redis
 
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
-    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+    scheduler: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner, redis = scheduler
     prefix = owner.key("wake:")
@@ -68,7 +65,7 @@ def test_reap_drains_only_persistent_orphan_lists_in_own_namespace(
 
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
-def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Scheduler, fakeredis.FakeRedis]) -> None:
+def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Scheduler, Any]) -> None:
     owner, redis = scheduler
     key = owner.key("wake:old")
     redis.rpush(key, "wake")
@@ -85,7 +82,7 @@ def test_idle_scheduler_reaps_hourly_without_dispatch_work(scheduler: tuple[Sche
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_a_wake_list_gaining_expiry_before_unlink_survives(
-    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+    scheduler: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner, redis = scheduler
     key = owner.key("wake:racing")
@@ -110,7 +107,7 @@ def test_a_wake_list_gaining_expiry_before_unlink_survives(
 
 @pytest.mark.feature("scheduler-wake-reap-bounded-scan")
 def test_a_sparse_namespace_reads_only_one_scan_page_per_pass(
-    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+    scheduler: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner, redis = scheduler
     key = owner.key("wake:sparse")
@@ -129,7 +126,7 @@ def test_a_sparse_namespace_reads_only_one_scan_page_per_pass(
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
 def test_expiry_gained_after_client_ttl_response_is_not_deleted(
-    scheduler: tuple[Scheduler, fakeredis.FakeRedis], monkeypatch: pytest.MonkeyPatch
+    scheduler: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner, redis = scheduler
     key = owner.key("wake:last-race")
@@ -154,11 +151,11 @@ def test_expiry_gained_after_client_ttl_response_is_not_deleted(
 
 @pytest.mark.feature("scheduler-orphan-wake-reap")
 @pytest.mark.parametrize("payload", ["42", '{"key": []}', "operator text"])
-def test_reap_accepts_binary_keys_and_arbitrary_timer_payloads(payload: str) -> None:
-    import fakeredis
+def test_reap_accepts_arbitrary_timer_payloads(payload: str) -> None:
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=False)
-    owner = Scheduler(RedisStateStore(redis, "scheduler"), machine="binary")
+    redis = StoreDouble()
+    owner = Scheduler(RedisStateStore(redis, "scheduler"), machine="payloads")
     timer = owner.timer(owner="operator", payload=payload, delay=10000, now=0)
     timer.start(now=0)
     key = owner.key("wake:orphan")

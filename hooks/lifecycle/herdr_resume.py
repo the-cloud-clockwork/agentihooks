@@ -15,7 +15,9 @@ from hooks.context.account_sessions import (
     account_from_names,
     codex_account_from_names,
     environment_account,
+    route_kind,
 )
+from scripts.claude_config import outside_login
 from scripts.herdr_setup import resume_off
 
 SOURCE = "agentihooks"
@@ -30,12 +32,23 @@ HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOKENS = {"claude": TOKEN_PREFIX, "codex": CODEX_TOKEN_PREFIX}
 RESUME = {"claude": ["--resume"], "codex": ["resume"]}
 LAUNCHER = "AGENTIHOOKS_RESUME_LAUNCHER"
+ECHO = "echo"
+STORED_LOGIN = "agentihooks opens no agent here: this pane ran on a stored claude ai login of the masters, conversation"
 
 
 log: Callable[[str, dict[str, str]], None] = getattr(common, "log")
 
 
+def login_route(environ: Mapping[str, str]) -> str:
+    """The route of a session on an API key or an interactive login, read before any token: the hook process loads the
+    env files, so it can hold a pool token of the same name."""
+    kind = route_kind([name for name, value in environ.items() if value])
+    return "" if kind == "subscription" else kind
+
+
 def routed(environ: Mapping[str, str], target: str) -> bool:
+    if login_route(environ):
+        return True
     if target == "codex":
         return codex_account_from_names(name for name, value in environ.items() if value) != CODEX_DEFAULT
     return environment_account(environ) != UNROUTED
@@ -53,7 +66,7 @@ def resume_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
 def chosen_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
     swarm = environ.get("AGENTIHOOKS_SWARM")
     if swarm:
-        return ["echo", "agentihooks", "swarm", swarm, "reopens", environ.get("AGENTIHOOKS_AGENT_NAME") or session_id]
+        return [ECHO, "agentihooks", "swarm", swarm, "reopens", environ.get("AGENTIHOOKS_AGENT_NAME") or session_id]
     launcher = environ.get(LAUNCHER, "").split()
     if launcher:
         return [*launcher, *RESUME[target], session_id]
@@ -63,17 +76,16 @@ def chosen_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
 
 
 def routed_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str]:
+    if target == "claude" and login_route(environ) == "interactive" and outside_login(environ) != environ:
+        return [ECHO, *STORED_LOGIN.split(), session_id]
     home = environ.get(HOMES[target])
     prefix = ["env", f"{HOMES[target]}={home}"] if home else []
-    route = own_route(environ, target)
-    if target == "codex":
-        return [*prefix, "agentihooks", "codex", *route, "resume", session_id]
-    return [*prefix, "agentihooks", "claude", *(route or ["--agentihooks-fallback-bare"]), "--resume", session_id]
+    return [*prefix, "agentihooks", target, *own_route(environ, target), *RESUME[target], session_id]
 
 
 def own_route(environ: Mapping[str, str], target: str) -> list[str]:
-    account = account_from_names((name for name, value in environ.items() if value), TOKENS[target])
-    return ["--route", account] if environ.get(f"{TOKENS[target]}{account}") else []
+    names = [name for name, value in environ.items() if value]
+    return ["--route", login_route(environ) or account_from_names(names, TOKENS[target])]
 
 
 def report(
@@ -84,12 +96,13 @@ def report(
 ) -> bool:
     """Tell herdr how to reopen this pane; a herdr before 0.9.2 takes no command, so it gets the session id."""
     active = os.environ if environ is None else environ
-    if report_command(payload, active) is None:
+    command = report_command(payload, active)
+    if command is None:
         return False
     refused = offer(payload, active, run, sleep)
     if refused is None and drops_command(active, run):
         refused = NO_COMMAND
-    if refused is not None and refused.startswith(NO_COMMAND) and not active.get("AGENTIHOOKS_SWARM"):
+    if refused is not None and refused.startswith(NO_COMMAND) and command[command.index("--") + 1] != ECHO:
         refused = refusal(session_command(payload, active), run)
     if refused is not None:
         log(FAILED, {"error": refused})

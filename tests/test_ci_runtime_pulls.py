@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = [
     (script, missing)
     for script in ("compose-hive-smoke", "swarm-smoke", "hive-launch-smoke")
-    for missing in ("", "redis" if script == "hive-launch-smoke" else "nats", "swarm")
+    for missing in ("", "nats", "swarm")
     if script != "hive-launch-smoke" or missing != "swarm"
 ]
 
@@ -87,9 +87,7 @@ fi
         assert all("@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("nginx:1.27-alpine@sha256:runtime" in call for call in pulls)
-        assert any("redis:7@sha256:runtime" in call for call in pulls) is (script == "hive-launch-smoke")
-        if script != "hive-launch-smoke":
-            assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
+        assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("agentihooks-swarm:dev@sha256:runtime" in call for call in pulls)
         for pull in pulls:
@@ -322,15 +320,15 @@ fi
 @pytest.mark.parametrize(
     "image,architecture,expected",
     [
-        ("redis:7", "amd64", 0),
-        ("redis:7-alpine", "amd64", 0),
+        ("nginx:1.27-alpine", "amd64", 0),
         ("nats:2.15.1-alpine", "amd64", 0),
         ("nats:2.15.1-alpine", "arm64", 17),
-        ("redis:7", "arm64", 17),
+        ("nginx:1.27-alpine", "arm64", 17),
+        ("redis:7", "amd64", 17),
         ("python:3.12-slim-bookworm", "amd64", 17),
     ],
 )
-def test_smoke_reuses_only_a_verified_local_redis_image(tmp_path, image, architecture, expected):
+def test_smoke_reuses_only_a_verified_local_runtime_image(tmp_path, image, architecture, expected):
     image = f"mirror.gcr.io/library/{image}"
     log = tmp_path / "docker.log"
     tools = tools_with(

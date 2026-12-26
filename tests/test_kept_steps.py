@@ -133,6 +133,32 @@ def test_a_record_lets_its_own_loss_through_and_no_other() -> None:
 
 
 @pytest.mark.feature("check-step-loss-is-named")
+def test_a_refusal_prints_the_record_that_lets_the_loss_through_once_its_reason_is_given() -> None:
+    base, head = _workflows(CHECK), _workflows()
+    [line] = _losses(base, head)
+    record = json.loads(line[line.index("{") :])
+    assert (record["job"], record["step"]) == ("lint", "hold-the-limits")
+    problems, losses = kept_steps.lost(base, head, json.dumps([record]))
+    assert (len(problems), len(losses)) == (1, 1)
+    assert _losses(base, head, json.dumps([{**record, "task": "t-limits", "reason": "the linter holds them"}])) == []
+
+
+@pytest.mark.feature("check-step-loss-is-named")
+@pytest.mark.parametrize("broken", ["jobs: [", "jobs: [lint]", "- lint"], ids=["not-yaml", "no-job-names", "a-list"])
+@pytest.mark.parametrize("options", [[], ["--report"]], ids=["refusing", "reporting"])
+def test_an_error_of_the_check_itself_is_named_as_one_and_never_as_a_dropped_step(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], broken: str, options: list[str]
+) -> None:
+    base = _tree(tmp_path / "base", _workflows(CHECK), "[]")
+    head = _tree(tmp_path / "head", _workflows(CHECK), "[]")
+    (head / ".github/workflows/test.yml").write_text(broken)
+    assert kept_steps.main(["--base", str(base), "--head", str(head), *options]) == 2
+    printed = capsys.readouterr().out
+    assert printed.startswith("::error::The check of dropped steps failed itself and names no dropped step: ")
+    assert "hold-the-limits" not in printed
+
+
+@pytest.mark.feature("check-step-loss-is-named")
 def test_a_record_of_a_step_that_stands_is_named_until_it_goes() -> None:
     records, whole, silenced = json.dumps([RECORD]), _workflows(CHECK), _workflows({**CHECK, "if": False})
     stands = "lint/hold-the-limits still stands, so its record in .github/retired-steps.json goes"
@@ -181,7 +207,23 @@ def test_the_command_refuses_a_loss_and_a_report_names_it(
 
 
 @pytest.mark.feature("check-step-loss-is-named")
-def test_a_base_without_the_workflow_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    head = _tree(tmp_path / "head", _workflows(CHECK), "[]")
-    assert kept_steps.main(["--base", str(tmp_path / "none"), "--head", str(head), "--report"]) == 1
-    assert "no check step can be compared" in capsys.readouterr().out
+@pytest.mark.parametrize(("workflow", "job"), [("test.yml", "lint"), ("proofs.yml", "branch-type-gate")])
+def test_a_landing_and_a_gate_refuse_a_loss_instead_of_reporting_it(workflow: str, job: str) -> None:
+    held = ci_wiring.load(ROOT)[workflow]["jobs"][job]["steps"]
+    [call] = [step for step in held if "scripts.kept_steps" in str(step.get("run"))]
+    assert "--report" not in call["run"]
+    assert "continue-on-error" not in call
+
+
+@pytest.mark.feature("check-step-loss-is-named")
+@pytest.mark.parametrize("missing", ["base", "head"])
+def test_a_base_without_the_workflow_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    trees = {name: _tree(tmp_path / name, _workflows(CHECK), "[]") for name in ("base", "head")}
+    (trees[missing] / ".github/workflows/test.yml").unlink()
+    assert kept_steps.main(["--base", str(trees["base"]), "--head", str(trees["head"]), "--report"]) == 2
+    printed = capsys.readouterr().out
+    assert printed.startswith("::error::The check of dropped steps failed itself and names no dropped step: ")
+    assert "no check step can be compared" in printed
+    assert "hold-the-limits" not in printed

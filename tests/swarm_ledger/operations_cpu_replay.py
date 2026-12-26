@@ -24,7 +24,6 @@ from scripts.swarm_ledger.repository import fragments, rows
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger import operations_relay
 
-pytestmark = pytest.mark.xdist_group("fakeredis")
 SLUG = "operations-replay"
 
 
@@ -85,7 +84,7 @@ def replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profiled: bool = Fal
     monkeypatch.setattr(core, "now_ms", lambda: 1791939600000)
     monkeypatch.setattr(server, "HUB", Hub())
     monkeypatch.setattr(server, "served_version", lambda: "replay")
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     monkeypatch.setattr("scripts.gates.talk.Budget._marks", lambda self: None)
     deliveries, relay_outcomes = operations_relay.install(tmp_path, monkeypatch, SLUG, api_service)
     repository = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3", domain=core)

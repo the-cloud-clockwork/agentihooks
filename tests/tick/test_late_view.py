@@ -179,7 +179,7 @@ def test_a_redis_error_a_step_held_reaches_the_outage_guard(
     env: tuple[Any, Any, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     swarm, ledger, runtime = env
     run("sw", "create", "--repo", "/repo")
@@ -190,4 +190,4 @@ def test_a_redis_error_a_step_held_reaches_the_outage_guard(
     monkeypatch.setattr(ledger_events, "tick_view", lambda *args: lambda url: None)
     monkeypatch.setattr(stall_watch, "stall_pass", stall_pass)
     actions = cli.run_tick(swarm, "sw", ledger, runtime, FakeHerdr({}))
-    assert actions == ["Redis operation failed: ConnectionError"]
+    assert actions == ["Redis operation failed: StoreGone"]

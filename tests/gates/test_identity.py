@@ -21,7 +21,7 @@ SWARM_ENV = {"AGENTIHOOKS_SWARM": SLUG, "AGENTIHOOKS_AGENT_NAME": ME}
 
 @pytest.fixture(autouse=True)
 def no_redis():
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         yield
 
 

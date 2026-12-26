@@ -1,12 +1,17 @@
-"""The commands over records against the same commands on Redis, with every value small enough to split."""
+"""The commands over records against the recorded answers of Redis, with every value small enough to split."""
 
+import gzip
+import hashlib
+import json
 import random
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+RECORDED = Path(__file__).resolve().parents[1] / "fixtures/record_commands_on_redis.json.gz"
 NOW = 1_800_000_000_000
 FIELDS = [f"f{number}" for number in range(9)] + ["with.dot", "a:b", "ü", ""]
 WORDS = ["", "x", "7", "a much longer value than one piece holds", "ü" * 20]
@@ -99,15 +104,24 @@ def _any(pick: random.Random) -> tuple[Any, ...]:
 KINDS = {"hash": _hash, "list": _list, "set": _set, "zset": _zset, "string": _string}
 
 
-def _answer(redis: Any, call: tuple[Any, ...]) -> Any:
+def _answer(step: Any, call: tuple[Any, ...]) -> Any:
+    """What a command answers, in the form the recorded answers of Redis have."""
     from scripts.storage import errors
 
     name, *args = call
     try:
-        found = getattr(redis, name)("key", *args)
+        found = getattr(step, name)("key", *args)
     except (errors.StoreRefused, errors.BadValue) as error:
-        return next(ours for ours in type(error).__mro__ if ours.__module__ == errors.__name__)
-    return sorted(found) if name in ("hkeys", "hvals", "smembers") else found
+        return {"error": next(ours.__name__ for ours in type(error).__mro__ if ours.__module__ == errors.__name__)}
+    return _plain(sorted(found) if name in ("hkeys", "hvals", "smembers") else found)
+
+
+def _plain(found: Any) -> Any:
+    return json.loads(json.dumps(found))
+
+
+def _digest(calls: list[Any]) -> str:
+    return hashlib.sha256(repr(calls).encode()).hexdigest()
 
 
 @contextmanager
@@ -121,11 +135,10 @@ def _step(memory: Memory, now: int = NOW) -> Iterator[Any]:
     view.flush()
 
 
-@pytest.fixture
-def redis() -> Any:
-    import fakeredis
-
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+@pytest.fixture(scope="module")
+def on_redis() -> dict[str, Any]:
+    """The answers fakeredis 2.40.0 gave to the same calls before it left the repository."""
+    return json.loads(gzip.decompress(RECORDED.read_bytes()))["cases"]
 
 
 @pytest.fixture
@@ -140,24 +153,27 @@ def small(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures("small")
 @pytest.mark.parametrize("seed", range(12))
 @pytest.mark.parametrize("kind", KINDS)
-def test_random_commands_answer_as_redis_does(redis: Any, kind: str, seed: int) -> None:
-    pick, memory = random.Random(f"{kind}{seed}"), Memory()
-    for _ in range(250):
+def test_random_commands_answer_as_redis_did(on_redis: dict[str, Any], kind: str, seed: int) -> None:
+    pick, memory, recorded = random.Random(f"{kind}{seed}"), Memory(), on_redis[f"{kind}{seed}"]
+    answers, calls = iter(recorded["answers"]), []
+    for ends in recorded["ends"]:
         with _step(memory) as step:
             for _ in range(pick.randint(1, 4)):
-                call = (_any if pick.random() < 0.06 else KINDS[kind])(pick)
-                assert _answer(step, call) == _answer(redis, call), call
+                calls.append((_any if pick.random() < 0.06 else KINDS[kind])(pick))
+                assert _answer(step, calls[-1]) == next(answers), calls[-1]
         with _step(memory) as step:
-            for key in ("key", "moved"):
-                assert step.exists(key) == redis.exists(key)
-                assert step.ttl(key) == pytest.approx(redis.ttl(key), abs=5)
+            for key, (exists, ttl) in zip(("key", "moved"), ends, strict=True):
+                assert step.exists(key) == exists
+                assert step.ttl(key) == pytest.approx(ttl, abs=5)
+    assert _digest(calls) == recorded["calls"] and len(recorded["ends"]) == 250
 
 
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.usefixtures("small")
 @pytest.mark.parametrize("seed", range(6))
-def test_a_stream_answers_as_redis_does(redis: Any, seed: int) -> None:
-    pick, memory = random.Random(seed), Memory()
+def test_a_stream_answers_as_redis_did(on_redis: dict[str, Any], seed: int) -> None:
+    pick, memory, recorded = random.Random(seed), Memory(), on_redis[f"stream{seed}"]
+    answers, sent = iter(recorded["answers"]), []
     ids = [f"{number}-1" for number in range(1, 80)]
     for number, given in enumerate(ids):
         some = pick.sample(ids[: number + 1], pick.randint(1, min(3, number + 1)))
@@ -175,7 +191,9 @@ def test_a_stream_answers_as_redis_does(redis: Any, seed: int) -> None:
         ]
         with _step(memory) as step:
             for name, args, options in calls:
-                assert getattr(step, name)(*args, **options) == getattr(redis, name)(*args, **options), name
+                sent.append((name, args, options))
+                assert _plain(getattr(step, name)(*args, **options)) == next(answers), name
+    assert _digest(sent) == recorded["calls"]
 
 
 @pytest.mark.feature("swarm-record-store")

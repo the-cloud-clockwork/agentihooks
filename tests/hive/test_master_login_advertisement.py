@@ -117,7 +117,7 @@ def test_front_door_tries_slot_four_when_marker_slot_one_is_closed(login: str) -
 
 
 @pytest.mark.feature("hive-all-master-logins")
-def test_legacy_record_and_secondary_master_keep_their_routes() -> None:
+def test_a_legacy_record_and_a_secondary_master_take_the_stored_login() -> None:
     record = hive("private", master_login={"claude": "login"})
     record.pop("master_logins", None)
     assert placement.place_master("claude", "", REPO, [record], NOW, front=True) == placement.MasterPlacement(
@@ -125,7 +125,7 @@ def test_legacy_record_and_secondary_master_keep_their_routes() -> None:
     )
     record["master_logins"] = advertised()
     assert placement.place_master("claude", "", REPO, [record], NOW) == placement.MasterPlacement(
-        "private", "token", "subscription", False
+        "private", advertised()[0]["account"], "master-login", False
     )
 
 
@@ -166,7 +166,7 @@ def test_all_advertised_logins_closed_keep_each_master_floor_reason(setup: Any) 
         Account("claude", "spare", "CLOSED", 0, 80, 1, 0),
     ]
     assert setup.launcher.select(setup.config, "master", task) == placement.Wait(
-        "no hive for master advertises a claude slot; login is at the master floor with 0% of its week left; "
+        f"{placement.NO_MASTER_LOGIN}; login is at the master floor with 0% of its week left; "
         "spare is at the master floor with 1% of its week left"
     )
 

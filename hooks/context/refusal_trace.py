@@ -6,12 +6,16 @@ unless a condition of the same event already was, so one refusal is one line.
 """
 
 import json
+import logging
 import re
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
 _TEXT_MAX = 300
 _event: dict[str, Any] = {"payload": {}, "carried": False, "left": False}
 
@@ -72,18 +76,29 @@ def _raised_in(error: BaseException) -> str:
     return _named(trace.tb_frame.f_code)
 
 
+@contextmanager
+def _never_stops() -> Generator[None, None, None]:
+    """A record that breaks never stops or changes the refusal it records."""
+    try:
+        yield
+    except Exception:
+        logger.exception("refusal trace record failed")
+
+
 def condition(payload: dict[str, Any], label: str, step: str, reason: object, decision: str = "deny") -> None:
     """A condition file answered; only a deny is a refusal."""
     if decision != "deny":
         return
     _event["carried"] = True
-    _write(payload, f"condition {label}", "", step, reason)
+    with _never_stops():
+        _write(payload, f"condition {label}", "", step, reason)
 
 
 def block(event: str, error: BaseException) -> None:
     """A block leaves the hook."""
     if not (_event["carried"] or _event["left"]):
-        _write(_event["payload"], _raised_in(error), event, "", error)
+        with _never_stops():
+            _write(_event["payload"], _raised_in(error), event, "", error)
     _event["left"] = True
 
 
@@ -92,8 +107,9 @@ def decision(event: str, decision: str | None, reason: str) -> None:
     if decision != "deny":
         return
     if not (_event["carried"] or _event["left"]):
-        sender = sys._getframe(2).f_code  # pyright: ignore[reportPrivateUsage]
-        _write(_event["payload"], _named(sender), event, "", reason)
+        with _never_stops():
+            sender = sys._getframe(2).f_code  # pyright: ignore[reportPrivateUsage]
+            _write(_event["payload"], _named(sender), event, "", reason)
     _event["left"] = True
 
 
@@ -120,5 +136,9 @@ def _parsed(line: str) -> Any:
 
 
 def _rows(path: Path) -> list[dict[str, Any]]:
-    parsed = (_parsed(line) for line in path.read_text(encoding="utf-8").splitlines())
-    return [row for row in parsed if isinstance(row, dict)]
+    """The rows of one session; none for a file that went while the folder was read."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [row for row in map(_parsed, lines) if isinstance(row, dict)]

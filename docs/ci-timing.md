@@ -1947,6 +1947,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `protected-execution-proof.yml` | push to a proof branch, dispatch | own events | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
 | `publish-pypi.yml` | dispatch | the operator, in the release dance | keep: the only way to PyPI; last run in October | [37838630178](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37838630178) |
 | `queue-retry.yml` | end of a merge queue run, pull request leaving the queue | own events | keep: runs only while a merge queue is used | [49324221462](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/49324221462) |
+| `release-equivalence.yml` | call | `test.yml` | keep: gate job; compares ledger storage and pages of the graded head with the released revision, and a difference holds the release | none yet, new on 25 December |
 | `runner-reachability.yml` | push to `dev` that changes it, dispatch | own events | keep: probes what a public runner can reach | [51460656520](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51460656520) |
 | `runner-trust.yml` | call | none; `scripts/ci_runner_trust.py` grades its content | keep: protects the runners | none |
 | `semgrep.yml` | call | `test.yml`, `proofs.yml` | keep: gate job that protects the repository | [51529735302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51529735302) |
@@ -2056,12 +2057,6 @@ Proofs workflow triggered only by `workflow_dispatch`. A new proof job and its
 new `proof` option need no grader change. A head that adds another trigger to
 Proofs, or renames it, is graded like any other workflow.
 
-A workflow named `Mutation` that starts on `workflow_dispatch` alone may use one
-block, `MUTATION_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a dispatch on
-`dev` joins the single `mutation-dev` group, where one run goes at a time, is
-never cancelled and the newest waiting one is next. A dispatch on any other
-branch stays on a hosted lane. No other name, event or form is admitted.
-
 The Tests workflow may drop its push to `dev` and nothing else from its events.
 It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
@@ -2106,6 +2101,27 @@ The `tests` and `tests-docker` proofs fetch one commit by default. After the pat
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
+### Why the trust check has its own job
+
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan, once for each leg and once for its verdict. The two jobs stay apart by design, because one job cannot keep these properties:
+
+| Property | Where it is held |
+|---|---|
+| The result of the check picks the machine. GitHub reads `runs-on` before the first step, so a step inside the job comes too late. A refused caller still runs, on `ubuntu-latest`; a check inside the job could only fail it. | `runs-on: ${{ needs.admission.outputs.runner }}` in `.github/workflows/protected-execution.yml`, `admit` in `scripts/ci_runner_trust.py` |
+| The check reads organization membership, App ids and the authors behind a queue entry from the GitHub API. A `runs-on` expression can only compare names. | `_refusal`, `_trusted` and `_identities` in `scripts/ci_runner_trust.py` |
+| The App key of the check stays out of the job that runs the code of a proof. A job holds a secret only after `admission`. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
+| A refused caller of `tests-docker` never reaches the pool whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
+
+Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
+
+| Median | Plan | Leg | Verdict |
+|---|---|---|---|
+| Wait for the `admission` runner | 8 | 9.5 | 7 |
+| Work of `admission` | 11 | 11 | 10 |
+| Wait for the runner of the work | 8 | 121 | 7 |
+
+The checks of the three stages cost such a proof a median of 64.5 seconds, waits included, and 78 at most. The longest wait for a check was 29 seconds, the longest wait of a leg for a batch runner 277.
+
 ### Type gate on a branch
 
 The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch without a pull request:
@@ -2116,14 +2132,18 @@ gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 
 Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. It first counts those files on their own, two hundred to a checker process. Only a file above its recorded errors is counted again, in its run of all sources and then alone, and it is refused when every count is above. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
-Two more jobs of the same run name what only the full gate would refuse later, with dev's copy of each grader:
+Two more jobs of the same run refuse what only the full gate would refuse later, with dev's copy of each grader:
 
-| Job | What it names |
+| Job | What it refuses |
 |---|---|
 | `branch-dead-code` | Files under `hooks/` and `scripts/` with more unused names than the merge base with dev, by `scripts/dead_code.py`. It lists every unused name of such a file. |
 | `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore`, `tests/` among them, are not scanned. |
 
-Each finding is a warning with its file, line and rule, and a line in the run summary. GitHub shows ten warnings of a step, the summary shows all. Neither job turns the run red. A push reads the job `branch-type-gate` alone, and `agentihooks swarm <id> wait --on checks <run-url>` ends once that job has finished, also while the other two still run.
+Each finding is an error with its file, line and rule, and a line in the run summary. GitHub shows ten errors of a step, the summary shows all. A finding fails the job in its last step, `Hold the landing on a new finding`, and turns the run red. A finding that dev already holds does not count, and a line the full gate accepts by its `nosemgrep` mark is accepted here.
+
+A job that breaks for another reason, such as a lost runner or a failed download, holds nothing: a check that did not grade the branch says so in a warning, and the readers below look for that last step, not for the color of the job.
+
+`agentihooks swarm <id> wait --on checks <run-url>` ends once all three jobs have finished and names the findings. It gives up on a job of the two that still runs five minutes after `branch-type-gate` ended. `agentihooks swarm <id> land` [refuses the push](reference/prepush-gate.md#type-proof-notice) while a finding stands.
 
 ### Automatic worker selection
 
@@ -2304,13 +2324,17 @@ The partial clone stays: a full blob checkout took longer and stored more than t
 
 ### Other jobs with this checkout
 
-Since 24 December 2026 `lint`, `docs`, `test-count`, `collect`, `type-gate`, `coverage-baseline`, `coverage-ratchet`, `dep-manifest` and `lint-actions` use the same two steps (`split` since 25 December), and the `scan`, `gates` and `charts` jobs of `semgrep.yml` fetch with the same filter and low speed limit in one step. Before that they fetched every old file content too. In run [51659537832](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51659537832) that took `docs` 572 seconds and `test-count` 733, and `lint` and `semgrep / gates` reached their job limits of 10 and 9 minutes before grading anything. In run [51664836275](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51664836275) `type-gate` spent about 9 of its 15 minutes there and was cut off. The base and grader trees come from `git worktree add`, which fetches the contents it misses in one request. `select` keeps its full checkout: a full gate skips it, since only pull requests and queue groups run it. `reuse` has a checkout of its own, described below.
+Since 24 December 2026 `lint`, `docs`, `test-count`, `collect`, `type-gate`, `coverage-baseline`, `coverage-ratchet`, `dep-manifest` and `lint-actions` use the same two steps, and the `scan`, `gates` and `charts` jobs of `semgrep.yml` fetch with the same filter and low speed limit in one step. Before that they fetched every old file content too. In run [51659537832](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51659537832) that took `docs` 572 seconds and `test-count` 733, and `lint` and `semgrep / gates` reached their job limits of 10 and 9 minutes before grading anything. In run [51664836275](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51664836275) `type-gate` spent about 9 of its 15 minutes there and was cut off. The base and grader trees come from `git worktree add`, which fetches the contents it misses in one request. `select` keeps its full checkout: a full gate skips it, since only pull requests and queue groups run it. `reuse` has a checkout of its own, described below.
+
+Since 26 December 2026 `split` takes one commit and only the folders its steps read, in the same two steps: no step of it reads history, and the full checkout took 43 to 154 seconds in six gates of 25 December. It starts beside `select` and waits for the step that republishes the stored test times, where it used to start after the whole job. The test planner in `collect` asks by file name whether a global input changed before it downloads the record of the earlier run: in seven of seven dev gates read that day it took 90 to 160 seconds and then reused no test for that reason.
 
 Since 25 December 2026 the `sonar` analysis of a dev gate fetches the whole history of the graded commit and no other branch or tag. It keeps every file content, because Sonar's blame cannot load a missing one on demand. A positive `fetch-depth` is what leaves the other branches out: with 0, `actions/checkout` fetches them all, 3941 branches and 1652 tags in run [51728345820](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51728345820). Fetched from a workstation that was 172 MB, against 124 MB for the graded commit alone. Every other event keeps depth 0, since Sonar compares it with a base branch.
 
-The mutation jobs `mutation-stats-seed`, `mutation-plan`, `mutation-stats`, `mutation-probe`, `mutation-shard` and `mutation` use the same `fetch-depth` on a dev gate. In run [51788616308](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51788616308) the fetch of about 5860 branches and tags took 116 seconds in the plan, 190 in the first probe, 229 in the seed and 315 in the first stats part. All but the plan keep every file content, since the workspace that runs the mutants cannot fetch a missing one. The plan reads old contents only through diffs that fetch them in one request, so on a dev gate it checks out with `filter: blob:none`. On every event it has the stall limit and the second attempt described under [Unit checkout](#unit-checkout). When it collects four statistics parts or fewer itself, it fetches the old contents first. Before its first `git fetch`, each job but the seed sets `refs/remotes/origin/dev` to the graded commit, which is on `dev`: tests read that name, and later fetches then ask only for commits the job does not hold.
+The mutation jobs `mutation-stats-seed`, `mutation-plan`, `mutation-stats`, `mutation-probe`, `mutation-shard` and `mutation` use the same `fetch-depth` on a dev gate. In run [51788616308](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51788616308) the fetch of about 5860 branches and tags took 116 seconds in the plan, 190 in the first probe, 229 in the seed and 315 in the first stats part. All but the plan and the statistics parts keep every file content, since the workspace that runs the mutants cannot fetch a missing one. The plan and the parts read old contents only through diffs that fetch them in one request, so on a dev gate they check out with `filter: blob:none`. On every event they have the stall limit and the second attempt described under [Unit checkout](#unit-checkout). When the plan collects four statistics parts or fewer itself, it fetches the old contents first. In run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445) the checkout with every content took 24 to 610 seconds in the 19 parts, and the plan's took 31. Before its first `git fetch`, each job but the seed sets `refs/remotes/origin/dev` to the graded commit, which is on `dev`: tests read that name, and later fetches then ask only for commits the job does not hold.
 
 The `reuse` job has the same `fetch-depth` on a dev gate, so it fetches the whole history of `dev` and leaves out every branch and tag whose name does not start with `dev`. Before, it fetched them all: 286 of its 300 seconds in run [51772223465](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51772223465), 26 in run [51771075257](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51771075257). That alone does not make the job safe: the first gate with it, run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302), still spent 262 seconds there. The other branches and tags were 29 of 136 MiB. The whole history of `dev` is 107 MiB: 17 MiB of commits and folder lists, and the rest file contents, of which the checked out commit needs about 16 MiB. The template therefore leaves old file contents out on a dev gate, since the job reads only commits and folder lists of other revisions. On every event it has the stall limit and the second attempt described under [Unit checkout](#unit-checkout). A change of this job takes two landings, because the gate grades with the checks of the last promoted revision and refuses a `reuse` job they do not know: first the template `scripts/ci_reuse_job.yml`, then, once a release carries it, the job in `test.yml`. The job still waits for the second landing of that change.
+
+A gate job that downloads the commit has a limit above 323 seconds, the slowest download measured in a gate by 25 December 2026, plus the slowest measured work of that job. `install-smoke`, `tick-pattern-tree`, `kind-due`, `coverage-baseline`, `mutation-replan`, `feature-tests`, `charts`, `input-key`, `grade` and `worker-image-compare` have 10 minutes for it. `install-smoke` had 3 and was cut in run [51788616308](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51788616308) after a 70 second checkout. `reuse` and the `inputs` job of `writer-lock.yml` get the same limit once a release carries their template and announced content. `gate-required` downloads the released commit since 25 December 2026 and keeps 5 minutes until a released grader accepts another limit. `select` and `test-summary` fetch only a few files in a dev gate and keep 5 minutes. `tests/test_ci_gate_checkout_room.py` fails when a job loses that room.
 
 ### Checking a run
 

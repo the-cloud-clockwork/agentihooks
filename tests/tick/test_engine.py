@@ -324,14 +324,13 @@ def test_pass_budget_retries_notification_with_the_same_identity(delivered: bool
 def test_pass_budget_treats_a_refused_history_read_as_no_measurement(error: str) -> None:
     import json
 
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import NoPermissionError
-
+    from scripts.storage.errors import NotPermitted
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
 
     refusal = {
-        "permission": NoPermissionError("User swarm-controller has no permissions to run the 'xrevrange' command"),
+        "permission": NotPermitted("User swarm-controller has no permissions to run the 'xrevrange' command"),
         "connection": RedisConnectionError("connection reset"),
     }[error]
     store = RedisStore(StoreDouble())

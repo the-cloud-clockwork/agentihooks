@@ -241,11 +241,11 @@ Known limits. Each is detected only after the merge, by the next gate run, which
 
 ## Slice 6 as delivered
 
-Each keyed job declares its inputs in `.github/input-keys.json`: repository paths at the head, base paths read at the grading base, and the tools it runs. `scripts/ci_input_key.py` hashes the git object of every declared path, the keyer's own script and action, the declared tools, the runner (`RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_ENVIRONMENT`, `ImageOS`, `ImageVersion`), any resolved external input the job passes, such as the Redis service image id, and the UTC day. A declared path missing at its revision fails the step.
+Each keyed job declares its inputs in `.github/input-keys.json`: repository paths at the head, base paths read at the grading base, and the tools it runs. `scripts/ci_input_key.py` hashes the git object of every declared path, the keyer's own script and action, the declared tools, the runner (`RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_ENVIRONMENT`, `ImageOS`, `ImageVersion`), any resolved external input the job passes, such as a service image id, and the UTC day. A declared path missing at its revision fails the step.
 
 `.github/actions/input-key` looks the key up with `actions/cache/restore` in lookup only mode. On a hit every heavy step is skipped, the job stays green and raises an `Input key reused` notice naming the key. On a miss the heavy steps run, and `.github/actions/input-key/save` saves the key after they pass, only on push and dispatch runs. A cache entry is visible only to runs of the ref that saved it, so dev runs read only keys written by runs of code already on dev.
 
-`ledger-load` keys its Redis service image id and `brain-smoke` its collector image id, both read with `docker inspect`. Both adopt it. Over the last 100 dev merges about half changed none of their declared inputs.
+`brain-smoke` keys its collector image id, read with `docker inspect`. `ledger-load` and `brain-smoke` adopt it. Over the last 100 dev merges about half changed none of their declared inputs.
 
 | Run | Plant | Result |
 |---|---|---|

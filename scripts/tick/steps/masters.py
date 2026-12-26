@@ -646,18 +646,24 @@ def respawn_seat(
     drop: Callable[[str], Any] | None = None,
 ) -> list[str]:
     """Respawn one master seat inside a held tick lock: the front door by adoption or a forced launch once its gone
-    masters are dropped, a numbered seat through the seat fill when nobody holds it."""
+    masters are dropped, a numbered seat through the seat fill once its killed master is dropped and nobody holds
+    it."""
     from scripts.swarm_v2 import master_fill
 
-    config = store.config(slug)
+    config, drop = store.config(slug), drop or partial(store.drop_agent, slug)
     if seat == tick.MASTER:
-        return _respawn_front(slug, config, store, runtime, now_ms, drop or partial(store.drop_agent, slug), True)
+        return _respawn_front(slug, config, store, runtime, now_ms, drop, True)
     address = tick.seat_address(slug, seat)
+    live, actions = runtime.live_names(), list[str]()
+    for agent in store.agents(slug):  # pyright: ignore[reportUnknownMemberType]
+        if agent.seat == address and tick.master_start.killed(store, agent, live, now_ms):
+            drop(agent.name)
+            actions.append(f"dropped the gone master {agent.name}")
     finished_seats.end(store, slug, runtime, [a for a in store.agents(slug) if a.seat == address], now_ms)  # pyright: ignore[reportUnknownMemberType]
     if address in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
-        return []
+        return actions
     payload = master_fill._assignment(store, slug, seat, doc)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
-    return [master_fill.launch(slug, config, store, runtime, seat, payload, now_ms)]  # pyright: ignore[reportUnknownMemberType]
+    return [*actions, master_fill.launch(slug, config, store, runtime, seat, payload, now_ms)]  # pyright: ignore[reportUnknownMemberType]
 
 
 def place_master(slug: Any, store: Any, runtime: Any, now_ms: Any) -> Any:

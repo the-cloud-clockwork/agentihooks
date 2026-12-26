@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.events.bus import StateConflict
-from scripts.inbox import record_store
+from scripts.inbox import record_layout, record_store
 from scripts.inbox.record_layout import head_of, parts_root
 from scripts.inbox.record_store import RecordStore
 from scripts.inbox.records import Record, Step
@@ -186,13 +186,82 @@ def test_a_hash_read_whole_is_read_again_by_its_head_alone_until_it_changes(held
     rows["agent-7"] = "changed"
     del rows["agent-8"]
     changed, again = read()
-    assert changed == rows and again > 1
+    assert changed == rows and again == 3
     assert read() == (rows, 1)
     watched = store.step()
     store.watch(watched, [key])
     held.asked.clear()
     assert store.read([("hgetall", (key,), {})], watched) == [rows]
     assert len(held.asked) >= len(rows)
+
+
+def _agents(held: Held, store: RecordStore) -> tuple[dict[str, str], int]:
+    held.asked.clear()
+    [rows] = store.read([("hgetall", (f"{KEY}-agents",), {})])
+    return rows, len(held.asked)
+
+
+@pytest.fixture
+def agents(held: Held, store: RecordStore) -> dict[str, str]:
+    rows = {f"agent-{number}": f"row {number}" for number in range(500)}
+    store.transact([("hset", (f"{KEY}-agents",), {"mapping": rows})])
+    assert _agents(held, store)[0] == rows
+    return rows
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_dropped_field_whose_mark_ended_makes_the_hash_be_read_whole_once(
+    held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    before = {*held.records}
+    store.transact([("hdel", (f"{KEY}-agents", "agent-7"), {})])
+    [mark] = [name for name in before if held.records[name].value is None]
+    del held.records[mark], agents["agent-7"]
+    assert _agents(held, store) == (agents, 1 + len(agents))
+    assert _agents(held, store) == (agents, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_changed_hash_is_read_whole_once_when_no_server_tells_what_changed(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    def untold(root: str, after: int, revision: int) -> None:
+        return None
+
+    store.transact([("hset", (f"{KEY}-agents", "agent-7", "changed"), {})])
+    agents["agent-7"] = "changed"
+    with monkeypatch.context() as patch:
+        patch.setattr(held, "since", untold)
+        assert _agents(held, store) == (agents, 1 + len(agents))
+    assert _agents(held, store) == (agents, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_the_names_of_a_held_hash_are_read_by_its_head_alone(
+    held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    held.asked.clear()
+    [names] = store.read([("hkeys", (f"{KEY}-agents",), {})])
+    assert sorted(names) == sorted(agents)
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize("name", ["agent-7", "a" * 130])
+def test_a_long_field_that_grows_shrinks_and_goes_is_followed(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, agents: dict[str, str], name: str
+) -> None:
+    monkeypatch.setattr(record_layout, "PIECE", 10)
+    for value in ("a" * 35, "b" * 95, "c" * 15, "short", "d" * 45, None):
+        change = (
+            ("hdel", (f"{KEY}-agents", name), {}) if value is None else ("hset", (f"{KEY}-agents", name, value), {})
+        )
+        store.transact([change])
+        agents.pop(name, None)
+        agents |= {} if value is None else {name: value}
+        rows, asked = _agents(held, store)
+        assert rows == agents == _agents(held, RecordStore(held))[0]
+        assert asked < 20
 
 
 @pytest.mark.feature("record-list-copies")
@@ -259,6 +328,98 @@ def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, h
     assert len(held.asked) == 1
     assert _rows(store, key=others[0]) == ROWS
     assert len(held.asked) > len(ROWS)
+
+
+TEXT = f"{KEY}-published"
+SMALL_PIECE = 64
+LONG = 2 * SMALL_PIECE
+
+
+@pytest.fixture
+def small_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strings of LONG are split, short enough for pytest to print how two of them differ."""
+    monkeypatch.setattr(record_layout, "STRING_BYTES", SMALL_PIECE)
+    monkeypatch.setattr(record_layout, "PIECE", SMALL_PIECE)
+
+
+def _text(held: Held, store: RecordStore) -> tuple[str | None, int]:
+    held.asked.clear()
+    [found] = store.read([("get", (TEXT,), {})])
+    return found, len(held.asked)
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_is_read_again_by_its_head_alone_until_it_changes(held: Held, store: RecordStore) -> None:
+    whole = 3
+    for value in ("a" * LONG, "b" * LONG):
+        store.transact([("set", (TEXT, value), {})])
+        assert _text(held, store) == (value, whole)
+        assert _text(held, store) == (value, 1)
+        store.transact([("expire", (TEXT, 60), {})])
+        assert _text(held, store) == (value, whole)
+        assert _text(held, store) == (value, 1)
+    store.transact([("set", (TEXT, "short"), {})])
+    assert _text(held, store) == ("short", 1)
+    store.transact([("delete", (TEXT,), {})])
+    assert _text(held, store) == (None, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_written_again_and_again_leaves_one_copy(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore
+) -> None:
+    monkeypatch.setattr(record_store, "COPIES_BYTES", sum(map(len, ROWS)) + LONG + LONG // 2)
+    assert _rows(store) == ROWS
+    for letter in "abcd":
+        store.transact([("set", (TEXT, letter * LONG), {})])
+        assert _text(held, store)[0] == letter * LONG
+    held.asked.clear()
+    assert _rows(store) == ROWS
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_with_a_missing_piece_leaves_no_copy(held: Held, store: RecordStore) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    [name, *_] = [name for name in held.records if name.startswith(parts_root(TEXT, "").rstrip("."))]
+    piece = held.records.pop(name)
+    assert len(_text(held, store)[0] or "") < LONG
+    held.records[name] = piece
+    assert _text(held, store)[0] == "a" * LONG
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_in_a_joined_step_comes_from_its_copy_until_the_step_changes_it(
+    held: Held, store: RecordStore
+) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    assert _text(held, store)[0] == "a" * LONG
+
+    def body() -> list[Any]:
+        [before] = store.read([("get", (TEXT,), {})])
+        asked = len(held.asked)
+        store.transact([("set", (TEXT, "b" * LONG), {})])
+        return [before, asked, *store.read([("get", (TEXT,), {})])]
+
+    held.asked.clear()
+    assert store.as_one(body, [TEXT], checked=True) == ["a" * LONG, 1, "b" * LONG]
+    assert _text(held, store)[0] == "b" * LONG
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_under_watch_uses_no_copy(held: Held, store: RecordStore) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    assert _text(held, store)[0] == "a" * LONG
+    watched = store.step()
+    store.watch(watched, [TEXT])
+    held.asked.clear()
+    assert store.read([("get", (TEXT,), {})], watched) == ["a" * LONG]
+    assert len(held.asked) >= 2
 
 
 def _parts(held: Held) -> dict[str, dict[str, float]]:

@@ -2,12 +2,13 @@
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from scripts.swarm.store import RedisStore
 from scripts.tick.steps.budgets import SPAWN_NEEDS, floor_of
@@ -17,7 +18,6 @@ from tests.tick_scale.seed import SLUG, ScaleLedger, seed_live, seed_store
 GATED = frozenset(SPAWN_NEEDS | {"tick view"})
 PASSES = 3
 OK = "success"
-LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 IDLE_HOST = {"cpus": 64, "load5": 0.5, "available_mb": 240_000, "total_mb": 256_000}
 
 
@@ -78,19 +78,25 @@ def run_passes(store: RedisStore, started_ms: int) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Seed the store, run the passes, write the report and return 1 when any gated step broke its floor."""
-    import redis
+    """Seed the records of a server of its own, run the passes, write the report and return 1 when any gated step broke
+    its floor."""
+    from tests.inbox import records_process
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--redis", required=True)
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
-    if urlsplit(args.redis).hostname not in LOCAL_HOSTS:
-        parser.error("the gate flushes its Redis database, so --redis must name a loopback host")
     now_ms = time.time_ns() // 1_000_000
-    store = seed_store(redis.Redis.from_url(args.redis, decode_responses=True), now_ms)
-    run_passes(store, now_ms)
-    records = step_records(store)
+    with (
+        tempfile.TemporaryDirectory(prefix="tick-scale-") as folder,
+        records_process.served(Path(folder)) as (
+            client,
+            url,
+        ),
+    ):
+        os.environ.update(records_process.child_environ(Path(folder) / "home", url))
+        store = seed_store(client, now_ms)
+        run_passes(store, now_ms)
+        records = step_records(store)
     found = misses(records)
     gated = [record for record in records if record.get("step") in GATED]
     args.report.write_text(json.dumps({"gated": gated, "misses": found}, indent=2) + "\n")

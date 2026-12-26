@@ -1,0 +1,10 @@
+{
+  "id": "lab-semgrep-steps-without-network",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-rule-packs-in-image",
+  "behaviour": "The CI lab grades the guard rules step of the Semgrep workflow without network, and the guard rules script passes the lab's CI_LAB_UNIT_SLOTS to its scan of the tree as the job limit, where GitHub sets none.",
+  "seam": "scripts.ci_semgrep_floors.findings",
+  "tests": [
+    "tests/test_ci_semgrep_floors.py::test_the_scan_of_the_tree_keeps_to_the_slots_of_a_lab_unit"
+  ]
+}

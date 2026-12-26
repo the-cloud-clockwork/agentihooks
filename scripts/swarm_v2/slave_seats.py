@@ -16,7 +16,17 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, launch_lines, lease, naming, operator_grace, reaper, seat_spawn
+from scripts.swarm import (
+    default_models,
+    effort_range,
+    launch_lines,
+    lease,
+    master_start,
+    naming,
+    operator_grace,
+    reaper,
+    seat_spawn,
+)
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -69,7 +79,11 @@ REVIVE_EMPTY = "master seat {master} needed no respawn"
 REVIVE_RETIRING = "master seat {master} is retiring as the swarm shrinks, so it is not revived"
 NO_WAKE = "could not wake slave {slave} for its down master seat {master}: {error}"
 NO_MASTER_ALERT = "the ledger did not take the master down alert for seat {master}: {error}"
-REVIVE_NOT_RUN = "master seat {master} was not revived: the tick lock is held or the swarm is stopping"
+REVIVE_NOT_RUN = "master seat {master} was not revived: the swarm is stopping"
+REVIVE_NEXT_PASS = (
+    "master seat {master} revive handed to the next pass of the tick: a running pass or another controller holds the "
+    "swarm now"
+)
 REVIVE_HANDED = (
     "master seat {master} revive handed to the controller on {host}, which leads this swarm and respawns the seat in "
     "its next pass"
@@ -556,16 +570,20 @@ def _watch_masters(
 ) -> list[str]:
     """Open, act on and close the down episode of each configured master seat whose slave is live: wake the slave
     once, revive the master after the grace, alert on a spent budget, close the episode once the seat is held. A seat
-    asked to retire is not down: its master leaves as planned."""
+    whose master was killed without leaving it is down too. A seat asked to retire is not down: its master leaves as
+    planned."""
     seats = masters.MasterSeats(store.redis)  # pyright: ignore[reportUnknownMemberType]
-    down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - set(live_masters)
+    live_names: set[str] = runtime.live_names()
+    agents: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    killed = {a.name for a in agents if a.lane == MASTER and master_start.killed(store, a, live_names, now_ms)}
+    held = {address for address, name in live_masters.items() if name not in killed}
+    down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - held
     down -= _retiring(store, slug)
     records = down_records(store, slug)
     actions: list[str] = []
     for address in sorted(set(records) - down):
         actions += _master_back(slug, store, ledger, address, records[address])
-    live_names = runtime.live_names()
-    slaves = {a.seat for a in store.agents(slug) if a.lane == SLAVE and a.name in live_names}  # pyright: ignore[reportUnknownMemberType]
+    slaves = {a.seat for a in agents if a.lane == SLAVE and a.name in live_names}
     for address in sorted(down):
         if slave_seat_address(slug, address) not in slaves:
             continue
@@ -707,9 +725,9 @@ def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -
     return paired
 
 
-def _hand_over(store: RedisStore, slug: str, master_bare: str, host: str, now_ms: int) -> str:
-    """Hand the revive of a master seat to the controller on host, unless the swarm is stopping, the seat is retiring or
-    the respawn budget is spent, and say which."""
+def _hand_over(store: RedisStore, slug: str, master_bare: str, now_ms: int, handed: str) -> str:
+    """Hand the revive of a master seat to the next tick pass and answer ``handed``, unless the swarm is stopping, the
+    seat is retiring or the respawn budget is spent, and say which."""
     from scripts.swarm.health import night_watch
 
     address = seat_address(slug, master_bare)
@@ -721,19 +739,20 @@ def _hand_over(store: RedisStore, slug: str, master_bare: str, host: str, now_ms
     if wait := night_watch.next_respawn_ms(recent, now_ms):
         return REVIVE_WAITS.format(master=address, at=clock(wait))
     revive_requests.ask(store, slug, address, now_ms)
-    return REVIVE_HANDED.format(master=address, host=host)
+    return handed
 
 
 def revive_command(store: RedisStore, slug: str, caller: str, seat: str | None, now_ms: int, runtime: Any) -> list[str]:
     """Revive the master seat the caller may revive, under the tick lock, or hand it to the host that leads the swarm,
-    and return what happened."""
+    or to the next pass while a running one holds that lock, and return what happened."""
     from scripts.tick.steps import masters as master_steps
 
     target = revive_target(store, slug, caller, seat)
+    address = seat_address(slug, target)
     if host := lease.led_elsewhere(store, slug):
-        return [_hand_over(store, slug, target, host, now_ms)]
+        return [_hand_over(store, slug, target, now_ms, REVIVE_HANDED.format(master=address, host=host))]
     return master_steps.revive_master(slug, store, runtime, now_ms, target) or [
-        REVIVE_NOT_RUN.format(master=seat_address(slug, target))
+        _hand_over(store, slug, target, now_ms, REVIVE_NEXT_PASS.format(master=address))
     ]
 
 

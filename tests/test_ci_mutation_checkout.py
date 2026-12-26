@@ -10,6 +10,7 @@ pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[1]
 FETCHING = ("mutation-plan", "mutation-stats", "mutation-probe", "mutation-shard", "mutation")
 JOBS = ("mutation-stats-seed", *FETCHING)
+LIGHT = ("mutation-plan", "mutation-stats")
 LOCAL_DEV = "git update-ref refs/remotes/origin/dev HEAD"
 DEV_GATE_FILTER = (
     "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}"
@@ -36,7 +37,7 @@ def test_every_mutation_job_with_more_than_a_fixed_depth_is_held_to_the_light_ch
 @pytest.mark.parametrize("job", JOBS)
 def test_a_mutation_job_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit(job: str) -> None:
     checkouts = [step["with"] for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
-    assert len(checkouts) == (2 if job == "mutation-plan" else 1)
+    assert len(checkouts) == (2 if job in LIGHT else 1)
     for checkout in checkouts:
         assert set(checkout) - {"filter"} == {"ref", "fetch-depth"}
         depth = str(checkout["fetch-depth"])
@@ -47,13 +48,13 @@ def test_a_mutation_job_of_a_dev_gate_fetches_only_the_history_of_the_graded_com
 
 
 @pytest.mark.feature("mutation-plan-leaves-out-old-file-contents")
-def test_only_the_plan_leaves_old_file_contents_out_and_only_on_a_dev_gate() -> None:
+def test_only_the_plan_and_the_statistics_parts_leave_old_file_contents_out_and_only_on_a_dev_gate() -> None:
     filters = {
         job: [step["with"].get("filter") for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
         for job in JOBS
     }
-    [first, second] = filters.pop("mutation-plan")
-    assert first == second == DEV_GATE_FILTER
+    for job in LIGHT:
+        assert filters.pop(job) == [DEV_GATE_FILTER, DEV_GATE_FILTER]
     assert {found for job in filters.values() for found in job} == {None}
 
 
@@ -82,7 +83,7 @@ def test_a_dev_gate_names_the_graded_commit_as_dev_before_the_first_fetch(job: s
     assert checkout < named < fetches[0]
     forwarded = "needs.mutation-plan.outputs.forwarded != 'true'"
     condition = steps[named]["if"]
-    assert (forwarded in condition) == (steps[checkout].get("if") == forwarded)
+    assert (forwarded in condition) == (job == "mutation-stats" or steps[checkout].get("if") == forwarded)
     dev_gate = condition.removesuffix(f" && {forwarded}")
     assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
     assert not enabled(dev_gate, "workflow_dispatch", {}, ref="refs/heads/feature")

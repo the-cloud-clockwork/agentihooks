@@ -721,11 +721,15 @@ class NatsStateStore:
                 raise StateRefused(refusal) from exc
             raise
 
-    async def _create_chunk(self, key: str, value: bytes) -> None:
+    async def _create_chunk(self, owner: str, key: str, value: bytes) -> None:
+        subject, stream = f"$KV.{self._bucket}.{key}", f"KV_{self._bucket}"
         try:
-            await self._kv.create(key, value)
-        except KeyWrongLastSequenceError:
-            return
+            await nats_payload.publish(
+                self._js, subject, value, stream=stream, headers=nats_payload.part_headers(owner)
+            )
+        except APIError as error:
+            if error.err_code not in nats_payload.LOST_CREATE:
+                raise
 
     async def _read_chunk(self, key: str) -> bytes:
         return (await self._kv.get(key)).value
@@ -770,10 +774,9 @@ class NatsStateStore:
         return self._run(erase())
 
     async def _write(self, key: str, value: bytes, last: int, conflict: str) -> int:
-        limit = self._js._nc.max_payload - nats_payload.KV_HEADER_BUDGET
-        value = await nats_payload.encode(
-            self._create_chunk, value, limit, nats_payload.scope(key, last), chunked=self._chunked
-        )
+        limit = nats_payload.room(self._js._nc.max_payload, key)
+        part = functools.partial(self._create_chunk, key)
+        value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), chunked=self._chunked)
         try:
             revision = await (self._kv.update(key, value, last=last) if last else self._kv.create(key, value))
         except KeyWrongLastSequenceError as err:

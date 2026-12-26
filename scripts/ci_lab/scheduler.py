@@ -17,7 +17,6 @@ commit's grades on the scheduler port, metrics on the metrics port, both from on
 
 import argparse
 import copy
-import io
 import json
 import logging
 import shutil
@@ -89,7 +88,7 @@ from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest,
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
-from scripts.ci_lab.manifest_cache import Bases, noted, shared_values
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, noted, packed, shared_values
 from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered, load, parsed
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
@@ -206,7 +205,6 @@ PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "tes
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 STATIC = "static"
 DURATIONS = ".test_durations"
-NOTES = "outside/"
 DEV = "dev"
 DURABLE, SUBJECT = LAB_CONSUMER, LAB_SUBJECT
 CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
@@ -2231,6 +2229,10 @@ class StoredManifests:
                 return {**self.bases(slug, commit, partial(self._unpacked, path, packed))}
         return None
 
+    def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
+        """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
+        return packed(self.objects, self.fetch, _slug(repo), commits, MANIFEST_DEPTH)
+
     def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
         """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
         bytes are decoded in the call, so none of them stay in memory beside their text during the parse."""
@@ -2244,16 +2246,6 @@ def note_outside(objects: Objects, repo: str, commit: str, tests: Sequence[str],
     record: dict[str, object] = {"tests": tests, "outside": sorted(outside)}
     path = f"{manifest_folder(_slug(repo))}{NOTES}{commit}/{digest(record)}.json"
     objects.write_once(path, json.dumps(record).encode())
-
-
-def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
-    """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
-    job's lease reads it there and no store record holds it; return how many this call wrote."""
-    return sum(
-        objects.write_once(unit_path(unit.kind, unit.key, "manifest"), unit.manifest.encode())
-        for unit in units
-        if unit.manifest
-    )
 
 
 def stored_manifest(objects: Objects, unit: Unit) -> str:
@@ -2635,8 +2627,8 @@ class MirrorExpander:
 
     def _manifest(self, mirror: Mirror, request: GradeRequest) -> dict[str, Any]:
         """Return the dependency manifest of the nearest commit on the base's first parent chain that has one stored."""
-        ancestry = self._git(mirror, "rev-list", "--first-parent", request.base)
-        manifest = self.manifests(request.repo, ancestry.split())
+        ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
+        manifest = self.manifests(request.repo, ancestry)
         if manifest is None:
             raise ValueError(f"no dependency manifest at or before {request.base}")
         return manifest
@@ -2670,6 +2662,8 @@ class MirrorExpander:
         head unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
         if (found := self.builds.found(request)) is not None:
             return found
+        if self.builds.beside and isinstance(self.manifests, StoredManifests):
+            return self.builds.prepare(request, partial(self._apart, mirror, request, head, since))
         try:
             manifest = self._manifest(mirror, request)
         except MUTATION_BUILD_ERRORS:
@@ -2681,6 +2675,19 @@ class MirrorExpander:
             return {}
 
         return self.builds.prepare(request, build)
+
+    def _apart(
+        self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str, stats: mutation_build.Stats
+    ) -> dict[str, list[Unit]]:
+        """Return what `_pulled_mutation` describes, its manifest looked up on this thread and parsed in a child."""
+        reading = request.graded_commit or request.head
+        with suppress(*MUTATION_BUILD_ERRORS):
+            ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
+            if (held := cast("StoredManifests", self.manifests).packed(request.repo, ancestry)) is not None:
+                with self._checkout(mirror, reading) as root:
+                    found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
+                return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
+        return {}
 
     def _keyed_plant(self, mirror: Mirror, request: GradeRequest, since: str) -> bool:
         """Whether the request is a plant pull request head with a unit keyed on the dependency manifest."""
@@ -2724,17 +2731,7 @@ class MirrorExpander:
         return interaction.Group(changes, entries, pyproject)
 
     def _contents(self, mirror: Mirror, files: Mapping[str, str]) -> dict[str, bytes]:
-        """Return each file's bytes by path, read in one git cat-file batch keyed by the object ids it prints."""
-        blobs = list(dict.fromkeys(files.values()))
-        listing = "".join(f"{blob}\n" for blob in blobs).encode()
-        argv = ["git", "-C", str(mirror.store), "cat-file", "--batch"]
-        stream = io.BytesIO(subprocess.check_output(argv, input=listing))
-        found: dict[str, bytes] = {}
-        for _ in blobs:
-            name, _kind, size = stream.readline().split()
-            found[name.decode()] = stream.read(int(size))
-            stream.read(1)
-        return {path: found[blob] for path, blob in files.items()}
+        return mutation_build.contents(mirror.store, files)
 
 
 class _Unshipped(metrics.Sink):

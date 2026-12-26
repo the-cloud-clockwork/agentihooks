@@ -139,8 +139,7 @@ def test_every_unit_shard_downloads_the_one_republished_dev_durations():
     steps = jobs["split"]["steps"]
     download = _step(steps, "Download the queued run's dev durations")
     adopt = _step(steps, "Adopt latest dev durations")
-    producer = "durations" if "durations" in jobs else "select"
-    assert download["if"] == f"needs.{producer}.outputs.queued == 'true'"
+    assert download["if"] == "steps.times.outputs.queued == 'true'"
     assert download["uses"] == "./.github/actions/retry-download"
     assert download["with"] == {
         "name": "dev-durations",

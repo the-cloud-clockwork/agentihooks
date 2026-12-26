@@ -1,5 +1,6 @@
 """The time the operator typed is kept on the master's machine first and reaches the store once the store takes it."""
 
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -159,7 +160,7 @@ def test_a_failed_heartbeat_names_its_session(rig: SimpleNamespace, monkeypatch:
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNamespace) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
     typed_time: Any = import_module("scripts.swarm.typed_time")
     rig.server.connected = False
     _types("where are we?")
@@ -167,20 +168,20 @@ def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNames
 
     def refuse(*command: Any) -> None:
         if str(command[0]).upper() == "SET":
-            raise exceptions.NoPermissionError("write refused")
+            raise errors.NotPermitted("write refused")
 
     rig.server.on_command = refuse
-    with pytest.raises(exceptions.NoPermissionError) as refused:
+    with pytest.raises(errors.NotPermitted) as refused:
         typed_time.resend(rig.redis)
     assert refused.value.__notes__ == [f"the time the operator typed to {NAME} is not in the store"]
 
 
 def _refuse_prompts_of(rig: SimpleNamespace, name: str) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
 
     def refuse(*command: Any) -> None:
         if str(command[0]).upper() == "SET" and f"prompt:{name}" in str(command[1]):
-            raise exceptions.NoPermissionError("write refused")
+            raise errors.NotPermitted("write refused")
 
     rig.server.on_command = refuse
 
@@ -198,16 +199,155 @@ def test_a_refused_time_never_keeps_back_the_end_of_the_answer(rig: SimpleNamesp
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_one_refused_time_never_keeps_back_another_agents(rig: SimpleNamespace) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
     idle: Any = import_module("scripts.swarm.idle")
     typed_time: Any = import_module("scripts.swarm.typed_time")
     other = "master@abcdef-0002"
     typed_time.keep(SLUG, NAME, AT)
     typed_time.keep(SLUG, other, AT)
     _refuse_prompts_of(rig, NAME)
-    with pytest.raises(exceptions.NoPermissionError):
+    with pytest.raises(errors.NotPermitted):
         typed_time.resend(rig.redis)
     assert idle.last_prompt(rig.redis, SLUG, other) == AT
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize(
+    ("module", "kind"),
+    [
+        ("scripts.swarm.store", "IdentityConflict"),
+        ("scripts.inbox.seats", "SeatError"),
+        ("scripts.events.bus", "StateConflict"),
+        ("scripts.events.bus", "StateRefused"),
+        ("scripts.storage.errors", "Changed"),
+    ],
+)
+def test_a_master_the_records_refuse_never_keeps_back_a_later_one(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], module: str, kind: str
+) -> None:
+    failures: Any = import_module("scripts.hive.daemon_failures")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    refusal = getattr(import_module(module), kind)
+    later = "master@abcdef-0002"
+    typed_time.keep_word(SLUG, NAME, (AT, idle.KEEP))
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, later, AT)
+
+    def refuse(_store: object, _slug: str, name: str, _now_ms: int) -> None:
+        raise refusal(f"stale identity of {name}")
+
+    writes = failures.WriteFailures()
+    with monkeypatch.context() as refused:
+        refused.setattr("scripts.swarm.operator_grace.take_back", refuse)
+        assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is False
+    assert (writes.transport, writes.active["typed time"]["count"]) == (None, 1)
+    assert [idle.last_prompt(rig.redis, SLUG, name) for name in (NAME, later)] == [None, AT]
+    logged = capsys.readouterr().err.splitlines()[0]
+    assert NAME in logged and f"{kind}: stale identity of {NAME}" in logged
+    assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is True
+    assert idle.last_prompt(rig.redis, SLUG, NAME) == AT
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize("kind", ["StoreGone", "StoreSilent"])
+def test_a_store_that_does_not_answer_is_asked_for_one_master_only(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    errors: Any = import_module("scripts.storage.errors")
+    failures: Any = import_module("scripts.hive.daemon_failures")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    asked: list[str] = []
+
+    def silent(_redis: object, _slug: str, name: str, _at: int) -> None:
+        asked.append(name)
+        raise getattr(errors, kind)("no answer")
+
+    monkeypatch.setattr("scripts.swarm.idle.prompted", silent)
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, "master@abcdef-0002", AT)
+    writes = failures.WriteFailures()
+    assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is False
+    assert asked == [NAME]
+    assert isinstance(writes.transport, getattr(errors, kind))
+
+
+def _full_disk(patch: pytest.MonkeyPatch, _typed: Path) -> None:
+    ledger_files: Any = import_module("scripts.swarm_ledger.ledger_files")
+    write = ledger_files.atomic_write
+
+    def full(path: Path, text: str) -> None:
+        if path.name.startswith(NAME):
+            raise OSError(28, "No space left on device")
+        write(path, text)
+
+    patch.setattr(ledger_files, "atomic_write", full)
+
+
+def _unread_pane(patch: pytest.MonkeyPatch, typed: Path) -> None:
+    import os
+
+    def broken(*_arguments: object) -> bool:
+        raise PermissionError(13, "Permission denied")
+
+    typed.with_name(f"{NAME}.pane").write_text(f'[{os.getpid()}, "w1:p1", ""]')
+    patch.setattr("scripts.swarm.unsent.stands", broken)
+
+
+def _unreadable_word(_patch: pytest.MonkeyPatch, typed: Path) -> None:
+    typed.with_name(f"{NAME}.word").write_bytes(b"\xff")
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        (_full_disk, "No space left on device"),
+        (_unread_pane, "Permission denied"),
+        (_unreadable_word, "UnicodeDecodeError"),
+    ],
+)
+def test_a_local_file_error_of_one_master_ends_neither_the_step_nor_the_hive(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fault: Callable[[pytest.MonkeyPatch, Path], None],
+    reason: str,
+) -> None:
+    config: Any = import_module("hooks.config")
+    failures: Any = import_module("scripts.hive.daemon_failures")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    later = "master@abcdef-0002"
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, later, AT)
+    fault(monkeypatch, Path(config.AGENTIHOOKS_HOME) / "swarm" / SLUG / "typed" / f"{NAME}.typed")
+    writes = failures.WriteFailures()
+    assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is False
+    assert writes.transport is None
+    assert [idle.last_prompt(rig.redis, SLUG, name) for name in (NAME, later)] == [AT, AT]
+    logged = capsys.readouterr().err.splitlines()[0]
+    assert NAME in logged and reason in logged
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize("kind", [ConnectionResetError, TimeoutError])
+def test_a_lost_connection_is_no_local_file_error(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, kind: type[OSError]
+) -> None:
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    asked: list[str] = []
+
+    def lost(_redis: object, _slug: str, name: str, _at: int) -> None:
+        asked.append(name)
+        raise kind("no answer")
+
+    monkeypatch.setattr("scripts.swarm.idle.prompted", lost)
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, "master@abcdef-0002", AT)
+    with pytest.raises(kind):
+        typed_time.resend(rig.redis)
+    assert asked == [NAME]
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")

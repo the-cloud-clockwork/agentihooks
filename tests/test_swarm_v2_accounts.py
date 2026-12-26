@@ -5,8 +5,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from redis.exceptions import WatchError
 
+from scripts.storage.errors import Changed
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2 import accounts
@@ -68,7 +68,7 @@ class Flaky(Racing):
         def execute():
             if self.failures:
                 self.failures -= 1
-                raise WatchError
+                raise Changed
             return real()
 
         pipe.execute = execute

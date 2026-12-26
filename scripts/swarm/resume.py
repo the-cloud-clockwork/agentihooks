@@ -86,21 +86,18 @@ def blocker(
     has_quota: Any = account_quota,
 ) -> str:
     """Why the agent cannot reopen its own conversation; empty when it can."""
-    from scripts.swarm_v2 import front_door
-
     if not agent.conversation_id:
         return "no conversation id"
     if not worktree:
         return "no worktree"
     if not exists(worktree):
         return "worktree gone"
-    if (
-        agent.lane == MASTER
-        and agent.harness == "claude"
-        and agent.profile == "master"
-        and front_door.holds(agent.seat.removeprefix("master@"), agent.seat)
-    ):
+    if agent.lane == MASTER and agent.harness == "claude" and agent.profile == "master":
         return _master_login_blocker(agent.name)
+    from scripts.swarm import slave_login
+
+    if slave_login.shares(agent.lane, agent.harness):
+        return slave_login.blocker(agent.account)
     if agent.account and has_quota(agent.harness, agent.account) is False:
         return f"account {agent.account} out of quota"
     return ""
@@ -180,7 +177,9 @@ def _attempt(
         if store.seats.occupant(agent.seat).occupant != agent.name:
             store.seats.occupy(agent.seat, agent.name, context.at)
         transfers.attach(store, slug, agent)
-    why = blocker(agent, worktree, has_quota=context.has_quota)
+    from scripts.swarm import slave_login
+
+    why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
     if not why:
         try:
             placed = context.runtime.resume(
@@ -491,11 +490,11 @@ def recover_outages(
 
 
 def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any, text: str) -> str:
-    from scripts.swarm import snapshot
+    from scripts.swarm import slave_login, snapshot
     from scripts.swarm.tick import SpawnError
 
     worktree = snapshot.worktrees(store.config(slug).repo, [agent.name]).get(agent.name, "")
-    why = blocker(agent, worktree)
+    why = blocker(agent, worktree) or slave_login.apart(store, slug, agent)
     if not _recovery_current(store, slug, agent, context):
         return "task ownership changed"
     try:

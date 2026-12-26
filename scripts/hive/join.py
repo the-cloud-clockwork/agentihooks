@@ -1,11 +1,12 @@
 from collections.abc import Mapping
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 from dotenv import dotenv_values
 
 from scripts import openbao_kv
-from scripts.hive import auth, pod_identity, registry, server
+from scripts.hive import auth, own_bus, pod_identity, registry, server
 from scripts.swarm_ledger import ledger_ca
 
 SETTINGS = (
@@ -65,13 +66,15 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
     url = selected["AGENTIHOOKS_HIVE_URL"]
     credential = selected["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]
     body = {"ledger_credential": credential, **pod_identity.own(environ)}
-    grant = cli._post(url, server.REFRESH_PATH, body, "join", environ)
+    grant: dict[str, Any] = cli._post(url, server.REFRESH_PATH, body, "join", environ)
     if grant["id"] != selected["AGENTIHOOKS_HIVE_ID"]:
         raise auth.HiveError("the hive answered for a different invited member")
     home = registry.home(environ)
-    bus = grant if grant.get("nats_credentials") else auth.kept_bus(home, grant["id"]) or {}
+    unsigned = grant if grant.get("swarm_store") else {}
+    bus = grant if grant.get("nats_credentials") else auth.kept_bus(home, grant["id"]) or unsigned
     if values.get(SCOPED) == "1" and bus and not bus.get("bus_scoped"):
         raise auth.HiveError("the hive offered an unscoped bus credential; ask its hub to list this member's swarms")
+    grant = own_bus.kept(grant, selected, environ, cli._saved_env(environ))
     save(home, url, {**grant, "ledger_credential": credential}, selected)
     ledger_ca.place(home, grant.get("ledger_ca"), environ)
     return grant["id"]

@@ -741,7 +741,7 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
 });
 
 const BESIDE = ['mutation-stats-seed', 'mutation-plan', 'mutation-stats (3)', 'mutation-refine', 'mutation-probe (0)',
-  'mutation-replan', 'mutation-shard (47)', 'mutation'];
+  'mutation-replan', 'mutation-shard (47)', 'mutation', 'mutation-start'];
 
 for (const [label, job] of [
   ['a red unit shard', { name: 'unit (3.12, 4)', status: 'completed', conclusion: 'failure' }],
@@ -795,6 +795,10 @@ for (const [label, jobs, said, red, open] of [
     'Gate — Required passed. Not finished: mutation-stats.', 'none', 'mutation-stats'],
   ['green mutation jobs', [['mutation', 'success'], ['mutation-probe', 'skipped']],
     'The integration grade passed for the verified snapshot tree.', 'none', 'none'],
+  ['a gate that skipped its mutation jobs', [['mutation-plan', 'skipped'], ['mutation', 'skipped'], ['mutation-start', 'success']],
+    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
+  ['a gate that names no mutation job', [],
+    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
 ]) {
   test(`the status on main and the promotion summary name ${label}`, async () => {
     const f = unstableFixture();

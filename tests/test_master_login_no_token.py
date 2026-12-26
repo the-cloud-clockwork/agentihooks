@@ -10,19 +10,21 @@ from typing import Any
 import pytest
 
 from hooks import config as hooks_config
+from scripts import aicode_tokens, install, master_logins, openbao_kv, terminate_agent
 from scripts import claude_quota_balancer as router
-from scripts import install, master_logins, openbao_kv, terminate_agent
 from scripts import master_claude_login as login
 from scripts import master_login_chain as chain
-from scripts.feature_checks import front_door_login
+from scripts.claude_config import ROUTE_FOLDER, claude_home
+from scripts.feature_checks import front_door_login, master_login_refused
 from scripts.hive import account_slots, daemon, registry
-from scripts.routing import native_login
-from scripts.swarm import operator_email
+from scripts.routing import claude_ai, native_login
+from scripts.swarm import fresh_proof, operator_email
 from tests.store_double import StoreDouble
 
 ACCOUNT = "masteratexample_com"
 WORKER = "AH_CC_TOKEN_workeratexample_com"
 FRONT = "master 1 · rig"
+STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 Executed = list[tuple[list[str], dict[str, str]]]
 
 
@@ -85,13 +87,14 @@ def _environ(rendered: Path, name: str) -> dict[str, str]:
 @pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("name", ["master@rig-1", "master-2@rig-1"])
 def test_every_master_takes_the_slot_login_with_no_pool_token_set(
-    rendered: Path, executed: Executed, tmp_path: Path, name: str
+    ah: Path, rendered: Path, executed: Executed, tmp_path: Path, name: str
 ) -> None:
     _stored()
     report = tmp_path / "route"
     login.launch_claude("/opt/claude", [], _environ(rendered, name), str(report))
     [(_, env)] = executed
-    assert env["CLAUDE_CONFIG_DIR"] == str(login.home(1))
+    assert env["CLAUDE_CONFIG_DIR"] == str(ah / ROUTE_FOLDER / aicode_tokens.slug(name) / "claude")
+    assert env[STORE] == str(login.home(1))
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
     assert report.read_text().splitlines() == ["status=routed", f"account={ACCOUNT}", "placement=forced"]
 
@@ -193,4 +196,50 @@ def test_a_front_door_without_a_login_fails_the_live_check_even_with_every_login
     monkeypatch.setattr(terminate_agent, "sessions", lambda: [SimpleNamespace(name="master@rig-1")])
     door = front_door_login.FrontDoor("rig", "master@rig-1", "", "workeratexample_com")
     found = front_door_login.violations([door], front_door_login.ordered(1.0))
-    assert found == ["rig front door master@rig-1 runs on no stored claude ai login"]
+    assert found == ["rig master master@rig-1 runs on no stored claude ai login"]
+
+
+@pytest.mark.feature("master-login-no-token")
+def test_the_registered_check_sees_both_routes_refuse_a_master_with_no_login() -> None:
+    assert fresh_proof.CHECKS["master-login-refused"] is master_login_refused.refused
+    assert master_login_refused.refused() is True
+
+
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize("module", [login, claude_ai])
+def test_the_registered_check_fails_once_a_master_takes_a_pool_token(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> None:
+    def on_a_token(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
+        router.select_credential(environ)
+        raise router.RoutingError(login.NO_LOGIN)
+
+    monkeypatch.setattr(module, "launch_claude", on_a_token)
+    assert master_login_refused.refused() is False
+
+
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize("module", [login, claude_ai])
+def test_the_registered_check_fails_once_a_master_starts_without_a_login(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> None:
+    monkeypatch.setattr(module, "launch_claude", lambda *_: None)
+    assert master_login_refused.refused() is False
+
+
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize("module", [login, claude_ai])
+def test_the_registered_check_sees_a_direct_start_and_keeps_to_its_own_home(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> None:
+    homes = list[set[Path]]()
+
+    def starts(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
+        process, cache = Path(os.environ["HOME"]), router._cache_path(environ)
+        homes.append({Path(environ["HOME"]), process, claude_home().parent, cache.parents[1]})
+        os.execvpe("no-such-claude", ["no-such-claude"], dict(environ))
+        raise router.RoutingError(login.NO_LOGIN)
+
+    monkeypatch.setattr(module, "launch_claude", starts)
+    assert master_login_refused.refused() is False
+    assert [len(found) for found in homes] == [1]

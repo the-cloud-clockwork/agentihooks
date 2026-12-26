@@ -153,6 +153,7 @@ def test_missing_catalog_never_publishes_an_equal_snapshot(
         "AGENTIHOOKS_BUS",
         "AGENTIHOOKS_BUS_URL",
         "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_SWARM_STORE",
         "AGENTIHOOKS_SWARM_URL",
         "AGENTIHOOKS_DEPLOYMENT",
     ],
@@ -672,7 +673,7 @@ def test_an_environment_name_no_base_list_holds_is_never_published(
 def test_an_unreadable_base_list_publishes_todays_settings_without_raising(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     key = f"{registry.key('root')}:config"
     raw = {

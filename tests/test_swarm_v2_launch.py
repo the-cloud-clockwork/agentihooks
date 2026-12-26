@@ -646,7 +646,7 @@ def test_withdrawing_a_grant_revokes_it_once(world):
 
 
 def test_a_withdraw_that_keeps_losing_its_write_is_refused(world, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     launch = world.launch(FIRST)
     real = world.grants.redis.pipeline
@@ -655,7 +655,7 @@ def test_a_withdraw_that_keeps_losing_its_write_is_refused(world, monkeypatch):
         pipe = real()
 
         def execute():
-            raise WatchError("changed")
+            raise Changed("changed")
 
         pipe.execute = execute
         return pipe

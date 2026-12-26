@@ -26,11 +26,12 @@ The `promote` job in `.github/workflows/test.yml` is the last job of a gate run:
 |---|---|
 | The event is `workflow_dispatch` and the ref is `refs/heads/dev` | job `if` in `test.yml`, repeated in `promote.yml` and `promote.cjs` |
 | `Gate — Required` succeeded; it has no mutation job among its needs | `needs.gate-required.result == 'success'`; surviving mutants hold no release ([Beside the release](mutation-gate.md#beside-the-release)) |
+| Ledger comparison with the released revision succeeded | `needs.ledger-equivalence.result == 'success'`; see [Ledger comparison at promotion](delivery-tiers.md#ledger-comparison-at-promotion) |
 | Hierarchy CPU proof succeeded | `needs.hierarchy-cpu.result == 'success'`; see [Hierarchy CPU proof at promotion](delivery-tiers.md#hierarchy-cpu-proof-at-promotion) |
 | Whole tree tick pattern matches its allowlist | `needs.tick-pattern-tree.result == 'success'`; `python -m scripts.tick_pattern --tree` fails on any file whose measurement differs from `tests/TICK_PATTERN_ALLOWLIST.json`, drift that pull requests grading only their changed files cannot see |
 | Whole tree strict typing holds its own baseline | `needs.type-gate-tree.result == 'success'`; `python -m scripts.type_gate --tree` fails on any graded file whose error count rises past its entry in `tests/TYPE_BASELINE.json`, growth two or more imports away from a pull request's changed files that the `type-gate` job's direct-importers scope cannot see. `type-gate-tree` also runs on a `workflow_dispatch` whose `admission` job succeeded, so a planted fault can prove the job red before it merges, but `promotion-ready` and `promote` still gate on it only on the gate's `workflow_dispatch` run on `dev` |
 | Sonar produced an analysis | `needs.sonar.outputs.analysis != ''` |
-| No dependency failed or was cancelled | `gate-required`, `promotion-ready`, `refresh-durations`, `coverage-baseline`, `flake-budget`, `sonar`, `hierarchy-cpu`, `tick-pattern-tree` and `type-gate-tree`; `!contains(needs.*.result, 'failure')` and `'cancelled'` |
+| No dependency failed or was cancelled | `gate-required`, `promotion-ready`, `refresh-durations`, `coverage-baseline`, `flake-budget`, `sonar`, `ledger-equivalence`, `hierarchy-cpu`, `tick-pattern-tree` and `type-gate-tree`; `!contains(needs.*.result, 'failure')` and `'cancelled'` |
 | The run was not cancelled | `!cancelled()` |
 
 Pull request and merge queue runs never promote; only the gate's dispatched run on `dev` does.
@@ -127,7 +128,7 @@ A rerun after another promotion moved `main` ends superseded before any snapshot
 | GitHub refuses the merge | The job fails before tagging. |
 | The promoted tree differs | The job fails before tagging; `main` has already advanced to the merged commit and the snapshot branch is kept for inspection. A rerun of that revision is refused, because `main` already names it. |
 
-A red promotion produces one fixer task per failing check under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green gate run promotes it. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
+A red promotion produces one fixer task per failing check under the [delivery tiers rule](delivery-tiers.md#rules); the fix is pushed straight to `dev`, and the next green gate run promotes it. That run closes the fixer when [a test pins the failure](../pillars/swarm.md#held-causes-and-the-green-run); an open fixer holds no release. When several swarms watch the repository, one of them owns that intake; see [promotion fixer intake](../pillars/swarm.md#promotion-fixer-intake).
 
 ## Controller intake without git
 

@@ -26,8 +26,10 @@ ELSEWHERE = {
     ("test.yml", "select"),
     ("test.yml", "lab-authority"),
     ("test.yml", "lab-verdict"),
+    ("test.yml", "gate-required"),
     ("test.yml", "queue-fail-fast"),
     ("test.yml", "test-summary"),
+    ("test.yml", "mutation-start"),
 }
 
 
@@ -97,7 +99,7 @@ def test_no_job_reads_the_sent_commit_after_admission_refused_it() -> None:
     readers = {name for name, job in _workflow("test.yml")["jobs"].items() if _reads_head(job)}
     assert {"feature-suite", "tick-scale", "tick-pattern-tree", "hierarchy-cpu"} <= readers
     assert _ran(admitted=False) & readers == set()
-    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-stats-seed"} <= _ran(admitted=True)
+    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-start"} <= _ran(admitted=True)
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")

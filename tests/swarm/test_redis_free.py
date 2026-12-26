@@ -23,9 +23,6 @@ MOVED = (
     "scripts.inbox.store",
 )
 ROOT = Path(__file__).resolve().parents[2]
-HOOKS_ON_REDIS = {
-    "hooks/_redis.py": "the client the swarm's shared_client takes at REDIS_URL while the records are off",
-}
 OFF_REDIS = ("hooks", "scripts/host_guard", "scripts/instruction_register")
 CLIENT = re.compile(r"hooks\._redis|\bimport _redis\b|get_redis|import_module\(.redis\b")
 
@@ -48,16 +45,6 @@ def test_a_module_on_the_storage_protocol_imports_no_redis_client(module):
 
 
 @pytest.mark.feature("hook-state-without-redis")
-def test_only_the_named_hook_files_import_the_redis_client() -> None:
-    found = {
-        str(path.relative_to(ROOT))
-        for path in (ROOT / "hooks").rglob("*.py")
-        if any(name.split(".")[0] == "redis" for name in _names(path.read_text(encoding="utf-8")))
-    }
-    assert found == {*HOOKS_ON_REDIS}
-
-
-@pytest.mark.feature("hook-state-without-redis")
 @pytest.mark.parametrize("folder", OFF_REDIS)
 def test_no_hook_and_no_register_or_host_guard_module_takes_a_redis_client(folder: str) -> None:
     found: set[str] = set()
@@ -65,7 +52,7 @@ def test_no_hook_and_no_register_or_host_guard_module_takes_a_redis_client(folde
         source = path.read_text(encoding="utf-8")
         if CLIENT.search(source) or any(name.split(".")[0] == "redis" for name in _names(source)):
             found.add(str(path.relative_to(ROOT)))
-    assert found == {name for name in HOOKS_ON_REDIS if name.startswith(f"{folder}/")}
+    assert found == set()
 
 
 def _client_names(module):

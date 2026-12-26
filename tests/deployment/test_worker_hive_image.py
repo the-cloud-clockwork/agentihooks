@@ -211,7 +211,7 @@ def test_base_lock_satisfies_every_requirement_of_the_workstation_install():
         canonicalize_name(name): version
         for name, version in re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", lock, re.M)
     }
-    assert {"croniter", "boto3", "psycopg2-binary", "redis"} <= {canonicalize_name(r.name) for r in wanted}
+    assert {"croniter", "boto3", "psycopg2-binary"} <= {canonicalize_name(r.name) for r in wanted}
     unmet = [
         str(r)
         for r in wanted
@@ -738,6 +738,14 @@ def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
         (installed / f"agentihooks-{record}.dist-info").mkdir()
     result = subprocess.run(["bash", "-c", check.replace(packages, str(installed))], capture_output=True, text=True)
     assert (result.returncode == 0) is accepted, result.stderr
+
+
+@pytest.mark.feature("ledger-start-from-bytecode")
+def test_the_worker_base_compiles_the_standard_library_as_the_controller_image_does() -> None:
+    compiles = "python -m compileall -q -x /site-packages/ /usr/local/lib/python3.12\n"
+    assert compiles in (ROOT / "Dockerfile").read_text()
+    dockerfile = (ROOT / "docker/swarm-node/Dockerfile").read_text()
+    assert compiles in dockerfile[dockerfile.index("\nFROM ${BASE_IMAGE} AS worker\n") :]
 
 
 @pytest.mark.feature("hive-image-one-version-record")

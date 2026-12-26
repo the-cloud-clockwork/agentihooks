@@ -721,7 +721,7 @@
       "id": "hive-member-queue-priority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-queue-priority-noperm",
-      "behaviour": "A hive member queue call applies automatic priority through its restricted Redis ACL, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
+      "behaviour": "A hive member queue call applies automatic priority with the write rights of its own login, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
       "seam": "scripts.swarm.queue_priority.automatic",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_queue_applies_priority_or_reports_a_permission_refusal"
@@ -731,8 +731,8 @@
       "id": "hive-member-expert-complete",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
-      "behaviour": "An expert on a worker hive ends its lineage on a mission proof through the member's restricted Redis grant: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four Redis refuses the completion.",
-      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a member credential on a Redis that enforces the member grant",
+      "behaviour": "An expert on a worker hive ends its lineage on a mission proof with the member's own write rights: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four the store refuses the completion.",
+      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a store that refuses a member every key outside that list",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert_key",
         "tests/hive/test_auth.py::test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_of_its_keys"
@@ -1877,7 +1877,7 @@
       "seam": "scripts.swarm.master_drill.run and scripts.swarm.master_drill.command through the swarm command parser and scripts.tick.steps.masters._night_watch",
       "tests": [
         "tests/swarm/test_master_drill.py::test_the_drill_retires_the_front_door_master_and_records_a_login_successor_forced_up_at_ten_minutes",
-        "tests/swarm/test_master_drill.py::test_a_successor_on_the_token_fallback_is_recorded_without_a_recovery",
+        "tests/swarm/test_master_drill.py::test_a_successor_off_the_login_is_recorded_without_a_recovery",
         "tests/swarm/test_master_drill.py::test_a_working_codex_successor_on_the_login_route_kind_is_recorded_without_a_recovery",
         "tests/swarm/test_master_drill.py::test_a_successor_forced_up_at_the_thirtieth_minute_still_recovers",
         "tests/swarm/test_master_drill.py::test_a_seat_left_empty_for_thirty_minutes_records_no_successor",
@@ -1898,11 +1898,11 @@
       "id": "master-route-placement-fallback",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/crew-1116073743-fix-5",
-      "behaviour": "A front door master whose launch decided the claude ai login, master-login or interactive, but recorded the placement fallback reads token fallback in balance and on the master card, and a hive launch record keeps the placement the hive acknowledged so a hive master-login token fallback is recorded at all.",
+      "behaviour": "A front door master whose launch record says the claude ai login, master-login or interactive, reads claude ai login in balance and on the master card whatever placement it recorded, and a hive launch record keeps the placement the hive acknowledged.",
       "seam": "front_door.master_route, agents_quota.balance_table and HiveRuntime.record",
       "tests": [
-        "tests/test_swarm_v2_front_door.py::test_a_login_route_that_landed_on_a_token_reads_token_fallback",
-        "tests/test_agents_quota.py::test_balance_names_a_login_launch_that_fell_back_to_a_token",
+        "tests/test_swarm_v2_front_door.py::test_a_login_route_reads_the_login_whatever_placement_it_recorded",
+        "tests/test_agents_quota.py::test_balance_names_the_login_whatever_placement_its_launch_recorded",
         "tests/hive/test_master_fallback_launch.py::test_a_native_master_token_fallback_records_its_fallback_placement"
       ]
     },
@@ -1951,11 +1951,11 @@
       "id": "master-route-fallback-only-from-login",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/crew-1116073743-fix-5",
-      "behaviour": "The master route says token fallback only when the claude ai login was the desired route, a login route kind that fell back or a desired route kind of interactive that landed on a token; a token or API route kind with no login desire, including the default route kind of a record no launch wrote, shows no route.",
+      "behaviour": "The master route names the claude ai login only; a token or API route kind, whatever route was desired and including the default route kind of a record no launch wrote, shows no route, and no token fallback state exists.",
       "seam": "front_door.master_route and agents_quota.balance_table",
       "tests": [
-        "tests/test_swarm_v2_front_door.py::test_the_master_route_says_fallback_only_when_the_claude_ai_login_was_wanted",
-        "tests/test_agents_quota.py::test_balance_says_token_fallback_only_when_the_claude_ai_login_was_wanted"
+        "tests/test_swarm_v2_front_door.py::test_the_master_route_says_nothing_for_any_route_but_the_login",
+        "tests/test_agents_quota.py::test_balance_names_no_route_for_a_master_off_the_login"
       ]
     },
     {
@@ -1978,11 +1978,11 @@
       "id": "balance-master-route",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-balance-master-route",
-      "behaviour": "The balance row for the account a live front door master runs on carries the master mark followed by its route, the claude ai login or the token fallback, read from the master execution record whatever the account spelling, one route per account so a second front door master on the same account is not shown, and shows no route while the swarm Redis is unreachable; the swarm status payload carries the same route on the front door master only, and the swarm panel master row shows it on its own line under its account, unclipped at 1920.",
+      "behaviour": "The balance row for the account a live front door master runs on carries the master mark followed by its route, the claude ai login, read from the master execution record whatever the account spelling, one route per account so a second front door master on the same account is not shown, and shows no route while the swarm Redis is unreachable; the swarm status payload carries the same route on the front door master only, and the swarm panel master row shows it on its own line under its account, unclipped at 1920.",
       "seam": "agents_quota.balance_table, the swarm status report agent entries and the swarm panel agentRows and agentRow master name cell",
       "tests": [
         "tests/test_agents_quota.py::test_balance_names_the_route_the_live_front_door_master_runs_on",
-        "tests/test_agents_quota.py::test_balance_names_a_token_fallback_on_another_account_in_either_spelling",
+        "tests/test_agents_quota.py::test_balance_names_the_login_on_another_account_in_either_spelling",
         "tests/test_agents_quota.py::test_balance_shows_no_route_while_the_swarm_redis_is_unreachable",
         "tests/test_swarm_v2_front_door.py::test_the_master_route_names_only_a_working_claude_front_door_masters_route",
         "tests/test_swarm_v2_front_door.py::test_the_master_routes_name_every_swarms_front_door_route_by_its_account",
@@ -7096,16 +7096,16 @@
     {
       "id": "hook-redis-reuse",
       "origin": "inventory",
-      "behaviour": "A hook process reaches Redis through one client with short timeouts, pinged once, and a slow Redis costs that timeout once; gate shims share the swarm gate config for a few seconds.",
-      "seam": "The hook Redis client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
+      "behaviour": "A hook process reaches the store through one client with short waits, pinged once, and a store that is slow or refuses the login costs that wait once; gate shims share the swarm gate config for a few seconds.",
+      "seam": "The hook store client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
       "tests": [
-        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_builds_one_redis_client_and_pings_it_once",
-        "tests/context/test_hook_redis_reuse.py::test_the_hook_client_uses_short_timeouts",
-        "tests/context/test_hook_redis_reuse.py::test_a_slow_redis_costs_the_short_timeout_once_per_process",
-        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_redis",
-        "tests/context/test_hook_redis_reuse.py::test_a_refused_password_is_kept_for_the_process",
         "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redis",
-        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten"
+        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten",
+        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_opens_one_store_client_and_pings_it_once",
+        "tests/context/test_hook_redis_reuse.py::test_a_refused_login_is_kept_for_the_process",
+        "tests/context/test_hook_redis_reuse.py::test_a_slow_store_costs_the_short_wait_once_per_process",
+        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_the_store",
+        "tests/inbox/test_hook_records.py::test_a_hook_waits_a_second_at_most_and_creates_nothing"
       ]
     },
     {
@@ -8605,9 +8605,9 @@
       "behaviour": "A ledger watch on a remote host, such as a hive worker with no agent token, asks the shared database in process every interval and reads the ledger when it changed, and prints each operator event once; it fetches no agent token, so the hive member Redis login never meets the hive credential store its ACL refuses, while a watch on a local host still follows the ledger server's event stream with its credentials.",
       "seam": "scripts.swarm_ledger.watch_ledger.credentials, stream and polled, driven by scripts.swarm_ledger.watch_ledger.main",
       "tests": [
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_cannot_read_the_credential_store",
         "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_an_event_written_between_its_reads_once",
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream"
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream",
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_reaches_no_credential_store"
       ]
     },
     {
@@ -8857,7 +8857,7 @@
         "-m",
         "scripts.feature_checks.front_door_login"
       ],
-      "behaviour": "The HOME Resource Monitor shows a Master Quota row for each swarm's front door master: the Claude account name when it landed on its claude ai login, the words claude ai login when that launch recorded no account, API when it runs on a pool token, an API key or a token fallback, none when no front door master works, and with several swarms a count over one sub row per swarm; the value comes from the master's launch record through the monitor read, ellipsized on one line with the full value in its title.",
+      "behaviour": "The HOME Resource Monitor shows a Master Quota row for each swarm's front door master: the Claude account name when it landed on its claude ai login, the words claude ai login when that launch recorded no account, API when it runs on a pool token or an API key, none when no front door master works, and with several swarms a count over one sub row per swarm; the value comes from the master's launch record through the monitor read, ellipsized on one line with the full value in its title.",
       "seam": "front_door.quota and front_door.quotas, the monitor read masters field and the HOME monitor Master Quota row",
       "tests": [
         "tests/test_swarm_v2_front_door.py::test_the_master_quota_names_the_login_account_or_api_for_the_front_door_only",
@@ -11121,7 +11121,6 @@
         "tests/test_swarm_chart_controller_probes.py::test_api_disabled_liveness_runs_the_controller_live_command",
         "tests/test_swarm_chart_controller_probes.py::test_kind_checks_the_rendered_http_probes",
         "tests/test_swarm_v2_readiness.py::test_readiness_is_open_and_reports_redis_without_deep_diagnostics",
-        "tests/test_swarm_v2_readiness.py::test_readiness_redis_uses_bounded_sockets_without_retries",
         "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks",
         "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_calls_share_one_ping",
         "tests/test_swarm_v2_readiness.py::test_readiness_checks_start_a_fresh_generation",
@@ -11335,19 +11334,19 @@
       "behaviour": "A hive master launch refused by a full account reservation retries on another account, never on the refused native interactive login, so the launch ends after one retry instead of looping until the tick lock goes stale.",
       "seam": "HiveLaunch spawn account retry through master selection",
       "tests": [
-        "tests/hive/test_master_fallback_launch.py::test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription_slot"
+        "tests/hive/test_master_fallback_launch.py::test_a_front_door_master_retry_leaves_a_full_native_login_for_a_stored_login"
       ]
     },
     {
       "id": "hive-all-master-logins",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mql-advertise",
-      "behaviour": "Hive heartbeats advertise every stored master login with its week left, the current slot first, and retain that first one as the legacy login; front door masters try all advertised logins, preserving legacy routes and floor refusals.",
+      "behaviour": "Hive heartbeats advertise every stored master login with its week left, the current slot first, and retain that first one as the legacy login; every Claude master tries all advertised logins, a legacy record its one login, and the floor refusals stay.",
       "seam": "daemon beat registry output and front door master placement through HiveLaunch selection",
       "tests": [
         "tests/hive/test_master_login_advertisement.py::test_beat_advertises_every_stored_login_and_the_best_legacy_account",
         "tests/hive/test_master_login_advertisement.py::test_front_door_tries_slot_four_when_marker_slot_one_is_closed",
-        "tests/hive/test_master_login_advertisement.py::test_legacy_record_and_secondary_master_keep_their_routes",
+        "tests/hive/test_master_login_advertisement.py::test_a_legacy_record_and_a_secondary_master_take_the_stored_login",
         "tests/hive/test_master_login_advertisement.py::test_front_door_keeps_advertised_ranking_instead_of_account_alphabetical_order",
         "tests/hive/test_master_login_advertisement.py::test_launch_uses_an_open_sibling_of_the_closed_or_rejected_marker",
         "tests/hive/test_master_login_advertisement.py::test_all_advertised_logins_closed_keep_each_master_floor_reason",
@@ -11362,7 +11361,7 @@
       "id": "hive-master-closed-account",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-closed-account",
-      "behaviour": "Hive master placement never chooses a Claude account its capacity rows mark closed, whether through the hive master login, the native interactive login or a subscription slot.",
+      "behaviour": "Hive master placement never chooses a Claude account its capacity rows mark closed, whether through the hive master login or the native interactive login, nor a Codex slot whose account they close.",
       "seam": "placement.place_master closed account keys and HiveLaunch master selection",
       "tests": [
         "tests/hive/test_master_placement.py::test_a_closed_account_is_never_chosen_for_a_master_or_native_login_seat",
@@ -11376,15 +11375,15 @@
       "id": "forced-master-drained-slots",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-drained-accounts",
-      "behaviour": "A forced front door master on a hive with no Claude master login and no native login is placed on a subscription slot even when no Claude account has a free seat in the capacity rows, drained at a quota floor or full, and an account drained at the worker week floor gets its start at the slot cap its hive advertises; an account with a free seat is still taken first, a row of another harness never opens a claude slot, and an unforced master still waits with no claude slot.",
+      "behaviour": "A forced front door master of a Codex master lane is placed on a subscription slot even when no Codex account has a free seat in the capacity rows, drained at a quota floor or full, and an account drained at the worker week floor gets its start at the slot cap its hive advertises; an account with a free seat is still taken first, a row of another harness never opens a codex slot, and an unforced master still waits with no codex slot; a Claude master, forced or not, takes no slot.",
       "seam": "HiveLaunch master selection account set over the fleet capacity rows, through HiveLaunch.start",
       "rules": [
         "master-slots-from-free-seats-alone"
       ],
       "tests": [
-        "tests/hive/test_master_fallback_launch.py::test_a_forced_front_door_master_takes_a_slot_without_a_free_seat_on_a_hive_without_a_login",
+        "tests/hive/test_master_fallback_launch.py::test_a_forced_codex_front_door_master_takes_a_slot_without_a_free_seat",
         "tests/hive/test_master_fallback_launch.py::test_a_forced_front_door_master_takes_an_account_with_a_free_seat_before_a_drained_one",
-        "tests/hive/test_master_fallback_launch.py::test_a_forced_front_door_master_never_takes_a_claude_slot_on_another_harness_row",
+        "tests/hive/test_master_fallback_launch.py::test_a_forced_front_door_master_never_takes_a_codex_slot_on_another_harness_row",
         "tests/hive/test_master_fallback_launch.py::test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order"
       ]
     },
@@ -11392,7 +11391,7 @@
       "id": "hive-front-door-master-floor",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/crew-1116073743-fix-1",
-      "behaviour": "The controller's master selection refuses a Claude login only at the master floor, its week at or under the primary login reserve, or for a closure the worker drain floor does not explain; a login the fleet capacity rows close at the worker drain floor alone still takes the front door master on its hive master login, a missing claude slot wait names each hosting hive master login at the master floor in whole percent, a master seat two and up is checked against its own seat, and a front door master is warned to hand off only at its master floor.",
+      "behaviour": "The controller's master selection refuses a Claude login only at the master floor, its week at or under the primary login reserve, or for a closure the worker drain floor does not explain; a login the fleet capacity rows close at the worker drain floor alone still takes any Claude master on its hive master login, the wait for a missing claude ai login names each hosting hive master login at the master floor in whole percent, a master seat two and up is checked against its own seat, and a front door master is warned to hand off only at its master floor.",
       "seam": "HiveLaunch master selection closed set over the fleet AccountRoute capacity rows",
       "rules": [
         "master-closed-at-worker-drain-floor"
@@ -11401,7 +11400,7 @@
         "tests/hive/test_master_fallback_launch.py::test_the_front_door_master_places_on_its_master_login_closed_only_by_the_worker_drain_floor",
         "tests/hive/test_master_fallback_launch.py::test_the_front_door_master_is_refused_at_the_master_floor_with_that_reason",
         "tests/hive/test_master_fallback_launch.py::test_the_front_door_master_keeps_a_login_closed_for_a_reason_the_drain_floor_does_not_explain",
-        "tests/hive/test_master_fallback_launch.py::test_a_master_off_the_front_door_never_takes_a_slot_on_a_login_the_worker_drain_floor_closed",
+        "tests/hive/test_master_fallback_launch.py::test_a_master_off_the_front_door_takes_a_login_only_the_worker_drain_floor_closed",
         "tests/hive/test_master_fallback_launch.py::test_a_master_reads_the_worker_drain_rule_of_the_row_harness",
         "tests/hive/test_master_fallback_launch.py::test_a_master_wait_other_than_a_missing_claude_slot_names_no_master_floor",
         "tests/hive/test_master_fallback_launch.py::test_master_fill_checks_a_seat_two_master_against_its_own_seat_not_the_front_door",
@@ -11443,7 +11442,7 @@
       "id": "forced-master-slot-reservation",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-slot-reservation",
-      "behaviour": "A forced front door master's start is placed on a token slot the hive caps at zero or whose seats are all held, and its acknowledgement writes the slot's live row so the master counts against the account; an unforced master on that slot is still refused as account reservation is full.",
+      "behaviour": "A forced Codex front door master's start is placed on a token slot the hive caps at zero or whose seats are all held, and its acknowledgement writes the slot's live row so the master counts against the account; an unforced master on that slot is still refused as account reservation is full.",
       "seam": "HiveLaunch.start against LaunchSlots.reserve_reading and LaunchSlots.acknowledge",
       "rules": [
         "forced-master-slot-reservation-refused"
@@ -12475,10 +12474,10 @@
       "id": "ledger-write-timing-baseline-command",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-baseline",
-      "behaviour": "agentihooks ledger time-writes runs the given number of agent comment writes one after another, each a fresh agentihooks api comment process on the named slug and task, run as python -m scripts.install, the console script's entry module, on the timer's own interpreter so it runs the timer's code, with a timing file of its own, and prints JSON with the load average before and after, each write's process wall and CPU, request and write wall and CPU, lock and Postgres waits and every substep's wall and CPU, and the median and max of each figure; a write that exits non zero stops the run with that exit code.",
+      "behaviour": "agentihooks ledger time-writes runs the given number of agent comment writes one after another, each a fresh agentihooks api comment process on the named slug and task, run by the console script installed beside the timer's interpreter, whatever folder the timer is started in, with a timing file of its own, and prints JSON with the load average before and after, each write's process wall and CPU, request and write wall and CPU, lock and Postgres waits and every substep's wall and CPU, and the median and max of each figure; a write that exits non zero stops the run with that exit code.",
       "seam": "scripts.swarm_ledger.write_timing.main and scripts.swarm_ledger.write_timing.spawned, registered as the time-writes entry of scripts.swarm_ledger.TOOLS",
       "tests": [
-        "tests/swarm_ledger/test_write_timing_command.py::test_each_write_is_a_fresh_agent_comment_process_with_its_own_timing_file",
+        "tests/swarm_ledger/test_write_timing_command.py::test_each_write_is_a_fresh_process_of_the_installed_command_with_its_own_timing_file",
         "tests/swarm_ledger/test_write_timing_command.py::test_the_report_carries_each_write_and_the_median_and_max_of_every_figure",
         "tests/swarm_ledger/test_write_timing_command.py::test_a_failing_write_stops_the_run_with_its_exit_code",
         "tests/swarm_ledger/test_write_timing_command.py::test_a_write_process_gets_its_timing_file_and_keeps_its_exit_code",
@@ -12548,7 +12547,7 @@
         "tests/tick_scale/test_gate.py::test_a_step_that_did_not_end_ok_is_a_miss",
         "tests/tick_scale/test_gate.py::test_a_gated_step_that_only_rested_never_ran",
         "tests/tick_scale/test_gate.py::test_steps_outside_the_gate_are_ignored",
-        "tests/tick_scale/test_gate.py::test_the_gate_refuses_a_redis_that_is_not_loopback_before_flushing_it"
+        "tests/tick_scale/test_gate.py::test_the_gate_seeds_a_server_of_its_own_and_takes_no_address_of_another"
       ]
     },
     {
@@ -12789,30 +12788,19 @@
       ]
     },
     {
-      "id": "redis-command-map-caller-argument-typing",
-      "origin": "inventory",
-      "behaviour": "The Redis command map types an unannotated function, method, staticmethod or constructor parameter as a Redis client when a caller inside the program passes it one, by position or keyword, keeping that typing local to the callee so the same parameter name is not treated as a client everywhere, and a getattr call naming its method with a literal string maps to the Redis command it sends; the receiver fixpoint pass stops once a pass changes nothing.",
-      "seam": "scripts.swarm.code_reach.Program._typed, _spread and _arguments against Program.commands",
-      "tests": [
-        "tests/swarm/test_redis_commands.py::test_an_unannotated_parameter_is_typed_from_the_argument_its_caller_passes",
-        "tests/swarm/test_redis_commands.py::test_a_getattr_call_with_a_literal_redis_method_name_shows_up_in_the_map",
-        "tests/swarm/test_redis_commands.py::test_receiver_typing_stops_once_a_pass_changes_nothing"
-      ]
-    },
-    {
       "id": "remote-control-phone-access-wording",
       "origin": "inventory",
-      "behaviour": "The Remote Control status line and master card say phone access available or unavailable alongside the state and detail for every reason, flag, fallback auth, gateway, subscription token fallback, or a live login, both in the swarm CLI text and the ledger front end's agent row tooltip and label.",
+      "behaviour": "The Remote Control status line and master card say phone access available or unavailable alongside the state and detail for every reason, flag, gateway, or a live login, both in the swarm CLI text and the ledger front end's agent row tooltip and label.",
       "seam": "scripts.swarm.remote_control.line and cli._remote_control_text against scripts/swarm_ledger/static/js/swarm.js agentRow",
       "tests": [
-        "tests/swarm/test_remote_control.py::test_a_master_on_the_token_fallback_reports_phone_access_unavailable_with_the_reason",
+        "tests/swarm/test_remote_control.py::test_a_master_on_the_api_route_reports_phone_access_unavailable_with_the_reason",
         "tests/swarm/test_remote_control.py::test_a_master_on_its_native_login_reports_phone_access_available",
         "tests/swarm/test_remote_control.py::test_swarm_status_prints_phone_access_for_each_master",
         "tests/swarm/test_remote_control.py::test_status_line_reads_the_recorded_decision",
         "tests/swarm/test_remote_control_notice.py::test_status_text_and_json_show_the_master_remote_control_line",
         "tests/swarm_ledger/test_master_remote_control.py::test_only_a_master_with_a_recorded_decision_gets_the_remote_control_cell",
         "tests/swarm_ledger/test_master_remote_control.py::test_an_off_master_without_transport_shows_phone_access_unavailable_with_the_reason",
-        "tests/swarm_ledger/test_master_remote_control.py::test_a_master_on_the_token_fallback_card_says_phone_access_unavailable"
+        "tests/swarm_ledger/test_master_remote_control.py::test_a_master_on_the_api_route_card_says_phone_access_unavailable"
       ]
     },
     {
@@ -12840,8 +12828,8 @@
     {
       "id": "remote-control-token-fallback-reason",
       "origin": "inventory",
-      "behaviour": "When a front door master asks for its native claude.ai login but the login chain lands on the subscription token fallback, its recorded Remote Control decision downgrades to off with reason subscription token fallback instead of staying on, both for a fresh launch and a resume, and a hive worker's acknowledgement carries the landed remote_control decision back to the controller's execution record.",
-      "seam": "scripts.swarm.remote_control.landed through scripts.swarm.runtime.HerdrRuntime.spawn/resume and scripts.hive.orders.Ack/HiveLaunch",
+      "behaviour": "A front door master that launches or resumes on the claude ai login records Remote Control on whatever placement its launch reports, a front door on any other route records it off with reason gateway, no token fallback reason exists, and a hive worker's acknowledgement carries the recorded remote_control decision back to the controller's execution record.",
+      "seam": "scripts.swarm.remote_control.decision through scripts.swarm.runtime.HerdrRuntime.spawn/resume and scripts.hive.orders.Ack/HiveLaunch",
       "tests": [
         "tests/swarm/test_remote_control.py::test_a_front_door_master_records_remote_control_by_where_its_login_landed",
         "tests/swarm/test_remote_control.py::test_a_front_door_resume_records_remote_control_by_where_its_login_landed",
@@ -13545,10 +13533,10 @@
       "id": "proof-master-launch-scratch-redis",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-master-scratch-redis",
-      "behaviour": "A pane launched for a scratch proof swarm, its master included, exports that swarm's AGENTIHOOKS_SWARM_REDIS_URL after the operator env, so its hooks read the scratch Redis rather than the shared one; a pane of a live swarm keeps the operator env setting.",
+      "behaviour": "A pane launched for a scratch proof swarm, its master included, exports that swarm's own NATS store settings after the operator env and blanks the Redis ones, so its hooks read the scratch store rather than the shared one; a pane of a live swarm keeps the operator env setting.",
       "seam": "scripts.init_agent._swarm_exports in the launcher script init-agent writes for a swarm pane",
       "tests": [
-        "tests/test_proof_master_redis.py::test_a_proof_swarm_master_pane_reads_the_scratch_redis",
+        "tests/test_proof_master_redis.py::test_a_proof_swarm_master_pane_reads_the_scratch_store",
         "tests/test_proof_master_redis.py::test_a_live_swarm_pane_keeps_the_operator_redis"
       ]
     },
@@ -15425,7 +15413,7 @@
       "tests": [
         "tests/test_ci_events_smoke_pr.py::test_events_smoke_selection",
         "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests",
-        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_and_redis_service"
+        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_alone"
       ]
     },
     {
@@ -15959,22 +15947,11 @@
       "id": "master-interactive-login-without-front-gate",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-backend-master-unrouted-account",
-      "behaviour": "place_master offers a hive's native/interactive Claude login as a placement candidate only to the front-door master seat; a secondary master seat (master-2, master-3, ...) never selects it and falls through to a subscription or api slot instead, so it never races the front door for the single cap-1 unrouted account and fails hive admission with \"account reservation is full\".",
-      "seam": "scripts.hive.placement.place_master, the native-login candidate branch gated by front; semgrep incident rule master-interactive-login-without-front-gate",
+      "behaviour": "place_master offers a hive's native/interactive Claude login as a placement candidate only to the front-door master seat; a secondary master seat (master-2, master-3, ...) never selects it and takes a stored claude ai login or waits, so it never races the front door for the single cap-1 unrouted account and fails hive admission with \"account reservation is full\".",
+      "seam": "scripts.hive.placement.place_master, the native-login candidate branch gated by front",
       "tests": [
         "tests/hive/test_master_placement.py::test_a_secondary_master_ignores_a_hive_interactive_login",
-        "tests/hive/test_master_fallback_launch.py::test_a_secondary_master_on_a_native_login_hive_is_ordered_on_a_subscription_slot"
-      ]
-    },
-    {
-      "id": "local-master-native-login-without-front-gate",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2529",
-      "behaviour": "The local runtime route choice gives the native claude.ai login only to the front door master seat, or to a master with no seat: a backend master seat (master-2, master-3, ...) with no ordered route kind launches on a subscription token route even while the native login works, and an ordered route kind keeps its meaning, as on the hive path.",
-      "seam": "scripts.swarm.runtime.HerdrRuntime._route_kind through HerdrRuntime.spawn, the native login fallthrough gated by scripts.swarm_v2.front_door.holds; semgrep incident rule local-master-native-login-without-front-gate",
-      "tests": [
-        "tests/swarm/test_interactive_routes.py::test_only_the_front_door_master_seat_takes_the_native_login_route",
-        "tests/swarm/test_master_auth.py::test_a_backend_master_takes_its_token_route_with_or_without_a_valid_login"
+        "tests/hive/test_master_fallback_launch.py::test_a_secondary_master_on_a_native_login_hive_is_ordered_on_the_stored_login"
       ]
     },
     {
@@ -18416,7 +18393,6 @@
         "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
         "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
         "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
-        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
         "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
@@ -18428,7 +18404,8 @@
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
-        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_arbitrary_timer_payloads"
       ]
     },
     {
@@ -19133,6 +19110,16 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
     },
     {
+      "id": "redis-command-map-caller-argument-typing",
+      "reason": "The map listed the Redis commands each part of the swarm sends, for the user rights of a Redis the chart no longer takes; nothing ran it any more.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
+      "id": "records-live-processes",
+      "reason": "It listed the processes that stood in the way of the move of the keys out of Redis; the move command left with release 2.17.1581.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
       "id": "master-token-slot-route-report",
       "reason": "No master launches on a token any more, so there is no token launch whose hive slot could be reported; master-login-no-token holds the refusal.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-no-token"
@@ -19151,6 +19138,31 @@
       "id": "counted-check-loop-logged",
       "reason": "The log only step ended: the counted loop is refused instead of written down; counted-check-loop-refused holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-poll-loops-still-run"
+    },
+    {
+      "id": "local-master-native-login-without-front-gate",
+      "reason": "Every Claude master takes the claude ai login now, so no route choice keeps it for the front door seat; every-master-claude-ai-route holds the new rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat"
+    },
+    {
+      "id": "queue-shards-balance-cpu-seconds",
+      "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
+    },
+    {
+      "id": "mutation-stats-leave-out-old-file-contents",
+      "reason": "The old content a mutation statistics part fetched was the list of the files that may load the Redis fake. The Redis client and its fake are gone, and that list, its gate test and the fetch step went with them, so no test reads an old file content there.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
+      "id": "mutation-run-slot",
+      "reason": "No workflow named Mutation was ever added: the mutation jobs of a gate run in Proofs, whose per run group needs no slot; mutation-run-beside-the-next-gate holds the behaviour.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-gate-lane"
+    },
+    {
+      "id": "init-master-login-settings",
+      "reason": "A master's session reads its settings through the links of a folder of its own, so no copy in a login folder is left for init to refresh; master-session-linked-folder holds the new rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots"
     }
   ]
 }

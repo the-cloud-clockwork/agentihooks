@@ -1,7 +1,10 @@
 """No write lists the names of its store; the hub's poll alone removes the parts of large values nobody names."""
 
 import datetime
+import functools
+import json
 import random
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -75,7 +78,9 @@ def _staged(bus: Any, store: Any, key: str, revision: int) -> bytes:
     """What a writer that stops before it stores its key leaves behind."""
     limit = bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
     scope = nats_payload.scope(key, revision)
-    return bus._loop.run(nats_payload.encode(store._create_chunk, _large(bus, key), limit, scope))
+    return bus._loop.run(
+        nats_payload.encode(functools.partial(store._create_chunk, key), _large(bus, key), limit, scope)
+    )
 
 
 def _poll(bus: Any, may_go_on: Callable[[], bool] = lambda: True) -> None:
@@ -167,3 +172,155 @@ def test_a_part_that_went_since_it_was_listed_does_not_end_the_sweep(hub: Any, m
         patched.setattr(nats_payload, "IDLE", datetime.timedelta())
         _poll(hub)
     assert last not in hub._loop.run(listed(hub._js, store._stream, parts))
+
+
+KEY_HEADER = "AgentiHooks-State-Key"
+PAGE = 100_000
+
+
+def _opened(bus: Any, scoped: bool) -> tuple[Any, str, str]:
+    """A store with its stream and what the names of its keys begin with."""
+    if scoped:
+        store = bus.for_swarm("crew").state("inbox")
+        return store, store._stream, f"{subject('crew', 'state', 'inbox')}."
+    return bus.state("hub-timers"), "KV_hub-timers", "$KV.hub-timers."
+
+
+def _filters(bus: Any, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The subject filter of every stream state question the bus sends from here on."""
+    asked: list[str] = []
+    request = bus._nc.request
+
+    async def heard(about: str, payload: bytes = b"", **options: Any) -> Any:
+        if ".STREAM.INFO." in about and payload:
+            asked.append(json.loads(payload).get("subjects_filter", ""))
+        return await request(about, payload, **options)
+
+    monkeypatch.setattr(bus._nc, "request", heard)
+    return asked
+
+
+def _written_before(bus: Any, store: Any, scoped: bool, key: str) -> tuple[bytes, bytes]:
+    """A large value whose parts name no key, as a build before the key header stored it, with what its key holds."""
+    limit = bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
+
+    async def part(name: str, data: bytes) -> None:
+        await (store._write_raw(name, data, 0) if scoped else store._kv.create(name, data))
+
+    value = _large(bus, key)
+    return value, bus._loop.run(nats_payload.encode(part, value, limit, nats_payload.scope(key, 0)))
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_a_stored_part_names_its_key(hub: Any, scoped: bool) -> None:
+    from scripts.events import nats_batch
+
+    store, stream, prefix = _opened(hub, scoped)
+    store.create("deadlines", _large(hub, "named"))
+    names = hub._loop.run(nats_batch.subjects_under(hub._js, stream, f"{prefix}_chunks.>"))
+    stored = [hub._loop.run(hub._js.get_last_msg(stream, name)).headers or {} for name in names]
+    assert [headers.get(KEY_HEADER) for headers in stored] == ["deadlines", "deadlines"]
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_the_hub_asks_for_no_key_names_when_old_parts_name_their_key(
+    hub: Any, scoped: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _stream, _prefix = _opened(hub, scoped)
+    kept = _large(hub, "kept")
+    store.create("kept", kept)
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    asked = _filters(hub, monkeypatch)
+    _poll(hub)
+    assert asked
+    assert [wanted for wanted in asked if not wanted.endswith("._chunks.>")] == []
+    assert store.get("kept").value == kept
+
+
+@pytest.mark.feature("state-part-names-key")
+def test_a_part_that_names_another_key_is_not_removed_on_that_key(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, _stream, _prefix = _opened(hub, True)
+    live = _large(hub, "live")
+    limit = hub._nc.max_payload - nats_payload.KV_HEADER_BUDGET
+    other = functools.partial(store._create_chunk, "other")
+    paged = hub._loop.run(nats_payload.encode(other, live, limit, nats_payload.scope("live", 0)))
+    hub._loop.run(store._write_raw("live", paged, 0))
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    _poll(hub)
+    assert store.get("live").value == live
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_the_hub_still_removes_old_parts_that_name_no_key(
+    hub: Any, scoped: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _stream, _prefix = _opened(hub, scoped)
+    kept, held = _written_before(hub, store, scoped, "kept")
+    hub._loop.run(store._write_raw("kept", held, 0) if scoped else store._kv.create("kept", held))
+    _left, crashed = _written_before(hub, store, scoped, "left")
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    _poll(hub)
+    assert not _held(hub, store, crashed)
+    assert store.get("kept").value == kept
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize("named", [True, False])
+def test_a_large_value_keeps_its_parts_in_a_stream_of_more_than_100000_names(
+    hub: Any, named: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, stream, prefix = _opened(hub, True)
+
+    async def some(begin: int) -> None:
+        for index in range(begin, begin + 5000):
+            await hub._nc.publish(f"{prefix}a.{index:06d}", b"1")
+        await hub._nc.flush()
+
+    for begin in range(0, PAGE + 5000, 5000):
+        hub._loop.run(some(begin))
+    ends = time.monotonic() + 120
+    while hub._loop.run(hub._js.stream_info(stream)).state.messages < PAGE + 5000:
+        assert time.monotonic() < ends, "the stream never held the small keys"
+        time.sleep(0.2)
+    if named:
+        live = _large(hub, "zz")
+        store.create("zz", live)
+    else:
+        live, held = _written_before(hub, store, True, "zz")
+        hub._loop.run(store._write_raw("zz", held, 0))
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    asked = _filters(hub, monkeypatch)
+    _poll(hub)
+    assert store.get("zz").value == live
+    assert (f"{prefix}>" in asked) is not named
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_a_large_value_under_a_long_key_is_stored(hub: Any, scoped: bool) -> None:
+    store, _stream, _prefix = _opened(hub, scoped)
+    key, value = "k" * 1500, _large(hub, "long")
+    store.create(key, value)
+    assert store.get(key).value == value
+
+
+@pytest.mark.feature("state-part-names-key")
+def test_a_key_in_another_script_is_named_and_asks_for_no_key_names(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events import nats_batch
+
+    store, stream, prefix = _opened(hub, True)
+    key, kept = "ключ-π/100%", _large(hub, "script")
+    store.create(key, kept)
+    names = hub._loop.run(nats_batch.subjects_under(hub._js, stream, f"{prefix}_chunks.>"))
+    stored = [hub._loop.run(hub._js.get_last_msg(stream, name)).headers or {} for name in names]
+    assert [nats_payload.named_key(headers) for headers in stored] == [key, key]
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    asked = _filters(hub, monkeypatch)
+    _poll(hub)
+    assert asked
+    assert [wanted for wanted in asked if not wanted.endswith("._chunks.>")] == []
+    assert store.get(key).value == kept

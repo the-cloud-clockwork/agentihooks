@@ -322,8 +322,8 @@ def test_a_drain_never_completes_as_not_run(world: World, worker: tuple[AgentRec
 
 
 def test_store_loss_and_write_contention_are_dependency_failures(world, worker, monkeypatch):
-    from redis.exceptions import ConnectionError as StoreLost
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
+    from scripts.storage.errors import StoreGone as StoreLost
 
     agent, token = worker
     command = world.issue(agent, "stop", "stop-1")
@@ -335,7 +335,7 @@ def test_store_loss_and_write_contention_are_dependency_failures(world, worker, 
         attempts.append(1)
 
         def watch(*keys):
-            raise WatchError("fixture contention")
+            raise Changed("fixture contention")
 
         pipe.watch = watch
         return pipe
@@ -357,12 +357,12 @@ def test_store_loss_and_write_contention_are_dependency_failures(world, worker, 
 
 
 def test_one_contended_write_is_retried(world, worker, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     agent, token = worker
     command = world.issue(agent, "stop", "stop-1")
     real = world.store.redis.pipeline
-    contention = [WatchError("fixture contention")]
+    contention = [Changed("fixture contention")]
 
     def once(*args, **kwargs):
         pipe = real(*args, **kwargs)
@@ -435,7 +435,7 @@ def test_adding_the_command_api_leaves_the_preceding_execution_protocol_unchange
 
 
 def test_a_concurrent_poll_that_loses_the_stamp_is_rate_limited(world, worker, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     agent, token = worker
     real = world.store.redis.pipeline
@@ -444,7 +444,7 @@ def test_a_concurrent_poll_that_loses_the_stamp_is_rate_limited(world, worker, m
         pipe = real(*args, **kwargs)
 
         def execute(*args, **kwargs):
-            raise WatchError("fixture concurrent poll")
+            raise Changed("fixture concurrent poll")
 
         pipe.execute = execute
         return pipe
