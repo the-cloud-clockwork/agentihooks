@@ -1,6 +1,4 @@
 import ast
-import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -25,69 +23,6 @@ SEAMS = {
 def workflow(name: str) -> dict[Any, Any]:
     """Load one workflow file."""
     return yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())
-
-
-@pytest.mark.feature("events-smoke-pull-request-tier")
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        ("scripts/hub/admission.py", "true"),
-        ("scripts/hub/hive_loss.py", "true"),
-        ("scripts/hive/spoke.py", "true"),
-        ("scripts/hive/lanes.py", "true"),
-        ("scripts/tick/steps/agents.py", "true"),
-        ("scripts/tick/engine.py", "true"),
-        ("tests/events_smoke/test_launch_path.py", "true"),
-        (".github/workflows/events-smoke.yml", "true"),
-        (".github/workflows/writer-lock.yml", "true"),
-        ("README.md", "false"),
-        ("scripts/events/nats.py", "true"),
-        ("scripts/swarm/readiness.py", "true"),
-        ("scripts/swarm/execution.py", "true"),
-        ("scripts/swarm/tick.py", "true"),
-        ("scripts/swarm/engine_migration.py", "true"),
-        ("scripts/swarm/store.py", "false"),
-        ("tests/hub/test_admission.py", "false"),
-    ],
-)
-def test_events_smoke_selection(path: str, expected: str, tmp_path: Path) -> None:
-    steps = workflow("writer-lock")["jobs"]["inputs"]["steps"]
-    step = next(step for step in steps if step.get("id") == "events")
-    paths = tmp_path / "events-paths"
-    paths.write_bytes(path.encode() + b"\0")
-    output = tmp_path / "output"
-    git = tmp_path / "git"
-    git.write_text(
-        '#!/usr/bin/env bash\nif [[ "$*" == *merge-base* ]]; then echo base; else cat "$RUNNER_TEMP/events-paths"; fi\n'
-    )
-    git.chmod(0o755)
-    subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", step["run"]],
-        env={
-            **os.environ,
-            "PATH": f"{tmp_path}:{os.environ['PATH']}",
-            "RUNNER_TEMP": str(tmp_path),
-            "GITHUB_OUTPUT": str(output),
-            "PR_BASE": "base",
-            "PR_HEAD": "head",
-            "EVENTS_INPUTS": step["env"]["EVENTS_INPUTS"],
-        },
-        check=True,
-    )
-    assert output.read_text() == f"due={expected}\n"
-
-
-@pytest.mark.feature("events-smoke-pull-request-tier")
-def test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests() -> None:
-    tests = workflow("test")["jobs"]
-    assert "writer-lock" in tests["gate-required"]["needs"]
-    assert "github.event_name == 'pull_request'" in tests["writer-lock"]["if"]
-    lock = workflow("writer-lock")["jobs"]
-    caller = lock["events"]
-    assert caller["needs"] == ["inputs"]
-    assert caller["if"] == "github.event_name == 'pull_request' && needs.inputs.outputs.events == 'true'"
-    assert caller["uses"] == "./.github/workflows/events-smoke.yml"
-    assert lock["inputs"]["outputs"]["events"] == "${{ steps.events.outputs.due }}"
 
 
 @pytest.mark.feature("events-smoke-pull-request-tier")

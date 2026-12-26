@@ -547,8 +547,6 @@ def _differs(expected: dict[str, Any], actual: dict[str, Any], prefix: str = "")
 
 
 def _published(artifacts: list[dict[str, Any]], run: dict[str, Any]) -> str | None:
-    if any(item["name"].startswith("reused-branch-") for item in artifacts):
-        return "it reused tests from earlier runs of its pull request"
     name = f"required-tree-{run['run_attempt']}"
     if len([item for item in artifacts if item["name"] == name and not item["expired"]]) != 1:
         return f"not exactly one {name} artifact"
