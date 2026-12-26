@@ -834,6 +834,7 @@ class Scheduler:
         self._reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
         self.reap_hold = ReapHold()
+        self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
 
     def tick(self, now_ms: int) -> list[str]:
