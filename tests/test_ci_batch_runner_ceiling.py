@@ -45,6 +45,7 @@ def test_equal_ceilings_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 40 fits antoncore {ceiling.BATCH_VALUES} maxRunners 40."]
 
 
+@pytest.mark.feature("mutation-planner-batch-runner-pool")
 def test_a_planner_below_the_chart_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     status, lines = _run(capsys, _agentihooks(tmp_path, "BATCH_RUNNERS = 12\n"), _antoncore(tmp_path, 13))
     assert status == 0
@@ -60,6 +61,7 @@ def test_both_checkouts_are_required(tmp_path: Path, missing: str) -> None:
     assert exit_info.value.code == 2
 
 
+@pytest.mark.feature("mutation-planner-batch-runner-pool")
 @pytest.mark.parametrize(("ours", "theirs"), [(41, 40), (40, 39)])
 def test_a_planner_above_the_chart_fails(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], ours: int, theirs: int
