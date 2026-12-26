@@ -22,8 +22,9 @@ async def released() -> bool:
     from hooks.serena_router import app
     from hooks.serena_router.pool import Backend, BackendConfig, Pool
 
-    pool = Pool(BackendConfig(command=("serena",)))
-    cast(Any, pool)._backends[ROOT] = Backend(ROOT, pool.config)
+    config = BackendConfig(command=("serena",))
+    pool = cast(Any, Pool(config))
+    pool._backends[ROOT] = Backend(ROOT, config)
     again = asyncio.Event()
     waits = iter((ModuleNotFoundError(ERROR),))
 
