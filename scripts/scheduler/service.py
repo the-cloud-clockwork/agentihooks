@@ -171,6 +171,7 @@ def _command(mode: str) -> list[str]:
 def supervise(stop: Event | None = None) -> int:
     stopped = stop if stop is not None else Event()
     loaded = build(ROOT)
+    follow = _Follow()
     place = "package" if packaged(ROOT) else "checkout"
     starter = int(os.environ.get(STARTER) or 0)
     _mark_unit()
@@ -179,27 +180,16 @@ def supervise(stop: Event | None = None) -> int:
         _identify(loaded)
         (runtime_dir() / REFUSAL).unlink(missing_ok=True)
         while not stopped.is_set():
-            if packaged(ROOT):
-                if not (whole := _whole(loaded, stopped, starter)):
-                    return 0
-                if whole != loaded:
-                    loaded = whole
-                    _identify(loaded)
+            if (whole := _whole(loaded, stopped, starter)) is None:
+                return 0
+            loaded = whole
             child = subprocess.Popen(_command("run"), cwd=ROOT)
-            asked = -PROBE_S
             while child.poll() is None:
                 if _ends(stopped, starter):
                     child.terminate()
                     child.wait()
                     return 0
-                current = build(ROOT)
-                if current and current != loaded:
-                    if packaged(ROOT):
-                        if time.monotonic() - asked < PROBE_S:
-                            continue
-                        asked = time.monotonic()
-                        if not _answers(current):
-                            continue
+                if current := follow.moved(loaded):
                     print(
                         f"the scheduler supervisor {os.getpid()} restarts its runner {child.pid}: "
                         f"the {place} moved from {loaded} to {current}",
@@ -221,6 +211,24 @@ def supervise(stop: Event | None = None) -> int:
     return 0
 
 
+class _Follow:
+    def __init__(self) -> None:
+        self.asked = -float(PROBE_S)
+
+    def moved(self, loaded: str) -> str:
+        """A build other than the loaded one that a runner can start from now; a package is probed once in PROBE_S."""
+        current = build(ROOT)
+        if not current or current == loaded:
+            return ""
+        if packaged(ROOT):
+            if time.monotonic() - self.asked < PROBE_S:
+                return ""
+            self.asked = time.monotonic()
+            if not _answers(current):
+                return ""
+        return current
+
+
 def _answers(current: str) -> bool:
     """True when the installed package answers one probe and still is that build, so what it needs is in place too."""
     try:
@@ -232,14 +240,19 @@ def _answers(current: str) -> bool:
     return probed.returncode in (0, REFUSED) and build(ROOT) == current
 
 
-def _whole(loaded: str, stopped: Event, starter: int) -> str:
-    """The build of the installed package the next runner starts from, or nothing when the supervisor ends first."""
+def _whole(loaded: str, stopped: Event, starter: int) -> str | None:
+    """The build the next runner starts from, waited for while an installed package is being replaced and named in the
+    record when it is a new one; None when the supervisor ends first."""
+    if not packaged(ROOT):
+        return loaded
     deadline = time.monotonic() + WHOLE_S
     while not (current := build(ROOT)) or (current != loaded and not _answers(current)):
         if _ends(stopped, starter):
-            return ""
+            return None
         if time.monotonic() >= deadline:
             raise PackageGone(f"the installed package at {ROOT} did not come back within {WHOLE_S} seconds")
+    if current != loaded:
+        _identify(current)
     return current
 
 
