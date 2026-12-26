@@ -51,7 +51,7 @@ class Rig:
         document: dict[str, Any] = {"classes": {}, "slots": {"total": 0, "busy": 0, "free": 0}, "utilisation": 0.0}
         return Reply(json.dumps(document | ({"image": self.running} if self.running else {})).encode())
 
-    def registry(self, repository: str, tag: str) -> str:
+    def registry(self, repository: str, tag: str, opener: object) -> str:
         self.asked.append((repository, tag))
         if self.down:
             raise image_tag.ImageUnresolved("the registry is unreachable")
@@ -134,6 +134,36 @@ def test_a_lab_that_names_no_image_is_compared_with_nothing(rig: Rig) -> None:
     block = lab_capacity.status(rig.store, "sw")
     assert block is not None
     assert "build" not in block
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_reading_without_the_image_keeps_the_hour_running(rig: Rig) -> None:
+    at = overtaken(rig)
+    rig.running = ""
+    assert rig.tick(at + 50 * MINUTE) == []
+    rig.running = f"{NAME}@{OLD}"
+    assert len(rig.tick(at + HOUR + MINUTE)) == 1
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_roll_while_the_registry_is_silent_clears_the_finding_of_the_old_build(rig: Rig) -> None:
+    at = overtaken(rig)
+    assert len(rig.tick(at + 2 * HOUR)) == 1
+    rig.down, rig.running = True, f"{NAME}@{NEWER}"
+    assert rig.tick(at + 3 * HOUR) == []
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_registry_request_ends_within_the_lab_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+
+    def stall(request: object, timeout: float) -> Reply:
+        waits.append(timeout)
+        raise TimeoutError("stalled")
+
+    monkeypatch.setattr(lab_capacity, "urlopen", stall)
+    assert lab_capacity._published(f"{NAME}@{OLD}") == ""
+    assert waits == [lab_capacity.TIMEOUT_S]
 
 
 @pytest.mark.feature("lab-build-behind")

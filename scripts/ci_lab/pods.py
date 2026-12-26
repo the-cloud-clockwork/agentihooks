@@ -4,6 +4,7 @@ ReplicaSet scale down removes idle workers first."""
 import http.client
 import json
 import ssl
+import time
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -39,6 +40,7 @@ CONTENT_TYPE = "Content-Type"
 AUTHORIZATION = "Authorization"
 SERVICE_HOST = "KUBERNETES_SERVICE_HOST"
 TIMEOUT_S = 5
+OWN_IMAGE_RETRY_S = 60
 Opener = Callable[..., Any]
 Pods = Callable[[str, bool], bool]
 
@@ -116,17 +118,22 @@ def pod_images(pods: Pods) -> PodImages:
 
 
 class OwnImage:
-    """The image this process's own pod runs, with its digest: the declared one when the pod is pinned, since one image
-    can carry two registry digests, else the declared name with the running digest. Read until it is known, then kept;
-    empty while unknown and outside a pod."""
+    """The image this process's own pod runs, with its digest: the declared one when the pod is pinned, else the
+    declared name with the running digest. Read at most once in OWN_IMAGE_RETRY_S until it is known, then kept; empty
+    while unknown and outside a pod."""
 
-    def __init__(self, read: PodImages, pod: str) -> None:
+    def __init__(self, read: PodImages, pod: str, clock: Callable[[], float] = time.monotonic) -> None:
         self.read = read
         self.pod = pod
+        self.clock = clock
         self.known = ""
+        self.retry_at = 0.0
 
     def __call__(self) -> str:
-        if self.pod and not self.known and (images := self.read(self.pod)) is not None:
+        if self.known or not self.pod or self.clock() < self.retry_at:
+            return self.known
+        self.retry_at = self.clock() + OWN_IMAGE_RETRY_S
+        if (images := self.read(self.pod)) is not None:
             declared, digest = images.declared, images.running.rpartition("@")[2]
             self.known = declared if "@" in declared else f"{declared}@{digest}"
         return self.known

@@ -35,11 +35,16 @@ def test_the_own_image_carries_the_declared_digest_else_the_running_one_and_is_r
 
 
 @pytest.mark.feature("lab-build-behind")
-def test_an_unread_own_image_is_empty_and_read_again(tmp_path: Path) -> None:
+def test_an_unread_own_image_is_empty_and_read_again_after_a_minute(tmp_path: Path) -> None:
     opener = Opener(OSError("refused"), pod_body(f"{NAME}@{OLD}", f"{NAME}@{OLD}"))
-    own = pods.OwnImage(kube(tmp_path, opener).images, "ci-lab-scheduler-1")
+    now = [5.0]
+    own = pods.OwnImage(kube(tmp_path, opener).images, "ci-lab-scheduler-1", lambda: now[0])
     assert own() == ""
     opener.error = None
+    now[0] = 64.9
+    assert own() == ""
+    assert len(opener.calls) == 1
+    now[0] = 65.0
     assert own() == f"{NAME}@{OLD}"
 
 

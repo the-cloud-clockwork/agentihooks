@@ -6,7 +6,7 @@
   "seam": "scripts.ci_lab.capacity.document, scripts.swarm.lab_capacity.capture and scripts.swarm.status.findings",
   "tests": [
     "tests/ci_lab/test_own_image.py::test_the_own_image_carries_the_declared_digest_else_the_running_one_and_is_read_once",
-    "tests/ci_lab/test_own_image.py::test_an_unread_own_image_is_empty_and_read_again",
+    "tests/ci_lab/test_own_image.py::test_an_unread_own_image_is_empty_and_read_again_after_a_minute",
     "tests/ci_lab/test_own_image.py::test_no_pod_is_read_without_a_pod_name",
     "tests/ci_lab/test_own_image.py::test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknown",
     "tests/ci_lab/test_own_image.py::test_build_reads_the_image_of_the_pod_its_host_name_names",
@@ -15,6 +15,9 @@
     "tests/swarm/health/test_lab_build.py::test_a_silent_registry_neither_raises_nor_clears",
     "tests/swarm/health/test_lab_build.py::test_a_lab_reading_older_than_ten_minutes_raises_nothing",
     "tests/swarm/health/test_lab_build.py::test_a_lab_that_names_no_image_is_compared_with_nothing",
-    "tests/swarm/health/test_lab_build.py::test_the_registry_is_asked_once_in_five_minutes_and_at_once_for_another_build"
+    "tests/swarm/health/test_lab_build.py::test_the_registry_is_asked_once_in_five_minutes_and_at_once_for_another_build",
+    "tests/swarm/health/test_lab_build.py::test_a_reading_without_the_image_keeps_the_hour_running",
+    "tests/swarm/health/test_lab_build.py::test_a_roll_while_the_registry_is_silent_clears_the_finding_of_the_old_build",
+    "tests/swarm/health/test_lab_build.py::test_a_registry_request_ends_within_the_lab_timeout"
   ]
 }

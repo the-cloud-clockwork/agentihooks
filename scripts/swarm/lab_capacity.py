@@ -2,7 +2,7 @@
 
 import json
 from typing import Any, cast
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from scripts.ci_lab import contract
 from scripts.swarm import metrics_outbox
@@ -79,6 +79,11 @@ def behind(reading: dict[str, Any] | None, now_ms: int) -> int:
     return 0 if wait_s is None else max(int(wait_s) // 60, 0)
 
 
+def _opened(request: Request, timeout: float) -> Any:
+    """A registry request within the lab read's own timeout, shorter than the one the resolver asks for."""
+    return urlopen(request, timeout=min(timeout, TIMEOUT_S))
+
+
 def _published(image: str) -> str:
     """The registry's digest of the tag ``image`` names, or of dev when it is pinned by digest alone; empty when the
     registry does not answer."""
@@ -86,7 +91,7 @@ def _published(image: str) -> str:
     folder, slash, last = name.rpartition("/")
     repository, _, tag = last.partition(":")
     try:
-        return image_tag.resolve(f"{folder}{slash}{repository}", tag or DEV)
+        return image_tag.resolve(f"{folder}{slash}{repository}", tag or DEV, _opened)
     except image_tag.ImageUnresolved:
         return ""
 
@@ -122,5 +127,7 @@ def capture(store: Any, slug: str, url: str, now_ms: int) -> list[dict[str, Any]
     block = {"url": url, "at": now_ms, "capacity": doc, "error": "", "error_at": 0}
     if image := doc.get("image"):
         block["build"] = _build(last.get("build", {}), image, now_ms)
+    elif build := last.get("build"):
+        block["build"] = build
     store.redis.set(store.key(slug, KEY), json.dumps(block))
     return found
