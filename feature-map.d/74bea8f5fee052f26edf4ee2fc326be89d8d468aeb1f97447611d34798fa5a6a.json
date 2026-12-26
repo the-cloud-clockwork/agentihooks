@@ -12,6 +12,7 @@
     "tests/swarm/test_close_silent_store.py::test_a_second_close_repeats_nothing",
     "tests/swarm/test_close_silent_store.py::test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left",
     "tests/swarm/test_close_silent_store.py::test_a_step_the_server_never_answered_is_named_and_the_other_steps_still_run",
+    "tests/swarm/test_close_silent_store.py::test_a_task_with_no_doc_items_names_no_report_when_the_server_goes_silent",
     "tests/swarm/test_close_silent_store.py::test_all_steps_share_one_deadline_and_each_is_tried_at_least_once",
     "tests/swarm/test_close_silent_store.py::test_any_other_error_after_the_save_still_ends_the_close"
   ]

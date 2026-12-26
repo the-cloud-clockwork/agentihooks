@@ -250,6 +250,23 @@ def test_a_retire_outside_the_close_still_raises_once_its_seat_is_free(
 
 
 @pytest.mark.feature("close-survives-silent-store")
+def test_a_task_with_no_doc_items_names_no_report_when_the_server_goes_silent(
+    landed: Any,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store, rows, _ = landed
+    [agent] = [found for found in store.agents(SLUG) if found.name == AGENT]
+
+    def silent(self: RedisStore, slug: str) -> None:
+        raise StoreSilent("no answer")
+
+    monkeypatch.setattr(RedisStore, "config", silent)
+    no_time(monkeypatch)
+    after_save = importlib.import_module(RUNNER)
+    assert after_save.done(store, rows, SLUG, agent, {"id": "t1", "state": "done"}, 1) == {}
+
+
+@pytest.mark.feature("close-survives-silent-store")
 def test_all_steps_share_one_deadline_and_each_is_tried_at_least_once(monkeypatch: pytest.MonkeyPatch) -> None:
     after_save = importlib.import_module(RUNNER)
     clock, tries = [0.0], {"first": 0, "second": 0, "third": 0}
