@@ -298,6 +298,7 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("XDG_CACHE_HOME", str(fake_home / ".cache"))
     monkeypatch.setenv("KUBECONFIG", str(tmp_path / "_kube" / "config"))
     monkeypatch.delenv("VAULT_ROOT", raising=False)
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
     monkeypatch.setattr(swarm_v2_isolation, "FIXTURE_ROOT", tmp_path.resolve())
     # CI has no herdr; a test that needs one installs a fake.
     monkeypatch.setattr("scripts.herdr_host.binary", lambda: None)
