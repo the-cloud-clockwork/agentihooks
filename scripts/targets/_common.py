@@ -193,6 +193,7 @@ def managed_mcp_names(target: str) -> list[str]:
 
 MCP_SERVER_NAME = "agentihooks"
 LEGACY_MCP_SERVER_NAMES = ("hooks-utils",)
+_BY_ADDRESS = re.compile(r'("url": "https?://)127\.0\.0\.1(?=[:/"])')
 
 
 def claude_home_header(home: Path) -> dict[str, str]:
@@ -209,6 +210,16 @@ def with_home_named(name: str, entry: dict[str, Any], home: Path) -> dict[str, A
     if name != MCP_SERVER_NAME:
         return entry
     return {**entry, "headers": {**entry.get("headers", {}), **claude_home_header(home)}}
+
+
+def _spelled(entry: object) -> str:
+    return _BY_ADDRESS.sub(r"\1localhost", json.dumps(entry, sort_keys=True, default=str))
+
+
+def is_shipped(name: str, entry: object, config: dict[str, Any], home: Path) -> bool:
+    """Whether Claude's entry is the one a profile ships, at the start or the end of an install, however it spells
+    this machine."""
+    return _spelled(entry) in (_spelled(config), _spelled(with_home_named(name, config, home)))
 
 
 def is_own_mcp_entry(entry, own_url: str | None = None) -> bool:
