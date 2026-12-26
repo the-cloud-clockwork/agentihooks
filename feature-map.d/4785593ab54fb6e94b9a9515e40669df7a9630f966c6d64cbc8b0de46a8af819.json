@@ -11,6 +11,9 @@
     "tests/connectors/test_brain_proxy_session.py::test_a_server_inside_the_refused_session_serves_it_no_brain_tool",
     "tests/connectors/test_brain_proxy_session.py::test_the_brain_tools_the_server_has_of_its_own_are_told_apart",
     "tests/observability/test_consultation_effectiveness.py::test_a_brain_search_through_the_shared_server_is_counted_as_one_through_the_direct_server",
-    "tests/test_doctrine_triggers.py::test_the_trigger_of_the_direct_brain_is_told_on_a_brain_tool_of_the_shared_server"
+    "tests/test_doctrine_triggers.py::test_the_trigger_of_the_direct_brain_is_told_on_a_brain_tool_of_the_shared_server",
+    "tests/swarm/test_brain_proxy_session_check.py::test_the_registered_check_sees_a_refused_session_without_the_brain",
+    "tests/swarm/test_brain_proxy_session_check.py::test_the_registered_check_fails_once_a_refused_session_is_served",
+    "tests/swarm/test_brain_proxy_session_check.py::test_the_registered_check_fails_once_the_shared_names_are_unknown"
   ]
 }
