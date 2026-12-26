@@ -2690,7 +2690,9 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that names its seconds and those of its steps,
 the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
-beside the pass is not counted. Steps under 0.1 seconds are left out. A slow pass that a store error ends prints this
+beside the pass is not counted. Steps under 0.1 seconds are left out. Inside `test_units`, and inside
+`fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
+keying the tests; `test batches` names the cut into units. A slow pass that a store error ends prints this
 line too, before the line of the error.
 
 Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
