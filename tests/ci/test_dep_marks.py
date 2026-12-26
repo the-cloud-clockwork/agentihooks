@@ -213,7 +213,7 @@ def test_the_browser_question_of_the_coverage_plugin_is_no_look_of_the_test_that
         "def test_first():\n    assert HOOK\n"
         "def test_look():\n    assert not Path('tests/absent.json').exists()\n"
     )
-    options = "--cov=. --cov-report= -p tests.browser_coverage"
+    options = f"--cov=. --cov-report= --cov-config={ROOT}/.github/coverage/coverage.ini -p tests.browser_coverage"
     assert marks(tmp_path, {"tests/test_sample.py": script}, PYTEST_ADDOPTS=options) == {
         "test_first": [],
         "test_look": [("read.failed:tests/absent.json", "tests/test_sample.py")],
