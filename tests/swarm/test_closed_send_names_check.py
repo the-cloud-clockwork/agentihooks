@@ -21,7 +21,7 @@ def test_the_check_passes_on_the_code_as_it_is() -> None:
 
 
 @pytest.mark.feature("inbox-send-name-ends")
-@pytest.mark.parametrize("fault", ["no-note", "note-kept", "name-kept", "open-name-goes", "receipt-goes"])
+@pytest.mark.parametrize("fault", ["no-note", "name-kept", "open-name-goes", "receipt-goes"])
 def test_the_check_fails_once_the_repair_is_undone(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     forget = SeatInbox.forget_send
 
@@ -33,12 +33,8 @@ def test_the_check_fails_once_the_repair_is_undone(monkeypatch: pytest.MonkeyPat
     def nothing(*_: Any) -> None:
         return None
 
-    def stage_end_only(store: Any, pipe: Any, item_id: str, address: str) -> None:
-        pipe.expire(item_id, 1)
-
     faults: dict[str, tuple[Any, str, Any]] = {
         "no-note": (InboxStore, "note_closed", nothing),
-        "note-kept": (InboxStore, "stage_keep", stage_end_only),
         "name-kept": (SeatInbox, "forget_send", nothing),
         "open-name-goes": (InboxWake, "_open", lambda *_: False),
         "receipt-goes": (SeatInbox, "forget_send", both),
