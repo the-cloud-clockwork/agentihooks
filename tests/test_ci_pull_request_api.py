@@ -836,6 +836,7 @@ def _steps_reading_the_dev_head(steps: list[dict]) -> list[str]:
         for field in ("if", "timeout-minutes"):
             if isinstance(scoped.get(field), str):
                 scoped[field] = scoped[field].replace(push_to_dev, "")
+        scoped["run"] = step.get("run", "").replace('"$GITHUB_REF" == refs/heads/dev', "")
         inputs = scoped.get("with", {})
         if step.get("uses", "").startswith("actions/checkout@") and isinstance(inputs.get("fetch-depth"), str):
             scoped["with"] = {**inputs, "fetch-depth": inputs["fetch-depth"].replace(push_to_dev, "")}
