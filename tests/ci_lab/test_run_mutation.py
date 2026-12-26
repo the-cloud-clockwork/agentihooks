@@ -525,7 +525,7 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
                 time.sleep(0.01)
             (tmp_path / "ended").touch()
             if red == "crashed":
-                os._exit(5)
+                raise ValueError(red)
         return [{"status": int(name == "red"), "name": name}]
 
     seen: list[tuple[int, str]] = []
@@ -534,7 +534,7 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
             seen.append((index, record["name"]))
 
     assert sorted(seen) == ([(1, "beside")] if red == "crashed" else [(0, "red"), (1, "beside")])
-    assert ended is None or ended.value.code == 5
+    assert ended is None or ended.value.code == run_mutation.CRASHED
     assert not (tmp_path / "later").exists()
     with pytest.raises(ChildProcessError):
         os.waitpid(-1, os.WNOHANG)
