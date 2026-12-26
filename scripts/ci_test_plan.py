@@ -13,6 +13,7 @@ import zlib
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -198,7 +199,10 @@ def _usable(
 
 
 def find_record(
-    repository: str, before: str, changed: Callable[[str], str | None] = lambda commit: None
+    repository: str,
+    before: str,
+    changed: Callable[[str], str | None] = lambda commit: None,
+    usable: Callable[[str], bool] = lambda commit: True,
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     actions = f"repos/{repository}/actions"
     tally, seen = cast(Counter[str], Counter()), cast(set[int], set())
@@ -214,7 +218,10 @@ def find_record(
             runs = [
                 run
                 for run in listed
-                if run["id"] not in seen and _recorded(run, repository) and run["updated_at"] <= before
+                if run["id"] not in seen
+                and _recorded(run, repository)
+                and run["updated_at"] <= before
+                and usable(graded_head(run))
             ]
             seen.update(run["id"] for run in listed)
             if found := _usable(pool, actions, runs, tally, changed):
@@ -230,7 +237,14 @@ def find_record(
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
+def _in_history(repo: Path, commit: str, head: str) -> bool:
+    done = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", commit, head], capture_output=True)
+    return done.returncode == 0
+
+
+def main(argv: list[str] | None = None, gate: bool = False) -> int:
+    """Plan the tests to leave out. A gate can start long after its run was created, so it takes every record there is
+    now, of a commit in the history of the one it grades."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", required=True)
     parser.add_argument("--head", required=True)
@@ -238,10 +252,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--before", required=True)
     args = parser.parse_args(argv)
+    before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if gate else args.before
     found = None
     try:
         found = find_record(
-            args.repository, args.before, lambda commit: dep_manifest.global_change(args.repo, commit, args.head)
+            args.repository,
+            before,
+            lambda commit: dep_manifest.global_change(args.repo, commit, args.head),
+            lambda commit: not gate or _in_history(args.repo, commit, args.head),
         )
     except UnusableRecord as error:
         print(f"::warning title=Unusable test record::{error}; every test runs.")
@@ -284,4 +302,4 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     gc.disable()
-    raise SystemExit(main())
+    raise SystemExit(main(gate=os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"))
