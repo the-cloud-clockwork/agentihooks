@@ -3717,6 +3717,14 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
+On a promotion or backfill head `expand_tests.joined` then puts neighbouring whole files, in path order, into one
+unit while their summed durations fit 60 seconds. Here a test that `.test_durations` does not list counts the mean of
+the listed ones, and with no durations nothing is joined. The parts of a split file, a file over 60 seconds and a
+module that changed since the manifest stay units of their own. A merge group or plant head joins nothing, since it
+picks units by the files they hold. Starting a unit costs about 9 seconds beside its tests, measured on 111 units of
+26 December 2026, while the median file holds 2.5 seconds of tests. Refresh `.test_durations` and
+`.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when many files are missing from them.
+
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
 its blob at the manifest's commit. A module that changed runs whole, as one unit whose member is the
@@ -3961,12 +3969,13 @@ runs.
 | `test_a_merge_group_head_runs_every_batch_when_an_interaction_clause_holds` | Every batch runs when a clause holds |
 | `test_a_promotion_or_backfill_head_runs_every_batch_without_reading_the_cache` | Promotion and backfill heads run every batch and read no verdict |
 | `test_a_head_without_stored_durations_keeps_each_test_file_whole` | No `.test_durations` keeps each test file one batch |
+| `test_only_a_promotion_or_backfill_head_joins_small_test_files_into_one_unit` | Only promotion and backfill heads join small files |
 | `test_a_head_that_needs_test_units_without_a_manifest_cannot_expand` | A head that needs test units and has no manifest cannot expand |
 | `test_a_merge_group_head_refuses_an_entry_limit_the_delivery_schema_refuses` | `full_suite_entries: 0` raises `0 is less than the minimum of 1` |
 | `test_a_head_whose_grader_delivery_breaks_its_schema_is_dropped_with_its_reason` | A schema refusal drops the head with its reason and no grade |
 
-The tests are in `tests/ci_lab/test_scheduler.py` and map to the `lab-scheduler-test-units` entry
-of `feature-map.json`.
+The tests are in `tests/ci_lab/test_scheduler.py` and `tests/ci_lab/test_expand_tests.py` and map to the
+`lab-scheduler-test-units` entry of `feature-map.json`.
 
 #### Troubleshooting
 
