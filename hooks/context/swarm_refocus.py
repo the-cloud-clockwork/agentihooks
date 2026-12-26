@@ -43,7 +43,8 @@ def _master_block(ledger: dict, cap: int) -> str:
         "and tools, handle operator inbox items, keep progress current through agentihooks api and judge it; "
         "never edit code or config files in a repository, commit, merge or claim a task.\n"
         f"{FOCUS_READ}\n"
-        f"Plan: {_clip(ledger.get('overview', ''), share)}\n"
+        + (f"Open swarm lanes: {_clip('; '.join(ledger['swarm_lanes']), share)}\n" if ledger.get("swarm_lanes") else "")
+        + f"Plan: {_clip(ledger.get('overview', ''), share)}\n"
         f"Priorities: {_clip(priorities, share)}\n"
         f"Active phases: {_clip(_phases(ledger), share * 2)}",
         cap,
@@ -75,16 +76,26 @@ def refocus_context(session_id: str, event: str, environ: Mapping[str, str] | No
     if not (binding and session_id) or worker_mode.active(env):
         return ""
     ledger = _read_ledger(_ledger_dir(env), *binding)
-    block = (
-        build_block(ledger, binding[1], _int(env, "AGENTIHOOKS_REFOCUS_MAX_CHARS", DEFAULT_MAX_CHARS)) if ledger else ""
-    )
+    cap = _int(env, "AGENTIHOOKS_REFOCUS_MAX_CHARS", DEFAULT_MAX_CHARS)
+    block = build_block(ledger, binding[1], cap) if ledger else ""
     if not block:
         return ""
     with _session_state(session_id) as state:
         fresh_compaction = event == "compact" and state.get("last") != "compact"
         due = fresh_compaction or bool(state.get("compacted")) or not state.get("delivered")
         state.update(delivered=True, compacted=False, last=event)
-    return block if due else ""
+    if not due:
+        return ""
+    lanes = _open_lanes(binding[0], env) if master_coding.MASTER_TASK.fullmatch(binding[1]) else []
+    return build_block({**ledger, "swarm_lanes": lanes}, binding[1], cap) if lanes else block
+
+
+def _open_lanes(slug: str, env: Mapping[str, str]) -> list[str]:
+    """The lines of the swarm's open lanes, the store asked for their settings only when one beyond the first is open."""
+    from scripts.swarm import hook_redis, lane_lines
+    from scripts.swarm.store import RedisStore
+
+    return lane_lines.read(slug, lambda: RedisStore(hook_redis.client(dict(env))).config(slug))
 
 
 def mark_compacted(session_id: str, environ: Mapping[str, str] | None = None) -> None:

@@ -10,8 +10,9 @@ import pytest
 from hooks.context import swarm_refocus
 from scripts.handoff import envelope
 from scripts.hub import admission
-from scripts.swarm import admission_view, hook_redis, lane_lines, ledger_read, prompt, runtime
+from scripts.swarm import admission_view, hook_redis, lane_lines, ledger_client, ledger_read, prompt, runtime
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_ledger import ledger_link, storage
 from tests.helpers.narrow_ledger import DocLedger
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_readiness import doc, task
@@ -107,6 +108,14 @@ def test_a_ledger_with_every_row_in_lane_1_is_never_read_whole(ledgers: Path, mo
     legacy_page.store(ledgers, SLUG, one())
     monkeypatch.setattr(ledger_read, "parts", whole)
     assert lane_lines.read(SLUG, settings) == []
+
+
+@pytest.mark.feature("swarm-lane-intent-lines")
+def test_the_open_lanes_of_a_hosted_ledger_come_from_its_whole_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ledger_link, "remote", lambda environ=None: True)
+    monkeypatch.setattr(storage, "shared", lambda: None)
+    monkeypatch.setattr(ledger_client.LedgerClient, "state", lambda self, slug: three())
+    assert lane_lines.read(SLUG, settings) == [LANE_1, LANE_2, LANE_3]
 
 
 @pytest.mark.feature("swarm-lane-intent-lines")

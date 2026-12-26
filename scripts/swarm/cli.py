@@ -86,6 +86,7 @@ from scripts.swarm import (
     hive_release,
     idle,
     instruction_cli,
+    lane_lines,
     lane_settings,
     launch_check,
     ledger_events,
@@ -1210,14 +1211,13 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
         snapshot.recreate(store, args.slug, runtime.live_names())
     from scripts.gates import Who
 
-    name = Who.from_env().name
     ledger = LedgerClient()
 
     def admit(master):
         if ledger.closed(args.slug):
             ledger.reopen(args.slug, master)
 
-    record, transfer = take_master.take(store, args.slug, name, runtime, now_ms(), args.replace, admit)
+    record, transfer = take_master.take(store, args.slug, Who.from_env().name, runtime, now_ms(), args.replace, admit)
     if store.config(args.slug).state in ("stopped", "stopping"):
         store.update(args.slug, state="running")
         timer.ensure(timer.entry_point())
@@ -1228,7 +1228,7 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
         "peer": store.peer(args.slug),
         "transfer": transfer,
     }
-    task = primed(store, args.slug, record.seat, task)
+    task = primed(store, args.slug, record.seat, task) | lane_lines.for_seat(config, MASTER)
     print(prompt.build_master(args.slug, config.repo, record.name, task, config.autonomy))
     injection_trace.record_rows(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), priming_trace.rows(args.slug, task))
     store.clear_handoff(args.slug, MASTER)
