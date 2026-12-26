@@ -4,6 +4,7 @@ import sys
 from typing import Any
 
 from hooks.common import log
+from scripts.storage.errors import StoreError
 
 
 def compacted(payload: dict[str, Any]) -> None:
@@ -14,5 +15,5 @@ def compacted(payload: dict[str, Any]) -> None:
         from hooks.context.inbox_delivery import forget_cron_texts
 
         forget_cron_texts(payload.get("session_id", ""))
-    except Exception as e:
+    except (ImportError, OSError, StoreError) as e:
         log("seat cron text reset failed", {"error": str(e)})
