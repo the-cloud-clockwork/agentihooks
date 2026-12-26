@@ -45,12 +45,16 @@ def _cut(*_: object, **__: object) -> None:
     time.sleep(ledger_stop_order.SECONDS)
 
 
+def _empty(*_: object) -> list[str]:
+    return []
+
+
 def _hub(answer: Callable[..., None]) -> bool:
     """Whether the reconciler passed over the swarm whose ledger read ended in ``answer``."""
     from scripts.hub import reconciler
 
     skipped: dict[str, str] = {}
-    store = SimpleNamespace(execution_registry=SimpleNamespace(live=lambda _: [], newest=lambda *_: []))
+    store = SimpleNamespace(execution_registry=SimpleNamespace(live=_empty, newest=_empty))
     list(cast(Any, reconciler)._unsettled(store, SimpleNamespace(tasks_where=answer), SLUG, skipped))
     return SLUG in skipped
 
@@ -62,7 +66,7 @@ def _controller(answer: Callable[..., None]) -> bool:
 
     said = io.StringIO()
     with patch.object(proof_ledger, "call", answer), redirect_stderr(said):
-        proof_swarm.run(ENVIRON, cast(Any, SimpleNamespace(slugs=lambda: [])))
+        proof_swarm.run(ENVIRON, cast(Any, SimpleNamespace(slugs=_empty)))
     return "the proof ledger route failed" in said.getvalue()
 
 
