@@ -5570,7 +5570,7 @@ The notice is context only. It never refuses or delays the call, and no stop gat
 
 #### GitHub watch guard
 
-Separately, an eng or ci swarm agent's `gh run watch` or `gh pr checks --watch` in a `Bash` or `Monitor` call is refused before it runs, task or not, because independent watches spend the shared GitHub hourly quota:
+Separately, the `gh run watch` or `gh pr checks --watch` of an eng, ci, expert or slave swarm agent, or of a sub agent of one, in a `Bash` or `Monitor` call is refused before it runs, task or not, because independent watches spend the shared GitHub hourly quota:
 
 ```text
 Independent GitHub watches spend the shared GitHub hourly quota. Use agentihooks swarm my-swarm wait --on checks <pr url> or <run url>. The swarm tick resolves these waits centrally.
@@ -5578,15 +5578,11 @@ Independent GitHub watches spend the shared GitHub hourly quota. Use agentihooks
 
 The guard reads the command's own words, so `gh -R owner/repo run watch 1` is refused as well.
 
-An expert or a slave, and a sub agent of either, may still run such a watch, or one of the loops the [next section](#loops-over-check-status) refuses to engineers. Each one leaves a row in the swarm's gate log, gate `seat-github-wait`, kind `observe`, with the text an engineer is refused with. Masters leave no row. List the rows with:
-
-```bash
-jq -r 'select(.gate? == "seat-github-wait") | [.at, .agent, .reason] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl
-```
+Masters are not refused, because the wait command ends their turn while the operator may write.
 
 ##### Loops over check status
 
-A `while` or `until` loop of an eng or ci agent that reads GitHub check status is refused, with the wait to declare instead:
+A `while` or `until` loop of the same agents that reads GitHub check status is refused, with the wait to declare instead:
 
 ```text
 A loop over GitHub check status polls what the swarm already waits on. Run agentihooks swarm my-swarm wait --on checks <pr url> or <run url> and end the turn; the swarm ends the wait when the checks finish or turn red and tells you through the inbox. Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.
@@ -5698,7 +5694,7 @@ Delivered in [pull request 5237](https://github.com/the-cloud-clockwork/agentiho
 | A Codex agent keeps polling after `wait --on checks` | Read the command output for `next`. When it is missing, the wait was refused or was a bare wait; fix the target and declare it again. |
 | `gh run watch` is refused | The GitHub watch guard. Use `wait --on checks <pr url>` or `wait --on checks <run-url>`. |
 | `gh run view` is refused with `one REST call per job` | The [full run view refusal](#full-gh-run-view-refusal). Add `--json <fields>`, `--log-failed`, or `--job <job id>`; to wait for the run, declare `wait --on checks <run-url>`. |
-| A master's `gh run view` is refused while its `gh run watch` is not | Expected: the watch refusal covers eng and ci agents only, the full run view refusal covers every swarm agent. |
+| A master's `gh run view` is refused while its `gh run watch` is not | Expected: the watch refusal covers eng, ci, expert and slave agents, the full run view refusal covers every swarm agent. |
 
 ## The tick
 
