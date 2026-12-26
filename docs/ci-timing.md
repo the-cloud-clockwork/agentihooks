@@ -2371,7 +2371,7 @@ The runner image of the home runner sets carries the same limit for every job, i
 
 The reason is run [51843890460](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51843890460) of 25 December 2026: the fetch of `mutation-plan`, with no limit, sat silent for 795 seconds until the server ended it with `curl 92`, and the second try took 59 seconds. In run [51849467763](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849467763) the same fetch with the limit moved slowly for 884 seconds and was not cut.
 
-`tests/ci_checkout_stall_probe.py` runs the installed action with no limit in its environment against a local server that stalls once in the fetch, stalls once in the late file download, or sends 2000 bytes a second for over 75 seconds. It needs a runner:
+`tests/ci_checkout_stall_probe.py` runs the installed action with no limit in its environment against a local server that stalls once in the fetch, stalls once in the late file download, or sends 2000 bytes a second for over 75 seconds. On the image without the limit both stalls hung to the probe's 130 second cap, in run [51899533925](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51899533925). On the image with it both were repeated within 55 to 90 seconds and succeeded, and the slow download was not cut, in run [51913508806](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51913508806). It needs a runner:
 
 ```bash
 gh workflow run proofs.yml --ref dev -f proof=tests -f tests=tests/ci_checkout_stall_probe.py
