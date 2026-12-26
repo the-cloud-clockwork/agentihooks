@@ -1,0 +1,77 @@
+"""Status read by a hive member measures the quiet time of its own agents only, and the controller's reading keeps all."""
+
+import time
+from typing import Any
+
+import pytest
+
+from scripts.gates.progress import Progress
+from scripts.hive import auth
+from scripts.swarm.status import findings
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from tests.store_double import StoreDouble
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("status-quiet-member")]
+
+SLUG, OWN, OTHER = "sw", "m1", "m2"
+MINUTE_MS = 60_000
+
+
+def as_member(patched: pytest.MonkeyPatch, member: str) -> None:
+    patched.setenv("AGENTIHOOKS_DEPLOYMENT", "compose")
+    patched.setenv("AGENTIHOOKS_HIVE_ID", member)
+    patched.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "rediss://hive.example:6380/0")
+
+
+class Swarm:
+    """Two joined hives and the agents placed on them, each with its claimed task."""
+
+    def __init__(self) -> None:
+        self.store = RedisStore(StoreDouble())
+        self.store.create(SwarmConfig(SLUG, "/repo", 3, 0))
+        self.tasks: list[dict[str, Any]] = []
+        for member in (OWN, OTHER):
+            self.store.redis.hset(f"{auth.PREFIX}:member:{member}", mapping={"name": member, "ledger": "digest"})
+            self.store.redis.sadd(auth.INDEX, member)
+
+    def agent(self, task: str, hive: str, age: int, pushed: int | None = None) -> None:
+        """An agent started ``age`` minutes ago whose hive recorded a push ``pushed`` minutes ago, or none."""
+        now, name = int(time.time() * 1000), self.store.next_name(SLUG, "eng")
+        began = now - age * MINUTE_MS
+        self.store.start_execution(SLUG, AgentRecord(name, "eng", task, hive=hive, started_at=began))
+        self.tasks.append({"id": task, "title": task, "state": "claimed", "claimed_by": name})
+        if pushed is not None:
+            with pytest.MonkeyPatch.context() as patched:
+                as_member(patched, hive)
+                Progress(self.store.redis, SLUG).outcome(name, "push", now - pushed * MINUTE_MS)
+
+    def stale(self) -> dict[str, str]:
+        """The task of each stale claim status names, with the line status prints for it."""
+        found = findings(self.store, SLUG, self.store.config(SLUG), self.tasks, [])
+        return {row["subject"]: row["summary"] for row in found if row["kind"] == "stale claim"}
+
+
+@pytest.fixture
+def swarm() -> Swarm:
+    made = Swarm()
+    made.agent("own-quiet", OWN, age=90, pushed=40)
+    made.agent("own-pushed", OWN, age=90, pushed=5)
+    made.agent("other-pushed", OTHER, age=46, pushed=5)
+    made.agent("other-quiet", OTHER, age=50)
+    return made
+
+
+def test_a_member_names_no_stale_claim_for_an_agent_of_another_hive(
+    swarm: Swarm, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    as_member(monkeypatch, OWN)
+    assert list(swarm.stale()) == ["own-quiet"]
+
+
+def test_a_member_measures_its_own_agent_from_its_last_push(swarm: Swarm, monkeypatch: pytest.MonkeyPatch) -> None:
+    as_member(monkeypatch, OWN)
+    assert "no progress for 40 minutes" in swarm.stale()["own-quiet"]
+
+
+def test_the_controller_still_counts_the_quiet_agents_of_every_hive(swarm: Swarm) -> None:
+    assert sorted(swarm.stale()) == ["other-quiet", "own-quiet"]

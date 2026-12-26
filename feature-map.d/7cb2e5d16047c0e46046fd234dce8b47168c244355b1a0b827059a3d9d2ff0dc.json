@@ -1,0 +1,12 @@
+{
+  "id": "status-quiet-member",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-quiet-from-member",
+  "behaviour": "Swarm status read by a hive member measures the quiet time only of the agents that hive runs, since it finds no progress mark of an agent elsewhere, so it never names a stale claim from the launch of an agent on another hive. The controller, which is no member, still measures the agents of every hive.",
+  "seam": "scripts.hive.scope found_here, scripts.swarm.status quiet_claims",
+  "tests": [
+    "tests/swarm/test_status_quiet_member.py::test_a_member_names_no_stale_claim_for_an_agent_of_another_hive",
+    "tests/swarm/test_status_quiet_member.py::test_a_member_measures_its_own_agent_from_its_last_push",
+    "tests/swarm/test_status_quiet_member.py::test_the_controller_still_counts_the_quiet_agents_of_every_hive"
+  ]
+}
