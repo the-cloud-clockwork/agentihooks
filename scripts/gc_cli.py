@@ -155,6 +155,12 @@ def _scratch_rm(name: str) -> int:
     return 0
 
 
+def _landed(repo: Path, branches: list[str], act: bool) -> int:
+    for name, said in landed.drop(repo, branches, act).items():
+        print(f"{name}: {said}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     args = _parser().parse_args(argv)
     if args.command == "lease":
@@ -170,9 +176,7 @@ def main(argv: list[str]) -> int:
         print(install_timer(sys.executable, root) if args.install_timer else remove_timer())
         return 0
     if args.landed:
-        for name, said in landed.drop(Path(args.landed), args.branch, args.enforce).items():
-            print(f"{name}: {said}")
-        return 0
+        return _landed(Path(args.landed), args.branch, args.enforce)
     if args.make_room:
         root = Root("worktrees", str(Path(args.root).expanduser()), "worktrees")
         home = state_home()
