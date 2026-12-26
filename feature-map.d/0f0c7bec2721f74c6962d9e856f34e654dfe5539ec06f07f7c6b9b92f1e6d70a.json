@@ -1,0 +1,21 @@
+{
+  "id": "block-survives-silent-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-block-survives-silent-store",
+  "behaviour": "Once a block has saved the task, a step after it that meets a gone or silent message server is tried again until the one short deadline the close uses: the record that reopens the task, the claim and seat with the refund of a red dev block, the wait notices and the open inbox items. Every step is tried at least once, and the claim is never freed before its refund is taken. When the server stays silent the command still ends well and its one line names what is left; for a missing reopening record it says to run the block again, since no pass of the swarm writes it. The stop gate tries each step once, inside the time of its hook. A failure before the save stays an error and settles nothing, any other error after it still ends the command, and a second block repeats nothing.",
+  "seam": "agentihooks swarm SLUG block over the store double, cli.block_agent, the claim-stop gate and fresh_proof.CHECKS",
+  "tests": [
+    "tests/gates/test_claim_stop.py::test_a_block_by_the_stop_gate_tries_a_silent_server_once_and_is_still_logged",
+    "tests/swarm/test_block_silent_check.py::test_the_check_fails_once_a_missed_answer_ends_the_block_or_a_silent_step_goes_unnamed",
+    "tests/swarm/test_block_silent_store.py::test_a_block_whose_note_names_nothing_to_wait_for_promises_no_reopening",
+    "tests/swarm/test_block_silent_store.py::test_a_block_whose_task_is_not_saved_is_an_error_and_settles_nothing",
+    "tests/swarm/test_block_silent_store.py::test_a_red_dev_block_never_frees_the_claim_before_its_refund_is_taken",
+    "tests/swarm/test_block_silent_store.py::test_a_second_block_repeats_nothing",
+    "tests/swarm/test_block_silent_store.py::test_a_server_silent_for_every_step_is_told_in_one_line",
+    "tests/swarm/test_block_silent_store.py::test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left",
+    "tests/swarm/test_block_silent_store.py::test_a_step_the_server_never_answered_is_named_and_the_other_steps_still_run",
+    "tests/swarm/test_block_silent_store.py::test_any_other_error_after_the_save_still_ends_the_block",
+    "tests/swarm/test_block_silent_store.py::test_the_other_commands_that_block_a_task_name_what_is_left",
+    "tests/swarm/test_block_silent_store.py::test_the_same_block_again_finishes_what_a_silent_server_left"
+  ]
+}

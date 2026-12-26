@@ -504,6 +504,29 @@ def test_the_third_block_in_a_row_blocks_the_task_and_lets_the_stop_through(rig)
     assert rig.store.redis.get(f"{KEY_ROOT}:swarm:{SLUG}:stop-blocks:{ME}") is None
 
 
+@pytest.mark.feature("block-survives-silent-store")
+def test_a_block_by_the_stop_gate_tries_a_silent_server_once_and_is_still_logged(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.store import InboxStore
+    from scripts.storage.errors import StoreSilent
+
+    naps: list[float] = []
+    tries: list[str] = []
+
+    def silent(self: InboxStore) -> None:
+        tries.append("inbox")
+        raise StoreSilent("no answer")
+
+    monkeypatch.setattr("time.sleep", naps.append)
+    monkeypatch.setattr(InboxStore, "worlds", silent)
+    assert [rig.stop().allowed for _ in range(STREAK)] == [False, False, True]
+    assert rig.ledger.rows["t1"]["state"] == "blocked"
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert (len(tries), naps) == (2, [])
+    assert [(row["gate"], row["kind"]) for row in rig.rows()] == [("claim-stop", "blocked")]
+
+
 @pytest.mark.parametrize("scope", ["session", "agent", "task"])
 def test_a_lift_clears_prior_stops_and_expiry_requires_three_new_stops(rig, tmp_path, monkeypatch, scope):
     from scripts.gates import lift
