@@ -171,11 +171,12 @@ def _blocked(record: dict[str, Any]) -> set[str]:
 
 
 def _outcomes(
-    record: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str]
+    record: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str], root: Path
 ) -> tuple[set[str], set[str]]:
     hit, cause = dep_manifest.invalidated(record["manifest"], changed)
     if cause is None:
         hit |= dep_names.readers(record["manifest"], changed, tree)
+        hit |= dep_manifest.relisted(record["manifest"], root, "HEAD")
     known = _nodes(record["manifest"]["tests"])
     valid = known - _nodes(hit)
     blocked = _blocked(record)
@@ -199,7 +200,7 @@ def _evaluate(
             summary = {key: record[key] for key in ("run", "attempt", "commit", "head")}
             if TREE not in cache:
                 cache[TREE] = dep_names.sources(Path(root), "HEAD")
-            usable.append((summary, *_outcomes(record, changed, cache[TREE])))
+            usable.append((summary, *_outcomes(record, changed, cache[TREE], Path(root))))
     if missing:
         raise Barrier(f"commit {missing[0]} could not be fetched", unfetched.union(*(v for _, _, v in usable)))
     return usable

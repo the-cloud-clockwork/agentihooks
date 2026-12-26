@@ -352,11 +352,8 @@ def _isolate_real_user_paths(
     forget_store_client()
     monkeypatch.setattr("scripts.gates.modes.CACHE_S", 0)
     monkeypatch.setenv("REDIS_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
-    for _prefixed in (
-        "hooks._redis._KEY_PREFIX",
-        "hooks.observability.event_relay.STREAM_KEY_PREFIX",
-    ):
-        monkeypatch.setattr(_prefixed, swarm_v2_isolation.RUN_PREFIX)
+    monkeypatch.setattr("hooks._redis._KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
+    monkeypatch.setattr("hooks.observability.event_relay.STREAM_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
     # The workbench shell and ~/.agentihooks/*.env carry the live collector and
     # Langfuse settings; only real sessions may report to them.
     for _telemetry in (
@@ -376,7 +373,10 @@ def _isolate_real_user_paths(
         "LANGFUSE_HOST",
     ):
         monkeypatch.delenv(_telemetry, raising=False)
-    monkeypatch.setattr("hooks.config.OTEL_LANGFUSE_ENABLED", False)
+    from hooks import config as bound_config
+    from hooks.context import enforcement
+
+    monkeypatch.setattr(bound_config, "OTEL_LANGFUSE_ENABLED", False)
     for _bound in (
         "OTEL_LANGFUSE_ENDPOINT",
         "OTEL_LANGFUSE_HOST_HEADER",
@@ -385,7 +385,7 @@ def _isolate_real_user_paths(
         "BRAIN_URL",
         "BRAIN_HTTP_TOKEN",
     ):
-        monkeypatch.setattr(f"hooks.config.{_bound}", "")
+        monkeypatch.setattr(bound_config, _bound, "")
 
     # hooks.config binds AGENTIHOOKS_HOME at import, so these would otherwise run
     # the operator's real condition scripts and write the real cache and counters.
@@ -433,7 +433,7 @@ def _isolate_real_user_paths(
         ("_delivery_path", "enforcement_delivery_state.json"),
         ("_store_path", "enforcements.json"),
     ):
-        monkeypatch.setattr(f"hooks.context.enforcement.{_name}", lambda f=_file: fake_state_dir / f)
+        monkeypatch.setattr(enforcement, _name, lambda f=_file: fake_state_dir / f)
     from scripts import ttl
 
     monkeypatch.setattr("hooks.context.enforcement._now_ms", lambda: ttl.SHIPPED_AT_MS + ttl.DAY_MS)

@@ -261,7 +261,10 @@ def main(argv: list[str] | None = None) -> int:
                 manifest,
                 changed,
                 run_id,
-                lambda: dep_names.readers_at(manifest, changed, args.repo, args.head),
+                lambda: (
+                    dep_names.readers_at(manifest, changed, args.repo, args.head)
+                    | dep_manifest.relisted(manifest, args.repo, args.head)
+                ),
             )
             args.out.write_text(json.dumps(chosen))
             reused = len(chosen["tests"])

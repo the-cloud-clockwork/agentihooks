@@ -152,21 +152,30 @@ def test_a_test_that_reads_outside_the_repository_keeps_its_mark(tmp_path: Path)
 
 @pytest.mark.feature("dep-marks-what-a-test-does")
 @pytest.mark.parametrize("listed", ["os.listdir('pages')", "list(Path('pages').iterdir())", "glob.glob('pages/*')"])
-def test_a_test_that_lists_a_repository_folder_keeps_its_mark(tmp_path: Path, listed: str) -> None:
+def test_a_listed_repository_folder_is_recorded_by_name_without_a_mark(tmp_path: Path, listed: str) -> None:
+    root = tmp_path / "repository"
     modules = {
         "pages/one.md": "x",
+        "lister.py": "from pathlib import Path\nNAMES = list(Path('.').glob('*.md'))\n",
         "test_sample.py": (
             "import glob, os\nfrom pathlib import Path\n"
             f"def test_lists():\n    assert {listed}\n"
             "def test_own(tmp_path):\n    assert os.listdir(tmp_path) == []\n"
             "def test_imports():\n    import json.tool\n"
+            "def test_descriptor():\n    held = os.open('pages', os.O_RDONLY)\n    assert os.listdir(held)\n"
         ),
+        "test_module.py": "import lister\ndef test_module():\n    assert lister.NAMES == []\n",
     }
-    assert marks(tmp_path / "repository", modules, TMPDIR=str(tmp_path)) == {
-        "test_lists": [("listing", "test_sample.py")],
+    assert marks(root, modules, TMPDIR=str(tmp_path)) == {
+        "test_lists": [],
         "test_own": [],
         "test_imports": [],
+        "test_descriptor": [("listing", "test_sample.py")],
+        "test_module": [],
     }
+    [report] = (root / "inputs").glob("*.jsonl")
+    files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
+    assert (files["test_lists"], files["test_module"], files["test_own"]) == (["pages/"], ["./"], [])
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")

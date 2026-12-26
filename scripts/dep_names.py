@@ -8,10 +8,8 @@ Code that names a module and one of ANY_NAME can read any name of it.
 """
 
 import ast
-import io
 import re
 import subprocess
-import tarfile
 from collections import defaultdict
 from functools import cache
 from pathlib import Path, PurePosixPath
@@ -120,17 +118,19 @@ def changed_statements(old: str | None, new: str | None) -> list[Statement]:
 def sources(repo: Path, revision: str) -> dict[str, str]:
     """Return the text of every Python file under the followed trees of a revision, read without a checkout."""
 
-    def git(*args: str) -> bytes:
-        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True).stdout
+    def git(*args: str, given: bytes = b"") -> bytes:
+        return subprocess.run(["git", "-C", str(repo), *args], input=given, check=True, capture_output=True).stdout
 
-    trees = sorted(set(TREES).intersection(git("ls-tree", "--name-only", revision).decode().splitlines()))
+    listed = git("ls-tree", "-r", "-z", "--format=%(objectname) %(path)", revision, "--", *TREES).decode()
+    blobs = [entry.split(" ", 1) for entry in listed.split("\0") if entry.endswith(".py")]
+    packed = git("cat-file", "--batch", given="".join(f"{blob}\n" for blob, _ in blobs).encode())
     found: dict[str, str] = {}
-    if not trees:
-        return found
-    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", revision, *trees))) as archive:
-        for member in archive:
-            if member.name.endswith(".py") and (content := archive.extractfile(member)) is not None:
-                found[member.name] = content.read().decode("utf-8", "replace")
+    start = 0
+    for _, path in blobs:
+        header = packed.index(b"\n", start)
+        end = header + 1 + int(packed[start:header].split()[2])
+        found[path] = packed[header + 1 : end].decode("utf-8", "replace")
+        start = end + 1
     return found
 
 

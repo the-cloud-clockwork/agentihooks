@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tokenize
 from collections.abc import Callable, Iterable, Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import yaml
@@ -449,6 +449,28 @@ def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
             if named[id(files)]:
                 modules.add(test.split("::", 1)[0])
     return modules
+
+
+def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
+    """Return the names each folder of a revision holds, by the folder's name as a record writes it."""
+    held: dict[str, set[str]] = {}
+    for path in _git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", revision).split("\0"):
+        for entry in (PurePosixPath(path), *PurePosixPath(path).parents[:-1]) if path else ():
+            held.setdefault(f"{entry.parent}/", set()).add(entry.name)
+    return held
+
+
+def relisted(manifest: dict[str, Any], repo: Path, head: str) -> set[str]:
+    """Return the tests that listed a folder which holds other names at head than at the record's commit."""
+    tests: dict[str, dict[str, Any]] = manifest["tests"]
+    listed = {
+        name for files in {tuple(found["files"]) for found in tests.values()} for name in files if name[-1:] == "/"
+    }
+    if not listed:
+        return set()
+    before, after = _entries(repo, manifest["commit"]), _entries(repo, head)
+    moved = {folder for folder in listed if before.get(folder) != after.get(folder)}
+    return {test for test, found in tests.items() if not moved.isdisjoint(found["files"])}
 
 
 def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:

@@ -238,14 +238,18 @@ class DepInputs:
             self.escape(self.current[1], kind, frame)
 
     def listed(self, path: object, frame: FrameType | None) -> None:
+        """Record a repository folder whose entries the code reads, by its name and a closing separator, and mark a
+        listing through a descriptor, which names no folder."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
+        if loading(frame) or not self.origin(frame) or self.current is self.shared and not self.collecting:
+            return
         if isinstance(path, (str, bytes)) or path is None:
-            folder = os.path.abspath(os.fsdecode(path or "."))
-            if not self.kept({os.path.join(folder, "entry")}):
-                return
-        if not loading(frame):
-            self.mark("listing", frame)
+            folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
+            if self.kept({folder}):
+                self.record(folder, frame)
+            return
+        self.mark("listing", frame)
 
     def observe_metadata(self) -> None:
         from functools import partial
@@ -409,16 +413,20 @@ class DepInputs:
                 self.mark("read.outside", frame)
             if opened.endswith(".py") and test is self.shared:
                 return
-            owner = None
-            if opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
-                owner = self.importing(frame)
-            if owner is not None:
-                self.collections.setdefault(owner, [set(), set()])[0].add(opened)
-                if self.collecting:
-                    return
-            self.fixture_read(opened, frame, test[0])
+            self.record(opened, frame)
+
+    def record(self, opened: str, frame: FrameType | None) -> None:
+        """Count a path as an input of the module whose top level code reads it, or of the test or fixture that runs."""
+        owner = None
+        if opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
+            owner = self.importing(frame)
+        if owner is not None:
+            self.collections.setdefault(owner, [set(), set()])[0].add(opened)
             if self.collecting:
-                self.loose.add(opened)
+                return
+        self.fixture_read(opened, frame, self.current[0])
+        if self.collecting:
+            self.loose.add(opened)
 
     def fixture_read(self, opened: str, frame: FrameType | None, reads: set[str]) -> None:
         owners = self.fixture_owners(frame) if opened.startswith(self.roots) else []
@@ -603,14 +611,14 @@ class DepInputs:
             if relative.endswith(".pyc") or relative.startswith(SKIPPED) or "__pycache__" in relative:
                 continue
             if not Path(full).is_relative_to(self.folder):
-                kept[full] = relative
+                kept[full] = relative or "./"
         return kept
 
     def file(self, path: str, checked: dict[str, bool] | None = None) -> bool:
         if checked is not None and path in checked:
             return checked[path]
         try:
-            found = stat.S_ISREG(self.stat(path).st_mode)
+            found = (stat.S_ISDIR if path.endswith(os.sep) else stat.S_ISREG)(self.stat(path).st_mode)
         except (OSError, ValueError):
             found = False
         if checked is not None:

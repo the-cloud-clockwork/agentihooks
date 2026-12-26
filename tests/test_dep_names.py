@@ -132,6 +132,32 @@ def _git(root: Path, *args: str) -> str:
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+def test_a_listed_folder_reruns_its_test_only_when_it_holds_other_names(tmp_path: Path) -> None:
+    for path in ("README.md", "pages/one.md", "pages/deep/two.md"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("x")
+    _git(tmp_path, "init", "-q")
+
+    def commit() -> str:
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, "commit", "-qm", "step")
+        return _git(tmp_path, "rev-parse", "HEAD")
+
+    listed = {"root": "./", "pages": "pages/", "deep": "pages/deep/", "gone": "absent/"}
+    tests = {name: {"units": [], "files": [folder], "escapes": False} for name, folder in listed.items()}
+    manifest: dict[str, Any] = {"commit": commit(), "units": [], "tests": tests}
+    (tmp_path / "pages/one.md").write_text("changed")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == set()
+    (tmp_path / "pages/deep/three.md").write_text("x")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep"}
+    (tmp_path / "pages/new").mkdir()
+    (tmp_path / "pages/new/four.md").write_text("x")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep", "pages"}
+    (tmp_path / "README.md").unlink()
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep", "pages", "root"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

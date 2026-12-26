@@ -52,10 +52,16 @@ def _blob(tree: Mapping[str, bytes], path: str) -> str | None:
     return hashlib.sha256(content).hexdigest() if content is not None else None
 
 
+def _listing(tree: Mapping[str, bytes], folder: str) -> str:
+    """Return the hash of the names a folder of the tree holds, for a record that names the folder it listed."""
+    prefix = "" if folder == "./" else folder
+    return _digest(sorted({path[len(prefix) :].split("/", 1)[0] for path in tree if path.startswith(prefix)}))
+
+
 def _cached_blob(tree: Mapping[str, bytes], path: str, cache: dict[str, str | None]) -> str | None:
     """Return _blob(tree, path), hashing a given path at most once per cache."""
     if path not in cache:
-        cache[path] = _blob(tree, path)
+        cache[path] = _listing(tree, path) if path.endswith("/") else _blob(tree, path)
     return cache[path]
 
 
