@@ -5033,7 +5033,8 @@ other content is never used. The pod keeps the newest four.
 A walk over other content parses only the files that changed. The runner keeps what the walk reads from each source file
 (its imports, its text constants, its folder scans and whether it loads a module under a computed name) as a line of
 `modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
-What those facts mean in a tree is worked out on every walk. A line that cannot be read is made again. The file keeps to
+What those facts mean in a tree is worked out on every walk, where folder scans that find the same files are matched
+once: the folders the tree holds, whether the scan lists modules and else its pattern decide what it finds. A line that cannot be read is made again. The file keeps to
 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
 (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.

@@ -14,7 +14,7 @@ import json
 import sys
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,6 +70,15 @@ def decoded(text: str) -> Facts | None:
         return Facts(tuple(names), tuple(loaded), tuple(texts), calls, computed)
     except (ValueError, TypeError):
         return None
+
+
+def alike(scan: Scan, names: Iterable[str], resources: dict[str, set[str]]) -> Scan:
+    """Return the one scan that stands for all that find the same files of this tree as the scan of a source file that
+    imports names: only the folders the tree has, whether it lists modules and else its pattern decide what it finds."""
+    folders = {*scan.folders, *(name.replace(".", "/") + "/" for name in (names if scan.packaged else ()))}
+    listing = scan.kind in ("iter_modules", "walk_packages")
+    held = tuple(sorted(folder for folder in folders if folder in resources))
+    return Scan("iter_modules" if listing else "glob", held, False, None if listing else scan.pattern)
 
 
 class KeptFacts:
@@ -171,7 +180,8 @@ class KeptInputs(StatsInputs):
 
     @step("module facts")
     def _read(self, content: dict[str, str | None], file: Path) -> None:
-        """Read each module into the records the walk takes, parsing those alone whose facts file does not hold."""
+        """Read each module into the records the walk takes, parsing those alone whose facts file does not hold and
+        matching the scans that find the same files once."""
         kept = KeptFacts(file)
         every = set(self.modules.values())
         matches: Matches = {}
@@ -180,7 +190,8 @@ class KeptInputs(StatsInputs):
             found = named_files(facts, self.modules, self.resources)
             unresolved: list[ast.AST] = [ast.Pass()] if facts.computed else []
             self.records[False][path] = (fingerprint, found | every if facts.computed else found, unresolved)
-            self.discovered[path] = scanned(facts.scans, facts.names, self.resources, matches)
+            scans = {alike(scan, facts.names, self.resources) for scan in facts.scans}
+            self.discovered[path] = scanned(scans, (), self.resources, matches)
         kept.save()
 
     @step("tree hashes")
