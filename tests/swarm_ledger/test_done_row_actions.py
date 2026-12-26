@@ -1,5 +1,6 @@
 import pytest
 
+from tests.swarm_ledger.chrome import launch
 from tests.swarm_ledger.ledger_page import fulfill_events, is_events, ledger_state, loaded, serve_modules, shell_html
 
 URL = "http://ledger.test/done-rows"
@@ -34,7 +35,7 @@ def browser():
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
-            chromium = pw.chromium.launch()
+            chromium = launch(pw)
         except Exception as exc:
             pytest.skip(f"no chromium: {exc}")
         yield chromium

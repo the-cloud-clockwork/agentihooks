@@ -1,5 +1,6 @@
 import pytest
 
+from tests.swarm_ledger.chrome import launch
 from tests.swarm_ledger.ledger_page import ledger_state, shell_html, show
 
 DOC = {"title": "Caps columns", "overview": "o", "phases": []}
@@ -11,7 +12,7 @@ def browser():
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
-            chromium = pw.chromium.launch()
+            chromium = launch(pw)
         except Exception as exc:
             pytest.skip(f"no chromium: {exc}")
         yield chromium

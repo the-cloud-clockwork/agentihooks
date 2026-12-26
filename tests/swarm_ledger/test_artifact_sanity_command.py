@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_ledger import artifact_sanity as sanity
+from tests.swarm_ledger.chrome import launch
 from tests.swarm_ledger.test_artifact_sanity import AUDIT, NARROW, WIDE, page_folder
 
 
@@ -12,7 +13,7 @@ def browsers_path():
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
-            pw.chromium.launch().close()
+            launch(pw).close()
         except Exception as exc:
             pytest.skip(f"no chromium: {exc}")
         return str(Path(pw.chromium.executable_path).parents[2])

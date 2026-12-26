@@ -478,6 +478,8 @@ def record(
 ) -> list:
     from playwright.sync_api import sync_playwright
 
+    from tests.swarm_ledger.chrome import launch
+
     hidden = hidden or {}
     named = named or {}
     results = []
@@ -486,7 +488,7 @@ def record(
     with ExitStack() as stack:
         url = serve(root, folder, stack)
         pw = stack.enter_context(sync_playwright())
-        browser = pw.chromium.launch()
+        browser = launch(pw)
         stack.callback(browser.close)
         context = browser.new_context(viewport=VIEWPORT, locale="en-US", timezone_id="UTC")
         import ledger_server

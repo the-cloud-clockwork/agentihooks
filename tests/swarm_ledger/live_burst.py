@@ -20,6 +20,7 @@ from typing import Any
 
 from scripts.swarm_ledger import ledger_closed
 from scripts.swarm_ledger.events.patch import diff
+from tests.swarm_ledger.chrome import launch
 from tests.swarm_ledger.ledger_page import served_ledger, shell_html, show
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "ledger-2026-11-09.json.gz"
@@ -205,7 +206,7 @@ def measure(args: argparse.Namespace) -> dict:
     state = seeded(args.comments)
     patches = changes(state, args.changes, args.seed)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = launch(pw)
         page, cdp = opened(browser, args.throttle)
         if args.profile:
             cdp.send("Profiler.enable")
