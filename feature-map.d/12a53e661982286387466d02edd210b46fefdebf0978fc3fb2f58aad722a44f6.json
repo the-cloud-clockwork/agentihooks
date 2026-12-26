@@ -2,10 +2,13 @@
   "id": "lab-unit-imports-graded-project",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
-  "behaviour": "A CI lab test unit and every process it starts import hooks, scripts and profiles from the tree the unit grades, also from another folder or from a partial copy of the project, and find no copy of them in site packages. The shared venv keeps its own files.",
+  "behaviour": "A CI lab test unit and every process it starts import hooks, scripts and profiles from the tree the unit grades, also from another folder or from a partial copy of the project, and find no copy of them in site packages. A partial copy is filled no deeper than an editable install fills it: a missing package or module directly under hooks, scripts or profiles is found, a module missing from a nested package of the copy is not. The shared venv keeps its own files.",
   "seam": "scripts.ci_lab.run_tests.run over a venv that holds an older copy of the project",
   "tests": [
     "tests/ci_lab/test_graded_project.py::test_a_unit_and_its_children_import_the_project_from_the_graded_tree",
-    "tests/ci_lab/test_graded_project.py::test_a_console_script_of_the_venv_runs_the_graded_code_in_a_unit"
+    "tests/ci_lab/test_graded_project.py::test_a_console_script_of_the_venv_runs_the_graded_code_in_a_unit",
+    "tests/ci_lab/test_graded_project.py::test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it",
+    "tests/ci_lab/test_graded_project.py::test_the_registered_check_tells_the_depth_the_finder_fills",
+    "tests/ci_lab/test_graded_project.py::test_the_registered_check_fails_once_the_finder_fills_less_or_more"
   ]
 }

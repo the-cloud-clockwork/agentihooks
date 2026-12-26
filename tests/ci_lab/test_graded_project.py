@@ -5,7 +5,9 @@ from pathlib import Path
 import coverage
 import pytest
 
-from scripts.ci_lab import run_tests
+from scripts.ci_lab import run_tests, venvs
+from scripts.feature_checks import lab_finder_depth
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, _venv, bubblewrap
 
 __all__ = ["bubblewrap"]
@@ -54,6 +56,49 @@ def test_a_unit_and_its_children_import_the_project_from_the_graded_tree(tmp_pat
     assert (verdict.outcome, verdict.attempts, len(verdict.durations)) == ("passed", 1, 3), verdict.log.read_text()
     assert (purelib / "scripts" / "graded.py").read_text() == "VALUE = 'image'\n"
     assert sorted(path.name for path in purelib.iterdir() if "graded" in path.name) == []
+
+
+NESTED = """import subprocess
+import sys
+
+
+def test_a_nested_package_of_a_partial_copy_is_not_filled_from_the_tree(tmp_path):
+    (tmp_path / "scripts" / "lab").mkdir(parents=True)
+    (tmp_path / "scripts" / "__init__.py").write_text("")
+    (tmp_path / "scripts" / "lab" / "__init__.py").write_text("")
+    command = [sys.executable, "-c", "from scripts import graded; import scripts.lab.nested"]
+    ran = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert "No module named 'scripts.lab.nested'" in ran.stderr
+"""
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+def test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it(tmp_path: Path) -> None:
+    venv, _ = _venv(tmp_path)
+    test = "tests/test_nested.py"
+    empty = dict.fromkeys(("scripts/__init__.py", "scripts/graded.py", "scripts/lab/__init__.py"), "")
+    files = {test: NESTED, **empty, "scripts/lab/nested.py": ""}
+
+    verdict = run_tests.run((test,), _tree(tmp_path / "tree", files), venv, 1, _lab(tmp_path, _manifest({}), {}))
+
+    assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+def test_the_registered_check_tells_the_depth_the_finder_fills() -> None:
+    assert fresh_proof.CHECKS["lab-finder-as-editable-install"] is lab_finder_depth.as_an_editable_install
+    assert lab_finder_depth.as_an_editable_install()
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+@pytest.mark.parametrize("depth", [2, 4], ids=["no child", "any depth"])
+def test_the_registered_check_fails_once_the_finder_fills_less_or_more(
+    monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    source = venvs.FINDER_SOURCE.replace("len(parts) < 3", f"len(parts) < {depth}")
+    assert source != venvs.FINDER_SOURCE
+    monkeypatch.setattr(venvs, "FINDER_SOURCE", source)
+    assert not lab_finder_depth.as_an_editable_install()
 
 
 NAMED = """import subprocess
