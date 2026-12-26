@@ -11,6 +11,10 @@ BASE = "b" * 40
 LAB = "https://lab:8800"
 
 
+def _accepted(subject: str, event: object) -> bool:
+    return True
+
+
 def open_port() -> bool:
     """Whether a relayed check run and the line a pusher reads both link the grade on the metrics port."""
     from scripts.ci_lab import contract, relay
@@ -28,7 +32,7 @@ def open_port() -> bool:
         post_receive.LAB_URL: LAB,
     }
     pushed: Iterable[str] = [f"{'0' * 40} {HEAD} refs/grade/probe"]
-    events: Any = SimpleNamespace(publish=lambda subject, event: True)
+    events: Any = SimpleNamespace(publish=_accepted)
     printed = StringIO()
     post_receive.run(pushed, environ, events, lambda sha: BASE, printed)
     linked = relay.output(cast(State, state), "lint", LAB).details
