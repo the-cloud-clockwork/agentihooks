@@ -163,7 +163,7 @@ def hives(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(terminate_agent, "herdr_pane", pane_of)
     monkeypatch.setattr(herdr_host, "_cli", machine.herdr)
     store.redis.sadd(registry.INDEX, THERE)
-    runtime = HerdrRuntime(herdr=Mock(side_effect=RuntimeError("the pane is on another hive")))
+    runtime: Any = HerdrRuntime(herdr=Mock(side_effect=RuntimeError("the pane is on another hive")))
     runtime.hive = reports.Reports(store.redis)
     return Hives(store, tasks(("t1", "eng")), runtime, master, machine, monkeypatch)
 
