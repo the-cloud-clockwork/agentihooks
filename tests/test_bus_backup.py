@@ -18,6 +18,7 @@ from nats.js import JetStreamContext, api
 from hooks.memory import archive
 from scripts import bus_backup
 from scripts.cli_delegates import delegated_cli
+from scripts.events import nats_batch
 from tests.events import nats_server
 
 pytestmark = pytest.mark.unit
@@ -79,7 +80,12 @@ def source(tmp_path: Path) -> Iterator[str]:
     calls = (*calls, "$JS.API.CONSUMER.DELETE.{}.*", "$JS.FC.{}.>")
     allowed = [call.format(name) for call in calls for name in NAMES]
     permissions = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX_BACKUP.>"]}}
-    users = [{"user": "admin", "password": LOGIN}, {"user": "backup", "password": LOGIN, "permissions": permissions}]
+    single = {**permissions, "publish": {"allow": [subject for subject in allowed if ".STREAM." in subject]}}
+    users = [
+        {"user": "admin", "password": LOGIN},
+        {"user": "backup", "password": LOGIN, "permissions": permissions},
+        {"user": "single", "password": LOGIN, "permissions": single},
+    ]
     settings = {
         "jetstream": {"store_dir": str(tmp_path / "source"), "max_file_store": nats_server.STORE_LIMIT},
         "authorization": {"users": users},
@@ -147,6 +153,17 @@ def test_a_run_stores_a_copy_restores_it_and_ends_ok(live: Bucket, capsys: pytes
     assert lines[-1].endswith(" restored, 2 streams, 3 messages")
     assert live.objects
     assert all(key.startswith("message-server/") for key in live.objects)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_login_the_server_refuses_a_reader_still_gets_a_whole_copy(
+    source: str, live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://single:{LOGIN}@{source}")
+    monkeypatch.setattr(nats_batch, "TIMEOUT_S", 0.5)
+    code, lines = _ended(capsys, "run")
+    assert (code, lines[:-1]) == (0, COUNTS)
+    assert lines[-1].endswith(" restored, 2 streams, 3 messages")
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

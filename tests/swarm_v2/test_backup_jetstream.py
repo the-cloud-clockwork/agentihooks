@@ -496,9 +496,13 @@ def test_a_login_that_may_make_no_reader_copies_one_message_at_a_time(
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
-@pytest.mark.parametrize("silent", [1, backup_jetstream.TRIES])
+@pytest.mark.parametrize(
+    ("silent", "given", "singles"),
+    [(1, 5, 1), (backup_jetstream.TRIES, 2 + backup_jetstream.TRIES, 3)],
+    ids=["once", "for good"],
+)
 def test_a_reader_that_falls_silent_is_made_again_after_its_last_message(
-    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch, silent: int
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch, silent: int, given: int, singles: int
 ) -> None:
     whole = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
     read = nats_batch._numbered  # pyright: ignore[reportPrivateUsage]
@@ -512,12 +516,43 @@ def test_a_reader_that_falls_silent_is_made_again_after_its_last_message(
         return await read(*args)
 
     monkeypatch.setattr(nats_batch, "_numbered", stopping)
-    if silent == backup_jetstream.TRIES:
-        with pytest.raises(TimeoutError):
-            backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
-    else:
-        assert backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS]) == whole
-    assert calls == (2 + silent if silent == backup_jetstream.TRIES else 5)
+    asked = _counted(monkeypatch)
+    assert backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS]) == whole
+    assert (calls, len(asked)) == (given, singles)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_record_rewritten_while_the_reader_sends_is_kept_once_as_its_newest(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = nats_batch._numbered  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    async def rewriting(js: JetStreamContext, *args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await js.publish(f"$KV.{BUCKET}.alpha", b"newest")
+        return await read(js, *args)
+
+    monkeypatch.setattr(nats_batch, "_numbered", rewriting)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [STATE])
+    monkeypatch.undo()
+    records = _records(store, _manifest(store, set_id)["streams"][STATE])
+    assert [record["seq"] for record in records] == [5, 6, 7]
+    assert base64.b64decode(records[-1]["data"]) == b"newest"
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_part_of_a_copy_ends_when_its_data_is_large_enough(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_jetstream, "CHUNK_BYTES", 13)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    chunks = _manifest(store, set_id)["streams"][EVENTS]["chunks"]
+    assert [len(json.loads(store.get(digest))) for digest in chunks] == [2, 2]
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
 
 
 async def _repeated(url: str) -> None:
