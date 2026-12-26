@@ -11,7 +11,7 @@ from scripts.swarm.status import findings
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("status-quiet-member")]
+pytestmark = pytest.mark.unit
 
 SLUG, OWN, OTHER = "sw", "m1", "m2"
 MINUTE_MS = 60_000
@@ -61,6 +61,7 @@ def swarm() -> Swarm:
     return made
 
 
+@pytest.mark.feature("status-quiet-member")
 def test_a_member_names_no_stale_claim_for_an_agent_of_another_hive(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -68,10 +69,12 @@ def test_a_member_names_no_stale_claim_for_an_agent_of_another_hive(
     assert list(swarm.stale()) == ["own-quiet"]
 
 
+@pytest.mark.feature("status-quiet-member")
 def test_a_member_measures_its_own_agent_from_its_last_push(swarm: Swarm, monkeypatch: pytest.MonkeyPatch) -> None:
     as_member(monkeypatch, OWN)
     assert "no progress for 40 minutes" in swarm.stale()["own-quiet"]
 
 
+@pytest.mark.feature("status-quiet-member")
 def test_the_controller_still_counts_the_quiet_agents_of_every_hive(swarm: Swarm) -> None:
     assert sorted(swarm.stale()) == ["other-quiet", "own-quiet"]
