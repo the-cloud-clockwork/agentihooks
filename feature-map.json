@@ -15650,7 +15650,7 @@
       "id": "operator-presence-automated-prompts",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-presence-cron-prompts",
-      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
+      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present. Inbox mail carries no line once the session was told the whole note.",
       "seam": "operator_words.typed, operator_mode.notice and operator_mode.automated_told on UserPromptSubmit, operator_mode.reset on SessionStart, scheduled_prompts.record on PostToolUse",
       "tests": [
         "tests/context/test_scheduled_prompts.py::test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_presence",
@@ -15661,6 +15661,7 @@
         "tests/context/test_scheduled_prompts.py::test_a_cron_inside_the_quiet_window_is_still_automated",
         "tests/context/test_scheduled_prompts.py::test_a_swarm_worker_starts_off_and_a_cron_keeps_it_off",
         "tests/context/test_scheduled_prompts.py::test_a_standalone_session_keeps_the_operator_present_and_gets_no_automated_notice",
+        "tests/context/test_scheduled_prompts.py::test_inbox_mail_carries_the_whole_note_when_it_comes_first_and_no_line_after",
         "tests/context/test_scheduled_prompts.py::test_a_cron_prompt_is_never_recorded_as_the_operator_words",
         "tests/context/test_scheduled_prompts.py::test_only_scheduler_tools_with_a_prompt_are_recorded_and_the_newest_are_kept",
         "tests/context/test_scheduled_prompts.py::test_an_unreadable_record_counts_no_prompt_as_scheduled",

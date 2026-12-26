@@ -11,6 +11,7 @@
     "tests/test_mcp_disclosure.py::test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay",
     "tests/test_mcp_disclosure.py::test_a_home_of_seven_hundred_resources_is_listed_in_one_answer",
     "tests/test_mcp_disclosure.py::test_the_listing_tool_gives_pages_of_fifty",
-    "tests/test_mcp_disclosure.py::test_a_bundle_layer_overrides_what_the_package_serves"
+    "tests/test_mcp_disclosure.py::test_a_bundle_layer_overrides_what_the_package_serves",
+    "tests/test_mcp_disclosure.py::test_a_skill_that_holds_a_link_is_left_out"
   ]
 }
