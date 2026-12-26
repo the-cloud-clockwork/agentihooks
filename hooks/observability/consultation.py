@@ -5,9 +5,11 @@ import os
 import sqlite3
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from functools import wraps
 from pathlib import Path
+from typing import ParamSpec
 from uuid import uuid4
 
 from hooks.connectors import brain
@@ -30,6 +32,7 @@ CHOICES = {
 OPAQUE = {"session", "task", "context", "lesson", "incident"}
 SEARCH_TOOLS = {"kb_search", "kb_brief", "brain_search_arcs"}
 LOG = logging.getLogger(__name__)
+P = ParamSpec("P")
 
 
 class Metrics:
@@ -167,9 +170,9 @@ def runtime_namespace() -> Namespace:
     return replace(project_cache.namespace(), project=identity.project_id if identity else "unknown")
 
 
-def _best_effort(function):
+def _best_effort(function: Callable[P, None]) -> Callable[P, None]:
     @wraps(function)
-    def observe(*args, **kwargs):
+    def observe(*args: P.args, **kwargs: P.kwargs) -> None:
         try:
             function(*args, **kwargs)
         except (
@@ -212,6 +215,7 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
         bound = task_context.binding(swarm, task)
         if not bound or (receipt and not check(receipt, bound, time.time())):
             return
+    known = receipt["result"] if outcome == "deduplicated" and not pack else "missing"
     _delivered_event(
         session,
         task,
@@ -219,8 +223,14 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
         purpose,
         pack_bytes=len((pack or "").encode()),
         outcome=outcome,
-        retrieval=task_context.classify(pack) if pack else "missing",
+        retrieval=task_context.classify(pack) if pack else known,
     )
+
+
+def _connector(session: str, pack: str | None, purpose: str) -> None:
+    from hooks.context import task_context
+
+    task_context.connector_told(session, pack, purpose)
 
 
 def _delivered_event(
@@ -273,4 +283,5 @@ def _search(payload: dict) -> None:
 
 
 delivery = _best_effort(_delivery)
+connector = _best_effort(_connector)
 search = _best_effort(_search)

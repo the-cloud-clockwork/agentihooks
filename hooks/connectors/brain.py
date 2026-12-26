@@ -3,8 +3,12 @@ a home. What is here goes with that adapter."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from hooks import config
 from hooks.connectors.settings import settings
 
 if TYPE_CHECKING:
@@ -32,6 +36,13 @@ def served(caller: Caller | None = None) -> bool:
     from hooks.connectors import host
 
     return host.loads(NAME)
+
+
+def feed_file() -> Path:
+    """Where the brain connector keeps the feed it last read well; it leaves the file alone while the brain is away."""
+    source = config.BRAIN_URL.strip() or str(Path(config.BRAIN_SOURCE_PATH).expanduser())
+    name = hashlib.sha256(json.dumps([source, "feed"]).encode()).hexdigest()
+    return Path(config.AGENTIHOOKS_HOME) / "brain" / "connector" / f"{name}.json"
 
 
 def left_out(caller: Caller) -> str:

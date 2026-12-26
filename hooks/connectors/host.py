@@ -40,9 +40,11 @@ class Caller:
 
 @dataclass
 class Said:
-    """What connectors said at one moment: text for the session, ids of new broadcasts, and who failed and how."""
+    """What connectors said at one moment: text for the session, the same by connector for each that answered, ids of
+    new broadcasts, and who failed and how."""
 
     texts: list[Text] = field(default_factory=list[Text])
+    told: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     created: list[str] = field(default_factory=list[str])
     faults: dict[str, str] = field(default_factory=dict[str, str])
 
@@ -137,9 +139,11 @@ def _deliver(name: str, setting: Setting, answer: object, said: Said) -> None:
         log("connector answer left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
         return
-    said.texts += [
+    texts = [
         (KIND if block.severity == "info" else "alert", text) for block, text in blocks if text and not block.channel
     ]
+    said.texts += texts
+    said.told[name] = [text for _, text in texts]
     channelled = [(block, text) for block, text in blocks if block.channel]
     if BROADCAST_ENABLED and channelled:
         said.created += _publish(name, channelled)

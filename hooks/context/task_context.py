@@ -3,6 +3,8 @@ import os
 import time
 from pathlib import Path
 
+from hooks import config
+from hooks.connectors import brain
 from hooks.context import project_cache
 from hooks.context.project_render import NO_MEMORY
 from hooks.targets import current_target
@@ -138,8 +140,26 @@ def offer(
     return pack
 
 
+def connector_told(session_id: str, pack: str | None, purpose: str) -> None:
+    """Record what the brain connector told the session: None when it failed, empty when it had nothing new."""
+    if pack:
+        bound = binding(os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_SWARM_TASK"))
+        if bound:
+            _consult(session_id, bound, pack, time.time())
+        _record(current_target(), "delivered", session_id, pack, purpose)
+    elif pack is not None and purpose == "refresh" and consultation(session_id):
+        _record(current_target(), "deduplicated", session_id, pack, purpose)
+    elif config.BRAIN_ENABLED:
+        from hooks.observability import consultation as metrics
+
+        metrics.delivery(session_id, None, "missing", purpose)
+
+
 def deliver_pending(session_id: str, event: str) -> str | None:
-    return offer(session_id, event, project_cache.take_project_context(session_id))
+    pack = project_cache.take_project_context(session_id)
+    if pack is None and brain.served():
+        return None
+    return offer(session_id, event, pack)
 
 
 def restart(session_id: str) -> None:
