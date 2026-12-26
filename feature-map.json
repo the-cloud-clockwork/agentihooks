@@ -19325,6 +19325,11 @@
       "id": "coverage-stability-installs-locked-coverage-first",
       "reason": "The Coverage stability workflow is gone: it read only the first parts of a merge queue run, so it named lines that did run, and since work lands on dev by direct push no commit has two gate runs to compare. The coverage checks before main read every part.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3214"
+      },
+      {
+      "id": "feature-suite-pull-request-tier",
+      "reason": "No pull request run starts the feature suite any more; the gate to main runs it on every release candidate as a job of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
     }
   ]
 }
