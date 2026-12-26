@@ -478,12 +478,14 @@ jobs:
             done
             semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}" || code=$?
           fi
+          slow="$RUNNER_TEMP/slow-patterns.jsonl"
+          (cd "$RUNNER_TEMP/grader" && python -m scripts.slow_patterns --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$slow" || code=$?
           found="$RUNNER_TEMP/own-rules.jsonl"
           for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json" "$RUNNER_TEMP/semgrep-tests.json"; do
             if [[ -s "$report" ]]; then
               jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
-          done | sort -u > "$found"
+          done | cat - "$slow" | sort -u > "$found"
           jq -r '"::error file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
           {
             echo "### Our own Semgrep rules"
