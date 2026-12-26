@@ -31,6 +31,7 @@ NO_MASTER_LOGIN = (
     "no open hive offers a master a claude ai login slot with quota left; "
     "sign one in on a hive with agentihooks claude login --master"
 )
+SLAVE_LOGIN_WAIT = "a slave waits for the claude ai login of its master"
 LOGIN_ONLY = "login_only"
 NEEDS_WORKSTATION = "the task needs the workstation, so no remote hive takes it"
 NEEDS_CAPABILITY = "the task needs a hive with {needs}, and no hive declares it"
@@ -222,6 +223,10 @@ def master_accounts(hive: dict[str, Any], harness: str) -> list[str]:
         return [item["account"] for item in hive["master_logins"] if item["harness"] == harness]
     account = hive["master_login"].get(harness)
     return [account] if account else []
+
+
+def slave_wait(account: str) -> str:
+    return f"{SLAVE_LOGIN_WAIT}: {account or 'no account'} is closed or not stored on its hive"
 
 
 def hosts_login(hive: dict[str, Any]) -> bool:

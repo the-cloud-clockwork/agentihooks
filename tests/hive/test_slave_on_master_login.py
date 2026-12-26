@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.hive import launch, placement
-from scripts.swarm import resume, seat_spawn
+from scripts.swarm import resume, seat_spawn, slave_login
 from scripts.swarm.capacity import Account
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import SpawnError
@@ -20,7 +20,6 @@ from tests.swarm.test_every_master_route import _passed, _runner
 from tests.swarm.test_runtime import _resuming
 
 pytestmark = pytest.mark.unit
-FEATURE = pytest.mark.feature("slave-on-master-login")
 SEATS = ["slave@fixture", "slave-2@fixture"]
 
 
@@ -33,7 +32,7 @@ def slave_task(setup: Any, account: str, seat: str = SEATS[0]) -> dict[str, Any]
     return {"id": "slave", "seat": seat, "hive": "remote", "launch_assignment": assigned(account)}
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize("seat", SEATS)
 @pytest.mark.parametrize("account", ["current", "spare"])
 def test_a_slave_is_placed_on_the_login_of_its_master_while_workers_are_refused_there(
@@ -51,7 +50,7 @@ def test_a_slave_is_placed_on_the_login_of_its_master_while_workers_are_refused_
     assert selected.master_placement is None
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize(
     ("account", "rows"),
     [
@@ -74,7 +73,7 @@ def test_a_slave_waits_with_the_reason_and_takes_no_other_account(
     assert seat_spawn.room_refused(SpawnError(waited.reason, "unavailable"))
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 def test_a_codex_slave_keeps_its_token_slot(setup: Any) -> None:
     task = {**slave_task(setup, ""), "launch_assignment": assigned("", "codex")}
     slots = [{"harness": "codex", "account": "business", "kind": "subscription"}]
@@ -85,7 +84,7 @@ def test_a_codex_slave_keeps_its_token_slot(setup: Any) -> None:
     assert (selected.account.name, selected.route_kind) == ("business", "subscription")
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize("route", [{}, {"route_kind": "master-login"}, {"route_kind": "subscription"}])
 def test_a_slave_starts_on_the_slot_of_its_masters_login(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: dict[str, str]
@@ -101,7 +100,7 @@ def test_a_slave_starts_on_the_slot_of_its_masters_login(
     assert (placed.route_kind, placed.desired_route_kind) == ("interactive", None)
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize(("stored", "drained"), [({1: "other"}, False), ({}, False), ({1: "of_master"}, True)])
 def test_a_slave_is_refused_where_its_masters_login_is_missing_or_drained(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: dict[int, str], drained: bool
@@ -132,7 +131,7 @@ def dead_slave(account: str) -> AgentRecord:
     )
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 def test_a_slave_resumes_on_the_slot_of_its_masters_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import master_claude_login
 
@@ -146,7 +145,7 @@ def test_a_slave_resumes_on_the_slot_of_its_masters_login(tmp_path: Path, monkey
     assert placed.route_kind == "interactive"
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize(
     ("stored", "drained", "opens"), [("of_master", False, True), ("of_master", True, False), ("", False, False)]
 )
@@ -162,7 +161,7 @@ def test_a_slave_reopens_only_while_its_login_is_stored_and_open(
     assert opens or found.startswith(placement.SLAVE_LOGIN_WAIT)
 
 
-@FEATURE
+@pytest.mark.feature("slave-on-master-login")
 @pytest.mark.parametrize(("account", "apart"), [("of-master", False), ("moved", True)])
 def test_a_slave_does_not_reopen_on_an_account_its_master_left(account: str, apart: bool) -> None:
     store = RedisStore(StoreDouble())
@@ -171,5 +170,37 @@ def test_a_slave_does_not_reopen_on_an_account_its_master_left(account: str, apa
         "m-1", "master", "master", seat="master@proof", harness="claude", account=account, state="working"
     )
     store.put_agent("proof", lead)
-    assert bool(resume.slave_apart(store, "proof", dead_slave("of_master"))) is apart
-    assert resume.slave_apart(store, "proof", replace(dead_slave("x"), lane="eng")) == ""
+    assert bool(slave_login.apart(store, "proof", dead_slave("of_master"))) is apart
+    assert slave_login.apart(store, "proof", replace(dead_slave("x"), lane="eng")) == ""
+
+
+@pytest.mark.feature("slave-on-master-login")
+def test_the_early_check_asks_for_the_login_of_the_live_master(setup: Any) -> None:
+    task = {key: value for key, value in slave_task(setup, "").items() if key != "launch_assignment"}
+    write_hive(setup, excluded=[], ui="yes", master_logins=LOGINS)
+    waited = setup.launcher.select(setup.config, "slave", task)
+    assert waited == placement.Wait(placement.slave_wait(""))
+    lead = AgentRecord("m-1", "master", "master", seat="master@fixture", harness="claude", account="spare")
+    setup.store.put_agent("fixture", replace(lead, state="working"))
+    selected = setup.launcher.select(setup.config, "slave", task)
+    assert (selected.account.name, selected.route_kind) == ("spare", placement.MASTER_LOGIN)
+
+
+@pytest.mark.feature("slave-on-master-login")
+@pytest.mark.parametrize(
+    ("account", "route", "said"),
+    [
+        ("of_master", "master-login", ""),
+        ("of_master", "subscription", "token route"),
+        ("other", "interactive", "runs on"),
+    ],
+)
+def test_the_live_check_names_a_slave_off_the_login_of_its_master(account: str, route: str, said: str) -> None:
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("proof", "/repo", max_eng=1, max_ci=1))
+    lead = AgentRecord("m-1", "master", "master", seat="master@proof", harness="claude", account="of_master")
+    store.put_agent("proof", replace(lead, state="working"))
+    store.put_agent("proof", replace(dead_slave(account), state="working", route_kind=route))
+    found = slave_login.violations(store)
+    assert len(found) == int(bool(said))
+    assert said in "".join(found)

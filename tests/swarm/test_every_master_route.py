@@ -145,34 +145,6 @@ def test_a_backend_master_recorded_on_a_token_resumes_on_the_login(tmp_path: Pat
 
 
 @pytest.mark.feature("every-master-claude-ai-route")
-def test_a_slave_under_the_master_profile_keeps_the_account_of_its_master(tmp_path: Path) -> None:
-    runner, config, seen = _runner(tmp_path, lambda *_: ("claude", "requested"), "slave")
-    assignment = {"harness": "claude", "profile": "master", "model": "opus", "effort": "high", "account": "acct"}
-    task = {"id": "slave", "title": "proof", "seat": "slave@proof", "launch_assignment": assignment}
-    placed = runner.spawn(config, "slave", "slave@a1b2c3-0002", task)
-    assert _passed(seen[0])[:2] == ["--route", "acct"]
-    assert (placed.route_kind, placed.desired_route_kind) == ("subscription", None)
-
-
-@pytest.mark.feature("every-master-claude-ai-route")
-def test_a_resumed_slave_keeps_the_account_of_its_master(tmp_path: Path) -> None:
-    runner, config, agent, seen = _resuming(tmp_path, "c0ffee", "claude")
-    config.slug = "proof"
-    slave = replace(
-        agent,
-        name="slave@a1b2c3-0002",
-        lane="slave",
-        task="slave",
-        profile="master",
-        seat="slave@proof",
-        account="acct",
-    )
-    placed = runner.resume(config, slave, "resume")
-    assert _passed(seen["runs"][0])[:2] == ["--route", "acct"]
-    assert placed.route_kind == "subscription"
-
-
-@pytest.mark.feature("every-master-claude-ai-route")
 @pytest.mark.parametrize(("room", "reason"), [(True, ""), (False, "no free stored master login slot")])
 def test_a_backend_master_reopens_only_while_a_stored_login_has_room(
     monkeypatch: pytest.MonkeyPatch, room: bool, reason: str

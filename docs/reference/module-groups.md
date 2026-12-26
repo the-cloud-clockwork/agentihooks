@@ -289,6 +289,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Extra master seats and slave seats
 
+- `scripts/swarm`: `slave_login`
 - `scripts/swarm_v2`: `finished_seats`, `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
 
 ### Night watch and panic mode

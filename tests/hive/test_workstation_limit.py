@@ -119,7 +119,9 @@ def test_a_workstation_past_its_limit_still_refuses_no_slave_start(
     assert root_of(setup, "slave")["room"] > 0
     assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
     assert setup.launcher.reserve_room(request, selected) == ""
-    assert getattr(setup.launcher.select(setup.config, "slave", {"id": "slave"}), "hive", "") == readiness.ROOT
+    write_hive(setup, max_agents=0, excluded=[], master_login={"claude": "login"})
+    assigned = {"id": "slave", "launch_assignment": {"harness": "claude", "account": "login"}}
+    assert getattr(setup.launcher.select(setup.config, "slave", assigned), "hive", "") == readiness.ROOT
 
 
 @pytest.mark.feature("hive-workstation-limit-counts-every-session")
