@@ -14,7 +14,6 @@ from tests.ci_lab.test_scheduler_reconciliation import MERGE, NOW, FakeReader, _
 from tests.ci_lab.test_scheduler_reconciliation import lab as _lab
 
 lab = _lab
-FEATURE = "lab-searches-missed-heads-beside-the-pass"
 WAIT_S = 20.0
 
 
@@ -53,7 +52,7 @@ def deliver(run: Run, head: str, sent_ms: int) -> None:
     run.lab.inbox.pending.append(scheduler.Head(event, "feature"))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
 def test_a_slow_search_holds_no_pass_and_the_next_pass_takes_in_what_it_found(lab: Callable[..., Run]) -> None:
     reader = missed()
     run = beside(lab, reader, quiet_ms=10_000)
@@ -67,7 +66,7 @@ def test_a_slow_search_holds_no_pass_and_the_next_pass_takes_in_what_it_found(la
     assert run.tick(NOW + 4000) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
 def test_no_search_starts_while_one_runs_or_before_its_cadence(lab: Callable[..., Run]) -> None:
     reader = missed()
     run = beside(lab, reader, quiet_ms=10_000_000)
@@ -87,7 +86,7 @@ def test_no_search_starts_while_one_runs_or_before_its_cadence(lab: Callable[...
     assert run.engine.reconciliation.searching is None
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
 def test_a_head_delivered_and_graded_while_the_search_runs_is_graded_once(lab: Callable[..., Run]) -> None:
     reader = missed()
     run = beside(lab, reader)
@@ -101,7 +100,7 @@ def test_a_head_delivered_and_graded_while_the_search_runs_is_graded_once(lab: C
     assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "success")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
 def test_a_found_head_does_not_replace_a_newer_head_delivered_while_the_search_ran(lab: Callable[..., Run]) -> None:
     reader = missed()
     run = beside(lab, reader, quiet_ms=10_000)
@@ -115,7 +114,7 @@ def test_a_found_head_does_not_replace_a_newer_head_delivered_while_the_search_r
     ]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
 def test_a_store_error_of_the_search_ends_the_next_pass_and_a_later_search_finds_the_head(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
