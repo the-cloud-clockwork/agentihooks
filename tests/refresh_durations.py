@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from hooks.secrets import scan
+from scripts.docs_sanity import TOKENS
 from tests.duration_coverage import collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent
@@ -25,10 +26,11 @@ def median_durations(runs: list[dict[str, float]]) -> dict[str, float]:
 
 
 def without_credential_names(durations: dict[str, float]) -> dict[str, float]:
+    shapes = (URL_CREDENTIAL, *TOKENS.values())
     return {
         nodeid: seconds
         for nodeid, seconds in durations.items()
-        if not scan(nodeid, mode="strict") and not URL_CREDENTIAL.search(nodeid)
+        if not scan(nodeid, mode="strict") and not any(shape.search(nodeid) for shape in shapes)
     }
 
 
