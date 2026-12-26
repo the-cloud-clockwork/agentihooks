@@ -49,6 +49,7 @@ def test_a():
     print(dict(os.environ))
     for name, value in os.environ.items():
         print(f"{name}={value}")
+    print("the zone is", os.environ["TZ"], "today")
     raise AssertionError("shown")
 """
 UNITS = [("stats", ("tests/test_alpha.py",)), ("mutant", MUTANTS)]
@@ -65,7 +66,9 @@ class Speaking(Box):
         return outcome
 
 
-def ran_by(tmp_path: Path, tree: Path, runner: str, kind: str, members: tuple[str, ...]) -> tuple[Finished, Any]:
+def ran_by(
+    tmp_path: Path, tree: Path, runner: str, kind: str, members: tuple[str, ...]
+) -> tuple[Finished, dict[str, Any]]:
     """Return a unit graded by a process of the given runner, with its report."""
     python_in(tmp_path / "venv")
     files = {"scripts/__init__.py": "", "scripts/ci_lab/__init__.py": "", "scripts/ci_lab/run_mutation.py": runner}
@@ -129,6 +132,7 @@ def test_the_reason_holds_no_value_of_the_run_s_environment(tmp_path: Path, muta
     assert {name: told[name] for name in given} == dict.fromkeys(given, "***")
     for name in given:
         assert f"'{name}': '{shown[name]}'" not in record["reason"]
+    assert "the zone is *** today" in record["reason"]
     assert f"{tmp_path / 'venv' / 'bin'}:/usr/local/bin:{os.defpath}" not in record["reason"]
 
 
@@ -162,16 +166,25 @@ def test_a_unit_with_a_living_mutant_names_it_and_keeps_its_rows(
 
 
 @pytest.mark.feature("lab-failed-mutation-unit-reason")
+@pytest.mark.parametrize(
+    ("output", "kept"),
+    [
+        ("y" * executors.REASON_TAIL + "\nlast\nlines\n", "last\nlines"),
+        ("head\n" + "x" * executors.REASON_TAIL, "x" * executors.REASON_TAIL),
+        ("x" * 2 * executors.REASON_TAIL, "x" * executors.REASON_TAIL),
+    ],
+    ids=["whole lines", "a cut between lines", "one long line"],
+)
 @pytest.mark.usefixtures("trampolines", "venv")
 def test_the_reason_keeps_the_end_of_a_long_output(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mutation_tree: Path, output: str, kept: str
 ) -> None:
     box = Speaking([(2, None)], tmp_path)
-    box.output = "head\n" + "x" * 2 * executors.REASON_TAIL
+    box.output = output
 
     _, record = answered_by(monkeypatch, tmp_path, mutation_tree, box, "stats")
 
-    assert record["reason"] == "exit code 2\n" + "x" * executors.REASON_TAIL
+    assert record["reason"] == f"exit code 2\n{kept}"
 
 
 @pytest.mark.feature("lab-failed-mutation-unit-reason")

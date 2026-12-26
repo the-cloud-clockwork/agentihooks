@@ -182,7 +182,7 @@ class Box:
             Path(argv[4]).write_text(json.dumps(result))
         log = self.logs / f"log{len(self.runs)}.txt"
         log.write_text("")
-        return Outcome(code=code, log=log)
+        return Outcome(code=code, log=log, env={})
 
 
 def ticking(*values: float) -> Callable[[], float]:
@@ -1296,7 +1296,7 @@ def big_lease(index: int, head: str = "h1", base: str = "b1") -> Lease:
 def answered(
     pod: executors.Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any], Outcome]:
-    ran = Outcome(0, root / "log")
+    ran = Outcome(0, root / "log", {})
     if request["kind"] == executors.STATS:
         return {"stats": []}, ran
     rows = [{"name": name, "status": executors.KILLED, "seconds": 0.0} for name in request["members"]]

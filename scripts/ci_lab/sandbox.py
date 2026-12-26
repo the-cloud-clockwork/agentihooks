@@ -98,11 +98,11 @@ class PortRange:
 
 @dataclass(frozen=True)
 class Outcome:
-    """How a run ended, its log and the environment it got, which no repr shows."""
+    """How a run ended, its log and the environment it got, which its repr leaves out."""
 
     code: int | None
     log: Path
-    env: Mapping[str, str] = field(default_factory=dict[str, str], repr=False)
+    env: Mapping[str, str] = field(repr=False)
 
 
 class PortAllocator:

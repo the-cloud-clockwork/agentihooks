@@ -4098,8 +4098,9 @@ collection error in the chosen tests, uploads no rows and fails the unit.
 
 The report of a failed stats or mutant unit also holds `reason`. Its first line says how the unit's last
 run ended: `exit code N`, `stopped at its limit of 1800 seconds`, or `not killed:` with each
-mutant that lived and its status. The last 4096 characters of that run's output follow, with the values
-of the run's environment replaced by `***`. A passed unit's report has no `reason`.
+mutant that lived and its status. The last lines of that run's output follow, at most 4096 characters, with
+the values of the run's environment replaced by `***`; a value of one character, such as `1`, is replaced
+only after its name. A passed unit's report has no `reason`.
 
 #### Mutant units over the sandbox timeout
 

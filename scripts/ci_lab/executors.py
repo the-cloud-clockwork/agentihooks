@@ -459,28 +459,33 @@ def _run(
 
 
 def _without_values(text: str, env: Mapping[str, str]) -> str:
-    """Return the text with each value of env replaced by ***, the longest first: a value under SHORT_VALUE characters,
-    such as true or a port, only where it follows its name, since it also stands for other things."""
+    """Return the text with each value of env replaced by ***, the longest first: one under SHORT_VALUE characters only
+    as a whole word, and one of a single character only after its name, since 1 also stands for other things."""
+    mask = MASK.decode()
     for name, value in sorted(env.items(), key=lambda item: len(item[1]), reverse=True):
         if len(value) >= SHORT_VALUE:
-            text = text.replace(value, MASK.decode())
+            text = text.replace(value, mask)
         elif value:
-            text = re.sub(rf"\b({re.escape(name)}\W{{1,4}}){re.escape(value)}(?!\w)", rf"\1{MASK.decode()}", text)
+            before = rf"\b{re.escape(name)}\W{{1,4}}" if len(value) == 1 else r"(?<!\w)"
+            text = re.sub(rf"({before}){re.escape(value)}(?!\w)", rf"\1{mask}", text)
     return text
 
 
-def _reason(ran: Outcome, limit: float, rows: Sequence[Mapping[str, Any]]) -> str:
-    """Return why a mutation unit failed: the exit code of its last run, the limit that stopped it or the mutants not
-    killed, then the last REASON_TAIL characters of the run's output with no value of its environment."""
+def _reason(ran: Outcome, limit: float, living: Sequence[str]) -> str:
+    """Return why a mutation unit failed: the exit code of its last run, the limit that stopped it or the mutants
+    living, then the last lines of the run's output, at most REASON_TAIL characters, with no value of its
+    environment."""
     if ran.code is None:
         ended = f"stopped at its limit of {limit:g} seconds"
     elif ran.code:
         ended = f"exit code {ran.code}"
     else:
-        living = [f"{row['name']} {row['status']}" for row in rows if row["status"] != KILLED]
         ended = f"not killed: {key_list(living)}"
     output = _without_values(ran.log.read_text(errors="replace"), ran.env).rstrip()
-    return f"{ended}\n{output[-REASON_TAIL:]}".rstrip()
+    tail = output[-REASON_TAIL:]
+    if len(output) > REASON_TAIL and output[-REASON_TAIL - 1] != "\n":
+        tail = tail.partition("\n")[2] or tail
+    return f"{ended}\n{tail}".rstrip()
 
 
 def _recorded(
@@ -534,11 +539,12 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
             result, ran = _run(pod, root, grader, venv, {**named, **graded, **limits})
         seconds = pod.clock() - started
     rows = (result or {}).get("rows", ())
-    passed = result is not None and all(row["status"] == KILLED for row in rows)
+    living = [f"{row['name']} {row['status']}" for row in rows if row["status"] != KILLED]
+    passed = result is not None and not living
     lookups = caches.report([*shared, fetched], [built])
     record = {**(result or {}), "seconds": seconds, caches.KEY: lookups}
     if not passed:
-        record["reason"] = _reason(ran, pod.timeout, rows)
+        record["reason"] = _reason(ran, pod.timeout, living)
     return Finished(PASSED if passed else FAILED, _report(root, record), ran.log)
 
 
