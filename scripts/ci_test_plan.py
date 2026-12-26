@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
-from scripts import dep_manifest
+from scripts import dep_manifest, dep_names
 from scripts.ci_budget import rate_limit
 from scripts.ci_gate_dispatch import graded_head
 
@@ -256,11 +256,12 @@ def main(argv: list[str] | None = None) -> int:
         if "global" in manifest:
             print(f"Dev run {run_id} on {commit}: every test invalidated by {manifest['global']}, 0 reused")
         else:
-            chosen = cast(
-                dict[str, Any],
-                cast("Callable[..., Any]", dep_manifest.plan)(
-                    manifest, dep_manifest.changes(args.repo, commit, args.head), run_id
-                ),
+            changed = dep_manifest.changes(args.repo, commit, args.head)
+            chosen = dep_manifest.plan(
+                manifest,
+                changed,
+                run_id,
+                lambda: dep_names.readers(manifest, changed, dep_names.sources(args.repo, args.head)),
             )
             args.out.write_text(json.dumps(chosen))
             reused = len(chosen["tests"])

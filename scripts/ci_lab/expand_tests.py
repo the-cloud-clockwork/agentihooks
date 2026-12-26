@@ -118,6 +118,21 @@ def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | No
     return keys
 
 
+def _loaded_key(loading: Sequence[str], tree: Mapping[str, bytes]) -> str:
+    """Return the hash of what the measured trees run while their modules load: their module level code, class bodies
+    and the functions the manifest saw run then. A test can read its result without running a line of it."""
+    keys: dict[str, str] = {}
+    functions = set(loading)
+    for path, content in tree.items():
+        if path.startswith(dep_manifest.MEASURED) and path.endswith(".py"):
+            source = _text(content)
+            ambient = dep_manifest.ambient_units(source)
+            for name, value in dep_manifest.unit_hashes(source).items():
+                if name in ambient or f"{path}::{name}" in functions:
+                    keys[f"{path}::{name}"] = value
+    return _digest(keys)
+
+
 def broad(record: Mapping[str, Any]) -> bool:
     """Return whether a manifest record's dependencies are unknown, so it is keyed on the measured tree.
 
@@ -147,6 +162,7 @@ def fingerprints(
     measured = _digest({path: _cached_blob(tree, path, cache) for path in tree if path.startswith(BROAD_TREES)})
     names: list[str] = manifest["units"]
     units = _unit_keys(names, tree)
+    loaded = _loaded_key(manifest["loading"], tree) if "loading" in manifest else None
     owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
     reached = {own: _reached(tree, own, set()) for own in owns}
     keys: dict[str, str] = {}
@@ -163,6 +179,8 @@ def fingerprints(
         else:
             executed: list[int] = record["units"]
             found["units"] = {names[index]: units[index] for index in executed}
+            if loaded is not None:
+                found["loaded"] = loaded
         keys[test] = _digest(found)
     return keys
 
