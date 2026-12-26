@@ -8,11 +8,14 @@ import io
 import json
 import os
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,7 +23,9 @@ import pytest
 from hooks.context import profile_chain
 from hooks.proc import processes
 from scripts import master_login_browser as browser
+from scripts.feature_checks import login_page_clicked
 from scripts.headless import claude
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 
@@ -338,3 +343,31 @@ def test_the_command_prints_the_outcome_and_nothing_of_the_link(
     printed = capfd.readouterr()
     assert printed.out == ("success\n" if code == 0 else "wrong_account\n")
     assert STATE not in printed.err
+
+
+def _always_success(*_: object) -> browser.Outcome:
+    return browser.Outcome.SUCCESS
+
+
+def _link_in_an_argument(run: Callable[..., str | None]) -> Callable[..., str | None]:
+    return lambda command, env, asked, timeout: run([*command, asked], env, asked, timeout)
+
+
+@pytest.mark.feature("master-login-browser-click")
+@pytest.mark.parametrize(
+    ("part", "broken"),
+    [
+        ("", None),
+        ("_decide", _always_success),
+        ("_browser", lambda account: None),
+        ("_run", _link_in_an_argument(browser._run)),
+        ("tempfile", SimpleNamespace(TemporaryDirectory=lambda **_: nullcontext(tempfile.mkdtemp()))),
+    ],
+)
+def test_the_registered_check_fails_once_a_part_of_the_click_is_gone(
+    monkeypatch: pytest.MonkeyPatch, part: str, broken: object
+) -> None:
+    if part:
+        monkeypatch.setattr(browser, part, broken)
+    assert fresh_proof.CHECKS["login-page-clicked"] is login_page_clicked.clicked
+    assert login_page_clicked.clicked() is not bool(part)
