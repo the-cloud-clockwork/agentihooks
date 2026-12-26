@@ -12,7 +12,7 @@ import pytest
 from scripts.swarm import github_reads, run_wait
 from tests.swarm.test_run_wait_rate_limit import GRAPHQL_RESET, NOW, RESET, RUN, github  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("github-reads-staging-per-write")]
+pytestmark = pytest.mark.unit
 
 
 def _together(monkeypatch: pytest.MonkeyPatch, target: str, writes: list[Callable[[], object]]) -> list[Any]:
@@ -40,6 +40,7 @@ def _refuse_moves(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "replace", replace)
 
 
+@pytest.mark.feature("github-reads-staging-per-write")
 def test_two_threads_writing_one_cache_entry_each_move_their_own_body(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -53,6 +54,7 @@ def test_two_threads_writing_one_cache_entry_each_move_their_own_body(
     assert list(entry.parent.iterdir()) == [entry]
 
 
+@pytest.mark.feature("github-reads-staging-per-write")
 def test_two_threads_holding_the_backoff_each_move_their_own_record(
     github: SimpleNamespace,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -68,6 +70,7 @@ def test_two_threads_holding_the_backoff_each_move_their_own_record(
     }
 
 
+@pytest.mark.feature("github-reads-staging-per-write")
 def test_a_failed_move_leaves_no_staging_file(
     github: SimpleNamespace,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
