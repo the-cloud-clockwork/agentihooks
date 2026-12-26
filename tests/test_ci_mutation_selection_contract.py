@@ -5,19 +5,13 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts.ci_mutation import runner
-
-_ROOT = Path(__file__).resolve().parents[1]
-
-
-def _jobs():
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+from tests import mutation_run
 
 
 def _contract():
-    steps = _jobs()["mutation-plan"]["steps"]
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
     return next(step for step in steps if step.get("id") == "contract")
 
 
@@ -88,7 +82,7 @@ def test_a_well_formed_selection_is_published(tmp_path):
 
 
 def test_selection_upload_and_downloads_follow_the_contract():
-    jobs = _jobs()
+    jobs = mutation_run.jobs()
     plan = jobs["mutation-plan"]
     names = [step.get("name") for step in plan["steps"]]
     contract = _contract()

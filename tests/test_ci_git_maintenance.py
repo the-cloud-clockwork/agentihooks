@@ -36,7 +36,7 @@ def test_every_worktree_job_turns_off_maintenance_before_it_touches_the_reposito
         ("test.yml", "unit-rerun"),
         ("test.yml", "lint"),
         ("test.yml", "coverage-ratchet"),
-        ("test.yml", "mutation-plan"),
+        ("proofs.yml", "mutation-plan"),
         ("count-record.yml", "count-record"),
         ("ledger-load.yml", "load"),
     }

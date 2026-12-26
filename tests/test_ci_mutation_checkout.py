@@ -2,12 +2,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
+from tests import mutation_run
 from tests.contracts.ci_tiers.test_workflow import enabled
 
 pytestmark = pytest.mark.unit
-_ROOT = Path(__file__).resolve().parents[1]
 FETCHING = ("mutation-plan", "mutation-stats", "mutation-probe", "mutation-shard", "mutation")
 JOBS = ("mutation-stats-seed", *FETCHING)
 LIGHT = ("mutation-plan", "mutation-stats")
@@ -18,12 +17,12 @@ DEV_GATE_FILTER = (
 
 
 def _steps(job: str) -> list[dict[str, Any]]:
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
+    return mutation_run.jobs()[job]["steps"]
 
 
 @pytest.mark.feature("mutation-dev-gate-fetches-graded-history")
 def test_every_mutation_job_with_more_than_a_fixed_depth_is_held_to_the_light_checkout() -> None:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     held, fetching = set(), set()
     for name in (name for name in jobs if name.startswith("mutation")):
         depths = [step["with"].get("fetch-depth", 1) for step in _steps(name) if "checkout@" in step.get("uses", "")]

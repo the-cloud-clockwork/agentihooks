@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests import test_ci_sonar_speed
+from tests import mutation_run, test_ci_sonar_speed
 from tests.contracts.ci_tiers.test_workflow import enabled
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -59,6 +59,18 @@ def test_every_checkout_the_gate_reaches_reads_the_graded_commit() -> None:
     }
     assert strays == ELSEWHERE
     assert len({file for file, _, _ in found}) >= 10
+
+
+@pytest.mark.feature("one-mutation-run")
+def test_every_checkout_of_the_mutation_run_reads_the_commit_it_names() -> None:
+    refs = [
+        str(step["with"].get("ref", ""))
+        for job in mutation_run.jobs().values()
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/checkout@") and "repository" not in step["with"]
+    ]
+    assert len(refs) >= len(mutation_run.JOBS)
+    assert [ref for ref in refs if "github.event.inputs.head" not in ref] == []
 
 
 class _Unset:
