@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.ci_lab import rerun_rows, retired_checks
+from scripts.ci_lab import pass_times, rerun_rows, retired_checks
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
@@ -164,6 +164,7 @@ def _owners(ports: Ports, remaining: list[str]) -> set[str] | None:
     return {job for contribution in contributions for job in contribution.jobs}
 
 
+@pass_times.step("replay")
 def replay(ports: Ports) -> list[str]:
     from scripts.ci_lab import scheduler as s
 
@@ -196,6 +197,7 @@ def replay(ports: Ports) -> list[str]:
     return actions
 
 
+@pass_times.step("retire merged")
 def retire(ports: Ports) -> list[str]:
     actions = replay(ports)
     for item in select(ports):
@@ -216,6 +218,7 @@ def _dropped(ports: Ports, run: str, head: str, pending: set[str]) -> set[str]:
     return set(rerun_rows.dropped(engine.queue, engine.objects, head, lambda _: engine.queue.retire(own)))
 
 
+@pass_times.step("overtake")
 def overtake(ports: Ports, now_ms: int) -> list[str]:
     """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, and every pending
     unit once that grade is `LANE_HELD_MS` old, so the grade closes on its other units and the push starts. A unit a

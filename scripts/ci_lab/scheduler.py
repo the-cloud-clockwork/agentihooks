@@ -888,7 +888,9 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        for run in sorted(self.client.smembers(LIVE)):
+        with pass_times.part("live"):
+            live = sorted(self.client.smembers(LIVE))
+        for run in live:
             actions.extend(self._advance(run, tiers, now_ms))
         return swept + actions
 
@@ -1484,6 +1486,7 @@ class Scheduler:
             self._reached.add((repo, head))
         return True
 
+    @pass_times.step("sweep")
     def _sweep(self) -> list[str]:
         """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
         stale pull request grades when the scheduler holds a listing of the heads still wanted; the listing port is
@@ -2804,8 +2807,10 @@ def serve(
         try:
             with pass_times.reported():
                 for tick in ticks:
-                    for action in tick():
-                        print(action, flush=True)
+                    actions = tick()
+                    with pass_times.part("print"):
+                        for action in actions:
+                            print(action, flush=True)
             outage.ended()
         except StoreError as error:
             if not outage.tolerated():

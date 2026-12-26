@@ -17,7 +17,18 @@ SLOW_S = 10.0
 NAMED_S = 0.1
 
 clock: Callable[[], float] = time.monotonic
-_steps: ContextVar[dict[str, list[float]] | None] = ContextVar("steps", default=None)
+
+
+class _Counts(dict[str, list[float]]):
+    """The seconds of each call by step, and of the outermost steps alone, which overlap no other."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.running = 0
+        self.outermost = 0.0
+
+
+_steps: ContextVar[_Counts | None] = ContextVar("steps", default=None)
 
 
 @contextmanager
@@ -27,11 +38,16 @@ def part(name: str) -> Generator[None]:
     if steps is None:
         yield
         return
+    steps.running += 1
     began = clock()
     try:
         yield
     finally:
-        steps.setdefault(name, []).append(clock() - began)
+        took = clock() - began
+        steps.running -= 1
+        steps.setdefault(name, []).append(took)
+        if not steps.running:
+            steps.outermost += took
 
 
 def step[**P, T](name: str) -> Callable[[Callable[P, T]], Callable[P, T]]:
@@ -57,9 +73,9 @@ def add(counts: Mapping[str, Sequence[float]]) -> None:
 
 
 @contextmanager
-def counted() -> Generator[dict[str, list[float]]]:
+def counted() -> Generator[_Counts]:
     """Yield the seconds of each call of each step inside by its name, filled as they end."""
-    steps: dict[str, list[float]] = {}
+    steps = _Counts()
     token = _steps.set(steps)
     try:
         yield steps
@@ -76,12 +92,14 @@ def named(steps: Mapping[str, Sequence[float]]) -> str:
 
 @contextmanager
 def reported(work: str = "pass") -> Generator[None]:
-    """Count the steps called inside and print them after the name of the work, the longest first, when the whole took
-    `SLOW_S` or more."""
+    """Count the steps called inside and print them after the name of the work, the longest first, then the seconds no
+    step holds, when the whole took `SLOW_S` or more."""
     began = clock()
     with counted() as steps:
         try:
             yield
         finally:
             if (whole := clock() - began) >= SLOW_S:
-                print(f"{work} took {whole:.1f} s: {named(steps)}", flush=True)
+                rest = whole - steps.outermost
+                unnamed = f"; {rest:.1f} s in no step" if rest >= NAMED_S else ""
+                print(f"{work} took {whole:.1f} s: {named(steps)}{unnamed}", flush=True)

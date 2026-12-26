@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs
 
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Priority
@@ -227,6 +228,7 @@ def _settle(scheduler: Scheduler, held: dict[str, Any], now_ms: int) -> list[str
     return [f"gave up loading the packages of {held['head']}: its refusal stands"]
 
 
+@step("loads")
 def due(scheduler: Scheduler, now_ms: int) -> list[str]:
     """Advance every load asked, forgetting one `KEPT_MS` after it was asked, and return the actions taken."""
     actions: list[str] = []
