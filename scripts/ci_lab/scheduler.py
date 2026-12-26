@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
@@ -777,13 +777,10 @@ def _revision(revisions: Mapping[str, str], run: str) -> int:
     return int(revisions.get(run, 0))
 
 
-def _still(quiet: _Quiet, states: Sequence[str | None], now_ms: int, repo_hold: int) -> bool:
-    """Return whether advancing a grade would change nothing: no open job is gone or finished and none waiting to
-    start is leased, given their states in waiting then started order, and either a moved check run waits out its
-    hold or nothing moved and the grade cannot close."""
+def _still(quiet: _Quiet, now_ms: int, repo_hold: int) -> bool:
+    """Return whether advancing a grade whose open jobs stand where it left them would change nothing: either a moved
+    check run waits out its hold or nothing moved and the grade cannot close."""
     if quiet.required != _frame_required(quiet.tier, quiet.scope):
-        return False
-    if any(state is None or state in FINISHED for state in states) or "leased" in states[: len(quiet.waiting)]:
         return False
     if quiet.moved:
         return not quiet.relayed and now_ms < max(quiet.hold, repo_hold)
@@ -888,8 +885,10 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
+        with pass_times.part("order"):
+            pending = frozenset(self.queue.pending())
         for run in sorted(self.client.smembers(LIVE)):
-            actions.extend(self._advance(run, tiers, now_ms))
+            actions.extend(self._advance(run, tiers, pending, now_ms))
         return swept + actions
 
     def grade(self, run: str) -> State | None:
@@ -1041,10 +1040,10 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
+    def _settled(self, quiet: _Quiet, pending: Container[str], now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
-        states = self.queue.states([*quiet.waiting, *quiet.started])
-        return _still(quiet, states, now_ms, self.held[quiet.repo])
+        still = _still(quiet, now_ms, self.held[quiet.repo])
+        return still and self.queue.stand(quiet.waiting, quiet.started, pending)
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1832,13 +1831,13 @@ class Scheduler:
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], pending: Container[str], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, pending, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
