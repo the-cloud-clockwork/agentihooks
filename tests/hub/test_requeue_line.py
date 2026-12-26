@@ -79,17 +79,17 @@ def test_a_slow_hub_pass_keeps_the_offer_of_a_task_opened_again_after_its_hive_w
     bus.close()
 
 
-def test_the_registered_check_fails_once_an_offer_carries_the_start_of_its_pass(
+def test_the_registered_check_fails_once_a_moved_offer_goes_out_under_its_own_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert fresh_proof.CHECKS["waiting-line-kept"] is waiting_line_kept.kept
     assert waiting_line_kept.kept()
-    publish = readiness.publish
+    offer = memory.MemoryWorkQueue.offer
 
-    def stamped_at_the_start(bus: Bus, view: readiness.Snapshot, now_ms: int, clock: Any) -> list[str]:
-        return publish(bus, view, now_ms)
+    def under_its_own_id(self: memory.MemoryWorkQueue, event: Envelope, copy: str = "") -> bool:
+        return offer(self, event)
 
-    monkeypatch.setattr(readiness, "publish", stamped_at_the_start)
+    monkeypatch.setattr(memory.MemoryWorkQueue, "offer", under_its_own_id)
     assert not waiting_line_kept.kept()
 
 
