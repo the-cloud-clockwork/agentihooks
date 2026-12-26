@@ -546,3 +546,27 @@ def test_the_registered_check_fails_once_a_stopped_trace_leaves_nothing(
         monkeypatch.setattr(shared_stats.Shared, "publish", lambda *_: None)
     assert lab_shared_stats.kept_when_stopped() is not bool(fault)
     assert fresh_proof.CHECKS["lab-stopped-trace-shared"] is lab_shared_stats.kept_when_stopped
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+@pytest.mark.parametrize("fault", ["", "one lane", "a record lost"])
+def test_the_registered_check_fails_once_batches_run_in_turn_or_lose_a_record(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_stats_lanes
+    from scripts.swarm import fresh_proof
+
+    whole = run_mutation.side_by_side
+    if fault == "one lane":
+        monkeypatch.setattr(run_mutation, "LANES", 1)
+    if fault == "a record lost":
+        monkeypatch.setattr(run_mutation, "side_by_side", lambda trace, batches: list(whole(trace, batches))[1:])
+    assert lab_stats_lanes.played() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-stats-side-by-side"] is lab_stats_lanes.side_by_side
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+def test_the_registered_check_passes_where_no_test_package_is_installed() -> None:
+    code = "import sys; from scripts.feature_checks import lab_stats_lanes as check; check.find_spec = lambda _: None; "
+    done = subprocess.run([sys.executable, "-c", f"{code}sys.exit(not check.played())"], timeout=60, check=False)
+    assert done.returncode == 0
