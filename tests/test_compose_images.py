@@ -34,7 +34,8 @@ sys.exit("up" in sys.argv)
 
 
 def docker_calls(tmp_path: Path, *options: str, fault: str = "") -> tuple[list[list[str]], str]:
-    """The docker calls and the output of a pytest run of one compose case whose docker command is a stand in."""
+    """The docker calls and the output of a pytest run of one compose case. Its docker command is a stand-in that
+    records each call and fails every `up`, so the case ends once its stack should start."""
     folder = tmp_path / "bin"
     folder.mkdir()
     docker = folder / "docker"
