@@ -1,0 +1,10 @@
+{
+  "id": "lab-job-memory-charge",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-memory-real-charge",
+  "behaviour": "A lab worker that runs a Semgrep unit takes a second one beside it, each charged the highest memory its whole process tree was measured to hold with a margin, never past the memory the worker lends.",
+  "seam": "scripts.ci_lab.leases.Leases.lease over scripts.ci_lab.requirements.JOB_MEMORY",
+  "tests": [
+    "tests/ci_lab/test_lint_memory.py::test_a_worker_that_runs_a_semgrep_unit_takes_a_second_one_within_its_memory"
+  ]
+}

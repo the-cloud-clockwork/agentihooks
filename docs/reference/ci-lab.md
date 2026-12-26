@@ -100,12 +100,16 @@ queue priority, available worker slots and the worker's free memory. Per class r
 `ci_lab_core_seconds_total`; see [Scheduler loop](#scheduler-loop).
 
 Memory admission: each unit carries a charge, `requirements.JOB_MEMORY` by the workflow job a static unit's first
-member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint` unit
-is charged 1 GiB; the `type-gate`, `semgrep` and `test-count` units keep the 3 GiB of their kind. On 24 December 2026
-the reports of one day held no lint process above 536 MiB, and the size check, the one lint gate that starts a process
-pool, reached 681 MiB over its whole process tree on 32 processors, the count of the largest lab node, so the lint charge
-leaves a margin of 343 MiB, about half the measured figure. That pool starts one process per processor, so a node with
-more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5 GiB and so runs up to three lint units at a time.
+member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint`
+unit is charged 1 GiB; a `semgrep` unit is charged 1.5 GiB; the `type-gate` and `test-count` units keep the 3 GiB of
+their kind. On 24 December 2026 the reports of one day held no lint process above 536 MiB, and the size check, the one
+lint gate that starts a process pool, reached 681 MiB over its whole process tree on 32 processors, the count of the
+largest lab node, so the lint charge leaves a margin of 343 MiB, about half the measured figure. That pool starts one
+process per processor, so a node with more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5
+GiB and so runs up to three lint units at a time. The Semgrep units read live on 26 December 2026 held at most 1116 MiB
+over their whole process tree, the own rules scan with one process per processor among them, so the Semgrep charge
+leaves a margin of 420 MiB, over a third of the measured figure, and a worker runs two of them, or one beside two lint
+units.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
