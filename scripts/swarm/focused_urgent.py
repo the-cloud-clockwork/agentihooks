@@ -4,12 +4,12 @@ from typing import Any
 
 
 def focused(doc: dict[str, Any], task_id: str) -> bool:
-    """Whether the task sits inside the open focus, or no focus has open work."""
+    """Whether the task sits inside the open focus, or no focus has open work in the swarm lane it works in."""
     from scripts.swarm import freeze
     from scripts.swarm_ledger.repository import hierarchy
 
     admitted = freeze.admitted(doc, hierarchy.project(doc)[0])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    return admitted is None or task_id in admitted
+    return admitted is None or not admitted.bars(task_id)
 
 
 def task(slug: str, url: str, ledger: Any) -> str | None:
