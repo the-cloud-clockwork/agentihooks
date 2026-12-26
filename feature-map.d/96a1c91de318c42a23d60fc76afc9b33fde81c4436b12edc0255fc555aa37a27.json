@@ -1,0 +1,13 @@
+{
+  "id": "lab-queue-turn-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "The CI lab scheduler prints one line a minute that names the seconds each kind of write held the one turn the writes of the lab queue take, with the time of one hand over between threads and of one store read. A failed store read is named and ends no write.",
+  "seam": "scripts.ci_lab.turn_times.Holds and scripts.ci_lab.queue.Queue over a clock the test moves",
+  "tests": [
+    "tests/ci_lab/test_turn_times.py::test_the_line_names_the_writes_that_held_the_turn_the_longest_first",
+    "tests/ci_lab/test_turn_times.py::test_a_store_read_that_fails_ends_no_write_and_is_named",
+    "tests/ci_lab/test_turn_times.py::test_a_write_that_raises_is_counted_and_gives_the_turn_back",
+    "tests/ci_lab/test_turn_times.py::test_every_write_of_the_queue_names_itself"
+  ]
+}
