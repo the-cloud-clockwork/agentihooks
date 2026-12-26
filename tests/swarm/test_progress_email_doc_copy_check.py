@@ -36,7 +36,7 @@ def main(argv):
         return work_main(argv)
     if argv == ["--save"]:
         return print(stored("save-doc", read_doc("probe")))
-    copy = json.loads(stored("doc"))
+    copy = json.loads(stored("doc")) or {"document": read_doc("probe"), "saved_at": 1}
     total = len(copy["document"]["tabs"])
     print(json.dumps({"doc": {"total": total}, "doc_read_at": copy["saved_at"] if argv else None}))
 """
@@ -84,8 +84,7 @@ def test_the_check_fails_once_the_command_keeps_no_copy(tmp_path: Path, monkeypa
         return None
 
     monkeypatch.setattr(progress_email, "save_copy", dropped)
-    with pytest.raises(TypeError):
-        fresh_proof.CHECKS[CHECK]()
+    assert not fresh_proof.CHECKS[CHECK]()
 
 
 @pytest.mark.feature("progress-email-doc-copy")
