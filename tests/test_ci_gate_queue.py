@@ -929,6 +929,7 @@ def test_the_grader_accepts_the_tests_workflow_with_and_without_its_merge_queue_
     assert _problems(workflows, workflows) == []
     assert _problems(workflows, without) == []
     assert _problems(without, without) == []
+    assert _problems(without, workflows) == []
 
 
 def _cut_steps(job: str, count: int) -> Callable[[dict[str, Any]], None]:
