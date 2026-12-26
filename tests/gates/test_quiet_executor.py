@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -44,7 +45,7 @@ def now() -> int:
 
 
 @pytest.fixture
-def hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: int):
+def hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: int) -> Any:
     from tests.store_double import StoreDouble
 
     home, bundle = tmp_path / "ahome", tmp_path / "bundle"
@@ -107,7 +108,7 @@ def hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: int):
     return run
 
 
-def test_a_quiet_agent_is_refused_until_it_reports_progress(hook, now: int) -> None:
+def test_a_quiet_agent_is_refused_until_it_reports_progress(hook: Any, now: int) -> None:
     assert hook().returncode == 0, "no flag: the shim's file test lets the call through"
     assert hook.tick() == [f"raised the quiet flag on {ME}: 40 minutes with no progress on task t1"]
     denied = hook()
@@ -122,7 +123,7 @@ def test_a_quiet_agent_is_refused_until_it_reports_progress(hook, now: int) -> N
     assert hook.tick(now + MIN) == []
 
 
-def test_an_agent_waiting_on_a_task_is_never_flagged(hook, now: int) -> None:
+def test_an_agent_waiting_on_a_task_is_never_flagged(hook: Any, now: int) -> None:
     on = {"kind": "task", "target": "t2"}
     idle.declare_wait(hook.store.redis, SLUG, ME, now + 60 * MIN, "t2 first", now - MIN, on=on)
     assert hook.tick() == []
