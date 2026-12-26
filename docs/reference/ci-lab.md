@@ -4549,6 +4549,17 @@ it. `unit_path(kind, key, name)` builds a unit path and raises `ValueError: not 
 `is_report(path)` matches only `lab/<kind>/<64 hex>/report.json`, so grade, head and upload objects
 are never read as verdicts.
 
+`scripts.ci_lab.folders.FOLDERS` lists every folder the lab writes. `tests/ci_lab/test_folders.py` reads the lab's
+source and fails on a writer whose folder is not on that list, so a new folder is added there in the same change. With
+the scheduler's `CI_LAB_MINIO_*` settings, this command reads the live expiry rules of the bucket, changes nothing and
+exits 1 when a rule expires no folder of the lab:
+
+```bash
+python -m scripts.ci_lab folders
+# lab/test/: expires lab/test/
+# logs/: no folder of the lab
+```
+
 Two backends implement the `Objects` protocol of `write_once`, `read`, `keys`, `remove` and
 `upload_url`. `remove(path)` deletes one object, unlinking the file or calling `delete_object`, and
 takes a missing path as already gone:
