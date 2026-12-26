@@ -1847,8 +1847,8 @@ A pull request head also carries `lane` in its envelope data: the pull request's
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
 replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
-the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop), then takes
-the newest. A repository holds at most one waiting head of a push
+the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop),
+and after 30 minutes every pending unit, then takes the newest. A repository holds at most one waiting head of a push
 to `dev`. A push to `dev` and a pull request head also carry `sent_ms`, the time GitHub states for
 them: `pushed_at` of the repository or `updated_at` of the pull request. The scheduler keeps the
 newest one per repository, lane and pull request number at
@@ -2699,7 +2699,8 @@ line too, before the line of the error.
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
    default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
-   also waits while the lab grades an earlier one, whose pending mutation units its wait ends. While a pull request
+   also waits while the lab grades an earlier one, whose pending mutation units its wait ends, and all
+   its pending units once it is 30 minutes old. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window
@@ -2993,9 +2994,12 @@ Right after intake `merged_retirement.overtake` ends the mutation units a newer 
 units lease after every unit of a pull request grade, mutation units included, so on a busy lab the mutation units of
 one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
 grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
-units end `dropped`, so their checks conclude neutral. Its static and test units stay, as do a unit a worker runs and
-a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
-mutation units of <run>: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
+units end `dropped`, so their checks conclude neutral. Its static and test units stay until that grade is 30 minutes
+old (`merged_retirement.LANE_HELD_MS`), then they end `dropped` too, and the kept flake rows of a dropped test unit go
+with them: at 5 units a minute the 3456 test units of one grade held the lane for hours. What stays is
+a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
+mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of <run>, live for 30 minutes: <head> waits
+on dev`. A release gate reads its own grade in the pull request class, which
 this never touches. Later heads lose the cached results the dropped units would have stored.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.

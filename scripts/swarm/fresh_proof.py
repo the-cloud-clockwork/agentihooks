@@ -1406,6 +1406,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-new-folder-named": lab_folders.named,
     "lab-newer-push-ends-mutation": lab_newer_push.ended,
+    "lab-old-dev-grade-lets-go": lab_newer_push.let_go,
     "lab-retired-grade-ends-its-checks": lab_retired_checks.ended,
     "lab-rule-packs-kept": lab_rule_packs.kept,
     "lab-semgrep-offline": lab_semgrep_offline.kept,

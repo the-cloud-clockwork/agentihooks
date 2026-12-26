@@ -8,8 +8,8 @@ the first unit, completed on the last. A grade's state is the hash at `agentihoo
 per unit, so a save writes only the fields that changed.
 
 A newer head of a lane drops the older head's pending units, carries its leased and finished jobs and cancels its
-checks, but a push to dev waits until the grade of the one before it ends; a push grade of a tree a merge group grade
-passed carries that grade's gates. A head or lane the control routes marked hotfix grades in the hotfix class, and a
+checks, but a push to dev waits until the grade of the one before it ends, which
+loses every pending unit once it is 30 minutes old; a push grade of a tree a merge group grade passed carries that grade's gates. A head or lane the control routes marked hotfix grades in the hotfix class, and a
 paused class holds its heads but the excepted ones until resume. A plant head grades in the pull request class on its
 merge base with dev, resolved at intake once its actor is trusted. `agentihooks ci-lab-scheduler` runs the service: the lease API with its control routes, capacity and a
 commit's grades on the scheduler port, metrics on the metrics port, both from one load, and one pass every interval.
@@ -854,8 +854,8 @@ class Scheduler:
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
         merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a
-        newer push waits behind, release quiet lanes, reap expired leases, give a batch of the closed grades without
-        an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then advance
+        newer push waits behind, and every pending unit once it is old, release quiet lanes, reap expired
+        leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then advance
         every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
@@ -864,7 +864,7 @@ class Scheduler:
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
-            *merged_retirement.overtake(retirement),
+            *merged_retirement.overtake(retirement, now_ms),
             *loads.due(self, now_ms),
             *self._release(now_ms),
             *merged_retirement.retire(retirement),
@@ -1249,7 +1249,7 @@ class Scheduler:
         waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
         entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
-        pending mutation units `merged_retirement.overtake` ends."""
+        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
