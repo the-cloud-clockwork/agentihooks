@@ -240,9 +240,9 @@ gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
 The same run also warns of each [check step the branch drops or
 silences](grader-gate-steps.md#check-steps-a-commit-drops-or-silences) without a record.
 
-Two jobs beside it name what only the full gate would refuse later: new dead code in `hooks/` and `scripts/`, and new
-findings of our own Semgrep rules. Read them in the run summary; [Type gate on a branch](../ci-timing.md#type-gate-on-a-branch)
-says what they grade. They hold nothing.
+Two jobs beside it turn the proof red on what only the full gate would refuse later: new dead code in `hooks/` and
+`scripts/`, and new findings of our own Semgrep rules. [Type gate on a branch](../ci-timing.md#type-gate-on-a-branch)
+says what they grade.
 
 While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
 the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
@@ -255,11 +255,16 @@ the tree `HEAD` holds. A check that passes then prints one line unless that proo
 |---|---|
 | `no` | None of these runs is a type proof of this tree. The first push of a branch always reads this, since the proof runs on the pushed branch. |
 | `red` | The newest finished proof of this tree failed; the line links it. |
-| `unfinished` | A proof of this tree still runs and no green one has finished; the line links it. |
+| `unfinished` | A proof of this tree still runs, one of its two static jobs included, and no green one has finished; the line links it. |
 | `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
 
 It is no hold: it never refuses the push. It says nothing when GitHub does not answer, when the answer is not there two
 seconds after the last stage, or when the origin is not on GitHub.
+
+A finding of the two jobs adds a line of its own, `the type proof LINK holds the landing: FILE:LINE: RULE: TEXT`, as
+long as `HEAD` holds that file as the proof graded it. `agentihooks swarm <id> land` asks for the proof of the head it
+starts from, before its rebase, and refuses the push while such a finding stands. Repair the line, or run the proof again
+when a change in another file repaired it. A landing goes when GitHub does not answer.
 
 Each warned head adds one row to the gate log of the swarm on the machine the check ran on,
 `~/.agentihooks/swarm/<id>/gates/log.jsonl`:

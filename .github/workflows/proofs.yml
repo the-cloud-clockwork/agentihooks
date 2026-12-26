@@ -401,22 +401,30 @@ jobs:
         continue-on-error: true
         run: python -m pip install --constraint .github/ci-tools/lint-tools.lock vulture==2.14
       - name: Name new dead code in hooks and scripts
+        id: static
         continue-on-error: true
         timeout-minutes: 3
         run: |
           code=0
           report="$RUNNER_TEMP/dead-code.log"
           (cd "$RUNNER_TEMP/grader" && python -m scripts.dead_code --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$report" || code=$?
-          sed -E -e 's/^::error::([^ :]+):([0-9]+): (.*)$/::warning file=\1,line=\2,title=dead-code::\1:\2: \3/' -e 's/^::error::/::warning title=dead-code::/' "$report"
           {
             echo "### Dead code"
             if [[ "$code" == 0 ]]; then
               echo "No new unused name."
-            elif ! sed -n 's/^::error::/- dead-code: /p' "$report" | grep .; then
+            elif grep -Eq '^[0-9]+ files hold dead code' "$report"; then
+              sed -n 's/^::error::/- dead-code: /p' "$report"
+              echo "held=true" >> "$GITHUB_OUTPUT"
+            else
               echo "The check did not grade this head."
               echo "::warning title=dead-code::The dead code check did not grade this head" >&2
+              sed -i 's/^::error::/::warning title=dead-code::/' "$report"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          sed -E -e 's/^::error::([^ :]+):([0-9]+): (.*)$/::error file=\1,line=\2,title=dead-code::\1:\2: dead-code: \3/' -e 's/^::error::([^ ]+) (.*)$/::error file=\1,title=dead-code::dead-code: \1 \2/' "$report"
+      - name: Hold the landing on a new finding
+        if: steps.static.outputs.held == 'true'
+        run: exit 1
 
   branch-own-rules:
     if: inputs.proof == 'type-gate'
@@ -457,6 +465,7 @@ jobs:
           fi
           test "$(semgrep --version)" = "$SEMGREP_VERSION"
       - name: Name new findings of our own rules
+        id: static
         continue-on-error: true
         timeout-minutes: 3
         env:
@@ -472,11 +481,12 @@ jobs:
               jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
           done | sort -u > "$found"
-          jq -r '"::warning file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
+          jq -r '"::error file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
           {
             echo "### Our own Semgrep rules"
             if [[ -s "$found" ]]; then
               jq -r '"- \(.path):\(.line): \(.rule): \(.text)"' "$found"
+              echo "held=true" >> "$GITHUB_OUTPUT"
             elif [[ "$code" == 0 ]]; then
               echo "No new finding."
             else
@@ -484,6 +494,9 @@ jobs:
               echo "::warning title=own-rules::The scan of our own rules did not grade this head" >&2
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Hold the landing on a new finding
+        if: steps.static.outputs.held == 'true'
+        run: exit 1
 
   worker-image:
     if: inputs.proof == 'worker-image'

@@ -2138,14 +2138,18 @@ gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 
 Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. It first counts those files on their own, two hundred to a checker process. Only a file above its recorded errors is counted again, in its run of all sources and then alone, and it is refused when every count is above. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
-Two more jobs of the same run name what only the full gate would refuse later, with dev's copy of each grader:
+Two more jobs of the same run refuse what only the full gate would refuse later, with dev's copy of each grader:
 
-| Job | What it names |
+| Job | What it refuses |
 |---|---|
 | `branch-dead-code` | Files under `hooks/` and `scripts/` with more unused names than the merge base with dev, by `scripts/dead_code.py`. It lists every unused name of such a file. |
 | `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore`, `tests/` among them, are not scanned. |
 
-Each finding is a warning with its file, line and rule, and a line in the run summary. GitHub shows ten warnings of a step, the summary shows all. Neither job turns the run red. A push reads the job `branch-type-gate` alone, and `agentihooks swarm <id> wait --on checks <run-url>` ends once that job has finished, also while the other two still run.
+Each finding is an error with its file, line and rule, and a line in the run summary. GitHub shows ten errors of a step, the summary shows all. A finding fails the job in its last step, `Hold the landing on a new finding`, and turns the run red. A finding that dev already holds does not count, and a line the full gate accepts by its `nosemgrep` mark is accepted here.
+
+A job that breaks for another reason, such as a lost runner or a failed download, holds nothing: a check that did not grade the branch says so in a warning, and the readers below look for that last step, not for the color of the job.
+
+`agentihooks swarm <id> wait --on checks <run-url>` ends once all three jobs have finished and names the findings. It gives up on a job of the two that still runs five minutes after `branch-type-gate` ended. `agentihooks swarm <id> land` [refuses the push](reference/prepush-gate.md#type-proof-notice) while a finding stands.
 
 ### Automatic worker selection
 

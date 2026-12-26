@@ -98,7 +98,7 @@ def test_the_repository_reads_one_ledger_generation_without_loading_its_tasks(
     after = repository.task_rows(SLUG)[0]
     assert after > before
     monkeypatch.setattr(repository, "task_rows", refused)
-    monkeypatch.setattr(sqlite, "read_partial", refused)
+    monkeypatch.setattr(sqlite, "fetched", refused)
     assert repository.generation(SLUG) == after
     with pytest.raises(sqlite.Missing) as missing:
         repository.generation("absent")
