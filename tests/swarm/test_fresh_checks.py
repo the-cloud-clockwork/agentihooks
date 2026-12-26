@@ -1276,9 +1276,16 @@ def test_the_batch_read_check_fails_once_a_server_behind_is_believed_or_few_keys
     async def believed(js: Any, stream: str) -> tuple[int, str]:
         return 0, "behind"
 
+    def named(cluster: dict[str, Any]) -> bool:
+        return bool(cluster.get("leader"))
+
+    def another_named(cluster: dict[str, Any]) -> bool:
+        return all(one.get("active", 0) < nats_batch.FOLLOWED_NS for one in cluster["replicas"])
+
     check = fresh_proof.CHECKS["batch-read-current"]
     assert check()
-    for name, broken in (("newest", believed), ("READERS", 0)):
+    broken_ones = {"newest": [believed], "READERS": [0], "_followed": [named, another_named], "FOLLOWED_NS": [10**10]}
+    for name, broken in ((name, broken) for name, some in broken_ones.items() for broken in some):
         with patch.object(nats_batch, name, broken):
             assert not check()
 
