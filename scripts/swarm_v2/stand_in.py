@@ -274,10 +274,9 @@ def return_mail(store: RedisStore, slug: str) -> list[str] | None:
     moved: list[str] = []
     for inbox in InboxStore(store.redis).worlds():
         items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
-        ids = [item.id for item in items]
-        entries: dict[str, list[dict[str, Any]]] = inbox.histories(ids)  # pyright: ignore[reportUnknownMemberType]
+        rows: Any = inbox.histories([item.id for item in items])  # pyright: ignore[reportUnknownMemberType]
         for item in items:
-            to = _origin(entries[item.id], homes)
+            to = _origin(rows[item.id], homes)
             if to and inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
                 moved.append(item.id)
     return moved
