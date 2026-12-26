@@ -187,7 +187,7 @@ class Reporter:
         self.once(repr(("lost", cause)))
 
     def audit(self, event: str, args: tuple[Any, ...]) -> None:
-        # An audit hook that raises fails the call it observes.
+        """Report the event. Nothing raises here, since that would fail the call the hook observes."""
         try:
             if event == "open":
                 writes = args[1] is not None and set(str(args[1])) & set("wax")
