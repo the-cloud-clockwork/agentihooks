@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from scripts.ci_lab import audit_command, lab_records, scheduler
+from scripts.ci_lab.intake import slug
 from scripts.ci_lab.measured_times import MeasuredTimes, copied
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import DEV
@@ -32,7 +33,7 @@ def newest(client: Any, repo: str) -> str:
         if None in stored:
             continue
         owner, lane, tier, conclusion, superseded, promotion, started_ms = map(json.loads, stored)
-        pushed = (owner, lane, tier) == (repo, DEV, Priority.PROMOTION) and not (superseded or promotion)
+        pushed = (slug(owner), lane, tier) == (slug(repo), DEV, Priority.PROMOTION) and not (superseded or promotion)
         if pushed and conclusion in {"success", "failure"}:
             found.append((started_ms, key.removeprefix(scheduler.GRADES)))
     if not found:
@@ -49,11 +50,13 @@ def compare(repo: str, run: str, environ: Mapping[str, str]) -> dict[str, object
     if raw is None:
         raise ValueError("audit source grade is missing")
     source = scheduler.parse_grade(raw)
-    options = audit_command.Options(source.head, run, repo, "", "", 0.0)
+    if slug(source.repo) != slug(repo):
+        raise ValueError(f"grade {run} is of {source.repo}, not of {repo}")
+    options = audit_command.Options(source.head, run, source.repo, "", "", 0.0)
     lab = audit_command.build(options, environ).lab
     units = lab.suite(source.head)
     objects = lab.execution.objects
-    cut, now = copied(objects, source.times).seconds, MeasuredTimes(objects).of(scheduler.repository_slug(repo))
+    cut, now = copied(objects, source.times).seconds, MeasuredTimes(objects).of(scheduler.repository_slug(source.repo))
     return {
         "run": run,
         "head": source.head,
