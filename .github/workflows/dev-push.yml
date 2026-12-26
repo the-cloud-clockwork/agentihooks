@@ -28,6 +28,44 @@ jobs:
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
       DOCS_SANITY_KEYWORDS: ${{ secrets.DOCS_SANITY_KEYWORDS }}
 
+  reserve:
+    name: Reserve the gate
+    concurrency:
+      group: dev-push-reserve-${{ github.ref }}
+      queue: max
+      cancel-in-progress: false
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 100000
+          filter: tree:0
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/gh_config.py
+            /scripts/ci_gate_dispatch.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Mint the tcc main ci App token
+        id: app-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: write
+          permission-contents: read
+      - name: Tie a gate run to this commit before dev changes its workflow files
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python3 -m scripts.ci_gate_dispatch reserve --head "$GITHUB_SHA"
+
   short-set:
     name: Short set
     concurrency:

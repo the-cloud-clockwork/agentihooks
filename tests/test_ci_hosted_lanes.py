@@ -174,6 +174,9 @@ def _required_context(event: str, ref: str, spec: Any) -> bool:
     return event in REQUIRED or (event, ref) == ("push", "refs/heads/dev")
 
 
+CI = "tcc-main-ci[bot]"
+
+
 def _contexts(where: str, required_only: bool = False) -> Iterator[dict[str, Any]]:
     filename = where.split(":")[0]
     workflow = _workflow(filename)
@@ -189,7 +192,8 @@ def _contexts(where: str, required_only: bool = False) -> Iterator[dict[str, Any
         for (event, ref), run_id in product(_triggered(events), (1000, 1003, 1006)):
             if required_only and not _required_context(event, ref, events[event]):
                 continue
-            yield {"event_name": event, "ref": ref, "workflow": title, "run_id": run_id, "run_attempt": 1}
+            started = {"actor": CI, "triggering_actor": CI, "run_attempt": 1}
+            yield {"event_name": event, "ref": ref, "workflow": title, "run_id": run_id, **started}
 
 
 def _is_lane(group):
