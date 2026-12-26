@@ -178,7 +178,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
     return run
 
 
-def test_every_step_the_watch_names_is_a_step_of_the_tests_workflow():
+def test_every_step_the_watch_names_is_a_step_of_the_tests_workflow() -> None:
     workflow = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/test.yml").read_text())
     listed = {step.get("name") for job in workflow["jobs"].values() for step in job.get("steps") or []}
     named = {name: step for name, step in vars(promotion_watch).items() if name.endswith("_STEP")}
@@ -191,7 +191,7 @@ def test_every_step_the_watch_names_is_a_step_of_the_tests_workflow():
     "message",
     ["fatal: unable to access origin", "", GATE_FAILED, "Process completed with exit code 1."],
 )
-def test_a_real_sonar_failure_still_files_a_fixer(store, message):
+def test_a_real_sonar_failure_still_files_a_fixer(store: RedisStore, message: str) -> None:
     ledger = Ledger()
     actions = refresh(store, ledger, sonar_run(message))
     assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"]
@@ -203,7 +203,7 @@ def test_a_real_sonar_failure_still_files_a_fixer(store, message):
     assert filed(store)["promo-900-0"].startswith("sonar: SonarQube Quality Gate")
 
 
-def test_a_failed_sonar_job_files_its_fixer_beside_another_failed_job(store):
+def test_a_failed_sonar_job_files_its_fixer_beside_another_failed_job(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(store, ledger, sonar_run(GATE_FAILED, [{"name": "coverage-ratchet", "conclusion": "failure"}]))
     assert [fields["title"] for _, fields, _ in ledger.added] == [
@@ -213,7 +213,7 @@ def test_a_failed_sonar_job_files_its_fixer_beside_another_failed_job(store):
     assert len(ledger.raised) == 1
 
 
-def test_a_sonar_job_with_two_failed_steps_files_one_fixer(store):
+def test_a_sonar_job_with_two_failed_steps_files_one_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
         store,
@@ -428,7 +428,7 @@ def test_older_newer_runs_are_not_read_once_every_failed_check_passed(store):
     assert not any("/runs/902/" in argv[2] for argv, _ in calls)
 
 
-def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store):
+def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store: RedisStore) -> None:
     calls, inner = [], gh([RED], [{"name": "lint", "conclusion": "cancelled"}])
 
     def run(argv, **kwargs):

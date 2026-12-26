@@ -3156,7 +3156,7 @@ Run both for the owner and for every swarm in the owner record's `swarm:<id>` fi
 |---|---|---|
 | A red run filed nothing, and its job's cause is held by a `claimed` or `pr` task | Expected. The fixer is at work | Let its holder finish it; the next red pass after it is done files again |
 | A red run filed nothing, and its job's cause is held by an `open` or `blocked` task | No green dev gate run has been handled since the task was filed or left `claimed` or `pr` | Expected. Work the task, or wait for a green run, which releases the hold |
-| A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or a newer gate run already passed its failed checks | Read `seen` in the owner record and the tick journal line for the run |
+| A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or a newer gate run whose commit contains this one already passed its failed checks | Read `seen` in the owner record and the tick journal line for the run |
 | A red run filed nothing for up to three passes, and the tick journal says reading dev gate runs failed | The log of a failed unit job cannot be read | Expected. The third unreadable pass files the job by name |
 | A held entry belongs to a `blocked` task after a green run | The task was `claimed` or in `pr` when that green run read the ledger, and was blocked later | The next green dev gate run releases it |
 
@@ -3443,7 +3443,7 @@ intake ownership, or by a swarm on a different repository identity.
 | A Doctor files promotion tasks | Its watched swarm was not running when an owner was last elected, and the Doctor keeps intake while it runs | Expected. The watched swarm takes intake back only after the Doctor stops running |
 | A new owner did not refile an open repair | The cause is held by a task that is not done in a former owner's ledger | Expected. Work the task in that ledger; a green run closes it there |
 | Two swarms on one repository both file | Their checkouts resolve to different git common directories, for example two separate clones | Compare `git rev-parse --git-common-dir` for both `repo` settings; point both swarms at the same clone or its worktrees |
-| No promotion task for a red run | The lock was held, a newer gate run already passed the failed checks, its jobs failed only on CI infrastructure, or its causes are held by tasks that are not done | Check the lock `TTL`, the tick journal line for the run, the promotion alert, and `promotion:jobs` for every swarm in the history |
+| No promotion task for a red run | The lock was held, a newer gate run whose commit contains this one already passed the failed checks, its jobs failed only on CI infrastructure, or its causes are held by tasks that are not done | Check the lock `TTL`, the tick journal line for the run, the promotion alert, and `promotion:jobs` for every swarm in the history |
 | The same task id appears after a ledger outage | The first write was refused and the pass was retried | Expected: the retry files the task once, and later passes skip the id because the ledger already holds it |
 
 Delivered in [pull request 3937](https://github.com/the-cloud-clockwork/agentihooks/pull/3937), with
