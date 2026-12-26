@@ -559,6 +559,15 @@ COUNTED_LOOPS = [
     "bash <<'E'\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE",
     "cat <<E | sh\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE",
     "for i in 1 2 3; do\ncat <<E > note\nround\nE\ngh pr checks 7; sleep 30; done",
+    'for i in $(seq 1 55); do [ "$(gh api "repos/o/r/commits/$S/check-runs?check_name=a" --jq '
+    '\'[.check_runs[]|select(.status=="completed")]|length\' 2>/dev/null || echo 0)" -gt 0 ] && break; sleep 30; done',
+    "for i in 1 2 3; do [ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && break; sleep 30; done",
+]
+RUN_LIST_LOOPS = [
+    "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
+    'for i in 1 2 3; do sleep 5; R=$(gh run list --branch b --json url --jq \'.[]|"\\(.url)"\'); [ -n "$R" ] && break; done',
+    "for i in $(seq 9); do [ \"$(gh run list -L 1 --json status --jq '.[0]|(.status)')\" = completed ] && break; sleep 9; done",
+    "for i in 1 2 3; do gh api 'repos/o/r/actions/workflows/ci.yml/runs?branch=b'; sleep 30; done",
 ]
 
 
@@ -584,13 +593,22 @@ def test_a_worker_cannot_repeat_a_check_read_in_a_counted_loop(
         "for ((p=7; p<9; p++)); do gh pr checks $p; sleep 2; done",
         "for i in 1 2 3; do gh run view 7 --log-failed; sleep 5; done",
         "for i in 1 2 3; do gh api repos/o/r/actions/runs/7/logs; sleep 5; done",
-        "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
         "for i in 1 2 3; do pgrep build; sleep 3; done; gh run view 7 --json status",
         "sleep 60; gh run view 7 --json status",
         "for i in 1 2 3; do echo $i; done; sleep 5; for r in 7 8; do gh run view $r --json status; done",
         "echo done; gh run view 7 --json status; sleep 5\ndone",
         "cat > notes.md <<'E'\nfor i in 1 2 3; do gh pr checks 7; sleep 30; done\nE\ntail -1 notes.md",
         "python3 - <<E\nseen = ['for i in 1 2 3; do gh pr checks 7; sleep 30; done']\nE",
+        "gh run list --branch b --json url",
+        "sleep 5; gh run list --branch b --json url",
+        "[ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && echo done",
+        "for b in x y; do gh run list --branch $b --json url; sleep 2; done",
+        "for b in x y; do gh run list --branch b --json url; done",
+        "for r in 7 8; do echo \"$(gh run view $r --json status --jq '(.status)')\"; sleep 2; done",
+        "for i in 1 2 3; do echo \"$(gh run view 7 --log-failed | grep -c '(x)')\"; sleep 5; done",
+        "for i in 1 2 3; do [ \"$(curl -s localhost:80/runs | grep -c '(ok)')\" = 1 ] && break; sleep 5; done",
+        "for i in 1 2 3; do echo \"$(gh issue list --json title --jq '(.title)')\"; sleep 5; done",
+        "cat > notes.md <<'E'\nfor i in 1 2 3; do gh run list --branch b; sleep 30; done\nE\ntail -1 notes.md",
     ],
 )
 def test_a_worker_keeps_a_pass_over_several_runs_and_other_for_loops(worker: Any, command: str) -> None:
@@ -598,14 +616,15 @@ def test_a_worker_keeps_a_pass_over_several_runs_and_other_for_loops(worker: Any
 
 
 @pytest.mark.feature("counted-check-loop-refused")
+@pytest.mark.parametrize("command", [COUNTED_LOOPS[0], COUNTED_LOOPS[-1], RUN_LIST_LOOPS[0]])
 @pytest.mark.parametrize(
     ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
 )
 def test_the_master_and_sessions_outside_the_swarm_keep_a_counted_loop(
-    worker: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str
+    worker: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
 ) -> None:
     monkeypatch.setenv(key, value)
-    nudge.check_github_watch(_bash(COUNTED_LOOPS[0]))
+    nudge.check_github_watch(_bash(command))
 
 
 @pytest.mark.feature("counted-check-loop-refused")
@@ -626,112 +645,31 @@ def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_the_loo
     assert counted_loops.refused() is False
 
 
-RUN_LIST_LOOPS = [
-    "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
-    'for i in 1 2 3; do sleep 5; R=$(gh run list --branch b --json url --jq \'.[]|"\\(.url)"\'); [ -n "$R" ] && break; done',
-    "for i in $(seq 9); do [ \"$(gh run list -L 1 --json status --jq '.[0]|(.status)')\" = completed ] && break; sleep 9; done",
-    "for i in 1 2 3; do gh api 'repos/o/r/actions/workflows/ci.yml/runs?branch=b'; sleep 30; done",
-]
-QUOTED_LOOPS = [
-    'for i in $(seq 1 55); do [ "$(gh api "repos/o/r/commits/$S/check-runs?check_name=a" --jq '
-    '\'[.check_runs[]|select(.status=="completed")]|length\' 2>/dev/null || echo 0)" -gt 0 ] && break; sleep 30; done',
-    "for i in 1 2 3; do [ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && break; sleep 30; done",
-]
+@pytest.mark.feature("counted-check-loop-refused")
+@pytest.mark.parametrize(("reader", "blind"), [("_quoted_commands", []), ("_lists_runs", False)])
+def test_the_registered_fresh_check_fails_for_a_guard_that_misses_one_loop_form(
+    monkeypatch: pytest.MonkeyPatch, reader: str, blind: Any
+) -> None:
+    from scripts.feature_checks import counted_loops
+
+    monkeypatch.setattr(nudge, reader, lambda text: blind)
+    assert counted_loops.refused() is False
 
 
-@pytest.fixture
-def gate_log(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """A worker with no declared wait and a gate log of its own."""
-    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
-    return worker
-
-
-def _logged_loop(gate: str, name: str, reason: str) -> dict[str, str]:
-    return {"gate": gate, "kind": "observe", "agent": name, "task": "t7", "tool": "Bash", "reason": reason}
-
-
-def _loop_rows() -> list[dict[str, Any]]:
-    return [{key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")} for row in log.recent("rig")]
-
-
-@pytest.mark.feature("open-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize("command", RUN_LIST_LOOPS)
 @pytest.mark.parametrize("name", [NAME, "ci@abc123-0001"])
-def test_a_counted_loop_that_lists_runs_is_logged_with_the_wait_to_use_and_allowed(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
+def test_a_worker_cannot_list_runs_in_a_counted_loop(
+    worker: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    _pre(capsys, _bash(command))
-    reason = (
+    with pytest.raises(hook_manager.BlockAction) as refusal:
+        _pre(capsys, _bash(command))
+    assert str(refusal.value) == (
         "A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the run it "
         "starts; after a push, read the link with a single gh run list. Then run agentihooks swarm rig wait --on checks "
         "<run url> and end the turn; the swarm ends the wait when the run finishes and tells you through the inbox."
     )
-    assert _loop_rows() == [_logged_loop("run-list-loop", name, reason)]
-
-
-@pytest.mark.feature("open-check-loop-logged")
-@pytest.mark.parametrize("command", QUOTED_LOOPS)
-@pytest.mark.parametrize("name", [NAME, "ci@abc123-0001"])
-def test_a_counted_loop_whose_check_read_stands_in_quotes_is_logged_with_the_wait_to_use_and_allowed(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
-) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    _pre(capsys, _bash(command))
-    reason = (
-        "A loop over GitHub check status polls what the swarm already waits on. "
-        "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
-        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
-        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
-    )
-    assert _loop_rows() == [_logged_loop("quoted-check-loop", name, reason)]
-
-
-@pytest.mark.feature("open-check-loop-logged")
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gh run list --branch b --json url",
-        "sleep 5; gh run list --branch b --json url",
-        "[ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && echo done",
-        "for b in x y; do gh run list --branch $b --json url; sleep 2; done",
-        "for b in x y; do gh run list --branch b --json url; done",
-        "for r in 7 8; do echo \"$(gh run view $r --json status --jq '(.status)')\"; sleep 2; done",
-        "for i in 1 2 3; do echo \"$(gh run view 7 --log-failed | grep -c '(x)')\"; sleep 5; done",
-        "for i in 1 2 3; do [ \"$(curl -s localhost:80/runs | grep -c '(ok)')\" = 1 ] && break; sleep 5; done",
-        "for i in 1 2 3; do echo \"$(gh issue list --json title --jq '(.title)')\"; sleep 5; done",
-        "cat > notes.md <<'E'\nfor i in 1 2 3; do gh run list --branch b; sleep 30; done\nE\ntail -1 notes.md",
-    ],
-)
-def test_a_single_read_a_pass_and_a_loop_over_something_else_leave_no_row(gate_log: Any, command: str) -> None:
-    nudge.check_github_watch(_bash(command))
-    assert log.recent("rig") == []
-
-
-@pytest.mark.feature("open-check-loop-logged")
-@pytest.mark.parametrize("command", [RUN_LIST_LOOPS[0], QUOTED_LOOPS[0]])
-@pytest.mark.parametrize(
-    ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
-)
-def test_the_master_and_sessions_outside_the_swarm_leave_no_loop_row(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
-) -> None:
-    monkeypatch.setenv(key, value)
-    nudge.check_github_watch(_bash(command))
-    assert log.recent("rig") == []
-
-
-@pytest.mark.feature("open-check-loop-logged")
-@pytest.mark.parametrize("command", [RUN_LIST_LOOPS[0], QUOTED_LOOPS[0]])
-def test_a_gate_log_that_cannot_be_written_never_stops_the_loop(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
-) -> None:
-    def full(*args: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(log, "append", full)
-    nudge.check_github_watch(_bash(command))
-    assert "loop over GitHub not logged: disk full" in capsys.readouterr().err
 
 
 @pytest.mark.feature("waited-run-read-told")
