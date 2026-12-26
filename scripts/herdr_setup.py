@@ -41,12 +41,16 @@ def choice(environ: dict[str, str] | None = None) -> bool | None:
     return herdr.get("enabled") if isinstance(herdr, dict) else None
 
 
+def _remember(**fields: object) -> None:
+    install = _install_module()
+    with getattr(install, "_sync_lock")():
+        state: dict[str, object] = getattr(install, "_load_state")()
+        state["herdr"] = {**_herdr_state(), **fields}
+        getattr(install, "_save_state")(state)
+
+
 def record(enabled: bool) -> None:
-    _i = _install_module()
-    state = _i._load_state()
-    decided = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    state["herdr"] = {**_herdr_state(), "enabled": enabled, "decided_at": decided}
-    _i._save_state(state)
+    _remember(enabled=enabled, decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
 def integration_status() -> dict[str, str]:
@@ -133,11 +137,7 @@ def _released() -> bool:
 
 
 def _mark_released() -> None:
-    install = _install_module()
-    state: dict[str, object] = getattr(install, "_load_state")()
-    released = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    state["herdr"] = {**_herdr_state(), "resume_released": released}
-    getattr(install, "_save_state")(state)
+    _remember(resume_released=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
 def _resume(doc: TOMLDocument, changed: list[str]) -> None:

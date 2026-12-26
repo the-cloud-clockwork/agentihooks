@@ -137,24 +137,26 @@ def link(bundle_dir: Path | None, user: bool = False, shared: bool = False) -> N
         sys.exit(1)
 
     key, label = _names(user, shared)
-    state = _i._load_state()
-    for held, (other_key, _) in _SLOTS.items():
-        other = cast(dict[str, Any], state.get(other_key) or {}).get("path") if other_key != key else None
-        if other and Path(other).expanduser().resolve() == bundle_dir.resolve():
-            print(f"ERROR: {bundle_dir} is already linked as the {held} bundle.", file=sys.stderr)
-            sys.exit(1)
-    old_bundle = state.get(key)
-    if old_bundle:
-        print(f"Replacing existing {label}: {old_bundle['path']}")
-
-    state[key] = {
+    entry: dict[str, Any] = {
         "path": str(bundle_dir),
         "linked_at": datetime.now(timezone.utc).isoformat(),
     }
     if not user and not shared:
-        state[key]["owner"] = conditions._remote_owner(bundle_dir)
+        entry["owner"] = conditions._remote_owner(bundle_dir)
 
-    _i._save_state(state)
+    with _i._sync_lock():
+        state = _i._load_state()
+        for held, (other_key, _) in _SLOTS.items():
+            other = cast(dict[str, Any], state.get(other_key) or {}).get("path") if other_key != key else None
+            if other and Path(other).expanduser().resolve() == bundle_dir.resolve():
+                print(f"ERROR: {bundle_dir} is already linked as the {held} bundle.", file=sys.stderr)
+                sys.exit(1)
+        old_bundle = state.get(key)
+        if old_bundle:
+            print(f"Replacing existing {label}: {old_bundle['path']}")
+
+        state[key] = entry
+        _i._save_state(state)
 
     profiles_dir = bundle_dir / "profiles"
     profile_names = sorted(p.name for p in profiles_dir.iterdir() if p.is_dir()) if profiles_dir.is_dir() else []
@@ -191,24 +193,25 @@ def unlink(user: bool = False, shared: bool = False) -> None:
     """Unlink the root bundle, or only the shared or user bundle."""
     _i = cast("ModuleType", _install_module())
     key, label = _names(user, shared)
-    state = _i._load_state()
-    bundle = state.get(key)
-    if not bundle:
-        print(f"No {label} linked.")
-        return
+    with _i._sync_lock():
+        state = _i._load_state()
+        bundle = state.get(key)
+        if not bundle:
+            print(f"No {label} linked.")
+            return
 
-    bundle_path = bundle["path"]
+        bundle_path = bundle["path"]
 
-    connectors = state.get("connectors", {})
-    to_remove = [] if user or shared else [name for name, info in connectors.items() if info.get("source") == "bundle"]
-    for name in to_remove:
-        del connectors[name]
-        _i._cprint(f"  [OK] Removed bundle connector: {name}")
+        connectors = state.get("connectors", {})
+        bundled = [name for name, info in connectors.items() if info.get("source") == "bundle"]
+        for name in [] if user or shared else bundled:
+            del connectors[name]
+            _i._cprint(f"  [OK] Removed bundle connector: {name}")
 
-    del state[key]
-    _i._save_state(state)
-    if user or shared:
-        _sweep_generated(Path(bundle_path), label)
+        del state[key]
+        _i._save_state(state)
+        if user or shared:
+            _sweep_generated(Path(bundle_path), label)
     _i._cprint(f"[OK] Unlinked {label}: {bundle_path}")
     print()
     print("Run 'agentihooks init' to remove bundle settings.")
