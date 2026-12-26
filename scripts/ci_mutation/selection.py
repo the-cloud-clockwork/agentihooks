@@ -700,8 +700,8 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
                 files = split_entries(Path.cwd(), test_runner, files, workers)
                 phase("test collection", started)
             split = split_files(Path.cwd(), files, total)
-            deselected = [f"--deselect={test}" for test in stats[4:]]
-            test_runner._pytest_add_cli_args = [*test_runner._pytest_add_cli_args, *deselected]
+            if deselected := [f"--deselect={test}" for test in stats[4:]]:
+                test_runner._pytest_add_cli_args = [*test_runner._pytest_add_cli_args, *deselected]
             results = collect_stats_with_flake_ledger(
                 runner, test_runner, split[index], workers, Path.cwd(), output, index
             )
