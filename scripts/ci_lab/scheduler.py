@@ -840,10 +840,10 @@ class Scheduler:
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, give a
-        batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units
-        the budget admits, then advance every live grade, counting each finished job in the most urgent tier
-        of the live grades holding it."""
+        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a
+        newer push waits behind, release quiet lanes, reap expired leases, give a batch of the closed grades without
+        an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then advance
+        every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
@@ -851,6 +851,7 @@ class Scheduler:
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
+            *merged_retirement.overtake(retirement),
             *loads.due(self, now_ms),
             *self._release(now_ms),
             *merged_retirement.retire(retirement),
@@ -1225,7 +1226,8 @@ class Scheduler:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
         waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
-        entry read and its request. A push to dev is in neither while the lab grades an earlier one."""
+        entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
+        pending mutation units `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []

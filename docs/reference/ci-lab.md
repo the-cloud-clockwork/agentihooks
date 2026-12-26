@@ -1834,7 +1834,8 @@ A pull request head also carries `lane` in its envelope data: the pull request's
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
 replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
-the dev head it grades, then takes the newest. A repository holds at most one waiting head of a push
+the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop), then takes
+the newest. A repository holds at most one waiting head of a push
 to `dev`. A push to `dev` and a pull request head also carry `sent_ms`, the time GitHub states for
 them: `pushed_at` of the repository or `updated_at` of the pull request. The scheduler keeps the
 newest one per repository, lane and pull request number at
@@ -2683,7 +2684,7 @@ line too, before the line of the error.
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
    default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
-   also waits while the lab grades an earlier one. While a pull request
+   also waits while the lab grades an earlier one, whose pending mutation units its wait ends. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window
@@ -2965,6 +2966,15 @@ same job. Cleanup removes the retired grade, origin, revision and demand and cle
 if the lane still names that run. Journal replay runs before admission after interruption or
 restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
 graded count, and preserves useful cached results.
+
+Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. Promotion
+units lease after every unit of a pull request grade, mutation units included, so on a busy lab the mutation units of
+one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
+grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
+units end `dropped`, so their checks conclude neutral. Its static and test units stay, as do a unit a worker runs and
+a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
+mutation units of <run>: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
+this never touches. Later heads lose the cached results the dropped units would have stored.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
