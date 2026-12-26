@@ -183,6 +183,26 @@ def test_the_registered_semgrep_check_fails_once_a_step_reads_no_switched_off_ve
     assert lab_semgrep_offline.kept() is passes
 
 
+@pytest.mark.feature("lab-static-semgrep-offline")
+@pytest.mark.parametrize(
+    "earlier", [(), ("lab-broken-batch-is-red", "lab-count-base-packages")], ids=["alone", "after-other-lab-checks"]
+)
+def test_the_registered_semgrep_check_passes_in_a_session_process_without_bubblewrap_in_any_order(
+    tmp_path: Path, earlier: tuple[str, ...]
+) -> None:
+    names = [*earlier, "lab-semgrep-offline"]
+    code = (
+        "import shutil\n"
+        "found = shutil.which\n"
+        "shutil.which = lambda name, *args, **asked: None if name == 'bwrap' else found(name, *args, **asked)\n"
+        "from scripts.swarm import fresh_proof\n"
+        f"print([fresh_proof.CHECKS[name]() for name in {names!r}])\n"
+    )
+    env = {**os.environ, "HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path)}
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert done.stdout.splitlines()[-1:] == [repr([True] * len(names))], done.stderr
+
+
 @pytest.mark.feature("lab-static-step-tools")
 def test_ruff_passes_on_a_head_tree_that_refuses_writes(tmp_path: Path, settings: run_static.Settings) -> None:
     head, base, grader = _folders(tmp_path)
