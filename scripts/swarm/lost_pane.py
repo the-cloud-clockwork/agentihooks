@@ -30,9 +30,9 @@ def orphan(agent: AgentRecord) -> Process | None:
     if not agent.pane_id or live_binding.managed(agent) or _carrying(agent.name) != 1:
         return None
     found: Process | None = runtime._pane_process(agent)
-    if found is None or not herdr_host.gone(agent.pane_id, dict(os.environ)):
+    if found is None or not _lacks("pane", agent.pane_id):
         return None
-    return None if _shown(agent.name) else found
+    return found if _lacks("agent", herdr_host.agent_name(agent.name)) else None
 
 
 def _carrying(name: str) -> int:
@@ -40,15 +40,15 @@ def _carrying(name: str) -> int:
     return sum(session.name == name for session in terminate_agent.sessions())
 
 
-def _shown(name: str) -> bool:
-    """Whether herdr shows ``name`` in any pane, or does not answer."""
+def _lacks(kind: str, target: str) -> bool:
+    """Whether herdr answers that it holds no such pane or agent; False when it holds it or does not answer."""
     try:
-        runtime.herdr_call(["agent", "get", herdr_host.agent_name(name)])
+        runtime.herdr_call([kind, "get", target])
     except herdr_host.HerdrError as exc:
-        return "not found" not in str(exc)
+        return "not found" in str(exc)
     except subprocess.TimeoutExpired:
-        return True
-    return True
+        return False
+    return False
 
 
 def holds(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
