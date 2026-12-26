@@ -18,7 +18,6 @@ commit's grades on the scheduler port, metrics on the metrics port, both from on
 import argparse
 import copy
 import json
-import logging
 import shutil
 import subprocess
 import sys
@@ -27,7 +26,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import MISSING, asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
@@ -48,7 +47,6 @@ from scripts.ci_lab import (
     expand_tests,
     failure_logs,
     flakes,
-    gate_runs,
     gate_times,
     git_auth,
     grade_expiry,
@@ -86,6 +84,8 @@ from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, Po
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
+from scripts.ci_lab.grade_state import Flags, Plan, Slot, State
+from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
 from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, noted, packed, shared_values
@@ -110,17 +110,19 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
+from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
-from scripts.events.bus import Consumer, Delivery
+from scripts.events.bus import Consumer
 from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox, redis_grace
 
 __all__ = [
+    "BATCH",
+    "FETCH_MS",
     "GRADES",
     "ORIGINS",
     "BusInbox",
@@ -202,15 +204,10 @@ MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, Sy
 HOLD_ERRORS = (FetchUnanswered, subprocess.TimeoutExpired)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
-HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 STATIC = "static"
 DURATIONS = ".test_durations"
 DEV = "dev"
 DURABLE, SUBJECT = LAB_CONSUMER, LAB_SUBJECT
-CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
-BATCH = 50
-FETCH_MS = 100
-INTAKE_SECONDS = 10
 QUIET_MS = 30_000
 STARTS_PER_PASS = 8
 LOOKED_AT_PER_PASS = 24
@@ -242,16 +239,6 @@ Manifests = Callable[[str, Sequence[str]], dict[str, Any] | None]
 Fetch = Callable[[str, str], bytes | None]
 Verdicts = Callable[[str, str], Verdict | None]
 UNPACK = cast("Callable[[dict[str, Any]], dict[str, Any]]", dep_manifest.unpack)
-
-
-@dataclass(frozen=True)
-class Flags:
-    """The Gate — Required step's inputs besides the jobs, as the workflow passes them: true, false or empty."""
-
-    mutation: str = "false"
-    inline: str = "false"
-    kind: str = "false"
-    reused: str = "false"
 
 
 def _alternative(value: Any, default: Any) -> Any:
@@ -386,57 +373,6 @@ def fold(event: str, needs: Needs, flags: Flags) -> bool:
     return _pushed(event, jobs, flags)
 
 
-@dataclass(frozen=True)
-class Head:
-    """One head the inbox read: its event, its lane, the branch whose newer head supersedes it, the grade ref a lab
-    remote push wrote it to, empty for a head GitHub delivered, and when the event of a gate head was recorded."""
-
-    event: HeadEvent
-    lane: str
-    ref: str = ""
-    asked_ms: int = field(default=0, compare=False)
-
-
-@dataclass(frozen=True)
-class Plan:
-    """How to grade one head: the tree and grader revision it reads, the units of each gate, the jobs the tier skips,
-    the job outputs and flags the `Gate — Required` rules read, the dev commit of the dependency manifest its test
-    units are keyed on, empty when it keys none, the authoritative gates a hotfix or pull request grade runs no unit
-    of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
-    class, the merge base of the head and its base that its static units diff against, empty when the base is
-    that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved, whether its required check posts as `Gate — Required`, the base's steps it
-    leaves out because the graded commit removed them with their scripts, and the steps only GitHub's own run grades."""
-
-    tree: str
-    grader: str
-    gates: Mapping[str, tuple[Unit, ...]]
-    skipped: frozenset[str] = frozenset()
-    outputs: Mapping[str, Mapping[str, str]] = field(default_factory=dict[str, Mapping[str, str]])
-    flags: Flags = Flags()
-    manifest: str = ""
-    idle: frozenset[str] = frozenset()
-    authoritative: frozenset[str] = frozenset()
-    merge_base: str = ""
-    graded_commit: str = ""
-    required: tuple[str, ...] = ()
-    posts_gate: bool = False
-    left_out: tuple[str, ...] = ()
-    elsewhere: tuple[str, ...] = ()
-
-
-class Inbox(Protocol):
-    """Where new heads come from."""
-
-    def heads(self) -> list[Head]:
-        """Return the heads that arrived since the last call."""
-        ...
-
-    def confirm(self) -> None:
-        """Take the heads of the last call as stored."""
-        ...
-
-
 class Expander(head_bases.Bases, Protocol):
     """What expands a grade request into units, bases a plant or gate head and says whether a node mirror can hold a
     head."""
@@ -519,79 +455,6 @@ class Settings:
     served: frozenset[str] | None = None
     retention_ms: int = RETENTION_MS
     reports: str = ""
-
-
-@dataclass
-class Slot:
-    """One unit of a grade: the job grading it, if any, its outcome once final, whether a worker started it and
-    whether it waits for the day's budget to admit it to the queue."""
-
-    kind: str
-    key: str
-    members: list[str]
-    job: str = ""
-    outcome: str = ""
-    started: bool = False
-    held: bool = False
-    manifest_digest: str = ""
-
-
-@dataclass
-class State:
-    """A grade's state: what it grades, its units by gate, whether a newer head superseded it, what it posted, the
-    id of each check run it posted, the grade ref a lab remote push wrote its head to, if any, the dev commit of the
-    dependency manifest its test units are keyed on, if any, the authoritative gates it runs no unit of, the gates it
-    posts as lab/<gate> rather than lab-shadow/<gate>, the clock before which it posts nothing after GitHub refused
-    one of its posts, the merge base of its head and base that a worker checks out as its base, empty when the
-    base is that merge base, the test merge GitHub built for a pull request grade, empty when it named none or none
-    was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
-    instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
-    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
-    promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
-    the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
-    conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
-    0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, the
-    steps of its base it leaves out, and the steps only GitHub's own run grades."""
-
-    run: str
-    repo: str
-    head: str
-    base: str
-    tier: int
-    lane: str
-    tree: str
-    grader: str
-    flags: Flags
-    outputs: dict[str, dict[str, str]]
-    skipped: list[str]
-    gates: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
-    units: dict[str, Slot] = field(default_factory=dict[str, Slot])
-    superseded: bool = False
-    conclusion: str = ""
-    posted: dict[str, list[str | None]] = field(default_factory=dict[str, list[str | None]])
-    runs: dict[str, int] = field(default_factory=dict[str, int])
-    ref: str = ""
-    manifest: str = ""
-    idle: list[str] = field(default_factory=list[str])
-    authoritative: list[str] = field(default_factory=list[str])
-    hold: int = 0
-    merge_base: str = ""
-    graded_commit: str = ""
-    merge_fallback: bool = False
-    required: list[str] = field(default_factory=list[str])
-    pull_number: int = 0
-    unmerged: int = 0
-    promotion: str = ""
-    posts_gate: bool = False
-    error: str = ""
-    refusal: str = ""
-    loading: int = 0
-    refused_checks: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
-    asked_ms: int = 0
-    started_ms: int = 0
-    timing: dict[str, int] = field(default_factory=dict[str, int])
-    left_out: list[str] = field(default_factory=list[str])
-    elsewhere: list[str] = field(default_factory=list[str])
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
@@ -2061,89 +1924,6 @@ class Scheduler:
         page, base = f"{state.repo}/commit/{state.head}", self.settings.reports
         report = unit_reports.report(self.objects, state, check, slots, base) if status == "completed" else None
         return Output(title, summary, units, state.run, state.grader, page, logs, report)
-
-
-def _unobserved(check: Mapping[str, Any]) -> None:
-    """Leave a completed check unrecorded: the observer of an inbox that feeds no shadow recorder."""
-
-
-class BusInbox:
-    """Lab head events read from the bus consumer of `ci.lab.head.>`, each acknowledged once stored, or terminated."""
-
-    def __init__(
-        self,
-        consumer: Consumer,
-        batch: int = BATCH,
-        timeout_ms: int = FETCH_MS,
-        observe: Callable[[Mapping[str, Any]], object] = _unobserved,
-    ) -> None:
-        self.consumer = consumer
-        self.batch = batch
-        self.timeout_ms = timeout_ms
-        self.observe = observe
-        self.runs = gate_runs.Runs()
-        self.unconfirmed: list[Delivery] = []
-
-    def heads(self) -> list[Head]:
-        """Return heads from successive batches until a short fetch or the intake deadline. A head's lane is the lane
-        its envelope names, else its branch, else the head itself, and its ref the grade ref a lab remote notice names.
-        An envelope missing a required head field is terminated with a logged warning. Completed checks reach the
-        observer in delivery order; heads are acknowledged only by `confirm`, so a pass that ends before it stored
-        them leaves them replayable. A rerequested check keeps when its event was recorded."""
-        heads: list[Head] = []
-        self.unconfirmed = []
-        self.runs.retry()
-        deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline:
-            deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
-            for delivery in deliveries:
-                data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
-                if delivery.event.type == CHECKS:
-                    if gates := self._observe(delivery, data):
-                        heads += gates
-                        self.unconfirmed.append(delivery)
-                    continue
-                if missing := [name for name in HEAD_FIELDS if name not in data]:
-                    logging.getLogger(__name__).warning(
-                        "terminated lab head %s missing %s", delivery.event.id, ", ".join(missing)
-                    )
-                    delivery.term()
-                    continue
-                number = int(data.get("pull_number", 0))
-                sent = delivery.event.time if data["action"] == RERUN else int(data.get("sent_ms", 0))
-                event = HeadEvent(*(str(data[name]) for name in HEAD_FIELDS), pull_number=number, sent_ms=sent)
-                lane = str(data.get("lane") or data.get("branch") or event.head)
-                heads.append(Head(event, lane, str(data.get("ref") or "")))
-                self.unconfirmed.append(delivery)
-            if len(deliveries) < self.batch:
-                break
-        return heads
-
-    def confirm(self) -> None:
-        """Acknowledge the events of the heads the last call returned."""
-        for delivery in self.unconfirmed:
-            delivery.ack()
-
-    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
-        """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
-        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
-        try:
-            check = self.runs.graded(check)
-            asking = gate_heads(check, delivery.event.author)
-            self.observe(check)
-            gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
-        except FetchUnanswered as error:
-            logging.getLogger(__name__).warning("lab check %s waits: %s", delivery.event.id, error)
-            return []
-        except (FetchRefused, KeyError, TypeError) as error:
-            logging.getLogger(__name__).warning(
-                "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
-            )
-            delivery.term()
-            return []
-        if not gates:
-            delivery.ack()
-        return gates
 
 
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
