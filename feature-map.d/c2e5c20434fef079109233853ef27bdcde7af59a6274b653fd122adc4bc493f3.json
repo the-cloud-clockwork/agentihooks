@@ -18,8 +18,8 @@
     "tests/inbox/test_outbox_missing.py::test_a_store_lost_while_the_sender_is_told_keeps_the_reply_for_the_next_replay",
     "tests/inbox/test_outbox_missing.py::test_an_error_while_the_sender_is_told_holds_no_other_record",
     "tests/inbox/test_outbox_missing.py::test_a_reply_the_channel_queues_names_the_sender_of_the_item_it_showed",
-    "tests/inbox/test_queued_reply_check.py::test_the_registered_check_passes_on_the_replay_as_it_is",
-    "tests/inbox/test_queued_reply_check.py::test_the_check_fails_once_a_landed_reply_is_looked_for_in_one_store_alone",
-    "tests/inbox/test_queued_reply_check.py::test_the_check_fails_once_a_lost_reply_reaches_neither_end"
+    "tests/inbox/test_outbox_missing.py::test_the_registered_check_passes_on_the_replay_as_it_is",
+    "tests/inbox/test_outbox_missing.py::test_the_check_fails_once_a_landed_reply_is_looked_for_in_one_store_alone",
+    "tests/inbox/test_outbox_missing.py::test_the_check_fails_once_a_lost_reply_reaches_neither_end"
   ]
 }
