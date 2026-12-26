@@ -298,6 +298,20 @@ def test_a_head_whose_changed_files_git_cannot_name_counts_as_one_the_mutation_m
     assert mutation_build.may_mutate(tmp_path / "absent", BASE, HEAD_A)
 
 
+@pytest.mark.feature("lab-nothing-to-mutate-at-once")
+@pytest.mark.parametrize("answer", [None, True, False], ids=["", "every head searches", "no head searches"])
+def test_the_registered_check_fails_once_every_head_or_no_head_searches_its_manifest(
+    monkeypatch: pytest.MonkeyPatch, answer: bool | None
+) -> None:
+    from scripts.feature_checks import lab_nothing_to_mutate
+    from scripts.swarm import fresh_proof
+
+    if answer is not None:
+        monkeypatch.setattr(mutation_build, "may_mutate", lambda *_: answer)
+    assert fresh_proof.CHECKS["lab-nothing-to-mutate-at-once"] is lab_nothing_to_mutate.at_once
+    assert lab_nothing_to_mutate.at_once() is (answer is None)
+
+
 @pytest.mark.feature("lab-mutation-build-off-pass")
 def test_a_child_that_cannot_read_the_checkout_raises_the_error_that_leaves_a_head_without_mutation_units(
     tmp_path: Path,
