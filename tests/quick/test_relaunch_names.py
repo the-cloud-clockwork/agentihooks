@@ -6,7 +6,9 @@ from typing import Any
 
 import pytest
 
-from scripts.quick import cli, launch, paths, recovery, registry
+from scripts.feature_checks import quick_crew_names
+from scripts.quick import cli, launch, names, paths, recovery, registry
+from scripts.swarm import fresh_proof
 from tests.quick import test_names as crew
 from tests.quick.test_cli import IdleHerdr
 
@@ -218,3 +220,20 @@ def test_a_forced_relaunch_without_a_name_keeps_the_saved_one(
     before = host.names()
     assert cli.main(["relaunch", "eng-2", "--folder", str(host.folder), "--force"], host.environ) == 0
     assert running.ended == [before[2]] and host.launched == [("eng-2", before[2])] and host.names() == before
+
+
+@pytest.mark.feature("quick-crew-names")
+def test_the_fresh_check_fails_once_a_name_is_lost_or_a_swarm_agents_name_is_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = fresh_proof.CHECKS["quick-crew-names"]
+    assert check is quick_crew_names.kept and check()
+    with monkeypatch.context() as patched:
+        patched.setattr(registry, "give_name", lambda folder, seat: seat)
+        assert not check()
+    with monkeypatch.context() as patched:
+        patched.setattr(names, "crew", lambda quick_id, seats, *given: [f"{quick_id}-{seat}" for seat in seats])
+        assert not check()
+    with monkeypatch.context() as patched:
+        patched.setattr(names, "_writable", lambda name: None)
+        assert not check()
