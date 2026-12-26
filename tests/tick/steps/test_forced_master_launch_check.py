@@ -9,7 +9,6 @@ from scripts.feature_checks import forced_master_launch
 from scripts.swarm import fresh_proof, master_tick_launch
 from scripts.tick.steps import masters as master_steps
 
-MASTER_TICK_SPAWN = True
 CHECK = "forced-master-launch-detached"
 tick: Any = import_module("scripts.swarm.tick")
 
@@ -39,11 +38,9 @@ def test_the_check_fails_once_the_night_watch_launches_in_its_own_thread(monkeyp
 
 
 @pytest.mark.feature("forced-master-launch-detached")
-def test_the_check_fails_once_the_dispatch_forgets_the_force(monkeypatch: pytest.MonkeyPatch) -> None:
-    dispatch = master_tick_launch.start
+def test_the_check_fails_once_a_revive_hands_its_launch_over_without_the_force(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unforced(slug: str, config: Any, store: Any, runtime: Any, now_ms: int, drop: Any, forced: bool) -> Any:
+        return master_tick_launch.start(slug, config, store, runtime, now_ms)
 
-    def unforced(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: bool = False) -> Any:
-        return dispatch(slug, config, store, runtime, at)
-
-    monkeypatch.setattr(master_tick_launch, "start", unforced)
+    monkeypatch.setattr(master_steps, "_respawn_front", unforced)
     assert fresh_proof.CHECKS[CHECK]() is False
