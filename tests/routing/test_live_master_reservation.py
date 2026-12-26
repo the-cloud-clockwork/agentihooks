@@ -133,12 +133,12 @@ def test_quota_policy_worker_handoff_follows_the_live_master_account(
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.delenv("AH_ROUTE_API", raising=False)
     monkeypatch.setattr(member, "explicit_authentication", lambda session_id, environ: False)
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 30.0, None, None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (30.0, None))
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "first")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kwargs: {})
     monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
-    spare = quota_policy.Candidate("spare", 10.0, 10.0, 0, 0.0, 6)
+    spare = quota_policy.Candidate("spare", 10.0, 0, 0.0, 6)
     monkeypatch.setattr(quota_policy, "_other_accounts", lambda sessions, observed: [spare])
     monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
     monkeypatch.setattr(quota_policy, "_login_accounts", lambda environ: [])
@@ -274,14 +274,14 @@ def seat(fleet: tuple[Mock, dict[str, list[AgentRecord]]], monkeypatch: pytest.M
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.delenv("AH_ROUTE_API", raising=False)
     monkeypatch.setattr(member, "explicit_authentication", lambda session_id, environ: False)
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 30.0, None, None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (30.0, None))
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "first")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **kwargs: {})
     monkeypatch.setattr(quota, "fleet_observations", lambda environ: {})
     targets = [
-        quota_policy.Candidate("third", 10.0, 30.0, 0, 0.0, 6),
-        quota_policy.Candidate("spare", 10.0, 35.0, 0, 0.0, 6),
+        quota_policy.Candidate("third", 30.0, 0, 0.0, 6),
+        quota_policy.Candidate("spare", 35.0, 0, 0.0, 6),
     ]
     monkeypatch.setattr(quota_policy, "_other_accounts", lambda sessions, observed: targets)
     monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
@@ -401,7 +401,7 @@ def test_a_failed_look_up_still_closes_every_login_as_a_handoff_target(
 ) -> None:
     from hooks.context import quota_policy
 
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (10.0, 98.0, None, None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session_id: (98.0, None))
     seat.master_on("second")
     seat.silent()
     decision = quota_policy.evaluate("worker")

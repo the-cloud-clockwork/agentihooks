@@ -55,7 +55,7 @@ def test_a_codex_session_reads_its_windows_from_its_own_rollout(codex):
     now = time.time()
     _rollout(codex, PEER, 99.0, 99.0, int(now + 60), int(now + 60))
     _rollout(codex, SID, 40.0, 91.0, int(now + 3600), int(now + 86400))
-    assert qp._session_windows(SID) == (0.0, 91.0, None, int(now + 86400))
+    assert qp._session_windows(SID) == (91.0, int(now + 86400))
     assert qp._session_windows("019a0000-0000-7000-8000-00000000000f") is None
 
 
@@ -65,10 +65,10 @@ def test_a_stale_codex_reading_is_no_reading(codex):
     assert qp._session_windows(SID) is None
 
 
-def test_a_passed_codex_reset_counts_as_an_empty_window(codex):
+def test_a_passed_five_hour_reset_leaves_the_codex_week_reading(codex):
     now = time.time()
     _rollout(codex, SID, 97.0, 91.0, int(now - 1), int(now + 86400))
-    assert qp._session_windows(SID) == (0.0, 91.0, None, int(now + 86400))
+    assert qp._session_windows(SID) == (91.0, int(now + 86400))
 
 
 @pytest.mark.feature("quota-message-keeps-its-record")
@@ -259,15 +259,15 @@ def test_a_reading_exactly_at_the_stale_limit_still_counts(codex, monkeypatch):
     now = 1_791_700_000
     monkeypatch.setattr(qp.time, "time", lambda: now)
     _rollout(codex, SID, 40.0, 91.0, now + 3600, now + 86400, observed=now - qp.QUOTA_USAGE_STALE_SEC)
-    assert qp._session_windows(SID) == (0.0, 91.0, None, now + 86400)
+    assert qp._session_windows(SID) == (91.0, now + 86400)
 
 
-def test_a_weekly_only_reading_has_an_empty_five_hour_window_and_passed_resets_empty_both(codex):
+def test_a_weekly_only_reading_reads_its_week_and_a_passed_week_reset_empties_it(codex):
     now = time.time()
     _rollout(codex, SID, None, 91.0, None, int(now + 86400))
-    assert qp._session_windows(SID) == (0.0, 91.0, None, int(now + 86400))
+    assert qp._session_windows(SID) == (91.0, int(now + 86400))
     _rollout(codex, SID, 97.0, 91.0, int(now - 1), int(now - 1))
-    assert qp._session_windows(SID) == (0.0, 0.0, None, int(now - 1))
+    assert qp._session_windows(SID) == (0.0, int(now - 1))
 
 
 def test_codex_candidates_cover_idle_accounts_and_passed_resets_and_the_default_login_only_without_tokens(
@@ -282,8 +282,8 @@ def test_codex_candidates_cover_idle_accounts_and_passed_resets_and_the_default_
     owners = {SID: {"account": "default"}, PEER: {"account": "gamma"}, BETA: {"account": "beta"}}
     monkeypatch.setattr("scripts.codex_router._registry", lambda: owners)
     monkeypatch.setattr("hooks.context.account_sessions.codex_sessions_by_account", lambda: {"beta": 2})
-    rows = {c.account: (c.five_used, c.week_used, c.sessions) for c in qp._codex_accounts()}
-    assert rows == {"gamma": (0.0, 0.0, 0), "beta": (0.0, 50.0, 2)}
+    rows = {c.account: (c.week_used, c.sessions) for c in qp._codex_accounts()}
+    assert rows == {"gamma": (0.0, 0), "beta": (50.0, 2)}
     monkeypatch.delenv("AH_CX_TOKEN_gamma")
     monkeypatch.delenv("AH_CX_TOKEN_beta")
     monkeypatch.setattr("hooks.context.account_sessions.codex_sessions_by_account", lambda: {})
@@ -293,7 +293,7 @@ def test_codex_candidates_cover_idle_accounts_and_passed_resets_and_the_default_
 
 def test_policy_texts_name_the_resume_the_reset_and_the_token_variable(monkeypatch):
     week_reset = time.time() + 86400
-    target = qp.Candidate("beta", 10, 30, 1, time.time(), 6)
+    target = qp.Candidate("beta", 30, 1, time.time(), 6)
     handoff = qp.Decision("handoff", "week", "alpha", 98.5, week_reset, target, (target,))
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     resumed = "the final account. The new session resumes this conversation on that account. \n1. Write"
@@ -333,7 +333,7 @@ def test_codex_post_tool_shows_the_directive_and_defaults_missing_fields(codex, 
     hook_manager.on_post_tool_use({"session_id": SID, "tool_name": "CronCreate", "tool_input": {}, "cwd": "/r"})
     flush("PostToolUse")
     assert "QUOTA STOP" in capsys.readouterr().out
-    target = qp.Candidate("beta", 10, 30, 1, time.time(), 6)
+    target = qp.Candidate("beta", 30, 1, time.time(), 6)
     handoff = qp.Decision("handoff", "week", "alpha", 98.5, None, target, (target,))
     monkeypatch.setattr(qp, "evaluate", lambda session: handoff)
     hook_manager.on_post_tool_use({"tool_name": "Bash", "tool_input": {}})

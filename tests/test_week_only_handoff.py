@@ -13,13 +13,15 @@ from scripts.swarm.store import AgentRecord, RedisStore
 
 
 def _evaluate(monkeypatch: pytest.MonkeyPatch, five_used: float, week_used: float) -> list[dict]:
-    from hooks.context import account_sessions
+    from hooks.context import account_sessions, quota_usage
     from scripts.routing import reservation
     from scripts.swarm_v2 import quota
 
     for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET", "AGENTIHOOKS_AGENT_NAME"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(qp, "_session_windows", lambda session_id: (five_used, week_used, time.time() + 600, None))
+    five = {"used_percentage": five_used, "resets_at": time.time() + 600}
+    limits = {"five_hour": five, "seven_day": {"used_percentage": week_used}}
+    monkeypatch.setattr(quota_usage, "_load_native", lambda session_id: limits)
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "main")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
@@ -52,7 +54,7 @@ def test_the_week_line_still_reaches_the_decision(monkeypatch: pytest.MonkeyPatc
 
 @pytest.mark.feature("week-only-quota-handoff")
 def test_decide_reads_the_week_only() -> None:
-    other = qp.Candidate("b", 99.0, 10.0, 0, time.time(), 6)
+    other = qp.Candidate("b", 10.0, 0, time.time(), 6)
     assert qp.decide(account="a", week_used=97.9, week_reset=None, others=[other], push=False) is None
     decision = qp.decide(account="a", week_used=98.0, week_reset=None, others=[other], push=False)
     assert decision is not None
@@ -168,18 +170,29 @@ def test_the_registered_check_passes_on_the_installed_rule() -> None:
 
 @pytest.mark.feature("week-only-quota-handoff")
 def test_the_check_fails_once_the_five_hours_count_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    def always(*args: object, **kwargs: object) -> qp.Decision:
-        return qp.Decision("handoff", "five", "probe", 50.0, None, qp.Candidate("other", 99.0, 10.0, 0, 0.0), ())
+    from hooks.context import quota_usage
+    from scripts import claude_quota_balancer as balancer
 
-    def five_left(self: qp.Candidate) -> float:
-        return 100.0 - (self.five_used or 0.0)
+    def always(*args: object, **kwargs: object) -> qp.Decision:
+        return qp.Decision("handoff", "five", "probe", 50.0, None, qp.Candidate("other", 10.0, 0, 0.0), ())
+
+    def five_window(session_id: str) -> tuple[float, None]:
+        limits = quota_usage._load_native(session_id) or {}
+        return limits["five_hour"]["used_percentage"], None
+
+    def five_accounts(*args: object) -> list[qp.Candidate]:
+        return [
+            qp.Candidate(result.account, result.five_hour.used, 0, observed)
+            for observed, result in balancer.cached_observations()
+        ]
 
     def spent(account: capacity.Account, thresholds: quota_handoff.Thresholds) -> list[str]:
         return ["week"] if min(account.five_left or 0.0, account.week_left or 0.0) < 10 else []
 
     for owner, name, value in (
         (qp, "evaluate", always),
-        (qp.Candidate, "routing_left", property(five_left)),
+        (qp, "_session_windows", five_window),
+        (qp, "_other_accounts", five_accounts),
         (quota_handoff, "windows", spent),
     ):
         with monkeypatch.context() as patched:

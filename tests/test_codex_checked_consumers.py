@@ -26,7 +26,7 @@ def default_login(monkeypatch):
 
 
 def test_quota_handoff_excludes_signed_out_default_and_keeps_signed_in_default(monkeypatch, default_login):
-    monkeypatch.setattr(quota_policy, "_session_windows", lambda session: (100.0, 100.0, None, None))
+    monkeypatch.setattr(quota_policy, "_session_windows", lambda session: (100.0, None))
     monkeypatch.setattr(quota_policy, "_api_accounts", lambda sessions: [])
     monkeypatch.setattr(quota_policy, "push_active", lambda session: False)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "drained")

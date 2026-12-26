@@ -46,7 +46,6 @@ SILENT_S = 120.0
 @dataclass(frozen=True)
 class Candidate:
     account: str
-    five_used: float | None
     week_used: float | None
     sessions: int
     observed_at: float
@@ -115,7 +114,7 @@ def decide(
     return made("handoff", api) if api and not push else made("push" if push else "stop")
 
 
-def _codex_windows(session_id: str) -> tuple[float, float, float | None, float | None] | None:
+def _codex_windows(session_id: str) -> tuple[float, float | None] | None:
     from scripts.codex_quota import session_quota
 
     quota = session_quota(dict(os.environ), session_id) if session_id else None
@@ -123,28 +122,19 @@ def _codex_windows(session_id: str) -> tuple[float, float, float | None, float |
     if quota is None or quota.seven_day.used is None or now - quota.observed_at > QUOTA_USAGE_STALE_SEC:
         return None
     week = quota.seven_day
-    return (0.0, _effective(week.used, week.resets_at, now), None, week.resets_at)
+    return (_effective(week.used, week.resets_at, now), week.resets_at)
 
 
-def _session_windows(session_id: str) -> tuple[float, float, float | None, float | None] | None:
+def _session_windows(session_id: str) -> tuple[float, float | None] | None:
     if os.environ.get("AGENTIHOOKS_TARGET") == "codex":
         return _codex_windows(session_id)
     from hooks.context.quota_usage import _load_native
 
-    limits = _load_native(session_id) or {}
-    five, week = limits.get("five_hour") or {}, limits.get("seven_day") or {}
+    week = (_load_native(session_id) or {}).get("seven_day") or {}
     if not isinstance(week.get("used_percentage"), (int, float)):
         return None
-    five_used = five.get("used_percentage")
-    now = time.time()
-    five_reset = five.get("resets_at") if isinstance(five.get("resets_at"), (int, float)) else None
     week_reset = week.get("resets_at") if isinstance(week.get("resets_at"), (int, float)) else None
-    return (
-        _effective(float(five_used), five_reset, now) if isinstance(five_used, (int, float)) else 0.0,
-        _effective(float(week["used_percentage"]), week_reset, now),
-        five_reset,
-        week_reset,
-    )
+    return (_effective(float(week["used_percentage"]), week_reset, time.time()), week_reset)
 
 
 def _other_accounts(sessions: dict[str, int], fleet: Iterable[tuple[float, "ProbeResult"]] = ()) -> list[Candidate]:
@@ -163,13 +153,12 @@ def _other_accounts(sessions: dict[str, int], fleet: Iterable[tuple[float, "Prob
             newest[result.account] = (observed_at, result)
     candidates = []
     for observed_at, result in newest.values():
-        five = _effective(result.five_hour.used, result.five_hour.resets_at, now) or 0.0
         week = _effective(result.seven_day.used, result.seven_day.resets_at, now)
         if week is None or result.provider_status == "rejected":
             continue
         fresh = session_bands.fresh(observed_at, now)
         cap = session_bands.week_cap(100.0 - week) if fresh else None
-        candidates.append(Candidate(result.account, five, week, sessions.get(result.account, 0), observed_at, cap))
+        candidates.append(Candidate(result.account, week, sessions.get(result.account, 0), observed_at, cap))
     return candidates
 
 
@@ -187,7 +176,7 @@ def _codex_accounts() -> list[Candidate]:
             continue
         week = _effective(quota.seven_day.used, quota.seven_day.resets_at, now)
         cap = codex_router.account_cap(quota, now)
-        candidates.append(Candidate(name, 0.0, week, sessions.get(name, 0), quota.observed_at, cap))
+        candidates.append(Candidate(name, week, sessions.get(name, 0), quota.observed_at, cap))
     return candidates
 
 
@@ -200,7 +189,7 @@ def _api_accounts(sessions: dict[str, int]) -> list[Candidate]:
     source = codex_api.CodexApiSource(counts) if harness == "codex" else claude_api.ClaudeApiSource(counts)
     now = time.time()
     slots, _ = place.api_side(source, harness, os.environ, now)
-    return [Candidate(slot.account, None, None, slot.sessions, now, slot.cap) for slot in slots]
+    return [Candidate(slot.account, None, slot.sessions, now, slot.cap) for slot in slots]
 
 
 def evaluate(session_id: str) -> Decision | None:
@@ -214,7 +203,7 @@ def evaluate(session_id: str) -> Decision | None:
     windows = _session_windows(session_id)
     if windows is None:
         return None
-    _, week_used, _, week_reset = windows
+    week_used, week_reset = windows
     harness = "codex" if os.environ.get("AGENTIHOOKS_TARGET") == "codex" else "claude"
     account = session_account(agent_pid())
     master_seat = _master(os.environ)
@@ -274,8 +263,8 @@ def _login_accounts(environ) -> list[Candidate]:
     now = time.time()
     found = []
     for account in master_claude_login.free(environ[reservation.AGENT_NAME]):
-        five, week, observed = master_logins.usage(account, now)
-        found.append(Candidate(account, five, week, 0, observed, 1, login=True))
+        _, week, observed = master_logins.usage(account, now)
+        found.append(Candidate(account, week, 0, observed, 1, login=True))
     return found
 
 
@@ -544,7 +533,7 @@ def early_warning(session_id: str) -> str | None:
     account = session_account(agent_pid())
     if account == API_ACCOUNT:
         return None
-    _, week_used, _, week_reset = windows
+    week_used, week_reset = windows
     window = quota_refresh.LABELS["seven_day"]
     if week_used < QUOTA_WARN_WEEK_PCT:
         _arm_again(account, window)

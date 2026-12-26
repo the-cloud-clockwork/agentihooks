@@ -102,7 +102,7 @@ def test_a_master_at_98_percent_of_its_week_hands_off_and_its_successor_takes_th
     used = {"oneatexample_com": (40.0, 98.0), "twoatexample_com": (20.0, 60.0), "threeatexample_com": (5.0, 10.0)}
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], now))
     environ = _environ(rendered, "master@rig-1")
-    token = Candidate("workeratexample_com", 0.0, 0.0, 0, 0.0, 6)
+    token = Candidate("workeratexample_com", 0.0, 0, 0.0, 6)
     others = quota_policy.master_targets([token, *quota_policy._login_accounts(environ)], environ)
     decision = quota_policy.decide(
         account="oneatexample_com",
@@ -125,7 +125,7 @@ def test_a_master_with_no_free_stored_login_gets_no_token_target(monkeypatch, re
     _stored(1, "one@example.com")
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (40.0, 98.0, now))
     environ = _environ(rendered, "master@rig-1")
-    token = Candidate("workeratexample_com", 0.0, 0.0, 0, 0.0, 6)
+    token = Candidate("workeratexample_com", 0.0, 0, 0.0, 6)
     others = quota_policy.master_targets([token, *quota_policy._login_accounts(environ)], environ)
     decision = quota_policy.decide(
         account="oneatexample_com",

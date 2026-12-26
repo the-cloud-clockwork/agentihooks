@@ -305,8 +305,8 @@ def test_a_master_is_offered_every_free_login_with_its_own_room(monkeypatch):
     used = {"oneatexample_com": (40.0, 98.0, 5.0), "threeatexample_com": (1.0, 2.0, 6.0)}
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account][:2], used[account][2] + 0 * now))
     assert quota_policy._login_accounts({"AGENTIHOOKS_AGENT_NAME": "master@rig-1"}) == [
-        Candidate("oneatexample_com", 40.0, 98.0, 0, 5.0, 1, login=True),
-        Candidate("threeatexample_com", 1.0, 2.0, 0, 6.0, 1, login=True),
+        Candidate("oneatexample_com", 98.0, 0, 5.0, 1, login=True),
+        Candidate("threeatexample_com", 2.0, 0, 6.0, 1, login=True),
     ]
 
 
