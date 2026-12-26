@@ -464,15 +464,26 @@ def test_a_gate_head_keeps_the_base_its_run_names_through_an_unread_base_and_a_r
 
 
 @pytest.mark.feature("lab-gate-head-grade")
+def test_a_regrade_of_the_lab_leaves_the_base_a_waiting_gate_names(engine: Engine) -> None:
+    lab, _ = engine.start()
+    gated = replace(REQUEST, gate=True, named_base=NAMED)
+    lab.hold(gated, "gate", "", 1000)
+    lab.hold(replace(gated, named_base="", bypass_negative=True), "gate", "", 1100)
+    [held] = [json.loads(raw)["request"] for raw in engine.client.hvals(scheduler.WAITING)]
+    assert (held["named_base"], held["bypass_negative"]) == (NAMED, False)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("named", [True, False], ids=["full-commit", "branch-name"])
 def test_a_second_gate_of_a_waiting_head_replaces_the_base_the_first_one_named(
-    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, named: bool
 ) -> None:
     repo = origin[0]
     promoted, head = released(repo)
     engine.quiet_ms = 500
     reading(engine, dispatched(monkeypatch, repo, head, promoted)).tick(1000)
     newer = moved_on(repo, head)
-    lab = reading(engine, dispatched(monkeypatch, repo, head, newer))
+    lab = reading(engine, dispatched(monkeypatch, repo, head, newer if named else "origin/dev"))
     lab.tick(1200)
     assert engine.client.hlen(scheduler.WAITING) == 1
     lab.tick(2000)

@@ -1077,7 +1077,7 @@ class Scheduler:
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
         held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
-        that names another base replaces it. A request that names a pull request first drops the waiting notice of its
+        that names another base, or none, replaces it, unless it is the scheduler's own regrade. A request that names a pull request first drops the waiting notice of its
         head, and a request that names none, as a signed notice does, is not held while a pull request of its head waits
         or a grade of its head on a resolved merge is live: the pull request grades that head on its merge."""
         unhold_notice(self.client, request)
@@ -1086,8 +1086,9 @@ class Scheduler:
         name = f"{request.repo}|{lane}|{int(request.tier)}"
         held = self.client.hget(WAITING, name)
         waiting = None if held is None else json.loads(held)
-        held_bases = () if waiting is None else ("", waiting["request"].get("named_base", ""))
-        if waiting is not None and waiting["request"]["head"] == request.head and request.named_base in held_bases:
+        held_base = "" if waiting is None else waiting["request"].get("named_base", "")
+        same_base = request.bypass_negative or request.named_base == held_base
+        if waiting is not None and waiting["request"]["head"] == request.head and same_base:
             if ref:
                 self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
             return f"holding {request.head}"

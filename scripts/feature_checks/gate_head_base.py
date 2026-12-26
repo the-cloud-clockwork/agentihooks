@@ -1,10 +1,13 @@
 """Live check that the CI lab grades the head of a release gate run against the base of that run and that the agreement
 report counts no other verdict, asked of the installed code over one made up head."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
 from scripts.feature_checks import lab_graded_commit
+
+if TYPE_CHECKING:
+    from scripts.ci_lab.webhooks import HeadEvent
 
 REPO = "https://github.com/probe/probe"
 HEAD, PROMOTED, PUSHED = "a" * 40, "b" * 40, "c" * 40
@@ -20,7 +23,7 @@ def _gate_base(repo: str, head: str, named: str) -> str:
     return scheduler.MirrorExpander.gate_base(mirrored, repo, head, named)
 
 
-def _based(event: Any) -> str | None:
+def _based(event: "HeadEvent") -> str | None:
     """The base the lab grades the head of an event against."""
     from scripts.ci_lab import head_bases, intake
 
