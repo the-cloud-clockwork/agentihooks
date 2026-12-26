@@ -10,6 +10,8 @@
     "tests/test_ci_mutation_kept.py::test_the_order_of_two_imports_of_one_name_counts",
     "tests/test_ci_mutation_kept.py::test_only_a_changed_line_a_mutant_can_meet_counts",
     "tests/test_ci_mutation_kept.py::test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_its_new_line",
-    "tests/test_ci_mutation_kept.py::test_a_survivor_met_only_by_a_blank_line_of_its_call_stays_a_failure"
+    "tests/test_ci_mutation_kept.py::test_a_survivor_met_only_by_a_blank_line_of_its_call_stays_a_failure",
+    "tests/swarm/test_kept_result_layout_check.py::test_the_registered_check_sees_a_result_outlive_a_change_of_layout",
+    "tests/swarm/test_kept_result_layout_check.py::test_the_registered_check_fails_once_the_key_reads_the_text_otherwise"
   ]
 }
