@@ -192,7 +192,7 @@ def _children(report: Path) -> set[str]:
 def _sandbox_process() -> tuple[int, str, dict[str, str], str]:
     report = os.environ.get(REPORT)
     thread = os.environ.get("CODEX_THREAD_ID")
-    if os.environ.get("AGENTIHOOKS_PROFILE") != "planner" or not report or not thread:
+    if not report or not thread:
         raise ValueError("profile canary has no supported live harness ancestor")
     launch = json.loads(Path(report).read_text()).get("sandbox_launch", {})
     if (
