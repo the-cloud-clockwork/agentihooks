@@ -10,6 +10,7 @@ import hashlib
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +27,8 @@ if TYPE_CHECKING:
 
 HOMES_KEPT = 16
 SKILL = "skill/"
+SKILL_FILE = "SKILL.md"
+PACKAGES = "node_modules"
 UNREADABLE = (LookupError, OSError, TypeError, ValueError)
 Stamp = frozenset[tuple[str, int, int]]
 
@@ -78,8 +81,15 @@ def _index(root: Path) -> Stamp:
     return _stamp([path] if path.is_file() else [])
 
 
+def _walk(folder: Path) -> Iterator[Path]:
+    """Everything below a folder, less the node packages installed in it."""
+    for base, folders, files in folder.walk():
+        folders[:] = [name for name in folders if name != PACKAGES]
+        yield from (base / name for name in (*folders, *files))
+
+
 def _files(folders: Sequence[Path]) -> Stamp:
-    return _stamp(path for folder in folders for path in folder.rglob("*") if path.is_file())
+    return _stamp(path for folder in folders for path in _walk(folder) if path.is_file())
 
 
 def _role(root: Path) -> str:
@@ -99,14 +109,33 @@ def _assets(root: Path, sections: Mapping[str, Mapping[str, Any]]) -> dict[str, 
     return found
 
 
-def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
-    from fastmcp.skills import Skill as Source
+def _manifest(folder: Path) -> SkillManifest:
+    """The front matter of a skill folder and the digest of each file, read in pieces and never held whole.
 
+    The library's own reader keeps every file of the folder in memory at once, and the thread that read it keeps the
+    room after.
+    """
+    from fastmcp.skills import Skill as Source
+    from fastmcp.skills import SkillFile, SkillManifest
+
+    files: dict[str, SkillFile] = {}
+    for path in sorted(_walk(folder)):
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise ValueError(f"holds {path.name}, which is no plain file")
+        if path.is_file():
+            with path.open("rb") as file:
+                digest = hashlib.file_digest(file, "sha256").hexdigest()
+                files[path.relative_to(folder).as_posix()] = SkillFile(digest=f"sha256:{digest}", size=file.tell())
+    head = Source.from_files({SKILL_FILE: (folder / SKILL_FILE).read_bytes()}).manifest.frontmatter
+    return SkillManifest(frontmatter=head, files=files)
+
+
+def _skills(folders: Mapping[str, Path]) -> Iterator[tuple[str, Skill]]:
     for name, folder in folders.items():
         try:
-            manifest = Source.from_directory(folder).manifest
-            if manifest.frontmatter.name != name:
-                raise ValueError(f"names itself {manifest.frontmatter.name}")
+            manifest = _manifest(folder)
+            if not manifest.frontmatter.name == name == folder.name:
+                raise ValueError(f"names itself {manifest.frontmatter.name} in {folder.name}")
         except (OSError, ValueError) as exc:
             log("MCP skill not served", {"skill": name, "reason": type(exc).__name__})
             continue
@@ -162,22 +191,27 @@ def _current(held: Home) -> bool:
 
 
 class Library:
-    """The homes last asked for, safe to ask from any thread."""
+    """The homes last asked for, safe to ask from any thread. One thread reads them all: each thread that reads a home
+    keeps the memory it needed for that."""
 
     def __init__(self, kept: int = HOMES_KEPT) -> None:
         self._kept = kept
         self._homes: OrderedDict[Path, Home] = OrderedDict()
         self._lock = threading.Lock()
         self._changed = False
+        self._reader = ThreadPoolExecutor(1, "mcp-homes")
+
+    def _read(self, root: Path, reloaded: str) -> Home:
+        return self._reader.submit(_load, root, reloaded).result()
 
     def home(self, root: Path) -> Home:
         """The home as its index stands now."""
         with self._lock:
             held = self._homes.get(root)
             if held is None:
-                held = _load(root, "")
+                held = self._read(root, "")
             elif held.index != _index(root):
-                held, self._changed = _load(root, _now()), True
+                held, self._changed = self._read(root, _now()), True
             self._homes[root] = held
             self._homes.move_to_end(root)
             while len(self._homes) > self._kept:
@@ -192,7 +226,7 @@ class Library:
         with self._lock:
             for root in [root for root, held in self._homes.items() if not _current(held)]:
                 try:
-                    self._homes[root] = _load(root, _now())
+                    self._homes[root] = self._read(root, _now())
                 except UNREADABLE as exc:
                     log("MCP home not reloaded", {"home": str(root), "reason": type(exc).__name__})
                     if (root / doctrine.DIR / doctrine.INDEX).is_file():

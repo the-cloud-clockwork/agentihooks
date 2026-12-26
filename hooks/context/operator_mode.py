@@ -13,8 +13,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hooks.context.scheduled_prompts import AUTOMATED, AUTOMATED_AGAIN
+from hooks.context.scheduled_prompts import AUTOMATED, AUTOMATED_AGAIN, CHANNEL
 
+MAIL = f'{CHANNEL}"inbox"'
 REMINDER = (
     "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
     "and skip the response template. {route}"
@@ -147,7 +148,9 @@ def notice(payload: dict[str, Any], typed: bool, now: float | None = None) -> st
         _untold(session_id, "told")
     if typed and not word and not _heard(session_id) and not away:
         return "Operator present in this pane during the quiet window. Answer his message."
-    automated = _automated(session_id) if session_id and not typed and _attached(os.environ, session_id) else ""
+    automated = ""
+    if session_id and not typed and _attached(os.environ, session_id):
+        automated = _automated(session_id, payload.get("prompt"))
     if away:
         return "\n".join(filter(None, (text, automated, _told_once(session_id))))
     return "\n".join(filter(None, (text, automated)))
@@ -165,9 +168,12 @@ def _told_once(session_id: str) -> str:
     return _reminder_text(None, session_id)
 
 
-def _automated(session_id: str) -> str:
-    """The whole automated note until the session was told it, then one short line."""
-    return AUTOMATED_AGAIN if _load(session_id).get("automated") else AUTOMATED
+def _automated(session_id: str, prompt: object) -> str:
+    """The whole automated note until the session was told it, then one short line, and none for inbox mail, which names
+    its sender itself."""
+    if not _load(session_id).get("automated"):
+        return AUTOMATED
+    return "" if str(prompt or "").lstrip().startswith(MAIL) else AUTOMATED_AGAIN
 
 
 def automated_told(session_id: str, text: str) -> None:
