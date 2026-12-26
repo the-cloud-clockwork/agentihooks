@@ -46,7 +46,8 @@ jobs:
         env:
           READ_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python -m scripts.ci_image_cleanup ${{ inputs.delete && '--apply' || '' }}
+          APPLY: ${{ inputs.delete && 'yes' || '' }}
+        run: python -m scripts.ci_image_cleanup ${APPLY:+--apply}
       - name: Keep the list
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
