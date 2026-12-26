@@ -1,4 +1,3 @@
-import os
 import subprocess
 from pathlib import Path
 
@@ -40,7 +39,7 @@ def test_the_kind_proof_ends_unless_the_controller_takes_over_the_planted_dead_l
     step = smoke[start : smoke.index('registered="$(', start)]
     result = subprocess.run(
         ["bash", "-c", STUBS + step],
-        env={"PATH": os.environ["PATH"], "OUTCOME": outcome, "TOKEN": token},
+        env={"OUTCOME": outcome, "TOKEN": token},
         capture_output=True,
         text=True,
         timeout=10,
