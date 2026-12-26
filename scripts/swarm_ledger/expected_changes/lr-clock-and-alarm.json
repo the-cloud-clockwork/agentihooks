@@ -1,0 +1,10 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "added": [
+    {
+      "selector": "#logins-table",
+      "order": "Operator: this is something I want built so next future logins never expire for interactive login and never need me to renew. The plan of that order shows the end date, the last try and its result of each login on the page",
+      "matches": 1
+    }
+  ]
+}
