@@ -78,6 +78,14 @@ def test_the_writer_plugins_load_on_the_command_line_with_their_folders():
     )
 
 
+@pytest.mark.feature("branch-record-upload-readiness")
+def test_no_unit_shard_uploads_a_branch_record() -> None:
+    steps = [step for job in ("unit", "unit-rerun") for step in _jobs()[job]["steps"]]
+    uploads = [str(step["with"]["name"]) for step in steps if str(step.get("uses", "")).endswith("retry-upload")]
+    assert uploads
+    assert not [name for name in uploads if name.startswith(("branch-record", "branch-coverage"))]
+
+
 def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Path:
     workspace = tmp_path / "workspace"
     files = {

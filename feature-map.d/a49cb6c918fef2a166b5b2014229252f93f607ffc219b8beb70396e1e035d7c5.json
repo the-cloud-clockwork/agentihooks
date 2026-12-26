@@ -2,11 +2,10 @@
   "id": "branch-record-upload-readiness",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-record-hash-timeout",
-  "behaviour": "Branch coverage and record uploads use successful record writer readiness, skipping missing records and failed writers without invoking a content hash helper.",
-  "seam": "Unit workflow record writer and branch upload conditions",
+  "behaviour": "No unit shard uploads branch coverage or a branch record any more, so no such upload can wait on a content hash helper.",
+  "seam": "The upload steps of the unit jobs in the Tests workflow",
   "tests": [
-    "tests/test_ci_branch_record_ready.py::test_branch_uploads_follow_the_record_writer_without_hashing",
-    "tests/test_ci_branch_record_ready.py::test_readiness_regression_rejects_workflow_mutations"
+    "tests/test_ci_branch_reuse_workflow.py::test_no_unit_shard_uploads_a_branch_record"
   ],
   "semgrep_rule": "branch-record-upload-hashfiles",
   "rules": [
