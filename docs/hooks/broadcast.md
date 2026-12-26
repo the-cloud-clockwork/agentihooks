@@ -278,16 +278,18 @@ Location: `~/.agentihooks/active-sessions.json`
 
 **UserPromptSubmit (stdout — system-reminder)**
 
-For `alert` and `info` severity. Uses `inject_banner()` to print a formatted banner to stdout, which Claude Code captures and injects as a system-reminder.
+Printed to stdout as plain lines, which Claude Code captures and injects as a system-reminder.
 
 ```
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  BROADCAST ALERT                                                             ║
-╠══════════════════════════════════════════════════════════════════════════════╣
-║  Deploy freeze until 3am — do NOT push or deploy to any environment.         ║
-║  Source: operator | Expires: 2026-04-08T03:00:00Z                            ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+=== BROADCAST [ALERT] ===
+From: operator
+ID: 3f2a91c4-7de
+Deploy freeze until 3am — do NOT push or deploy to any environment.
+==============================
 ```
+
+A brain feed writes the date into its headings on every pass. A feed text that is only its dated heading is not sent,
+and one whose headings changed nothing but the date is not sent again.
 
 **PreToolUse (additionalContext JSON)**
 

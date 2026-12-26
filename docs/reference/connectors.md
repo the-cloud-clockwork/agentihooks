@@ -144,6 +144,16 @@ who calls. A swarm launch bound to a brain gives its own entry up only when the 
 in its `status` has the bound origin. The answer is part of the render stamp, so the next render after a change brings
 the direct server back or takes it out. Sessions that run keep the list they started with.
 
+A plain session, one on the installed home and not on a rendered one, gets the same from `agentihooks init`. At its end,
+once the shared server runs, the install names the installed home in the `agentihooks` entry of Claude and Codex; a
+session that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` still names its own. Then it asks the same question and leaves out
+the `agentibrain` it wrote. An `agentibrain` of your own stays, and so does one with a tool filter in Claude, whose list
+cannot hold the filter. Nothing asks again until the next `agentihooks init`: run it after the brain connector or its
+proxy was turned off, and the direct server is back.
+
+The shared server answers a caller that names its harness from the home variable of that harness only, so a Codex session
+started from inside a Claude session never reads the Claude home.
+
 The shared server serves the brain connector to no swarm session that was refused a brain, though its home names the
 brain. It reads the refusal from the process that calls, so one decided after the render counts too; where that process
 says nothing, the launch the home was rendered for decides. A brain tool of the shared server is known by its name on

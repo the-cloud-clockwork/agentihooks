@@ -2817,6 +2817,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
             sys.exit(1)
     settings_profile = (settings_profile_name, settings_profile_dir) if settings_profile_dir else None
     from scripts.native_settings import native_settings
+    from scripts.profiles import installed_servers
 
     rendered = native_settings(install_target, profile_dirs, settings_profile)
     last_profile = profile_chain[-1]
@@ -2913,6 +2914,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
 
     _install_systemd_user_unit(_mcp_transport)
     _ensure_mcp_daemon(_mcp_transport)
+    installed_servers.finish(install_target)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
     print()
@@ -3182,6 +3184,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     so the next profile that drops the name deletes the operator's server
     outright. Such names are left alone and remembered as foreign.
     """
+    from scripts.profiles.installed_servers import as_registered
     from scripts.targets._common import drop_if_credentialed, sanitize_env_and_headers
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
@@ -3201,7 +3204,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             # sweep.
             if (
                 name not in ours
-                and existing_servers[name] != config
+                and as_registered(existing_servers[name]) != config
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)

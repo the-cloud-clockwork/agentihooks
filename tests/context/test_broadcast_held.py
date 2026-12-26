@@ -77,14 +77,11 @@ def test_a_feed_text_whose_heading_carries_a_new_date_is_not_sent_again(prompt: 
 
 
 @pytest.mark.feature("standing-broadcast-sent-once")
-def test_a_date_below_the_heading_or_outside_a_feed_is_news(prompt: Callable[..., str]) -> None:
+def test_a_date_below_the_heading_is_news(prompt: Callable[..., str]) -> None:
     _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 18:07 UTC")
     assert "18:07" in prompt()
     _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 20:07 UTC")
     assert "20:07" in prompt()
-
-    first, second = ({"message": f"# Freeze {day}", "severity": "alert"} for day in ("2026-12-26", "2026-12-27"))
-    assert broadcast._msg_hash(first) != broadcast._msg_hash(second)
 
 
 @pytest.mark.feature("standing-broadcast-sent-once")

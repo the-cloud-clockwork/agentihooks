@@ -89,15 +89,21 @@ _EMPTY_BODY_SENTINELS = frozenset(
     }
 )
 
+_FEED_HEADING = re.compile(r"^#{1,6} .*$", re.MULTILINE)
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?(?: ?UTC|Z)?)?")
+
 
 def _body_is_empty(msg: dict) -> bool:
-    """Return True for messages whose body conveys no signal, a leading title line ignored."""
+    """Return True for messages whose body conveys no signal, a leading title line ignored.
+
+    A feed with nothing to report still writes its dated heading."""
     body = (msg.get("message") or "").strip()
     if not body:
         return True
     if body.startswith("[") and "]\n" in body:
         body = body.split("]\n", 1)[1].strip()
-    return body.lower() in _EMPTY_BODY_SENTINELS
+    only_dated_heading = msg.get("origin") and _FEED_HEADING.fullmatch(body) and _DATE.search(body)
+    return bool(only_dated_heading) or body.lower() in _EMPTY_BODY_SENTINELS
 
 
 def _truncate_body(body: str, max_bytes: int) -> str:
@@ -166,6 +172,17 @@ def _msg_hash(msg: dict) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def _undated(msg: dict[str, Any]) -> str:
+    """The text of a feed without the dates in its headings, which every pass of the feed writes anew."""
+    text = str(msg.get("message") or "")
+    return _FEED_HEADING.sub(lambda heading: _DATE.sub("", heading[0]), text) if msg.get("origin") else text
+
+
+def _told_hash(msg: dict[str, Any]) -> str:
+    """What a session holds of a text."""
+    return _msg_hash({**msg, "message": _undated(msg)})
+
+
 def _slot(msg: dict[str, Any]) -> str:
     """The delivery record of a text: its origin on its channel, since a feed republishes one text under new ids."""
     origin = (msg.get("origin") or {}).get("id")
@@ -180,7 +197,7 @@ def _stands(msg: dict[str, Any]) -> bool:
 def _should_skip(msg: dict[str, Any], sess_state: dict[str, Any], now_ts: float) -> str:
     """Hold a standing text the session already has; any other repeat waits for the interval."""
     prev = sess_state.get(_slot(msg))
-    if not prev or prev.get("hash") != _msg_hash(msg):
+    if not prev or prev.get("hash") != _told_hash(msg):
         return ""
     persistent = bool(msg.get("persistent"))
     if persistent and not BROADCAST_PERSISTENT_THROTTLE:
@@ -198,7 +215,7 @@ def _record_delivery(sid: str, msg: dict, now_ts: float) -> None:
     with _file_lock(_delivery_state_path()):
         state = _load_delivery_state()
         sess = state.setdefault(sid, {})
-        sess[_slot(msg)] = {"hash": _msg_hash(msg), "ts": now_ts}
+        sess[_slot(msg)] = {"hash": _told_hash(msg), "ts": now_ts}
         _save_delivery_state(state)
 
 
@@ -1217,7 +1234,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
         return
 
     try:
-        from hooks.common import inject_banner
+        from hooks.common import inject_context
         from hooks.targets import emitter
         from hooks.telemetry import emit_span
 
@@ -1257,9 +1274,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
                 continue
 
             banner = format_broadcast_banner(msg)
-            inject_banner(
-                "BROADCAST", banner, kind="alert" if msg.get("severity") in ("critical", "nuclear") else "brain"
-            )
+            inject_context(banner, kind="alert" if msg.get("severity") in ("critical", "nuclear") else "brain")
             injection_trace.record_broadcast(session_id, msg)
             emit_span("brain.delivery", span_attrs)
             emitter.when_last_sent(partial(_record_delivery, session_id, msg, now_ts))

@@ -108,6 +108,21 @@ def test_an_install_of_another_harness_keeps_the_direct_brain_out_of_claude(
 
 
 @pytest.mark.feature("brain-server-installed-home")
+def test_an_install_that_lost_its_record_knows_its_entry_that_names_the_home(
+    machine: Any, brain: dict[str, Path], serve: Serve
+) -> None:
+    serve("off")
+    _install(machine, "claude")
+    state = machine._load_state()
+    state["managed_mcp_servers"] = []
+    machine._save_state(state)
+    serve("on")
+    _install(machine, "claude")
+
+    assert "agentibrain" not in _servers("claude") and _names_the_installed_home("claude")
+
+
+@pytest.mark.feature("brain-server-installed-home")
 def test_copilot_names_no_home_and_keeps_the_direct_brain(machine: Any, brain: dict[str, Path], serve: Serve) -> None:
     serve("on")
     _install(machine, "copilot")
