@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_select.py::test_a_selected_leg_has_the_time_of_a_full_suite_shard": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}
