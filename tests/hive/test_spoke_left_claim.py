@@ -17,7 +17,7 @@ from tests.hive.test_spoke import claim, reading
 from tests.hive.test_spoke import live_readiness as live_readiness
 from tests.hive.test_spoke import rig as rig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-claim-without-reservation-ends")]
+pytestmark = pytest.mark.unit
 OWNER = "hive-owner"
 
 
@@ -42,6 +42,7 @@ def reserved(rig: SimpleNamespace, pod: str, event: Any) -> None:
     rig.bus.state("spoke-pending").create(reservation_key(["rig", "eng", OWNER], pod), value)
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 @pytest.mark.parametrize("state", ["claimed", "asked"])
 def test_a_claim_a_beating_hive_left_with_no_reservation_goes_to_the_next_hive(
     rig: SimpleNamespace, state: str
@@ -56,6 +57,7 @@ def test_a_claim_a_beating_hive_left_with_no_reservation_goes_to_the_next_hive(
     rig.runtime.spawn.assert_called_once()
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_a_claim_whose_owner_reserved_another_offer_goes_to_the_next_hive(rig: SimpleNamespace) -> None:
     beating(rig)
     marked(rig, "claimed")
@@ -64,6 +66,7 @@ def test_a_claim_whose_owner_reserved_another_offer_goes_to_the_next_hive(rig: S
     assert spoke_of(rig).poll() == "started"
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_a_claim_write_whose_answer_was_lost_ends_one_ack_wait_later(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,6 +97,7 @@ def test_a_claim_write_whose_answer_was_lost_ends_one_ack_wait_later(
     rig.runtime.spawn.assert_called_once()
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_a_hive_takes_back_the_claim_it_left_itself(rig: SimpleNamespace) -> None:
     beating(rig)
     marked(rig, "claimed")
@@ -101,6 +105,7 @@ def test_a_hive_takes_back_the_claim_it_left_itself(rig: SimpleNamespace) -> Non
     assert spoke_of(rig, OWNER).poll() == "started"
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 @pytest.mark.parametrize("state", ["claimed", "asked"])
 @pytest.mark.parametrize(
     ("on_claim", "on_beat", "on_reservation"),
@@ -129,6 +134,7 @@ def test_a_claim_with_its_reservation_holds_however_old_it_is(
     rig.runtime.spawn.assert_not_called()
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_a_launching_claim_with_no_reservation_is_left_alone(rig: SimpleNamespace) -> None:
     beating(rig)
     marked(rig, "launching", name="agent-z")
@@ -138,6 +144,7 @@ def test_a_launching_claim_with_no_reservation_is_left_alone(rig: SimpleNamespac
     rig.runtime.spawn.assert_not_called()
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_the_fresh_session_check_plays_a_left_claim_and_a_held_one(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["left-claim-ends"] is left_claim_ends.ends
     assert left_claim_ends.ends()
@@ -145,6 +152,7 @@ def test_the_fresh_session_check_plays_a_left_claim_and_a_held_one(monkeypatch: 
     assert not left_claim_ends.ends()
 
 
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_the_fresh_session_check_fails_when_a_held_claim_is_taken(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Spoke, "_waiting", Mock(return_value=None))
     assert not left_claim_ends.ends()
