@@ -728,9 +728,7 @@ def test_fleet_launch_picker_seats_neither_a_worker_nor_a_claude_master_on_the_r
         lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
     )
     routes = approved.HarnessRoutes({"claude": route})
-    assert [seat.account for seat in route.seats(2, lane="eng")] == []
-    assert routes.choose(2, None, None, "claude", "master") is None
-    assert routes.choose(2, None, None, "claude", "dispatch") is None
+    assert [routes.choose(2, None, None, "claude", lane) for lane in ("master", "eng", "dispatch")] == [None] * 3
 
 
 def _codex_hive_reading(store: RedisStore, slot: str, expired: bool) -> None:
