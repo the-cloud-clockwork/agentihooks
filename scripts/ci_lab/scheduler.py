@@ -568,6 +568,7 @@ def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     and, while the grade is live, its next revision and the demand record of that revision, or for a closed grade the
     removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade."""
     run = document["run"]
+    keep_times.tried()
     stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
     keep_times.lap("read")

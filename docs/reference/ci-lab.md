@@ -2700,7 +2700,7 @@ the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.0
 waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes
 the stored grade, `fields` compares it with the new one and `write` stores the difference. A call is one question to the
 record store, which may take many requests. A `changed` count as large as the grade means it was written anew. `tries`
-counts how often another writer made it start again, and `ended on` names the error of a write the store refused.
+counts the tries of the write, 1 when no other writer met it, and `ended on` names the error that ended the keep.
 
 Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
 'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory 120, ended on
