@@ -1,0 +1,16 @@
+{
+  "id": "master-resume-takes-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-resume-takes-lock",
+  "behaviour": "The tick resumes a dead master, and fills a numbered master seat or respawns one, only under the master launch lock, and reads inside it whether the seat still needs a master. Beside a start by hand the seat gets one session: the path is refused and names the holder while another start holds the lock, starts nothing when the other start already took the seat, and passes at the next pass. A numbered seat gives the lock back once its record is written, so its launch never holds up the front door, and a lease left by a dead starter ends by itself.",
+  "seam": "scripts.tick.steps.agents._reap, scripts.swarm_v2.master_fill.launch, scripts.swarm.master_launch.up, scripts.swarm.master_lock.held",
+  "tests": [
+    "tests/swarm/test_master_resume_lock.py::test_the_tick_does_not_resume_a_master_that_is_being_brought_back_by_hand",
+    "tests/swarm/test_master_resume_lock.py::test_a_start_by_hand_is_refused_while_the_tick_resumes_the_dead_master",
+    "tests/swarm/test_master_resume_lock.py::test_a_master_that_came_back_before_the_tick_took_the_lock_is_not_resumed_again",
+    "tests/swarm/test_master_resume_lock.py::test_a_seat_a_start_by_hand_took_after_the_pass_read_it_is_not_filled_again",
+    "tests/swarm/test_master_resume_lock.py::test_the_fill_is_refused_while_a_start_by_hand_takes_the_seat",
+    "tests/swarm/test_master_resume_lock.py::test_both_paths_are_refused_while_another_start_runs_and_pass_right_after",
+    "tests/swarm/test_master_resume_lock.py::test_a_numbered_seat_gives_the_lock_back_once_its_record_is_written"
+  ]
+}
