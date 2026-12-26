@@ -6,6 +6,7 @@
   "seam": "scripts.ci_lab.unit_limits.overdue, read by scripts.ci_lab.scheduler.Scheduler.load and shown by scripts.ci_lab.metrics.observe_load through GET /metrics",
   "tests": [
     "tests/ci_lab/test_unit_limits.py::test_a_unit_as_slow_as_the_slowest_twentieth_of_its_kind_is_healthy",
-    "tests/ci_lab/test_unit_limits.py::test_a_unit_that_hangs_is_named_by_its_kind_before_its_time_limit_stops_it"
+    "tests/ci_lab/test_unit_limits.py::test_a_unit_that_hangs_is_named_by_its_kind_before_its_time_limit_stops_it",
+    "tests/ci_lab/test_unit_limits.py::test_the_fresh_session_check_refuses_one_limit_for_every_kind_and_a_limit_past_the_hold"
   ]
 }
