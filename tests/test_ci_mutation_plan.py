@@ -1357,6 +1357,21 @@ def test_stats_parts_count_the_fixed_time_of_a_job(
 
 
 @pytest.mark.feature("mutation-stats-count-fixed-job-time")
+@pytest.mark.parametrize(
+    ("five", "more", "expected"),
+    [(126, 100, 5), (133, 100, 6), (160, 150, 5), (161, 150, 10)],
+    ids=["a-sixth-job-costs-more", "a-sixth-job-saves-more", "at-the-bucket-bound", "above-the-bucket-bound"],
+)
+def test_stats_parts_weigh_waiting_and_runner_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, five: int, more: int, expected: int
+) -> None:
+    walls = [400, 400, 400, 400, five, more, more, more, more, 59]
+    monkeypatch.setattr(plan, "slowest_bucket", lambda root, tests, parts, seconds: walls[parts - 1])
+    tests = _timed_tests(tmp_path, {"a": 1})
+    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (expected, walls[expected - 1])
+
+
+@pytest.mark.feature("mutation-stats-count-fixed-job-time")
 def test_the_planner_knows_how_many_stats_parts_share_the_plan_job() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/proofs.yml").read_text())
     collect = next(step for step in workflow["jobs"]["mutation-plan"]["steps"] if step.get("id") == "collect")
