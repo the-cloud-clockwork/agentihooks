@@ -2661,6 +2661,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 
 ## Scheduler loop
 
+A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that names its seconds and those of its steps,
+the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
+calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
+beside the pass is not counted. Steps under 0.1 seconds are left out.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the

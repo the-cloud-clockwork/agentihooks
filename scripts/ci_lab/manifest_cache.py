@@ -11,6 +11,7 @@ from typing import Any
 from scripts.ci_lab.expand_tests import UNLISTED
 from scripts.ci_lab.manifests import FetchPending, FetchRefused, Nearest, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -128,6 +129,7 @@ def packed(objects: Objects, search: Nearest, slug: str, commits: Sequence[str])
     return file, []
 
 
+@step("keep_manifests")
 def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
     """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
     job's lease reads it there and no store record holds it; return how many this call wrote."""

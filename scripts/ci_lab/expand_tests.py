@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation import scope
 
@@ -330,6 +331,7 @@ def batches(manifest: Mapping[str, Any], durations: Mapping[str, float], target:
     return found
 
 
+@step("test_units")
 def units(
     manifest: Mapping[str, Any],
     tree: Mapping[str, bytes],

@@ -64,6 +64,7 @@ from scripts.ci_lab import (
     metrics,
     mutation_build,
     open_pulls,
+    pass_times,
     reconciliation,
     refused_posts,
     release_gate,
@@ -911,6 +912,7 @@ class Scheduler:
             image=self.image(),
         )
 
+    @pass_times.step("demand")
     def _demand(self) -> tuple[dict[str, int], Counter[str], Counter[str]]:
         """Return the most urgent tier of the live grades holding each queue job, and per class the live grades' units
         the verdict store answered and those it sent to the queue."""
@@ -987,6 +989,7 @@ class Scheduler:
             pipe.expire(GRADES + run, grade_expiry.CLOSED_S)
             pipe.execute()
 
+    @pass_times.step("survey")
     def _survey(self) -> None:
         """Refresh the summary of every live grade that has a document, reading only a grade whose stored revision is
         not the one its summary was taken at, a missing revision reading as 0, and forget the summaries of grades no
@@ -1011,6 +1014,7 @@ class Scheduler:
         states = self.queue.states([*quiet.waiting, *quiet.started])
         return _still(quiet, states, now_ms, self.held[quiet.repo])
 
+    @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
         reconciled, lines = self._reconcile(now_ms)
         heads = [*reconciled, *self.ports.inbox.heads()]
@@ -1057,6 +1061,7 @@ class Scheduler:
             mark = f"{RECONCILED}{head.event.repo}|{head.event.head}"
             self.client.set(mark, now_ms, px=reconciliation.FRESH_MS)
 
+    @pass_times.step("reconcile")
     def _reconcile(self, now_ms: int) -> tuple[list[Head], list[str]]:
         """Return the heads a due reconciliation takes in and the lines it prints. A scheduler with no pull request
         reader or no served set reconciles nothing; the port is read on the pass, so a scheduler built with no ports
@@ -1243,6 +1248,7 @@ class Scheduler:
         origin = self._origins().get(self.client.get(f"{LANES}{request.repo}|{lane}|{int(request.tier)}") or "")
         return origin is not None and origin["head"] != request.head
 
+    @pass_times.step("release")
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
@@ -1386,6 +1392,7 @@ class Scheduler:
         self._drop(run)
         self.client.hdel(ORIGINS, run)
 
+    @pass_times.step("retire_groups")
     def _retire_groups(self) -> list[str]:
         """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
@@ -1503,6 +1510,7 @@ class Scheduler:
             self._forget(run)
         return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
 
+    @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:
         """Resolve the test merge GitHub built for a pull request or hotfix request that is not a plant: with the
         merge, the request graded on it and no fallback; with none yet and `tries` under `UNMERGED_TRIES`, raise
@@ -1534,6 +1542,7 @@ class Scheduler:
             self._keep(state)
             return [f"holding the required-frame regrade of {state.head}: {error}"]
 
+    @pass_times.step("start")
     def _start(self, request: GradeRequest, lane: str, ref: str, now_ms: int, name: str, tries: int) -> str:
         """Open a grade of a head and the grade ref it was pushed to: supersede the lane's older head, place every unit
         and hold the store's misses for the budget; a request that bypasses negative verdicts grades again under a run
@@ -1721,6 +1730,7 @@ class Scheduler:
         state.units[ref] = slot
         return ref
 
+    @pass_times.step("reap")
     def _reap(self, now_ms: int) -> list[str]:
         """Once the hold is over, requeue each expired lease while the lost retries allow, else mark its unit lost,
         counting either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose
@@ -1738,6 +1748,7 @@ class Scheduler:
                 release(self.queue, self.ports.pods, job.worker)
         return actions
 
+    @pass_times.step("admit")
     def _admit(self, now_ms: int) -> list[str]:
         actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
@@ -1773,6 +1784,7 @@ class Scheduler:
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
 
+    @pass_times.step("advance")
     def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
@@ -1818,6 +1830,7 @@ class Scheduler:
         else:
             slot.started = slot.started or job.state == "leased"
 
+    @pass_times.step("finished")
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
         """Count the finished attempt once, then retain its outcome unless the retry policy runs it again; a job that
         ran again drops its kept flake rows once it ends."""
@@ -1877,6 +1890,7 @@ class Scheduler:
         log = self.objects.read(log_path) if log_path in present else b""
         return json.loads(self.objects.read(report_path)), log
 
+    @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
         """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
         the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
@@ -2113,6 +2127,7 @@ class MirrorExpander:
         done = subprocess.run(["git", "-C", str(mirror.store), *argv], capture_output=True, text=True, check=True)
         return done.stdout
 
+    @pass_times.step("files")
     def _files(self, mirror: Mirror, sha: str) -> dict[str, str]:
         """Return path to blob id of every file of a commit's tree."""
         listing = self._git(mirror, "ls-tree", "-r", "-z", sha)
@@ -2122,6 +2137,7 @@ class MirrorExpander:
             files[path] = meta.split()[2]
         return files
 
+    @pass_times.step("workflows")
     def _workflows(self, mirror: Mirror, sha: str) -> dict[str, Any]:
         """Return each workflow file directly in a commit's workflow folder, parsed and keyed by file name the way
         scripts.ci_wiring.load reads a tree, for the reusable workflows a static job calls."""
@@ -2133,6 +2149,7 @@ class MirrorExpander:
         }
         return {name: yaml.safe_load(text) or {} for name, text in self._contents(mirror, files).items()}
 
+    @pass_times.step("dev_head")
     def _dev_head(self, repo: str, mirror: Mirror, branch: str = DEV) -> str:
         """Return the head of the repository's dev branch, or of the branch named, as the remote lists it, fetched into
         the mirror; git fails when the remote lists no such branch."""
@@ -2173,6 +2190,7 @@ class MirrorExpander:
             raise ValueError(f"{head} is no dev head after the promoted revision {base}")
         return base
 
+    @pass_times.step("reachable")
     def reachable(self, repo: str, head: str) -> bool:
         """Return whether a ref every node mirror fetches reaches the head: a branch or pull request head ref of the
         repository names it, or the dev branch head, fetched into the mirror, descends from it. The head itself is
@@ -2197,6 +2215,7 @@ class MirrorExpander:
             == 0
         )
 
+    @pass_times.step("dev_reaches")
     def dev_reaches(self, repo: str, head: str) -> bool:
         mirror = self._mirror(repo)
         dev = self._dev_head(repo, mirror)
@@ -2214,6 +2233,7 @@ class MirrorExpander:
             raise subprocess.CalledProcessError(result.returncode, result.args)
         return result.returncode == 0
 
+    @pass_times.step("groups")
     def groups(self, repo: str) -> frozenset[str]:
         """Return the head of every merge group ref the repository lists; git fails when it cannot list them within
         GROUPS_TIMEOUT_S."""
@@ -2253,6 +2273,7 @@ class MirrorExpander:
             return "", base
         return found, self._files(mirror, found)
 
+    @pass_times.step("expand")
     def expand(self, request: GradeRequest) -> Plan:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
         authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
@@ -2434,6 +2455,7 @@ class MirrorExpander:
         listed = tuple(unit for unit in suite if any(test.partition("::")[0] in changed for test in unit.members))
         return listed + expand_tests.unlisted_units(manifest, contents, changed, toolchain)
 
+    @pass_times.step("manifest")
     def _manifest(self, mirror: Mirror, request: GradeRequest) -> dict[str, Any]:
         """Return the dependency manifest of the nearest commit on the base's first parent chain that has one stored."""
         ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
@@ -2442,6 +2464,7 @@ class MirrorExpander:
             raise ValueError(f"no dependency manifest at or before {request.base}")
         return manifest
 
+    @pass_times.step("mutation")
     def _mutation(
         self,
         mirror: Mirror,
@@ -2550,6 +2573,7 @@ class MirrorExpander:
         pyproject = ci_select.pyproject_reaches_tests(mirror.store, request.base, request.head)
         return interaction.Group(changes, entries, pyproject)
 
+    @pass_times.step("contents")
     def _contents(self, mirror: Mirror, files: Mapping[str, str]) -> dict[str, bytes]:
         return mutation_build.contents(mirror.store, files)
 
@@ -2661,18 +2685,19 @@ def serve(
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
     action of both; a store or verdict index error ends only its pass, which prints one line naming the pass and the
-    error, and the next pass runs on schedule. Once store errors have failed every pass for grace_s seconds, print one
+    error, and the next pass runs on schedule. A slow pass ends with the line of `pass_times`. Once store errors have failed every pass for grace_s seconds, print one
     line naming that window and return 1; return 0 when the passes run out."""
     from scripts.storage.errors import StoreError
 
     outage = redis_grace.Outage(grace_s, clock)
-    ticks = (lambda: scheduler.tick(int(clock() * 1000)), relaying.tick)
+    ticks = (lambda: scheduler.tick(int(clock() * 1000)), pass_times.step("relay")(relaying.tick))
     done = 0
     while passes == 0 or done < passes:
         try:
-            for tick in ticks:
-                for action in tick():
-                    print(action, flush=True)
+            with pass_times.reported():
+                for tick in ticks:
+                    for action in tick():
+                        print(action, flush=True)
             outage.ended()
         except StoreError as error:
             if not outage.tolerated():
