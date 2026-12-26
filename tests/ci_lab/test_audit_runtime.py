@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -509,6 +510,22 @@ def test_a_grade_whose_times_cannot_be_read_is_named_not_auditable(
     shown = capsys.readouterr()
     assert (shown.out, shown.err) == ("", f"audit source is not auditable: {reason}\n")
     assert harness.queue.pending() == []
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+@pytest.mark.parametrize("stored", [b"", b"no gzip", gzip.compress(b"{}")[:-9], gzip.compress(b"no json")])
+def test_a_grade_whose_times_are_damaged_is_named_not_auditable(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, stored: bytes
+) -> None:
+    path = "lab/cut-times/a--b/1.json.gz"
+    harness.objects.write_once(path, stored)
+    harness.source.times = path
+    harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
+    monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
+    options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
+    with pytest.raises(ValueError, match=f"^audit source is not auditable: its test times {path} cannot be read$"):
+        audit_command.build(options, {})
 
 
 @pytest.mark.feature("lab-grade-names-its-times")
