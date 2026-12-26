@@ -85,7 +85,7 @@ class Live(cut.Live, Swarm):
     def end(self, master: str) -> None:
         for pid in self.running(master):
             with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+                os.kill(pid, signal.SIGKILL)  # NOSONAR
         wait(f"the end of every process of {master}", smoke.START_S, lambda: not self.running(master))
 
     def running(self, master: str) -> list[int]:
