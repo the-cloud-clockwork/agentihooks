@@ -15654,7 +15654,8 @@
         "tests/context/test_scheduled_prompts.py::test_an_operator_who_was_present_does_not_bring_the_whole_note_back",
         "tests/context/test_scheduled_prompts.py::test_a_note_that_never_left_the_hook_comes_whole_with_the_next_prompt",
         "tests/test_automated_note_check.py::test_the_check_passes_on_the_installed_code",
-        "tests/test_automated_note_check.py::test_the_check_fails_when_the_whole_note_repeats_or_stays_away"
+        "tests/test_automated_note_check.py::test_the_check_fails_when_the_whole_note_repeats_or_stays_away",
+        "tests/test_automated_note_check.py::test_the_check_fails_when_a_note_that_never_left_the_hook_counts_as_told"
       ]
     },
     {
