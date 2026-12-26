@@ -302,6 +302,24 @@ def unlisted_units(
     return _whole_units(manifest, tree, modules, toolchain)
 
 
+def missing_units(
+    manifest: Mapping[str, Any], tree: Mapping[str, bytes], suite: Sequence[Unit], toolchain: Toolchain
+) -> tuple[Unit, ...]:
+    """Return one whole module unit per test module of the tree that neither the manifest nor a unit of the suite
+    names, none when there is no such module."""
+    held = {module_of(member) for unit in suite for member in unit.members}
+    missing = set(unlisted_modules(manifest, tree)) - held
+    return _whole_units(manifest, tree, missing, toolchain) if missing else ()
+
+
+def unlisted_line(count: int, commit: str) -> str:
+    """Return the line a check's summary adds for the test files the manifest of the commit does not name."""
+    if not count:
+        return ""
+    files, runs = ("test file is", "it runs") if count == 1 else ("test files are", "each runs")
+    return f"\n{count} {files} in the tree and not in the test list of {commit}, so {runs} in a unit of its own."
+
+
 def _parts(tests: list[str], seconds: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
     """Return the fewest longest first balanced parts of one file's tests that each fit the target."""
     ordered = sorted(tests, key=lambda test: -seconds[test])
