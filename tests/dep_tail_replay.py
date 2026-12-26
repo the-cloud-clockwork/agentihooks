@@ -183,8 +183,16 @@ def test_recorded_dependency_tail_is_equivalent_and_faster(tmp_path: Path) -> No
 def test_finalization_faults_are_killed(tmp_path: Path) -> None:
     source = (ROOT / "tests/dep_inputs.py").read_text()
     plants = [
-        ("accept nonfiles", "stat.S_ISREG(self.stat(path).st_mode)", "True"),
-        ("reject files", "stat.S_ISREG(self.stat(path).st_mode)", "False"),
+        (
+            "accept nonfiles",
+            "(stat.S_ISDIR if path.endswith(os.sep) else stat.S_ISREG)(self.stat(path).st_mode)",
+            "True",
+        ),
+        (
+            "reject files",
+            "(stat.S_ISDIR if path.endswith(os.sep) else stat.S_ISREG)(self.stat(path).st_mode)",
+            "False",
+        ),
         (
             "uncaught invalid paths",
             "except (OSError, ValueError):\n            found = False",
@@ -224,28 +232,29 @@ def test_finalization_faults_are_killed(tmp_path: Path) -> None:
         ("test_final_flush_checks_each_overlapping_path_once", True),
     ]
 
-    def exercise(kind: type[DepInputs], folder: Path) -> None:
+    def exercise(kind: type[DepInputs], folder: Path) -> list[str]:
+        red = []
         for index, (name, patches) in enumerate(cases):
             root = folder / str(index)
             root.mkdir(parents=True)
             with pytest.MonkeyPatch.context() as patch:
                 patch.setattr(test_dep_tail, "DepInputs", kind)
                 function = getattr(test_dep_tail, name)
-                function(root, patch) if patches else function(root)
+                try:
+                    function(root, patch) if patches else function(root)
+                except (AssertionError, OSError, ValueError) as error:
+                    red.append(f"{name}: {type(error).__name__}")
+        return red
 
-    exercise(DepInputs, tmp_path / "clean")
+    assert exercise(DepInputs, tmp_path / "clean") == []
     rows = []
     for index, (name, original, replacement) in enumerate(plants):
         assert source.count(original) == 1, (name, original)
         module = types.ModuleType(f"tests.dep_tail_plant_{index}")
         module.__file__ = str(ROOT / "tests/dep_inputs.py")
         exec(compile(source.replace(original, replacement), module.__file__, "exec"), module.__dict__)
-        try:
-            exercise(module.DepInputs, tmp_path / f"plant-{index}")
-        except (AssertionError, OSError, ValueError) as error:
-            rows.append({"name": name, "status": "killed", "error": type(error).__name__})
-        else:
-            rows.append({"name": name, "status": "survived"})
+        red = exercise(module.DepInputs, tmp_path / f"plant-{index}")
+        rows.append({"name": name, "status": "killed" if red else "survived", "red": red})
     report = {"baseline": "passed", "mutants": rows, "survivors": sum(row["status"] == "survived" for row in rows)}
     folder = Path(os.environ.get("PROOF_REPORT_DIR", str(tmp_path))) / "dependency-tail-mutation"
     folder.mkdir(parents=True, exist_ok=True)
