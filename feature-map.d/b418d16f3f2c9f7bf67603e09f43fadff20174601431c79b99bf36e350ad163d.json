@@ -33,6 +33,8 @@
     "tests/filters/test_check.py::test_a_matching_filter_denied_outside_a_hook_writes_no_refusal_row",
     "tests/test_hook_manager.py::TestBlockActionIntegration::test_a_copilot_batchs_second_call_is_recorded_under_its_own_payload",
     "tests/test_copilot_e2e.py::TestGarbledStdin::test_garbled_pretooluse_denial_leaves_a_refusal_row",
-    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_declared_in_the_base_config"
+    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_declared_in_the_base_config",
+    "tests/test_hook_manager.py::test_a_handler_json_decode_error_after_a_valid_payload_is_recorded_under_its_session",
+    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_pruned_through_the_real_lifecycle_sweep"
   ]
 }

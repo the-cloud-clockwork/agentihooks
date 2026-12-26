@@ -27,3 +27,13 @@ def guarded(run: Callable[[], None], quiet: bool) -> None:
         except BlockAction as e:
             print(str(e), file=sys.stderr)
             leave(2)
+
+
+def blank_line_before_leave(run: Callable[[], None]) -> None:
+    try:
+        run()
+    # ruleid: hook-refusal-leaves-unrecorded
+    except BlockAction as e:
+        print(str(e), file=sys.stderr)
+
+        leave(2)

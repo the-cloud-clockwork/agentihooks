@@ -317,4 +317,5 @@ def test_trace_refusals_help_names_the_verb_and_that_hours_zero_means_all_time(
         trace(["refusals", "--help"])
     out = capsys.readouterr().out
     assert "each guard that refused" in out.lower()
-    assert "all time" in out
+    assert "every row still kept" in out
+    assert "14 days" in out
