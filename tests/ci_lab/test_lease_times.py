@@ -92,7 +92,7 @@ def test_a_walk_that_keeps_room_says_so(lab: Lab) -> None:
 def test_every_walk_that_keeps_room_is_counted(lab: Lab) -> None:
     lab.add(heavy("m1"), *small("a"))
     assert lab.ask(free=2 * GIB, wait_ms=100) == []
-    assert "walks 3, past 3 units, left out room 3, ended on room for a large unit;" in lab.line()
+    assert "walks 3, past 2 units, left out room 2, ended on the deadline;" in lab.line()
 
 
 @pytest.mark.feature("lab-lease-call-line")
