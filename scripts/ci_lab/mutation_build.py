@@ -40,6 +40,7 @@ __all__ = [
     "kept",
     "mutants",
     "placeless",
+    "spent",
     "units",
     "units_apart",
 ]
@@ -71,6 +72,12 @@ def kept(error: Exception, held: Mapping[str, Any], raw: str) -> str:
 def placeless(error: Exception) -> bool:
     """Whether a held head takes no place among those a pass looks at: its build was already under way."""
     return isinstance(error, Preparing) and not error.begun
+
+
+def spent(error: Exception, began: float) -> str:
+    """Return what the pass spent on a head held for its mutation units since began, a monotonic time, for its log
+    line; nothing for a head held for another reason."""
+    return f", {time.monotonic() - began:.1f} s of this pass" if isinstance(error, Preparing) else ""
 
 
 def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:

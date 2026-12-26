@@ -3861,8 +3861,9 @@ a time on its own thread, the most urgent class first, and does the work in two 
 `python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
 file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
 about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
-`holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
-merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
+`holding <head>: the mutation units of <head> are still prepared, <seconds> s of this pass`, the seconds
+the pass spent on that head. The preparation is asked for before the static gates of the head are planned, so
+a held head costs the pass none of that work. The head is then graded on the merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
 start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
 The jobs and their units:
