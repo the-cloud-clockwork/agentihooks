@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -152,6 +152,76 @@ def test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_i
     assert actions == [f"posted lint in_progress on {head}", f"posted {scheduler.REQUIRED} in_progress on {head}"]
     assert [slot.outcome for slot in graded.units.values()] == ["passed", ""]
     assert sorted(set(moved)) == [("HGETALL", graded.run), ("HSET", graded.run)]
+
+
+def _asked(run: Run, monkeypatch: pytest.MonkeyPatch, then: Callable[[], None] = lambda: None) -> list[list[str]]:
+    asked: list[list[str]] = []
+    states = run.engine.queue.states
+
+    def read(jobs: Sequence[str]) -> list[str | None]:
+        asked.append(sorted(jobs))
+        found = states(jobs)
+        if len(asked) == 1:
+            then()
+        return found
+
+    monkeypatch.setattr(run.engine.queue, "states", read)
+    return asked
+
+
+def _two_quiet_grades(lab: Callable[..., Run]) -> Run:
+    run = lab({HEAD_A: plan({"lint": (unit(1), unit(2))}), HEAD_B: plan({"lint": (unit(3), unit(4))})})
+    run.push(HEAD_A, lane="first")
+    run.push(HEAD_B, lane="second")
+    run.tick(1000)
+    run.tick(1100)
+    return run
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_quiet_pass_reads_the_job_states_of_all_live_grades_at_once(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _two_quiet_grades(lab)
+    asked = _asked(run, monkeypatch)
+    assert run.tick(1200) == []
+    jobs = [slot.job for head in (HEAD_A, HEAD_B) for slot in run.grade(head).units.values()]
+    assert asked == [sorted(jobs)]
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_finished_after_the_shared_read_of_a_pass_is_collected_once_in_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _two_quiet_grades(lab)
+    grant = run.lease(ttl_ms=10 * HOLD_MS)[0]
+    head = grant.job.split(":")[0]
+    run.tick(1200)
+    _asked(run, monkeypatch, lambda: run.finish(grant, "passed", {"seconds": 1.0}))
+    assert run.tick(1300) == []
+    assert [slot.outcome for slot in run.grade(head).units.values()] == ["", ""]
+    run.tick(1400)
+    assert sorted(slot.outcome for slot in run.grade(head).units.values()) == ["", "passed"]
+    documents = _documents(run)
+    assert run.tick(1500) == []
+    assert _documents(run) == documents
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_the_shared_read_of_a_pass_does_not_hold_is_read_by_itself_and_not_taken_as_gone(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _two_quiet_grades(lab)
+    documents = _documents(run)
+    sent = _record(run, monkeypatch)
+    asked = _asked(run, monkeypatch)
+    monkeypatch.setattr(run.engine, "_open_states", lambda runs: {})
+    assert run.tick(1200) == []
+    assert _moved(sent) == []
+    assert _documents(run) == documents
+    assert sorted(asked) == sorted(
+        sorted(slot.job for slot in run.grade(head).units.values()) for head in (HEAD_A, HEAD_B)
+    )
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
