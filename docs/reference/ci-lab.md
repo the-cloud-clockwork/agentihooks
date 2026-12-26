@@ -3717,13 +3717,15 @@ parts each fit 60 seconds; when no count below the file's test count fits, every
 batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
 `.test_durations` file expands with no durations, so each of its test files is one batch.
 
-On a promotion or backfill head `expand_tests.joined` then puts neighbouring whole files, in path order, into one
-unit while their summed durations fit 60 seconds. Here a test that `.test_durations` does not list counts the mean of
-the listed ones, and with no durations nothing is joined. The parts of a split file, a file over 60 seconds and a
-module that changed since the manifest stay units of their own. A merge group or plant head joins nothing, since it
-picks units by the files they hold. Starting a unit costs about 9 seconds beside its tests, measured on 111 units of
-26 December 2026, while the median file holds 2.5 seconds of tests. Refresh `.test_durations` and
-`.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when many files are missing from them.
+On a promotion or backfill head `expand_tests.joined` then puts whole files, in path order, into one unit while their
+summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test that
+`.test_durations` does not list counts the mean of the listed ones, and with no durations nothing is joined. The parts
+of a split file, a file over 60 seconds and a module that changed since the manifest stay units of their own. A merge
+group or plant head joins nothing, since it picks units by the files they hold. Starting a unit costs about 9 seconds
+beside its tests, measured on 111 units of 26 December 2026 ([issue
+17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
+tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
+many files are missing from them.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with

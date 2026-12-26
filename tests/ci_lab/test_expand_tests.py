@@ -479,7 +479,7 @@ def _named(batches: list[tuple[str, ...]]) -> list[str]:
         ({"a": 12.0, "c": 12.0}, ["a", "b", "c"]),
         ({}, ["a", "b", "c"]),
     ],
-    ids=["full", "next", "over-the-limit", "untimed-fits", "untimed-at-the-mean", "untimed-over", "no-times"],
+    ids=["full", "next", "over-the-limit", "untimed-fits", "untimed-fills-the-unit", "untimed-over", "no-times"],
 )
 def test_small_files_join_in_path_order_up_to_the_target(seconds: dict[str, float], expected: list[str]) -> None:
     names = [f"tests/test_{letter}.py::test_{letter}" for letter in "abc"]
