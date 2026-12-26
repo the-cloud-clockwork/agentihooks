@@ -161,6 +161,7 @@ def test_the_hook_of_another_recorder_that_runs_later_marks_nothing(tmp_path: Pa
         return hashlib.sha256(str(tmp_path / name / "children").encode()).hexdigest()
 
     other = next(name for name in map("other{}".format, range(1000)) if hook(name) > hook("inputs"))
+    (tmp_path / other).mkdir()
     (tmp_path / "conftest.py").write_text(
         "from pathlib import Path\nfrom tests.dep_inputs import DepInputs\n"
         f"other = DepInputs(Path({other!r}).resolve(), Path.cwd())\nother.follow_children()\n"
