@@ -69,7 +69,7 @@ def completed_check(
 def ticked(built: scheduler.Scheduler) -> None:
     built.tick(1000)
     assert isinstance(built.ports.inbox, scheduler.BusInbox)
-    assert not wait(built.ports.inbox.recording, 10).not_done
+    assert not wait(built.ports.inbox.recording.waiting, 10).not_done
 
 
 def read_name(data: Mapping[str, Any]) -> str:

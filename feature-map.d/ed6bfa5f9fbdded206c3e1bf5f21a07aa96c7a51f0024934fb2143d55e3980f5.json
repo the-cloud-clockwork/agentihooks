@@ -1,0 +1,15 @@
+{
+  "id": "lab-passed-units-counted-beside-the-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-open-jobs-read-beside",
+  "behaviour": "The CI lab scheduler takes a finished unit that passed in its pass and counts its metrics on a thread beside it, each attempt once, so a slow count holds no grade; a unit that did not pass, and every unit while 300 counts wait, is counted in the pass, and a count that fails is named in the log.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a queue whose count is slow, scripts.ci_lab.beside.Beside and scripts.ci_lab.metrics.Registry.rise",
+  "tests": [
+    "tests/ci_lab/test_beside.py::test_a_slow_count_of_passed_units_holds_no_pass_and_each_counts_once",
+    "tests/ci_lab/test_beside.py::test_a_unit_that_did_not_pass_is_counted_in_the_pass",
+    "tests/ci_lab/test_beside.py::test_the_pass_counts_the_next_unit_itself_while_too_many_wait",
+    "tests/ci_lab/test_beside.py::test_a_count_that_fails_beside_the_pass_is_named_and_the_grade_ends",
+    "tests/ci_lab/test_beside.py::test_the_service_counts_passed_units_beside_its_pass",
+    "tests/ci_lab/test_beside.py::test_a_high_mark_another_thread_raised_meanwhile_is_not_lowered"
+  ]
+}

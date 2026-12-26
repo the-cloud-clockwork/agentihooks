@@ -4,12 +4,13 @@ scheduler stored it."""
 import logging
 import time
 from collections.abc import Callable, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import MISSING, dataclass, field, fields
+from functools import partial
 from threading import Lock
 from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
+from scripts.ci_lab.beside import LOGGER_NAME, Beside
 from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
 from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads, names_gate
@@ -17,13 +18,11 @@ from scripts.events.bus import Consumer, Delivery
 
 __all__ = ["BATCH", "FETCH_MS", "BusInbox", "Head", "Inbox"]
 
-LOGGER_NAME = "scripts.ci_lab.scheduler"
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
 INTAKE_SECONDS = 10
-BESIDE = 300
 
 
 @dataclass(frozen=True)
@@ -58,8 +57,8 @@ class BusInbox:
 
     With `beside`, one thread records the completed checks that name no gate head, in delivery order, at about 45 ms
     each. The bus delivers an unacknowledged check again after 30 seconds and drops it after its fifth delivery, so
-    intake fetches no further batch while `BESIDE` checks wait for that thread. The observer takes one check at a time,
-    also when the pass reads a gate check meanwhile."""
+    intake fetches no further batch while `beside.WAITING` checks wait for that thread. The observer takes one check at
+    a time, also when the pass reads a gate check meanwhile."""
 
     def __init__(
         self,
@@ -76,14 +75,8 @@ class BusInbox:
         self.runs = gate_runs.Runs()
         self.unconfirmed: list[Delivery] = []
         self.beside = beside
-        self.pool = ThreadPoolExecutor(1)
-        self.recording: list[Future[None]] = []
+        self.recording = Beside()
         self.observing = Lock()
-
-    def _room(self) -> bool:
-        """Whether fewer than `BESIDE` checks wait to be recorded beside the pass."""
-        self.recording = [each for each in self.recording if not each.done()]
-        return len(self.recording) < BESIDE
 
     def _apart(self, check: Mapping[str, Any]) -> bool:
         """Whether a completed check is recorded beside the pass: every one but a check that names a gate head."""
@@ -94,12 +87,7 @@ class BusInbox:
 
     def _record(self, delivery: Delivery, check: Mapping[str, Any]) -> None:
         """Observe a check on the recording thread; one that fails stays unacknowledged, so the bus delivers it again."""
-        try:
-            self._observe(delivery, check)
-        except Exception as error:
-            logging.getLogger(LOGGER_NAME).warning(
-                "lab check %s is not recorded: %s: %s", delivery.event.id, type(error).__name__, error
-            )
+        self.recording.run(partial(self._observe, delivery, check), f"lab check {delivery.event.id} is not recorded")
 
     @step("inbox heads")
     def heads(self) -> list[Head]:
@@ -112,13 +100,13 @@ class BusInbox:
         self.unconfirmed = []
         self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline and self._room():
+        while time.monotonic() < deadline and self.recording.room():
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
                     if self._apart(data):
-                        self.recording.append(self.pool.submit(self._record, delivery, data))
+                        self._record(delivery, data)
                     elif gates := self._observe(delivery, data):
                         heads += gates
                         self.unconfirmed.append(delivery)
