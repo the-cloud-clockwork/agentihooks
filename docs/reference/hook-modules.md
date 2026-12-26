@@ -64,6 +64,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/context_usage.py` | Keeps the context size of each session | Its folder was written on 24 December | works |
 | `hooks/context/controls_toggle.py` | Lifts the workflow gates on the operator's typed words | Played on 26 December: `branch_guard` let a refused pull request into a side branch through after the typed words `disable controls`, and refused it again after `enable controls` | works |
 | `hooks/context/credential_guard.py` | Refuses a read whose output would be a secret | 112 live refusals, last on 24 December; one that day stopped a harmless folder listing | works |
+| `hooks/context/cron_texts.py` | Support of `inbox_delivery` | Takes the mark of `inbox_delivery` | works |
 | `hooks/context/doctrine_triggers.py` | Injects only: the digest and read command of a doctrine section, on the first tool call that matches its trigger and again after a compaction | Seen on 25 December on a swarm hive: the digest of the code intelligence rule reached two expert sessions before their first Serena call, at 21:08 and 21:53 UTC, the second with its row in the injection trace. Kept by the operator's order of 2 December for progressive disclosure | works |
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
