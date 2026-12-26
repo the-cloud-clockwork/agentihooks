@@ -1,0 +1,6 @@
+{
+  "tests/swarm/test_metrics_ci.py::test_stage_metrics_resolve_the_collected_budget_and_stored_fallback[success-330]": {
+    "reader": "Standards reader",
+    "reason": "The collected mutation-plan budget was removed with the Tests mutation jobs; the stored budget lookup stays asserted by test_each_stage_carries_its_wall_time_budget_and_longest_pickup."
+  }
+}

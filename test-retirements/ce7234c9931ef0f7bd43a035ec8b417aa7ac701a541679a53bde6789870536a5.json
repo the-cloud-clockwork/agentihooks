@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_the_shards_also_read_the_checks_that_end_while_the_probes_run": {
+    "reader": "Standards reader",
+    "reason": "The Tests mutation shards needed the check jobs; the Proofs shards have no check needs, so this assertion has no subject."
+  }
+}

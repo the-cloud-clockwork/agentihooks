@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_budget.py::test_dispatch_admission_and_mutation_planning_have_bounded_wall_times[mutation-plan-01:00-ok]": {
+    "reader": "Standards reader",
+    "reason": "The 60-second mutation-plan budget was removed with the Tests mutation jobs, so this wall-time check has no subject; the admission cases stay asserted under their old name."
+  }
+}
