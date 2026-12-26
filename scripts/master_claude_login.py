@@ -90,6 +90,7 @@ RENEWAL = "refreshToken"
 ENDS = "refreshTokenExpiresAt"
 PUBLISH, TAKE, CURRENT, FAILED = "publish", "take", "current", "not published"
 OTHER = "another account, left alone"
+UNREAD = "record not read"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 RENEW_AHEAD_S = 285
 REFUSED = "renewal-refused.json"
@@ -483,10 +484,17 @@ def other_account(stored: Mapping[str, str], target: Path) -> str:
     return OTHER_ACCOUNT.format(here=aicode_tokens.slug(here), kept=aicode_tokens.slug(kept))
 
 
+def after(one: Mapping[str, object], other: Mapping[str, object]) -> bool:
+    """Whether login ``one`` is newer than ``other``: by the end of its sign in where both carry that date, else by
+    the end of its access alone, so a login saved without the date is never taken for an old one."""
+    first, second = order(one), order(other)
+    return first > second if first[0] and second[0] else first[1] > second[1]
+
+
 def _keeps(local: Mapping[str, object], full: Mapping[str, object]) -> bool:
     """Whether the local login stays against the stored one: it holds a key, is another login and is no older."""
     held = bool(local.get("accessToken") or local.get(RENEWAL))
-    return held and local.get("accessToken") != full.get("accessToken") and order(local) >= order(full)
+    return held and local.get("accessToken") != full.get("accessToken") and not after(full, local)
 
 
 def marks(bao: openbao_kv.OpenBao | None, number: int) -> tuple[str, str]:
@@ -501,7 +509,7 @@ def way(stored: Mapping[str, str], target: Path) -> str:
     local, full = _grant(target), stored_grant(stored)
     if other_account(stored, target):
         return OTHER
-    if local.get(RENEWAL) and (not full or order(local) > order(full)):
+    if local.get(RENEWAL) and (not full or after(local, full)):
         return PUBLISH
     if full and _wanted(stored) != local and not _keeps(local, full):
         return TAKE
@@ -510,20 +518,24 @@ def way(stored: Mapping[str, str], target: Path) -> str:
 
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
     """Bring slot ``number`` of this machine and its record in OpenBao to one login, also under live holders, and
-    name the way taken; ``read`` only names it. A slot with no login file here, or no store, stays as it is."""
+    name the way taken; ``read`` only names it. A slot with no login file here, or no store, stays as it is, and a
+    record that could not be read changes nothing."""
     bao, target = openbao_kv.from_env(environ), home(number)
     if bao is None or _private(target) is None:
         return CURRENT
     with _locked(root(number)) as folder:
         record = stored(bao, number)
+        if not record and master_login_provenance.read(folder)["recovery_store_result"] == "failed":
+            return UNREAD
         found = way(record, target)
         if read or found in (CURRENT, OTHER):
             return found
         if found == TAKE:
             restore(record, target)
             return found
-        epoch = int(_read(folder / OWNER).get("epoch", 0))
-        return found if keep(bao, target, epoch, number) else FAILED
+        if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):
+            return found
+        return FAILED if way(stored(bao, number), target) == PUBLISH else CURRENT
 
 
 def _ended(grant: Mapping[str, object], now: float) -> bool:
@@ -591,7 +603,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
     now = time.time() if now is None else now
     found = sync(environ, number)
     bao, target = openbao_kv.from_env(environ), home(number)
-    if bao is None or _private(target) is None or found in (FAILED, OTHER):
+    if bao is None or _private(target) is None or found in (FAILED, OTHER, UNREAD):
         return found
     used = in_use(number)
     record = stored(bao, number)
@@ -626,7 +638,7 @@ def publish(
     try:
         stored, _ = openbao_kv.read(bao, creds(number))
         refused = "" if replace else other_account(stored, target)
-        if refused or (stored.get("grant") and order(stored_grant(stored)) >= order(grant)):
+        if refused or (stored.get("grant") and not after(grant, stored_grant(stored))):
             if refused:
                 print(refused, file=sys.stderr)
             master_login_provenance.publication(target.parent, "superseded", epoch, generation)
@@ -662,7 +674,7 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> boo
         master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
     try:
-        _write(target / CREDENTIALS, {GRANT: grant})
+        _write(target / CREDENTIALS, {**_read(target / CREDENTIALS), GRANT: grant})
         _write(target / CONFIG, {**_read(target / CONFIG), ACCOUNT: json.loads(stored["account"])})
     except OSError:
         master_login_provenance.recovery(target.parent, "failed", epoch, generation, forced=force)

@@ -24,7 +24,7 @@ def fault(record: Mapping[str, str], local: Mapping[str, object], now: float) ->
         return SECOND_RENEWER
     if not local.get("accessToken"):
         return EMPTIED
-    if login.order(local) < login.order(kept) and login.order(local)[1] <= now * 1000:
+    if login.after(kept, local) and login.order(local)[1] <= now * 1000:
         return ENDED
     return ""
 
