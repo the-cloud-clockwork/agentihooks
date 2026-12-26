@@ -64,16 +64,23 @@ def shown(number: int) -> dict[str, object]:
     return {**({"ends": ends} if ends else {}), **tried}
 
 
+def _settled(environ: Mapping[str, str]) -> int | None:
+    """The slot to sign in again once this machine took every login another one stored for a due slot."""
+    for _ in login.numbers():
+        number = _chosen(environ)
+        if number is None or login.sync(environ, number) != login.TAKE:
+            return number
+    return None
+
+
 def main() -> int:
-    """Sign one due slot in again, after taking the login another machine may have stored for it."""
+    """Sign one due slot in again, unless a process of the clock already does."""
     with (Path(login.hooks_config.AGENTIHOOKS_HOME) / LOCK).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
-        number = _chosen(os.environ)
-        while number is not None and login.sync(os.environ, number) == login.TAKE:
-            number = _chosen(os.environ)
+        number = _settled(os.environ)
         if number is None:
             return 0
         try:

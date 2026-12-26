@@ -213,6 +213,18 @@ def test_a_login_another_machine_renewed_is_taken_and_not_signed_in_again(
 
 
 @pytest.mark.feature("master-login-renewal-clock")
+def test_a_store_that_never_settles_ends_the_process_without_a_sign_in(
+    renewed: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = Mock(return_value=login.TAKE)
+    _stored(2, 1)
+    monkeypatch.setattr(login, "sync", asked)
+    assert login_clock.main() == 0
+    assert asked.call_count == len(login.numbers())
+    assert renewed == []
+
+
+@pytest.mark.feature("master-login-renewal-clock")
 def test_a_renewal_that_fails_ends_the_process_with_its_reason(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

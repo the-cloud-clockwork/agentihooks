@@ -320,6 +320,18 @@ def test_a_try_is_written_before_the_sign_in_so_a_killed_one_counts(monkeypatch:
 
 
 @pytest.mark.feature("master-login-renewal-clock")
+def test_a_try_that_breaks_off_names_the_error_and_none_of_its_words() -> None:
+    def breaks(environ: Mapping[str, str], target: Path, account: str) -> str:
+        raise ValueError("new-access")
+
+    with pytest.raises(ValueError, match="new-access"):
+        renewal.renew(SLOT, _environ(), breaks)
+    found = renewal.last_try(SLOT)
+    assert found is not None
+    assert found["result"] == "the renewal broke off with ValueError"
+
+
+@pytest.mark.feature("master-login-renewal-clock")
 def test_a_try_of_the_account_that_left_the_slot_is_not_the_last_try_of_the_new_one(slot: Path) -> None:
     assert _renew() == 0
     (slot / "claude" / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "next@example.com"}}))

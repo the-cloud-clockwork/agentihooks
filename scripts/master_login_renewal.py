@@ -46,6 +46,7 @@ TAKEN = "this slot runs on it"
 WAITING = "stored in OpenBao; this slot takes it at its next sync"
 DATE = "%Y-%m-%d %H:%M UTC"
 SIGNED_IN = "signed in again"
+BROKE = "the renewal broke off with {error}"
 PERSON = tuple(CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
 
 SignIn = Callable[[Mapping[str, str], Path, str], str]
@@ -169,6 +170,9 @@ def _recorded(number: int, account: str) -> Generator[None]:
         yield
     except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
         keep(str(exc))
+        raise
+    except Exception as exc:
+        keep(BROKE.format(error=type(exc).__name__))
         raise
     keep(SIGNED_IN)
 

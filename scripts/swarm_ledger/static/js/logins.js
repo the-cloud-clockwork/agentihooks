@@ -17,6 +17,6 @@ function bySlot(hives) {
 export function renderLogins(hives) {
   const rows = bySlot(hives);
   $("logins-table").hidden = !rows.length;
-  $("swarm-logins").replaceChildren(...rows.map((row) => cells(row.slot, idCell(row.account), row.ends && noticeTime(row.ends),
-    row.tried && noticeTime(row.tried), row.result && idCell(row.result))));
+  $("swarm-logins").replaceChildren(...rows.map((row) => cells(row.slot, idCell(row.account), row.ends ? noticeTime(row.ends) : "",
+    row.tried ? noticeTime(row.tried) : "", row.result && idCell(row.result))));
 }
