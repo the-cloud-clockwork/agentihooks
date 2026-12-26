@@ -7,8 +7,9 @@ from hashlib import sha256
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep, time
+from typing import Any, cast
 
-from hooks.common import log
+from hooks import common
 from hooks.context.account_sessions import agent_pid
 from scripts.events.bus import calls_within
 from scripts.events.config import BusConfig
@@ -39,7 +40,7 @@ def report(raw: str, refusal: str) -> None:
     with suppress(OSError):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=False)
-        log("claim fence read refused", {"swarm": os.environ.get(SWARM), "refusal": refusal})
+        cast(Any, common).log("claim fence read refused", {"swarm": os.environ.get(SWARM), "refusal": refusal})
 
 
 def owned(raw: str) -> bool | None:
