@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
@@ -80,11 +80,10 @@ def estimate(
     manifest: dict | None = None,
     everything: bool = False,
     direct: dict[str, list[str]] | None = None,
-    sized: bool = True,
-    counts: dict[str, int] | None = None,
+    count: Callable[[Path, str, set[int]], int] | None = None,
 ) -> tuple[float, int, list[str]]:
-    counts = {} if counts is None else counts
-    tests = set()
+    count = count or graded_mutants
+    mutants, tests = 0, set()
     drift = record_drift(root, manifest) if manifest is not None else None
     if drift is not None:
         stale, drifted, paths = drift
@@ -113,9 +112,7 @@ def estimate(
                 raise SystemExit(refusal)
             continue
         tests.update(chosen)
-        if sized:
-            counts[path] = graded_mutants(root, path, lines)
-    mutants = sum(counts.values())
+        mutants += count(root, path, lines)
     return mutants * MUTANT_SECONDS, mutants, sorted(tests)
 
 
@@ -810,7 +807,13 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     counts: dict[str, int] = {}
     clock = lap("changes and recorded coverage", clock)
     keeps = bool(args.repository) and os.environ.get("MUTATION_KEPT") == "true"
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, not keeps, counts)
+
+    def counted(root: Path, path: str, lines: set[int]) -> int:
+        counts[path] = graded_mutants(root, path, lines)
+        return counts[path]
+
+    count = (lambda *args: 0) if keeps else counted
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, count)
     clock = lap("test selection" if keeps else "test selection and mutant counts", clock)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)

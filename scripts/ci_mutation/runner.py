@@ -482,6 +482,17 @@ def split_plan_names(stats: SharedStats | None) -> set[str]:
     return split_names(json.loads((stats.folder / "plan.json").read_text()))
 
 
+def holds_no_mutant(root: Path, path: str, lines: set[int], selection: dict[str, list[str]] | None) -> bool:
+    """Tell whether a changed file holds no function, or was planned without a test and holds no mutant on its lines."""
+    source = root / path
+    if not source.is_file():
+        return False
+    text = source.read_text()
+    if not kept.holds_functions(text):
+        return True
+    return selection is not None and not selection[path] and not mutation_counts(path, text, lines)[0]
+
+
 def run_gate(
     root: Path,
     changes: dict[str, set[int]],
@@ -502,18 +513,12 @@ def run_gate(
     report = {"files": [], "not_mutated": [], "failed": False, **share.record}
     rows, reasons, selected, failing = dict(share.rows), dict(share.reasons), {}, []
     for path, lines in share.todo.items():
-        source = root / path
-        if source.is_file() and not any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for node in ast.walk(ast.parse(source.read_text()))
-        ):
+        if holds_no_mutant(root, path, lines, selection):
             rows[path] = []
         elif time.monotonic() >= deadline:
             reasons[path] = "over budget"
         elif tests := (selection[path] if selection is not None else select_tests(root, Path(path))):
             selected[path] = (lines, tests)
-        elif selection is not None and source.is_file() and not mutation_counts(path, source.read_text(), lines)[0]:
-            rows[path] = []
         else:
             reasons[path] = "no matching or importing test modules"
     groups = [[path for path in selected if path != IDENTITY], [path for path in selected if path == IDENTITY]]
