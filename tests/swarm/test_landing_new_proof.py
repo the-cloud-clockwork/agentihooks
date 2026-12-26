@@ -105,7 +105,7 @@ def test_a_proven_head_is_refused_again_once_dev_gains_more_that_touches_it(
     bench.move("helper.py", REMOVED)
     _refusal(bench)
     proofs[_tree(bench.root)] = "SUCCESS"
-    bench.move("helper.py", HELPER)
+    bench.move("helper.py", REMOVED.replace("kept", "renamed"))
 
     assert "helper.py touches caller.py" in _refusal(bench)
 
