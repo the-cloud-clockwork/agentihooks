@@ -13,7 +13,7 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
-from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
 from scripts.ci_lab.turn_times import Holds
 from scripts.ci_lab.units import Unit
@@ -275,7 +275,7 @@ class Queue:
             pipe = self.client.pipeline(transaction=transaction)
             for job in some:
                 stage(job, pipe)
-            with self.holders.taken(self.turn, name):
+            with self.holders.taken(self.turn, name), part("queue write"):
                 answers = pipe.execute()
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
@@ -382,11 +382,14 @@ class Queue:
         """Return where the pending jobs stand now. A record lost while its job stays pending or leased changes neither,
         so each call also reads the state of the next CHECKED of those jobs by name, all of them when there are no
         more, and names the ones with no record."""
-        pending = frozenset(self.pending())
-        names = sorted(pending.union(self.leased()))
+        with part("pending names"):
+            pending = frozenset(self.pending())
+        with part("leased names"):
+            names = sorted(pending.union(self.leased()))
         looked = names[bisect_right(names, self._checked) :][:CHECKED] or names[:CHECKED]
         self._checked = looked[-1] if looked else ""
-        states = self.states(looked) if looked else []
+        with part("checked records"):
+            states = self.states(looked) if looked else []
         return Places(pending, frozenset(job for job, state in zip(looked, states) if state is None))
 
     def stand(self, waiting: Sequence[str], started: Sequence[str], places: Places) -> bool:

@@ -2701,12 +2701,18 @@ printing of the actions. Inside `test_units`, and inside
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
+Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `records`, `leased slots` and `offers` name
+the reads that tell the free slots, `held grades` the grades read, `enqueue` the units written and `keep` the grades
+stored. `queue write` is the time the store takes for the writes of units, wherever a pass makes them, so `enqueue` less
+its writes is the wait for the turn and the preparation. `demote` moves the units of a merged group back. `places`
+holds `pending names`, `leased names` and `checked records`.
+
 `settled` asks for each live grade whether it has anything to advance (`Queue.stand`). The pass reads the pending order
-once, under `order`, after it admitted units, and each grade with open units reads the leased jobs. A
+once, under `places`, after it admitted units, and each grade with open units reads the leased jobs. A
 waiting unit stands where the grade left it while it is pending, a started one while it is pending or leased. One in
 neither finished, was lost or is gone, so its grade is read and advanced. A unit leased and finished between the two
 reads moves its grade in the next pass. A record lost while its unit
-still waits or runs changes neither read, so `order` also reads the state of the next `queue.CHECKED` (200) of those
+still waits or runs changes neither read, so `places` also reads the state of the next `queue.CHECKED` (200) of those
 units each pass (`Queue.places`) and moves the grade of one that has none.
 
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s

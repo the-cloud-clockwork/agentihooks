@@ -896,7 +896,7 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        with pass_times.part("order"):
+        with pass_times.part("places"):
             places = self.queue.places()
         with pass_times.part("live"):
             live = sorted(self.client.smembers(LIVE))
@@ -927,7 +927,9 @@ class Scheduler:
         running_slots: Counter[str] = Counter()
         busy = overdue = 0
         since = now_ms - int(UNIT_ESTIMATE_S * 1000)
-        for job, (slots, leased_ms) in self.queue.slots(self.queue.leased()).items():
+        with pass_times.part("leased slots"):
+            leased = self.queue.slots(self.queue.leased())
+        for job, (slots, leased_ms) in leased.items():
             busy += slots
             overdue += bool(leased_ms) and leased_ms < since
             if job in classes:
@@ -935,8 +937,9 @@ class Scheduler:
                 running[name] += 1
                 running_slots[name] += slots
         ready = now_ms - READY_MS
-        self.queue.prune(ready)
-        offers = self.queue.offers(ready)
+        with pass_times.part("offers"):
+            self.queue.prune(ready)
+            offers = self.queue.offers(ready)
         return Load(
             pending,
             dict(running),
@@ -1819,7 +1822,7 @@ class Scheduler:
         load = self.load(now_ms)
         room = load.slots_free - sum(load.pending_slots.values())
         admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
-        for state in filter(None, map(self.grade, admissible)):
+        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
                 if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
@@ -1832,16 +1835,16 @@ class Scheduler:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
+                enqueue = pass_times.step("enqueue")(self.queue.enqueue)
                 if prompt:
                     needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
-                    self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
+                    enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
                     priority = int(Priority.PULL_REQUEST)
-                    self.queue.enqueue(
-                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
-                    )
+                    enqueue(spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit)
                 if (state.repo, state.head) in self._reached:
-                    self.queue.demote(state.head)
+                    with pass_times.part("demote"):
+                        self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
