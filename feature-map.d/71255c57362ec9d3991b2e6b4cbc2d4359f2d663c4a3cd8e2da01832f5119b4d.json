@@ -4,6 +4,11 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-seat-mail",
   "behaviour": "While a stand in record is open every item and cron for the front door seat or its slave seat is delivered to the acting pair, whoever sends it: the acting master for the front door seat, the slave seat beside it for the slave seat or a session of that slave, or the acting master while no slave is live there. The rules of slave-inbox-reroute then apply to the seat it was mapped to, and the first history line names the seat it was sent to. A note the acting pair marks for the front door keeps the front door seat and stays out of the master pool, and a quota order to one session is not mapped. take_mail moves the open items of both home seats, of the slave session and of the hives that hold them to the acting pair once, pending again, with id, sender, ref, text and history kept; a second run moves nothing, and a notice meant for one life stays. No cron row changes while a record is open. With no record every item, cron and row is as before.",
   "seam": "scripts.inbox.store.InboxStore.send, scripts.swarm_v2.slave_seats.reroute_item, scripts.swarm_v2.stand_in.take_mail, scripts.swarm.seat_crons.fire, scripts.swarm.seat_crons.ensure, scripts.swarm.seat_crons.cancel_slave, scripts.swarm.seat_crons.drop_retired",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.stand_in_mail"
+  ],
   "tests": [
     "tests/inbox/test_stand_in_mail.py::test_each_cron_of_the_front_door_pair_fires_once_into_the_acting_pair",
     "tests/inbox/test_stand_in_mail.py::test_without_a_slave_two_each_cron_reaches_master_two",
@@ -21,6 +26,7 @@
     "tests/inbox/test_stand_in_mail.py::test_items_held_by_the_hive_of_the_lost_slave_move_too",
     "tests/inbox/test_stand_in_mail.py::test_a_notice_for_the_life_of_the_lost_master_stays_with_it",
     "tests/inbox/test_stand_in_mail.py::test_with_no_stand_in_no_item_moves",
-    "tests/inbox/test_stand_in_mail.py::test_no_cron_row_changes_while_a_stand_in_acts"
+    "tests/inbox/test_stand_in_mail.py::test_no_cron_row_changes_while_a_stand_in_acts",
+    "tests/inbox/test_stand_in_mail.py::test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind"
   ]
 }

@@ -143,7 +143,7 @@ def take_mail(store: RedisStore, slug: str) -> list[str]:
     for seat in (seat_address(slug, MASTER), seat_address(slug, SLAVE)):
         to = slave_seats.mail_seat(store.redis, seat)
         reason = STANDS_IN.format(acting=to, seat=seat)
-        addresses = [address for address in (seat, store.seats.occupant(seat).occupant) if address]
+        addresses = [address for address in (seat, store.seats.occupants([seat])[seat].occupant) if address]
         for inbox in InboxStore(store.redis).worlds():
             for item in (item for address in addresses for item in inbox.open_items(address)):
                 if not _stays(item) and inbox.redirect(item.id, TAKER, to, reason, expected_address=item.address):
@@ -152,12 +152,10 @@ def take_mail(store: RedisStore, slug: str) -> list[str]:
 
 
 def _stays(item: "Item") -> bool:
-    from scripts.gates import push_stop
     from scripts.hive import handoff_order
     from scripts.swarm import quota_notice
 
-    one_life = handoff_order.is_order(item) or push_stop.is_notice(item) or quota_notice.is_notice(item)
-    return one_life or item.ref.startswith(NOTE)
+    return item.ref.startswith(NOTE) or handoff_order.is_order(item) or quota_notice.is_notice(item)
 
 
 def home(store: RedisStore, config: SwarmConfig) -> str:
