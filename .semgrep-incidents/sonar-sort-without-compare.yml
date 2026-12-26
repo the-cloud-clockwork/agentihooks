@@ -1,0 +1,10 @@
+rules:
+  - id: sonar-sort-without-compare
+    languages: [javascript]
+    severity: ERROR
+    message: >-
+      Sonar refuses a sort with no compare function (S2871): it orders by character code. Pass one, such as
+      (a, b) => a.localeCompare(b).
+    paths:
+      exclude: [/tests/]
+    pattern-regex: '\.sort\(\s*\)(?![^\n]*NOSONAR)'

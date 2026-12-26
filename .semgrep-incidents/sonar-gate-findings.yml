@@ -1,0 +1,101 @@
+rules:
+  - id: sonar-blocking-file-call-in-async
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar refuses a file opened with a blocking call in an async function (S7493). On 26 December one held three full
+      gates in a row, hours after its landing. Open it off the loop: await asyncio.to_thread(tempfile.TemporaryFile).
+    paths:
+      exclude: [/tests/]
+    patterns:
+      - pattern-either:
+          - pattern: open(...)
+          - pattern: os.open(...)
+          - pattern: os.fdopen(...)
+          - pattern: os.popen(...)
+          - pattern: codecs.open(...)
+          - pattern: gzip.open(...)
+          - pattern: bz2.open(...)
+          - pattern: lzma.open(...)
+          - pattern: tempfile.TemporaryFile(...)
+          - pattern: tempfile.NamedTemporaryFile(...)
+          - pattern: tempfile.SpooledTemporaryFile(...)
+          - pattern: pathlib.Path(...).open(...)
+      - pattern-inside: |
+          async def $OUTER(...):
+              ...
+      - pattern-not-inside: |
+          async def $OUTER(...):
+              ...
+              def $INNER(...):
+                  ...
+              ...
+      - pattern-regex: '[\w.]+\((?![^\n]*NOSONAR)'
+  - id: sonar-signal-sent
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar asks for a review of every signal sent to a process number (S4828). Seven full gates were red on one. Send it
+      through the handle, process.send_signal() or signal.pidfd_send_signal(), or raise it with signal.raise_signal()
+      in the process itself. Where the target is proven safe, end the line with NOSONAR.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: '\bos\.kill(?:pg)?\((?![^\n]*NOSONAR)'
+  - id: sonar-plain-http-address
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar refuses an address with plain http (S5332), a host filled in later included. Seven full gates were red on
+      one. Write https://, or ask a local server through http.client.HTTPConnection(host, port).
+    paths:
+      exclude: [/tests/]
+    pattern-regex: >-
+      ["']http://(?!(?:localhost|127(?:\.\d+){3}|\[::1\]|www\.w3\.org|schemas\.[\w.]+)(?:[:/?#{%"'\s]|$))[\w\[{](?![^\n]*NOSONAR)
+  - id: sonar-fixed-address
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar asks for a review of every fixed network address (S1313). Four full gates were red on one. Read it from the
+      settings; in a made up sample use a documentation address such as 192.0.2.0/24.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: >-
+      ["'](?!(?:127|0\.0\.0|255\.255\.255|2\.5|192\.0\.2|198\.51\.100|203\.0\.113)\.)(?!2001:0?db8:)(?:(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-fA-F]{1,4}:)+:[0-9a-fA-F:]*)(?:/\d+)?["'](?![^\n]*NOSONAR)
+  - id: sonar-shared-temporary-folder
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar asks for a review of a folder every user can write (S5443). Take a folder from the tempfile module.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: >-
+      (?:(?<!dir=)["'](?:/private)?/(?:tmp|var/tmp|usr/tmp|dev/shm|dev/mqueue|run/lock|var/run/lock)(?:/|["'])|\bos\.environ(?:\.get\(|\[)["'](?:TMPDIR|TMP)["'])(?![^\n]*NOSONAR)
+  - id: sonar-archive-expanded
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar asks for a review of every archive that is opened or unpacked (S5042). Bound its size and its count, then end
+      the line with NOSONAR and the reason.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: '(?:\btarfile\.open\(|\.extractall\()(?![^\n]*NOSONAR)'
+  - id: sonar-database-without-password
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar refuses a database address with a user and no password (S2115), a made up one included. Leave the user out or
+      take the address from the settings.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: >-
+      ["'](?:postgres(?:ql)?|mysql|mariadb|mongodb)(?:\+\w+)?://[^:/@\s"'{]+@(?![^\n]*NOSONAR)
+  - id: sonar-password-word
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Sonar reads a text given to a name with password, passwd, pwd or passphrase in it as a written down credential
+      (S2068). Never write one down; where the text is no credential, give the name another word.
+    paths:
+      exclude: [/tests/]
+    pattern-regex: >-
+      (?i)\b\w*(?:password|passwd|pwd|passphrase)\w*["']?[ \t]*(?::[ \t]*(?:str[ \t]*=[ \t]*)?|=[ \t]*)["'](?![^"'\n]*(?:password|passwd|pwd|passphrase))[^"'\s{}<$]+["'](?![^\n]*NOSONAR)

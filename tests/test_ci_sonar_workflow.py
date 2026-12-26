@@ -415,6 +415,7 @@ def test_sonar_skips_the_coverage_files_its_job_writes_into_the_checkout() -> No
     )
     excluded = set(properties["sonar.exclusions"].split(","))
     assert {"coverage.xml", "lcov.info", "sonar-scope.txt", ".coverage-shards/**"} <= excluded
+    assert [path for path in excluded if ".semgrep" in path] == [".semgrep-incidents/sonar-*"]
     assert properties["sonar.python.coverage.reportPaths"] == "coverage.xml"
     assert properties["sonar.javascript.lcov.reportPaths"] == "lcov.info"
 
