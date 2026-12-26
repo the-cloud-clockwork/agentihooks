@@ -229,28 +229,27 @@ def _joined(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
     return joined
 
 
-def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
+def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[str, Any]:
     """Return the manifest one build over the coverage and inputs of every part would write."""
-    [(commit, environment)] = {(part["commit"], part["environment"]) for part in parts}
-    units = sorted(set[str]().union(*(part["units"] for part in parts)))
+    units = sorted({str(name) for part in parts for name in part["units"]})
     index = {name: number for number, name in enumerate(units)}
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
     for part in parts:
         numbers = [index[name] for name in part["units"]]
         for test, found in part["tests"].items():
-            moved = {**found, "units": [numbers[unit] for unit in found["units"]]}
+            moved: dict[str, Any] = {**found, "units": [numbers[unit] for unit in found["units"]]}
             tests[test] = _joined(tests[test], moved) if test in tests else moved
         for test, paths in part["lines"].items():
             held = lines.setdefault(test, {})
             for path, ran in paths.items():
-                held[path] = sorted({*held.get(path, ()), *ran})
+                held[path] = sorted({*held.get(path, []), *ran})
     return {
         "version": 2,
         "commit": commit,
         "environment": environment,
         "units": units,
-        "loading": sorted(set[str]().union(*(part["loading"] for part in parts))),
+        "loading": sorted({str(name) for part in parts for name in part["loading"]}),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -617,20 +616,17 @@ def _write(manifest: dict[str, Any], out: Path, packed: Path | None) -> int:
     return 0
 
 
-def _merge_parts(folder: Path, least: int, out: Path, packed: Path) -> int:
-    """Write the manifest of the parts under a folder, or refuse parts that cannot make a whole record."""
+def _merge_parts(folder: Path, least: int, commit: str, environment: str) -> dict[str, Any] | str:
+    """Return the manifest of the parts under a folder, or why they cannot make a whole record."""
     parts = [unpack(json.loads(path.read_text())) for path in sorted(folder.rglob("*.json"))]
     if len(parts) < max(least, 1):
-        print(f"::error::{len(parts)} of {least} parts of the dependency manifest under {folder}.", file=sys.stderr)
-        return 1
-    if len({(part["commit"], part["environment"]) for part in parts}) > 1:
-        print("::error::The parts of the dependency manifest name different commits or environments.", file=sys.stderr)
-        return 1
-    manifest = merge(parts)
+        return f"{len(parts)} of {least} parts of the dependency manifest under {folder}."
+    if any(part["commit"] != commit for part in parts):
+        return f"A part of the dependency manifest names another commit than {commit}."
+    manifest = merge(parts, commit, environment)
     if not any(found["files"] for found in manifest["tests"].values()):
-        print("::error::No part of the dependency manifest holds the input reports of a test.", file=sys.stderr)
-        return 1
-    return _write(manifest, out, packed)
+        return "No part of the dependency manifest holds the input reports of a test."
+    return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -648,6 +644,8 @@ def main(argv: list[str] | None = None) -> int:
     merged = commands.add_parser("merge")
     merged.add_argument("--parts", type=Path, required=True)
     merged.add_argument("--least", type=int, default=1, help="the parts below which the record is incomplete")
+    merged.add_argument("--commit", required=True)
+    merged.add_argument("--environment", required=True)
     merged.add_argument("--out", type=Path, required=True)
     merged.add_argument("--packed", type=Path, required=True)
     checked = commands.add_parser("invalidated")
@@ -678,7 +676,11 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return _write(manifest, args.out, args.packed)
     if args.command == "merge":
-        return _merge_parts(args.parts, args.least, args.out, args.packed)
+        whole = _merge_parts(args.parts, args.least, args.commit, args.environment)
+        if isinstance(whole, str):
+            print(f"::error::{whole}", file=sys.stderr)
+            return 1
+        return _write(whole, args.out, args.packed)
     manifest = json.loads(args.manifest.read_text())
     if args.command == "invalidated":
         hit, cause = invalidated(manifest, changes(args.repo, args.base or manifest["commit"], args.head))

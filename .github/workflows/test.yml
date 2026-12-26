@@ -1896,7 +1896,7 @@ jobs:
       - name: Build this shard's part of the test dependency manifest
         if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'
         env:
-          ENVIRONMENT: py3.12-${{ hashFiles('pyproject.toml') }}
+          ENVIRONMENT: ${{ steps.day.outputs.key }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-part"
@@ -3044,10 +3044,13 @@ jobs:
 
       - name: Build the test dependency manifest
         env:
+          ENVIRONMENT: py3.12-${{ hashFiles('pyproject.toml') }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
           LEAST: ${{ needs.unit.result == 'success' && '20' || '1' }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-manifest"
           python -m scripts.dep_manifest merge --parts .dep-parts --least "$LEAST" \
+            --commit "$GRADED" --environment "$ENVIRONMENT" \
             --out "$RUNNER_TEMP/dep-manifest/manifest.json" --packed "$RUNNER_TEMP/dep-manifest/packed.json"
 
       - name: Upload the test dependency manifest
