@@ -164,6 +164,27 @@ def test_a_brain_the_user_adds_after_ours_left_is_theirs(machine: Any, brain: di
 
 
 @pytest.mark.feature("brain-server-installed-home")
+@pytest.mark.parametrize(("url", "ours"), [("http://127.0.0.1:8104/mcp", True), ("http://127.0.0.1:8105/mcp", False)])
+def test_our_brain_with_this_machine_spelled_by_its_address_is_still_ours(
+    machine: Any, brain: dict[str, Path], serve: Serve, url: str, ours: bool
+) -> None:
+    shipped = {"type": "http", "url": "http://localhost:8104/mcp"}
+    (brain["profiles"] / "dc-base" / ".claude" / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"agentibrain": shipped}})
+    )
+    _commit(brain["bundle"], "ship a brain of this machine")
+    _put("claude", "agentibrain", {**shipped, "url": url})
+    state = machine._load_state()
+    state["foreign_mcp_servers"] = ["agentibrain"]
+    machine._save_state(state)
+    serve("on")
+    _install(machine, "claude")
+
+    assert ("agentibrain" not in _servers("claude")) is ours
+    assert ("agentibrain" not in machine._load_state()["foreign_mcp_servers"]) is ours
+
+
+@pytest.mark.feature("brain-server-installed-home")
 def test_a_codex_brain_of_the_users_own_stays_where_no_profile_ships_one(
     machine: Any, brain: dict[str, Path], serve: Serve
 ) -> None:
