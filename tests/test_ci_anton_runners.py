@@ -194,6 +194,7 @@ PROTECTED = {("runner-trust.yml", "actors")}
 TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
 
 CLASSED = {
+    ("lab-sandbox.yml", "lab-sandbox"),
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
     ("protected-execution-fixture.yml", "admission"),

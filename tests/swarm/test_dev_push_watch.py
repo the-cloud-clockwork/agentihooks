@@ -32,6 +32,7 @@ class GitHub:
         self.touching: dict[str, list[str]] = {}
         self.asked: list[str] = []
         self.scheduled: list[dict[str, Any]] | None = []
+        self.own_scheduled: list[dict[str, Any]] = []
         self.ranged = False
         self.landed: dict[str, int] = {}
         self.selected: dict[int, str | None] = {}
@@ -64,10 +65,11 @@ class GitHub:
             if log is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 404")
             return subprocess.CompletedProcess(argv, 0, log, "")
-        if "/antoncore/" in path:
+        if "/actions/runs?event=" in path:
             if self.scheduled is None:
                 raise subprocess.CalledProcessError(1, argv, stderr="HTTP 502")
-            rows = [run for run in self.scheduled if f"event={run['event']}&" in path]
+            runs = self.scheduled if "/antoncore/" in path else self.own_scheduled
+            rows = [run for run in runs if f"event={run['event']}&" in path]
         elif "/jobs?" in path:
             run_id = int(path.split("/")[-2])
             rows = [{"id": SELECT_JOB + run_id}] if "/ select /" in jq else self.failed[run_id]
@@ -461,6 +463,20 @@ def test_the_master_hears_once_of_a_failed_scheduled_run(audited: Swarm, fields:
     assert address.startswith("master")
     (text,) = audited.mail(address)
     assert "Audit 70" in text and URL.format(70) in text
+
+
+@pytest.mark.feature("lab-sandbox-daily")
+def test_the_master_hears_once_of_a_failed_scheduled_run_of_this_repository(audited: Swarm) -> None:
+    audited.github.own_scheduled = [
+        _scheduled(80, name="Lab sandbox", actor="tcc-main-ci[bot]"),
+        _scheduled(81, conclusion="success"),
+        _scheduled(82, event="workflow_dispatch"),
+    ]
+    told = [action for _ in range(12) for action in audited.refresh()]
+    (address,) = [action.split()[1].rstrip(":") for action in told]
+    assert address.startswith("master")
+    (text,) = audited.mail(address)
+    assert "Lab sandbox of the-cloud-clockwork/agentihooks failed" in text and URL.format(80) in text
 
 
 @pytest.mark.feature("antoncore-scheduled-run-failure-told")
