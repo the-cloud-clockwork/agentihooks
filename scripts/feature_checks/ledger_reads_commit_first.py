@@ -4,7 +4,7 @@ transaction before they assemble the fetched rows."""
 import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 SLUG = "probe"
@@ -23,10 +23,10 @@ def ended() -> bool:
     """Whether each of the three reads returns its stored parts and held no open transaction while assembling them."""
     from scripts.swarm_ledger.repository import sqlite
 
+    reads = cast(Any, sqlite)
     used: list[sqlite3.Connection] = []
     held: list[bool] = []
-    fetched: Any = sqlite.fetched
-    assemble: Any = sqlite.assemble
+    fetched, assemble = reads.fetched, reads.assemble
 
     def fetching(connection: sqlite3.Connection, slug: str, keys: tuple[list[Any], ...]) -> Any:
         used.append(connection)
@@ -37,13 +37,13 @@ def ended() -> bool:
         return assemble(rows)
 
     with TemporaryDirectory() as folder:
-        repository: Any = sqlite.SQLiteLedgerRepository(Path(folder) / sqlite.DATABASE)
+        repository = reads.SQLiteLedgerRepository(Path(folder) / reads.DATABASE)
         repository.import_document(SLUG, {**TITLED, "tasks": TASKS, "_meta": {"rev": 1}})
         repository.forget()
         with patch.object(sqlite, "fetched", fetching), patch.object(sqlite, "assemble", assembling):
             read = (
                 repository.task_rows(SLUG)[2],
-                sqlite.read_ledger(folder, SLUG, "title"),
-                sqlite.read_ledgers(folder, "title"),
+                reads.read_ledger(folder, SLUG, "title"),
+                reads.read_ledgers(folder, "title"),
             )
     return read == (TASKS, TITLED, {SLUG: TITLED}) and held == [False, False, False]
