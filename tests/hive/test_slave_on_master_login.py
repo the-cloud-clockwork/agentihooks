@@ -170,7 +170,8 @@ def test_a_slave_with_no_assignment_waits_and_says_it_has_no_account(
 ) -> None:
     from scripts import master_claude_login
 
-    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "of_master"})
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "", 2: "of_master"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
     with pytest.raises(SpawnError, match=f"{placement.SLAVE_LOGIN_WAIT}: no account is closed"):
         slave_login.route("slave", "claude", saved)
 
