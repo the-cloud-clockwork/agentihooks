@@ -746,6 +746,16 @@ jobs:
             mutation-test-stats-v2-${{ runner.os }}-
             mutation-test-stats-v1-${{ runner.os }}-
 
+      - name: Restore the last coverage record
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dep-records
+          key: dep-records-${{ github.event.inputs.head || github.sha }}
+          restore-keys: dep-records-
+
       - name: Size mutation shards from stored timings
         id: plan
         env:
@@ -754,7 +764,7 @@ jobs:
           MUTATION_KEPT: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
           MUTATION_SHARD_CPU_QUOTA: "3"
           PYTHONUNBUFFERED: "1"
-        run: python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
+        run: DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
 
       - name: Upload the mutation-plan step peak memory
         if: always() && github.event_name == 'pull_request'

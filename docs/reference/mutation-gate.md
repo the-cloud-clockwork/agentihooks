@@ -220,7 +220,9 @@ Tests run, in the step **Size mutation shards from stored timings**.
 The planner reads the record through `find_record` in `scripts/ci_test_plan.py`,
 which lists completed dev push Tests runs, lists each candidate's artifacts,
 reads its unit shard jobs and downloads its `dep-manifest` zip, all through
-`gh api`. One read can end three ways:
+`gh api`. On a dev gate the job first restores the records the pushes to `dev`
+keep in the `dep-records-` cache and names their folder in `DEP_RECORDS`; a
+record found there is not downloaded. One read can end three ways:
 
 | Read outcome | Planner behavior | Log |
 |---|---|---|
