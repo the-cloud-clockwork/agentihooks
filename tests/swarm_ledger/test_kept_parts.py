@@ -43,6 +43,7 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[SQLiteLedge
 
     monkeypatch.setattr(repository, "read", counted)
     monkeypatch.setattr(ledger_server, "repository", repository)
+    monkeypatch.setattr(ledger_server, "stored", repository)
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
     monkeypatch.setattr(task_list, "HELD", {})
