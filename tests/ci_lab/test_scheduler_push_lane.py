@@ -382,6 +382,21 @@ def test_the_first_pass_drops_the_waiting_promotion_heads_stored_under_their_own
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
+def test_a_waiting_head_stored_under_its_own_head_whose_window_ended_leaves_no_grade_after_the_first_pass(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=500)
+    run.push(HEAD_A, lane="old")
+    run.tick(1000)
+    _unbranched(run, HEAD_A, "old")
+    again = _restarted(run, quiet_ms=500)
+    assert _sweeps(again.tick(2000)) == [_swept(0, 1, 1)]
+    assert again.grades() == []
+    assert again.engine.queue.pending() == []
+    assert again.lab.client.hgetall(scheduler.WAITING) == {}
+
+
+@pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
 def test_the_first_pass_drops_a_waiting_promotion_head_stored_under_its_own_head_with_no_ref_recorded(
     lab: Callable[..., Run],
 ) -> None:
@@ -521,7 +536,7 @@ def test_the_first_pass_reads_each_promotion_grade_it_keeps_once_stored_with_a_r
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
-def test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_scheduler_saved_during_its_read(
+def test_the_second_pass_reads_again_a_promotion_grade_that_another_scheduler_saved_during_the_first_read(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})})
@@ -540,6 +555,8 @@ def test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_sche
 
     monkeypatch.setattr(again.engine, "grade", counted)
     again.tick(1100)
+    assert read == [kept.run]
+    again.tick(1200)
     assert read == [kept.run, kept.run]
 
 
@@ -560,7 +577,7 @@ def test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_r
     wanted.heads[REPO] = {HEAD_C, BASE}
     again = Run(state, state.build(0, Policy()))
     actions = again.tick(1100)
-    assert actions[0] == _swept(0, 1, 1)
-    assert actions[1].startswith(f"retired {stale}: ")
+    assert actions[-3] == _swept(0, 1, 1)
+    assert actions[-2].startswith(f"retired {stale}: ")
     again.tick(1200)
     assert wanted.asked == [REPO]

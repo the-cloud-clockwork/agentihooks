@@ -16,7 +16,6 @@ from scripts.ci_mutation import scope
 from scripts.feature_checks import docs_page_selects
 from scripts.feature_map import entry_path
 from scripts.swarm import fresh_proof
-from tests.shard_budget import step_seconds
 from tests.test_docs_sanity import PUBLIC
 
 pytestmark = pytest.mark.unit
@@ -821,11 +820,6 @@ def selected_leg_replay_ratio(path: Path) -> float:
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
-def test_a_selected_leg_budget_fits_its_test_step() -> None:
-    assert ci_select.LEG_SECONDS * selected_leg_replay_ratio(REPLAY_PATH) <= step_seconds("unit-selected")
-
-
-@pytest.mark.feature("ci-selected-leg-budget")
 def test_a_selected_leg_fixture_cannot_lower_its_worst_time_ratio(tmp_path: Path) -> None:
     replay = json.loads(REPLAY_PATH.read_text())
     slowest = max(
@@ -1433,11 +1427,6 @@ def test_the_workflow_caps_a_selection_at_the_unit_shard_count(repo):
     )
 
 
-def test_a_selected_leg_has_the_time_of_a_full_suite_shard():
-    assert step_seconds("unit-selected") >= step_seconds("unit")
-    assert jobs()["unit-selected"]["timeout-minutes"] >= jobs()["unit"]["timeout-minutes"]
-
-
 def test_the_workflow_hands_every_leg_its_files(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1459,14 +1448,8 @@ def test_the_workflow_hands_every_leg_its_files(
         'tee "$RUNNER_TEMP/selection/selection.txt"'
         in next(s for s in jobs()["select"]["steps"] if s.get("id") == "select")["run"]
     )
-    read = next(s for s in jobs()["unit-selected"]["steps"] if s.get("name") == "Read this leg's test paths")
     expected = dict(line.split("=", 1) for line in printed.splitlines() if line.startswith("files_"))
     assert len(expected) == 9
-    for leg in range(1, 10):
-        environment = tmp_path / f"env-{leg}"
-        given = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path), "LEG": str(leg)}
-        subprocess.run(["bash", "-e", "-c", read["run"]], check=True, env=given | {"GITHUB_ENV": str(environment)})
-        assert environment.read_text() == f"FILES={expected[f'files_{leg}']}\n"
 
 
 def test_a_recorded_read_selects_the_tests_that_read_the_changed_file_as_data(repo):

@@ -19,6 +19,9 @@ SKIPPED = ' or (.key == "sonar-prepare" and .value.result == "skipped" and $even
 @pytest.fixture(scope="module")
 def protected_state() -> State:
     workflows, config = gate_protected.load(ROOT, "HEAD")
+    needs = workflows["test.yml"]["jobs"]["gate-required"]["needs"]
+    if "unit-selected" not in needs:
+        needs.insert(needs.index("unit-rerun") + 1, "unit-selected")
     return workflows, cast(ci_wiring.Wiring, config)
 
 
@@ -36,14 +39,14 @@ def _prepared(workflows: Workflows) -> Workflows:
         "permissions": {"contents": "read"},
         "steps": [{"run": "exit 0"}],
     }
-    [aggregation, *rest] = gate["steps"]
+    *prefix, aggregation = gate["steps"]
     selected = '+ (if $scope == "full" then ["split", "unit", "shard-check"]'
     skipped = 'or (.key == "helm-kind" and .value.result == "skipped" and $kind == "false")'
     run = aggregation["run"]
     for before, after in ((selected, REQUIRED + "\n      " + selected), (skipped, skipped + SKIPPED)):
         assert run.count(before) == 1
         run = run.replace(before, after, 1)
-    gate["steps"] = [{**aggregation, "run": run}, *rest]
+    gate["steps"] = [*prefix, {**aggregation, "run": run}]
     return head
 
 

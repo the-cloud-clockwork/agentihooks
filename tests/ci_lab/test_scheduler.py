@@ -2594,6 +2594,7 @@ def test_build_wires_the_service_ports_from_the_environment(tmp_path: Path, monk
     assert (expander.node, expander.root) == (tmp_path / "node", tmp_path / "stores")
     assert expander.toolchain == Toolchain(sys.version.split()[0], {}, "", "", "image", {})
     assert isinstance(expander.manifests, scheduler.StoredManifests) and expander.manifests.objects is objects
+    assert expander.measured == built.times.of
     background = expander.manifests.fetch
     assert isinstance(background, manifests.Background)
     fetcher = getattr(background.fetch, "__self__", None)

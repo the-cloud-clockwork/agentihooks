@@ -1,0 +1,20 @@
+{
+  "id": "a-stopped-nats-server-leaves-the-group",
+  "origin": "inventory",
+  "behaviour": "A stopped NATS server is taken out of the group of servers that must agree, once and for good. Without its name given a second time the command only prints the group and each reason against the removal. It refuses while the server answers or is still in the released values file, while another server or a copy is not level, while a stream or a consumer names it or stands on it alone, when other servers than the three of the values file would be left, while a backup runs or starts, and when one answer does not come. All of it is read again within a second before the one request, which is never sent twice.",
+  "seam": "agentihooks hive nats-remove-server over four signed nats-servers under writes",
+  "tests": [
+    "tests/hive/test_server_removal.py::test_nothing_speaks_against_a_stopped_server_that_nothing_names",
+    "tests/hive/test_server_removal.py::test_the_member_id_is_the_one_the_servers_use",
+    "tests/hive/test_server_removal.py::test_each_reason_is_named",
+    "tests/hive/test_server_removal.py::test_what_was_asked_is_held_to_the_values_file_and_the_backups",
+    "tests/hive/test_server_removal.py::test_a_backup_that_starts_about_now_speaks_against_it",
+    "tests/hive/test_server_removal.py::test_a_schedule_that_cannot_be_read_is_an_error",
+    "tests/hive/test_server_removal.py::test_the_values_file_names_the_servers_that_stay",
+    "tests/hive/test_server_removal.py::test_a_values_file_that_does_not_settle_it_is_refused",
+    "tests/hive/test_server_removal.py::test_the_command_hands_on_what_was_asked_and_needs_a_signer",
+    "tests/hive/test_server_removal.py::test_another_name_given_the_second_time_asks_no_server",
+    "tests/hive/test_server_removal_nats.py::test_a_stopped_server_is_removed_once_under_writes",
+    "tests/hive/test_server_removal_nats.py::test_a_removal_without_an_answer_is_not_sent_again"
+  ]
+}

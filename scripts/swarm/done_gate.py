@@ -1,5 +1,5 @@
 """Done on a code or ci task needs its commit on dev or its pull request merged; on any other kind, its recorded pull
-request merged, or on an ops or troubleshoot task its commit on dev, unless the proof files the fix instead.
+request merged, or on an ops, tune or troubleshoot task its commit on dev, unless the proof files the fix instead.
 
 `swarm done` refuses until GitHub shows the commit on dev or reads the pull request as merged. The tick re-reads
 the tasks a lane agent marked done in the last day and reopens one whose pull request is not merged, unless its stored
@@ -17,8 +17,9 @@ from scripts.swarm.naming import is_worktree, lane_of
 from scripts.swarm_ledger import ledger_kinds, workflow_task
 
 GATED = ("code", "ci")
-COMMITTED = (*GATED, "ops")
-BESIDE_PULL = ("ops", "troubleshoot")
+MEASURED = ("ops", "tune")
+COMMITTED = (*GATED, *MEASURED)
+BESIDE_PULL = (*MEASURED, "troubleshoot")
 DIRECT = (*GATED, *BESIDE_PULL)
 DONE = MappingProxyType({"state": "done", "awaiting": ""})
 WORKERS = ("eng", "ci")
@@ -131,7 +132,8 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     kind = ledger_kinds.kind(task)
     if kind not in DIRECT or task.get("split"):
         return (
-            "--commit closes only a code, ci, ops or troubleshoot task that is not split; give the proof its kind needs"
+            "--commit closes only a code, ci, ops, tune or troubleshoot task that is not split; "
+            "give the proof its kind needs"
         )
     message = landed(commit)
     if message is None:
@@ -149,9 +151,10 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
 
 
 def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
-    """The pull request and the commit a close is judged by. An ops or troubleshoot task is also judged by the link it
-    records: a pull request beside the commit given, or the commit itself when no link is given and its proof files no
-    fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the fix."""
+    """The pull request and the commit a close is judged by. An ops, tune or troubleshoot task is also judged by the
+    link it records: a pull request beside the commit given, or the commit itself when no link is given and its proof
+    files no fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the
+    fix."""
     recorded = str(task.get("pr_url") or "")
     linked = ledger_kinds.kind(task) in BESIDE_PULL
     direct = bool(COMMIT_LINK.fullmatch(recorded))
@@ -171,13 +174,13 @@ def _fixing_commit(proven: dict[str, Any]) -> str:
 
 
 def evidenced(proven: dict[str, Any], proof: dict[str, str], commit: str) -> dict[str, str]:
-    """The proof a close writes: a commit is its evidence, beside the evidence text given and what an ops task's proof
-    already holds. A troubleshoot task keeps its whole proof, whose evidence shows the cause."""
+    """The proof a close writes: a commit is its evidence, beside the evidence text given and what the proof of an ops
+    or tune task already holds. A troubleshoot task keeps its whole proof, whose evidence shows the cause."""
     if not commit:
         return proof
     if ledger_kinds.kind(proven) == "troubleshoot":
         return proven["proof"]
-    kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) == "ops" else proof
+    kept: dict[str, str] = proven["proof"] if ledger_kinds.kind(proven) in MEASURED else proof
     given = proof.get("evidence", "")
     return {**kept, "evidence": given if commit in given else f"{given} {commit}".strip()}
 

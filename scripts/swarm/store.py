@@ -886,12 +886,6 @@ class RedisStore:
             return int(counted)
         return self._started_lives(slug, task)
 
-    def reset_claims(self, slug, task):
-        self.cancel_pending_life(slug, task)
-        self.redis.hset(self.key(slug, "started-lives"), task, 0)
-        self.redis.hdel(self.key(slug, "launch-failures"), task)
-        self.clear_failed_harness(slug, task)
-
     def pend_life(self, slug: str, task: str, execution: str) -> None:
         self.redis.hset(self.key(slug, "pending-lives"), task, execution)
 
@@ -907,9 +901,6 @@ class RedisStore:
         self.redis.hset(self.key(slug, "launch-failures"), task, reason)
         if harness:
             self.redis.hset(self.key(slug, "launch-failure-harness"), task, harness)
-
-    def launch_failure(self, slug, task):
-        return self.redis.hget(self.key(slug, "launch-failures"), task) or ""
 
     def launch_failures(self, slug: str) -> dict:
         return self.redis.hgetall(self.key(slug, "launch-failures"))

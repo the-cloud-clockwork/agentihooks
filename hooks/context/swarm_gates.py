@@ -8,6 +8,10 @@ from hooks.common import log
 from scripts.storage.errors import StoreError
 
 
+def _failed(label: str, error: BaseException) -> None:
+    log(f"{label} failed", {"error": str(error)})
+
+
 def _recycle(tool_name: str, tool_input: dict, session_id: str) -> str | None:
     from hooks.context.context_recycle import gate
 
@@ -32,17 +36,46 @@ def _seat(tool_name: str, tool_input: Any, session_id: str) -> str | None:
     return seat_fence.refusal(hook_redis.client(), name) or None
 
 
-GATES = (("claim watch", _claim), ("seat fence", _seat), ("context recycle gate", _recycle))
+def _lease(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
+    """Deny a duty of the front door to a front door, or its slave, whose hive no longer renews its lease."""
+    from scripts.gates import entry, front_lease
+    from scripts.gates.base import Call
+
+    call = Call(tool=tool_name, tool_input=tool_input, session=session_id)
+    return entry.refused(front_lease.GATE, call, front_lease.environ(session_id))
 
 
-def pretool(tool_name: str, tool_input: dict, session_id: str) -> str | None:
+def tell(payload: dict[str, Any]) -> None:
+    """Tell a front door that may not act now so, beside the text the operator typed to it; his text always passes."""
+    from hooks.common import inject_context
+    from scripts.gates import front_lease
+
+    if sys.platform == "win32":
+        return
+    try:
+        line = front_lease.line(str(payload.get("session_id") or ""))
+    except (StoreError, OSError, RuntimeError, ValueError) as e:
+        return _failed("front door lease line", e)
+    if line:
+        inject_context(line, also_log=False, skip_compression=True, kind="alert")
+
+
+GATES = (
+    ("claim watch", _claim),
+    ("seat fence", _seat),
+    ("front door lease", _lease),
+    ("context recycle gate", _recycle),
+)
+
+
+def pretool(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
     if sys.platform == "win32":
         return None
     for label, gate in GATES:
         try:
             block = gate(tool_name, tool_input, session_id)
         except (StoreError, OSError, RuntimeError, ValueError, SystemExit) as e:
-            log(f"{label} failed", {"error": str(e)})
+            _failed(label, e)
             continue
         if block:
             return block

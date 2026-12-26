@@ -133,6 +133,32 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - `agentihooks quick stop` removes the room, each seat's place in it and the registry; the seat folders stay.
   While the operator talks to the master it is refused; `--now` stops the swarm at once.
 
+### Names of the crew
+
+`quick up --names marketer,video-director,publisher` gives each engineer its session name in pane order, and
+`--master-name orchestrator` names the master's seat. The master that runs the command decides both. The name stands
+in `seats.json`, so every handoff, relaunch, forced relaunch and retry starts the agent under the same name: in Claude
+Code, in Codex, in herdr and in the address the seats read in their opening prompt. The herdr pane of the running
+master takes its name at once, unless the master is an agent of a ledger swarm; its session takes it at its next
+start. Seat ids, seat folders and `quick send` keep `master`, `eng-1` and so on. Without the options a session is
+named after the quick id and its seat, such as `quick-1a2b3c4d-eng-1`.
+
+A seat of a crew that already runs gets a name with `quick relaunch <seat> --name publisher`, the master's seat
+included. The session is ended by its old name, or by its session id when its pane is still busy, as the first
+master's session never had the name of its seat. The new one starts under the new name in the same pane, from the
+handoff in the same seat folder. The seat takes the name once its pane is a bare shell: a start that then fails
+keeps it for the retry, and a session that did not end can still be ended by its old name. Without `--folder` the seat is looked up in the quick
+swarm of the session that runs the command. A quick swarm nobody names keeps its names.
+
+These names are refused, by `quick up` before any pane opens and by `quick relaunch` before a session is ended:
+
+- a list that does not hold one name for each engineer
+- a name given twice
+- a name a live session on this computer has, or one another quick swarm saved for a seat whose pane still stands
+- the name of a swarm agent, such as `master@code`
+- a name herdr or a folder would change: only lowercase letters, digits and dashes, starting with a letter and ending
+  with a letter or digit, at most 32 characters; `api`, `default`, `help`, `status` and `operator` are taken
+
 ### Saved local commands
 
 Use `quick up --command` with a JSON argument list for all engineers, or repeat
@@ -899,7 +925,10 @@ skill. Every Claude master runs on a stored claude ai login and gets Remote Cont
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
   operator: it receives page chat and every operator write and holds Priorities. A backend master's page chat write is refused
-  naming the front door. Codex masters take neither the login nor Remote Control. The operator reaches a backend
+  naming the front door. While a stand in record is open (`agentihooks swarm <id> acting`) the seat it names answers the
+  operator instead: every other master's chat write, `master@<id>` included, is refused naming that seat, and every other
+  answer to an operator item goes to it with the item, also an answer the old front door queued while it was cut off.
+  No master writes to the operator first, whichever seat acts. Codex masters take neither the login nor Remote Control. The operator reaches a backend
   master through its herdr pane, through Remote Control when it runs on Claude, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
   `agentihooks swarm <id> masters-channel read`; only master seats send and read, and engineer, CI and planner
@@ -1224,7 +1253,8 @@ the seat registry: a seat counts while its registered occupant has neither left 
 record whose seat the registry does not hold yet counts by its record. During a handoff the successor that took the
 seat counts and its predecessor does not, so all three agree on the same seat list and the same lead. The page chat
 front door gate reads the seat registry too: a master writes page chat only while its seat pointer in the registry
-names the lead seat or names no seat, as for a master that predates seats. A registry read that fails lets the write
+names the lead seat or names no seat, as for a master that predates seats; with a stand in record open, only while it
+names the seat of that record. A registry read that fails lets the write
 through and records it in the gate log.
 
 Inspect a pool with the inbox commands and, for the raw state, its keys (the key prefix is
@@ -1444,7 +1474,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> master move --to HIVE` | Orders the live master to hand off so its successor starts on that hive. It refuses the hive the master already runs on, a hive that is not live, and a hive hive placement would not give the master. One durable inbox order reaches the master seat; after the master's Handoff v2 the tick starts the successor through hive launch on the named hive. A master that leaves without handing off gets no pin. Walkthrough: [Master failover and master move](hives.md#master-failover-and-master-move). |
 | `agentihooks swarm <id> set local-max-agents=N` | With hive placement on, an eng, ci, review, plan or dispatch spawn no hive takes runs in the local machine's herdr panes while the machine runs fewer than N worker agents across every swarm. Default 15; a swarm that stored another value keeps it. A master or slave start on the workstation is never held by N. The host room guard still refuses a spawn when load or available memory leaves no room, whatever N allows. See [Hive placement for one swarm on a local machine](hives.md#hive-placement-for-one-swarm-on-a-local-machine). While this cap holds the lane, the spawn stall finding stays clear; see [The local agent cap hold](#the-local-agent-cap-hold). |
 | `agentihooks swarm <id> set placement-mode=anton-first\|round-robin placement-nodes=N` | How worker launches pick a hive. `anton-first`, the default, places by `prefer` rank, then the share of capacity in use. `round-robin` keeps the first N live hives by id that list the swarm's repo (`placement-nodes=0`, the default, keeps them all) and gives each eng, ci, plan or dispatch launch to the kept hive running the fewest agents, for load runs. Masters, qa and frontend, and tasks pinned to a hive or the workstation, keep `anton-first`. Applies on the next tick. See [Round robin placement for load runs](hives.md#round-robin-placement-for-load-runs). |
-| `agentihooks swarm <id> set master-move-grace=SECONDS` | How long the hive running the master may stay without a heartbeat before the tick moves the master. Default 300. Past it, and while the runtime does not see the master live, the tick records a recovery handoff that names its unknowns, bumps the master seat generation, fences the old execution on that hive and starts the successor on a live hive chosen by hive placement, or unpinned when no hive qualifies. A hive that never beat, or whose record is gone, never moves its master. A returning hive terminates each fenced execution by its recorded process group before it writes its heartbeat, and claims no starts while one still runs. See [Automatic failover](hives.md#automatic-failover). |
+| `agentihooks swarm <id> set master-move-grace=SECONDS` | How long the hive running the master may stay without a heartbeat before the tick moves the master. Default 300, at least 150. The front door stops its own duties 60 seconds before it; see [Front door lease](hives.md#front-door-lease). Past it, and while the runtime does not see the master live, the tick records a recovery handoff that names its unknowns, bumps the master seat generation, fences the old execution on that hive and starts the successor on a live hive chosen by hive placement, or unpinned when no hive qualifies. A hive that never beat, or whose record is gone, never moves its master. A returning hive terminates each fenced execution by its recorded process group before it writes its heartbeat, and claims no starts while one still runs. See [Automatic failover](hives.md#automatic-failover). |
 | `agentihooks swarm <id> set snapshot-minutes=N` | While the swarm runs, a background job the tick starts writes an automatic snapshot every N minutes to `~/.agentihooks/swarm/<id>/snapshots/auto-<ms>.json` and removes the oldest past ten ([Automatic snapshot job](#automatic-snapshot-job)). Default 30; a swarm without the setting takes `AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES`; 0 turns automatic snapshots off. `snapshot.json` from `snapshot` and `stop` is separate and never pruned. The Helm chart's controller sets `AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES` to 0, so a swarm it runs takes no automatic snapshot unless it sets `snapshot-minutes`. |
 | `agentihooks swarm <id> shutdown` | Before a planned workstation shutdown: takes `snapshot.json`, writes `reboot.json` beside it naming every local agent of this machine with its seat, task, conversation, profile, overlays, harness, model, effort and account, and asks each master to save its Handoff v2 to `master-shutdown-handoff.md` without stopping. The first tick of the next boot (a new kernel boot id for this swarm and hive) starts the herdr server and reopens each agent named by the newest of `reboot.json` and the automatic snapshots in its own conversation and seat, in the pane herdr restored for it when that pane waits at a bare shell with the agent's conversation and in a new pane otherwise, on its account when the last quota reading shows room (a reading past the freshness window counts until one of its windows resets), else on the account the router picks. An agent whose own conversation does not reopen awaits a resume or fresh decision (`restore-decision`). Hive agents are never relaunched. An unplanned power loss recovers the same way from the newest automatic snapshot. |
 | `agentihooks swarm <id> set eng-agent=codex eng-model=M eng-effort=E eng-kind=K eng-role=TEXT` | Change one lane field (`ci-` likewise); the next spawn in that lane uses it. |
@@ -1507,6 +1537,9 @@ When the progress email is on and no email went out 30 minutes after the due che
 master gets one inbox item for that email. The email's state is one record per repository in the swarm store, so the
 scheduler of any computer that serves the swarm's seat crons reads the same one, once a minute; see
 [`agentihooks progress-email`](../reference/cli-commands.md#agentihooks-progress-email).
+
+Only the master seat that acts as front door and its slave seat are told to send. While another master stands in, the
+old pair gets no and refused, also between its lock and its send, so the email still goes out once.
 
 The next email is due one cadence after the check that sent the last one, so the minutes a send takes never move the
 email to a later check.
@@ -1626,7 +1659,7 @@ Agent commands take the agent name from `--as` or `AGENTIHOOKS_AGENT_NAME`:
 | `agentihooks swarm <id> branch` | Record the published branch and its repository (`branch_repo`, the origin remote without credentials). When the local branch tracks `origin/<task branch>`, retain that recorded task branch even when the local name differs; otherwise use the local branch. The selected branch must exist on origin. See [recording a published upstream branch](#recording-a-published-upstream-branch). |
 | `agentihooks swarm <id> resolve attempt\|critic\|escalate\|status ITEM` | The blocker protocol on a ledger item, each step recorded and counted on the item by code: two attempts (`--tried`, `--command`, `--output`), then `critic`, which launches a read only headless critic with only the item, the autonomy and the recorded attempts, then one attempt applying its resolution, then `escalate` (`--reason`, `--evidence`), which lands the priority and one comment listing every attempt, the critic resolution and the blocker reason. If critic routing refuses because no Claude account has a free session under its quota band, code records the capacity refusal and proceeds directly to escalation; other critic failures keep the critic requirement. At delegate or full autonomy the ledger refuses a priority, a flagged follow up or a new question from an agent until the item's record has escalated; manual and assist keep the old path. Prints the next step. |
 | `agentihooks swarm <id> review` | Start a review round on the task. The third round answers that review is closed: any finding still open is fixed in a next push or filed as a follow up, then the merge proceeds. A fourth is refused with that text. Rounds spent before the task records a pull request, on its first pull request and on each later one, count on separate counters ([Review round counters](#review-round-counters)). |
-| `agentihooks swarm <id> done [--pr URL \| --commit URL] [proof flags]` | Close the task with the proof its kind needs; the swarm then closes the session. A code or ci task needs its pull request merged, or for a direct landing `--commit` with the full GitHub link of a commit that `dev` contains and whose message names the task or its issue; a split task closes only on its pull requests. An `ops` task that landed by a commit closes on that commit, given with `--commit` or already recorded, beside its command and output. A `troubleshoot` task that landed by a commit closes the same way, beside its root cause, evidence and fix. A task of any other kind with a recorded pull request is refused until that pull request merges, unless its proof gives `--filed` for a fix proposed instead of made; its prompt tells it to release the seat with `ready` instead, or at manual or assist autonomy to wait for the operator's merge. A `plan` task records no pull request. |
+| `agentihooks swarm <id> done [--pr URL \| --commit URL] [proof flags]` | Close the task with the proof its kind needs; the swarm then closes the session. A code or ci task needs its pull request merged, or for a direct landing `--commit` with the full GitHub link of a commit that `dev` contains and whose message names the task or its issue; a split task closes only on its pull requests. An `ops` or `tune` task that landed by a commit closes on that commit, given with `--commit` or already recorded, beside its command and output. A `troubleshoot` task that landed by a commit closes the same way, beside its root cause, evidence and fix. A task of any other kind with a recorded pull request is refused until that pull request merges, unless its proof gives `--filed` for a fix proposed instead of made; its prompt tells it to release the seat with `ready` instead, or at manual or assist autonomy to wait for the operator's merge. A `plan` task records no pull request. |
 | `agentihooks swarm <id> merge priority URL [--lift]` | The master, only for an outage fix, or the operator moves a green pull request ahead of waiting dev queue entries when the command runs ([Merge priority](../reference/delivery-tiers.md#merge-priority) lists its refusals, its lock and the requeue). Running entries stay in place and finish their tests: this deferred priority is the default. A master lifts on its own only for an outage fix whose blocker has agents stopped, any other lift only on the operator's words: it writes a `priority-lift` journal record and also removes the running entries, so their tests are lost, then restores them with the waiting entries behind the critical request in their original order. A pull request of an urgent or focused task gets the default priority by code when it enters the queue ([Automatic priority on queue entry](../reference/delivery-tiers.md#automatic-priority-on-queue-entry)). Waiting entries ahead of the critical request, and waiting entries behind it when it is already queued, are removed tail first in one pass and requeued in their original order after it: the critical request, then the displaced entries, then the later arrivals. Each owner still working its task receives an inbox notice sent as information only (see [Merge priority owner notices](#merge-priority-owner-notices)). A failed insertion still restores the displaced entries, and a critical request the queue ejected during the pass is queued again. Restoring stops at the first refused entry and reports it; the swarm then requeues every entry still left out in queue order, earlier priorities first, at once and on every refresh. Each reorder and restore is recorded in the [queue journal](../reference/delivery-tiers.md#the-queue-journal). Once the queue steps ran, even when one failed, the swarm also marks the pull request head hotfix in its [CI lab](../reference/ci-lab.md#control-routes); the `priority` journal record carries the queue steps under `steps` and the lab's reply, or `{"error": why}`, under `lab`. |
 | `agentihooks swarm <id> ready DOC` | Release the seat of a task of any kind whose reviewed pull request waits only on checks and the merge queue ([Ready on a task of any kind](#ready-on-a-task-of-any-kind)). Refuses at manual or assist autonomy, without a recorded open pull request, or unless the worktree is clean and its head is the pull request head. Checks the document like `handoff`, records the pull request, head and worktree, marks the task `awaiting` `merge` (still `pr`), stores the handoff and ends the session; the finished agent no longer holds a seat and the tick never reopens the task as an orphan. Each tick the merge pass watches its checks like a checks wait, queues its green head as is like `merge queue`, with the same [automatic priority](../reference/delivery-tiers.md#automatic-priority-on-queue-entry) for an urgent or focused task, waits on the queue like a merge wait, then writes the same done fields `done` writes, closes its group members and removes the worktree with `wt.sh done`. A task of a kind other than code or ci is not closed on the merge: it goes back to `open` with no claimant, its pull request and handoff kept and a comment that it awaits its proof, and the worktree is removed. Red checks, a closed pull request or a queue ejection reopen the task for the next engineer with the handoff and leave the worktree in place; a green ejection with no failed merge group run of its own is queued again instead ([Ready merge pass queue exits](#ready-merge-pass-queue-exits)). Five refusals GitHub returns (a GraphQL error, or a base other than `dev`) reopen it too; any other queue failure, an outage or checks still running, is retried and never counted. The intent gate holds `ready` like `done` in its enforce and coach modes; off and observe let it pass without a verdict. |
 | `agentihooks swarm <id> block NOTE` | At delegate or full autonomy, refused until the task's blocker record has escalated through `resolve` (`--dev-red` is exempt). Comment the blocker, mark the task `blocked`, end the session. A task with a dependency that is not `done` blocks the same way and frees its claim; to keep the claim and wait for that dependency use `wait --on task ID`. When the note names such a dependency by its task id or its full title, the tick reopens the task in the pass after every dependency the note names is done. A block for any other reason, a `--dev-red` block included, does not reopen on a dependency. Before blocking, refuses while a task worktree holds commits its remote branch lacks, naming the push to run, and records a pushed branch on the task; see [Blocking with unpushed commits](#blocking-with-unpushed-commits). |
@@ -3350,7 +3383,7 @@ consumer failures in that same run:
 These task counts assume no earlier task holds the consumer's cause. An unrelated Sonar or shard check failure is
 absent from the alert's consumer list; its separate fixer carries its own failed step and annotation evidence. If
 Sonar reports missing coverage but no job named exactly `unit` before ` (` lost its runner, Sonar keeps its own
-fixer too. A lost `unit-selected` job does not meet that prerequisite.
+fixer too.
 
 To inspect the mixed failure case, use [Checking a run](#checking-a-run) to read both the lost unit job and each
 consumer's annotations, then compare the task titles with the table. A failed step with no useful annotation does
@@ -4787,7 +4820,7 @@ picks its prompt and the proof `done` must carry, and the ledger refuses `done` 
 | Kind | Ends with | `done` flags |
 |---|---|---|
 | `code`, `ci` | a merged pull request, or a commit on `dev` | `--pr URL` or `--commit URL` |
-| `ops`, `tune` | a verified system state | `--command C --output O`, and for an `ops` task that landed by a commit `--commit URL` |
+| `ops`, `tune` | a verified system state | `--command C --output O`, and for a task that landed by a commit `--commit URL` |
 | `troubleshoot` | the root cause shown by evidence, and a fix or a proposed follow-up | `--root-cause R --evidence E`, `--fix URL` or `--filed FOLLOWUP`, and for a task that landed by a commit `--commit URL` |
 | `research` | a written finding | `--finding URL` |
 
@@ -4797,8 +4830,8 @@ task; selecting only the lane leaves the default code kind and is refused. See
 example. The review kind names no proof fields, so `done` closes a review task with no verdict, proof or pull
 request; one that records a pull request closes only after it merges, unless `--filed` names a follow up.
 
-For `code`, `ci`, `ops` and `troubleshoot`, `done --commit` refuses unless `dev` contains the commit and its message
-names the task or its issue. An `ops` or `troubleshoot` task that already records a commit link needs no `--commit`:
+For `code`, `ci`, `ops`, `tune` and `troubleshoot`, `done --commit` refuses unless `dev` contains the commit and its message
+names the task or its issue. An `ops`, `tune` or `troubleshoot` task that already records a commit link needs no `--commit`:
 `done` judges that commit the same way. When such a task records a pull request, that pull request must be merged too.
 A `troubleshoot` task marked as a fix that records no link is judged by the commit link `--fix` gives. The commit
 becomes the link of the task, which its fresh session check reads. While that check still waits for a session started

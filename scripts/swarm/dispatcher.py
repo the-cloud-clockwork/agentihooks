@@ -20,7 +20,6 @@ import json
 import math
 from collections import Counter
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -55,7 +54,6 @@ GUARD = -1
 WINDOW = (None, "high", "urgent")
 UNCOMMENTED = "; the ledger did not take its comment"
 TABLE = metrics_outbox.Table("dispatch_actions", (("rule", "String"), ("mode", "String"), ("action", "String")))
-PORT: ContextVar[Any] = ContextVar("dispatch_log_port", default=None)
 ENTERED = "The dispatcher put this task at the head of the {lane} claim queue: {why}."
 LEFT = "The dispatcher moved this task out of the head of the {lane} claim queue: {why}."
 LEADS = "it leads a chain of {chain} and unblocks {work}"
@@ -519,20 +517,16 @@ def priorities(store, slug, doc, ledger, view, now_ms):
 
 
 def log(slug: str, actions: list[Any], now_ms: int) -> list[str]:
-    """Write each action's gate log row and dispatch row, through the tick pass's ``PORT`` when one is set."""
+    """Write each action's gate log row and dispatch row."""
     from scripts.swarm import metrics
 
     if not actions:
         return []
-    port = PORT.get()
     gated = [
         gate_log.Row(now_ms, AUTHOR, action.mode, AUTHOR, action.task.get("id", ""), action.rule, action.text)
         for action in actions
     ]
     rows = [dispatch_row(slug, index, action, now_ms) for index, action in enumerate(actions)]
-    if port is not None:
-        port.log(slug, gated)
-        return port.record(TABLE, rows)
     for row in gated:
         gate_log.append(slug, row)
     return metrics.record(TABLE, rows, now_ms)

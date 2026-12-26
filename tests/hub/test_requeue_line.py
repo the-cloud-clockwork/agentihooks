@@ -1,5 +1,9 @@
 """A task opened again after its hive was lost keeps its place while the hub offers the waiting tasks again."""
 
+import json
+import time
+import warnings
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -10,16 +14,19 @@ from scripts.events import memory, nats
 from scripts.events.bus import Bus, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
-from scripts.feature_checks import waiting_line_kept
+from scripts.feature_checks import offer_removed_unerased, waiting_line_kept
 from scripts.hive import presence
 from scripts.hub.readiness import Readiness
 from scripts.swarm import fresh_proof, readiness
+from tests.events import nats_server
 from tests.hub.test_hive_loss import T0, advance, rig  # noqa: F401
 from tests.hub.test_readiness import backend, source
 from tests.swarm.test_readiness import SLUG, doc, snapshot, task
 
 WINDOW = BusConfig().dedupe_window_ms
 SLOW_PASS_MS = 58_000
+LINE = 88
+REBUILD_S = 5
 
 
 @pytest.fixture
@@ -169,3 +176,74 @@ def test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_s
         assert [delivery.event.key for delivery in held] == ["n1"]
         assert placed == [f"ready:{SLUG}:urgent:0", f"ready:{SLUG}:n2:0"]
         assert drained(queue) == ["urgent", "n2"]
+
+
+async def erased(self: Any, sequence: int) -> None:
+    """The delete the hub asked for before: the client's own, which has the server erase the message."""
+    await self._js.delete_msg(self._stream, sequence)
+
+
+def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[dict[str, Any]], list[str], bool]:
+    """Puts an urgent task before LINE waiting ones on a server that stores on disk, in a storage block that offers since
+    gone have filled: the seconds the hub needs, the deletes it asks for, the line it leaves and whether the server kept
+    the file of that block instead of writing a new one."""
+    normal = [task(f"n{number:02}") for number in range(LINE)]
+    deletes: list[dict[str, Any]] = []
+    with nats_server.running(folder / "nats", on_disk=True) as url:
+        bus = nats.open_bus(BusConfig(backend="nats", url=url))
+        try:
+            hub = cast(Bus, bus)
+            queue: Any = hub.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+            readiness.publish(hub, snapshot(doc(normal[:1])), T0)
+            for number in range(4):
+                gone = readiness.offer(task(f"gone{number}"), snapshot(doc([])), T0)
+                assert queue.offer(replace(gone, data={**gone.data, "pad": "x" * 900_000}))
+            assert len(readiness.publish(hub, snapshot(doc(normal)), T0)) == LINE - 1
+            [block] = [file for file in (folder / "nats").rglob("*.blk") if queue._stream in file.parts]
+            held = folder / "held"
+            held.hardlink_to(block)
+            client: Any = cast(Any, bus)._nc
+            request = client.request
+
+            async def recorded(subject: str, payload: bytes = b"", *args: Any, **kwargs: Any) -> Any:
+                if ".STREAM.MSG.DELETE." in subject:
+                    deletes.append(json.loads(payload))
+                return await request(subject, payload, *args, **kwargs)
+
+            monkeypatch.setattr(client, "request", recorded)
+            better = snapshot(doc([*normal, task("urgent", rank="urgent")]))
+            began = time.monotonic()
+            readiness.publish(hub, better, T0 + 1)
+            seconds = time.monotonic() - began
+            kept = held.samefile(block)
+            return seconds, deletes, drained(queue), kept
+        finally:
+            bus.close()
+
+
+@pytest.mark.integration
+@pytest.mark.feature("ready-line-rebuilt-unerased")
+def test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    in_order = ["urgent", *(f"n{number:02}" for number in range(LINE))]
+    (tmp_path / "after").mkdir()
+    after, deletes, line, kept = rebuilt(tmp_path / "after", monkeypatch)
+    assert line == in_order
+    assert [asked.get("no_erase") for asked in deletes] == [True] * LINE, f"{LINE} offers rebuilt in {after:.3f} s"
+    assert kept
+    assert after < REBUILD_S
+    monkeypatch.setattr(nats.NatsWorkQueue, "_delete", erased)
+    (tmp_path / "before").mkdir()
+    before, deletes, line, kept = rebuilt(tmp_path / "before", monkeypatch)
+    assert line == in_order
+    assert [asked.get("no_erase") for asked in deletes] == [None] * LINE
+    assert not kept
+    warnings.warn(f"{LINE} offers rebuilt in {before:.3f} s before and {after:.3f} s after", stacklevel=1)
+
+
+def test_the_registered_check_fails_once_a_removed_offer_is_erased(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["offer-removed-unerased"] is offer_removed_unerased.marked
+    assert offer_removed_unerased.marked()
+    monkeypatch.setattr(nats.NatsWorkQueue, "_delete", erased)
+    assert not offer_removed_unerased.marked()

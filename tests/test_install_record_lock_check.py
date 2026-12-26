@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts import reinstall_snapshot
 from scripts.feature_checks import install_record_lock
 from scripts.swarm import fresh_proof
 from scripts.targets import _common, codex_target, copilot_target
@@ -105,7 +106,27 @@ def test_each_command_writes_once_the_install_beside_it_was_refused_the_lock(mon
 
     monkeypatch.setattr(install, "_sync_lock", told_of_a_refusal)
     assert install_record_lock.played(Path.home()) is True
-    assert refused == [True] * len(install_record_lock.COMMANDS)
+    assert refused == [True] * (len(install_record_lock.COMMANDS) + 1)
+
+
+@pytest.mark.feature("every-command-record-lock")
+@pytest.mark.parametrize("name", ["_prune_stale_mcp_servers", "_apply_migration"])
+def test_the_check_fails_once_a_prune_or_a_migrate_takes_no_lock(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    install: Any = _common._install_module()
+    monkeypatch.setattr(install, name, getattr(install, name).__wrapped__)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("every-command-record-lock")
+def test_the_check_fails_once_a_forced_init_takes_no_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reinstall_snapshot, "reentrant_file_lock", lambda *_a, **_k: nullcontext())
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("every-command-record-lock")
+def test_the_check_fails_once_a_forced_init_deletes_the_lock_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(reinstall_snapshot, "STATE_FILES", reinstall_snapshot.STATE_FILES | {"sync.lock"})
+    assert install_record_lock.played(Path.home()) is False
 
 
 @pytest.mark.feature("install-record-lock")

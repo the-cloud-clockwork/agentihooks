@@ -6,9 +6,10 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import merged_retirement, queue, ref_listing, retired_checks, scheduler
+from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler
 from scripts.feature_checks import (
     lab_newer_push,
+    lab_old_grades,
     lab_quiet_grades,
     lab_retired_checks,
     lab_shared_listing,
@@ -89,6 +90,23 @@ def test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_sta
     with patch.object(scheduler.MirrorExpander, "branches", return_value=frozenset()):
         assert not check()
     with patch.object(scheduler.stale_heads, "stale", return_value={}):
+        assert not check()
+
+
+@pytest.mark.feature("lab-first-pass-reads-new-heads-first")
+def test_the_old_grade_check_fails_once_the_sweep_runs_first_or_takes_every_grade_at_once() -> None:
+    check = lab_old_grades.in_parts_after_new_heads
+    assert fresh_proof.CHECKS["lab-new-heads-before-old-grades"] is check
+    assert check()
+    begin = old_grades.Sweep.begin
+
+    def at_once(sweep: old_grades.Sweep, live: Callable[[], set[str]]) -> None:
+        begin(sweep, live)
+        sweep.part()
+
+    with patch.object(old_grades.Sweep, "begin", at_once):
+        assert not check()
+    with patch.object(old_grades, "PASSES", 1):
         assert not check()
 
 

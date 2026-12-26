@@ -2,10 +2,10 @@
 
 `OpenHeads` is the scheduler's listing port, read from GitHub through the lab App: the head of every open pull
 request and of every plant branch of a repository, from paged listings read until two readings in a row agree, and the
-head of every branch, from one git listing, never one head at a time. `repositories` names the repositories the first pass of a scheduler lists, `stale` the
-grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
+head of every branch, from one git listing, never one head at a time. `repositories` names the repositories a part of the
+sweep of old grades lists, `stale` the grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
 head into those a closed pull request's base ends and those that stay. `branchless` names the promotion work a push
-that named no branch asks for, which intake refuses and the first pass retires, and `unbranched` the line that
+that named no branch asks for, which intake refuses and the sweep retires, and `unbranched` the line that
 counts it.
 """
 
@@ -100,14 +100,14 @@ class OpenHeads:
             raise OSError(f"the branches of {slug} cannot be listed: {failure(error)}") from error
 
 
-def _plain(origin: Mapping[str, Any]) -> bool:
+def plain(origin: Mapping[str, Any]) -> bool:
     """Whether a live grade is a pull request grade GitHub delivered, not one pushed to a grade ref."""
     return origin["tier"] == Priority.PULL_REQUEST and not origin["ref"]
 
 
 def repositories(origins: Origins) -> list[str]:
     """Return, in order, the repositories with a live pull request grade that has no grade ref."""
-    return sorted({origin["repo"] for origin in origins.values() if _plain(origin)})
+    return sorted({origin["repo"] for origin in origins.values() if plain(origin)})
 
 
 def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, tuple[str, str]]:
@@ -116,7 +116,7 @@ def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, t
     return {
         run: (origin["repo"], origin["head"])
         for run, origin in origins.items()
-        if _plain(origin) and origin["repo"] in wanted and origin["head"] not in wanted[origin["repo"]]
+        if plain(origin) and origin["repo"] in wanted and origin["head"] not in wanted[origin["repo"]]
     }
 
 
@@ -137,7 +137,7 @@ def retire_unserved(queue: Queue, reachable: Callable[[str, str], bool], job: Jo
 
 def twin(origin: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
     """Whether another live grade is a pull request grade with no grade ref of the same repository and head."""
-    return _plain(other) and other["repo"] == origin["repo"] and other["head"] == origin["head"]
+    return plain(other) and other["repo"] == origin["repo"] and other["head"] == origin["head"]
 
 
 def closing(bases: Mapping[str, str], base: str) -> tuple[list[str], list[str]]:
@@ -148,9 +148,9 @@ def closing(bases: Mapping[str, str], base: str) -> tuple[list[str], list[str]]:
 
 
 def listed(repo: str, heads: int, origins: Origins, gone: Mapping[str, tuple[str, str]], dropped: int) -> str:
-    """Return the line counting one repository's first pass: the heads listed, its live pull request grades, the
-    grades retired and the pending units dropped."""
-    live = sum(1 for origin in origins.values() if _plain(origin) and origin["repo"] == repo)
+    """Return the line counting one repository in a part of the sweep: the heads listed, its live pull request grades
+    looked at, the grades retired and the pending units dropped."""
+    live = sum(1 for origin in origins.values() if plain(origin) and origin["repo"] == repo)
     retired = sum(1 for name, _ in gone.values() if name == repo)
     return (
         f"listed {heads} wanted heads of {repo}: {live} live pull request grades, {retired} retired, "
@@ -165,7 +165,7 @@ def branchless(tier: int, lane: str, head: str, ref: str) -> bool:
 
 
 def unbranched(waiting: int, live: int, dropped: int) -> str:
-    """Return the line counting the promotion work of pushes that named no branch that a first pass retired: the
+    """Return the line counting the promotion work of pushes that named no branch that a part of the sweep retired: the
     waiting heads dropped, the live grades retired and the pending units dropped."""
     return (
         f"retired the promotion grades of pushes that named no branch: {waiting} waiting heads dropped, "

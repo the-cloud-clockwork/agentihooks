@@ -6,8 +6,8 @@ from typing import Any, cast
 import pytest
 
 from scripts.tick.adapters import ledger as module
-from scripts.tick.adapters.calls import LedgerCalls, MetricsCalls
-from scripts.tick.adapters.fakes import FakeLedger, FakeMetrics, FakeProcesses, fake_tools
+from scripts.tick.adapters.calls import LedgerCalls
+from scripts.tick.adapters.fakes import FakeLedger, fake_tools
 from scripts.tick.adapters.ledger import ClientLedger, PassLedger
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports import UndeclaredEffect
@@ -77,13 +77,3 @@ def test_a_ledger_comment_is_a_write_that_needs_the_ledger_effect() -> None:
 
     assert str(error.value) == "ledger is not a declared effect"
     assert [call.operation for call in cast(FakeLedger, tools.ledger).calls] == ["comment"]
-
-
-def test_metrics_calls_table_reads_the_process_table_through_the_processes_port() -> None:
-    deadline = Deadline(10, lambda: 0)
-    processes = FakeProcesses(answers={"rescan": {41: "agent"}})
-    calls = MetricsCalls(FakeMetrics(), processes, deadline)
-
-    assert calls.table() == {41: "agent"}
-
-    assert [(call.operation, call.args, call.deadline) for call in processes.calls] == [("rescan", (), deadline)]

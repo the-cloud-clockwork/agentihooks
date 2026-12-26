@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import is_seat, seat_address
-from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import masters
+from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_v2 import lease_file, masters
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
@@ -46,12 +46,23 @@ class Candidate(NamedTuple):
     hive: str
 
 
+class Here(NamedTuple):
+    """Whether the front door may act on this machine, and why not."""
+
+    may: bool
+    why: str = ""
+
+
 def _key(slug: str) -> str:
     return f"{PREFIX}:{slug}:stand-in"
 
 
 def _history_key(slug: str) -> str:
     return f"{PREFIX}:{slug}:stand-in-history"
+
+
+def _lease_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:front-door-lease"
 
 
 def _parsed(raw: str | None) -> StandIn:
@@ -124,6 +135,54 @@ def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
 
 def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
+
+
+def checked_grace(seconds: int) -> int:
+    """The master move grace, refused when its lease would end between two beats of the front door's hive."""
+    if seconds < lease_file.LEAST_GRACE_S:
+        raise SwarmError(f"master-move-grace counts seconds: at least {lease_file.LEAST_GRACE_S}, not {seconds}")
+    return seconds
+
+
+def renew_lease(redis: Any, slug: str, hive: str, lasts_s: int) -> tuple[int, str]:
+    """Keep the front door's lease for its hive for lasts_s seconds of the store's own clock, unless another seat acts;
+    the epoch and the acting seat it was decided on."""
+    key, lease = _key(slug), _lease_key(slug)
+
+    def body(commands: "Commands") -> tuple[int, str]:
+        record = _parsed(commands.get(key))
+        if not record.state:
+            commands.set(lease, hive, ex=max(lasts_s, 1))
+        return record.epoch, _seat(slug, record)
+
+    return step(redis, body, (key, lease))
+
+
+def leased_by(redis: Any, slug: str) -> str:
+    """The hive whose front door may still act, empty once its lease has run out."""
+    return redis.get(_lease_key(slug)) or ""
+
+
+def may_act_here(slug: str) -> Here:
+    """Whether the front door of the swarm may act on this machine now. The lease file alone answers; only without one,
+    on a hive of an older release or on none, is the record read from the store."""
+    front, lease = seat_address(slug, MASTER), lease_file.read(slug)
+    if lease is None:
+        from scripts.swarm import hook_redis
+
+        record = current(hook_redis.client(), slug)
+        epoch, acting = record.epoch, _seat(slug, record)
+    else:
+        epoch, acting = lease.epoch, lease.acting
+    if acting != front:
+        return Here(False, f"{acting} acts as front door of swarm {slug} since epoch {epoch} of the stand in record")
+    if lease is None or lease_file.holds(lease):
+        return Here(True)
+    return Here(
+        False,
+        f"the hive of {front} has not renewed its front door lease for {lease.lasts_s} seconds or since this machine "
+        f"started, so another master may act by now; agentihooks swarm {slug} acting names it",
+    )
 
 
 def home(store: RedisStore, config: SwarmConfig) -> str:

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from scripts import herdr_host
 from scripts.quick import grace, guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
+from scripts.quick import names as crew_names
 from scripts.quick.guard import QuickError
 from scripts.swarm import operator_grace, safety_nudge
 
@@ -28,6 +29,10 @@ NO_ROUND = (
     "agentihooks quick: the hourly round could not be installed ({reason}); the swarm starts without it, so nobody "
     "nudges an idle engineer, and a start that fails is tried again for about 15 minutes only"
 )
+NOT_RENAMED = (
+    "agentihooks quick: herdr did not take the name {name} for this pane; the master's next session starts under it"
+)
+NAMED_ADOPT = "--name starts the seat's agent again and --adopt keeps the one that runs; use one of them"
 STOP_NOW = ", or run agentihooks quick stop --now when he told you to stop it"
 DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
 
@@ -54,12 +59,17 @@ def parser() -> argparse.ArgumentParser:
         "--auth", default="routed", help="routed, default or named:reference; one choice or one per engineer"
     )
     up.add_argument("--dir", default="", help="Directory the engineers work in; default the current one")
+    up.add_argument("--names", help="Session name of each engineer in pane order, kept at every later start: a,b,c")
+    up.add_argument("--master-name", help="Session name of the master's seat, kept at every later start")
     sub.add_parser("status", help="Print every seat of this session's quick swarm")
     given = sub.add_parser("handoff", help="Accept this seat's Handoff v2 and start its successor in this pane")
     given.add_argument("document", nargs="?", default="", help="Handoff v2 file; default the seat's handoff")
     again = sub.add_parser("relaunch", help="Start the successor of a seat that handed off")
     again.add_argument("seat")
-    again.add_argument("--folder", required=True)
+    again.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
+    again.add_argument(
+        "--name", help="End the seat's live agent as --force does and start it again under this session name, for good"
+    )
     kind = again.add_mutually_exclusive_group()
     kind.add_argument(
         "--force", action="store_true", help="End the seat's live agent with its pane kept, then start again"
@@ -107,14 +117,15 @@ def _swarm_for(
     commands = recipe.recipes(
         args.command_argv, args.engineer_command or [], harnesses, {**environ, "PWD": str(directory)}
     )
+    titles = crew_names.crew(quick_id, names, args.names, args.master_name, caller, environ)
     panes = layout.build(caller, args.agents, layout.HerdrPanes(directory, environ))
     harness = environ.get("AGENTIHOOKS_TARGET") or "claude"
     session = environ.get("CLAUDE_CODE_SESSION_ID", "")
-    master = registry.Seat(1, names[0], caller, harness, f"{quick_id}-{names[0]}", session_id=session)
+    master = registry.Seat(1, names[0], caller, harness, titles[0], session_id=session)
     engineers = [
-        registry.Seat(position, name, pane, harness, f"{quick_id}-{name}", auth=mode, account=account, command=command)
-        for position, (name, pane, harness, (mode, account), command) in enumerate(
-            zip(names[1:], panes[1:], harnesses, policies, commands, strict=True), 2
+        registry.Seat(position, name, pane, harness, title, auth=mode, account=account, command=command)
+        for position, (name, pane, harness, title, (mode, account), command) in enumerate(
+            zip(names[1:], panes[1:], harnesses, titles[1:], policies, commands, strict=True), 2
         )
     ]
     return registry.Swarm(quick_id, str(directory), (master, *engineers))
@@ -145,6 +156,10 @@ def _up(args: argparse.Namespace, environ: dict[str, str]) -> int:
         paths.create(folder, [seat.seat for seat in swarm.seats])
         registry.save(folder, swarm)
         paths.register(environ, quick_id, folder)
+    if args.master_name is not None and not environ.get("AGENTIHOOKS_SWARM"):
+        title = swarm.seats[0].name
+        if not herdr_host.rename_agent(caller, title, environ):
+            print(NOT_RENAMED.format(name=title), file=sys.stderr)
     started = launch.start_all(folder, swarm, environ)
     exited = launch.exited(swarm.seats[1:], tick.LiveHerdr(environ).bare)
     pending = {seat.seat for seat in _launch_registry(folder).seats[1:] if seat.state == registry.PENDING}
@@ -200,19 +215,27 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
+def _folder(args: argparse.Namespace, environ: Mapping[str, str]) -> Path:
+    return Path(args.folder) if args.folder else _member(environ).folder
+
+
 def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
-    seat, folder = args.seat, Path(args.folder)
-    if args.force:
+    seat, folder = args.seat, _folder(args, environ)
+    name = "" if args.name is None else crew_names.renamed(folder, seat, args.name, environ)
+    forced = args.force or bool(name)
+    if forced:
         if seat == layout.MASTER:
             _hold(folder, environ)
         registry.release(folder, seat)
-    if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, args.force):
-        recovery.detach(folder.resolve(), seat, environ, args.force)
+    if name:
+        registry.ask_name(folder, seat, name)
+    if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, forced):
+        recovery.detach(folder.resolve(), seat, environ, forced)
         print(DETACHED.format(seat=seat))
         return 0
-    recovery.reopen(folder, seat, environ, args.force)
+    recovery.reopen(folder, seat, environ, forced)
     live = tick.LiveHerdr(environ)
-    start = launch.force if args.force else launch.relaunch
+    start = launch.force if forced else launch.relaunch
     if args.keep_trying:
         outcome = recovery.persist(folder, seat, environ, live, start)
     else:
@@ -287,7 +310,9 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
     if args.command == "handoff":
         return _handoff(args.document, environ)
     if args.command == "relaunch" and args.adopt:
-        return _adopt(args.seat, args.folder, environ)
+        if args.name is not None:
+            raise QuickError(NAMED_ADOPT)
+        return _adopt(args.seat, str(_folder(args, environ)), environ)
     if args.command == "relaunch":
         return _relaunch(args, environ)
     if args.command == "send":

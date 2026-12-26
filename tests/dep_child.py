@@ -36,7 +36,7 @@ TRACE = "GIT_TRACE2_EVENT"
 INSTALLED = ("/usr/", "/bin/")
 SERVER = "nats-server"
 GIT_ALONE = {"init", "clone", "version", "--version"}
-HOOK = f"{os.sep}tests{os.sep}dep_child.py"
+HOOK = f"{os.sep}dep_child.py"
 DOUBTS = (OSError, RuntimeError, TypeError, ValueError)
 
 

@@ -1432,7 +1432,7 @@
       "id": "lab-retire-stale-pull-request-heads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and ends its open check runs as cancelled; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads, and one git listing of its branches, never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
+      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and ends its open check runs as cancelled; and a restarted scheduler retires, after the work of its first passes, every pull request grade it found live with no grade ref whose head is neither an open pull request head nor a branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads, and one git listing of its branches, never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
       "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over the store double with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
       "rules": [
         "lab-pull-request-head-without-lane"
@@ -12242,16 +12242,13 @@
       "id": "tick-spawn-metrics-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-spawn-pass-ports",
-      "behaviour": "The spawn pass writes its dispatcher gate log rows and its dispatch metrics rows only through the Tools metrics port, and reads a launched Codex agent's process only through a processes port rescan: the gate log write is a metrics write a step must declare, the spawn step declares it and hands the pass its metrics and processes ports under the recording deadline, a failed metrics emit reports like the outbox, and helpers run outside a step use this host's gate log and process table.",
-      "seam": "scripts.tick.ports.contracts.Metrics.log and Processes.rescan, bound for the spawn helpers by scripts.tick.adapters.calls.MetricsCalls",
+      "behaviour": "The dispatcher log writes one gate log row and one dispatch metrics row for each action on its own host. In a tick step the gate log write of the Tools metrics port is a metrics write a step must declare and appends each row until its deadline, a rescan of the processes port needs no effect, and the legacy Codex admission reads the process table it is given, never the host's.",
+      "seam": "scripts.swarm.dispatcher.log, scripts.tick.ports.contracts.Metrics.log and Processes.rescan",
       "tests": [
-        "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_writes_gate_and_dispatch_rows_through_the_port",
         "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_outside_a_pass_writes_the_host_gate_log_and_outbox",
-        "tests/tick/test_spawn_metrics_ports.py::test_a_failed_metrics_emit_reports_like_the_outbox",
         "tests/tick/test_spawn_metrics_ports.py::test_the_spool_metrics_appends_each_gate_row_to_the_gate_log",
         "tests/tick/test_spawn_metrics_ports.py::test_the_gate_log_write_needs_the_metrics_effect_and_a_rescan_needs_none",
-        "tests/tick/test_spawn_metrics_ports.py::test_the_codex_legacy_admission_reads_the_table_it_is_given",
-        "tests/tick/test_spawn_metrics_ports.py::test_spawn_helpers_outside_a_step_use_the_local_gate_log_and_process_table"
+        "tests/tick/test_spawn_metrics_ports.py::test_the_codex_legacy_admission_reads_the_table_it_is_given"
       ]
     },
     {
@@ -13301,6 +13298,16 @@
       ]
     },
     {
+      "id": "ready-line-rebuilt-unerased",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3124",
+      "behaviour": "The hub takes a waiting offer off a lane's line with a delete that tells the message server not to erase it, since the erase rewrites and syncs the whole storage block for every offer. A line of 88 waiting offers is rebuilt behind a better one in under 5 seconds on a server that stores on disk, with every offer there once and in the hub's order.",
+      "seam": "scripts.swarm.readiness.publish through NatsWorkQueue.withdraw and NatsWorkQueue.recall, read at the STREAM.MSG.DELETE requests and back through take",
+      "tests": [
+        "tests/hub/test_requeue_line.py::test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one"
+      ]
+    },
+    {
       "id": "ready-ordered-offer-first",
       "origin": "regression",
       "ordered_at": "2026-11-21",
@@ -14091,10 +14098,9 @@
       "id": "sonar-reads-the-reused-plan-after-test-count-uploads-it",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-reused-artifacts-race",
-      "behaviour": "The sonar job of the Tests workflow waits for every job that uploads the reused test plan artifacts it downloads by the pattern {reused-branch,reused}-3.12, so its download lists both reused-branch-3.12 and reused-3.12 and each lands in its own folder where the branch coverage carrier reads it. Before, Sonar could list the run's artifacts between the two uploads, take the lone match into the bare folder, carry no reused coverage and fail the quality gate on new coverage. Sonar still runs when collect or test-count is skipped or fails, because its condition starts with !cancelled() and reads neither result.",
-      "seam": "The needs and the condition of the sonar job and the upload steps of the collect job in the Tests workflow",
+      "behaviour": "The sonar job of the Tests workflow runs when collect or test-count is skipped or fails, because its condition starts with !cancelled() and reads neither result.",
+      "seam": "The condition of the sonar job in the Tests workflow",
       "tests": [
-        "tests/test_ci_lone_artifact_download.py::test_sonar_lists_the_reused_test_plan_only_after_every_job_that_uploads_it_finished",
         "tests/test_ci_sonar_workflow.py::test_sonar_runs_when_test_count_is_skipped_or_failed"
       ]
     },

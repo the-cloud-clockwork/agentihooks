@@ -7,6 +7,8 @@
   "tests": [
     "tests/ci_lab/test_graded_project.py::test_a_unit_and_its_children_import_the_project_from_the_graded_tree",
     "tests/ci_lab/test_graded_project.py::test_a_console_script_of_the_venv_runs_the_graded_code_in_a_unit",
-    "tests/ci_lab/test_graded_project.py::test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it"
+    "tests/ci_lab/test_graded_project.py::test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it",
+    "tests/ci_lab/test_graded_project.py::test_the_registered_check_tells_the_depth_the_finder_fills_whatever_the_session_adds_to_the_module_path",
+    "tests/ci_lab/test_graded_project.py::test_the_registered_check_fails_once_the_finder_fills_less_or_more"
   ]
 }

@@ -3,6 +3,8 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import swarm_lane_read
+from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger, ledger_phase_cli, ledger_swarm_lane, new_ledger
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger.api import schemas
@@ -253,8 +255,6 @@ def test_the_command_line_adds_and_sets_the_lane() -> None:
     assert phase_command("add", "p2", "Second", "--swarm-lane", "2")[1]["swarm_lane"] == 2
     assert "swarm_lane" not in phase_command("add", "p2", "Second")[1]
     assert phase_command("set", "p2", "swarm_lane=3")[1]["fields"] == {"swarm_lane": 3}
-    plan = {"phases": [{"title": "Second", "swarm_lane": 2}, {"title": "Third"}]}
-    assert [entry.get("swarm_lane") for entry in ledger_phase_cli.append_phases(plan, [])] == [2, None]
 
 
 @pytest.mark.parametrize("value", ["0", "4", "two", ""])
@@ -273,3 +273,20 @@ def test_the_command_line_refuses_another_lane(value: str) -> None:
 def test_task_set_names_the_pair_for_the_add_flag() -> None:
     with pytest.raises(SystemExit, match="--swarm-lane: use swarm_lane=1, 2 or 3"):
         lifecycle.TestCommands().run(["task", "set", "c9", "state=open", "--swarm-lane", "2"])
+
+
+@pytest.mark.feature("swarm-lane-property")
+@pytest.mark.parametrize("fault", ["", "takes any author", "takes any lane", "forgets the phase", "forgets the review"])
+def test_the_registered_check_passes_and_fails_once_the_lane_breaks(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    assert fresh_proof.CHECKS["swarm-lane-read"] is swarm_lane_read.reads
+    if fault == "takes any author":
+        monkeypatch.setattr(ledger_swarm_lane, "refusal", lambda *_: "")
+    if fault == "takes any lane":
+        monkeypatch.setattr(ledger_swarm_lane, "check_fields", lambda _: None)
+    if fault == "forgets the phase":
+        monkeypatch.setattr(ledger_swarm_lane, "effective", lambda task, _: task.get("swarm_lane", 1))
+    if fault == "forgets the review":
+        monkeypatch.setattr(ledger_swarm_lane, "_reviewed", lambda *_: None)
+    assert swarm_lane_read.reads() is (fault == "")

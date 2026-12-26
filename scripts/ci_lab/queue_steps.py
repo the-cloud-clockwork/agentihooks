@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_lab import lease_times
 from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab.joined_writes import Joined
 from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
 from scripts.inbox.record_step import step
 
@@ -54,13 +54,14 @@ class Change:
     """One atomic change of the queue. client may be a pipeline, which is executed in turn by whoever opened it. ahead
     names keys the body will read, so records are read together.
 
-    The queue's writes take turns, since two at once refuse each other and the scheduler is the queue's only writer. The
-    count of a finished job has a turn of its own: it changes one record, which no worker writes once the job
-    finished."""
+    The queue's writes take turns, since two at once refuse each other and the scheduler is the queue's only writer;
+    those that wait for the turn together are stored together. The count of a finished job has a turn of its own: it
+    changes one record, which no worker writes once the job finished."""
 
     client: Any
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
     turn: Lock = field(default_factory=Lock)
+    joined: Joined = field(default_factory=Joined)
 
     def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None, ahead: Sequence[str] = ()) -> Any:
         def body(redis: "Commands") -> int | str:
@@ -69,8 +70,7 @@ class Change:
         together = (*keys, *ahead)
         if client is not None:
             return step(client, body, together)
-        with lease_times.taken(self.turn):
-            return step(self.client, body, together)
+        return self.joined.store(self.turn, self.client, getattr(self.body, "__name__", "write"), body, together)
 
 
 def _score(counter: int, rank: int) -> int:

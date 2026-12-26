@@ -1142,13 +1142,14 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--dir PATH]
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
 agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs
+agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # end the seat's session and start it again under this name, kept at every later start
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
@@ -1264,13 +1265,15 @@ hours, whole and newest first, each pasted block cut to one line. The open time 
 stand above those words.
 
 `seat limits` prints the time limits the operator typed in the master pane that are
-still open, each with its id, its deadline, how long it has left or how late it is, since
-when an expert is on it, and
+still open, each with its id, its deadline, how long it has left or how late it is, which
+expert is on it since when, and
 his words. Code reads a limit from his typed words and keeps it at once, as one file
 beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one. A bare `in 8
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
 archive in 8 hours`) and none near it orders work. Past the deadline the
-master's guard refuses a builder until an expert was started. The swarm comes from the
+master's guard refuses a builder until an expert was started. An expert whose mission or
+prompt quotes his words or names the limit's id is on the limit from its start, before the
+deadline too, and `expert stop` takes it off. The swarm comes from the
 session, or from `--slug`. The master of a quick swarm has the same command: its limits
 stay in the quick folder, the quick tick tells it at half the time and at the deadline,
 in one message when a short limit ended between two checks, and `--slug`
@@ -1321,6 +1324,12 @@ agentihooks progress-email due agentihooks
 | `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+
+Called by a swarm agent, `due`, `lock` and `renew` answer only the master seat that
+[acts as front door](../pillars/swarm.md) and its slave seat: `master@<swarm>` and
+`slave@<swarm>` while no stand in is open. Every other agent gets `no` or `refused`, so a
+sender that lost the duties during its work does not send. `sent` still records a mail that
+left as the duties moved.
 
 Only a master holds the Google sign in, so a master saves the copy and the sender, on any
 computer, builds the email from it. See

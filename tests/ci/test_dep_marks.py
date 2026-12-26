@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.dep_inputs import DepInputs
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -221,7 +223,14 @@ def test_the_browser_question_of_the_coverage_plugin_is_no_look_of_the_test_that
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")
-def test_a_name_opened_below_a_folder_descriptor_is_judged_by_its_real_place(tmp_path: Path) -> None:
+@pytest.mark.parametrize("followed", [False, True])
+def test_a_name_opened_below_a_folder_descriptor_is_judged_by_its_real_place(
+    tmp_path: Path, request: pytest.FixtureRequest, followed: bool
+) -> None:
+    if followed:
+        outer = DepInputs(tmp_path / "outer", tmp_path / "elsewhere")
+        outer.follow_children()
+        request.addfinalizer(lambda: outer.pytest_unconfigure(request.config))
     root = tmp_path / "repository"
     script = (
         "import os, shutil\nimport pytest\n"

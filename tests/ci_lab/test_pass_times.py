@@ -9,7 +9,7 @@ import pytest
 
 from scripts.ci_lab import pass_times, scheduler
 from scripts.storage.errors import StoreSilent
-from tests.ci_lab.test_scheduler import HEAD_A, CountingRelay, Run, Stdout, plan, unit
+from tests.ci_lab.test_scheduler import HEAD_A, REPO, CountingRelay, Run, Stdout, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
@@ -124,6 +124,24 @@ def test_the_line_names_every_part_of_collecting_a_finished_unit(
     line = capsys.readouterr().out
     parts = ["uploaded", "tally", "observe unit", "unserved", "rerun", "remember", "unit record", "rerun ended"]
     assert [part for part in parts if f" {part} 1.0 s in 1" not in line] == []
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_the_line_names_every_part_of_letting_waiting_units_in_and_of_reading_their_places(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=0)
+    run.push(HEAD_A)
+    run.engine._reached.add((REPO, HEAD_A))
+    seconds = count()
+    monkeypatch.setattr(pass_times, "clock", lambda: float(next(seconds)))
+    with pass_times.reported():
+        run.tick(1000)
+    line = capsys.readouterr().out
+    free = ["order", "records", "leased slots", "offers", "own image"]
+    letting_in = ["held grades", "enqueue", "queue write", "demote"]
+    places = ["places", "pending names", "leased names", "checked records"]
+    assert [part for part in [*free, *letting_in, *places] if f" {part} " not in line] == []
 
 
 @pytest.mark.feature("lab-scheduler-slow-pass-line")

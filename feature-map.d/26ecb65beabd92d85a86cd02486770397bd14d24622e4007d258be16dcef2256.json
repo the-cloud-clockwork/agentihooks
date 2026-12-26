@@ -8,6 +8,6 @@
     "tests/test_ci_workflow.py::test_nats_server_install_refuses_a_download_that_fails_its_checksum",
     "tests/test_ci_workflow.py::test_nats_server_reuses_only_the_exact_runner_version",
     "tests/test_ci_workflow.py::test_nats_server_skips_archive_work_when_the_runner_version_matches",
-    "tests/test_ci_workflow.py::test_only_the_shared_action_downloads_the_nats_server_and_the_selected_legs_always_use_it"
+    "tests/test_ci_workflow.py::test_only_the_shared_action_downloads_the_nats_server"
   ]
 }

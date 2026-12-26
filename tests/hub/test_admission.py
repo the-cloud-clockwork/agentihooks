@@ -1541,7 +1541,7 @@ def test_a_failed_launch_records_its_harness_and_steers_the_redelivered_offer(ri
     assert rig.admitter.failed(SLUG, ask(harness="codex", reason="launch failed")) is True
 
     assert rig.store.failed_harness(SLUG, "t1") == "codex"
-    assert rig.store.launch_failure(SLUG, "t1") == "launch failed"
+    assert rig.store.launch_failures(SLUG).get("t1", "") == "launch failed"
     again = rig.admitter.admit(SLUG, ask())
     assert again == {**first, "task": {**first["task"], "avoid_harness": "codex"}}
     assert admission.ADMITTED_MS - 5_000 < rig.store.redis.pttl(held) <= admission.ADMITTED_MS
@@ -1554,7 +1554,7 @@ def test_a_failed_launch_naming_no_harness_records_the_failure_and_steers_nothin
 
     assert rig.admitter.failed(SLUG, ask(harness="", reason="launch failed")) is True
 
-    assert rig.store.launch_failure(SLUG, "t1") == "launch failed"
+    assert rig.store.launch_failures(SLUG).get("t1", "") == "launch failed"
     assert rig.store.failed_harness(SLUG, "t1") == ""
     assert rig.admitter.admit(SLUG, ask()) == first
     assert capsys.readouterr() == ("", "")
@@ -1580,7 +1580,7 @@ def test_an_account_refusal_records_its_reason_without_steering(
 
     assert rig.admitter.failed(SLUG, ask(harness=harness, reason=reason)) is True
 
-    assert rig.store.launch_failure(SLUG, "t1") == reason
+    assert rig.store.launch_failures(SLUG).get("t1", "") == reason
     assert rig.store.failed_harness(SLUG, "t1") == ""
     assert rig.admitter.admit(SLUG, ask()) == first
     assert admission.ADMITTED_MS - 5_000 < rig.store.redis.pttl(held) <= admission.ADMITTED_MS
@@ -1606,7 +1606,7 @@ def test_a_broken_harness_failure_keeps_steering(
 
     assert rig.admitter.failed(SLUG, ask(harness=harness, reason=reason)) is True
 
-    assert rig.store.launch_failure(SLUG, "t1") == reason
+    assert rig.store.launch_failures(SLUG).get("t1", "") == reason
     assert rig.store.failed_harness(SLUG, "t1") == harness
     assert rig.admitter.admit(SLUG, ask()) == {**first, "task": {**first["task"], "avoid_harness": harness}}
     assert admission.ADMITTED_MS - 5_000 < rig.store.redis.pttl(held) <= admission.ADMITTED_MS
@@ -1625,7 +1625,7 @@ def test_an_account_refusal_preserves_earlier_broken_harness_steering(rig: Simpl
 
     assert rig.admitter.failed(SLUG, ask(harness="codex", reason="No account slot available")) is True
 
-    assert rig.store.launch_failure(SLUG, "t1") == "No account slot available"
+    assert rig.store.launch_failures(SLUG).get("t1", "") == "No account slot available"
     assert rig.store.failed_harness(SLUG, "t1") == "claude"
     assert rig.admitter.admit(SLUG, ask()) == steered
 
@@ -1637,7 +1637,7 @@ def test_a_failure_report_without_its_admission_records_nothing(rig, fields):
     assert rig.admitter.failed(SLUG, ask(harness="codex", reason="launch failed", **fields)) is False
 
     assert rig.store.failed_harness(SLUG, "t1") == ""
-    assert rig.store.launch_failure(SLUG, "t1") == ""
+    assert rig.store.launch_failures(SLUG).get("t1", "") == ""
     assert rig.admitter.admit(SLUG, ask()) == first
 
 

@@ -91,5 +91,5 @@ def test_a_start_whose_branches_git_cannot_list_ends_no_grade_and_says_so(
     kept = run.grade(head).run
     shutil.rmtree(repo)
     again = _started(run, wanted)
-    assert again.tick(1100)[0].startswith(f"cannot list the wanted heads of {remote}: ")
+    assert again.tick(1100)[-1].startswith(f"cannot list the wanted heads of {remote}: ")
     assert again.lab.client.smembers(scheduler.LIVE) == {kept}

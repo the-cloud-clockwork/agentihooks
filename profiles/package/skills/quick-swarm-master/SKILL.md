@@ -139,6 +139,11 @@ the command that starts the seat again and the way back to its last session.
 The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly
 quick tick round.
 
+To give a running seat a new session name, your own too: `agentihooks quick
+relaunch <seat> --name <name>`. It ends and starts the seat like a forced
+relaunch, so have the seat write its handoff first. Every later start keeps
+the name.
+
 Of an engineer's seat: `agentihooks quick relaunch <seat> --folder <folder>
 --force`. It ends the engineer's live but unusable agent with its pane kept,
 then starts its successor the same way `quick up` did.

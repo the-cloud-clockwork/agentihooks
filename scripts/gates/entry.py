@@ -76,6 +76,7 @@ HOST_GATES = GateRegistry(
     {
         "placement": lambda: import_module("scripts.gates.placement").PlacementGate(),
         "prompts": lambda: import_module("scripts.gates.prompts").PromptGuard(),
+        "front-lease": lambda: import_module("scripts.gates.front_lease").GATE,
     }
 )
 BEFORE = {"build": ("recon",)}
@@ -131,27 +132,34 @@ def _resolve(
 
 
 def evaluate(gate: Any, call: Call, environ: Mapping[str, str] | None = None, home: Path | str | None = None) -> int:
-    environ = os.environ if environ is None else environ
-    if not gate.matches(call):
+    reason = refused(gate, call, os.environ if environ is None else environ, home)
+    if reason is None:
         return 0
+    print(reason, file=sys.stderr)
+    return 2
+
+
+def refused(gate: Any, call: Call, environ: Mapping[str, str], home: Path | str | None = None) -> str | None:
+    """Why the gate denies the call, or None when it passes, is lifted or is only logged."""
+    if not gate.matches(call):
+        return None
     who = Who.from_env(environ)
     mode = modes.mode(gate, environ, modes.swarm_gates(who.swarm, environ))
     if mode == "off":
-        return 0
+        return None
     decision = _decide(gate, call, who, home, mode)
     if decision.allowed:
-        return 0
+        return None
     if lift.lifted(who.swarm, call.session, gate.name, home) or lift.held(
         who.swarm, who.name, who.task, gate.name, home, command=call.command
     ):
         _record(who, log.Row.of(gate.name, "observe", who, call.tool, LIFTED + decision.reason), home)
-        return 0
+        return None
     if mode == "observe":
         _record(who, log.Row.of(gate.name, "observe", who, call.tool, decision.reason), home)
-        return 0
+        return None
     _record(who, log.Row.of(gate.name, "deny", who, call.tool, decision.reason), home)
-    print(decision.reason, file=sys.stderr)
-    return 2
+    return decision.reason
 
 
 def _decide(gate: Gate, call: Call, who: Who, home: Path | str | None, mode: str = "enforce") -> Decision:

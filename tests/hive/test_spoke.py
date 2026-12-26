@@ -1504,7 +1504,7 @@ def test_claim_and_pending_ownership_are_visible_before_request_loading(rig):
 
     rig.tasks.request.side_effect = request
     assert rig.spoke.poll() == "started"
-    assert observed == [({"owner": "hive-a", "state": "claimed"}, "busy")]
+    assert observed == [({"owner": "hive-a", "state": "claimed", "at": ANY}, "busy")]
 
 
 @pytest.mark.parametrize("field", ["hive", "lane", "swarm"])
@@ -1881,6 +1881,8 @@ def test_a_fresh_hive_keeps_its_claim_until_presence_expires(rig, monkeypatch, s
     store = rig.bus.state("spoke-work")
     value = json.dumps({"state": state, "owner": "hive-live"}).encode()
     revision = store.create(spoke.claim_key(rig.event), value)
+    held = json.dumps({"event": rig.event.to_dict(), "attempt": 1}).encode()
+    rig.bus.state("spoke-pending").create(spoke.reservation_key(["rig", "eng", "hive-live"], ""), held)
     assert rig.spoke.poll() == ("uncertain" if state == "launching" else "busy")
     assert store.get(spoke.claim_key(rig.event)).revision == revision
     rig.runtime.spawn.assert_not_called()
@@ -2060,7 +2062,8 @@ def test_a_racing_takeover_cannot_launch_after_losing_the_claim_revision(rig, mo
     update = Mock(side_effect=StateConflict)
     monkeypatch.setattr(claims, "update", update)
     assert rig.spoke.poll() == "busy"
-    update.assert_called_once_with(key, json.dumps({"owner": "hive-a", "state": "claimed"}).encode(), old)
+    mark = json.dumps({"owner": "hive-a", "state": "claimed", "at": 45000}).encode()
+    update.assert_called_once_with(key, mark, old)
     rig.runtime.spawn.assert_not_called()
 
 

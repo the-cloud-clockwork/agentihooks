@@ -1428,7 +1428,7 @@ def _whole_setting(key: str, value: int) -> int:
     """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
     if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
         raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
-    return value
+    return stand_in.checked_grace(value) if key == "master-move-grace" else value
 
 
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
@@ -1476,10 +1476,10 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             continue
         if key not in SETTABLE or not (value.isascii() and value.isdigit()):
             raise SwarmError(
-                f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
+                f"set takes {', '.join(SETTABLE)}=<whole number>, {lane_settings.FORM}, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
-                f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel, {lane_settings.FORM}"
+                f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
         changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)

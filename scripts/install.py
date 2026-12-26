@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import sysconfig
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
 from importlib import import_module, metadata
@@ -495,9 +495,10 @@ def _state_add_mcp(mcp_path: Path) -> None:
 
 def _state_set_mcp_lib(path: Path) -> None:
     """Persist the MCP library directory in state.json."""
-    state = _load_state()
-    state["mcpLibPath"] = str(path)
-    _save_state(state)
+    with _sync_lock():
+        state = _load_state()
+        state["mcpLibPath"] = str(path)
+        _save_state(state)
 
 
 def _state_get_mcp_lib() -> Path | None:
@@ -745,12 +746,9 @@ def _unregister_target_project(project_path: Path) -> None:
 
 
 @contextlib.contextmanager
-def _sync_lock(*, blocking: bool = True):
-    """Advisory file lock for install operations.
-
-    Default ``blocking=True`` waits for any concurrent install to finish.
-    """
-    with platform_compat.file_lock(_SYNC_LOCK_FILE, blocking=blocking):
+def _sync_lock(*, blocking: bool = True) -> Generator[None]:
+    """The lock of every change of the install record; the thread that holds it enters it again at once."""
+    with platform_compat.reentrant_file_lock(_SYNC_LOCK_FILE, blocking=blocking):
         yield
 
 
@@ -980,11 +978,7 @@ def _chain_targets(for_target: str | None) -> tuple[str, ...]:
 
 
 def _run_pending_installs(pending: list[argparse.Namespace] | None) -> None:
-    """Re-install each target whose chain a command just changed.
-
-    Called *outside* ``_sync_lock`` — ``install_global`` takes the lock itself
-    and flock is not reentrant in-process.
-    """
+    """Re-install each target whose chain a command just changed."""
     for install_args in pending or []:
         print()
         install_global(install_args)
@@ -999,12 +993,7 @@ def cmd_link_profile(
     no_init: bool = False,
     for_target: str | None = None,
 ) -> None:
-    """Handle 'agentihooks link-profile' subcommands.
-
-    State mutation runs under ``_sync_lock``. ``install_global`` is invoked
-    *outside* the lock to avoid a same-process flock deadlock (it acquires
-    its own ``_sync_lock``).
-    """
+    """Handle 'agentihooks link-profile' subcommands."""
     if action in ("link", "unlink"):
         _refuse_inside_rendered_home()
     if action == "link":
@@ -1036,6 +1025,7 @@ def cmd_link_profile(
         sys.exit(1)
 
 
+@_sync_lock()
 def _link_profile_link(
     profile_dir: Path | None,
     *,
@@ -1407,6 +1397,7 @@ def cmd_connector(action: str, path: str | None = None, name: str | None = None,
         sys.exit(1)
 
 
+@_sync_lock()
 def _connector_link(conn_dir: Path | None) -> None:
     """Link an external connector directory into state.json."""
     if conn_dir is None:
@@ -1454,6 +1445,7 @@ def _connector_link(conn_dir: Path | None) -> None:
     print("Run 'agentihooks init' to apply connector rules to your settings.")
 
 
+@_sync_lock()
 def _connector_unlink(conn_name: str) -> None:
     """Unlink a connector by name."""
     if not conn_name:
@@ -1770,8 +1762,6 @@ def _cmd_settings_profile(args: argparse.Namespace) -> None:
 
 def _clean_state_dir() -> None:
     """Reset install state + session caches for a fresh install. Preserves persistent data."""
-    import shutil
-
     # ~/.claude first, and before the state-dir guard: the two directories fail
     # independently. A missing ~/.agentihooks (deleted by hand, or a fresh
     # AGENTIHOOKS_HOME) must not leave managed artifacts stranded in ~/.claude.
@@ -1992,8 +1982,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     _is_force = getattr(args, "force", False)
     profile_name = args.profile
-    _prev_state = _load_state()
-    _migrate_profile_rename(_prev_state, "colt", "anton")
+    with _sync_lock():
+        _prev_state = _load_state()
+        _migrate_profile_rename(_prev_state, "colt", "anton")
     # Resolve install target — flag > AGENTIHOOKS_TARGET env > exactly-one-
     # installed-target recall > interactive TTY prompt > DEFAULT_TARGET (with
     # a stderr warning when multiple targets are on record and the choice is
@@ -3182,7 +3173,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     so the next profile that drops the name deletes the operator's server
     outright. Such names are left alone and remembered as foreign.
     """
-    from scripts.targets._common import drop_if_credentialed, sanitize_env_and_headers
+    from scripts.targets._common import drop_if_credentialed, is_shipped, sanitize_env_and_headers
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
     existing_servers: dict = existing.get("mcpServers", {})
@@ -3201,7 +3192,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             # sweep.
             if (
                 name not in ours
-                and existing_servers[name] != config
+                and not is_shipped(name, existing_servers[name], config, CLAUDE_HOME)
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)
@@ -3543,6 +3534,7 @@ def _migrate_legacy_claude_mcp(own_url: str | None) -> None:
     _cprint(f"  [OK] Renamed MCP server {', '.join(legacy)} -> {MCP_SERVER_NAME} in {_CLAUDE_JSON}")
 
 
+@_sync_lock()
 def manage_user_mcp(mcp_path: Path, *, uninstall: bool = False) -> None:
     """Install or uninstall MCP servers from an external file into user scope.
 
@@ -5057,6 +5049,7 @@ def _get_managed_mcp_names() -> set[str] | None:
         return None
 
 
+@_sync_lock()
 def _prune_stale_mcp_servers(known_servers_file: Path, *, verbose: bool = False, sweep_all: bool = False) -> dict:
     """Remove stale MCP entries from all tracking locations.
 
@@ -5758,7 +5751,7 @@ def _cmd_conditions(args: argparse.Namespace) -> None:
             print(f"\n{s} {call}: {', '.join(e['file'] for e in fired) or 'no conditions fire'}")
 
 
-def cmd_migrate(args) -> None:
+def cmd_migrate(args: argparse.Namespace) -> None:
     """Remap ~/.claude.json project entries when repos move to a new parent dir."""
     target = Path(args.target_path).expanduser().resolve()
     dry_run = getattr(args, "dry_run", False)
@@ -5835,20 +5828,25 @@ def cmd_migrate(args) -> None:
         print("[DRY RUN] No changes written.")
         return
 
-    # Apply remaps
+    _apply_migration(remap)
+
+    if skipped:
+        print("\nSkipped:")
+        for name, reason in skipped:
+            print(f"  {name}: {reason}")
+
+
+@_sync_lock()
+def _apply_migration(remap: list[tuple[str, str]]) -> None:
+    data = load_json(_CLAUDE_JSON)
+    projects = data.setdefault("projects", {})
     for old, new in remap:
-        old_data = projects.pop(old, {})
-        new_data = projects.get(new, {})
         # Merge: old data is base, new data (if any) overrides
-        merged = {**old_data, **new_data}
-        projects[new] = merged
+        projects[new] = {**projects.pop(old, {}), **projects.get(new, {})}
 
-    state = _load_state()
     # Claude-scoped on purpose: this seeds ~/.claude.json project entries.
-    active_profile = _global_record(state).get("profile", "default")
+    active_profile = _global_record(_load_state()).get("profile", "default")
 
-    # Save
-    data["projects"] = projects
     save_json(_CLAUDE_JSON, data)
     print(f"[OK] Migrated {len(remap)} project(s) in ~/.claude.json")
 
@@ -5859,11 +5857,6 @@ def cmd_migrate(args) -> None:
 
     _snapshot_claude_json()
     print("[OK] Updated claude_json_snapshot in state.json")
-
-    if skipped:
-        print("\nSkipped:")
-        for name, reason in skipped:
-            print(f"  {name}: {reason}")
 
 
 def _crew_doctor(argv: list[str]) -> bool:

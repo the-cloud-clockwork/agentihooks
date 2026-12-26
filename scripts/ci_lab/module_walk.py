@@ -11,13 +11,15 @@ never kept with them.
 import ast
 import hashlib
 import json
+import re
 import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_lab.pass_times import step
 from scripts.ci_mutation import scope, stats_cache
@@ -41,6 +43,7 @@ FACTS = "modules.facts"
 FACTS_DAYS = 7
 FACTS_BYTES = 64 * 1024 * 1024
 DAY_SECONDS = 86400
+WILDCARD = re.compile(r"[*?\[\]]")
 WALKERS = tuple(Path(str(name)) for name in (__file__, scope.__file__, stats_cache.__file__))
 
 
@@ -69,6 +72,25 @@ def decoded(text: str) -> Facts | None:
         return Facts(tuple(names), tuple(loaded), tuple(texts), calls, computed)
     except (ValueError, TypeError):
         return None
+
+
+def alike(scan: Scan, names: Iterable[str], resources: dict[str, set[str]]) -> Scan:
+    """Return the one scan that stands for all that find the same files of this tree as the scan of a source file that
+    imports names: only the folders the tree has, whether it lists modules and its pattern decide what it finds."""
+    folders = {*scan.folders, *(name.replace(".", "/") + "/" for name in (names if scan.packaged else ()))}
+    kind = "iter_modules" if scan.kind in ("iter_modules", "walk_packages") else "glob"
+    return Scan(kind, tuple(sorted(folder for folder in folders if folder in resources)), False, scan.pattern)
+
+
+def found_by(scan: Scan, resources: dict[str, set[str]], endings: dict[str, set[str]]) -> set[str]:
+    """Return the files of the tree a scan `alike` gave may find. A pattern that may meet any file is tried on those
+    alone that end as it does after its last wildcard: endings holds every file under "" and keeps those of each."""
+    if scan.folders or scan.pattern is None:
+        return stats_cache.matched(scan, frozenset(), resources)
+    ending = WILDCARD.split(scan.pattern)[-1]
+    if ending not in endings:
+        endings[ending] = {path for path in endings[""] if path.endswith(ending)}
+    return stats_cache.matched(scan, frozenset(), {"": endings[ending]})
 
 
 class KeptFacts:
@@ -102,10 +124,28 @@ class KeptFacts:
             fingerprint = hashlib.sha256(content).hexdigest()
             facts = source_facts(content.decode(), package.parts)
             name, day, text = self._name(fingerprint, package), -1, json.dumps(facts)
+        self._use(name, day, text)
+        return fingerprint, facts
+
+    def value(self, name: str, read: Callable[[], Any], sound: Callable[[Any], bool]) -> Any:
+        """Return the JSON value kept under a name that covers all that decides it, or read it when the file holds no
+        sound one."""
+        day, text = self.lines.get(name, (self.day, ""))
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = None
+        if not sound(value):
+            value = read()
+            day, text = -1, json.dumps(value)
+        self._use(name, day, text)
+        return value
+
+    def _use(self, name: str, day: int, text: str) -> None:
+        """Hold a line as used today; one last used on another day, or new, makes the file worth saving."""
         self.changed = self.changed or day != self.day
         self.lines[name] = (self.day, text)
         self.used.add(name)
-        return fingerprint, facts
 
     def _name(self, fingerprint: str | None, package: Path) -> str:
         """Name the facts by all that decides them."""
@@ -152,16 +192,22 @@ class KeptInputs(StatsInputs):
 
     @step("module facts")
     def _read(self, content: dict[str, str | None], file: Path) -> None:
-        """Read each module into the records the walk takes, parsing those alone whose facts file does not hold."""
+        """Read each module into the records the walk takes, parsing those alone whose facts file does not hold and
+        matching the scans that find the same files once."""
         kept = KeptFacts(file)
         every = set(self.modules.values())
         matches: Matches = {}
+        endings = {"": set[str]().union(*self.resources.values())}
         for path in sorted(every - self.records[False].keys()):
             fingerprint, facts = kept.of(self.root, path, content[path])
             found = named_files(facts, self.modules, self.resources)
             unresolved: list[ast.AST] = [ast.Pass()] if facts.computed else []
             self.records[False][path] = (fingerprint, found | every if facts.computed else found, unresolved)
-            self.discovered[path] = scanned(facts.scans, facts.names, self.resources, matches)
+            scans = {alike(scan, facts.names, self.resources) for scan in facts.scans}
+            for scan in scans:
+                if (scan, frozenset()) not in matches:
+                    matches[scan, frozenset()] = found_by(scan, self.resources, endings)
+            self.discovered[path] = scanned(scans, (), self.resources, matches)
         kept.save()
 
     @step("tree hashes")

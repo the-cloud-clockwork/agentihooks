@@ -13,13 +13,12 @@ import time
 from collections.abc import Callable, Generator
 from pathlib import Path
 
-from scripts.platform_compat import fcntl
+from scripts.platform_compat import fcntl, reentrant_file_lock
 
 STATE_FILES = frozenset(
     {
         "state.json",
         "sync-hashes.json",
-        "sync.lock",
         "sync-daemon.pid",
         "sync-daemon.heartbeat",
         ".sync-daemon.singleton.lock",
@@ -265,33 +264,52 @@ def _held(state_dir: Path, wait_s: float) -> Generator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-def run(state_dir: Path, work: Callable[[], None], claude_home: Path | None = None) -> int:
-    """Run *work* under the reinstall lock; with *claude_home*, put the removed install back if it does not finish.
+def _install_lock(state_dir: Path, *, blocking: bool = True) -> contextlib.AbstractContextManager[None]:
+    return reentrant_file_lock(state_dir / "sync.lock", blocking=blocking)
+
+
+def _restore_leftover(state_dir: Path, *, blocking: bool) -> int:
+    if not _manifest(state_dir).exists():
+        return 0
+    with _install_lock(state_dir, blocking=blocking):
+        return _restore(state_dir)
+
+
+def run(
+    state_dir: Path,
+    work: Callable[[], None],
+    claude_home: Path | None = None,
+    after: Callable[[], None] = lambda: None,
+) -> int:
+    """Run *work*, then *after*, under the reinstall lock; with *claude_home*, put the removed install back if *work*
+    does not finish, and hold the install lock from the snapshot until *work* finished or the old install is back.
 
     Any snapshot a killed reinstall left is restored first. Waits at most LOCK_WAIT_S for another reinstall and
     raises LockBusy naming its holder. Returns how many paths the leftover restore put back.
     """
     with _held(state_dir, LOCK_WAIT_S):
-        restored = _restore(state_dir)
+        restored = _restore_leftover(state_dir, blocking=True)
         if claude_home is None:
             work()
-            return restored
-        _take(state_dir, targets(claude_home, state_dir))
-        try:
-            work()
-        except BaseException:
-            _restore(state_dir)
-            raise
-        discard(state_dir)
+        else:
+            with _install_lock(state_dir):
+                _take(state_dir, targets(claude_home, state_dir))
+                try:
+                    work()
+                except BaseException:
+                    _restore(state_dir)
+                    raise
+                discard(state_dir)
+        after()
         return restored
 
 
 def recover(state_dir: Path) -> int:
-    """Restore a snapshot whose reinstall died; a held lock means it is still running and is left alone."""
+    """Restore a snapshot whose reinstall died; while a reinstall or an install runs it is left alone."""
     if fcntl is None or not _manifest(state_dir).exists():
         return 0
     try:
         with _held(state_dir, 0):
-            return _restore(state_dir)
-    except LockBusy:
+            return _restore_leftover(state_dir, blocking=False)
+    except (LockBusy, BlockingIOError):
         return 0

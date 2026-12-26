@@ -225,7 +225,8 @@ def _usable(
             manifest = _manifest(data)
         except UnusableRecord as error:
             raise UnusableRecord(f"Dev run {run['id']}: {error}") from error
-        ended("unpack the record")
+        finally:
+            ended("unpack the record")
         if manifest.get("commit") != graded_head(run):
             print(f"Dev run {run['id']} recorded a manifest for {manifest.get('commit')}, not {graded_head(run)}")
             tally["incompatible"] += 1

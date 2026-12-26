@@ -66,6 +66,7 @@ from scripts.ci_lab import (
     merges,
     metrics,
     mutation_build,
+    old_grades,
     open_pulls,
     pass_times,
     reach,
@@ -108,6 +109,7 @@ from scripts.ci_lab.manifests import (
     load,
     parsed,
 )
+from scripts.ci_lab.measured_times import MeasuredTimes
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -125,6 +127,7 @@ from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, char
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
+from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -737,7 +740,8 @@ def _moved(state: State) -> list[tuple[str, str, str | None]]:
 class _Quiet:
     """What can move a live grade without its document, taken at the revision it was read or stored at: its tier and
     repository, whether a slot waits for the budget, the jobs of its open slots not yet started and started, whether a
-    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final."""
+    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final; and
+    whether a push that named no branch asked for it."""
 
     revision: int
     tier: int
@@ -751,6 +755,7 @@ class _Quiet:
     final: bool
     required: tuple[str, ...]
     scope: str
+    branchless: bool
 
 
 def _quiet(state: State, revision: int) -> _Quiet:
@@ -770,6 +775,7 @@ def _quiet(state: State, revision: int) -> _Quiet:
         final=all(slot.outcome for slot in slots),
         required=tuple(state.required),
         scope=_scope(state),
+        branchless=stale_heads.branchless(state.tier, state.lane, state.head, state.ref),
     )
 
 
@@ -846,12 +852,11 @@ class Unmerged(ValueError):
 class Scheduler:
     """The lab's grading over its store state, verdict store, object store and ports."""
 
-    _swept = False
-
     def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
+        self.times = MeasuredTimes(objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
@@ -868,18 +873,28 @@ class Scheduler:
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
         self.counting: Beside | None = None
+        self._old = old_grades.Sweep(
+            old_grades.Ports(
+                self,
+                self._origins,
+                lambda: {run for run, quiet in self._quiets.items() if quiet.branchless},
+                self._drop_pending,
+                self._forget,
+            )
+        )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
-        push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
-        of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
-        budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
-        grades holding it."""
+        """Run one pass: retire the merge group grades whose merge group was ejected, intake, end the pending mutation
+        units of a dev grade a newer push waits behind, and every pending unit once it is old, release quiet lanes, reap
+        expired leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries,
+        enqueue the held units the budget admits, then advance every live grade, counting each finished job in the most
+        urgent tier of the live grades holding it, and last look at the next old grades until each was looked at
+        once."""
+        self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
-        swept = self._sweep() + merged_retirement.replay(retirement)
+        replayed = merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
@@ -893,13 +908,13 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        with pass_times.part("order"):
+        with pass_times.part("places"):
             places = self.queue.places()
         with pass_times.part("live"):
             live = sorted(self.client.smembers(LIVE))
         for run in live:
             actions.extend(self._advance(run, tiers, places, now_ms))
-        return swept + actions
+        return [*replayed, *actions, *self._old.part()]
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -924,7 +939,9 @@ class Scheduler:
         running_slots: Counter[str] = Counter()
         busy = overdue = 0
         since = now_ms - int(UNIT_ESTIMATE_S * 1000)
-        for job, (slots, leased_ms) in self.queue.slots(self.queue.leased()).items():
+        with pass_times.part("leased slots"):
+            leased = self.queue.slots(self.queue.leased())
+        for job, (slots, leased_ms) in leased.items():
             busy += slots
             overdue += bool(leased_ms) and leased_ms < since
             if job in classes:
@@ -932,8 +949,9 @@ class Scheduler:
                 running[name] += 1
                 running_slots[name] += slots
         ready = now_ms - READY_MS
-        self.queue.prune(ready)
-        offers = self.queue.offers(ready)
+        with pass_times.part("offers"):
+            self.queue.prune(ready)
+            offers = self.queue.offers(ready)
         return Load(
             pending,
             dict(running),
@@ -946,7 +964,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=overdue,
-            image=self.image(),
+            image=pass_times.step("own image")(self.image)(),
         )
 
     @pass_times.step("demand")
@@ -1495,78 +1513,6 @@ class Scheduler:
             self._reached.add((repo, head))
         return True
 
-    @pass_times.step("sweep")
-    def _sweep(self) -> list[str]:
-        """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
-        stale pull request grades when the scheduler holds a listing of the heads still wanted; the listing port is
-        read on that pass, so a scheduler built with no ports builds."""
-        swept, self._swept = self._swept, True
-        if swept:
-            return []
-        wanted = self.ports.wanted
-        return [*self._retire_pushes(), *([] if wanted is None else self._retire_heads(wanted))]
-
-    def _retire_heads(self, wanted: Callable[[str], frozenset[str]]) -> list[str]:
-        """Close every live pull request grade with no grade ref whose head is neither an open pull request head nor
-        a branch head, listing the wanted heads of each such repository once and never asking about one head:
-        the run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
-        grades that head. Its open checks end as cancelled. A listing that fails retires nothing of that repository and is named in
-        the actions, and each listed repository gets one line counting the heads listed, its live pull request
-        grades, the grades retired and the pending units dropped."""
-        origins = self._origins()
-        actions: list[str] = []
-        heads: dict[str, frozenset[str]] = {}
-        for repo in stale_heads.repositories(origins):
-            try:
-                heads[repo] = wanted(repo)
-            except OSError as error:
-                actions.append(f"cannot list the wanted heads of {repo}: {error}")
-        gone = stale_heads.stale(origins, heads)
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        units: defaultdict[str, int] = defaultdict(int)
-        for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
-            reason = f"{head} is no branch head or open pull request head of {repo}"
-            refused = retired_checks.cancel(self, run, reason, gone)
-            self._forget(run)
-            units[repo] += len(dropped)
-            actions += [f"retired {run}: {reason}, dropped {len(dropped)} pending units", *refused]
-        return [*actions, *(stale_heads.listed(repo, len(heads[repo]), origins, gone, units[repo]) for repo in heads)]
-
-    def _retire_pushes(self) -> list[str]:
-        """Drop every waiting promotion head and close every live promotion grade a push that named no branch asked
-        for, which holds its own head as its lane and no grade ref: the run is forgotten and the pending jobs of its
-        head are dropped unless another live grade grades that head. Its open checks end as cancelled. Each promotion grade
-        document is read alone, once: of a grade it retires only the head is kept, and of a grade it keeps the summary
-        at the revision stored before the read. One line counts the waiting heads dropped, the grades retired and the
-        pending units dropped; a pass that finds none adds no line."""
-        held = {name: json.loads(raw) for name, raw in self.client.hgetall(WAITING).items()}
-        waiting = sorted(
-            name
-            for name, entry in held.items()
-            if stale_heads.branchless(
-                entry["request"]["tier"], entry["lane"], entry["request"]["head"], entry.get("ref", "")
-            )
-        )
-        if waiting:
-            self.client.hdel(WAITING, *waiting)
-        origins = self._origins()
-        revisions = self.client.hgetall(REVISIONS)
-        gone: dict[str, str] = {}
-        for run in sorted(origins):
-            grade = self.grade(run) if origins[run]["tier"] == Priority.PROMOTION else None
-            if grade is not None and stale_heads.branchless(grade.tier, grade.lane, grade.head, grade.ref):
-                gone[run] = grade.head
-            elif grade is not None:
-                self._quiets[run] = _quiet(grade, _revision(revisions, run))
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        dropped, refused = 0, list[str]()
-        for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
-            refused += retired_checks.cancel(self, run, "the push that asked for it named no branch", gone)
-            self._forget(run)
-        return [stale_heads.unbranched(len(waiting), len(gone), dropped), *refused] if waiting or gone else []
-
     @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:
         """Resolve the test merge GitHub built for a pull request or hotfix request that is not a plant: with the
@@ -1816,7 +1762,7 @@ class Scheduler:
         load = self.load(now_ms)
         room = load.slots_free - sum(load.pending_slots.values())
         admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
-        for state in filter(None, map(self.grade, admissible)):
+        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
                 if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
@@ -1829,16 +1775,16 @@ class Scheduler:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
+                enqueue = pass_times.step("enqueue")(self.queue.enqueue)
                 if prompt:
                     needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
-                    self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
+                    enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
                     priority = int(Priority.PULL_REQUEST)
-                    self.queue.enqueue(
-                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
-                    )
+                    enqueue(spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit)
                 if (state.repo, state.head) in self._reached:
-                    self.queue.demote(state.head)
+                    with pass_times.part("demote"):
+                        self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
@@ -1872,6 +1818,7 @@ class Scheduler:
             if state.tier == Priority.QUEUE and state.conclusion == "success":
                 self.client.set(f"{TREES}{state.repo}|{state.tree}", run)
             evidence.record(self.objects, _evidence(state))
+            self.times.save(_slug(state.repo))
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
             actions += [f"completed {run} {state.conclusion}", *told]
@@ -1928,10 +1875,10 @@ class Scheduler:
     @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
-        rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
-        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
-        on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
-        ones. Return whether the verdict is flaky."""
+        rows once as JSON lines in its flakes object, keep the times a passed test unit measured, and note the files
+        its batch opened outside the repository's manifest under the manifest commit the grade keyed on; a lost or
+        unrun job is no verdict. A job that passes on a rerun after a failed run kept flake rows is flaky, and its
+        report's own flake rows win over the kept ones. Return whether the verdict is flaky."""
         if job.outcome in UNSTORED or uploaded is None:
             return False
         report, log = uploaded
@@ -1940,6 +1887,8 @@ class Scheduler:
         flaky = passed and (bool(report.get("flaky")) or bool(kept))
         verdict = Verdict(job.unit.kind, job.unit.key, passed, flaky, float(report.get("seconds", 0.0)))
         self.store.put(verdict, report, log)
+        if passed and job.unit.kind == expand_tests.KIND:
+            self.times.note(_slug(state.repo), report.get("durations", {}))
         flakes = report.get("flakes") or kept
         if verdict.flaky and flakes:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
@@ -2181,6 +2130,7 @@ class MirrorExpander:
         self.lab = lab
         self.served: tuple[str, ...] = ()
         self.builds = mutation_build.Builds()
+        self.measured: Callable[[str], Mapping[str, float]] = lambda slug: {}
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2431,9 +2381,12 @@ class MirrorExpander:
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
-            durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
+            listed_times: dict[str, float] = json.loads(contents.get(DURATIONS, b"{}"))
+            durations = {**listed_times, **self.measured(_slug(request.repo))}
+            former = self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
+            with kept_in(self.builds.walks):
+                suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
@@ -2595,7 +2548,7 @@ class MirrorExpander:
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
-        with self._checkout(mirror, reading) as root:
+        with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
             found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
@@ -2634,7 +2587,7 @@ class MirrorExpander:
         mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            with self._checkout(mirror, reading) as root:
+            with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
                 with pass_times.part("manifest search"):
@@ -2781,6 +2734,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
+    expander.measured = scheduler.times.of
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")

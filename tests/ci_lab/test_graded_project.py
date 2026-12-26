@@ -5,7 +5,9 @@ from pathlib import Path
 import coverage
 import pytest
 
-from scripts.ci_lab import run_tests
+from scripts.ci_lab import run_tests, venvs
+from scripts.feature_checks import lab_finder_depth
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, _venv, bubblewrap
 
 __all__ = ["bubblewrap"]
@@ -80,6 +82,30 @@ def test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it(tm
     verdict = run_tests.run((test,), _tree(tmp_path / "tree", files), venv, 1, _lab(tmp_path, _manifest({}), {}))
 
     assert (verdict.outcome, verdict.attempts) == ("passed", 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+def test_the_registered_check_tells_the_depth_the_finder_fills_whatever_the_session_adds_to_the_module_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "scripts" / "lab").mkdir(parents=True)
+    (tmp_path / "scripts" / "__init__.py").touch()
+    (tmp_path / "scripts" / "lab" / "__init__.py").touch()
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    assert fresh_proof.CHECKS["lab-finder-as-editable-install"] is lab_finder_depth.as_an_editable_install
+    assert lab_finder_depth.as_an_editable_install()
+
+
+@pytest.mark.feature("lab-unit-imports-graded-project")
+@pytest.mark.parametrize("depth", [2, 4], ids=["no child", "any depth"])
+def test_the_registered_check_fails_once_the_finder_fills_less_or_more(
+    monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    source = venvs.FINDER_SOURCE.replace("len(parts) < 3", f"len(parts) < {depth}")
+    assert source != venvs.FINDER_SOURCE
+    monkeypatch.setattr(venvs, "FINDER_SOURCE", source)
+    assert not lab_finder_depth.as_an_editable_install()
 
 
 NAMED = """import subprocess

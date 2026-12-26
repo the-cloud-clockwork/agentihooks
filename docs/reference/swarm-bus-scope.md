@@ -117,7 +117,7 @@ edit its marker.
 | `AGENTIHOOKS_BUS_SCOPED=1` | `hive invite` and `hive join`, when the grant is scoped | Routes every queue, dead letter and event call to the swarm's own streams; state is reached through `for_swarm(<swarm>)`, and the root bus opens no state bucket |
 | `AGENTIHOOKS_BUS_BIND=1` | hive members | Binds existing streams and consumers instead of creating them; members hold no stream create grant |
 | `AGENTIHOOKS_BUS_REPLICAS` | the hub, on a NATS cluster | Creates every stream and bucket at this replica count (default 1) and raises existing streams below it in place at start, never lowering one |
-| `AGENTIHOOKS_BUS_COPIED_STORES` | the hub and every process that creates a state store, on a cluster of three servers or more | Creates the named state stores, such as `inbox,names`, with three replicas (default none); one that exists keeps its count, and queues, events, records and restores ignore the list |
+| `AGENTIHOOKS_BUS_COPIED_STORES` | the hub and every process that creates a state store, on a cluster of three servers or more | Creates the named state stores, such as `inbox,names`, with three replicas (default none); one that exists keeps its count, and queues, events and records ignore the list. A restore from a backup follows it while three servers are up |
 
 The hub reads the same variables. Set `AGENTIHOOKS_BUS_SCOPED=1` on the hub, without `AGENTIHOOKS_BUS_BIND`, once
 any member is scoped: it then creates each swarm's streams and reads the legacy ones beside them. Without it the hub
@@ -632,6 +632,23 @@ A `swarm-hive` credential signed before the user was retired stays valid until i
 only stops new signing. To revoke it, list the user under `retired` in the same file with the OpenBao record to
 delete, then rerun `agentihooks hive nats-trust`: its key joins the shared NATS revocation hash and its record is
 deleted. antoncore lists no `retired` entry for `swarm-hive` yet.
+
+## A server leaves the group
+
+A NATS server whose pod is gone still counts in the group of servers that must agree. `agentihooks hive
+nats-remove-server NAME` reads whether the stopped server can leave, prints the group and every reason against it, and
+changes nothing. With `--confirm NAME` it reads all of it again and sends one removal within a second of that reading.
+
+It refuses while the values files of the dev and the released branch differ or still run the server, while the server
+answers or the group does not show it as stopped, while another server or any copy of a stream or a consumer is not
+level, while anything names the server or stands on it alone, when the group would not be the three servers of the
+values file, when the leader's answer gives the server's name and number to different members or knows the number alone
+because the leader restarted since, and while a backup named with `--backup NAME SCHEDULE` runs or starts about now. An answer that does not
+come is a refusal. It signs in with the system login of the hub signer record, and reads the names of the streams and
+consumers with a login of the swarm account that it signs for itself and that may read nothing else.
+
+The way back: the servers refuse a removed server for five minutes. After that it joins again on its old disk once its
+pod runs, so its disk stays for seven days. A removal without an answer is never sent again: read the group first.
 
 ## The grant check
 

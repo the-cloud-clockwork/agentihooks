@@ -351,7 +351,7 @@ def fence(redis: "StoreClient", local_id: str, runtime: "LocalHerdrRuntime") -> 
 
 
 def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str, stop: threading.Event) -> None:
-    from scripts.hive import headroom, orders
+    from scripts.hive import front_beat, headroom, orders
     from scripts.hive.daemon_failures import lost
     from scripts.storage.errors import StoreError
 
@@ -372,6 +372,10 @@ def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str,
         except (StoreError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
+        try:
+            front_beat.renew(redis, local_id)
+        except (StoreError, OSError, RuntimeError, ValueError, KeyError, TypeError, StateConflict, *lost()) as exc:
+            print(f"hive front door lease not renewed ({type(exc).__name__}: {exc})", file=sys.stderr)
         try:
             emit_presence(redis, local_id, now_ms)
         except Exception as exc:

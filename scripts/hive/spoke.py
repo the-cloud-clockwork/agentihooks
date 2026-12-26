@@ -82,7 +82,7 @@ def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
 
 
-def _pending_key(named: list[str], pod: str) -> str:
+def reservation_key(named: list[str], pod: str) -> str:
     return hashlib.sha256(json.dumps([*named, pod] if pod else named).encode()).hexdigest()
 
 
@@ -183,8 +183,8 @@ class Spoke:
         source = readiness.Source()
         self.view = view or (lambda: source.snapshot(config.swarm.slug))
         named = [config.swarm.slug, config.lane, config.hive]
-        self._pending_key = _pending_key(named, pod_identity.name())
-        self._unnamed_key = _pending_key(named, "") if pod_identity.enabled() else ""
+        self._pending_key = reservation_key(named, pod_identity.name())
+        self._unnamed_key = reservation_key(named, "") if pod_identity.enabled() else ""
 
     def _measure(self) -> dict | None:
         sample = headroom.measure(time.time_ns() // 1_000_000, previous=self._previous)
@@ -299,7 +299,7 @@ class Spoke:
     def _clear_pending(self, revision: int) -> None:
         self.bus.state("spoke-pending").update(self._pending_key, b"{}", revision)
 
-    def _waiting(self, prior: dict[str, Any]) -> str | None:
+    def _waiting(self, event: Envelope, prior: dict[str, Any]) -> str | None:
         state = prior.get("state")
         if state not in ("claimed", "launching", ASKED):
             return None
@@ -309,7 +309,33 @@ class Spoke:
         if state == "launching":
             return "uncertain"
         pod = pod_identity.named(prior)
-        return None if pod and presence.pod_lost(self.bus, hive or "", pod, now) else "busy"
+        if pod and presence.pod_lost(self.bus, hive or "", pod, now):
+            return None
+        if now - prior.get("at", 0) < self.config.policy.ack_wait_ms or self._reserved(event, prior):
+            return "busy"
+        swarm, lane = self.config.swarm.slug, self.config.lane
+        print(
+            f"hive spoke for swarm {swarm} lane {lane} ends the claim hive {hive} left on {event.key} "
+            "with no reservation",
+            file=sys.stderr,
+        )
+        return None
+
+    def _reserved(self, event: Envelope, prior: dict[str, Any]) -> bool:
+        """Whether the hive that wrote the claim still holds the reservation it recovers that claim from, under its key
+        without a pod or that of the pod on the claim or of the pod that beat last, which may have adopted it. The key
+        without a pod is read first, because an adoption writes the pod's key before it clears that one."""
+        hive: str = prior.get("owner") or ""
+        beat = self.bus.state(presence.BUCKET).get(hive)
+        last: dict[str, Any] = json.loads(beat.value) if beat else {}
+        named = [self.config.swarm.slug, self.config.lane, hive]
+        pending = self.bus.state("spoke-pending")
+        for pod in sorted({"", *(str(record.get(pod_identity.FIELD) or "") for record in (prior, last))}):
+            entry = pending.get(reservation_key(named, pod))
+            held = json.loads(entry.value) if entry else {}
+            if held and claim_key(Envelope.from_dict(held["event"])) == claim_key(event):
+                return True
+        return False
 
     def _own(self, claim: dict[str, Any]) -> bool:
         """Whether this pod wrote the claim, or its hive did before it named its pods."""
@@ -399,7 +425,7 @@ class Spoke:
             delivery.ack()
             self._report_launch(event, json.loads(entry.value).get("launch") if entry else None)
             return "started"
-        if waiting := self._waiting(prior):
+        if waiting := self._waiting(event, prior):
             delivery.nak(self.config.policy.ack_wait_ms)
             return waiting
         if prior.get("state") == "dead":
@@ -409,7 +435,8 @@ class Spoke:
         if entry and prior["state"] not in ("ready", "claimed", "launching", ASKED, "withdrawn"):
             delivery.nak(self.config.policy.ack_wait_ms)
             return "busy"
-        value = json.dumps({"owner": self.config.hive, **pod_identity.own(), "state": "claimed"}).encode()
+        mark = {"owner": self.config.hive, **pod_identity.own(), "state": "claimed", "at": self.clock()}
+        value = json.dumps(mark).encode()
         try:
             revision = claims.update(key, value, entry.revision) if entry else claims.create(key, value)
         except StateConflict:

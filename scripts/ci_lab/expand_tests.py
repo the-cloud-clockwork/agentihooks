@@ -21,8 +21,8 @@ from typing import Any, NamedTuple
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.pass_times import part, step
+from scripts.ci_lab.sources import Sources, folder
 from scripts.ci_lab.units import Unit
-from scripts.ci_mutation import scope
 
 LEFT_OUT = ("docker", "network")
 PYTEST_INVOCATION = (
@@ -68,11 +68,6 @@ def _cached_blob(tree: Mapping[str, bytes], path: str, cache: dict[str, str | No
     return cache[path]
 
 
-def _text(content: bytes) -> str:
-    """Return a source file's text the way the manifest's change reader decodes it."""
-    return content.decode(errors="replace")
-
-
 def is_test_module(path: str) -> bool:
     """Return whether a path is a pytest test module under the test tree."""
     return path.startswith("tests/") and path.endswith(".py") and PurePosixPath(path).name.startswith("test_")
@@ -88,7 +83,7 @@ def _shared(path: str) -> bool:
     return path.endswith(".py") and not path.startswith(dep_manifest.MEASURED) and not is_test_module(path)
 
 
-def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str]:
+def _reached(tree: Mapping[str, bytes], path: str, reached: set[str], sources: Sources) -> set[str]:
     """Return the test tree modules a test module reaches through its imports, added to the modules already reached.
 
     The manifest records no test module another test module imports, since an import's own read is not a test read.
@@ -97,24 +92,24 @@ def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str
         return reached
     reached.add(path)
     try:
-        names = scope.imported_names(_text(tree[path]), PurePosixPath(path).parent.parts)
+        names = sources.imports(tree[path], PurePosixPath(path).parent.parts)
     except SyntaxError:
         return reached
     for name in names:
         module = f"{name.replace('.', '/')}.py"
         if module.startswith("tests/"):
-            _reached(tree, module, reached)
+            _reached(tree, module, reached, sources)
     return reached
 
 
-def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | None]:
+def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes], sources: Sources) -> list[str | None]:
     """Return the hash of every manifest unit in the tree, None for a unit the tree no longer holds."""
     pairs = [name.split("::") for name in units]
-    sources = {path: _text(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
-    hashes = {path: dep_manifest.unit_hashes(source) for path, source in sources.items()}
+    found = {path: sources.functions(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
+    hashes = {path: functions for path, (functions, _) in found.items()}
     ambient = {
-        path: {name: hashes[path][name] for name in dep_manifest.ambient_units(source) if name in hashes[path]}
-        for path, source in sources.items()
+        path: {name: functions[name] for name in names if name in functions}
+        for path, (functions, names) in found.items()
     }
     keys: list[str | None] = []
     for path, unit in pairs:
@@ -127,16 +122,15 @@ def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | No
     return keys
 
 
-def _loaded_key(loading: Sequence[str], tree: Mapping[str, bytes]) -> str:
+def _loaded_key(loading: Sequence[str], tree: Mapping[str, bytes], sources: Sources) -> str:
     """Return the hash of what the measured trees run while their modules load: their module level code, class bodies
     and the functions the manifest saw run then. A test can read its result without running a line of it."""
     keys: dict[str, str] = {}
     functions = set(loading)
     for path, content in tree.items():
         if path.startswith(dep_manifest.MEASURED) and path.endswith(".py"):
-            source = _text(content)
-            ambient = dep_manifest.ambient_units(source)
-            for name, value in dep_manifest.unit_hashes(source).items():
+            hashes, ambient = sources.functions(content)
+            for name, value in hashes.items():
                 if name in ambient or f"{path}::{name}" in functions:
                     keys[f"{path}::{name}"] = value
     return _digest(keys)
@@ -157,8 +151,10 @@ def fingerprints(
 
     The tree maps every tracked path to its blob content, hashed at most once per call. The invocation is the
     interpreter and pytest arguments the executor runs, without its slot count. Inputs the manifest does not record,
-    such as the clock, the network and environment variables, are not keyed.
+    such as the clock, the network and environment variables, are not keyed. What is read from a source file is kept
+    where `sources.kept_in` around the call says.
     """
+    sources = Sources(folder())
     cache: dict[str, str | None] = {}
     shared = _digest(
         {
@@ -171,12 +167,13 @@ def fingerprints(
     measured = _digest({path: _cached_blob(tree, path, cache) for path in tree if path.startswith(BROAD_TREES)})
     names: list[str] = manifest["units"]
     with part("source hashes"):
-        units = _unit_keys(names, tree)
+        units = _unit_keys(names, tree, sources)
     with part("loaded code"):
-        loaded = _loaded_key(manifest["loading"], tree) if "loading" in manifest else None
+        loaded = _loaded_key(manifest["loading"], tree, sources) if "loading" in manifest else None
     with part("test imports"):
         owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
-        reached = {own: _reached(tree, own, set()) for own in owns}
+        reached = {own: _reached(tree, own, set(), sources) for own in owns}
+        sources.save()
     keys: dict[str, str] = {}
     with part("test digests"):
         for test, record in manifest["tests"].items():
@@ -260,10 +257,11 @@ def unlisted_test_hashes(manifest: Mapping[str, Any], tree: Mapping[str, bytes])
     for such a module and of each test tree module either imports, and while there is such a module, of every file
     under the measured and test trees, since the manifest records no file a test it never ran reads."""
     reached: set[str] = set()
+    sources = Sources()
     for path in unlisted_modules(manifest, tree):
         for parent in PurePosixPath(path).parents:
-            _reached(tree, (parent / "conftest.py").as_posix(), reached)
-        _reached(tree, path, reached)
+            _reached(tree, (parent / "conftest.py").as_posix(), reached, sources)
+        _reached(tree, path, reached, sources)
     if reached:
         reached.update(path for path in tree if path.startswith(BROAD_TREES))
     return {path: hashlib.sha256(tree[path]).hexdigest() for path in reached}

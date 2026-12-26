@@ -272,8 +272,11 @@ A refused login comes first, then the one that ends first. One slot is renewed a
 hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
 
 A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
-variable its server refers to, and the command of that server on the `PATH`. Before the sign in the process takes a
-newer login another machine stored, and then leaves the slot alone.
+variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
+clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
+in the Windows folder `/mnt/c/Windows/System32`. When the table names the account and one of them is still missing, each
+check writes one line to `login-check.log` with the slot and the names of what is missing, never a value. Before the
+sign in the process takes a newer login another machine stored, and then leaves the slot alone.
 
 The Swarm page shows the end date, the last try and its result for each slot in the Hives panel, from what each hive
 reports, and `--list` shows them for this machine.

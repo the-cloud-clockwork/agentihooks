@@ -12,9 +12,11 @@ from typing import Any
 
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
+from scripts.ci_lab.joined_writes import Joined
 from scripts.ci_lab.outcomes import LOST
-from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
+from scripts.ci_lab.turn_times import Holds
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -165,22 +167,23 @@ class Queue:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.turn, self.offering = Lock(), Lock()
+        self.joined = Joined(Holds(lambda: client.exists(_key("seq"))))
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._checked = ""
-        self._enqueue = Change(client, queue_steps.enqueue, self.turn)
-        self._drop = Change(client, queue_steps.drop, self.turn)
-        self._retire = Change(client, queue_steps.retire, self.turn)
-        self._claim = Change(client, queue_steps.claim, self.turn)
-        self._extend = Change(client, queue_steps.extend, self.turn)
-        self._crash = Change(client, queue_steps.crash, self.turn)
-        self._finish = Change(client, queue_steps.finish, self.turn)
-        self._reap = Change(client, queue_steps.reap, self.turn)
-        self._retry = Change(client, queue_steps.retry, self.turn)
+        self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.joined)
+        self._drop = Change(client, queue_steps.drop, self.turn, self.joined)
+        self._retire = Change(client, queue_steps.retire, self.turn, self.joined)
+        self._claim = Change(client, queue_steps.claim, self.turn, self.joined)
+        self._extend = Change(client, queue_steps.extend, self.turn, self.joined)
+        self._crash = Change(client, queue_steps.crash, self.turn, self.joined)
+        self._finish = Change(client, queue_steps.finish, self.turn, self.joined)
+        self._reap = Change(client, queue_steps.reap, self.turn, self.joined)
+        self._retry = Change(client, queue_steps.retry, self.turn, self.joined)
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
-        self._demote = Change(client, queue_steps.demote, self.turn)
+        self._demote = Change(client, queue_steps.demote, self.turn, self.joined)
 
     def enqueue(
         self,
@@ -233,7 +236,7 @@ class Queue:
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             self._enqueue(keys=keys, args=[job, head, rank, lag, *fields], client=pipe)
 
-        return self._in_steps([*named], one, transaction=False)
+        return self._in_steps("enqueue", [*named], one, transaction=False)
 
     def supersede(self, head: str) -> list[str]:
         """Remove the head's pending jobs; its leased jobs run to completion."""
@@ -248,30 +251,32 @@ class Queue:
 
     def _dropped(self, head: str, jobs: Sequence[str]) -> list[str]:
         keys = [_key("pending"), _head(head, "pending")]
-        return self._in_steps(jobs, lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe))
+        return self._in_steps(
+            "drop", jobs, lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
+        )
 
     def retire(self, jobs: Sequence[str]) -> list[str]:
         def one(job: str, pipe: Any) -> None:
             keys = [_job(job), _key("pending"), _head(job.partition(":")[0], "pending")]
             self._retire(keys=keys, args=[job], client=pipe)
 
-        return self._in_steps(sorted(set(jobs)), one)
+        return self._in_steps("retire", sorted(set(jobs)), one)
 
     def retain(self, jobs: Sequence[str]) -> None:
-        self._in_steps(jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
+        self._in_steps("retain", jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
 
     def _in_steps(
-        self, jobs: Sequence[str], stage: Callable[[str, Any], object], transaction: bool = True
+        self, name: str, jobs: Sequence[str], stage: Callable[[str, Any], object], transaction: bool = True
     ) -> list[str]:
-        """Stage a change of each job, STEP jobs a pipeline; return the jobs whose change answered yes. One
-        transaction may change 1,000 records on NATS, and dropping STEP jobs of a head changes at most 914. Enqueuing
-        them may change more, so it opens none and each job stands for itself."""
+        """Stage a change of each job, STEP jobs a pipeline, each holding the turn under the name; return the jobs
+        whose change answered yes. One transaction may change 1,000 records on NATS, and dropping STEP jobs of a head
+        changes at most 914. Enqueuing them may change more, so it opens none and each job stands for itself."""
         changed: list[str] = []
         for some in batched(jobs, STEP):
             pipe = self.client.pipeline(transaction=transaction)
             for job in some:
                 stage(job, pipe)
-            with self.turn:
+            with self.joined.holds.taken(self.turn, name), part("queue write"):
                 answers = pipe.execute()
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
@@ -290,7 +295,7 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
             self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
-        with self.turn:
+        with self.joined.holds.taken(self.turn, "demote"):
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
 
@@ -378,11 +383,14 @@ class Queue:
         """Return where the pending jobs stand now. A record lost while its job stays pending or leased changes neither,
         so each call also reads the state of the next CHECKED of those jobs by name, all of them when there are no
         more, and names the ones with no record."""
-        pending = frozenset(self.pending())
-        names = sorted(pending.union(self.leased()))
+        with part("pending names"):
+            pending = frozenset(self.pending())
+        with part("leased names"):
+            names = sorted(pending.union(self.leased()))
         looked = names[bisect_right(names, self._checked) :][:CHECKED] or names[:CHECKED]
         self._checked = looked[-1] if looked else ""
-        states = self.states(looked) if looked else []
+        with part("checked records"):
+            states = self.states(looked) if looked else []
         return Places(pending, frozenset(job for job, state in zip(looked, states) if state is None))
 
     def stand(self, waiting: Sequence[str], started: Sequence[str], places: Places) -> bool:

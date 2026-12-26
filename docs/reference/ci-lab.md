@@ -109,8 +109,10 @@ process per processor, so a node with more of them needs a new reading. A worker
 GiB and so runs up to three lint units at a time. The 254 Semgrep units read live in one hour of 26 December 2026 held
 at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
 measured figure, and a worker runs two of them, or one beside two lint units. The own rules scan starts about one
-process per processor too, so a node with more than 32 needs a new reading. The test count held 1985 MiB at most, over
-only 16 readings, too few for a charge of its own.
+process per processor too, so a node with more than 32 needs a new reading. The test count held 1995 MiB at most in
+about 41 units read over three hours of that day, so its 3 GiB leave a margin of 1077 MiB, about half the measured
+figure as for lint; a charge of 2.5 GiB would only let one lint unit run beside it. Whole worker pods held at most 2958
+MiB resident of their 4096 in the 90 minutes to 19:26 UTC, with two Semgrep units allowed on one.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
@@ -2691,20 +2693,26 @@ A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that name
 the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. The line ends with the seconds that stand in no
-step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the retirement on the
-first pass, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
+step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the look at the
+old grades that ends each pass until it is through, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
+Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `records` and `leased slots` name the reads
+that tell the free slots, `offers` the old offers of workers removed and the rest read, `own image` the scheduler's image
+asked of its pod, `held grades` the grades read, `enqueue` the units written and `keep` the grades stored. `queue write` is the time the store takes for the writes of units, wherever a pass makes them, so `enqueue` less
+its writes is the wait for the turn and the preparation. `demote` moves the units of a merged group back. `places`
+holds `pending names`, `leased names` and `checked records`.
+
 `settled` asks for each live grade whether it has anything to advance (`Queue.stand`). The pass reads the pending order
-once, under `order`, after it admitted units, and each grade with open units reads the leased jobs. A
+once, under `places`, after it admitted units, and each grade with open units reads the leased jobs. A
 waiting unit stands where the grade left it while it is pending, a started one while it is pending or leased. One in
 neither finished, was lost or is gone, so its grade is read and advanced. A unit leased and finished between the two
 reads moves its grade in the next pass. A record lost while its unit
-still waits or runs changes neither read, so `order` also reads the state of the next `queue.CHECKED` (200) of those
+still waits or runs changes neither read, so `places` also reads the state of the next `queue.CHECKED` (200) of those
 units each pass (`Queue.places`) and moves the grade of one that has none.
 
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
@@ -2720,9 +2728,21 @@ Each lease call of a worker prints one line on stderr once it is answered (`scri
 the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
 pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
 themselves. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
-capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim. The call
-ends on full slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name
-of the error it raised.
+capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim; `room`
+counts the walks that stopped at a large unit the worker keeps room for. A call that granted units names them at its end
+by class, kind, the job of a static one and charge: `granted 2: 2 promotion test at 1024 MiB`. The call ends on full
+slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name of the error
+it raised.
+
+Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
+queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand over between threads took 4 ms, a store
+read 210 ms`. A write that holds the turn does little more than wait for those two, so they tell a busy process from a
+slow store.
+
+Claims, renewals, finishes and the other single writes that wait for that turn at the same time are stored as one step
+(`scripts.ci_lab.joined_writes`), at most 32 of them, and the line above names such a step `5 together`. Each write sees
+the changes of those before it and gets its own answer. A write that breaks fails alone and the others are stored by
+themselves. A step whose answer is lost fails all its writes, because it may be stored.
 
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
@@ -3103,34 +3123,37 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   trust list and the shadow recorder stay those of the repository `CI_LAB_REPOSITORY` names.
 - A push that named no branch gets no promotion grade. Intake holds no head of the promotion class
   that has no grade ref and whose lane is its own head, and prints `ignored <head>: a push that
-  named no branch asks for no grade`. On its first pass a scheduler retires what is stored that
-  way: `Scheduler._retire_pushes` drops every such waiting head, forgets every such live grade and
-  drops the pending units of that head unless another live grade grades it. It reads each promotion
-  grade document once, one at a time: of a grade it retires it keeps only the head, and of a grade
-  it keeps it holds the summary at the revision stored before the read, so the same pass reads that
-  grade again only when another writer stored it in between. The open check runs of each grade it
+  named no branch asks for no grade`. A restarted scheduler retires what is stored that way:
+  `scripts.ci_lab.old_grades.Sweep` drops every such waiting head at the end of the first pass,
+  forgets every such live grade and drops the pending units of that head unless another live grade
+  grades it. It reads the lane from the summary the pass already took of each live grade, so it
+  reads no document of a grade it keeps. The open check runs of each grade it
   forgets end as `cancelled`. One
   line counts them, `retired the promotion grades of pushes that named no branch: <n> waiting heads
   dropped, <n> live grades retired, <n> pending units dropped`, and a pass that finds none prints
   no line.
-- On its first pass a scheduler retires the stale grades a restart finds live. For each repository
-  with a live pull request grade that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
+- A restarted scheduler retires the stale grades it finds live, after it read its new heads. The
+  same `Sweep` runs at the end of each pass over the grades that were live before the first one:
+  eight a pass, or a tenth of them when that is more, the grades of one head together, so it looks
+  at each once and is through within ten passes. A grade started later is not looked at. For each repository
+  with a pull request grade in the part that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
   reads the open pull request heads and the heads of the plant branches through the lab App: two
   paged listings, 100 open pull requests a page, each followed through its `next` links and
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
   two pages moves a later one out of a single reading. After them it reads the head of every branch
   once, from one `git ls-remote` of the branches: git answers them all at one time, and the
-  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. `Scheduler._retire_heads` then forgets
+  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. The part then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
-  repository one line counting the heads listed, its live pull request grades, the grades retired
-  and the pending units dropped. When GitHub refuses a page, a listing is longer than 50 pages,
+  repository one line counting the heads listed, the pull request grades looked at, the grades
+  retired and the pending units dropped. Each part lists its repositories again, so a head wanted again
+  before its part keeps its grade. When GitHub refuses a page, a listing is longer than 50 pages,
   a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a
-  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the pass
-  retires nothing of that repository and prints `cannot list the wanted heads of <repo>`; later
-  passes do not list again. A head pushed with a signed notice and no pull request keeps its grade
+  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the part
+  retires nothing of that repository and prints `cannot list the wanted heads of <repo>`, and its
+  grades are not looked at again. A head pushed with a signed notice and no pull request keeps its grade
   through a restart while a branch still names it.
 
 Known limits: a rerequested check run and a signed notice name no lane, so such a head still has
@@ -3717,9 +3740,9 @@ and both passed in
 ### Test units
 
 `scripts.ci_lab.expand_tests.units` turns the dependency manifest into test units of kind `test`:
-one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) from the head's
-`.test_durations`. Each unit's key is `digests.test_key` over its tests' fingerprints on the head
-tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
+one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) by the seconds of each
+test: the ones the lab measured itself, and the head's `.test_durations` for a test it never measured.
+Each unit's key is `digests.test_key` over its tests' fingerprints on the head tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
 list), the pytest invocation and the toolchain. The expander reads every head file in one
 `git cat-file --batch` for the fingerprints, and `fingerprints` hashes each tree file at most once
 per call, however many tests open, own or reach it.
@@ -3728,19 +3751,24 @@ A batch starts as one test file. A file is split only when its tests' summed dur
 seconds and none of its tests carries an xdist group. `expand_tests._parts` then deals its tests,
 longest first, each to the lightest part, and keeps the smallest part count from two up whose
 parts each fit 60 seconds; when no count below the file's test count fits, every test is its own
-batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
-`.test_durations` file expands with no durations, so each of its test files is one batch.
+batch. A test with neither time counts 0 seconds, and a head whose tests all lack one expands with no
+durations, so each of its test files is one batch.
 
 On a promotion or backfill head `expand_tests.joined` then puts whole files, in path order, into one unit while their
-summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test that
-`.test_durations` does not list counts the mean of the listed ones, and with no durations nothing is joined. The parts
+summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test with
+neither time counts the mean of the known ones, and with no durations nothing is joined. The parts
 of a split file, a file over 60 seconds and a module that changed since the manifest stay units of their own. A merge
 group or plant head joins nothing, since it picks units by the files they hold. Starting a unit costs about 9 seconds
 beside its tests, measured on 111 units of 26 December 2026 ([issue
 17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
-tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
-many files are missing from them. Leave out the test names shaped like a credential, which `tests/test_shards.py`
-refuses in a stored file.
+tests.
+
+`scripts.ci_lab.measured_times.MeasuredTimes` keeps the seconds of each test per repository. The scheduler takes them
+from the `durations` of a passed test unit's report, saves them when a grade completes to
+`lab/times/<owner>--<name>/<save>.json`, two saves at most, and reads the last one after a restart. A kept time moves
+only to one more than twice or less than half of it and over 0.25 seconds away: a unit cut anew has another key and
+loses its cached verdict, so the small swings of every run may not reach the cut. Nobody has to refresh
+`.test_durations` for the lab; it answers for a test the lab never measured.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
@@ -4453,7 +4481,6 @@ On a pull request into `dev` listing each gate gives:
 | A gate whose job has a step in `static_gate_exclusions.json`, which names none now | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
-| `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
 | `mutation` | `skipped` | Red unless the mutation shard [runs inline](mutation-gate.md#when-the-shard-runs-inline) |
 
 A merge group grade reads `lab.queue.authoritative` and posts `lab/<gate>` only for listed gates
@@ -4737,6 +4764,7 @@ PY
 | `lab/stats-records/<digest>.json.gz` | A worker, through a [signed URL](#shared-stats-records) | One mutation stats record with the parts it refers to, as gzip JSON |
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
+| `lab/times/<owner>--<name>/<save>.json` | The scheduler, when a grade completes and a kept time moved; the last two saves stay | The seconds the lab measured per test, which cut the next [test units](#test-units) |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
 | `lab/uploads/<job>/failed.jsonl` | The scheduler, before a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or the scheduler drops it | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
@@ -5011,10 +5039,18 @@ other content is never used. The pod keeps the newest four.
 A walk over other content parses only the files that changed. The runner keeps what the walk reads from each source file
 (its imports, its text constants, its folder scans and whether it loads a module under a computed name) as a line of
 `modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
-What those facts mean in a tree is worked out on every walk. A line that cannot be read is made again. The file keeps to
-64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
-(`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
-8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+What those facts mean in a tree is worked out on every walk, where folder scans that find the same files are matched
+once: the folders the tree holds, whether the scan lists modules and its pattern decide what it finds. A pattern that
+names no folder of the tree is tried only on the files that end as it does. A line that cannot be read is made again.
+The file keeps to 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used
+for seven days (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files
+took 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+
+Keying the tests of a head reads the hashes of the functions, the class names and the imports of every source file the
+manifest names (`scripts.ci_lab.sources`). The scheduler keeps them the same way, as lines of `sources.facts` in the
+`walks` folder below, under the file's content, the package its imports are resolved in, the code that reads it and the
+Python version. The pass and the child processes beside it share the file, so a head hashes the bytes of every file
+but parses only those whose text no head of the last seven days held.
 
 The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
 facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod

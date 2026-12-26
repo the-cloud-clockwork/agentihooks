@@ -32,7 +32,8 @@ def ruff_output(tool: str, spec: dict[str, Any], folder: Path) -> str:
         if edit["path"].endswith(".py"):
             target = folder / Path(edit["path"]).name
             target.write_text((ROOT / edit["path"]).read_text().replace(edit["before"], edit["after"]))
-            command = [sys.executable, "-m", "ruff", *RUFF[tool], "--config", str(ROOT / "pyproject.toml"), str(target)]
+            options = [*RUFF[tool], "--no-cache", "--config", str(ROOT / "pyproject.toml")]
+            command = [sys.executable, "-m", "ruff", *options, str(target)]
             printed += subprocess.run(command, capture_output=True, text=True, check=False).stdout
     return printed
 

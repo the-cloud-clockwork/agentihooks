@@ -10,90 +10,10 @@ import yaml
 
 from scripts import ci_branch_coverage, ci_branch_plan, ci_gate_summary
 from tests.test_ci_branch_plan import ENVIRONMENT, PULL, _record, _run
-from tests.test_ci_branch_reuse_workflow import _evaluate
 from tests.test_sonar_arrivals import Service, _arrive, arrivals
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.mark.feature("selected-unit-records-bundle")
-def test_selected_legs_publish_every_record_in_one_cancel_safe_upload() -> None:
-    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
-    uploads = [step for step in steps if step.get("uses") == "./.github/actions/retry-upload"]
-    assert len(uploads) == 1
-    upload = uploads[0]
-    assert (
-        upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.leg }}-${{ github.run_attempt }}"
-    )
-    paths = upload["with"]["path"].splitlines()
-    assert {
-        ".coverage",
-        ".coverage.*",
-        "record.json",
-        "durations.json",
-        "elapsed.json",
-        "flakes.jsonl",
-        "js-coverage/",
-    } <= set(paths)
-    assert "always()" in upload["if"]
-    assert upload["with"]["after-cancel"] is True
-    assert upload["with"]["include-hidden-files"] is True
-    assert upload["with"]["retention-days"] == 14
-
-
-@pytest.mark.feature("selected-bundle-review-regressions")
-def test_selected_records_use_the_artifact_attempt_without_a_stamp(tmp_path: Path) -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    steps = workflow["jobs"]["unit-selected"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
-    prepare = steps[steps.index(upload) - 1]
-    assert "coverage-attempt" not in upload["with"]["path"].splitlines()
-    assert "coverage-attempt" not in prepare["run"]
-    normalize = next(
-        step
-        for step in workflow["jobs"]["sonar"]["steps"]
-        if step.get("name") == "Take each selected leg's latest branch coverage"
-    )
-    assert "coverage-attempt" not in normalize["run"]
-    assert prepare["if"] == upload["if"]
-    (tmp_path / "branch-record").mkdir()
-    (tmp_path / "branch-record/record.json").write_text('{"attempt":3}')
-    (tmp_path / ".coverage").write_text("database")
-    subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", prepare["run"]],
-        cwd=tmp_path,
-        env={**os.environ, "GITHUB_RUN_ATTEMPT": "3"},
-        check=True,
-    )
-    assert (tmp_path / "record.json").read_text() == '{"attempt":3}'
-    assert not (tmp_path / "coverage-attempt").exists()
-
-
-@pytest.mark.feature("selected-unit-records-bundle")
-@pytest.mark.parametrize(
-    ("cancelled", "outcome", "expected"),
-    [
-        (False, "skipped", True),
-        (False, "", True),
-        (False, "success", True),
-        (True, "skipped", False),
-        (True, "", False),
-        (True, "cancelled", True),
-    ],
-)
-def test_selected_legs_publish_a_terminal_bundle_after_preparation_failure(
-    cancelled: bool, outcome: str, expected: bool
-) -> None:
-    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit-selected"]["steps"]
-    for name in ("Prepare selected test records", "Upload selected test records"):
-        step = next(step for step in steps if step.get("name") == name)
-        condition = (
-            step["if"]
-            .removeprefix("always() && ")
-            .replace("!cancelled()", "('yes' == 'no')" if cancelled else "('yes' == 'yes')")
-        )
-        assert _evaluate(condition, {"matrix.python-version": "3.12", "steps.tests.outcome": outcome}) is expected
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
