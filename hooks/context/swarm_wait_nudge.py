@@ -24,6 +24,9 @@ LOOP_WORD_RE = re.compile(
     r"(?:(?P<for>for)\s+(?P<counting>\(\(\s*)?(?P<variable>\w*)(?(counting)|\s+in\b)"
     r"|(?P<other>while|until)\s)|[;&)}\n]\s*(?P<done>done)\b"
 )
+READ_ITEM_RE = re.compile(
+    r"""\s*(?:IFS=(?:\$?'[^']*'|"[^"]*"|[^\s;'"]*)\s+)?read\s+(?:-r\s+)?([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)[ \t]*[;\n]"""
+)
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
 RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
 LOG_VIEWS = frozenset({"--log", "--log-failed"})
@@ -125,21 +128,50 @@ def _loop_commands(loop: str) -> list[list[str]]:
 
 
 def _check_loop(command: str) -> bool:
-    return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
+    looped = any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
+    return looped and not _reads_once(command)
+
+
+def _reads_once(command: str) -> bool:
+    """Whether the loops of the command are one pass over different items: nothing sleeps, a gh command names the item
+    of each loop around a check read, each read names an item and no loop holds the same read twice."""
+    if re.search(r"\bsleep\b", command):
+        return False
+    around: list[tuple[list[str], list[list[str]], list[list[str]]]] = []
+    for _, names, loop in _loops(command):
+        plain = _loop_commands(loop)
+        found = plain + _quoted_commands(loop)
+        if any(map(_check_read, found)):
+            around.append((names, [tokens for tokens in plain if _check_read(tokens)], found))
+    items = [name for names, _, _ in around for name in names]
+    return bool(around) and all(
+        any(_gh_args(tokens) and _names(tokens, name) for tokens in found for name in names)
+        and all(any(_names(tokens, name) for name in items) for tokens in found if _check_read(tokens))
+        and all(reads.count(tokens) == 1 for tokens in reads)
+        for names, reads, found in around
+    )
+
+
+def _loops(command: str) -> list[tuple[str, list[str], str]]:
+    """Each closed loop of the command, inner ones included, as its keyword, the names it gives each item, and its whole
+    text. A ``while`` loop names items only when its whole condition is a ``read`` with no time limit."""
+    opened: list[tuple[str, list[str], int]] = []
+    loops: list[tuple[str, list[str], str]] = []
+    for word in LOOP_WORD_RE.finditer(command):
+        if word["for"]:
+            opened.append(("for", [word["variable"]] if word["variable"] else [], word.start("for")))
+        elif word["other"]:
+            given = READ_ITEM_RE.match(command, word.end()) if word["other"] == "while" else None
+            opened.append((word["other"], given[1].split() if given else [], word.start("other")))
+        elif opened:
+            keyword, names, start = opened.pop()
+            loops.append((keyword, names, command[start : word.end()]))
+    return loops
 
 
 def _for_loops(command: str) -> list[tuple[str, str]]:
     """Each closed ``for`` loop of the command, inner ones included, as its variable and its whole text."""
-    opened: list[tuple[str | None, str, int]] = []
-    loops: list[tuple[str, str]] = []
-    for word in LOOP_WORD_RE.finditer(command):
-        if not word["done"]:
-            opened.append((word["for"], word["variable"] or "", word.start("for" if word["for"] else "other")))
-        elif opened:
-            keyword, variable, start = opened.pop()
-            if keyword:
-                loops.append((variable, command[start : word.end()]))
-    return loops
+    return [("".join(names), loop) for keyword, names, loop in _loops(command) if keyword == "for"]
 
 
 def _names(tokens: list[str], variable: str) -> bool:
