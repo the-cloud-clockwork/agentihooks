@@ -10,8 +10,6 @@ from scripts.tick.steps.review import review_task
 from tests.swarm_ledger import legacy_page
 from tests.swarm_ledger import test_artifact_lifecycle as lifecycle
 
-pytestmark = pytest.mark.feature("swarm-lane-property")
-
 SLUG = "swarm-lane-proof"
 MASTER = "master@abcdef-0001"
 ENGINEER = "engineer@abcdef-0002"
@@ -61,6 +59,7 @@ def events(state: dict[str, Any], item: str) -> list[tuple[str, str]]:
     return [(event["by"], event["text"]) for event in found]
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_task_with_no_value_reads_lane_1() -> None:
     state, _ = core.sync(SLUG)
     assert "swarm_lane" not in row(state, "tasks/t1")
@@ -70,6 +69,7 @@ def test_a_task_with_no_value_reads_lane_1() -> None:
 @pytest.mark.parametrize("item", ["tasks/t1", "phases/p1"])
 @pytest.mark.parametrize(("by", "author"), [(None, "operator"), ("operator", "operator"), (MASTER, MASTER)])
 @pytest.mark.parametrize("lane", [1, 2, 3])
+@pytest.mark.feature("swarm-lane-property")
 def test_the_operator_and_a_master_set_a_lane(item: str, by: str | None, author: str, lane: int) -> None:
     state, rejected = lane_set(item, lane, by)
     assert (rejected, row(state, item)["swarm_lane"], lane_of("t1")) == ([], lane, lane)
@@ -77,6 +77,7 @@ def test_the_operator_and_a_master_set_a_lane(item: str, by: str | None, author:
     assert events(state, item) == [(author, str(lane))]
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_set_leaves_the_role_lane_alone_and_a_repeat_records_nothing() -> None:
     lane_set("tasks/t1", 2, MASTER)
     state, rejected = write("swarm_lane_set", item="tasks/t1", lane=2)
@@ -85,11 +86,13 @@ def test_a_set_leaves_the_role_lane_alone_and_a_repeat_records_nothing() -> None
 
 
 @pytest.mark.parametrize("item", ["tasks/none", "phases/none"])
+@pytest.mark.feature("swarm-lane-property")
 def test_a_set_on_an_unknown_item_is_rejected(item: str) -> None:
     assert lane_set(item, 2)[1]
 
 
 @pytest.mark.parametrize("by", REFUSED)
+@pytest.mark.feature("swarm-lane-property")
 def test_any_other_author_is_refused_on_every_route(by: str) -> None:
     noun = {"tasks/t1": "task", "phases/p1": "phase"}
     for item, name in noun.items():
@@ -109,6 +112,7 @@ def test_any_other_author_is_refused_on_every_route(by: str) -> None:
     assert not any("swarm_lane" in entry for entry in (*state["tasks"], *state["phases"]))
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_planner_adds_a_task_without_a_lane_and_is_refused_one_with_it() -> None:
     planner = "planner@abcdef-0004"
     write("phase_append", by=planner, phases=[{"phase": "p3", "title": "Planned"}])
@@ -119,6 +123,7 @@ def test_a_planner_adds_a_task_without_a_lane_and_is_refused_one_with_it() -> No
 
 
 @pytest.mark.parametrize("lane", [0, 4, "2", "two", True, 2.0, None])
+@pytest.mark.feature("swarm-lane-property")
 def test_only_1_2_and_3_are_lanes(lane: Any) -> None:
     routes = (
         ("swarm_lane_set", {"item": "tasks/t1", "lane": lane}),
@@ -135,11 +140,13 @@ def test_only_1_2_and_3_are_lanes(lane: Any) -> None:
 @pytest.mark.parametrize(
     "fields", [{"item": "plans/x"}, {"item": "tasks/t1", "by": ""}, {"item": "tasks/t1", "more": 1}]
 )
+@pytest.mark.feature("swarm-lane-property")
 def test_a_malformed_set_is_refused(fields: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="^swarm_lane_set takes an id, an item"):
         core.check_op({"op": "swarm_lane_set", "id": "x", "lane": 2, **fields})
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_stored_lane_outside_the_three_is_refused_when_the_ledger_is_read() -> None:
     state, _ = core.sync(SLUG)
     for name in ("tasks", "phases"):
@@ -149,6 +156,7 @@ def test_a_stored_lane_outside_the_three_is_refused_when_the_ledger_is_read() ->
             core.validate(doc)
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_master_sets_the_lane_through_the_task_and_phase_writes() -> None:
     write("task_update", by=MASTER, item="tasks/t1", fields={"swarm_lane": 3})
     write("phase_update", by=MASTER, item="phases/p1", fields={"swarm_lane": 2})
@@ -162,6 +170,7 @@ def test_a_master_sets_the_lane_through_the_task_and_phase_writes() -> None:
         assert state["_meta"]["stamps"][f"{item}/swarm_lane"]["by"] == MASTER
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_phase_value_reaches_its_tasks_and_one_added_later() -> None:
     lane_set("phases/p1", 2)
     add("t2", phase="p1")
@@ -169,6 +178,7 @@ def test_a_phase_value_reaches_its_tasks_and_one_added_later() -> None:
     assert [lane_of(task) for task in ("t1", "t2", "t3")] == [2, 2, 1]
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_task_value_wins_over_its_phase() -> None:
     lane_set("phases/p1", 2)
     lane_set("tasks/t1", 1)
@@ -182,6 +192,7 @@ def review_of(pull: str = PULL) -> str:
     return task["task"]
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_review_task_reads_the_lane_of_the_task_it_reviews() -> None:
     write("task_update", by=MASTER, item="tasks/t1", fields={"pr_url": PULL})
     review = review_of()
@@ -196,22 +207,26 @@ def test_a_review_task_reads_the_lane_of_the_task_it_reviews() -> None:
     assert lane_of(review) == 2
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_review_task_of_no_swarm_task_reads_lane_1() -> None:
     assert lane_of(review_of()) == 1
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_only_a_review_task_follows_the_task_its_text_names() -> None:
     lane_set("tasks/t1", 3)
     add("t2", description="Follow the work. Author task t1.")
     assert lane_of("t2") == 1
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_a_follow_up_on_a_lane_2_task_reads_lane_1() -> None:
     lane_set("tasks/t1", 2)
     state, rejected = add("f1", phase="p1", follow_up=True, description="Found on t1")
     assert (rejected, "swarm_lane" in row(state, "tasks/f1"), lane_of("f1")) == ([], False, 1)
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_the_operation_schemas_take_the_lane() -> None:
     ops: tuple[dict[str, Any], ...] = (
         {"op": "swarm_lane_set", "id": "x", "item": "phases/p1", "lane": 2},
@@ -229,6 +244,7 @@ def phase_command(*argv: str) -> tuple[str, dict[str, Any]]:
     return ledger_phase_cli.operation(ledger.build_parser().parse_args(["phase", *argv]))
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_the_command_line_adds_and_sets_the_lane() -> None:
     commands = lifecycle.TestCommands()
     assert commands.run(["task", "add", "c9", "Fix", "--swarm-lane", "2"])["swarm_lane"] == 2
@@ -242,6 +258,7 @@ def test_the_command_line_adds_and_sets_the_lane() -> None:
 
 
 @pytest.mark.parametrize("value", ["0", "4", "two", ""])
+@pytest.mark.feature("swarm-lane-property")
 def test_the_command_line_refuses_another_lane(value: str) -> None:
     commands = lifecycle.TestCommands()
     with pytest.raises(SystemExit, match="^swarm_lane must be 1, 2 or 3$"):
@@ -252,6 +269,7 @@ def test_the_command_line_refuses_another_lane(value: str) -> None:
         ledger.build_parser().parse_args(["phase", "add", "p2", "Second", "--swarm-lane", value or "x"])
 
 
+@pytest.mark.feature("swarm-lane-property")
 def test_task_set_names_the_pair_for_the_add_flag() -> None:
     with pytest.raises(SystemExit, match="--swarm-lane: use swarm_lane=1, 2 or 3"):
         lifecycle.TestCommands().run(["task", "set", "c9", "state=open", "--swarm-lane", "2"])
