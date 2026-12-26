@@ -3141,8 +3141,7 @@ jobs:
         with: *lint-checkout
 
       # A failed cache download leaves the segment timer holding the step open until it fires.
-      - &lint-python
-        name: Set up Python
+      - name: Set up Python
         uses: actions/setup-python@v5
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
@@ -3394,8 +3393,10 @@ jobs:
       - *count-checkout
       - *count-checkout-retry
 
-      # A failed cache download leaves the segment timer holding the step open until it fires.
-      - *lint-python
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       # The dashboard query step waits on both status files, so its setup overlaps the lint steps before it.
       - name: Prepare the dashboard query checker in the background
