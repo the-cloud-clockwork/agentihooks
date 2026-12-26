@@ -150,9 +150,19 @@ step ends. Its journal line is still written when the call ends.
 
 An engine step record also stores its `budget_s` and its count of compare and set `conflicts`. All three streams sit
 under the swarm's own Redis key prefix. A pass record also carries its `critical_end_s`, the active agent count, the
-steps that failed and its outcome (`success`, `stopped` or `error`). The report takes the newest passes, then only the
+steps that failed and its outcome (`success`, `stopped` or `error`). A pass ended by a store that did not answer reads
+`error` as well. The report takes the newest passes, then only the
 step records whose `pass_id` belongs to one of them. A step record whose pass is outside the window is counted as an
 orphan and left out of every row.
+
+## Failed passes
+
+The report ends with the kept errors of failed passes, newest first, at most 200. Each line holds the pass id, its end
+time, the error, `step`, the step that ended the pass, or `run_tick` for the pass itself, and `call`, the call that step
+waited for: the line of our code it was made at and the library function that got no answer. The same fields go to the
+controller's standard error in one `swarm_tick_pass_failed` line, so they are there too when the store takes no write.
+A failed controller pass names its step and call on its `controller_pass_end` line. Entries kept before 26 December 2026
+hold the error alone.
 
 ## What reads the same records
 

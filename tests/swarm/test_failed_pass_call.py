@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from nats import errors
@@ -25,16 +26,9 @@ STEP = f"{__name__}._ask_the_stream"
 CALL = f"{HERE}:{{line}} _ask_the_stream, waiting on nats.js.manager.JetStreamManager.stream_info"
 
 
-class _SilentServer:
-    """A message server connection whose every request ends without an answer."""
-
-    async def request(self, *args: Any, **kwargs: Any) -> None:
-        raise errors.TimeoutError
-
-
 def _ask_the_stream() -> None:
     """Ask a silent message server for a stream over the bus loop the swarm uses."""
-    server: Any = _SilentServer()
+    server: Any = SimpleNamespace(request=AsyncMock(side_effect=errors.TimeoutError))
     loop = _Loop()
     try:
         loop.run(JetStreamContext(server).stream_info("EVENTS"))
