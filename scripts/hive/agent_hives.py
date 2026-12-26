@@ -79,10 +79,8 @@ def unsaid(member: str, slug: str, named: str) -> Lock:
     return Lock()
 
 
-def refused(member: str, slug: str, name: str, placed: str | None) -> None:
-    """Say once per process that the member is refused the agent's token. A member may write any text as an agent's name
-    in its record, so only a name the swarm gives is printed."""
-    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
+def refused(member: str, slug: str, named: str, placed: str | None) -> None:
+    """Say once per process that the member is refused the agent's token."""
     if not unsaid(member, slug, named).acquire(blocking=False):
         return
     where = f"its placement names {placed}" if placed else "no placement names its hive"
@@ -90,17 +88,20 @@ def refused(member: str, slug: str, name: str, placed: str | None) -> None:
 
 
 def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
-    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced."""
+    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced.
+
+    A member may write any text as an agent's name in its record, so the log shows only a name the swarm gives."""
     placed = hive_of(store, slug, name)
     if placed == member:
         return True
+    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
     if placed is None:
         if _self_started(store.redis, member, name):
             return True
         if not switch.placements_enforced(os.environ):
-            logged(member, slug, name)
+            logged(member, slug, named)
             return True
-    refused(member, slug, name, placed)
+    refused(member, slug, named, placed)
     return False
 
 
