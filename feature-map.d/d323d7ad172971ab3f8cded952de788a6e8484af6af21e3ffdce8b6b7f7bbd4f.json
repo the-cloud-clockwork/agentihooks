@@ -12,6 +12,7 @@
     "tests/swarm/test_failed_pass_call.py::test_the_step_named_is_the_innermost_one_that_reports_and_never_a_call_timed_inside_it",
     "tests/swarm/test_failed_pass_call.py::test_a_failed_pass_names_its_step_and_call_in_the_log_when_the_store_takes_no_record",
     "tests/swarm/test_failed_pass_call.py::test_a_step_that_is_safe_to_skip_leaves_its_pass_a_success_with_no_pass_error",
-    "tests/swarm/test_failed_pass_call.py::test_the_tick_report_prints_the_step_and_the_call_and_reads_an_older_entry"
+    "tests/swarm/test_failed_pass_call.py::test_the_tick_report_prints_the_step_and_the_call_and_reads_an_older_entry",
+    "tests/swarm/test_failed_pass_call.py::test_the_registered_check_fails_once_the_open_or_the_record_goes_back"
   ]
 }

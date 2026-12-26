@@ -187,3 +187,22 @@ def test_the_tick_report_prints_the_step_and_the_call_and_reads_an_older_entry(
     out = capsys.readouterr().out
     assert "new  2026-11-11T06:08:15Z  TimeoutError: nats: timeout  step verify  call scripts/a.py:1 ask\n" in out
     assert "old  2026-11-11T06:08:15Z  TimeoutError: nats: timeout\n" in out
+
+
+@pytest.mark.feature("swarm-tick-failed-pass-call")
+@pytest.mark.parametrize("fault", ["", "open not translated", "pass not marked", "no call"])
+def test_the_registered_check_fails_once_the_open_or_the_record_goes_back(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import failed_pass_call
+    from scripts.hub import reconciler
+    from scripts.swarm import fresh_proof
+
+    if fault == "open not translated":
+        monkeypatch.setattr(reconciler, "StoreSilent", RuntimeError)
+    if fault == "pass not marked":
+        monkeypatch.setattr(timing, "pass_failed", lambda exc: None)
+    if fault == "no call":
+        monkeypatch.setattr(timing, "_call", lambda exc: "")
+    assert fresh_proof.CHECKS["failed-pass-names-call"] is failed_pass_call.named
+    assert fresh_proof._observe("failed-pass-names-call") is not bool(fault)
