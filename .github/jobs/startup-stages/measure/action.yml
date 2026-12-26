@@ -56,7 +56,7 @@ runs:
         printf '%s\n' 'kind: Cluster' 'apiVersion: kind.x-k8s.io/v1alpha4' 'nodes:' \
           '  - role: control-plane' '  - role: worker' '  - role: worker' > "$RUNNER_TEMP/kind.yaml"
         node_image="$(bash deploy/helm/agentihooks-swarm/ci/pull-kind-node.sh)"
-        kind create cluster --name startup --image "$node_image" --config "$RUNNER_TEMP/kind.yaml" --wait 120s
+        bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh startup "$node_image" --config "$RUNNER_TEMP/kind.yaml" --wait 120s
         docker network connect kind kind-registry
         nodes="$(kind get nodes --name startup)"
         for node in $nodes; do
