@@ -26,8 +26,8 @@ def holders(text: str) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for item in yaml.safe_load_all(text):
         pod = (((item or NOTHING).get("spec") or NOTHING).get("template") or NOTHING).get("spec") or NOTHING
-        for each in [*pod.get("initContainers", []), *pod.get("containers", [])]:
-            rows = [row for row in each.get("env") or [] if row["name"] in HELD]
+        for each in (*(pod.get("initContainers") or ()), *(pod.get("containers") or ())):
+            rows = [row for row in each.get("env") or () if row["name"] in HELD]
             if rows:
                 found[each["name"]] = {row["name"]: row.get("valueFrom", NOTHING).get("secretKeyRef") for row in rows}
     return found
