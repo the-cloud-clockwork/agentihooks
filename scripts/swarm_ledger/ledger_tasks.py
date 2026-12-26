@@ -599,11 +599,16 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     tasks.append(task)
     ctx.record(op["by"], "added", f"tasks/{task['id']}", text=task["title"])
-    if "rank" in task:
-        ctx.stamp(f"tasks/{task['id']}/rank", op["by"])
-    if "swarm_lane" in task:
-        ledger_swarm_lane.note(f"tasks/{task['id']}", task["swarm_lane"], op["by"], ctx)
+    _stamp_added(task, op["by"], ctx)
     return True
+
+
+def _stamp_added(task: dict[str, Any], by: str, ctx: OpContext) -> None:
+    item = f"tasks/{task['id']}"
+    if "rank" in task:
+        ctx.stamp(f"{item}/rank", by)
+    if "swarm_lane" in task:
+        ledger_swarm_lane.note(item, task["swarm_lane"], by, ctx)
 
 
 def expert_refusal(by: str, cannot: str) -> str:
@@ -657,7 +662,7 @@ def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
     return ""
 
 
-def rank_refusal(by, field="rank"):
+def rank_refusal(by: str, field: str = "rank") -> str:
     lane_of = ports.swarm().naming.lane_of
 
     lane = lane_of(by)
