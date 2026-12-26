@@ -236,7 +236,9 @@ def test_the_short_run_starts_the_gate_with_the_app_token() -> None:
 def test_a_push_reserves_its_gate_at_once_and_a_failure_of_it_never_reddens_the_round() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
     reserve, gate = jobs["reserve"], jobs["gate"]
-    assert not {"needs", "if", "concurrency"} & reserve.keys()
+    assert not {"needs", "if"} & reserve.keys()
+    own = {"group": "dev-push-reserve-${{ github.ref }}", "queue": "max", "cancel-in-progress": False}
+    assert [name for name, job in jobs.items() if job.get("concurrency") == own] == ["reserve"]
     assert not any("reserve" in _needs(job) for job in jobs.values())
     assert reserve["continue-on-error"] is True
     assert all(step["continue-on-error"] is True for step in reserve["steps"])
