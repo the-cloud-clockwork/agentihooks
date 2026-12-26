@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 15
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      BASE_PYTHON: ${{ github.workspace }}/base-python/bin/python
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,10 +52,11 @@ jobs:
         id: grader
         if: steps.base.outputs.changed == 'true'
         run: |
-          if [[ -f base/tests/swarm_ledger/expected_changes.py ]]; then
+          if [[ -f base/tests/swarm_ledger/expected_changes.py ]] \
+              && grep -q BASE_PYTHON base/tests/swarm_ledger/equivalence.sh; then
             echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
           else
-            echo "::warning::The released revision cannot read declared changes yet; the head copy grades this run."
+            echo "::warning::The released copy cannot read declared changes or give the released side its own environment yet; the head copy grades this run."
             echo "GRADER=$PWD/head" >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-python@v5
@@ -73,6 +75,14 @@ jobs:
           UV_CONSTRAINT: head/.github/test-constraints.txt
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
+      - name: Install the released side from its own lock, with the browser client of head
+        if: steps.base.outputs.changed == 'true'
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          uv venv --python 3.12 base-python
+          uv pip install --python "$BASE_PYTHON" --constraint base/.github/test-requirements.lock --excludes base/.github/test-excludes.txt -e './base[dev,all]'
+          uv pip install --python "$BASE_PYTHON" "playwright==$(python -c 'from importlib.metadata import version; print(version("playwright"))')"
       - name: Plant a dropped checkbox update and a dropped chat recipient in copies of head
         if: steps.base.outputs.changed == 'true'
         run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" plant

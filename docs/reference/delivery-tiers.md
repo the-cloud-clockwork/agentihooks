@@ -62,8 +62,10 @@ The gate run calls `release-equivalence.yml` as `ledger-equivalence`. When a fil
 `tests/swarm_ledger` or the workflow itself changed since the released revision, it replays the same recorded requests
 and page steps on the released revision and on the graded head and compares the stored answers and the pages. Otherwise
 the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
-release. A push to `dev` never starts it and waits for nothing. The released revision's own copy of the check grades; the
-head's copy grades only while the released revision cannot read declared changes yet, and the run warns about it.
+release. A push to `dev` never starts it and waits for nothing. Each side runs in its own environment: the released
+revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
+revision's own copy of the check grades; the head's copy grades only while the released one cannot read declared changes
+or start the released side in that environment, and the run warns about it.
 
 ### Declare a wanted ledger change
 
