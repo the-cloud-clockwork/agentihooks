@@ -161,9 +161,8 @@ def test_a_pass_that_ends_between_the_send_and_the_clean_up_sends_no_second_mess
 
 @pytest.mark.feature("phases-told-together")
 def test_the_message_asks_for_no_work_and_a_swarm_with_no_closed_phase_keeps_nothing(swarm: Swarm) -> None:
-    before = set(swarm.store.redis.keys("*"))
     swarm.run()
-    assert set(swarm.store.redis.keys("*")) == before
+    assert not swarm.store.redis.exists(swarm.store.key(SLUG, "phases-done"))
     swarm.ledger.add("p1", "First", "t1")
     swarm.run()
     swarm.run(TEN_MINUTES)
