@@ -3955,7 +3955,9 @@ about 1.2 GiB at its peak, and each gives its memory back when it ends, so the s
 the pass spent on that head. The preparation is asked for before the static gates of the head are planned, so
 a held head costs the pass none of that work. The head is then graded on the merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
-start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+start (`CUT_SHORT_STARTS`). A preparation of ten seconds or more ends with a line like that of a slow pass, also when it
+fails: `preparation of <head> took 116.0 s: stats child 60.2 s in 1, every module 41.0 s in 9, ...`. A child counts its
+own parts and prints them beside its answer, so the line holds them inside the seconds of that child. Plant, promotion and backfill heads still build theirs inside the pass.
 
 That preparation finds its manifest with the same search, described under [Test units](#test-units), through
 `manifests.Search`, which waits for it on the preparation's own thread. The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside

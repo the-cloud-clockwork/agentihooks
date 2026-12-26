@@ -2564,8 +2564,9 @@ class MirrorExpander:
             with self._checkout(mirror, reading) as root:
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
-                ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
-                held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
+                with pass_times.part("manifest search"):
+                    ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
+                    held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
                 if held is None:
                     raise ValueError(f"no dependency manifest at or before {request.base}")
                 found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
@@ -2596,11 +2597,13 @@ class MirrorExpander:
         """Yield a temporary worktree of a commit cut from the mirror's store under the mirror root, removed on exit."""
         folder = Path(tempfile.mkdtemp(dir=self.root))
         try:
-            self._git(mirror, "worktree", "add", str(folder), sha)
+            with pass_times.part("checkout"):
+                self._git(mirror, "worktree", "add", str(folder), sha)
             yield folder
         finally:
-            shutil.rmtree(folder)
-            self._git(mirror, "worktree", "prune")
+            with pass_times.part("checkout removed"):
+                shutil.rmtree(folder)
+                self._git(mirror, "worktree", "prune")
 
     def _group(self, mirror: Mirror, request: GradeRequest) -> interaction.Group:
         """Return a merge group head: its changes against the base and those of each entry, one first parent commit
