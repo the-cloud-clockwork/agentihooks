@@ -1,0 +1,87 @@
+"""Live check that the lab's plant command proves a planted test fault, played on a stand in repository and stand in
+checks, since a session's machine holds neither the catalog nor a lab."""
+
+import json
+import subprocess
+from collections.abc import Mapping
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from scripts.ci_lab import plant_grade, plant_proofs
+from scripts.ci_lab.digests import GradeInputs, grade_key
+
+REPOSITORY = "https://github.com/acme/widgets"
+NAME = "unit.stand-in"
+MODULE = "tests/ci_lab/test_stand_in.py"
+HEALTHY = "def test_one() -> None:\n    pass\n"
+BROKEN = "raise SystemExit\n"
+PLANT = {
+    "gate": "unit/stand-in",
+    "also": ["test-count"],
+    "reason": "no worker finished collecting",
+    "twin": [{"path": MODULE, "before": "", "after": HEALTHY}],
+    "edits": [{"path": MODULE, "before": HEALTHY, "after": BROKEN}],
+}
+GREEN = {"unit": "success", "test-count": "success"}
+RED = {"unit": "failure", "test-count": "failure"}
+REFUSED = (
+    ({"test-count": "success"}, RED),
+    ({"unit": "success"}, RED),
+    (GREEN, {**RED, "test-count": "success"}),
+    (GREEN, {**RED, "lint": "failure"}),
+)
+
+
+def proven() -> bool:
+    """Whether a pair whose twin runs its test and whose plant fails on each named gate is proven, and one with a
+    missing twin verdict, a named gate that stays green or a failed gate it does not name is refused."""
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
+        catalog = root / plant_proofs.CATALOG
+        catalog.mkdir(parents=True)
+        (catalog / f"{NAME}.json").write_text(json.dumps(PLANT))
+        _git(root, "init", "-q")
+        _git(root, "add", ".")
+        _git(root, "commit", "-qm", "Seed")
+        return graded(root, GREEN, RED) and not any(graded(root, green, red) for green, red in REFUSED)
+
+
+def graded(root: Path, green: Mapping[str, str], red: Mapping[str, str]) -> bool:
+    base = _git(root, "rev-parse", "HEAD").strip()
+
+    def fetch(path: str, timeout_s: float) -> Mapping[str, Any]:
+        head = path.split("/")[4]
+        module = _git(root, "ls-tree", "--name-only", head, "--", MODULE).strip()
+        planted = bool(module) and _git(root, "show", f"{head}:{MODULE}") == BROKEN
+        gates = red if planted else green if module else {}
+        run = grade_key(GradeInputs(REPOSITORY, head, base, "pull_request", base))
+        rows = {**gates, "required": "failure" if planted else "success"}
+        return {"check_runs": [_check(name, conclusion, run) for name, conclusion in rows.items()]}
+
+    def push(root: Path, pair: plant_proofs.Pair, head: str, repository: str) -> None:
+        """The stand in checks read each commit from the repository itself."""
+
+    ports = plant_grade.Ports(fetch, lambda seconds: None, lambda: 0.0, push)
+    try:
+        plant_grade.prove(root, NAME, "HEAD", REPOSITORY, ports)
+    except (ValueError, KeyError):
+        return False
+    return True
+
+
+def _check(name: str, conclusion: str, run: str) -> dict[str, Any]:
+    return {
+        "name": f"lab/{name}",
+        "conclusion": conclusion,
+        "external_id": run,
+        "status": "completed",
+        "output": {"text": PLANT["reason"]},
+        "html_url": f"{REPOSITORY}/runs/{name}",
+    }
+
+
+def _git(root: Path, *arguments: str) -> str:
+    identity = ("-c", "user.name=Check", "-c", "user.email=check@example.invalid", "-c", "commit.gpgsign=false")
+    command = ["git", "-C", str(root), *identity, *arguments]
+    return subprocess.run(command, check=True, capture_output=True, text=True, timeout=60).stdout
