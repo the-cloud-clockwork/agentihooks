@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE_ROOTS = [".github", "scripts/gates", "scripts/ci_mutation", "mutation-clearances"]
 GATE_FILES = [
     "mutation-cleared.txt",
+    "scripts/ci_release.sh",
     "tests/test_codeowners.py",
     "tests/test_rulesets.py",
     "tests/test_ci_gate_workflow.py",
@@ -47,7 +48,7 @@ def _workflow_modules():
     modules = set()
     github = ROOT / ".github"
     for workflow in (*github.glob("workflows/*.yml"), *github.glob("jobs/*/*/action.yml")):
-        modules |= set(re.findall(r"python3? -m ((?:scripts|tests)(?:\.\w+)+)", workflow.read_text()))
+        modules |= set(re.findall(r'python3?"? -m ((?:scripts|tests)(?:\.\w+)+)', workflow.read_text()))
     paths = []
     for module in sorted(modules):
         base = ROOT.joinpath(*module.split("."))
