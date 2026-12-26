@@ -40,6 +40,7 @@ AT_ONCE = 64
 PAGE = 1024
 MANY = 100_000
 NOT_FOUND = 404
+UNNAMED = "Server name unknown at this time (peerID: {})"
 DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
 Answer = dict[str, Any]
@@ -151,7 +152,12 @@ def _membership(asked: Asked, reading: Reading) -> Iterator[str]:
         yield "the running servers do not name one of them as the group's leader"
         return
     members: dict[str, Answer] = {member["peer"]: member for member in _items(meta, "replicas")}
-    leaving = members.pop(member_id(asked.name), None)
+    number = member_id(asked.name)
+    leaving = members.pop(number, None)
+    if any(member.get("name") == asked.name for member in members.values()):
+        yield f"the group knows {asked.name} by another number than {number}"
+    if leaving and leaving.get("name") not in (asked.name, UNNAMED.format(number)):
+        yield f"the group gives the number {number} to {leaving.get('name')}, not to {asked.name}"
     if leaving is None:
         yield f"{asked.name} is no member of the group"
     elif not leaving.get("offline") or leaving.get("current"):

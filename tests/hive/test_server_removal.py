@@ -35,7 +35,8 @@ def cluster(leader: str, *others: str) -> dict[str, Any]:
 def level() -> Reading:
     """Three servers that run with one stream and one consumer on each, and a fourth one that is stopped."""
     one, two, three = KEPT
-    unnamed = member(GONE, name="Server name unknown at this time", current=False, offline=True)
+    nameless = f"Server name unknown at this time (peerID: {server_removal.member_id(GONE)})"
+    unnamed = member(GONE, name=nameless, current=False, offline=True)
     meta = {**cluster(two, one, three), "cluster_size": 4, "quorum_needed": 3}
     meta["replicas"].append(unnamed)
     consumer = {"name": "reader", "cluster": cluster(three, one, two)}
@@ -55,6 +56,9 @@ def refused(reading: Reading, asked: Asked = ASKED, now: float = NOON) -> list[s
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
 def test_nothing_speaks_against_a_stopped_server_that_nothing_names() -> None:
     assert refused(level()) == []
+    named = level()
+    _meta(named)["replicas"][-1]["name"] = GONE
+    assert refused(named) == []
 
 
 @pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
@@ -85,6 +89,14 @@ def _online(reading: Reading) -> None:
 
 def _still_current(reading: Reading) -> None:
     _meta(reading)["replicas"][-1]["current"] = True
+
+
+def _number_of_another(reading: Reading) -> None:
+    _meta(reading)["replicas"][-1]["name"] = "swarm-nats-9"
+
+
+def _another_number(reading: Reading) -> None:
+    _meta(reading)["replicas"][-1] |= {"name": GONE, "peer": "AAAAAAAA"}
 
 
 def _no_member(reading: Reading) -> None:
@@ -162,6 +174,19 @@ def _backup_by_login(reading: Reading) -> None:
         (_stranger, ["swarm-nats-4 runs and is not in the values file"]),
         (_online, [f"the group does not show {GONE} as stopped"]),
         (_still_current, [f"the group does not show {GONE} as stopped"]),
+        (
+            _number_of_another,
+            [f"the group gives the number {server_removal.member_id(GONE)} to swarm-nats-9, not to {GONE}"],
+        ),
+        (
+            _another_number,
+            [
+                f"the group knows {GONE} by another number than {server_removal.member_id(GONE)}",
+                f"{GONE} is no member of the group",
+                f"the group would not be {', '.join(KEPT)} afterwards",
+                f"{GONE} is not current in the group",
+            ],
+        ),
         (_no_member, [f"{GONE} is no member of the group", f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_another_size, [f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_split, ["the running servers do not name one of them as the group's leader"]),
