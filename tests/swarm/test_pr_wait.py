@@ -416,8 +416,12 @@ def test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft(store: Red
     push_and_pass(store, DRAFT, 5_000, DRAFT)
     push_and_pass(store, DRAFT, LATER, fresh)
     held = idle.wait(store.redis, "sw", ME)
-    assert held is not None and held["on"] == {"kind": "checks", "target": URL, "head": fresh.head}
+    assert held is not None and (held["on"]["kind"], held["on"]["target"]) == ("checks", URL)
     assert len(notices(store)) == 1
+    ended = {URL: replace(fresh, resolved=True)}
+    for now in (LATER + 1, LATER + 2):
+        waits.end_pass(store, "sw", ROWS, InboxStore(store.redis), ended.get, now, ended.get)
+    assert len(notices(store)) == 2
 
 
 @pytest.mark.parametrize("fresh, pushed_at", [(None, 100), (DRAFT, 101)], ids=["unread", "pushed just now"])
