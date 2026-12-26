@@ -6,6 +6,7 @@ from collections.abc import Callable
 import pytest
 
 from scripts.ci_lab import requirements, unit_limits, worker
+from scripts.feature_checks import lab_limit_per_kind
 from scripts.swarm import fresh_proof
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, scrape, unit
 from tests.ci_lab.test_scheduler import lab as _lab
@@ -54,6 +55,7 @@ def test_the_fresh_session_check_refuses_one_limit_for_every_kind_and_a_limit_pa
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     check = fresh_proof.CHECKS["lab-limit-per-kind"]
+    assert check is lab_limit_per_kind.named
     assert check()
     for takes in (unit_limits.Takes(15, 30), unit_limits.Takes(300, 600)):
         monkeypatch.setattr(unit_limits, "TAKES", dict.fromkeys(requirements.MEMORY, takes))
