@@ -9,6 +9,7 @@
     "tests/test_ci_mutation_planned_selection.py::test_a_changed_test_file_or_its_changed_helper_stays_whole_beside_a_shared_input_edit",
     "tests/test_ci_mutation_planned_selection.py::test_a_changed_helper_the_root_conftest_loads_keeps_whole_only_the_test_files_that_import_it",
     "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_is_registered_and_passes",
+    "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_passes_in_a_session_without_the_test_packages",
     "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_fails_once_the_planner_picks_too_much_or_too_little"
   ]
 }
