@@ -1460,9 +1460,9 @@ A mutant that hangs counts as a `timeout`, which is an incomplete result and fai
 
 | Limit | Value | Ends |
 |---|---|---|
-| Processor time of the running test, with the child processes it waited for | 15 times its recorded seconds, at least 30 (`SPIN_SECONDS`) | A loop that never ends. A test that waits uses no processor time, so a slow test keeps its result |
+| Processor time of the running test, with the child processes it waited for | 15 times its recorded seconds, at least 30 (`SPIN_SECONDS`) | A loop that never ends, in the test or in children that end. A single child that loops forever is left to the next limit. A test that waits uses no processor time, so a slow test keeps its result |
 | Wall time of the whole function | 15 times (the recorded seconds of all its tests plus one) | A test that waits forever |
-| Wall time of the retry | 15 times (the recorded seconds of the tests it still runs plus one), at least 130 (`RETRY_SECONDS`) and never above the limit of the whole function | A second hang |
+| Wall time of the retry | 15 times (the recorded seconds of the tests it still runs plus one), at least 130 (`RETRY_SECONDS`) and never above the limit of the whole function | A second hang. The floor lets a test that waits two minutes for something finish |
 
 A timed out mutant whose function has a recorded killer runs once more without that test. It does not when the test that hung is another one, since the retry would meet it again. The limits live in `scripts/ci_mutation/timeouts.py`.
 

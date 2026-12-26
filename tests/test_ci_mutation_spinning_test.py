@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -85,15 +86,17 @@ memory.folder.mkdir()
 memory._path(NAME).write_text(killer)
 data = timeouts.SourceFileMutationData(path="scripts/sample.py")
 data.save = lambda: None
-run_tests, started = PytestRunner.run_tests, time.monotonic()
+run_tests, execute_pytest, started = PytestRunner.run_tests, PytestRunner.execute_pytest, time.monotonic()
 with timeouts.retry_timeouts(engine, memory, 0, run_tests, selection.run_unit) as retry:
     engine.os = selection.forked_children(retry)
     pid = engine.os.fork()
     if pid == 0:
+        os.environ["MUTANT_UNDER_TEST"] = NAME
         os._exit(selection.run_unit(run_tests, PytestRunner(), NAME, list(bodies), list(bodies), memory, engine))
     limit(pid=pid, timeout_s=(sum(recorded.values()) + 0.5) * 15.0)
     data.register_pid(pid=pid, key=NAME)
     status = os.waitstatus_to_exitcode(engine.os.wait()[1])
+assert PytestRunner.execute_pytest is execute_pytest
 print(json.dumps([status, time.monotonic() - started, limits]))
 """
 
@@ -165,5 +168,23 @@ def test_the_retry_is_limited_by_the_tests_it_still_runs(
 
 @pytest.mark.feature("mutation-spinning-test-ended")
 def test_the_watch_reads_no_process_that_is_not_its_child() -> None:
-    assert timeouts.used_seconds(os.getppid()) == 0.0
-    assert timeouts.used_seconds(2**30) == 0.0
+    assert timeouts.used_seconds(os.getppid()) is None
+    assert timeouts.used_seconds(2**30) is None
+
+
+@pytest.mark.feature("mutation-spinning-test-ended")
+@pytest.mark.parametrize("under_test,watched", [("stats", False), ("", False), ("scripts.a.x_f__mutmut_1", True)])
+def test_only_the_tests_of_a_mutant_are_watched(
+    monkeypatch: pytest.MonkeyPatch, under_test: str, watched: bool
+) -> None:
+    monkeypatch.setenv("MUTANT_UNDER_TEST", under_test)
+    seen: list[object] = []
+
+    def execute_pytest(runner: object, params: list[str], *, plugins: list[object]) -> int:
+        seen.extend(plugins)
+        return len(params)
+
+    watch = timeouts.SpinWatch(SimpleNamespace())
+    assert watch.wrap(execute_pytest)(None, [KILLER, OTHER], plugins=["first"]) == 2
+    assert seen[0] == "first"
+    assert [hasattr(plugin, "pytest_runtest_logstart") for plugin in seen[1:]] == [True] * watched
