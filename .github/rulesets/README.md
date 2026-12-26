@@ -17,10 +17,10 @@ bypass from that mode.
 `main-prod-lockdown.json` protects `main` with the same three rules, a pull
 request rule and the required check `Gate — Required`, and has no bypass
 actors. The check must come from the `tcc-main-ci` App, `integration_id`
-5243008, which the promotion workflow reports on the snapshot commit it opens
-as the promotion pull request head, so promotion cannot merge with the grade
-missing, pending or red. `python -m scripts.ci_wiring` is red unless that
-grade has exactly one producer.
+5243008. The CI lab posts it on the snapshot commit the promotion workflow
+opens as the promotion pull request head, so promotion cannot merge with the
+grade missing, pending or red. The lab is its only producer;
+`python -m scripts.ci_wiring` is red with two producers or none.
 
 The two dev files and `main-prod-lockdown.json` are frozen gate files: announce
 the new bytes with `python -m scripts.ci_frozen announce`, then land them.
