@@ -75,7 +75,7 @@ rules:
     severity: ERROR
     message: >-
       Sonar asks for a review of every archive that is opened or unpacked (S5042). Bound its size and its count, then end
-      the line with NOSONAR and the reason.
+      the line with NOSONAR.
     paths:
       exclude: [/tests/]
     pattern-regex: '(?:\btarfile\.open\(|\.extractall\()(?![^\n]*NOSONAR)'
