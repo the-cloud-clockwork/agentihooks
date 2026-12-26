@@ -478,7 +478,6 @@ without `scripts/module_groups.py`.
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
 
-
 ## Public page words stage
 
 A refused word in a page or a changelog line turns the dev round red. For a push that adds or changes a file under
