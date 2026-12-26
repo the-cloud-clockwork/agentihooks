@@ -15,18 +15,12 @@ def jobs():
     return yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
 
 
-def test_both_unit_routes_wait_for_the_checked_selection(jobs: dict[str, Any]) -> None:
-    for name in ("unit", "unit-selected"):
-        assert "select" in jobs[name]["needs"]
-        assert "needs.select.outputs.scope" in jobs[name]["if"]
+def test_the_unit_route_waits_for_the_checked_selection(jobs: dict[str, Any]) -> None:
+    assert "select" in jobs["unit"]["needs"]
+    assert "needs.select.outputs.scope" in jobs["unit"]["if"]
     assert "github.event_name != 'pull_request'" in jobs["split"]["if"]
     assert jobs["select"]["needs"] == ["reuse", "admission", "queue-order"]
     assert jobs["select"]["permissions"] == {"actions": "read", "contents": "read"}
-    selected = jobs["unit-selected"]
-    assert selected["needs"] == ["select", "lab-authority"]
-    assert "needs.select.result == 'success'" in selected["if"]
-    assert selected["strategy"]["fail-fast"] is False
-    assert selected["permissions"] == {"contents": "read"}
 
 
 def test_pull_request_selection_clones_the_repository_once(jobs):

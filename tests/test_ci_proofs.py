@@ -598,23 +598,6 @@ def test_focused_proof_names_every_missing_path_before_setup(paths: str, tmp_pat
     assert index < next(i for i, step in enumerate(steps) if step.get("name") == "Install dependencies")
 
 
-@pytest.mark.parametrize(("paths", "code"), [("tests/existing.py", 0), ("tests/missing.py", 1), ("", 1)])
-def test_selected_unit_paths_are_checked_before_setup(paths, code, tmp_path):
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    steps = jobs["unit-selected"]["steps"]
-    index = next(i for i, step in enumerate(steps) if step.get("name") == "Require selected test paths")
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/existing.py").touch()
-    result = subprocess.run(
-        ["bash", "-e", "-c", steps[index]["run"]],
-        env={**os.environ, "FILES": paths, "LEG": "1"},
-        cwd=tmp_path,
-        capture_output=True,
-    )
-    assert result.returncode == code, result.stdout + result.stderr
-    assert index < next(i for i, step in enumerate(steps) if step.get("uses", "").startswith("actions/setup-python@"))
-
-
 @pytest.mark.parametrize(
     ("paths", "existing_only", "code", "selected"),
     [
@@ -648,38 +631,6 @@ def test_focused_proof_runs_only_existing_requests_when_explicitly_asked(
         assert output.read_text() == f"TEST_PATHS={selected}\n"
         assert "::warning::Test path tests/missing.py does not exist." in result.stdout
         assert "::warning::Test path tests/other.py does not exist." in result.stdout
-
-
-def test_selected_queue_proof_names_every_missing_path_before_setup(tmp_path):
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    step = next(s for s in jobs["unit-selected"]["steps"] if s.get("name") == "Require selected test paths")
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
-        env={**os.environ, "FILES": "tests/missing.py tests/other.py", "LEG": "1"},
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 1
-    assert "Selected test path tests/missing.py does not exist." in result.stdout
-    assert "Selected test path tests/other.py does not exist." in result.stdout
-
-
-def test_selected_paths_accept_a_test_node_of_an_existing_file(tmp_path):
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    step = next(s for s in jobs["unit-selected"]["steps"] if s.get("name") == "Require selected test paths")
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests/existing.py").touch()
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
-        env={**os.environ, "FILES": "tests/existing.py::test_a tests/missing.py::TestB", "LEG": "1"},
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 1
-    assert "tests/existing.py::test_a does not exist" not in result.stdout
-    assert "Selected test path tests/missing.py::TestB does not exist." in result.stdout
 
 
 def test_proofs_reuse_selected_mutation_and_smoke_execution():

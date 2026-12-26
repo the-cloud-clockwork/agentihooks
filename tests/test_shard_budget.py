@@ -170,20 +170,3 @@ def test_the_default_budget_is_the_run_tests_step_deadline(tmp_path):
 def _step_minutes(job, name):
     steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
     return next(step for step in steps if step.get("name") == name)["timeout-minutes"]
-
-
-def test_a_selected_leg_is_graded_against_the_selected_tests_step_deadline(tmp_path):
-    seconds = _step_minutes("unit-selected", "Run the selected tests") * 60
-    path = tmp_path / "durations-3.12-1" / "durations.json"
-    path.parent.mkdir()
-    path.write_text(json.dumps({"test_suite.py::test_0": 10.0}))
-    (path.parent / "elapsed.json").write_text(json.dumps({"seconds": seconds + 1, "job": "unit-selected"}))
-    result = subprocess.run(
-        [sys.executable, "-m", "tests.shard_budget", str(path)], cwd=_ROOT, capture_output=True, text=True
-    )
-    assert result.returncode == 1
-    assert result.stdout.splitlines()[0] == (
-        f"1 shards, slowest {seconds + 1:.1f} s of test time against the {seconds // 60} minute "
-        f"Run the selected tests deadline of {seconds} s"
-    )
-    assert f"::error::1 of 1 shards passed the {seconds} s budget." in result.stdout

@@ -235,7 +235,6 @@ _INTO_DEV = "starts on a pull request into dev; finished work lands on dev by di
         ("smoke.yml", {"pull_request": {"branches-ignore": ["dev"]}}, False),
         ("smoke.yml", {"pull_request_target": {"types": ["dequeued"]}}, False),
         ("smoke.yml", {"push": {"branches": ["dev"]}, "merge_group": None, "workflow_dispatch": None}, False),
-        ("equivalence.yml", {"pull_request": {"branches": ["dev"]}}, False),
         ("gate-protected.yml", {"pull_request_target": {"branches": ["dev"]}}, False),
     ],
 )
