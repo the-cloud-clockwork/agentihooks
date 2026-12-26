@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
+WATCH_S = 0.1
 COPIED = (
     "profiles",
     "docs",
@@ -46,9 +48,11 @@ def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int
     return measure_process(command, cwd, timeout, log)[0]
 
 
-def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+def measure_process(
+    command: list[str], cwd: Path, timeout: float, log: Path, watch: Callable[[int], None] | None = None
+) -> tuple[int | None, int]:
     """Run command like run_process and also return the peak resident bytes of the largest process its tree reaped,
-    as wait4 reports it for the child."""
+    as wait4 reports it for the child. A watch is called with the child's pid every WATCH_S until the child ends."""
     with log.open("w") as stream:
         process = subprocess.Popen(
             command,
@@ -62,7 +66,13 @@ def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) ->
         reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)))
         reaper.start()
         try:
-            reaper.join(timeout)
+            if watch is None:
+                reaper.join(timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while reaper.is_alive() and (left := deadline - time.monotonic()) > 0:
+                    watch(process.pid)
+                    reaper.join(min(WATCH_S, left))
         finally:
             ended = not reaper.is_alive()
             with contextlib.suppress(ProcessLookupError):

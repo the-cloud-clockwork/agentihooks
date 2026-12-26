@@ -69,6 +69,8 @@ HELP = {
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
     contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
+    contract.JOB_MEMORY_HIGH_BYTES: "Most memory all processes of one unit held at one time per kind and job.",
+    contract.JOB_MEMORY_READINGS_TOTAL: "Units whose whole process tree was measured per kind and job.",
     contract.CACHE_HITS_TOTAL: "Cache hits per cache.",
     contract.CACHE_MISSES_TOTAL: "Cache misses per cache.",
     contract.MIRROR_AGE_SECONDS: "Age of the git mirror.",
@@ -173,6 +175,13 @@ class Registry:
         with self.lock:
             self.values[name][key] = float(value)
 
+    def rise(self, name: str, value: float, labels: Mapping[str, str]) -> None:
+        """Set a gauge sample unless it already holds a higher value."""
+        key = _labels(BY_NAME[name], labels)
+        with self.lock:
+            held = self.values[name].get(key, value)
+        self.set(name, max(held, value), labels)
+
     def inc(self, name: str, value: float = 1.0, labels: Mapping[str, str] | None = None) -> None:
         """Add a non negative amount to a counter sample."""
         metric = BY_NAME[name]
@@ -217,9 +226,12 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
 
-def observe_unit(registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any]) -> None:
-    """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, and set
-    its kind's last duration and last peak memory when the report measured them."""
+def observe_unit(
+    registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any], job: str = ""
+) -> None:
+    """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, set its
+    kind's last duration and last peak memory when the report measured them, and keep the most memory a unit of its
+    kind and job held over all its processes."""
     seconds = report.get("seconds")
     registry.inc(contract.CORE_SECONDS_TOTAL, slots * float(seconds or 0.0), {"class": priority})
     if seconds is not None:
@@ -227,6 +239,11 @@ def observe_unit(registry: Registry, priority: str, kind: str, slots: int, repor
     peak = int(report.get("peak_memory_bytes") or 0)
     if peak > 0:
         registry.set(contract.UNIT_PEAK_MEMORY_BYTES, float(peak), {"kind": kind})
+    held = int(report.get("tree_peak_memory_bytes") or 0)
+    if held > 0:
+        named = {"kind": kind, "job": job}
+        registry.rise(contract.JOB_MEMORY_HIGH_BYTES, float(held), named)
+        registry.inc(contract.JOB_MEMORY_READINGS_TOTAL, 1.0, named)
     for cache, (hits, misses) in caches.read(report).items():
         registry.inc(contract.CACHE_HITS_TOTAL, hits, {"cache": cache})
         registry.inc(contract.CACHE_MISSES_TOTAL, misses, {"cache": cache})

@@ -13,7 +13,7 @@ SECONDS = 30.0
 RUNNER = "scripts.ci_mutation.runner"
 
 
-def _run(command: Sequence[str], cwd: Path, timeout: float, log: Path) -> tuple[int, int]:
+def _run(command: Sequence[str], cwd: Path, timeout: float, log: Path, *_: object) -> tuple[int, int]:
     """Run the command into the log as the lab's own launcher does, whose module needs pytest, which a session lacks."""
     with log.open("wb") as output:
         return subprocess.run(command, cwd=cwd, stdout=output, stderr=output, timeout=timeout).returncode, 0

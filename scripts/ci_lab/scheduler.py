@@ -115,6 +115,7 @@ from scripts.ci_lab.outcomes import (
 from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
+from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
@@ -1820,7 +1821,8 @@ class Scheduler:
         ran again drops its kept flake rows once it ends."""
         uploaded = self._uploaded(job)
         if uploaded is not None and self.queue.tally(job):
-            metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0])
+            named = job_of(job.unit.members) if job.unit.kind == "static" else ""
+            metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0], named)
         stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome

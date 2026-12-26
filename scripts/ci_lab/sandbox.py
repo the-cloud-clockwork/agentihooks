@@ -7,6 +7,7 @@ read only trees, such as the grader and base trees, which bubblewrap binds read 
 import contextlib
 import hashlib
 import json
+import resource
 import shutil
 import tempfile
 import threading
@@ -26,23 +27,51 @@ __all__ = [
     "argv_for",
     "environment",
     "take_peak",
+    "tree_bytes",
+    "tree_peak",
     "whitelist_key",
 ]
 
 
 class _Peak(threading.local):
     bytes: int = 0
+    tree: int = 0
 
 
 _PEAK = _Peak()
 
 
+def tree_peak() -> int:
+    """Return the most resident bytes all processes of a sandboxed run on this thread held at one time since the last
+    take_peak, never below its largest single process."""
+    return max(_PEAK.tree, _PEAK.bytes)
+
+
 def take_peak() -> int:
     """Return the largest peak resident bytes a sandboxed run on this thread reached since the last take, and start
-    counting again from zero."""
+    counting again from zero, the figure of the whole tree included."""
     peak = _PEAK.bytes
-    _PEAK.bytes = 0
+    _PEAK.bytes = _PEAK.tree = 0
     return peak
+
+
+def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
+    """Return the resident bytes of the processes that descend from root or share its session, root included, shared
+    pages counted once per process; a process that ends during the read counts nothing."""
+    rows: dict[int, tuple[int, int, int]] = {}
+    for folder in proc.iterdir():
+        if folder.name.isdigit():
+            with contextlib.suppress(OSError):
+                fields = (folder / "stat").read_text().rpartition(")")[2].split()
+                rows[int(folder.name)] = int(fields[1]), int(fields[3]), int(fields[21])
+    members = {pid for pid, (_, session, _) in rows.items() if root in (pid, session)}
+    while found := {pid for pid, (parent, _, _) in rows.items() if parent in members} - members:
+        members |= found
+    return sum(rows[pid][2] for pid in members) * resource.getpagesize()
+
+
+def _watch(root: int) -> None:
+    _PEAK.tree = max(_PEAK.tree, tree_bytes(root))
 
 
 class CannotRun(RuntimeError):
@@ -173,7 +202,7 @@ class Sandbox:
                     Path(env[name]).mkdir(mode=0o700)
                 log = directory / "log.txt"
                 command = argv_for(argv, env, bwrap, self.readonly, net)
-                code, peak = measure_process(command, self.cwd, timeout, log)
+                code, peak = measure_process(command, self.cwd, timeout, log, _watch)
             finally:
                 with contextlib.suppress(OSError):
                     empty(temporary)

@@ -117,8 +117,11 @@ its offer fresh without the scheduler holding a request nothing can fill. An unl
 budget, never host memory: that worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
-`ci_lab_unit_peak_memory_bytes`; a gate that runs processes side by side needs the sum over its process tree, which
-neither shows. A job's `lease_history` keeps every
+`ci_lab_unit_peak_memory_bytes`. A gate that runs processes side by side holds more than its largest one, so the report
+also carries `tree_peak_memory_bytes`, the most resident memory the unit's whole process tree held in readings taken
+every 0.1 seconds, shared pages counted once per process. The scheduler publishes the highest of a kind and job since it
+started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two figures a new
+charge is set from. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
@@ -369,6 +372,8 @@ reach.
 | `ci_lab_queue_wait_seconds` | `class` | `QUEUE_WAIT_SECONDS` |
 | `ci_lab_unit_duration_seconds` | `kind` | `UNIT_DURATION_SECONDS` |
 | `ci_lab_unit_peak_memory_bytes` | `kind` | `UNIT_PEAK_MEMORY_BYTES` |
+| `ci_lab_job_memory_high_bytes` | `kind`, `job` | `JOB_MEMORY_HIGH_BYTES` |
+| `ci_lab_job_memory_readings_total` | `kind`, `job` | `JOB_MEMORY_READINGS_TOTAL` |
 | `ci_lab_cache_hits_total` | `cache` | `CACHE_HITS_TOTAL` |
 | `ci_lab_cache_misses_total` | `cache` | `CACHE_MISSES_TOTAL` |
 | `ci_lab_mirror_age_seconds` | | `MIRROR_AGE_SECONDS` |
@@ -395,6 +400,8 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
 | `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
+| `ci_lab_job_memory_high_bytes` | The highest `tree_peak_memory_bytes` a finished attempt of the kind and job reported since the scheduler started; `job` is the workflow job of a static unit and empty for every other kind |
+| `ci_lab_job_memory_readings_total` | One per finished attempt whose report held a positive `tree_peak_memory_bytes` |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `cache="verdict"`: each verdict store lookup a grade's placement makes; `cache="git"` and `cache="uv"`: the lookups a finished attempt's report carries under `caches` |
 | `ci_lab_heads_graded_total` | Each grade a pass closes, by class and conclusion |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost |
