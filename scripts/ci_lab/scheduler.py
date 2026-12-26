@@ -84,6 +84,7 @@ from scripts.ci_lab import (
     unit_reports,
     verdict_bus,
 )
+from scripts.ci_lab.beside import Beside
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, PostInvalid, PostRefused, Token
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
@@ -851,6 +852,7 @@ class Scheduler:
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
+        self.counting: Beside | None = None
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1865,17 +1867,27 @@ class Scheduler:
     @pass_times.step("finished")
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
         """Count the finished attempt once, then retain its outcome unless the retry policy runs it again; a job that
-        ran again drops its kept flake rows once it ends."""
+        ran again drops its kept flake rows once it ends. With `counting`, a passed job is counted beside the pass, since
+        one count takes 0.7 seconds of a slow store and nothing runs or replaces that job again."""
         uploaded = self._uploaded(job)
-        if uploaded is not None and self.queue.tally(job):
-            named = job_of(job.unit.members) if job.unit.kind == "static" else ""
-            metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, uploaded[0], named)
+        if uploaded is not None:
+            count = partial(self._count, job, tier, uploaded[0])
+            if self.counting is not None and job.outcome == PASSED and self.counting.room():
+                self.counting.run(count, f"lab unit {job.id} is not counted")
+            else:
+                count()
         stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome
             slot.flaky = self._remember(job, uploaded, state)
             unit_reports.keep(self.objects, state, slot, job, uploaded)
             rerun_rows.ended(self.objects, job)
+
+    def _count(self, job: Job, tier: int, report: Mapping[str, Any]) -> None:
+        """Observe the report of a finished attempt in the class of its tier, only for the first count of it."""
+        if self.queue.tally(job):
+            named = job_of(job.unit.members) if job.unit.kind == "static" else ""
+            metrics.observe_unit(self.registry, CLASSES[tier], job.unit.kind, job.requirement.slots, report, named)
 
     @pass_times.step("rerun")
     def _rerun(self, job: Job) -> bool:
@@ -2713,6 +2725,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     scheduler.reach = reach.Reach(beside=True)
+    scheduler.counting = Beside()
     scheduler.reconciliation.beside = True
     app = environ.get(shadow_report.LAB_APP)
     if app:

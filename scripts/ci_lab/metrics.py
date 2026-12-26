@@ -178,11 +178,10 @@ class Registry:
             self.values[name][key] = float(value)
 
     def rise(self, name: str, value: float, labels: Mapping[str, str]) -> None:
-        """Set a gauge sample unless it already holds a higher value."""
+        """Set a gauge sample unless it already holds a higher value, which another thread may raise meanwhile."""
         key = _labels(BY_NAME[name], labels)
         with self.lock:
-            held = self.values[name].get(key, value)
-        self.set(name, max(held, value), labels)
+            self.values[name][key] = max(self.values[name].get(key, float(value)), float(value))
 
     def inc(self, name: str, value: float = 1.0, labels: Mapping[str, str] | None = None) -> None:
         """Add a non negative amount to a counter sample."""
