@@ -1206,6 +1206,62 @@ def test_only_a_gate_ci_started_joins_the_gate_group_and_only_its_first_attempt_
     assert not found["cancel-in-progress"]
 
 
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    "change", [None, "attempt", "starter", "starter-is-rerunner", "rerunner", "queue", "cancel", "push"]
+)
+def test_the_tests_workflow_may_reserve_its_gate_at_the_push(change: str | None) -> None:
+    block: dict[str, Any] = {**lanes.RESERVED_GATE_CONCURRENCY}
+    events: list[Any] = [{"workflow_dispatch": {}, "merge_group": None}]
+    if change == "attempt":
+        block["group"] = block["group"].replace("github.run_attempt != 1 && ", "")
+    elif change == "starter":
+        block["group"] = block["group"].replace("github.actor == 'tcc-main-ci[bot]' && ", "")
+    elif change == "starter-is-rerunner":
+        block["group"] = block["group"].replace("github.actor", "github.triggering_actor")
+    elif change == "rerunner":
+        block["queue"] = block["queue"].replace(" || github.triggering_actor != 'tcc-main-ci[bot]'", "")
+    elif change == "queue":
+        block["queue"] = "single"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "push":
+        events.append({"push": {"branches": ["dev"]}})
+    assert lanes.gate_group(block, events) == (change is None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    ("ref", "starter", "rerunner", "attempt", "group", "queue"),
+    [
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 1, "gate-own-42", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 2, "promotion-dev", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 3, "promotion-dev", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "agenticore-app[bot]", 2, "promotion-dev", "max"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "nestorcolt", 3, "promotion-dev", "max"),
+        ("refs/heads/dev", "nestorcolt", "nestorcolt", 1, "gate-own-42", "max"),
+        ("refs/heads/dev", "nestorcolt", "tcc-main-ci[bot]", 2, "gate-own-42", "single"),
+        ("refs/heads/task", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 2, "hosted-lane-a", "max"),
+    ],
+)
+def test_a_reserved_gate_joins_the_gate_group_when_a_run_ci_started_runs_again(
+    ref: str, starter: str, rerunner: str, attempt: int, group: str, queue: str
+) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    found = _resolve(
+        dict(lanes.RESERVED_GATE_CONCURRENCY),
+        event_name="workflow_dispatch",
+        ref=ref,
+        actor=starter,
+        triggering_actor=rerunner,
+        run_attempt=attempt,
+        run_id="42",
+        event={},
+    )
+    assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:
