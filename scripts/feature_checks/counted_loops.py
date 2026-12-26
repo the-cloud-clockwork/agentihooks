@@ -12,8 +12,14 @@ ENGINEER = {
 REFUSED = (
     "for i in $(seq 1 60); do gh pr checks 7; sleep 30; done",
     "for i in 1 2 3; do o=''; for r in 7 8; do o=\"$o $(gh run view $r --json status)\"; done; sleep 20; done",
+    "for i in 1 2 3; do [ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && break; sleep 30; done",
+    "for i in 1 2 3; do gh run list --branch b --json status; sleep 30; done",
 )
-PASSED = ("gh pr checks 7", "for p in 7 8; do gh pr checks $p; sleep 2; done")
+PASSED = (
+    "gh pr checks 7",
+    "for p in 7 8; do gh pr checks $p; sleep 2; done",
+    "gh run list --branch b --json status",
+)
 
 
 def _refused(command: str) -> bool:
