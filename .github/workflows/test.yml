@@ -74,6 +74,10 @@ jobs:
           GATE_HEAD: ${{ inputs.head }}
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          if [[ "$GITHUB_REF" == refs/heads/dev && "$GITHUB_ACTOR" != "tcc-main-ci[bot]" ]]; then
+            echo "::error::Only CI starts a gate on dev, and $GITHUB_ACTOR started this run. To start one again, rerun the job Start the gate in the Dev push run of the commit: it starts none for a commit whose Short set is not green or that is older than an unfinished proven gate."
+            exit 1
+          fi
           if [[ "$GITHUB_REF" == refs/heads/dev ]] && [[ ! "$GATE_BASE" =~ ^[0-9a-f]{40}$ || "$GATE_BASE" == "${GATE_HEAD:-$GITHUB_SHA}" ]]; then
             echo '::error::A run on dev is the gate: give it the full commit of the last promoted dev revision as base.'
             exit 1
