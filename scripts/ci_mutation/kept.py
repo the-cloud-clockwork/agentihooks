@@ -166,7 +166,7 @@ def import_runs(text: str, lines: Mapping[int, str]) -> Iterator[list[ast.Import
 
     for node in ast.walk(ast.parse(text)):
         for field in ("body", "orelse", "finalbody"):
-            block = getattr(node, field, None)
+            block = cast("list[ast.stmt] | ast.expr | None", getattr(node, field, None))
             for imports, group in groupby(block if isinstance(block, list) else [], alone):
                 run = cast("list[ast.Import | ast.ImportFrom]", list(group))
                 if imports:
