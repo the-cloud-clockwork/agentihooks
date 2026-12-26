@@ -1,6 +1,7 @@
 import json
 import os
 import signal
+from collections.abc import Callable
 from contextlib import suppress
 from hashlib import sha256
 from pathlib import Path
@@ -53,8 +54,8 @@ def owned(raw: str) -> bool | None:
             revision = current.get("claim_revision", entry.revision if entry else None)
             return current.get("state") in ("launching", "started") and revision == claim["revision"]
         except Exception as error:
-            refusal = str(error) if isinstance(error, PermissionError) else getattr(bus, "refused", str)()
-            if refusal:
+            refused: Callable[[], str] = getattr(bus, "refused", str)
+            if refusal := str(error) if isinstance(error, PermissionError) else refused():
                 report(raw, refusal)
             raise
         finally:

@@ -1,6 +1,5 @@
 """The fresh session check of the claim fence answers no once the fence opens the claim without its swarm."""
 
-import json
 import os
 
 import pytest
@@ -20,14 +19,10 @@ def test_the_registered_check_passes_on_the_fence_as_it_is() -> None:
 
 @pytest.mark.feature("claim-fence-ends-a-stale-worker")
 def test_the_check_fails_once_the_claim_is_opened_without_a_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
-    def rootwise(raw: str) -> bool | None:
-        try:
-            claim_fence.open_bus(claim_fence.BusConfig()).state("spoke-work").get(json.loads(raw)["key"])
-        except PermissionError:
-            return None
-        return True
+    def root(self: claim_fence_swarm.Scoped, swarm: str) -> claim_fence_swarm.Scoped:
+        return self
 
-    monkeypatch.setattr(claim_fence, "owned", rootwise)
+    monkeypatch.setattr(claim_fence_swarm.Scoped, "for_swarm", root)
     assert claim_fence_swarm.told() is False
 
 

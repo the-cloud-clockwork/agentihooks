@@ -171,6 +171,7 @@ def test_a_failed_claim_state_read_is_retried_before_passing(monkeypatch: pytest
     from hooks.context import claim_fence
 
     bus = Mock()
+    bus.for_swarm.side_effect = {"rig": bus}.get
     owned = Mock(value=b'{"state":"launching"}', revision=5)
     failure = RuntimeError("read timeout")
     bus.state.return_value.get.side_effect = [failure, owned] if recovers else [failure, failure, failure]
