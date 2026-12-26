@@ -93,3 +93,21 @@ def test_the_check_fails_once_a_job_reads_the_sent_commit_before_admission_or_ad
     assert old in rest
     (workflows / "test.yml").write_text(before + start + rest.replace(old, new, 1))
     assert not gate_newest_proven.kept(tmp_path)
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("github.actor == 'tcc-main-ci[bot]' && 'promotion-dev'", "'promotion-dev'"),
+        (" || github.run_attempt != 1", ""),
+    ],
+    ids=["a-hand-start-joins-the-gate-group", "a-rerun-replaces-the-waiting-gate"],
+)
+def test_the_check_fails_once_a_run_by_hand_can_take_the_waiting_place(tmp_path: Path, old: str, new: str) -> None:
+    workflows = tmp_path / ".github/workflows"
+    shutil.copytree(ROOT / ".github/workflows", workflows)
+    text = (workflows / "test.yml").read_text()
+    assert text.count(old) == 1
+    (workflows / "test.yml").write_text(text.replace(old, new))
+    assert not gate_newest_proven.kept(tmp_path)

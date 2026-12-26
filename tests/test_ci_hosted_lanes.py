@@ -189,7 +189,7 @@ def _contexts(where: str, required_only: bool = False) -> Iterator[dict[str, Any
         for (event, ref), run_id in product(_triggered(events), (1000, 1003, 1006)):
             if required_only and not _required_context(event, ref, events[event]):
                 continue
-            yield {"event_name": event, "ref": ref, "workflow": title, "run_id": run_id}
+            yield {"event_name": event, "ref": ref, "workflow": title, "run_id": run_id, "run_attempt": 1}
 
 
 def _is_lane(group):
