@@ -16,7 +16,7 @@ OWN_RULES = "Name new findings of our own rules"
 HOLD = "Hold the landing on a new finding"
 CLOCK_RULE = ".semgrep-incidents/test-clock-read-at-load.yml"
 WAIT_RULE = ".semgrep-incidents/test-wait-bound-under-ten-seconds.yml"
-SONAR_RULES = {"S7493", "S4828", "S5332", "S1313", "S5443", "S5042", "S2115", "S2068", "S2871"}
+SONAR_RULES = {"S4828", "S5332", "S1313", "S5443", "S5042", "S2115", "S2068", "S2871"}
 FULL_WAIT_STEP = "New test waits keep a bound of ten seconds or more"
 
 
@@ -155,12 +155,12 @@ def _own_rules(
     changes: tuple[str, ...] = (),
     tests_report: str = "",
     tests_code: int = 0,
-    slow: str = "",
+    reader: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     scripts = tmp_path / "grader/.github/scripts"
     scripts.mkdir(parents=True)
     (tmp_path / "grader/scripts").mkdir()
-    (tmp_path / "grader/scripts/slow_patterns.py").write_text(slow)
+    (tmp_path / "grader/scripts/sonar_findings.py").write_text(reader)
     report = "" if results is None else json.dumps({"results": results, "errors": []})
     (scripts / "semgrep-parallel.sh").write_text(
         f"[[ $1 == baseline && -n $BASE ]] || exit 9\ncat > \"$RUNNER_TEMP/semgrep.json\" <<'R'\n{report}\nR\nexit {code}\n"
@@ -307,8 +307,8 @@ def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
 def test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job(tmp_path: Path) -> None:
     found = {"path": "scripts/gates/a.py", "line": 39, "rule": "sonar-slow-pattern", "text": "Too slow."}
     asked = [tmp_path / "base", tmp_path]
-    slow = f"import json, sys\nassert sys.argv[1:] == ['--base', {str(asked[0])!r}, '--head', {str(asked[1])!r}]\n"
-    ran, summary = _own_rules(tmp_path, [_finding("planted-rule")], 1, slow=f"{slow}print(json.dumps({found}))\n")
+    reader = f"import json, sys\nassert sys.argv[1:] == ['--base', {str(asked[0])!r}, '--head', {str(asked[1])!r}]\n"
+    ran, summary = _own_rules(tmp_path, [_finding("planted-rule")], 1, reader=f"{reader}print(json.dumps({found}))\n")
     assert ran.returncode == 0, ran.stderr
     named = "scripts/gates/a.py:39: sonar-slow-pattern: Too slow."
     assert f"::error file=scripts/gates/a.py,line=39,title=sonar-slow-pattern::{named}" in ran.stdout.splitlines()
@@ -318,8 +318,8 @@ def test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job(tmp_path
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
-def test_a_reader_of_slow_patterns_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
-    ran, summary = _own_rules(tmp_path, [], 0, slow="raise SystemExit(1)\n")
+def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+    ran, summary = _own_rules(tmp_path, [], 0, reader="raise SystemExit(1)\n")
     assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
     assert "::warning title=own-rules::" in ran.stderr
     assert not _held(tmp_path)
@@ -327,8 +327,10 @@ def test_a_reader_of_slow_patterns_that_breaks_says_so_and_holds_nothing(tmp_pat
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
 def test_each_line_rule_of_sonar_has_a_rule_of_ours_that_takes_its_mark() -> None:
-    folder = ROOT / ".semgrep-incidents"
-    rules = [rule for path in folder.glob("sonar-*.yml") for rule in yaml.safe_load(path.read_text())["rules"]]
+    files = [
+        ROOT / ".semgrep-incidents" / name for name in ("sonar-gate-findings.yml", "sonar-sort-without-compare.yml")
+    ]
+    rules = [rule for path in files for rule in yaml.safe_load(path.read_text())["rules"]]
     named = {word for rule in rules for word in rule["message"].split() if word.startswith("(S")}
     assert {word.strip("():.,") for word in named} == SONAR_RULES
     assert [rule["id"] for rule in rules if "NOSONAR" not in json.dumps(rule)] == []

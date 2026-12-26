@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from scripts import slow_patterns
-from scripts.slow_patterns import EMPTY, SLOW
+from scripts import sonar_findings
+from scripts.sonar_findings import BLOCKING, EMPTY, SLOW
 
 HOLE = "import re\n\nNAME = re.compile({pattern!r}{flags})\n\n\ndef read(text: str) -> object:\n    return NAME.{way}(text)\n"
 
@@ -35,7 +35,7 @@ PASSED = {
 
 
 def _named(source: str) -> list[tuple[int, str]]:
-    return [(line, rule) for line, rule, _ in slow_patterns.findings(source)]
+    return [(line, rule) for line, rule, _ in sonar_findings.findings(source)]
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
@@ -79,6 +79,35 @@ def test_a_pattern_python_refuses_does_not_hide_the_next() -> None:
     assert _named('import re\nre.search(r"(", text)\nre.search(r"\\d+;", text)\n') == [(3, SLOW)]
 
 
+@pytest.mark.feature("type-proof-names-sonar-findings")
+def test_a_blocking_file_call_in_an_async_function_is_named() -> None:
+    source = (
+        "import tempfile\nimport gzip as packed\nfrom pathlib import Path\n\n\n"
+        "async def copy(name: str) -> None:\n"
+        "    with tempfile.TemporaryFile() as file:\n"
+        "        file.write(packed.open(name).read())\n"
+        "    Path(name).open()\n"
+        "    open(name)\n"
+    )
+    assert _named(source) == [(7, BLOCKING), (8, BLOCKING), (9, BLOCKING), (10, BLOCKING)]
+
+
+@pytest.mark.feature("type-proof-names-sonar-findings")
+def test_a_file_opened_off_the_loop_is_not_named() -> None:
+    source = (
+        "import asyncio\nimport tempfile\n\n\n"
+        "async def copy(name: str) -> None:\n"
+        "    def write() -> None:\n"
+        "        open(name)\n\n"
+        "    await asyncio.to_thread(write)\n"
+        "    await asyncio.to_thread(tempfile.TemporaryFile)\n"
+        "    open(name)  # NOSONAR\n\n\n"
+        "def read(name: str) -> None:\n"
+        "    open(name)\n"
+    )
+    assert _named(source) == []
+
+
 def _trees(tmp_path: Path, before: dict[str, str], after: dict[str, str]) -> tuple[Path, Path]:
     head, base = tmp_path / "head", tmp_path / "base"
 
@@ -112,7 +141,7 @@ def test_only_a_pattern_new_against_the_base_is_named(tmp_path: Path, capsys: py
         "scripts/note.txt": new,
     }
     base, head = _trees(tmp_path, before, after)
-    slow_patterns.main(["--base", str(base), "--head", str(head)])
+    sonar_findings.main(["--base", str(base), "--head", str(head)])
     found = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [(item["path"], item["line"], item["rule"]) for item in found] == [
         ("scripts/a.py", 4, SLOW),

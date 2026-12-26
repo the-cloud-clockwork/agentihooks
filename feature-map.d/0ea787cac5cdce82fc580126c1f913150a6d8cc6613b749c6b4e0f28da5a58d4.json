@@ -2,10 +2,9 @@
   "id": "type-proof-names-sonar-findings",
   "origin": "regression",
   "behaviour": "The type proof of a branch turns red on a new line of the Sonar rules that held full gates in December: a slow or empty pattern part, a blocking file call in an async function, a signal to a process number, a plain http or fixed address, a shared temporary folder, an opened archive, a database address without password, a password word and a sort with no compare function. It names file, line and rule and asks Sonar for nothing. A line the merge base holds or one marked NOSONAR does not count.",
-  "seam": "scripts.slow_patterns over a base and a head tree, the rules sonar-gate-findings and sonar-sort-without-compare in .semgrep-incidents and the branch-own-rules job of .github/workflows/proofs.yml",
+  "seam": "scripts.sonar_findings over a base and a head tree, the rules sonar-gate-findings and sonar-sort-without-compare in .semgrep-incidents and the branch-own-rules job of .github/workflows/proofs.yml",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3226",
   "rules": [
-    "sonar-blocking-file-call-in-async",
     "sonar-signal-sent",
     "sonar-plain-http-address",
     "sonar-fixed-address",
@@ -16,16 +15,18 @@
     "sonar-sort-without-compare"
   ],
   "tests": [
-    "tests/test_slow_patterns.py::test_a_pattern_that_turned_a_gate_red_is_named",
-    "tests/test_slow_patterns.py::test_a_pattern_that_sonar_passes_is_not_named",
-    "tests/test_slow_patterns.py::test_a_loop_with_two_ways_through_one_text_is_named",
-    "tests/test_slow_patterns.py::test_an_optional_part_that_matches_nothing_is_named",
-    "tests/test_slow_patterns.py::test_a_full_match_has_to_reach_the_end_of_the_text",
-    "tests/test_slow_patterns.py::test_a_line_marked_for_sonar_is_not_named",
-    "tests/test_slow_patterns.py::test_a_pattern_python_refuses_does_not_hide_the_next",
-    "tests/test_slow_patterns.py::test_only_a_pattern_new_against_the_base_is_named",
+    "tests/test_sonar_findings.py::test_a_pattern_that_turned_a_gate_red_is_named",
+    "tests/test_sonar_findings.py::test_a_pattern_that_sonar_passes_is_not_named",
+    "tests/test_sonar_findings.py::test_a_loop_with_two_ways_through_one_text_is_named",
+    "tests/test_sonar_findings.py::test_an_optional_part_that_matches_nothing_is_named",
+    "tests/test_sonar_findings.py::test_a_full_match_has_to_reach_the_end_of_the_text",
+    "tests/test_sonar_findings.py::test_a_line_marked_for_sonar_is_not_named",
+    "tests/test_sonar_findings.py::test_a_pattern_python_refuses_does_not_hide_the_next",
+    "tests/test_sonar_findings.py::test_a_blocking_file_call_in_an_async_function_is_named",
+    "tests/test_sonar_findings.py::test_a_file_opened_off_the_loop_is_not_named",
+    "tests/test_sonar_findings.py::test_only_a_pattern_new_against_the_base_is_named",
     "tests/test_ci_proofs_static_findings.py::test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job",
-    "tests/test_ci_proofs_static_findings.py::test_a_reader_of_slow_patterns_that_breaks_says_so_and_holds_nothing",
+    "tests/test_ci_proofs_static_findings.py::test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing",
     "tests/test_ci_proofs_static_findings.py::test_each_line_rule_of_sonar_has_a_rule_of_ours_that_takes_its_mark"
   ]
 }
