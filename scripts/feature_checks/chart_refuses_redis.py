@@ -1,7 +1,7 @@
 """Live check that the newest published dev chart installs without a Redis and refuses a release that names one."""
 
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +25,7 @@ def helm(*command: str) -> subprocess.CompletedProcess[str]:
 
 
 @contextmanager
-def published() -> Iterator[str]:
+def published() -> Generator[str]:
     """The path of the newest published dev chart while the block runs, or CannotTell when it cannot be pulled."""
     from scripts.swarm.lab_start_check import CannotTell
 
