@@ -1628,11 +1628,17 @@ def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path: Pa
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=tmp_path,
-        env={**os.environ, "PYTEST_ADDOPTS": "", "GITHUB_EVENT_NAME": "pull_request"},
+        env={
+            **os.environ,
+            "PYTEST_ADDOPTS": "",
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+        },
         capture_output=True,
         text=True,
     )
     assert result.returncode == status, result.stdout + result.stderr
+    assert (tmp_path / "output").read_text() == f"status={status}\n"
     assert (tmp_path / "durations.json").is_file()
     elapsed = json.loads((tmp_path / "elapsed.json").read_text())
     assert isinstance(elapsed["seconds"], (int, float))
