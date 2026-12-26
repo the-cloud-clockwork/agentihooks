@@ -2,10 +2,10 @@
   "id": "kind-tick-lock-takeover",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-kind-tick-lock-held",
-  "behaviour": "The kind proof lets its controller read pods in its own namespace, as the live cluster does, plants the tick lock of a deleted controller pod and ends unless the running controller takes that lock over within a minute.",
-  "seam": "the rights of swarm-controller and the dead holder step in kind-smoke.sh",
+  "behaviour": "The chart lets a controller with the Kubernetes runtime read pods in its own namespace; the kind proof plants the tick lock of a deleted controller pod and ends unless the running controller takes that lock over within a minute.",
+  "seam": "the controller-holder Role of the chart's controller.yaml, graded by tests/chart_workers.py, and the dead holder step in kind-smoke.sh",
   "tests": [
     "tests/test_kind_tick_lock_takeover.py::test_the_kind_proof_ends_unless_the_controller_takes_over_the_planted_dead_lock",
-    "tests/test_kind_tick_lock_takeover.py::test_the_kind_proof_lets_its_controller_read_pods_beside_it"
+    "tests/test_kind_tick_lock_takeover.py::test_the_kind_proof_leaves_the_right_to_read_pods_beside_the_controller_to_the_chart"
   ]
 }

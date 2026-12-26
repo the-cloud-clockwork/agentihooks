@@ -150,6 +150,7 @@ controller:
   # Scheduler lease and slot store: redis or bus, the controller's configured NATS bus; empty follows AGENTIHOOKS_STATE_BACKEND.
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
+  # The chart grants it get on pods in the release namespace, to take over the tick lock of a controller pod that is gone.
   serviceAccountName: ""
   # Swarms in this store that their own host ticks; the controller never ticks them or probes their lease.
   hostSwarms: []

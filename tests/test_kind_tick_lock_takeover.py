@@ -50,12 +50,8 @@ def test_the_kind_proof_ends_unless_the_controller_takes_over_the_planted_dead_l
 
 
 @pytest.mark.feature("kind-tick-lock-takeover")
-def test_the_kind_proof_lets_its_controller_read_pods_beside_it() -> None:
-    lines = SMOKE.read_text().replace("\\\n", " ").splitlines()
-    rights = [" ".join(line.split()) for line in lines if "swarm-controller-holder" in line]
+def test_the_kind_proof_leaves_the_right_to_read_pods_beside_the_controller_to_the_chart() -> None:
+    template = SMOKE.parents[1] / "templates/controller.yaml"
 
-    assert rights == [
-        "kubectl create role swarm-controller-holder --namespace default --verb=get --resource=pods",
-        "kubectl create rolebinding swarm-controller-holder --namespace default --role=swarm-controller-holder "
-        "--serviceaccount=default:swarm-controller",
-    ]
+    assert "controller-holder" not in SMOKE.read_text()
+    assert template.read_text().count("-controller-holder\n") == 3

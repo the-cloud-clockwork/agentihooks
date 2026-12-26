@@ -6763,10 +6763,13 @@ taker's process namespace, and `pid` and `start` name the process and its start 
 whose record matches exactly can extend or release the lock, so a holder that lost its lock never deletes another's.
 
 A take succeeds when the key is empty, holds a record from another lease epoch, or holds a record of the same epoch
-whose holder is dead. A holder is dead only when its `host` equals the taker's and its process is gone, a zombie, or a
-different process with a reused pid (another start time). In the same epoch, a record from another host or pid
-namespace, a record missing `pid` or `start`, and a bare token that is not a JSON record are never judged dead; they
-block until the key expires, ten minutes after the holder's last extension. A take that races another write on the
+whose holder is dead. A holder on the taker's `host` is dead when its process is gone, a zombie, or a different process
+with a reused pid (another start time). A holder that ran in a pod also names that pod in a `pod` field: a taker in
+another pod judges it dead when the cluster no longer has that pod, has another one under its name, or shows it or its
+container ended. For that the taker's service account needs `get` on pods in the holder's namespace; without it the
+holder is never judged dead. Any other record from another host or pid namespace, a record missing `pid` or `start`,
+and a bare token that is not a JSON record are never judged dead either; they block until the key expires, ten minutes
+after the holder's last extension. A take that races another write on the
 key gets no lock; one that races a change of the controller lease fails with `the controller lease is stale`.
 
 `agentihooks swarm tick` and `agentihooks swarm rename` take the lock the same way. Each first acquires the
@@ -6786,6 +6789,7 @@ A tick prints each action as `<id>: <action>` on stdout and ends normally; a ren
 | Another hive holds the controller lease | `the swarm belongs to another hive` | `swarm <id>: belongs to another hive` |
 | A live tick or rename holds the lock in this epoch | `another tick is running` | `swarm <id>: another tick or rename is running` |
 | A killed tick or rename of this hive left the lock on this machine | takes it at once | takes it at once |
+| A controller pod that is gone left the lock, and this controller may read pods in its namespace | takes it at once | takes it at once |
 | A holder on another machine, or a bare token, holds it in this epoch | `another tick is running` until the key expires | `swarm <id>: another tick or rename is running` until the key expires |
 
 #### Release on every return
@@ -6929,7 +6933,11 @@ ps -o pid,lstart,cmd -p <pid from the record>
 ```
 
 - A live process under that id, with the record's start time, is a real tick still running: wait for it.
-- A record with no `host`, `pid` and `start` fields, or a `host` other than this machine's, is never replaced
+- A record with a `pod` field that names a controller pod which is gone, refused again and again: the controller's
+  service account lacks `get` on pods in its own namespace. The chart grants it as the Role
+  `<release>-controller-holder` when `controller.workers.apiUrl` is set; update the chart, and the next pass takes the
+  lock over.
+- A record with no `host`, `pid` and `start` fields, or a `host` other than this machine's and no `pod`, is never replaced
   early. Update the installed agentihooks to current `dev` so later ticks write holder records; the held lock
   frees itself when its `PTTL` reaches zero.
 
