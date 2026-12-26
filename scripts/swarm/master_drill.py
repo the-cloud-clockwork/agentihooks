@@ -6,6 +6,7 @@ swarm is refused untouched; a paused one stays paused."""
 
 import argparse
 import json
+from dataclasses import replace
 from typing import Any
 
 from scripts.gates.enforcement import NIGHT_WATCH
@@ -14,7 +15,7 @@ from scripts.swarm import naming, reaper, retire_watch
 from scripts.swarm.health import night_watch as night_watch_module
 from scripts.swarm.health.findings import MINUTE_MS
 from scripts.swarm.master_start import seated
-from scripts.swarm.night_watch_drill import DRIVEN, ENFORCE, Drill, running
+from scripts.swarm.night_watch_drill import DRIVEN, ENFORCE, Drill, fenced, running
 from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 from scripts.swarm_v2 import front_door
 
@@ -130,4 +131,6 @@ def command(store: Any, args: argparse.Namespace) -> None:
     slug: str = args.slug
     doc: dict[str, Any] = {"tasks": ledger.tasks(slug)}
     drill = Drill(store, slug, ledger, routed(herdr=HerdrRuntime()), doc, now_ms(), steps._night_watch)
+    if not refusal(drill):
+        drill = replace(drill, runtime=fenced(store, slug, drill.runtime))
     print(json.dumps(run(drill)))

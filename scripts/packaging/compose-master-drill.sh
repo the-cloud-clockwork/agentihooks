@@ -80,8 +80,7 @@ import sys
 import time
 
 from master_drill_stand_in import STATE, StandIn
-from scripts.swarm import controller, lease, master_drill, master_tick_launch
-from scripts.swarm.commands import hive_id
+from scripts.swarm import master_drill, master_tick_launch, night_watch_drill
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import MASTER, AgentRecord, SwarmConfig, connect
 from scripts.swarm_ledger.new_ledger import create
@@ -98,9 +97,8 @@ now = int(time.time() * 1000)
 seat = front_door.seat(slug)
 store.put_agent(slug, AgentRecord(OLD, MASTER, MASTER, started_at=now - 3_600_000, state="working", seat=seat,
                                   pane_id="pane-old", harness="claude", route_kind="master-login"))
-held = lease.acquire(store, slug, hive_id()) or lease.current(store, slug)
 stand_in = StandIn()
-runtime = controller.FencedRuntime(store, slug, held, stand_in, controller.LOCAL)
+runtime = night_watch_drill.fenced(store, slug, stand_in)
 master_tick_launch.MODULE = "master_drill_stand_in"
 drill = master_drill.Drill(store, slug, ledger, runtime, {"tasks": ledger.tasks(slug)}, now, masters._night_watch)
 record = master_drill.run(drill)
