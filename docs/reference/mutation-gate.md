@@ -386,6 +386,10 @@ Consumers also accept recorded ids carrying xdist `@group` suffixes. Statistics
 partitioning, duration estimates, per-path filtering and cache identity accept
 the mixed list.
 
+A changed file whose changed lines hold no mutant, such as an entry added to a
+table at module level, brings no test: the plan writes an empty list for it and
+the run reports it as graded with no mutant.
+
 ### Conservative fallbacks
 
 Missing evidence broadens selection. It never authorizes discarding a covering

@@ -21,6 +21,7 @@ from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
+from scripts.ci_mutation.selection import mutation_counts
 from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
@@ -511,6 +512,8 @@ def run_gate(
             reasons[path] = "over budget"
         elif tests := (selection[path] if selection is not None else select_tests(root, Path(path))):
             selected[path] = (lines, tests)
+        elif selection is not None and source.is_file() and not mutation_counts(path, source.read_text(), lines)[0]:
+            rows[path] = []
         else:
             reasons[path] = "no matching or importing test modules"
     groups = [[path for path in selected if path != IDENTITY], [path for path in selected if path == IDENTITY]]

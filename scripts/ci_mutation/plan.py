@@ -81,8 +81,10 @@ def estimate(
     everything: bool = False,
     direct: dict[str, list[str]] | None = None,
     sized: bool = True,
+    counts: dict[str, int] | None = None,
 ) -> tuple[float, int, list[str]]:
-    mutants, tests = 0, set()
+    counts = {} if counts is None else counts
+    tests = set()
     drift = record_drift(root, manifest) if manifest is not None else None
     if drift is not None:
         stale, drifted, paths = drift
@@ -112,7 +114,8 @@ def estimate(
             continue
         tests.update(chosen)
         if sized:
-            mutants += graded_mutants(root, path, lines)
+            counts[path] = graded_mutants(root, path, lines)
+    mutants = sum(counts.values())
     return mutants * MUTANT_SECONDS, mutants, sorted(tests)
 
 
@@ -738,6 +741,7 @@ def plan_rest(
     changes: dict[str, set[int]],
     selection: dict[str, list[str]],
     direct: dict[str, list[str]],
+    counts: dict[str, int],
 ) -> tuple[float, int, list[str]]:
     """Empty the selection of every file an earlier gate graded or this one has no room for, and size the others."""
     from scripts.ci_mutation.measured import HEAD_SECONDS
@@ -755,7 +759,6 @@ def plan_rest(
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
     clock = lap("stored test timings", clock)
-    counts: dict[str, int] = {}
 
     def price(path: str) -> float:
         counts[path] = graded_mutants(root, path, changes[path])
@@ -804,16 +807,21 @@ def planned(args: argparse.Namespace, root: Path) -> None:
                 print(f"Recorded coverage from dev run {run['id']} adds the tests that executed a changed function.")
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
+    counts: dict[str, int] = {}
     clock = lap("changes and recorded coverage", clock)
     keeps = bool(args.repository) and os.environ.get("MUTATION_KEPT") == "true"
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, not keeps)
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, not keeps, counts)
     clock = lap("test selection" if keeps else "test selection and mutant counts", clock)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     clock = lap("first tests", clock)
     if keeps:
-        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct)
+        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct, counts)
         clock = time.monotonic()
+    if idle := [path for path, found in counts.items() if not found]:
+        print(f"Changed files without a mutant, for which no test is traced: {len(idle)}")
+        selection.update({path: [] for path in idle})
+        tests = sorted(set(tests).intersection(test for chosen in selection.values() for test in chosen))
     validate_tests(root, tests)
     files = sorted({test_file(test) for test in tests})
     browser = str(needs_browser(root, files)).lower()
