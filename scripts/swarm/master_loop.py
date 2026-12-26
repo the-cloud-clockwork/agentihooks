@@ -249,17 +249,15 @@ def _fingerprint(number: int, row: str) -> str:
 
 
 def told(found: Digest) -> frozenset[str]:
-    """A short fingerprint of every row of ``found``, kept to tell what changed when the next message is written."""
-    return frozenset(_fingerprint(number, row) for number, listed in enumerate(rows(found), 1) for row in listed)
+    """A short fingerprint of every row of ``found`` and of its red gate line, kept to tell what changed when the next
+    message is written."""
+    listed = enumerate((_gates(found), *rows(found)))
+    return frozenset(_fingerprint(number, row) for number, section in listed for row in section)
 
 
-def _counted(found: Digest) -> list[str]:
-    lines: list[str] = []
-    if finished := sum(_finished(row) for row in found.focus):
-        lines.append(f"- Focus records whose tasks are all done: {finished}")
-    if gates := [int(gate[1]) for row in found.urgent if (gate := RED_GATE.match(row.task))]:
-        lines.append(f"- Tasks of red dev gates: {len(gates)}, the newest gate {max(gates)}")
-    return lines
+def _gates(found: Digest) -> list[str]:
+    gates = [int(gate[1]) for row in found.urgent if (gate := RED_GATE.match(row.task))]
+    return [f"Tasks of red dev gates: {len(gates)}, the newest gate {max(gates)}"] if gates else []
 
 
 def text(slug: str, found: Digest, before: frozenset[str] = frozenset()) -> str:
@@ -267,6 +265,8 @@ def text(slug: str, found: Digest, before: frozenset[str] = frozenset()) -> str:
     ``told`` of the last message, then the counts of the others. It never has more than 35 lines."""
     fresh: list[str] = []
     rest: list[str] = []
+    for line in _gates(found):
+        (rest if _fingerprint(0, line) in before else fresh).append(f"- {line}")
     for number, (title, listed) in enumerate(zip(SECTIONS, rows(found), strict=True), 1):
         new = [row for row in listed if _fingerprint(number, row) not in before]
         same = [row for row in listed if _fingerprint(number, row) in before]
@@ -276,7 +276,8 @@ def text(slug: str, found: Digest, before: frozenset[str] = frozenset()) -> str:
             fresh.append(f"- also: {' | '.join(new[OWN_LINES:])}")
         if same:
             rest.append(f"- {title}: {' | '.join(same) if number in ALWAYS_NAMED else len(same)}")
-    rest += _counted(found)
+    if finished := sum(_finished(row) for row in found.focus):
+        rest.append(f"- Focus records whose tasks are all done: {finished}")
     lines = [HEADER.format(slug=slug), FRESH, *(fresh or [f"- {NONE}"]), *([REST, *rest] if rest else [])]
     return "\n".join(lines)
 

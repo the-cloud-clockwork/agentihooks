@@ -11,7 +11,7 @@
     "tests/swarm/test_loop_duties_short.py::test_a_new_and_a_changed_task_come_first_and_the_unowned_one_leads",
     "tests/swarm/test_loop_duties_short.py::test_a_green_pull_request_and_a_lost_owner_stay_named_in_every_message",
     "tests/swarm/test_loop_duties_short.py::test_a_flood_of_rows_in_every_section_stays_under_forty_lines_and_names_each_one",
-    "tests/swarm/test_loop_duties_short.py::test_the_newest_gate_is_the_highest_run_and_the_ids_are_those_the_promotion_watch_files",
+    "tests/swarm/test_loop_duties_short.py::test_a_new_red_gate_comes_first_as_one_line_under_the_highest_run_and_is_counted_once_told",
     "tests/swarm/test_loop_duties_short.py::test_a_focus_record_counts_its_done_tasks_and_names_the_others",
     "tests/swarm/test_loop_duties_short.py::test_the_fresh_session_check_fails_once_the_message_lists_everything_again",
     "tests/tick/steps/test_master_loop.py::test_the_next_window_names_a_new_task_and_counts_the_unchanged_one",

@@ -25,9 +25,9 @@ def short() -> bool:
         and following[3] == "- t100 open, owner none"
         and following[5:]
         == [
+            "- Tasks of red dev gates: 100, the newest gate 99",
             f"- {loop.SECTIONS[1]}: 100",
             f"- {loop.SECTIONS[4]}: t0 url, owner none",
             "- Focus records whose tasks are all done: 100",
-            "- Tasks of red dev gates: 100, the newest gate 99",
         ]
     )

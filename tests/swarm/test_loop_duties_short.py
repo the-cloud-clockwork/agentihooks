@@ -22,6 +22,7 @@ FRESH = "New or changed since the last message:"
 REST = "Unchanged since the last message, or only counted:"
 RUNNING = PullRequest("OPEN", None, None, False, resolved=True, required_pending=True)
 GREEN = PullRequest("OPEN", None, None, False, resolved=True)
+TEXT = master_loop.text
 
 
 def saved() -> dict[str, Any]:
@@ -60,10 +61,8 @@ def test_the_first_message_of_the_saved_pass_is_under_forty_lines_and_names_ever
     unowned = [row.task for row in found.urgent if not row.owner and not row.task.startswith("promo-")]
     assert len(unowned) > 40
     assert [task for task in unowned if f"{task} " not in "\n".join(fresh)] == []
-    assert rest == [
-        "- Focus records whose tasks are all done: 145",
-        "- Tasks of red dev gates: 26, the newest gate 51948315773",
-    ]
+    assert fresh[0] == "- Tasks of red dev gates: 26, the newest gate 51948315773"
+    assert rest == ["- Focus records whose tasks are all done: 145"]
 
 
 @pytest.mark.feature("master-loop-duties-short")
@@ -72,11 +71,11 @@ def test_the_next_message_of_the_same_pass_only_counts() -> None:
     fresh, rest = blocks(master_loop.text(SLUG, found, master_loop.told(found)))
     assert fresh == ["- none"]
     assert rest == [
+        "- Tasks of red dev gates: 26, the newest gate 51948315773",
         f"- {master_loop.SECTIONS[0]}: 11",
         f"- {master_loop.SECTIONS[1]}: 70",
         f"- {master_loop.SECTIONS[2]}: 6",
         "- Focus records whose tasks are all done: 145",
-        "- Tasks of red dev gates: 26, the newest gate 51948315773",
     ]
 
 
@@ -136,10 +135,12 @@ def test_a_flood_of_rows_in_every_section_stays_under_forty_lines_and_names_each
 
 
 @pytest.mark.feature("master-loop-duties-short")
-def test_the_newest_gate_is_the_highest_run_and_the_ids_are_those_the_promotion_watch_files() -> None:
+def test_a_new_red_gate_comes_first_as_one_line_under_the_highest_run_and_is_counted_once_told() -> None:
     ids = [f"{promotion_watch.TASK_PREFIX}{run}-{n}" for run, n in ((99, 4), (100, 0), (98, 11))]
-    fresh, rest = blocks(master_loop.text(SLUG, urgent(*((task, "open", "") for task in ids))))
-    assert (fresh, rest) == (["- none"], ["- Tasks of red dev gates: 3, the newest gate 100"])
+    before, after = (urgent(*((task, "open", "") for task in named)) for named in (ids[:1], ids))
+    line = "- Tasks of red dev gates: 3, the newest gate 100"
+    assert blocks(master_loop.text(SLUG, after, master_loop.told(before))) == ([line], [])
+    assert blocks(master_loop.text(SLUG, after, master_loop.told(after))) == (["- none"], [line])
 
 
 @pytest.mark.feature("master-loop-duties-short")
@@ -156,9 +157,6 @@ def _everything(slug: str, found: master_loop.Digest, told: frozenset[str] = fro
 
 def _forgetful(slug: str, found: master_loop.Digest, told: frozenset[str] = frozenset()) -> str:
     return TEXT(slug, found)
-
-
-TEXT = master_loop.text
 
 
 @pytest.mark.feature("master-loop-duties-short")
