@@ -50,17 +50,25 @@ rules:
           while $WAITING:
               pass
       # An unconditional loop that leaves by itself: a return or a yield of its own function.
-      - pattern-not-regex: >-
-          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:return|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:return|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
       # The same with a break of its own; one that only leaves a loop inside it is none.
-      - pattern-not-regex: >-
-          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class|for|while)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class|for|while)\b)(?:\1 [^\n]*)?\n)*?\1 +break\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class|for|while)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class|for|while)\b)(?:\1 [^\n]*)?\n)*?\1 +break\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
       # The loop holds a handler that takes more than a cancellation or an end of the process and does not only raise.
-      - pattern-not-regex: >-
-          ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b[^\n]*+(?!\n +raise\b)|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b[^\n]*+(?!\n +raise\b)|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
       # The function catches and reports the error around the loop.
-      - pattern-not-regex: >-
-          ^( *)try:\n(?:(?:\1 [^\n]*)?\n)*(?:\1except[^\n]*\n(?:(?:\1 [^\n]*)?\n)*)*?\1except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)try:\n(?:(?:\1 [^\n]*)?\n)*(?:\1except[^\n]*\n(?:(?:\1 [^\n]*)?\n)*)*?\1except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b
       # A loop of the file calls this function inside a handler and so starts it again.
       - pattern-not-inside:
           patterns:

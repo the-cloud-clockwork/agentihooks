@@ -98,6 +98,29 @@ def return_of_an_inner_function(work: Any) -> None:
         time.sleep(one())
 
 
+def handler_of_an_inner_function(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+
+        def one() -> None:
+            try:
+                work()
+            except Exception:
+                logger.exception("the work failed")
+
+        work(one)
+
+
+def inner_loop_that_ends(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+        # ok: endless-loop-catches-nothing
+        while True:
+            if work():
+                break
+        time.sleep(1)
+
+
 def return_from_an_inner_loop(work: Any) -> Any:
     # ok: endless-loop-catches-nothing
     while True:
