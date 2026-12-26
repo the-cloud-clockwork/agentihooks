@@ -822,9 +822,16 @@ class Admission:
     def _taken(
         self, slug: str, request: dict[str, Any], now: int, swarm: SwarmTurn, timer: _StepTimer, names: list[str]
     ) -> AgentRecord | dict[str, Any] | None:
-        """A held answer for a full swarm, else what _recorded wrote in the same step as this count."""
+        """A held answer for a full swarm or a full lane, else what _recorded wrote in the same step as this count. A
+        full lane's answer carries a wait, so the hive gives the offer back with its delivery unspent."""
+        from scripts.hive import lane_places
+
         if full := swarm.full():
             return {hive_admission.HELD: full}
+        lane, task_id = request["lane"], request["task"]
+        places = lane_places.read(self.store, slug, lane, self.store.agents(slug), now, task_id)
+        if full := places.refusal(task_id):
+            return {hive_admission.HELD: full, hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
         return self._recorded(slug, request, now, timer, names)
 
     def _recorded(
