@@ -17,6 +17,7 @@ from urllib.parse import urlencode, urlsplit
 import requests
 
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
+from scripts.ci_lab.git_auth import failure
 from scripts.ci_lab.outcomes import UNSERVED
 from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue import Job, Queue
@@ -77,15 +78,10 @@ def _settled(slug: str, auth: Token) -> frozenset[str]:
     raise OSError(f"the listings of {slug} changed through {READINGS} readings")
 
 
-def _unread(repo: str) -> frozenset[str]:
-    """Return no branch heads, for a listing built with no git to read them."""
-    return frozenset()
-
-
 class OpenHeads:
     """The open pull request heads and branch heads of a repository."""
 
-    def __init__(self, auth: Callable[[str], Token] = app, branches: Callable[[str], frozenset[str]] = _unread) -> None:
+    def __init__(self, auth: Callable[[str], Token], branches: Callable[[str], frozenset[str]]) -> None:
         self.auth = auth
         self.branches = branches
 
@@ -98,8 +94,10 @@ class OpenHeads:
         slug = urlsplit(repo).path.removeprefix("/")
         try:
             return _settled(slug, self.auth(slug)) | self.branches(repo)
-        except (KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        except (KeyError, TypeError, ValueError) as error:
             raise OSError(f"the listings of {slug} cannot be read: {error!r}") from error
+        except subprocess.SubprocessError as error:
+            raise OSError(f"the branches of {slug} cannot be listed: {failure(error)}") from error
 
 
 def _plain(origin: Mapping[str, Any]) -> bool:

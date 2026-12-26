@@ -34,7 +34,7 @@ def kept() -> bool:
             client.sadd(scheduler.LIVE, run)
             engine.save(scheduler.State(run, repo, head, "", tier, head, "", "", scheduler.Flags(), {}, []))
         expander = scheduler.MirrorExpander(Path(folder), Path(folder), *cast(Any, (None, None, None)))
-        wanted = stale_heads.OpenHeads(branches=expander.branches)
+        wanted = stale_heads.OpenHeads(cast(Any, str), expander.branches)
         with patch.object(stale_heads, "_settled", return_value=frozenset()):
             cast(Any, engine)._retire_heads(wanted)
     return client.smembers(scheduler.LIVE) == {"live"} and engine.grade("gone") is None

@@ -2228,20 +2228,16 @@ class MirrorExpander:
     def carried(self, repo: str, head: str) -> bool:
         """Return whether a branch or pull request head ref of the repository names the head, as the remote lists them
         within GROUPS_TIMEOUT_S. It leaves the mirror alone, so it may run beside a pass that fetches into it."""
-        listing = subprocess.run(
-            ["git", "ls-remote", repo, "refs/heads/*", "refs/pull/*/head"],
-            env=self._environment(repo),
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=GROUPS_TIMEOUT_S,
-        )
-        return head in {line.split()[0] for line in listing.stdout.splitlines()}
+        return head in self._listed(repo, "refs/heads/*", "refs/pull/*/head")
 
     def branches(self, repo: str) -> frozenset[str]:
         """Return the head of every branch the repository lists; git fails when it cannot list them within
         GROUPS_TIMEOUT_S. A pull request head ref counts for none, since a closed pull request keeps its own."""
-        argv = ["git", "ls-remote", repo, "refs/heads/*"]
+        return self._listed(repo, "refs/heads/*")
+
+    def _listed(self, repo: str, *refs: str) -> frozenset[str]:
+        """Return the head of every ref the repository lists under the patterns, within GROUPS_TIMEOUT_S."""
+        argv = ["git", "ls-remote", repo, *refs]
         listing = subprocess.run(
             argv, env=self._environment(repo), capture_output=True, text=True, check=True, timeout=GROUPS_TIMEOUT_S
         )
@@ -2287,11 +2283,7 @@ class MirrorExpander:
     def groups(self, repo: str) -> frozenset[str]:
         """Return the head of every merge group ref the repository lists; git fails when it cannot list them within
         GROUPS_TIMEOUT_S."""
-        argv = ["git", "ls-remote", repo, MERGE_GROUPS]
-        listing = subprocess.run(
-            argv, env=self._environment(repo), capture_output=True, text=True, check=True, timeout=GROUPS_TIMEOUT_S
-        )
-        return frozenset(line.split()[0] for line in listing.stdout.splitlines())
+        return self._listed(repo, MERGE_GROUPS)
 
     def trusted(self, repo: str) -> frozenset[str]:
         """Return the runner trust list on the repository's dev branch."""
@@ -2699,7 +2691,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         poster,
         hotfixes,
         pods,
-        stale_heads.OpenHeads(branches=expander.branches),
+        stale_heads.OpenHeads(stale_heads.app, expander.branches),
         resolve_merges,
         expander.bundle,
         ahead=resolve_merges.ask,
