@@ -830,12 +830,15 @@ def test_no_job_skips_on_a_tree_another_run_passed():
 def _steps_reading_the_dev_head(steps: list[dict]) -> list[str]:
     dev_head = re.compile(r"refs/heads/dev|origin[ /]\+?dev\b|:dev\b|github\.event\.after")
     push_to_dev = "github.ref == 'refs/heads/dev'"
+    own_ref = re.compile(r'"\$GITHUB_REF" == refs/heads/dev(?=\s)')
     hazards = []
     for step in steps:
         scoped = dict(step)
         for field in ("if", "timeout-minutes"):
             if isinstance(scoped.get(field), str):
                 scoped[field] = scoped[field].replace(push_to_dev, "")
+        if isinstance(scoped.get("run"), str):
+            scoped["run"] = own_ref.sub("", scoped["run"])
         inputs = scoped.get("with", {})
         if step.get("uses", "").startswith("actions/checkout@") and isinstance(inputs.get("fetch-depth"), str):
             scoped["with"] = {**inputs, "fetch-depth": inputs["fetch-depth"].replace(push_to_dev, "")}
@@ -857,3 +860,7 @@ def test_sonar_scans_the_graded_revision_without_reading_the_dev_head() -> None:
     gate = next(step for step in steps if step.get("name") == "SonarQube Quality Gate")
     assert "if" not in scan
     assert "if" not in gate
+    assert '"$GITHUB_REF" == refs/heads/dev' in gate["run"]
+    for read in ("git fetch origin refs/heads/dev", "git checkout origin/dev", "gh api commits/refs/heads/dev"):
+        planted = {**gate, "run": f"{gate['run']}\n{read}\n"}
+        assert _steps_reading_the_dev_head([planted]) == ["SonarQube Quality Gate"], read
