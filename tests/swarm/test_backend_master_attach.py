@@ -207,5 +207,7 @@ def test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer(
     if fault == "beside":
         monkeypatch.setattr(master_launch, "_beside", untaken)
     if fault == "settle":
-        monkeypatch.setattr(master_fill.seat_spawn, "may_live", lambda store, runtime, record, error, after_ms: True)
+        monkeypatch.setattr(
+            master_fill.seat_spawn, "may_live", lambda store, slug, runtime, record, error, after_ms: True
+        )
     assert fresh_proof.CHECKS["backend-master-attach"]() is not bool(fault)

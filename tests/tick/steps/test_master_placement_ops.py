@@ -430,7 +430,9 @@ def test_the_front_door_asks_may_live_with_the_failures_own_record_error_and_aft
     after_ms = NOW + 999
     seen: list[tuple[Any, ...]] = []
 
-    def spying_may_live(store: Any, runtime: Any, given_record: Any, given_error: Any, given_after_ms: int) -> bool:
+    def spying_may_live(
+        store: Any, slug: str, runtime: Any, given_record: Any, given_error: Any, given_after_ms: int
+    ) -> bool:
         seen.append((given_record, given_error, given_after_ms))
         return True
 

@@ -131,7 +131,7 @@ def place(
         if seat_spawn.room_refused(failed.error):
             transfers.detach(store, slug, failed.record)
             store.drop_agent(slug, failed.record.name)
-        elif not seat_spawn.may_live(store, runtime, failed.record, failed.error, failed.after_ms):
+        elif not seat_spawn.may_live(store, slug, runtime, failed.record, failed.error, failed.after_ms):
             transfers.failed(store, slug, failed.record)
             store.drop_agent(slug, failed.record.name)
         raise
