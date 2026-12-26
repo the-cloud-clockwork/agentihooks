@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts import ci_reuse, ci_wiring, gate_protected
+from scripts import ci_reuse, ci_runner_trust, ci_wiring, gate_protected
 
 pytestmark = pytest.mark.unit
 
@@ -34,15 +34,19 @@ def _without(*gone: str) -> Tree:
                 job["needs"] = [need for need in job["needs"] if need != name]
     if "sonar-prepare" in gone:
         gate = jobs["gate-required"]
-        gate["steps"] = [*gate["steps"][:-1], *ci_reuse.sonar_preparation(gate["steps"][-1:], reverse=True)]
+        summing: Any = ci_reuse.sonar_preparation(gate["steps"][-1:], reverse=True)
+        gate["steps"] = [*gate["steps"][:-1], *summing]
     replaced = {f"{FILE}/{name}" for name in gone}
     config["lab_gates"] = {name: row for name, row in config["lab_gates"].items() if row["replaces"] not in replaced}
     return workflows, config
 
 
 def _graded(head: Tree) -> list[str]:
-    actors = json.loads((ROOT / ".github/workflows/trusted-actors.json").read_text())
-    return gate_protected.grade(*_tree(), *head, actors)
+    base = _tree()
+    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    base_config: Any = base[1]
+    head_config: Any = head[1]
+    return gate_protected.grade(base[0], base_config, head[0], head_config, actors)
 
 
 @pytest.mark.feature("protected-grader-lets-dead-jobs-leave")
