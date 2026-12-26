@@ -492,7 +492,7 @@ docs sanity: 1 hit(s), 0 held by the baseline, 0 private keyword(s) loaded
 
 Reword the line, commit and run the check again. The private keywords are a GitHub secret, so without
 `DOCS_SANITY_KEYWORDS` in the environment only the built in rules run here, and the GitHub check still finds a private
-keyword.
+keyword. The stage is left out of a push that touches no such file and where the base holds no scanner or baseline.
 
 The stage is a hold with an expiry, as the other stages for one cause: it is retired when red dev runs per landing do
 not fall within 48 hours.
