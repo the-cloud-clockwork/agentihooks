@@ -1,4 +1,4 @@
-"""The fresh session check that a hive joining a stack on its own NATS, with no signer, is given its store and bus."""
+"""The fresh session checks that a hive joining a stack on its own NATS, with no signer, is given its store and bus."""
 
 import os
 from pathlib import Path
@@ -42,3 +42,17 @@ def sends_own_bus() -> bool:
     plain = {**STACK, "AGENTIHOOKS_BUS_CREDENTIALS": ""}
     signed = {**STACK, **REFERENCE}
     return _saved(plain) == {**STACK, **BOUND} and _saved(signed) == {**signed, **BOUND} and _saved(LOGIN) == {}
+
+
+def names_password() -> bool:
+    """Whether the shipped stack hands its processes a login by reference, and a reader signs in with the password."""
+    from scripts import openbao_kv
+    from scripts.events.config import BusConfig
+    from scripts.swarm import stack_init
+
+    overlay = stack_init.BUNDLED / stack_init.BUS_LOGIN
+    handed = overlay.is_file() and "AGENTIHOOKS_BUS_CREDENTIALS: ${SWARM_BUS_CREDENTIALS:?" in overlay.read_text()
+    environ = {**STACK, **REFERENCE, openbao_kv.URL_ENV: "https://probe", openbao_kv.TOKEN_ENV: "probe"}
+    with patch.object(openbao_kv, "read", return_value=({"credentials": "probe:probe"}, 1)):
+        found = BusConfig.from_environ(environ)
+    return handed and (found.url, found.credentials) == (LOGIN["AGENTIHOOKS_BUS_URL"], None)
