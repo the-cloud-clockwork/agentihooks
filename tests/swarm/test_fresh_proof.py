@@ -604,15 +604,15 @@ def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
     monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
     fresh_proof.require(store, "s", fix())
     fresh_proof.require(store, "s", fix(id="t2"))
-    written, refused = store.hset, list[str]()
+    written, refused = store.run_step, list[str]()
 
-    def hset(key: str, *args: Any, **fields: Any) -> Any:
-        if key == fresh_proof.BUILDS:
-            refused.append(key)
+    def run_step(body: Any, script: Any) -> Any:
+        if fresh_proof.BUILDS in script.keys:
+            refused.append(fresh_proof.BUILDS)
             raise NotPermitted("no")
-        return written(key, *args, **fields)
+        return written(body, script)
 
-    monkeypatch.setattr(store, "hset", hset)
+    monkeypatch.setattr(store, "run_step", run_step)
     assert len(fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)) == 2
     assert store.hlen(fresh_proof.RECEIPTS) == 2
     assert refused
