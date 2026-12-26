@@ -1,8 +1,6 @@
 """Live check that a changed CODEOWNERS file reruns its reader alone, while a file the unit jobs install from still
 voids the whole record of the last gate."""
 
-from typing import Any
-
 from scripts import dep_manifest
 
 OWNERS = ".github/CODEOWNERS"
@@ -12,11 +10,11 @@ OTHER = "tests/test_math.py::test_adds"
 
 
 def _judged(path: str) -> tuple[set[str], str | None]:
-    tests: dict[str, dict[str, Any]] = {
+    tests: dict[str, dict[str, object]] = {
         READER: {"units": [], "files": [OWNERS], "escapes": False},
         OTHER: {"units": [], "files": [], "escapes": False},
     }
-    record = {"version": 2, "commit": "0" * 40, "units": [], "tests": tests}
+    record: dict[str, object] = {"version": 2, "commit": "0" * 40, "units": [], "tests": tests}
     return dep_manifest.invalidated(record, [(path, "before", "after")])
 
 
