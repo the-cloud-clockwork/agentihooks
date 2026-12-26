@@ -3,7 +3,7 @@
   "origin": "regression",
   "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
-  "behaviour": "A live front door master whose launch never finished its record, however it was started, gets it completed by the hive that runs its session in one heartbeat: state working, harness, model, effort, profile, account, pane and hive, bound to an execution, so its slave pairs with it. A launch still holding the master launch lock, a master with no beat since its start, no live session, no pane or a lost seat, and a record its launch finished are left alone.",
+  "behaviour": "A live front door master whose record holds no execution, however it was started, gets it completed by the hive that runs its session in one heartbeat: state working, harness, model, effort, profile, account, pane and hive, bound to an execution, so its slave pairs with it. That covers a hand start, whose record is bare, and master up, whose launch through herdr leaves a pane and a launch time, which is kept. A launch still holding the master launch lock, a master with no beat since its start, no live session, no pane or a lost seat, and a record that holds an execution are left alone.",
   "seam": "scripts.hive.daemon.execution_report through scripts.swarm.master_start.complete",
   "tests": [
     "tests/hive/test_master_hand_start.py::test_a_live_master_with_a_bare_record_is_completed_in_one_heartbeat",
@@ -12,7 +12,8 @@
     "tests/hive/test_master_hand_start.py::test_a_launch_still_running_keeps_its_own_record",
     "tests/hive/test_master_hand_start.py::test_a_master_not_proven_live_in_its_seat_is_left_alone",
     "tests/hive/test_master_hand_start.py::test_a_refused_binding_never_stops_the_heartbeat",
-    "tests/hive/test_master_hand_start.py::test_a_record_its_launch_finished_is_not_rewritten",
+    "tests/hive/test_master_hand_start.py::test_a_launched_master_with_no_execution_is_bound_and_keeps_its_launch_time",
+    "tests/hive/test_master_hand_start.py::test_a_record_that_holds_an_execution_is_not_rewritten",
     "tests/hive/test_master_hand_start.py::test_a_master_finished_while_its_record_is_read_is_not_revived",
     "tests/swarm/test_fresh_checks.py::test_the_hand_started_master_check_fails_once_a_bare_record_stays_or_a_guard_is_gone"
   ]

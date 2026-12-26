@@ -146,14 +146,30 @@ def test_a_refused_binding_never_stops_the_heartbeat(
 
 
 @pytest.mark.feature("hand-started-master-record-completed")
-def test_a_record_its_launch_finished_is_not_rewritten(rig: SimpleNamespace) -> None:
+def test_a_launched_master_with_no_execution_is_bound_and_keeps_its_launch_time(rig: SimpleNamespace) -> None:
     from dataclasses import replace
 
-    placed = replace(rig.master, launched_at=STARTED + 5, harness="claude")
+    slave_seats: Any = import_module("scripts.swarm_v2.slave_seats")
+    placed = replace(rig.master, state="working", launched_at=STARTED + 5, harness="claude", pane_id=PANE)
     rig.store.put_agent("fixture", placed)
     _beat(rig, STARTED + 6)
+    report = _report(rig)
+
+    found = _record(rig)
+    assert (found.hive, found.pane_id, found.launched_at) == (HIVE, PANE, STARTED + 5)
+    assert (found.runtime_target["host_id"], found.runtime_target["pid"]) == (HIVE, PID)
+    assert report["executions"][found.execution_id]["name"] == found.name
+    assert slave_seats._paired(rig.store, "fixture", {found.seat: found.name}) == {"master": found}
+
+
+@pytest.mark.feature("hand-started-master-record-completed")
+def test_a_record_that_holds_an_execution_is_not_rewritten(rig: SimpleNamespace) -> None:
+    from dataclasses import replace
+
+    started = rig.store.start_execution("fixture", replace(rig.master, launched_at=STARTED + 5, harness="claude"))
+    _beat(rig, STARTED + 6)
     _report(rig)
-    assert _record(rig) == placed
+    assert _record(rig) == started
 
 
 @pytest.mark.feature("hand-started-master-record-completed")
