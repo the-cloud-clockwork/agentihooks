@@ -3801,7 +3801,7 @@ jobs:
 
   type-gate:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && github.event_name != 'push' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['type-gate'] != true }}
-    needs: [reuse, admission, lab-authority]
+    needs: [admission, lab-authority]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
@@ -3830,7 +3830,7 @@ jobs:
         run: git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base "$BASE" HEAD)"
       - name: Check out the protected grader
         env:
-          GRADER: ${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}
+          GRADER: ${{ github.event.pull_request.base.sha || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
         run: |
           git fetch --no-tags origin "$GRADER"
           git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
@@ -5117,11 +5117,21 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     steps:
-      - uses: actions/checkout@v4
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &mutation-stats-checkout
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-stats-checkout
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'

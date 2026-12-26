@@ -12474,10 +12474,10 @@
       "id": "ledger-write-timing-baseline-command",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-baseline",
-      "behaviour": "agentihooks ledger time-writes runs the given number of agent comment writes one after another, each a fresh agentihooks api comment process on the named slug and task, run as python -m scripts.install, the console script's entry module, on the timer's own interpreter so it runs the timer's code, with a timing file of its own, and prints JSON with the load average before and after, each write's process wall and CPU, request and write wall and CPU, lock and Postgres waits and every substep's wall and CPU, and the median and max of each figure; a write that exits non zero stops the run with that exit code.",
+      "behaviour": "agentihooks ledger time-writes runs the given number of agent comment writes one after another, each a fresh agentihooks api comment process on the named slug and task, run by the console script installed beside the timer's interpreter, whatever folder the timer is started in, with a timing file of its own, and prints JSON with the load average before and after, each write's process wall and CPU, request and write wall and CPU, lock and Postgres waits and every substep's wall and CPU, and the median and max of each figure; a write that exits non zero stops the run with that exit code.",
       "seam": "scripts.swarm_ledger.write_timing.main and scripts.swarm_ledger.write_timing.spawned, registered as the time-writes entry of scripts.swarm_ledger.TOOLS",
       "tests": [
-        "tests/swarm_ledger/test_write_timing_command.py::test_each_write_is_a_fresh_agent_comment_process_with_its_own_timing_file",
+        "tests/swarm_ledger/test_write_timing_command.py::test_each_write_is_a_fresh_process_of_the_installed_command_with_its_own_timing_file",
         "tests/swarm_ledger/test_write_timing_command.py::test_the_report_carries_each_write_and_the_median_and_max_of_every_figure",
         "tests/swarm_ledger/test_write_timing_command.py::test_a_failing_write_stops_the_run_with_its_exit_code",
         "tests/swarm_ledger/test_write_timing_command.py::test_a_write_process_gets_its_timing_file_and_keeps_its_exit_code",

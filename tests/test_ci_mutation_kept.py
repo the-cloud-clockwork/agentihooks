@@ -351,6 +351,20 @@ def test_a_gate_still_grades_a_file_whose_statistics_need_more_than_one_wave_alo
     assert gate.code == 0
 
 
+@pytest.mark.feature("mutation-gate-batch-fits-after-the-early-stage")
+def test_a_gate_takes_only_the_files_its_shards_can_hold_after_a_slow_early_stage(
+    gate: Gate, counted: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plan, "MUTANT_SECONDS", 7000.0)
+    slow_early_stage = 351.0
+    held = plan.MAX_SHARD_CEILING * plan.shard_capacity(1, plan.SHARD_BUDGET - slow_early_stage)
+    assert 14000.0 < held < 28000.0
+    for graded in ("a", "b", "c", ""):
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
+
+
 def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:
     def change(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (root / name).write_text((root / name).read_text() + "\n# changed\n")

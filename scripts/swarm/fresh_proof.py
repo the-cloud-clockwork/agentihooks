@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    agent_list_changes,
     backend_master_attach,
     brain_server_once,
     broadcast_held,
@@ -50,6 +51,7 @@ from scripts.feature_checks import (
     expert_launch_apart,
     expert_on_fable,
     first_write_lists_nothing,
+    fixer_pinned,
     flake_landing,
     fresh_wait_overdue,
     front_door_taken_back,
@@ -98,6 +100,7 @@ from scripts.feature_checks import (
     landings_lift_hold,
     lane_refusal_words,
     late_look_up,
+    ledger_bytecode,
     ledger_light_imports,
     ledger_release,
     ledger_stop_order,
@@ -149,6 +152,7 @@ from scripts.feature_checks import (
     seat_timer_moves,
     server_reload,
     session_cron_refused,
+    shard_check_closing,
     shell_script_trigger,
     sidecar_guard,
     size_scan_pool,
@@ -1081,35 +1085,8 @@ def _lab_load_reads_changes() -> bool:
     return counted and moved and dict(after.running) == {"promotion": 1} and max(quiet, changed) < 40 and sent > waiting
 
 
-def _agent_list_reads_changes() -> bool:
-    """Whether a service that holds the agent list is sent a few records after two agents changed, and all of them once
-    after a lost connection, with the right agents each time."""
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
-
-    records, key = _LabRecords(), "agentihooks:swarm:probe:agents"
-    records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(lambda: cast(Any, records))
-    agents = {f"eng-{number}": "working" for number in range(450)}
-    client.hset(key, mapping=agents)
-
-    def read() -> tuple[dict[str, str], int]:
-        before = records.sent
-        found: dict[str, str] = client.hgetall(key)
-        return found, records.sent - before
-
-    first, _ = read()
-    client.hset(key, "eng-7", "finished")
-    client.hdel(key, "eng-8")
-    after, changed = read()
-    records.bus._nc.stats["reconnects"] += 1
-    again, whole = read()
-    last, quiet = read()
-    left = {name: state for name, state in agents.items() if name != "eng-8"} | {"eng-7": "finished"}
-    return first == agents and after == again == last == left and max(changed, quiet) < 10 and whole >= len(left)
-
-
 CHECKS: dict[str, Callable[[], bool]] = {
-    "agent-list-reads-changes": _agent_list_reads_changes,
+    "agent-list-reads-changes": agent_list_changes.followed,
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
     "backend-master-attach": backend_master_attach.attached,
@@ -1181,6 +1158,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "home-served-by-address": home_by_address.served,
     "ledger-equivalence-holds-the-release": ledger_release.held,
     "ledger-light-imports": ledger_light_imports.light,
+    "ledger-start-from-bytecode": ledger_bytecode.kept,
     "ledger-stop-order-kept": ledger_stop_order.kept,
     "hold-expiry-verdict": _hold_expiry,
     "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
@@ -1255,6 +1233,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-semgrep-offline": lab_semgrep_offline.kept,
     "lab-shared-stats": lab_shared_stats.taken,
+    "lab-stopped-trace-shared": lab_shared_stats.kept_when_stopped,
     "lab-silent-end-told": lab_silent_end.told,
     "lab-broken-batch-is-red": lab_broken_batch.told_apart,
     "lab-native-hang-ends": lab_native_hang.ended,
@@ -1274,6 +1253,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "login-end-warned": login_end_warned.warned,
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-answer-settled": lost_answer.told_as_it_ends,
+    "lost-answer-shared-record": lost_answer.told_in_shared_record,
     "master-login-refused": master_login_refused.refused,
     "master-slot-kept": fresh_checks.master_slot_kept,
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
@@ -1295,6 +1275,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "prepush-type-proof": fresh_checks.prepush_type_proof,
     "prepush-untested-module": fresh_checks.prepush_untested_module,
     "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
+    "promotion-fixer-closes-pinned": fixer_pinned.by_a_test_only,
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
     "promotion-sonar-without-coverage": promotion_sonar_coverage.told_apart,
     "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
@@ -1358,6 +1339,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "seat-feed-asks-once": seat_feed_round.once,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "session-cron-refused": session_cron_refused.refused,
+    "shard-check-closing-step": shard_check_closing.folded,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "shell-script-trigger": shell_script_trigger.named,
     "sidecar-size-guard": sidecar_guard.held,

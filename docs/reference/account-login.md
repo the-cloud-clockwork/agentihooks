@@ -335,6 +335,13 @@ are in the main folder; the login stays in its slot. Inside such a session
 the one of the main folder, or of the launch's profile render, and exits 1; the
 fresh session check `login-folder-current` reads the same.
 
+In a master session the same command compares the slot, a copy of its profile
+render, with the current render of that profile: it names each entry whose text
+or name differs, or says that the render is gone. The login, the account file,
+session state, skills the account synced and `modelSettings` are not compared.
+A master that joins a slot another live master holds brings the slot's text to
+its own render first, unless the two wear different overlays.
+
 ```bash
 ./scripts/claude_slot_smoke.sh                    # live, real sessions in a throwaway home
 ./scripts/claude_slot_smoke.sh --code ~/checkout  # the same against another checkout

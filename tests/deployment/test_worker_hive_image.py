@@ -740,6 +740,14 @@ def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
     assert (result.returncode == 0) is accepted, result.stderr
 
 
+@pytest.mark.feature("ledger-start-from-bytecode")
+def test_the_worker_base_compiles_the_standard_library_as_the_controller_image_does() -> None:
+    compiles = "python -m compileall -q -x /site-packages/ /usr/local/lib/python3.12\n"
+    assert compiles in (ROOT / "Dockerfile").read_text()
+    dockerfile = (ROOT / "docker/swarm-node/Dockerfile").read_text()
+    assert compiles in dockerfile[dockerfile.index("\nFROM ${BASE_IMAGE} AS worker\n") :]
+
+
 @pytest.mark.feature("hive-image-one-version-record")
 def test_the_worker_base_removes_its_placeholder_record_in_the_step_that_installs_it() -> None:
     dockerfile = re.sub(r"\\\n\s*", " ", (ROOT / "docker/swarm-node/Dockerfile").read_text())

@@ -1,12 +1,22 @@
 import builtins
 import signal
 import threading
+from collections.abc import Iterator
+from contextlib import nullcontext
 
 import pytest
 
 from tests.inbox import records_backend
+from tests.inbox.no_store import NO_STORE, stores_nothing
 
 _setitimer = signal.setitimer
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _a_listed_file_stores_nothing(request: pytest.FixtureRequest) -> Iterator[None]:
+    name = request.path.name
+    with stores_nothing(name) if name in NO_STORE else nullcontext():
+        yield
 
 
 @pytest.fixture

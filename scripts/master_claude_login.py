@@ -17,7 +17,7 @@ from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding
-from scripts.routing import launch_override, master_account
+from scripts.routing import launch_override, master_account, slot_text
 from scripts.routing.settings import SettingsStore, open_store
 
 ROUTE = "master-login"
@@ -30,7 +30,6 @@ CONFIG = ".claude.json"
 ACCOUNT = "oauthAccount"
 GRANT = "claudeAiOauth"
 MANIFESTS = ("claude.sources.json", "claude.mounts.json")
-RUNTIME_SETTINGS = ("modelSettings",)
 RENDERS = "renders.json"
 OWNER = "owner.json"
 FAILED = "failed.json"
@@ -262,23 +261,60 @@ def _rebuild(folder: Path, rendered: Path, config: Path | None = None) -> Path:
         (staging / CREDENTIALS).chmod(PRIVATE_FILE)
     kept_config = {key: value for key, value in _read(config or staging / CONFIG).items() if key != ACCOUNT}
     _write(staging / CONFIG, {**kept_config, **({ACCOUNT: account} if account else {})})
-    evidence = _read(staging / binding.FILE)
-    (staging / binding.FILE).write_text(json.dumps({**evidence, "home": str(target.resolve())}) + "\n")
-    for name in MANIFESTS:
-        if (rendered.parent / name).is_file():
-            shutil.copyfile(rendered.parent / name, folder / name)
+    _bind(folder, rendered, staging, target)
     shutil.rmtree(target, ignore_errors=True)
     staging.rename(target)
     (folder / RENDERS).unlink(missing_ok=True)
     return target
 
 
-def _rendered_settings(target: Path) -> Path | None:
+def _bind(folder: Path, rendered: Path, written: Path, target: Path) -> None:
+    evidence = _read(rendered / binding.FILE)
+    (written / binding.FILE).write_text(json.dumps({**evidence, "home": str(target.resolve())}) + "\n")
+    for name in MANIFESTS:
+        if (rendered.parent / name).is_file():
+            shutil.copyfile(rendered.parent / name, folder / name)
+
+
+def slot_profile(target: Path) -> str | None:
+    profile = cast("dict[str, object]", _read(target / binding.FILE)).get("profile")
+    return profile if isinstance(profile, str) else None
+
+
+def rendered_home(target: Path) -> Path | None:
+    """The current render of the profile ``target`` was built from, None when it names no profile or that is gone."""
     from scripts.profiles import render
 
-    profile = cast("dict[str, object]", _read(target / binding.FILE)).get("profile")
-    rendered = render.profile_dir(*render.split_key(profile)) if isinstance(profile, str) else None
-    return rendered / "claude" / "settings.json" if rendered else None
+    profile = slot_profile(target)
+    rendered = render.profile_dir(*render.split_key(profile)) if profile else None
+    return rendered / "claude" if rendered else None
+
+
+def _write_settings(path: Path, rendered: Mapping[str, object]) -> None:
+    current = cast("dict[str, object]", _read(path))
+    kept = {key: current[key] for key in slot_text.RUNTIME_SETTINGS if key in current}
+    staged = path.with_name(".settings.json.staging")
+    staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
+    staged.replace(path)
+
+
+def _join(folder: Path, target: Path, rendered: Path) -> None:
+    """Bring the text of a slot another live master holds to the render of the master joining it, in place: the login,
+    the account file and session state stay. A slot of another profile or other overlays keeps its text."""
+    from scripts.profiles import render
+
+    if slot_profile(target) != slot_profile(rendered):
+        return
+    if profile_chain.rendered_overlays(target) != profile_chain.rendered_overlays(rendered):
+        return
+    stale = slot_text.stale(target, rendered)
+    if not stale:
+        return
+    if slot_text.SETTINGS in stale:
+        _write_settings(target / slot_text.SETTINGS, _read(rendered / slot_text.SETTINGS))
+    swapped = [name for name in stale if name != slot_text.SETTINGS]
+    slot_text.refresh(target, rendered, folder / "staging", [*swapped, render.STAMP, render.PLUGINS])
+    _bind(folder, rendered, target, target)
 
 
 def refresh_settings() -> list[Path]:
@@ -290,17 +326,13 @@ def refresh_settings() -> list[Path]:
         if not path.is_file():
             continue
         with _locked(root(number)):
-            source = _rendered_settings(home(number))
-            rendered = cast("dict[str, object]", _read(source)) if source is not None else {}
+            source = rendered_home(home(number))
+            rendered = cast("dict[str, object]", _read(source / "settings.json")) if source is not None else {}
             if not path.is_file() or not rendered:
                 continue
-            current = cast("dict[str, object]", _read(path))
-            kept = {key: current[key] for key in RUNTIME_SETTINGS if key in current}
-            staged = path.with_name(".settings.json.staging")
-            staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
-            staged.replace(path)
+            _write_settings(path, rendered)
             if source is not None:
-                _add_agents(source.parent / "agents", path.parent / "agents")
+                _add_agents(source / "agents", path.parent / "agents")
             refreshed.append(path)
     return refreshed
 
@@ -671,7 +703,9 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
     with _locked(root(number)) as folder:
         target = home(number)
         shared = any(owner != name for owner in holders(folder)) and (target / binding.FILE).is_file()
-        if not shared:
+        if shared:
+            _join(folder, target, rendered)
+        else:
             target = _rebuild(folder, rendered, config=claude_json(source))
         renders = folder / f".{RENDERS}.tmp"
         _write(

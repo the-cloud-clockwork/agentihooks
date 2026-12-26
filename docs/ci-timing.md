@@ -2107,6 +2107,27 @@ The `tests` and `tests-docker` proofs fetch one commit by default. After the pat
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
+### Why the trust check has its own job
+
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan, once for each leg and once for its verdict. The two jobs stay apart by design, because one job cannot keep these properties:
+
+| Property | Where it is held |
+|---|---|
+| The result of the check picks the machine. GitHub reads `runs-on` before the first step, so a step inside the job comes too late. A refused caller still runs, on `ubuntu-latest`; a check inside the job could only fail it. | `runs-on: ${{ needs.admission.outputs.runner }}` in `.github/workflows/protected-execution.yml`, `admit` in `scripts/ci_runner_trust.py` |
+| The check reads organization membership, App ids and the authors behind a queue entry from the GitHub API. A `runs-on` expression can only compare names. | `_refusal`, `_trusted` and `_identities` in `scripts/ci_runner_trust.py` |
+| The App key of the check stays out of the job that runs the code of a proof. A job holds a secret only after `admission`. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
+| A refused caller of `tests-docker` never reaches the pool whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
+
+Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
+
+| Median | Plan | Leg | Verdict |
+|---|---|---|---|
+| Wait for the `admission` runner | 8 | 9.5 | 7 |
+| Work of `admission` | 11 | 11 | 10 |
+| Wait for the runner of the work | 8 | 121 | 7 |
+
+The checks of the three stages cost such a proof a median of 64.5 seconds, waits included, and 78 at most. The longest wait for a check was 29 seconds, the longest wait of a leg for a batch runner 277.
+
 ### Type gate on a branch
 
 The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch without a pull request:
@@ -2309,7 +2330,7 @@ Since 24 December 2026 `lint`, `docs`, `test-count`, `collect`, `type-gate`, `co
 
 Since 25 December 2026 the `sonar` analysis of a dev gate fetches the whole history of the graded commit and no other branch or tag. It keeps every file content, because Sonar's blame cannot load a missing one on demand. A positive `fetch-depth` is what leaves the other branches out: with 0, `actions/checkout` fetches them all, 3941 branches and 1652 tags in run [51728345820](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51728345820). Fetched from a workstation that was 172 MB, against 124 MB for the graded commit alone. Every other event keeps depth 0, since Sonar compares it with a base branch.
 
-The mutation jobs `mutation-stats-seed`, `mutation-plan`, `mutation-stats`, `mutation-probe`, `mutation-shard` and `mutation` use the same `fetch-depth` on a dev gate. In run [51788616308](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51788616308) the fetch of about 5860 branches and tags took 116 seconds in the plan, 190 in the first probe, 229 in the seed and 315 in the first stats part. All but the plan keep every file content, since the workspace that runs the mutants cannot fetch a missing one. The plan reads old contents only through diffs that fetch them in one request, so on a dev gate it checks out with `filter: blob:none`. On every event it has the stall limit and the second attempt described under [Unit checkout](#unit-checkout). When it collects four statistics parts or fewer itself, it fetches the old contents first. Before its first `git fetch`, each job but the seed sets `refs/remotes/origin/dev` to the graded commit, which is on `dev`: tests read that name, and later fetches then ask only for commits the job does not hold.
+The mutation jobs `mutation-stats-seed`, `mutation-plan`, `mutation-stats`, `mutation-probe`, `mutation-shard` and `mutation` use the same `fetch-depth` on a dev gate. In run [51788616308](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51788616308) the fetch of about 5860 branches and tags took 116 seconds in the plan, 190 in the first probe, 229 in the seed and 315 in the first stats part. All but the plan and the statistics parts keep every file content, since the workspace that runs the mutants cannot fetch a missing one. The plan and the parts read old contents only through diffs that fetch them in one request, so on a dev gate they check out with `filter: blob:none`. On every event they have the stall limit and the second attempt described under [Unit checkout](#unit-checkout). When the plan collects four statistics parts or fewer itself, it fetches the old contents first. In run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445) the checkout with every content took 24 to 610 seconds in the 19 parts, and the plan's took 31. Before its first `git fetch`, each job but the seed sets `refs/remotes/origin/dev` to the graded commit, which is on `dev`: tests read that name, and later fetches then ask only for commits the job does not hold.
 
 The `reuse` job has the same `fetch-depth` on a dev gate, so it fetches the whole history of `dev` and leaves out every branch and tag whose name does not start with `dev`. Before, it fetched them all: 286 of its 300 seconds in run [51772223465](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51772223465), 26 in run [51771075257](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51771075257). That alone does not make the job safe: the first gate with it, run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302), still spent 262 seconds there. The other branches and tags were 29 of 136 MiB. The whole history of `dev` is 107 MiB: 17 MiB of commits and folder lists, and the rest file contents, of which the checked out commit needs about 16 MiB. The template therefore leaves old file contents out on a dev gate, since the job reads only commits and folder lists of other revisions. On every event it has the stall limit and the second attempt described under [Unit checkout](#unit-checkout). A change of this job takes two landings, because the gate grades with the checks of the last promoted revision and refuses a `reuse` job they do not know: first the template `scripts/ci_reuse_job.yml`, then, once a release carries it, the job in `test.yml`. The job still waits for the second landing of that change.
 

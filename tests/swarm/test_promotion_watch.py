@@ -143,7 +143,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
             assert argv == [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -232,7 +232,7 @@ def test_jobs_reads_every_job_of_the_run():
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -281,7 +281,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -301,10 +301,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job helm-kind at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
         {
             "task": "promo-900-1",
@@ -314,10 +315,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job unit (3.11, 1) at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
     ]
     assert {by for _, _, by in ledger.added} == {"swarm"}
@@ -374,7 +376,7 @@ def test_an_older_red_run_files_nothing_for_checks_a_newer_run_containing_its_he
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     compare = f"repos/{{owner}}/{{repo}}/compare/{SHA}...{NEWER['head_sha']}"
     assert (["gh", "api", compare, "--jq", "{status} | @json"], kwargs) in calls
-    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=100"
+    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=50"
     assert (["gh", "api", jobs, "--paginate", "--jq", JOBS_JQ, "--include"], kwargs) in calls
     assert ledger.added == []
     assert ledger.raised == []
@@ -675,6 +677,24 @@ def test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_c
 
 
 @pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(("other", "closes"), [("success", True), ("failure", False)])
+def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_closes_older_fixers(
+    store: Any, other: str, closes: bool
+) -> None:
+    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
+    jobs = [
+        {"name": "mutation-stats (2)", "conclusion": "failure"},
+        {"name": "Gate — Required", "conclusion": "failure"},
+        {"name": "lint", "conclusion": other},
+        *PROMOTED,
+    ]
+    refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
+    assert [fields["title"] for _, fields, _ in ledger.added] == ([] if closes else ["Promotion red: lint"])
+    assert (ledger.tasks[0]["state"] == "done") is closes
+    assert bool(ledger.raised) is not closes
+
+
+@pytest.mark.feature("mutation-beside-release")
 def test_a_mutation_job_no_runner_took_never_counts_as_waiting() -> None:
     job = {"status": "queued", "created_at": "2026-12-24T10:00:00Z"}
     now = promotion_watch.iso_ms("2026-12-24T12:00:00Z")
@@ -915,7 +935,8 @@ def test_a_second_red_run_with_a_new_cause_on_a_held_job_files_a_new_fixer_an_al
     assert ledger.added[1][1]["description"] == (
         f"The dev gate run 901 of Tests failed in the job swarm-image / smoke at commit {SHA}: "
         f"https://github.com/o/r/actions/runs/901. Its cause: {step}; swarm init refused a one task swarm. "
-        "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+        "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+        "task when a later dev gate run passes."
     )
     replaced = "Dev gate run 901 of Tests failed on a new cause, so the swarm raised a new promotion alert."
     assert ledger.closed == [(SLUG, "al-0", replaced)]
@@ -1441,6 +1462,22 @@ def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> 
     refresh(store, ledger, outage_run(found, 40713867099))
     assert ledger.added == []
     assert "the jobs shard-check (3.12) failed for want of their unit shard output" in outage_alert(ledger)
+
+
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_the_fresh_check_fails_once_the_watch_forgets_the_closing_step_or_folds_it_always(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import shard_check_closing
+
+    assert shard_check_closing.folded()
+    with monkeypatch.context() as forgotten:
+        signs = tuple(sign for sign in promotion_watch.MISSING_SHARD_SIGNS if sign != shard_check_closing.CLOSING)
+        forgotten.setattr(promotion_watch, "MISSING_SHARD_SIGNS", signs)
+        assert not shard_check_closing.folded()
+    with monkeypatch.context() as always:
+        always.setattr(promotion_watch, "runner_lost", lambda job, why: job["name"].startswith("unit"))
+        assert not shard_check_closing.folded()
 
 
 def test_a_shard_wait_failure_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store):
@@ -2048,9 +2085,11 @@ def test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_namin
             "rank": "urgent",
             "description": (
                 f"The dev gate run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
-                "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+                "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+                "task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         }
     ]
     assert ledger.raised == [
@@ -2097,7 +2136,7 @@ def test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_
     ledger: Any = Ledger()
     assert refresh(store, ledger, lanes(runs, jobs, calls)) == []
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=50"
     ]
     assert ledger.added == [] and ledger.raised == []
 
@@ -2110,7 +2149,7 @@ def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) 
     refresh(store, Ledger(), lanes(runs, {980: []}, calls))
     refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + UNTAKEN_CHECK_MS)
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=50"
     ]
     assert calls.count(UNTAKEN_RUNS) == 2
 
@@ -2176,7 +2215,7 @@ def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_
     ledger: Any = Ledger()
     config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, run)
-    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=100"
+    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=50"
     assert [
         (argv[2], "--paginate" in argv, argv[argv.index("--jq") + 1], kwargs.get("env", {}).get("GH_REPO"))
         for argv, kwargs in seen

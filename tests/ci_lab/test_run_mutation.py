@@ -449,16 +449,61 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
     collected: list[tuple[Any, ...]] = []
     monkeypatch.setattr(run_mutation, "collect", lambda *args: collected.append(args) or [{"status": 0}])
 
+    def in_place(trace: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+        return trace()
+
+    monkeypatch.setattr(run_mutation, "apart", in_place)
+
     def cached(
-        root: Path, cache: Path, changes: dict[str, Any], files: list[str], options: list[str], collect: Any
+        root: Path,
+        cache: Path,
+        changes: dict[str, Any],
+        files: list[str],
+        options: list[str],
+        collect: Any,
+        batch: int,
     ) -> list[dict[str, Any]]:
         assert (root, cache, changes, files, options) == (Path("root"), Path("cache"), {}, ["tests/test_a.py"], OPTIONS)
+        assert batch == run_mutation.BATCH
         return [{"reused": True}, *collect(["tests/test_a.py"])]
 
     monkeypatch.setattr(run_mutation, "collect_cached_stats", cached)
     records = run_mutation.stats(Path("root"), Path("cache"), ("tests/test_a.py",), tuple(OPTIONS), Path("tree"))
     assert records == [{"reused": True}, {"status": 0}]
     assert collected == [(Path("tree"), tuple(OPTIONS), ["tests/test_a.py"])]
+
+
+def leaving(command: str) -> Callable[[], list[dict[str, Any]]]:
+    return lambda: os.execv("/bin/sh", ["sh", "-c", command])
+
+
+def raising() -> list[dict[str, Any]]:
+    raise ValueError("no answer")
+
+
+@pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
+@pytest.mark.parametrize(
+    "ending, code", [(leaving("exit 5"), 5), (leaving("exit 0"), 0), (leaving("kill -9 $$"), -9), (raising, 3)]
+)
+def test_a_trace_child_that_ends_without_an_answer_ends_the_runner_with_its_code(
+    ending: Callable[[], Any], code: int
+) -> None:
+    with pytest.raises(SystemExit) as ended:
+        run_mutation.apart(ending)
+    assert ended.value.code == code
+
+
+@pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
+def test_a_trace_child_leaves_this_process_as_it_was() -> None:
+    seen: list[int] = []
+
+    def trace() -> list[dict[str, Any]]:
+        seen.append(1)
+        return [{"pid": os.getpid(), "seen": len(seen)}]
+
+    [answer] = run_mutation.apart(trace)
+    assert (answer["seen"], seen) == (1, [])
+    assert answer["pid"] != os.getpid()
 
 
 def test_a_stats_request_returns_its_records(monkeypatch: pytest.MonkeyPatch) -> None:

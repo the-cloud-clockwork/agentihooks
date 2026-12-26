@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -103,12 +104,68 @@ def test_a_second_front_door_reuses_the_live_home_and_rehomes_its_own_report(ah,
 
     home = _doctor_home(rendered)
     login.claim("master@doctor-1", os.getppid())
-    evidence = (home / binding.FILE).read_bytes()
     report = tmp_path / "report.json"
     binding.request(report, "master", "claude", rendered)
     assert login.prepare({**_environ(rendered, "rig"), binding.REPORT: str(report)}, tmp_path)[0] == home
-    assert (home / binding.FILE).read_bytes() == evidence
-    assert json.loads(report.read_text())["rendered"] == json.loads(evidence)
+    assert json.loads(report.read_text())["rendered"] == json.loads((home / binding.FILE).read_text())
+
+
+@pytest.mark.feature("login-folder-current")
+def test_a_master_that_joins_a_held_slot_brings_its_text_to_its_own_render(
+    ah: Path, tmp_path: Path, rendered: Path
+) -> None:
+    import os
+
+    for name in ("kept", "dropped"):
+        (rendered / "skills" / name).mkdir(parents=True)
+        (rendered / "skills" / name / "SKILL.md").write_text("first")
+    (rendered / "rules").mkdir()
+    (rendered / "rules" / "one.md").write_text("first")
+    home = _doctor_home(rendered)
+    login.claim("master@doctor-1", os.getppid())
+    (home / "live-session").write_text("keep")
+    (home / "skills" / "synced").mkdir()
+    (home / "settings.json").write_text('{"modelSettings": {"a": 1}}')
+    login_file, folder = (home / login.CREDENTIALS).read_bytes(), home.stat().st_ino
+    config = {login.ACCOUNT: MASTER_ACCOUNT, "live": "doctor"}
+    (home / login.CONFIG).write_text(json.dumps(config))
+    (rendered / "settings.json").write_text('{"model": "opus"}')
+    (rendered / "rules" / "one.md").write_text("second")
+    (rendered / "skills" / "dropped" / "SKILL.md").unlink()
+    (rendered / "skills" / "dropped").rmdir()
+    (rendered / "skills" / "added").mkdir()
+    (rendered / "skills" / "added" / "SKILL.md").write_text("second")
+    (rendered / "keybindings.json").symlink_to(tmp_path / "keys.json")
+    (tmp_path / "keys.json").write_text("{}")
+
+    assert login.prepare(_environ(rendered, "rig"), tmp_path)[0] == home
+
+    assert (home / "CLAUDE.md").read_bytes() == (rendered / "CLAUDE.md").read_bytes()
+    assert (home / "rules" / "one.md").read_text() == "second"
+    assert sorted(path.name for path in (home / "skills").iterdir()) == ["added", "kept", "synced"]
+    assert (home / "keybindings.json").readlink() == tmp_path / "keys.json"
+    assert json.loads((home / "settings.json").read_text()) == {"model": "opus", "modelSettings": {"a": 1}}
+    assert binding.inspect(home, "master", "claude")["home"] == str(home.resolve())
+    assert (home / login.CREDENTIALS).read_bytes() == login_file
+    assert json.loads((home / login.CONFIG).read_text()) == config
+    assert (home / "live-session").read_text() == "keep"
+    assert home.stat().st_ino == folder
+    assert not (login.root() / "staging").exists()
+
+
+@pytest.mark.feature("login-folder-current")
+def test_a_master_with_other_overlays_leaves_the_text_of_the_slot_it_joins(
+    ah: Path, tmp_path: Path, rendered: Path
+) -> None:
+    import os
+
+    _stamp(rendered, ["brain"])
+    home = _doctor_home(rendered)
+    login.claim("master@doctor-1", os.getppid())
+    before = (home / "CLAUDE.md").read_bytes()
+    _stamp(rendered, ["brain", "swarm-brain"])
+    login.prepare(_environ(rendered, "rig"), tmp_path)
+    assert (home / "CLAUDE.md").read_bytes() == before
 
 
 def test_a_launch_waits_out_a_running_login_command(ah, tmp_path, rendered):

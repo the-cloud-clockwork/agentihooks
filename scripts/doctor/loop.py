@@ -3,7 +3,9 @@
 import hashlib
 import json
 import os
+from collections.abc import Iterable
 from datetime import datetime, timezone
+from typing import Any
 
 from scripts.doctor import ci_speed, ci_speed_read, github_status
 from scripts.doctor.words import plural
@@ -311,7 +313,9 @@ def _free_stem(finding, base, tasks):
         earlier = held
 
 
-def fix_tasks(watched, finding, verdict, fix, tasks):
+def fix_tasks(
+    watched: str, finding: dict[str, Any], verdict: dict[str, Any] | None, fix: str, tasks: Iterable[dict[str, Any]]
+) -> list[dict[str, Any]]:
     """A troubleshoot task, then a code or tune task naming the number to move and the command that measures it."""
     if not verdict or verdict.get("value") not in JUDGED_REAL:
         value = verdict.get("value") if verdict else "no verdict"
@@ -323,7 +327,7 @@ def fix_tasks(watched, finding, verdict, fix, tasks):
     before = f" Earlier pair {' and '.join(earlier)} is done; read its proof first." if earlier else ""
     kind, measure = finding["kind"], f"agentihooks doctor {watched} measure {finding['id']}"
     number = f"the {kind} measure on {finding['subject']}, {finding['measure']} when judged"
-    cause = {
+    cause: dict[str, Any] = {
         "task": f"{stem}-cause",
         "title": f"Find the cause of the {kind} finding",
         "lane": "eng",
@@ -336,9 +340,10 @@ def fix_tasks(watched, finding, verdict, fix, tasks):
             "must": f"the root cause of {finding['summary']} is shown by evidence",
             "check": "the evidence in the task proof",
             "judge": "the Standards reader",
+            "regression": "yes",
         },
     }
-    fixed = {
+    fixed: dict[str, Any] = {
         "task": f"{stem}-{fix}",
         "title": f"Move the number behind the {kind} finding",
         "lane": "eng",
@@ -351,6 +356,7 @@ def fix_tasks(watched, finding, verdict, fix, tasks):
             "must": f"{number} falls, measured the same way before and after",
             "check": f"{measure}, run before and after the fix",
             "judge": "the Doctor master",
+            "regression": "yes",
         },
     }
     if kind in WORKSTATION_KINDS:

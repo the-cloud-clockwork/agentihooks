@@ -5,6 +5,7 @@ import resource
 import statistics
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from dataclasses import dataclass
@@ -35,12 +36,10 @@ def spawned(argv: list[str], timing: Path) -> Child:
 
 
 def agent_comment(slug: str, name: str, task: str) -> list[str]:
-    """The agentihooks api comment write an agent makes on its task, run through the console script's own entry
-    module on this interpreter so the child runs the same code as the timer."""
+    """The agentihooks api comment write an agent makes on its task, run by the console script installed beside this
+    interpreter, so the folder the timer is started in lends the child no code."""
     return [
-        sys.executable,
-        "-m",
-        "scripts.entry",
+        str(Path(sysconfig.get_path("scripts")) / "agentihooks"),
         "api",
         "--slug",
         slug,

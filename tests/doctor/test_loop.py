@@ -52,6 +52,14 @@ def test_a_judged_real_finding_becomes_a_troubleshoot_task_then_a_fix_naming_its
         ledger_kinds.check(task)
 
 
+@pytest.mark.feature("promotion-fixer-carries-contract")
+@pytest.mark.parametrize("fix", ["code", "tune"])
+def test_both_tasks_of_a_finding_carry_the_regression_flag(fix: str) -> None:
+    for task in loop.fix_tasks(WATCHED, *judged("established"), fix, ()):
+        assert task["contract"]["regression"] == "yes"
+        ledger_kinds.check(task)
+
+
 @pytest.mark.parametrize("verdict", [None, "false-positive", "insufficient-evidence", "resolved"])
 def test_a_finding_not_judged_real_never_becomes_a_task(verdict):
     finding, judgment = judged(verdict or "established")
