@@ -24,6 +24,8 @@
     "tests/swarm/test_dev_push_watch.py::test_the_search_ends_at_a_green_round_that_ran_the_test_or_hides_its_selection",
     "tests/swarm/test_dev_push_watch.py::test_a_test_no_green_round_ran_is_looked_for_in_a_few_rounds_only",
     "tests/swarm/test_dev_push_watch.py::test_a_cancelled_round_alone_tells_nobody",
-    "tests/swarm/test_fresh_checks.py::test_the_red_round_check_fails_once_the_watch_reads_no_type_error"
+    "tests/swarm/test_fresh_checks.py::test_the_red_round_check_fails_once_the_watch_reads_no_type_error",
+    "tests/swarm/test_red_round_blame_check.py::test_the_registered_check_sees_the_landing_of_the_cancelled_round_named_first",
+    "tests/swarm/test_red_round_blame_check.py::test_the_registered_check_fails_once_only_the_newest_green_round_is_asked"
   ]
 }
