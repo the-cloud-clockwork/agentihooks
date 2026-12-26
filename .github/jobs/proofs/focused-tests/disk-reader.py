@@ -2,6 +2,7 @@ import collections
 import os
 import re
 import signal
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -45,6 +46,32 @@ def read_files(files: Files) -> None:
             files[key] = max(files.get(key, (0, "")), (held, parts[2]))
 
 
+def read_unlinked(gone: dict[str, tuple[int, str, str]]) -> None:
+    for link in Path("/proc").glob("[0-9]*/fd/*"):
+        try:
+            held, path = link.stat(), os.readlink(link)
+            if held.st_nlink or not stat.S_ISREG(held.st_mode) or path.startswith(("/memfd", "/dev")):
+                continue
+            name = (link.parent.parent / "comm").read_text().strip()
+        except OSError:
+            continue
+        key = f"{held.st_dev}:{held.st_ino}"
+        kind = re.sub(r"[A-Za-z0-9]{6}$", "X", path.removesuffix(" (deleted)"))
+        size, _, owner = gone.get(key, (0, "", name))
+        gone[key] = (max(size, held.st_blocks * 512), kind, owner)
+
+
+def report_unlinked(gone: dict[str, tuple[int, str, str]]) -> None:
+    size: collections.Counter[tuple[str, str]] = collections.Counter()
+    count: collections.Counter[tuple[str, str]] = collections.Counter()
+    for held, kind, name in gone.values():
+        size[name, kind] += held
+        count[name, kind] += 1
+    print(f"DISKREAD unlinked {sum(size.values()) / 1e6:.0f} MB in {len(gone)} files seen open after deletion")
+    for (name, kind), held in size.most_common(15):
+        print(f"DISKREAD unlinked {held / 1e6:9.1f} MB {count[name, kind]:6d} files {name} {kind}")
+
+
 def programs(seen: Programs) -> collections.Counter[str]:
     ended: collections.Counter[str] = collections.Counter()
     now = max(row[5] for row in seen.values())
@@ -79,11 +106,13 @@ def main() -> None:
     files: Files = {}
     seen: Programs = {}
     stop: list[int] = []
+    gone: dict[str, tuple[int, str, str]] = {}
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     start, last, took, cost, done = drive(), 0.0, 0.0, 0.0, False
     while not done:
         done = bool(stop)
         read_programs(seen)
+        read_unlinked(gone)
         if done or time.time() - last > max(6, 4 * took):
             began = time.time()
             read_files(files)
@@ -92,6 +121,7 @@ def main() -> None:
             cost += took
         time.sleep(0 if done else 1)
     report(files, seen, start, cost)
+    report_unlinked(gone)
 
 
 main()
