@@ -498,7 +498,8 @@ def test_statistics_collect_runtime_dependencies_with_plugin_discovery_disabled(
         tmp_path / "part-1.coveragerc"
     ).read_text() == f"[run]\ndata_file = {(tmp_path / 'part-1.coverage').resolve()}\n"
     assert previous == {name: os.environ.get(name) for name in previous}
-    expected = {nodes[0]: [], **{node: None if child else ["feature-map.json"] for node in readers}}
+    read = ["dynamic-input.json", "feature-map.json"] if child else ["feature-map.json"]
+    expected = {nodes[0]: [], **dict.fromkeys(readers, read)}
     assert parts[0]["reads"] == expected
     assert parts[1]["reads"] == ({node: expected[node] for node in readers} if audited else expected)
     assert parts[0]["status"] == parts[1]["status"] == 0

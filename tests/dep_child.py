@@ -31,6 +31,8 @@ HARNESS = ("_pytest.", "coverage.", "pytest_cov.")
 ESCAPES = {"os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 LISTINGS = {"os.listdir", "os.scandir"}
 RUNNING = "running"
+HOOK = f"{os.sep}tests{os.sep}dep_child.py"
+DOUBTS = (OSError, RuntimeError, TypeError, ValueError)
 
 
 def registered_log(children: str) -> str | None:
@@ -90,6 +92,12 @@ def identity(path: str) -> tuple[int, int] | None:
     return found.st_dev, found.st_ino
 
 
+def placed(path: str | bytes | os.PathLike[Any], folder: int | None) -> str:
+    """A path by its name, one asked for below an open folder by the name of that folder."""
+    name = os.fsdecode(path)
+    return name if folder is None else os.path.join(os.readlink(f"/proc/self/fd/{folder}"), name)
+
+
 def started(args: tuple[Any, ...], frame: FrameType | None) -> Entry:
     """The entry of a process a Popen starts: its parent, the program file the system will find and the arguments."""
     program, command, folder, environment = args
@@ -99,8 +107,8 @@ def started(args: tuple[Any, ...], frame: FrameType | None) -> Entry:
     base = os.path.join(os.getcwd(), os.fsdecode(folder or ""))
     names = [name] if os.sep in name else [os.path.join(place, name) for place in os.get_exec_path(environment)]
     places = [os.path.join(base, place) for place in names]
-    found = next((place for place in places if posix.access(place, os.X_OK)), name)
-    return "start", os.getpid(), identity(found), [os.fsdecode(part) for part in command]
+    found = next((identity(place) for place in places if posix.access(place, os.X_OK)), None)
+    return "start", os.getpid(), found, [os.fsdecode(part) for part in command]
 
 
 def became(start: Entry, born: Entry) -> bool:
@@ -155,6 +163,8 @@ def unfollowed(found: list[Entry]) -> str:
             if child is None:
                 return os.path.basename(start[3][0]) or "unnamed"
             children.remove(child)
+    if any(born.values()):
+        return "unstarted"
     return RUNNING if any(map(running, pids)) else ""
 
 
@@ -190,9 +200,7 @@ class Reporter:
         """Report the event. Nothing raises here, since that would fail the call the hook observes."""
         try:
             if event == "open":
-                writes = args[1] is not None and set(str(args[1])) & set("wax")
-                if isinstance(args[0], (str, bytes, os.PathLike)) and not writes:
-                    self.look(args[0], None, sys._getframe().f_back)
+                self.opened(*args, sys._getframe().f_back)
             elif event == "exec":
                 path = os.path.normpath(args[0].co_filename)
                 if path.startswith(self.roots):
@@ -203,15 +211,34 @@ class Reporter:
                 self.listed(args[0], sys._getframe().f_back)
             elif event in ESCAPES:
                 self.lost(event)
-        except (OSError, TypeError, ValueError):
-            if event == "subprocess.Popen":
-                self.lost(event)
+        except DOUBTS:
+            self.doubt(event)
 
-    def look(self, path: str | bytes | os.PathLike[Any], present: bool | None, frame: FrameType | None) -> None:
+    def doubt(self, cause: str) -> None:
+        try:
+            self.lost(cause)
+        except OSError:
+            pass
+
+    def opening(self, operation: Callable[..., int], path: Any, *args: Any, dir_fd: int | None = None) -> int:
+        """Open a file as os.open does; its frame tells the audit hook the folder the path starts from."""
+        return operation(path, *args, dir_fd=dir_fd)
+
+    def opened(self, path: Any, mode: str | None, flags: int, frame: FrameType | None) -> None:
+        folder = None
+        if frame is not None and frame.f_globals.get("__name__") == "dep_child":
+            if frame.f_code.co_name != "opening":
+                return
+            folder = frame.f_locals["dir_fd"]
+        writes = flags & 3 == os.O_WRONLY if mode is None else set(str(mode)) & set("wax")
+        if isinstance(path, (str, bytes, os.PathLike)) and not writes:
+            self.look(placed(path, folder), None, frame)
+
+    def look(self, path: str, present: bool | None, frame: FrameType | None) -> None:
         """Report a file the program opens, or one it asks about when its presence is known."""
-        full = os.path.abspath(os.fsdecode(path))
+        full = os.path.abspath(path)
         named = os.path.basename(full).startswith("<") and full.endswith(">")
-        if named or full.startswith(self.own) or full.endswith(".pyc") or digesting(frame):
+        if named or full.startswith(self.own) or full.endswith((".pyc", HOOK)) or digesting(frame):
             return
         if full.endswith(".py") and loading(frame):
             return
@@ -232,10 +259,8 @@ class Reporter:
     def listed(self, path: Any, frame: FrameType | None) -> None:
         if loading(frame) or digesting(frame):
             return
-        if isinstance(path, int):
-            self.lost("listing")
-            return
-        folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
+        name = placed("", path) if isinstance(path, int) else os.fsdecode(path or ".")
+        folder = os.path.join(os.path.abspath(name), "")
         if folder.startswith(self.roots) and not folder.startswith(self.own):
             self.once(folder)
 
@@ -247,30 +272,27 @@ class Reporter:
         finally:
             if isinstance(path, (str, bytes, os.PathLike)):
                 try:
-                    self.asked(path, found, options, past(sys._getframe(1), PATHS))
-                except (OSError, TypeError, ValueError):
-                    pass
+                    self.asked(placed(path, options.get("dir_fd")), found, past(sys._getframe(1), PATHS))
+                except DOUBTS:
+                    self.doubt("metadata")
 
-    def asked(self, path: Any, found: Any, options: dict[str, Any], frame: FrameType | None) -> None:
+    def asked(self, path: str, found: Any, frame: FrameType | None) -> None:
         """Report a look at a file's state, but for present sources and folders, which other reports cover."""
         present = found is not None and found is not False
         if frame is not None and str(frame.f_globals.get("__name__")).startswith(HARNESS):
             return
-        if options.get("dir_fd") is not None:
-            self.lost("metadata.dir_fd")
-        elif not present or not (
-            os.fsdecode(path).endswith((".py", ".pyc"))
-            or isinstance(found, os.stat_result)
-            and stat.S_ISDIR(found.st_mode)
+        if not present or not (
+            path.endswith((".py", ".pyc")) or isinstance(found, os.stat_result) and stat.S_ISDIR(found.st_mode)
         ):
             self.look(path, present, frame)
 
-    def observe_metadata(self) -> None:
+    def observe_calls(self) -> None:
+        """Wrap the calls no audit event describes whole, and keep them in the sets that tell what they support."""
         from functools import partial
 
-        for name in ("stat", "lstat", "access"):
+        for name in ("open", "stat", "lstat", "access"):
             original = getattr(os, name)
-            reported = partial(self.metadata, original)
+            reported = partial(self.opening if name == "open" else self.metadata, original)
             setattr(os, name, reported)
             for supported in (
                 os.supports_dir_fd,
@@ -293,7 +315,7 @@ def follow(children: str, roots: tuple[str, ...], machine: tuple[str, ...]) -> N
     atexit.register(registration.unlink, missing_ok=True)
     reporter = Reporter(log, os.path.join(os.path.dirname(children), ""), roots, machine)
     sys.addaudithook(reporter.audit)
-    reporter.observe_metadata()
+    reporter.observe_calls()
     interpreter = identity(os.readlink("/proc/self/exe"))
     scripts = [identity(part) for part in sys.orig_argv[1:4]]
     reporter.write(repr(("born", os.getpid(), os.getppid(), interpreter, sys.orig_argv, scripts)))

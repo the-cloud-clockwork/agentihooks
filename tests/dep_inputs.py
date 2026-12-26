@@ -22,10 +22,9 @@ from types import FrameType
 
 import pytest
 
-from tests.dep_child import RUNNING, entries, started, unfollowed
+from tests.dep_child import HELPERS, LISTINGS, RUNNING, digesting, entries, extending, started, unfollowed
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-LISTINGS = {"os.listdir", "os.scandir"}
 SKIPPED = (
     ".git/",
     ".venv/",
@@ -37,15 +36,12 @@ SKIPPED = (
     "__editable__.",
 )
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
-PKGUTIL = f"{os.sep}pkgutil.py"
-HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
     f"{os.sep}importlib{os.sep}",
     f"{os.sep}_pytest{os.sep}assertion{os.sep}",
     "linecache.py",
 )
-DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 Reason = tuple[str, str, bool]
 Waiting = tuple[str, str, bool, str]
 
@@ -56,18 +52,6 @@ def loading(frame: FrameType | None) -> bool:
     while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
         frame = frame.f_back
     return frame is not None and any(loader in frame.f_code.co_filename for loader in LOADERS)
-
-
-def digesting(frame: FrameType | None) -> bool:
-    """Whether the code that opened a file, past pathlib and tokenize helpers, is the ledger server code digest."""
-    while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
-        frame = frame.f_back
-    return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
-
-
-def extending(frame: FrameType | None) -> bool:
-    """Whether the import system looks for a package's further folders."""
-    return frame is not None and frame.f_code.co_name == "extend_path" and frame.f_code.co_filename.endswith(PKGUTIL)
 
 
 @cache
