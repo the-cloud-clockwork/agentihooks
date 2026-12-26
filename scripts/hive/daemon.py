@@ -374,7 +374,7 @@ def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str,
             continue
         try:
             front_beat.renew(redis, local_id)
-        except Exception as exc:
+        except (StoreError, OSError, RuntimeError, ValueError, KeyError, TypeError, StateConflict, *lost()) as exc:
             print(f"hive front door lease not renewed ({type(exc).__name__}: {exc})", file=sys.stderr)
         try:
             emit_presence(redis, local_id, now_ms)
