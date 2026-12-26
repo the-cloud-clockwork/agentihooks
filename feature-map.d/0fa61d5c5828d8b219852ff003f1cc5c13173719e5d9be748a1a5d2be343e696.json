@@ -1,0 +1,14 @@
+{
+  "id": "first-read-canary-exit-echo",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-no-profile-report",
+  "behaviour": "The first read gate lets a new session run its profile binding canary before the seat brief when an echo of its own exit status stands behind it, plain or in a code mode call, so its launch reads the report; any other command, variable, substitution, pipe, redirect or newline beside that echo is still refused, and the echo exempts no other command.",
+  "seam": "scripts.gates.first_read.FirstRead.decide over the canary command and its tail",
+  "tests": [
+    "tests/gates/test_first_read.py::test_a_canary_that_prints_its_own_exit_status_is_exempt",
+    "tests/gates/test_first_read.py::test_a_canary_with_other_work_beside_its_exit_status_requires_brief",
+    "tests/gates/test_first_read.py::test_the_exit_status_exempts_no_other_command",
+    "tests/gates/test_first_read.py::test_the_exit_echo_check_fails_once_the_gate_refuses_it_or_lets_other_work_through"
+  ],
+  "rules": []
+}

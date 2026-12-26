@@ -38,7 +38,7 @@ def test_unread_seat_requires_brief() -> None:
     "command",
     [
         "/usr/bin/python3 -c 'import sys; sys.path.insert(0, '\"'\"'/repo'\"'\"'); from scripts.profiles.binding import "
-        'main; sys.exit(main(sys.argv[2]))\' --canary e7d285961bfe02a965604168; echo "exit=$?"',
+        "main; sys.exit(main(sys.argv[2]))' --canary e7d285961bfe02a965604168 2>&1 | tail -5",
         "agentihooks seat brief 2>&1 | head -c 20000",
     ],
 )
@@ -349,6 +349,63 @@ def test_profile_binding_canary_is_exempt() -> None:
 )
 def test_mounted_literal_canary_is_exempt(command: str) -> None:
     assert _bootstrap(command)
+
+
+@pytest.mark.feature("first-read-canary-exit-echo")
+@pytest.mark.parametrize(
+    "tail",
+    ['; echo "exit=$?"', '; echo "exit $?"', "; echo exit=$?", "; echo $?", ' ; echo "exit code: $?" ', "; echo '$?'"],
+)
+def test_a_canary_that_prints_its_own_exit_status_is_exempt(tail: str) -> None:
+    assert _bootstrap(MOUNTED_CANARY + tail)
+    assert _bootstrap(f"text(await tools.exec_command({{cmd: {json.dumps(MOUNTED_CANARY + tail)}}}));")
+
+
+@pytest.mark.feature("first-read-canary-exit-echo")
+@pytest.mark.parametrize(
+    "tail",
+    [
+        '; echo "exit=$?"; id',
+        '; id; echo "exit=$?"',
+        '; echo "$(id) $?"',
+        '; echo "\u0060id\u0060 $?"',
+        '; echo "$HOME $?"',
+        '; echo "exit=$?" > /tmp/x',
+        '; echo "exit=$?" | tee x',
+        '; echo "exit=$?" & id',
+        '; echo "exit=$?"\nid',
+        '\nid; echo "exit=$?"',
+        '; echo "exit=$?',
+        '; echo "exit"',
+        '&& echo "exit=$?"',
+        "; id",
+    ],
+)
+def test_a_canary_with_other_work_beside_its_exit_status_requires_brief(tail: str) -> None:
+    assert not _bootstrap(MOUNTED_CANARY + tail)
+    assert not _bootstrap(f"text(await tools.exec_command({{cmd: {json.dumps(MOUNTED_CANARY + tail)}}}));")
+
+
+@pytest.mark.feature("first-read-canary-exit-echo")
+@pytest.mark.parametrize("command", ['pwd; echo "exit=$?"', 'agentihooks seat brief; echo "exit=$?"'])
+def test_the_exit_status_exempts_no_other_command(command: str) -> None:
+    assert not _bootstrap(command)
+
+
+@pytest.mark.feature("first-read-canary-exit-echo")
+def test_the_exit_echo_check_fails_once_the_gate_refuses_it_or_lets_other_work_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import canary_exit_echo
+    from scripts.swarm import fresh_proof
+
+    check = canary_exit_echo.passes
+    assert fresh_proof.CHECKS["canary-exit-echo"] is check
+    assert check()
+    monkeypatch.setattr(first_read, "EXIT_ECHO", re.compile("(?!)"))
+    assert not check()
+    monkeypatch.setattr(first_read, "EXIT_ECHO", re.compile(";.*"))
+    assert not check()
 
 
 @pytest.mark.feature("first-read-canary-literal")
