@@ -65,7 +65,6 @@ def _commit(root: Path, head: str, tree: str, endpoint: str, request: Request) -
 
 
 def branch(pair: Pair, head: str) -> str:
-    """The ref a head of the pair is pushed to: the clean twin of a base has one of its own, shared by its plants."""
     name = "clean-twin" if pair.clean and head == pair.green else pair.name
     return f"{PLANT_PREFIX}{name}-{pair.base}"
 

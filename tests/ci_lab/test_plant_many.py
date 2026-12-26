@@ -260,7 +260,7 @@ def test_a_plant_whose_turn_comes_after_the_time_limit_is_named_and_not_pushed(r
 @pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_failed_read_is_tried_again_and_a_lasting_one_is_the_reason(root: Path) -> None:
     lab = Lab(root)
-    lab.refused = {"one plant": plant_grade.READS - 1, "two plant": plant_grade.READS}
+    lab.refused = {"one plant": plant_grade.READ_TRIES - 1, "two plant": plant_grade.READ_TRIES}
     results = grade(root, lab, "one", "two")
     assert isinstance(results["one"], dict)
     assert isinstance(results["two"], subprocess.CalledProcessError)

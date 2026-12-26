@@ -19,7 +19,7 @@ from scripts.ci_lab.remote.checkout import at
 NOT_FAILED = frozenset({"success", "skipped", "neutral"})
 CLEAN_TWIN = "clean twin"
 TIMEOUT_S = 3000.0
-READS = 10
+READ_TRIES = 10
 READ_PAUSE_S = 5
 READ_PAUSE_EACH_S = 1.5
 PUSH_PAUSE_S = 3
@@ -65,7 +65,6 @@ def _run(repository: str, head: str, base: str) -> str:
 
 
 def _finished(repository: str, head: str, run: str, ports: Ports, deadline: float) -> list[Mapping[str, Any]]:
-    """The checks of a grade once all are completed, or none while it still runs."""
     rows = _matching(repository, head, run, ports, deadline)
     required = [row for row in rows if row["name"].split("/", 1)[1] == "required"]
     if len(required) > 1:
@@ -76,9 +75,8 @@ def _finished(repository: str, head: str, run: str, ports: Ports, deadline: floa
 def _graded(
     root: Path, repository: str, queue: deque[tuple[str, Pair]], ports: Ports, deadline: float, timeout_s: float
 ) -> Iterator[tuple[str, Answer]]:
-    """Push every queued head with its pair, then give each its checks or the error that ended it, in the order they
-    finish. The caller may queue further heads between two answers. A read GitHub fails is tried again, `READS` times
-    in a row at most."""
+    """Push the queued heads and give each its checks or the error that ended it, in the order they finish. The caller
+    may queue further heads between two answers."""
     pending: dict[str, str] = {}
     failed: Counter[str] = Counter()
     while (queue or pending) and ports.clock() < deadline:
@@ -97,7 +95,7 @@ def _graded(
                 failed[head] = 0
             except subprocess.SubprocessError as error:
                 failed[head] += 1
-                answer = error if failed[head] == READS else []
+                answer = error if failed[head] == READ_TRIES else []
             except (ValueError, OSError) as error:
                 answer = error
             if answer:
@@ -139,7 +137,6 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
 
 
 def _clean(answer: Answer) -> Exception | None:
-    """Why the clean twin proves nothing, if it does not: no grade, a red required check or any red gate."""
     if isinstance(answer, Exception):
         return answer
     red = sorted(row["name"].split("/", 1)[1] for row in answer if row["conclusion"] not in NOT_FAILED)
@@ -217,7 +214,6 @@ def prove_all(
 def prove(
     root: Path, name: str, base: str, repository: str, ports: Ports, timeout_s: float = TIMEOUT_S
 ) -> dict[str, str]:
-    """The proof of one plant; raise what refuses it."""
     _, result = next(prove_all(root, [name], base, repository, ports, timeout_s))
     if isinstance(result, Exception):
         raise result

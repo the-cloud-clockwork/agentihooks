@@ -6724,9 +6724,10 @@ request is opened.
 
 A plant is pushed once its twin is green, and one process waits for all of them. A clean twin that is red or gets no
 grade stops the run with that reason, and no plant that stands on it is pushed; it stays red for its base, so take
-another dev commit. A twin with its own edits holds back its own plant only. Each plant gives its own result, a JSON row or
-`<plant>: <reason>` on standard error, and the command fails when one is not proven. A rerun on the same base reads the
-grades that finished in between. A read that GitHub refuses is tried again, up to ten times in a row.
+another dev commit. A twin with its own edits holds back its own plant only. Each plant gives its own result, a JSON
+row or `<plant>: <reason>` on standard error, and the command fails when one is not proven. Started again on the same
+base, the proof reads every grade that has finished since and waits only for the rest. A read that GitHub refuses is
+tried again, up to ten times in a row.
 
 The authenticated push receiver must recognize that prefix, resolve both heads against
 trusted `dev` and grade them in the pull request class with their merge base as grader.
