@@ -7,6 +7,7 @@ import yaml
 
 from scripts import ci_budget
 from scripts.ci_budget.__main__ import main
+from tests import mutation_run
 from tests.contracts.ci_tiers.test_workflow import enabled
 
 pytestmark = pytest.mark.unit
@@ -125,7 +126,7 @@ def test_a_stage_at_its_budget_and_a_run_at_fifteen_minutes_are_inside_budget():
         ("admission", "00:31", "over"),
     ],
 )
-def test_dispatch_admission_has_a_bounded_wall_time(name: str, completed: str, expected: str) -> None:
+def test_dispatch_admission_and_mutation_planning_have_bounded_wall_times(name: str, completed: str, expected: str) -> None:
     result = ci_budget.report({"run_started_at": START}, [_job(name, "00:00", completed)], 0)
     assert ci_budget.verdict(result["stages"][0]) == expected
 
@@ -150,6 +151,13 @@ def test_sonar_report_preserves_the_dev_analysis_budget(
     row = result["stages"][0]
     assert row == {"stage": "sonar", "seconds": 300, "budget": expected_budget}
     assert ci_budget.verdict(row) == expected_verdict
+
+
+def test_the_collected_step_is_the_first_mutation_plan_step_the_collect_output_guards() -> None:
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
+    first = next(step for step in steps if "steps.collect.outputs.collected" in step.get("if", ""))
+    collected = "Take the local actions from the workflow revision for the stats"
+    assert (first["name"], first["if"]) == (collected, "steps.collect.outputs.collected == 'true'")
 
 
 def test_render_prints_every_stage_and_the_run_against_the_budget():
