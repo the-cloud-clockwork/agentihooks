@@ -13,7 +13,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests import branch_record, dep_inputs, pass_record
+from scripts import dep_manifest
+from tests import dep_inputs, pass_record
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -202,14 +203,13 @@ def test_a_killed_run_keeps_the_teardown_coverage_and_inputs_of_every_test_it_re
         (Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth").unlink(missing_ok=True)
     assert not (tmp_path / "elapsed.json").exists()
     assert [row["test"] for row in _results(inputs / "finished")] == ["test_one.py::test_a"]
-    out = tmp_path / "record.json"
-    argv = ["--coverage-dir", str(tmp_path), "--inputs", str(inputs), "--results", str(tmp_path / "results")]
-    argv += ["--flakes", str(tmp_path / "flakes.jsonl"), "--root", str(tmp_path), "--commit", "c1", "--head", "h1"]
-    argv += ["--pull", "7", "--run", "11", "--attempt", "1", "--leg", "1", "--environment", "env", "--out", str(out)]
-    assert branch_record.main(argv) == 0
-    found = json.loads(out.read_text())
-    assert found["passed"] == ["test_one.py::test_a"]
-    assert found["failed"] == ["test_one.py::test_b"]
-    manifest = found["manifest"]
+    rows = _results(tmp_path / "results")
+    [passed] = [row for row in rows if row["outcome"] == "passed"]
+    assert passed["test"] == "test_one.py::test_a"
+    assert [row["outcome"] for row in rows if row["test"] == "test_one.py::test_b"] == ["started"]
+    found = tmp_path.glob(f".coverage.*.pid{passed['pid']}.*")
+    [coverage] = [path for path in found if not path.name.endswith("-journal")]
+    reports = sorted((inputs / "finished").glob("*.jsonl"))
+    manifest = dep_manifest.build(coverage, reports, tmp_path.resolve(), "c1", "env")
     units = {manifest["units"][number] for number in manifest["tests"]["test_one.py::test_a"]["units"]}
     assert "sample.py::tidy" in units

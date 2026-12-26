@@ -90,7 +90,6 @@ MOVED = {
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): STANDARD,
-    ("proofs.yml", "coverage-carry"): BATCH,
     ("proofs.yml", "coverage-loss-plan"): LIGHT,
     ("proofs.yml", "coverage-loss-head"): BATCH,
     ("proofs.yml", "coverage-loss-report"): STANDARD,

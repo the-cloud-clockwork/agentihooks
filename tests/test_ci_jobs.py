@@ -9,7 +9,6 @@ import pytest
 import yaml
 
 from scripts import (
-    ci_branch_plan,
     ci_gate_queue,
     ci_gate_shards,
     ci_jobs,
@@ -409,22 +408,6 @@ def test_the_promotion_watch_and_the_overrun_finding_name_the_same_jobs(form: st
     found = promotion_watch.jobs("/repo", 5, gh)
     assert [name for name in promotion_watch.failed_jobs(found) if GATE not in name] == failed
     assert any(row["name"] == GATE for row in defects._jobs("/repo", 5, gh)) is (form != OUTSIDE)
-
-
-@pytest.mark.parametrize("form", [RENAMED, OUTSIDE])
-def test_a_shard_that_hides_its_test_step_stops_branch_reuse(monkeypatch: pytest.MonkeyPatch, form: str) -> None:
-    jobs, run = listing(form, job("unit (3.12, 1)", "failure", steps=[]))
-
-    def api(endpoint: str) -> bytes:
-        return json.dumps({"jobs": jobs} if "/jobs?" in endpoint else {"artifacts": []}).encode()
-
-    monkeypatch.setattr(ci_branch_plan, "_api", api)
-    run = {**run, "run_attempt": 1}
-    if form == RENAMED:
-        with pytest.raises(ci_branch_plan.Barrier, match="ran behind the protected executor"):
-            ci_branch_plan._listing("repos/o/r/actions", run)
-    else:
-        assert ci_branch_plan._listing("repos/o/r/actions", run)[1] == set()
 
 
 def test_the_wait_the_rerun_budget_and_the_tests_check_read_past_a_hundred_rows(

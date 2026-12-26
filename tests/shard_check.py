@@ -82,24 +82,18 @@ def _scope(args: argparse.Namespace) -> list[str] | None:
     return collected
 
 
-def plan_tests(path: Path, collected: list[str]) -> tuple[set[str], set[str]]:
-    recorded = json.loads(path.read_text())
-    tests = set(recorded["tests"]).intersection(collected)
-    return tests, tests if "runs" in recorded else tests.intersection(recorded.get("branch", []))
+def plan_tests(path: Path, collected: list[str]) -> set[str]:
+    return set(json.loads(path.read_text())["tests"]).intersection(collected)
 
 
-def _reused(paths: list[Path], collected: list[str]) -> tuple[set[str], set[str]] | None:
-    dev: set[str] = set()
-    branch: set[str] = set()
-    for path in paths:
-        try:
-            tests, from_runs = plan_tests(path, collected)
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            print(f"::error::Cannot read the test plan at {path}: {error}")
-            return None
-        dev |= tests - from_runs
-        branch |= from_runs
-    return dev, branch - dev
+def _reused(path: Path | None, collected: list[str]) -> set[str] | None:
+    if path is None:
+        return set()
+    try:
+        return plan_tests(path, collected)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"::error::Cannot read the test plan at {path}: {error}")
+        return None
 
 
 def _split_apart(paths: list[Path]) -> bool:
@@ -116,13 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("durations", type=Path, nargs="+", help="the durations.json each shard stored")
     parser.add_argument("--tests", default="tests/")
     parser.add_argument("--collected", type=Path, help="JSON test identifiers collected by the head run")
-    parser.add_argument(
-        "--reused",
-        type=Path,
-        action="append",
-        default=[],
-        help="a test plan whose tests reuse an earlier passed result; repeat it for the dev and pull request plans",
-    )
+    parser.add_argument("--reused", type=Path, help="the test plan whose tests reuse their passed dev result")
     parser.add_argument("--within", nargs="+", help="grade only the collected tests of these test files, one leg")
     parser.add_argument("--leg", help="the leg named on the ran and reused count line")
     args = parser.parse_args(argv)
@@ -135,17 +123,15 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if not args.within and _split_apart(args.durations):
         return 1
-    plans = _reused(args.reused, collected)
-    if plans is None:
+    reused = _reused(args.reused, collected)
+    if reused is None:
         return 1
-    dev, branch = plans
-    reused = dev | branch
     counts = run_counts(args.durations)
     wrong = sorted(nodeid for nodeid in collected if counts[nodeid] != (0 if nodeid in reused else 1))
     print(f"{len(collected)} collected tests, {len(wrong)} ran zero times or more than once, {len(reused)} reused")
     if args.leg:
         ran = sum(1 for nodeid in collected if counts[nodeid])
-        print(f"Leg {args.leg}: ran {ran}, reused {len(dev)} from dev, {len(branch)} from pull request runs")
+        print(f"Leg {args.leg}: ran {ran}, reused {len(reused)} from dev")
     for nodeid in wrong:
         print(f"{nodeid} ran {counts[nodeid]} times{' though reused' if nodeid in reused else ''}")
     if wrong:
