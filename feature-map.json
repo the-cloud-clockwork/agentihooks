@@ -14211,6 +14211,7 @@
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.expand_tests.units, scripts.ci_lab.expand_tests.unlisted_units, scripts.ci_lab.run_tests.outside, scripts.ci_lab.queue.Queue.retry and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
       "tests": [
         "tests/ci_lab/test_expand_tests.py::test_small_files_join_in_path_order_up_to_the_target",
+        "tests/ci_lab/test_joined_units_check.py::test_the_registered_check_fails_once_each_file_is_its_own_unit",
         "tests/ci_lab/test_expand_tests.py::test_the_parts_of_a_split_file_join_no_other_file",
         "tests/ci_lab/test_expand_tests.py::test_a_joined_unit_is_keyed_by_every_member_and_a_changed_module_runs_whole_alone",
         "tests/ci_lab/test_expand_tests.py::test_only_a_promotion_or_backfill_head_joins_small_test_files_into_one_unit",

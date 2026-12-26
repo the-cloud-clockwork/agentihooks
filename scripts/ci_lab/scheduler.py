@@ -2433,7 +2433,8 @@ class MirrorExpander:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former)
+            joins = request.tier >= Priority.PROMOTION
+            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
