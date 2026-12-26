@@ -6,6 +6,10 @@ in a file that names its module by an import, an attribute or a text its imports
 such a statement to the names it binds. A statement that binds
 none, such as a call that registers something, can touch every name of its own module and of each module it names.
 Code that names a module and one of ANY_NAME can read any name of it.
+
+A Reach holds the words by which code can name something of another file, each with the base it is looked up on: a dotted
+name, ANYWHERE when the file's imports do not tell, FIXTURE for a parameter, which only a test file can fill, or all the
+words of the text it stands in.
 """
 
 import ast
@@ -26,8 +30,6 @@ NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
 
 
-# A word by which code can name something of another file, and the dotted name it is looked up on. ANYWHERE is a base
-# the file's imports do not tell, FIXTURE a parameter, which only a test file can fill, and a set the words of a text.
 Base = str | frozenset[str]
 Reach = frozenset[tuple[str, Base]]
 ANYWHERE = ""
