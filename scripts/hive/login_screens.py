@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 STATE = "login-screens.json"
 TAIL_LINES = 40
 AGAIN_S = 60.0
+EPISODE_S = 24 * 3600.0
 SHOWN = (
     "{name} on {host} shows Login expired on {slot}. The hive service there takes the stored login again and tells "
     "the session to go on once the slot holds one that has not ended. Sign the slot in again where the stored login "
@@ -75,35 +76,57 @@ def sessions(redis: "StoreClient", herdr: Any) -> list[tuple[str, "AgentRecord"]
     return [(slug, agent) for slug, agent in found if agent.name in live]
 
 
+def _session(slug: str, agent: "AgentRecord", herdr: Any, now: float, episode: dict[str, float], tell: Tell) -> bool:
+    """Whether the session shows the screen, with its ``episode`` brought up to this beat: a new episode asks for the
+    keeper pass at once and tells the front door seat once; the session is told to go on, at most once in AGAIN_S,
+    once its slot holds an access that has not ended and nothing is typed. A pane that cannot be read keeps its
+    episode as it is."""
+    try:
+        tail = herdr.pane_tail(agent.pane_id or agent_name(agent.name), TAIL_LINES)
+    except Exception:
+        return bool(episode)
+    if not pane.login_expired(agent.harness, tail):
+        return False
+    number = _slot(agent.name)
+    if "since" not in episode:
+        episode["since"] = now
+        master_login_recovery.due.set()
+    if not episode.get("item"):
+        slot = f"master login slot {number}" if number else "its master login slot"
+        text = SHOWN.format(name=agent.name, host=socket.gethostname(), slot=slot)
+        episode["item"] = float(tell(slug, agent.name, episode["since"], text))
+    rested = now - episode.get("told", 0.0) >= AGAIN_S
+    if _usable(number, now) and rested and not pane.typed_input(tail) and not herdr.nudge(agent, GO_ON):
+        episode["told"] = now
+    return True
+
+
+def _keep(state: Episodes) -> Episodes:
+    _state().parent.mkdir(parents=True, exist_ok=True)
+    aicode_tokens.atomic_write(_state(), json.dumps(state).encode(), login.PRIVATE_FILE)
+    return dict(state)
+
+
 def step(hosted: Iterable[tuple[str, "AgentRecord"]], herdr: Any, now: float, tell: Tell = login_expiry.shown) -> None:
-    """One beat over ``hosted``: a session that shows the screen starts an episode, which asks for the keeper pass at
-    once and tells the front door seat once; it is told to go on, at most once in AGAIN_S, once its slot holds an
-    access that has not ended and nothing is typed. A pane that cannot be read keeps its episode as it is."""
-    before = episodes()
-    showing: Episodes = {}
+    """One beat over ``hosted``, each session on its own: a fault for one is named, keeps its episode and leaves the
+    others their beat, and the episodes are written as they change. An episode of a session this beat does not list
+    is carried on, and every episode ends by itself after EPISODE_S."""
+    written = episodes()
+    state: Episodes = {name: found for name, found in written.items() if now - found.get("since", now) < EPISODE_S}
     for slug, agent in hosted:
+        episode = dict(state.get(agent.name) or {})
         try:
-            tail = herdr.pane_tail(agent.pane_id or agent_name(agent.name), TAIL_LINES)
-        except Exception:
-            showing |= {name: found for name, found in before.items() if name == agent.name}
-            continue
-        if not pane.login_expired(agent.harness, tail):
-            continue
-        episode = dict(before.get(agent.name) or {"since": now})
-        number = _slot(agent.name)
-        if agent.name not in before:
-            master_login_recovery.due.set()
-        if not episode.get("item"):
-            slot = f"master login slot {number}" if number else "its master login slot"
-            text = SHOWN.format(name=agent.name, host=socket.gethostname(), slot=slot)
-            episode["item"] = float(tell(slug, agent.name, episode["since"], text))
-        rested = now - episode.get("told", 0.0) >= AGAIN_S
-        if _usable(number, now) and rested and not pane.typed_input(tail) and not herdr.nudge(agent, GO_ON):
-            episode["told"] = now
-        showing[agent.name] = episode
-    if showing != before:
-        _state().parent.mkdir(parents=True, exist_ok=True)
-        aicode_tokens.atomic_write(_state(), json.dumps(showing).encode(), login.PRIVATE_FILE)
+            shows = _session(slug, agent, herdr, now, episode, tell)
+        except Exception as exc:
+            print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
+            shows = bool(episode)
+        state = {name: found for name, found in state.items() if name != agent.name}
+        if shows:
+            state[agent.name] = episode
+        if state != written:
+            written = _keep(state)
+    if state != written:
+        _keep(state)
 
 
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
