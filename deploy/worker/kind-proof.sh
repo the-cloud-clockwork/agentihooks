@@ -37,7 +37,7 @@ set -m
   docker network connect kind "$cluster-registry"
   docker exec "$cluster-control-plane" mkdir -p /etc/containerd/certs.d/localhost:5001
   printf '[host."http://%s:5000"]\n' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml
-  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do
+  for warm in mirror.gcr.io/library/nats:2.15.4-alpine; do
     docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"
   done
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=hive-join -addext subjectAltName=DNS:hive-join \
@@ -57,7 +57,7 @@ spec:
     spec:
       containers:
         - name: nats
-          image: mirror.gcr.io/library/nats:2.15.1-alpine
+          image: mirror.gcr.io/library/nats:2.15.4-alpine
           args: [-js]
           readinessProbe:
             tcpSocket: {port: 4222}

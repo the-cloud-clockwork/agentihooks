@@ -11,7 +11,7 @@ require_image() {
   printf 'Swarm startup blocked: required image %s could not be pulled\n' "$1" >&2
   exit "$status"
 }
-require_image mirror.gcr.io/library/nats:2.15.1-alpine
+require_image mirror.gcr.io/library/nats:2.15.4-alpine
 require_image mirror.gcr.io/library/nginx:1.27-alpine
 build=(--build)
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then

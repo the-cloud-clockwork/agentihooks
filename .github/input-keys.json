@@ -10,7 +10,7 @@
   "ledger-load": {
     "paths": ["hooks", "scripts", "profiles", "pyproject.toml", "tests/__init__.py", "tests/ledger_load", ".github/scripts/on-records.sh", ".github/scripts/base-only-deps.sh", ".github/workflows/ledger-load.yml"],
     "base_paths": ["hooks", "scripts", "profiles", "pyproject.toml", "tests/__init__.py", "tests/ledger_load"],
-    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.1"]
+    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
   },
   "helm-kind": {
     "paths": ["deploy/helm/agentihooks-swarm", "deploy/helm/agentihooks-swarm-deps.sha256", ".github/workflows/helm-kind.yml", "Dockerfile", ".dockerignore", "pyproject.toml", "README.md", "docker/swarm/requirements.lock", "docker/swarm-node", "deploy/worker/gh", "hooks", "scripts", "profiles", "media", "docs/swarm-v2/schemas", "docs/swarm-v2/architecture.json", "observability/swarm-v2.json", "Swarm-v2.md", "tests/kind_request.py", "tests/chart_api.py", "tests/chart_controller_rollout.py", "tests/chart_examples.py", "tests/chart_github_auth.py", "tests/chart_hive_capabilities.py", "tests/chart_hive_home.py", "tests/chart_hive_join.py", "tests/chart_hive_only.py", "tests/chart_hive_pinned.py", "tests/chart_hive_rollout.py", "tests/chart_hub.py", "tests/chart_ledger_rollout.py", "tests/chart_nats.py", "tests/chart_network.py", "tests/chart_records.py", "tests/chart_scheduler_state.py", "tests/chart_scratch_swarms.py", "tests/chart_secrets.py", "tests/chart_workers.py", "tests/fixtures/swarm_v2"],
@@ -18,11 +18,11 @@
   },
   "feature-suite": {
     "paths": ["hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", "docker", "deploy", ".github/workflows/test.yml", ".github/workflows/feature-suite.yml", ".github/scripts/on-records.sh", ".github/actions/setup-uv"],
-    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.1", "postgres 16"]
+    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4", "postgres 16"]
   },
   "tick-scale": {
     "paths": ["hooks", "scripts", "profiles", "tests/__init__.py", "tests/tick_scale", "tests/inbox/records_process.py", "tests/events/nats_server.py", "pyproject.toml", ".github/test-requirements.lock", ".github/test-excludes.txt", ".github/actions/tick-scale", ".github/actions/setup-uv"],
-    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.1"]
+    "tools": ["python 3.12", "uv 0.12.23", "nats-server v2.15.4"]
   },
   "type-gate-tree": {
     "paths": [".github/jobs/dev-push/type-gate-tree", "hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", ".github/actions/setup-uv"],
@@ -68,7 +68,7 @@
     "tools": [
       "python 3.12",
       "uv 0.12.23",
-      "nats-server v2.15.1",
+      "nats-server v2.15.4",
       "load budgets 726353637ab44da81bdbd374ec393db275856e22"
     ]
   }

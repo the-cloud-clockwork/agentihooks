@@ -38,8 +38,8 @@ jobs:
             ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} . &
           build=$!
           status=0
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.1-alpine &&
-            docker tag public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine || status=$?
+          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.4-alpine &&
+            docker tag public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine || status=$?
           wait "$build" || status=$?
           exit "$status"
       - name: Run the hive join scenario

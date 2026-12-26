@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 run="compose-recovery-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 owned="label=com.docker.compose.project=$run"
 export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-38765}"
-nats_image=mirror.gcr.io/library/nats:2.15.1-alpine
+nats_image=mirror.gcr.io/library/nats:2.15.4-alpine
 backup="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 cleanup() {
   docker compose down --volumes >/dev/null 2>&1 || true

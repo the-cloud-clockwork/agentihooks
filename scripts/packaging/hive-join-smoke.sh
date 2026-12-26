@@ -17,7 +17,7 @@ hive=(python -c "import sys; from scripts.hive.cli import main; sys.exit(main(sy
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$run-hive" -addext "subjectAltName=DNS:$run-hive" \
   -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
 chmod 0644 "$tls/cert.pem"
-bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.4-alpine
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
   docker tag "$SWARM_SMOKE_IMAGE" "$image"
 else
@@ -25,7 +25,7 @@ else
   docker build --progress=plain -t "$image" .
 fi
 docker network create "$run" >/dev/null
-docker run --pull never -d --name "$run-nats" --network "$run" mirror.gcr.io/library/nats:2.15.1-alpine -js >/dev/null
+docker run --pull never -d --name "$run-nats" --network "$run" mirror.gcr.io/library/nats:2.15.4-alpine -js >/dev/null
 store=(-e AGENTIHOOKS_SWARM_STORE=records -e AGENTIHOOKS_BUS=nats -e AGENTIHOOKS_BUS_URL="nats://$run-nats:4222")
 start_hive() {
   docker run -d --name "$run-hive" --network "$run" --user "$(id -u):$(id -g)" -v "$tls:/tls:ro" \

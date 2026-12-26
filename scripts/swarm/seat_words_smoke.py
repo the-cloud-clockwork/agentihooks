@@ -87,10 +87,10 @@ HELD = "{login} is held by a live master or may be held by one that is starting"
 LAST = "{login} is the last login with room for a master"
 NONE_FREE = "nothing was played: {whys}; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
-NATS_RELEASE = "v2.15.1"
+NATS_RELEASE = "v2.15.4"
 NATS_BUILDS = {
-    "x86_64": ("amd64", "bf5edc7b1ce98e885c368cb43a886eb148dc5d0551d99f3cf6141fb5e1954c70"),
-    "aarch64": ("arm64", "e2fbab4cad7d3c76e3052eb959570393c9d73ba756b70bf8e9eea61e9ae6d49c"),
+    "x86_64": ("amd64", "f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85"),
+    "aarch64": ("arm64", "8ce448e40add804c5ed7be3fffe6d0e821d62afe4206c3241dad5c1266434d93"),
 }
 NATS_DOWNLOADS = "https://github.com/nats-io/nats-server/releases/download"
 FETCH_S = 60
