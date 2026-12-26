@@ -225,7 +225,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "hooks/hook_manager.py",
         "scripts/brain-smoke",
         "scripts/ci_batch_runner_ceiling.py",
-        "scripts/ci_branch_coverage.py",
         "scripts/ci_budget/__main__.py",
         "scripts/ci_budget/jobs.py",
         "scripts/ci_budget/rate_limit.py",
@@ -769,8 +768,6 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "admission",
         "lab-authority",
         "unit",
-        "unit-selected",
-        "sonar-prepare",
     ]
     steps = sonar["steps"]
     arrivals = next(step for step in steps if step.get("name") == "Take each shard's coverage as it lands")

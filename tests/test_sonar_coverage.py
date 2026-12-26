@@ -35,8 +35,6 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
         "admission",
         "lab-authority",
         "unit",
-        "unit-selected",
-        "sonar-prepare",
     ]
     merge = next(step for step in scan["steps"] if step.get("name") == "Merge shard coverage")
     assert "pytest" not in merge["run"]
@@ -62,7 +60,7 @@ def _sonar_steps() -> tuple[list[dict], list[str | None]]:
 
 def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
+    assert {"unit"} <= set(jobs["sonar"]["needs"])
     steps, names = _sonar_steps()
     arrivals = steps[names.index("Take each shard's coverage as it lands")]
     assert arrivals["uses"] == "actions/github-script@v7"
@@ -78,8 +76,6 @@ def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
     }
     order = [
         "Install coverage",
-        "Download prepared pull request coverage",
-        "Verify prepared pull request coverage",
         "Take each shard's coverage as it lands",
         "Take each selected leg's latest branch coverage",
         "Merge shard coverage",
@@ -133,7 +129,7 @@ def test_a_gate_whose_selection_failed_still_runs_its_unit_readers(name: str, ad
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
 def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
+    assert {"unit"} <= set(jobs["sonar"]["needs"])
     assert (
         jobs["sonar"]["env"]["SONAR_HAND_OFF"]
         == "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
@@ -202,7 +198,6 @@ def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -
 def test_pr_sonar_and_dev_analysis_both_stay_off_the_light_pool() -> None:
     classes = json.loads((ROOT / ".github/runner-classes.json").read_text())
     assert classes["test.yml/sonar"] == "standard"
-    assert classes["test.yml/sonar-prepare"] == "standard"
     assert classes["test.yml/sonar-after-unit"] == "standard"
 
 
@@ -210,10 +205,6 @@ def test_a_shard_uploads_its_flake_report_after_its_coverage() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     unit = [step.get("name") for step in jobs["unit"]["steps"]]
     assert unit.index("Upload coverage") < unit.index("Record flaky tests") < unit.index("Upload the flake report")
-    selected = [step.get("name") for step in jobs["unit-selected"]["steps"]]
-    assert selected.index("Record flaky tests") < selected.index("Upload selected test records")
-    upload = jobs["unit-selected"]["steps"][selected.index("Upload selected test records")]
-    assert {".coverage", "flakes.jsonl"} <= set(upload["with"]["path"].split())
 
 
 def test_combine_takes_each_report_flattened_as_it_landed(tmp_path: Path) -> None:
