@@ -4986,6 +4986,12 @@ What those facts mean in a tree is worked out on every walk. A line that cannot 
 (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
 
+Keying the tests of a head reads the hashes of the functions, the class names and the imports of every source file the
+manifest names (`scripts.ci_lab.sources`). The scheduler keeps them the same way, as lines of `sources.facts` in the
+`walks` folder below, under the file's content, the package its imports are resolved in, the code that reads it and the
+Python version. The pass and the child processes beside it share the file, so a head reads only the files whose text
+differs from every head of the last seven days.
+
 The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
 facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod
 adopts only the git mirrors, so its first build walks every module once. The folder counts toward

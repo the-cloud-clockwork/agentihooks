@@ -2416,7 +2416,7 @@ class MirrorExpander:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former)
+            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, self.builds.walks)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
@@ -2579,7 +2579,8 @@ class MirrorExpander:
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
         with self._checkout(mirror, reading) as root:
-            found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
+            stats = stats or self.builds.in_place
+            found = mutation_build.units(root, manifest, contents, since, reading, stats, self.builds.walks)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _pulled_mutation(
@@ -2625,7 +2626,8 @@ class MirrorExpander:
                     held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
                 if held is None:
                     raise ValueError(f"no dependency manifest at or before {request.base}")
-                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
+                walks = self.builds.walks
+                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats, walks)
         except MUTATION_BUILD_ERRORS as error:
             return _unmutated(request, error)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
