@@ -1,0 +1,16 @@
+{
+  "id": "test-clock-read-at-load-refused",
+  "origin": "regression",
+  "behaviour": "A file under tests that reads the present time while it loads, at module level, in a class body, in a parameter default or in a decorator argument, is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch. A read inside a function stays allowed. The type proof runs the same list of rules for tests as the full gate, names a finding with file, line and rule, and holds nothing when that scan breaks.",
+  "seam": "the rule test-clock-read-at-load, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-test-load-clock-refused",
+  "rules": [
+    "test-clock-read-at-load"
+  ],
+  "tests": [
+    "tests/test_ci_proofs_static_findings.py::test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate",
+    "tests/test_ci_proofs_static_findings.py::test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job",
+    "tests/test_ci_proofs_static_findings.py::test_a_branch_that_changes_no_test_file_scans_none",
+    "tests/test_ci_proofs_static_findings.py::test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing"
+  ]
+}

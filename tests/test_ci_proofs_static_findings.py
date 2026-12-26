@@ -14,6 +14,7 @@ JOBS = ("branch-dead-code", "branch-own-rules")
 DEAD_CODE = "Name new dead code in hooks and scripts"
 OWN_RULES = "Name new findings of our own rules"
 HOLD = "Hold the landing on a new finding"
+CLOCK_RULE = ".semgrep-incidents/test-clock-read-at-load.yml"
 
 
 def _jobs() -> dict[str, Any]:
@@ -29,6 +30,8 @@ def _run(tmp_path: Path, job: str, name: str) -> tuple[subprocess.CompletedProce
     summary = tmp_path / "summary.md"
     env = {
         **os.environ,
+        **{key: value for key, value in _step(job, name).get("env", {}).items() if "${{" not in value},
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_WORKSPACE": str(tmp_path),
         "GITHUB_STEP_SUMMARY": str(summary),
@@ -145,7 +148,14 @@ def test_a_dead_code_check_that_breaks_says_so_and_holds_nothing(tmp_path: Path,
     assert not _held(tmp_path)
 
 
-def _own_rules(tmp_path: Path, results: list[dict[str, Any]] | None, code: int) -> tuple[Any, str]:
+def _own_rules(
+    tmp_path: Path,
+    results: list[dict[str, Any]] | None,
+    code: int,
+    changes: tuple[str, ...] = (),
+    tests_report: str = "",
+    tests_code: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], str]:
     scripts = tmp_path / "grader/.github/scripts"
     scripts.mkdir(parents=True)
     report = "" if results is None else json.dumps({"results": results, "errors": []})
@@ -154,10 +164,83 @@ def _own_rules(tmp_path: Path, results: list[dict[str, Any]] | None, code: int) 
         if report
         else f"exit {code}\n"
     )
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path / "base")]
-    subprocess.run(["git", "init", "-q", str(tmp_path / "base")], check=True)
-    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/semgrep").write_text(
+        '#!/usr/bin/env bash\necho "$*" >> "$RUNNER_TEMP/calls"\n'
+        'cat "$RUNNER_TEMP/tests-report" > "$RUNNER_TEMP/semgrep-tests.json"\n'
+        f"exit {tests_code}\n"
+    )
+    (tmp_path / "bin/semgrep").chmod(0o755)
+    (tmp_path / "tests-report").write_text(tests_report)
+    for folder in ("grader/.semgrep-incidents", "tests"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "grader" / CLOCK_RULE).touch()
+    for name in ("tests/test_kept.py", "tests/test_gone.py"):
+        (tmp_path / name).write_text("base\n")
+
+    def git(*args: str) -> None:
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", *who, "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("add", "tests")
+    git("commit", "-q", "-m", "base")
+    git("worktree", "add", "-q", "--detach", str(tmp_path / "base"))
+    (tmp_path / "tests/test_gone.py").unlink()
+    for name in changes:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("head\n")
+    git("add", "tests", *changes)
+    git("commit", "-q", "-m", "head")
     return _run(tmp_path, "branch-own-rules", OWN_RULES)
+
+
+def _scanned(tmp_path: Path) -> list[str]:
+    calls = tmp_path / "calls"
+    return calls.read_text().splitlines() if calls.exists() else []
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
+    full = next(step for step in workflow["jobs"]["gates"]["steps"] if "RULES" in step.get("env", {}))
+    rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"]
+    assert rules == full["env"]["RULES"]
+    assert CLOCK_RULE in rules.split()
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: Path) -> None:
+    found = {**_finding("test-clock-read-at-load"), "path": "tests/test_new.py"}
+    report = json.dumps({"results": [found], "errors": []})
+    changes = ("tests/test_new.py", "scripts/a.py")
+    ran, summary = _own_rules(tmp_path, [], 0, changes=changes, tests_report=report, tests_code=1)
+    assert ran.returncode == 0, ran.stderr
+    named = "tests/test_new.py:7: test-clock-read-at-load: Say why in words."
+    assert ran.stdout.splitlines() == [f"::error file=tests/test_new.py,line=7,title=test-clock-read-at-load::{named}"]
+    assert summary == f"### Our own Semgrep rules\n- {named}\n"
+    assert _held(tmp_path)
+    (call,) = _scanned(tmp_path)
+    words = call.split()
+    assert words[-1] == "tests/test_new.py"
+    assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
+    assert f"--config {tmp_path}/grader/{CLOCK_RULE}" in call
+    assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_branch_that_changes_no_test_file_scans_none(tmp_path: Path) -> None:
+    ran, summary = _own_rules(tmp_path, [], 0, changes=("scripts/a.py",))
+    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nNo new finding.\n")
+    assert _scanned(tmp_path) == []
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+    ran, summary = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_code=2)
+    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
+    assert "::warning title=own-rules::" in ran.stderr
+    assert not _held(tmp_path)
 
 
 def _finding(rule: str) -> dict[str, Any]:
