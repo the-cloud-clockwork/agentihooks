@@ -216,6 +216,46 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
     }
 
 
+def _joined(first: dict[str, Any], second: dict[str, Any]) -> dict[str, Any]:
+    """Return one record of a test two parts hold, its units numbered alike in both."""
+    joined: dict[str, Any] = {
+        "units": sorted({*first["units"], *second["units"]}),
+        "files": sorted({*first["files"], *second["files"]}),
+        "escapes": first["escapes"] or second["escapes"],
+    }
+    if "reasons" in first or "reasons" in second:
+        reasons = {tuple(reason) for found in (first, second) for reason in found.get("reasons", ())}
+        joined["reasons"] = [list(reason) for reason in sorted(reasons)]
+    return joined
+
+
+def merge(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the manifest one build over the coverage and inputs of every part would write."""
+    [(commit, environment)] = {(part["commit"], part["environment"]) for part in parts}
+    units = sorted(set[str]().union(*(part["units"] for part in parts)))
+    index = {name: number for number, name in enumerate(units)}
+    tests: dict[str, dict[str, Any]] = {}
+    lines: dict[str, dict[str, list[int]]] = {}
+    for part in parts:
+        numbers = [index[name] for name in part["units"]]
+        for test, found in part["tests"].items():
+            moved = {**found, "units": [numbers[unit] for unit in found["units"]]}
+            tests[test] = _joined(tests[test], moved) if test in tests else moved
+        for test, paths in part["lines"].items():
+            held = lines.setdefault(test, {})
+            for path, ran in paths.items():
+                held[path] = sorted({*held.get(path, ()), *ran})
+    return {
+        "version": 2,
+        "commit": commit,
+        "environment": environment,
+        "units": units,
+        "loading": sorted(set[str]().union(*(part["loading"] for part in parts))),
+        "tests": dict(sorted(tests.items())),
+        "lines": lines,
+    }
+
+
 def _entry(found: dict[str, Any], files: dict[tuple[str, ...], int]) -> list[Any]:
     """Return a test record packed as units, files index, escapes and, when it has one, its outside list's index."""
     entry = [found["units"], files.setdefault(tuple(found["files"]), len(files)), found["escapes"]]
@@ -568,6 +608,31 @@ def _deselect_plans(paths: list[Path], collected: Path, out: Path) -> int:
     return 0
 
 
+def _write(manifest: dict[str, Any], out: Path, packed: Path | None) -> int:
+    out.write_text(json.dumps(manifest, separators=(",", ":")))
+    if packed:
+        packed.write_text(json.dumps(pack(manifest), separators=(",", ":")))
+    escaping = sum(found["escapes"] for found in manifest["tests"].values())
+    print(f"Dependency manifest: {len(manifest['tests'])} tests, {len(manifest['units'])} units, {escaping} escape")
+    return 0
+
+
+def _merge_parts(folder: Path, least: int, out: Path, packed: Path) -> int:
+    """Write the manifest of the parts under a folder, or refuse parts that cannot make a whole record."""
+    parts = [unpack(json.loads(path.read_text())) for path in sorted(folder.rglob("*.json"))]
+    if len(parts) < max(least, 1):
+        print(f"::error::{len(parts)} of {least} parts of the dependency manifest under {folder}.", file=sys.stderr)
+        return 1
+    if len({(part["commit"], part["environment"]) for part in parts}) > 1:
+        print("::error::The parts of the dependency manifest name different commits or environments.", file=sys.stderr)
+        return 1
+    manifest = merge(parts)
+    if not any(found["files"] for found in manifest["tests"].values()):
+        print("::error::No part of the dependency manifest holds the input reports of a test.", file=sys.stderr)
+        return 1
+    return _write(manifest, out, packed)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -579,6 +644,12 @@ def main(argv: list[str] | None = None) -> int:
     built.add_argument("--environment", required=True)
     built.add_argument("--out", type=Path, required=True)
     built.add_argument("--packed", type=Path)
+    built.add_argument("--partial", action="store_true", help="one shard's part, which may hold no test of its own")
+    merged = commands.add_parser("merge")
+    merged.add_argument("--parts", type=Path, required=True)
+    merged.add_argument("--least", type=int, default=1, help="the parts below which the record is incomplete")
+    merged.add_argument("--out", type=Path, required=True)
+    merged.add_argument("--packed", type=Path, required=True)
     checked = commands.add_parser("invalidated")
     checked.add_argument("--manifest", type=Path, required=True)
     checked.add_argument("--repo", type=Path, default=Path.cwd())
@@ -598,19 +669,16 @@ def main(argv: list[str] | None = None) -> int:
         return _deselect_plans(args.plan, args.collected, args.out)
     if args.command == "build":
         reports = sorted(args.inputs.rglob("*.jsonl"))
-        if not reports:
+        if not reports and not args.partial:
             print(f"::error::No dependency input reports under {args.inputs}.", file=sys.stderr)
             return 1
         manifest = build(args.coverage, reports, args.root.resolve(), args.commit, args.environment)
-        if not manifest["tests"]:
+        if not manifest["tests"] and not args.partial:
             print("::error::The coverage data holds no per test contexts.", file=sys.stderr)
             return 1
-        args.out.write_text(json.dumps(manifest, separators=(",", ":")))
-        if args.packed:
-            args.packed.write_text(json.dumps(pack(manifest), separators=(",", ":")))
-        escaping = sum(found["escapes"] for found in manifest["tests"].values())
-        print(f"Dependency manifest: {len(manifest['tests'])} tests, {len(manifest['units'])} units, {escaping} escape")
-        return 0
+        return _write(manifest, args.out, args.packed)
+    if args.command == "merge":
+        return _merge_parts(args.parts, args.least, args.out, args.packed)
     manifest = json.loads(args.manifest.read_text())
     if args.command == "invalidated":
         hit, cause = invalidated(manifest, changes(args.repo, args.base or manifest["commit"], args.head))

@@ -481,8 +481,8 @@
       "id": "manifest-build-storage",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45904106858-0",
-      "behaviour": "The dependency manifest promotion job releases obsolete coverage databases while preserving dependency input reports, unrelated files and both complete manifest artifacts, including records from duplicate and reused shards.",
-      "seam": "The dependency manifest workflow build step with real coverage shard databases and dependency input reports",
+      "behaviour": "The dependency manifest promotion job writes both complete manifest artifacts from the shards' parts, including records from duplicate and reused shards, and holds no coverage database, while each shard keeps its own coverage for its later steps.",
+      "seam": "The unit shard's part step and the dependency manifest build step of the Tests workflow, run with real coverage shard databases and dependency input reports",
       "tests": [
         "tests/test_dep_manifest.py::test_the_manifest_job_preserves_records_and_releases_coverage"
       ]
