@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 import nats
 import pytest
@@ -44,6 +45,45 @@ async def _seed(url: str, part: int, tell: Callable[[str], None]) -> None:
         await put(f"$KV.hub-github.pull.{name:064}", pick.randbytes(620).hex().encode())
     await asyncio.gather(*sent)
     await client.close()
+
+
+async def _lost(url: str, way: str, messages: int, window: int) -> list[str]:
+    """Publish messages in windows one way and say what is missing when a window is not answered in five seconds."""
+    client = await nats.connect(url)
+    js: Any = client.jetstream()
+    await js.add_stream(name="LOST", subjects=["lost.>"])
+    told, began, sent = list[str](), time.monotonic(), 0
+    while sent < messages:
+        if way == "async":
+            answers = [await js.publish_async(f"lost.{sent + index}", b"x" * 400) for index in range(window)]
+        else:
+            answers = [asyncio.ensure_future(js.publish(f"lost.{sent + index}", b"x" * 400)) for index in range(window)]
+        await asyncio.wait(answers, timeout=4)
+        sent += window
+        if open_ones := [index for index, answer in enumerate(answers) if not answer.done()]:
+            state = (await js.stream_info("LOST")).state
+            told.append(
+                f"TIMED {way} sent {sent} stored {state.last_seq} unanswered {len(open_ones)} at {open_ones[:5]}"
+            )
+            told.append(f"TIMED {way} client {client.stats} pending {client.pending_data_size}")
+            for token, answer in js._publish_async_futures.items():
+                told.append(f"TIMED {way} token {token} done {answer.done()}")
+            break
+        wrong = [index for index, answer in enumerate(answers) if answer.result().seq != sent - window + index + 1]
+        if wrong:
+            told.append(f"TIMED {way} out of order at {wrong[:5]}")
+            break
+    told.append(f"TIMED {way} window {window} sent {sent} in {time.monotonic() - began:.1f}s")
+    await client.close()
+    return told
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("window", [100, 1000])
+@pytest.mark.parametrize("way", ["async", "tasks"])
+def test_lost(tmp_path: Path, way: str, window: int) -> None:
+    with nats_server.running(tmp_path / "lost") as url:
+        pytest.fail("\n".join(asyncio.run(asyncio.wait_for(_lost(url, way, 100_000, window), 60))))
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

@@ -5,6 +5,7 @@
   "seam": "scripts.bus_backup.main and scripts.cli_delegates.delegated_cli against real nats servers and an S3 shaped client; scripts.swarm_v2.backup_jetstream.capture with names and Server.inbox; scripts.events.nats_batch.messages_from and may_stream",
   "tests": [
     "tests/swarm_v2/test_backup_timing.py::test_timing",
+    "tests/swarm_v2/test_backup_timing.py::test_lost",
     "tests/events/test_nats_batch.py::test_one_reader_gives_every_message_of_a_stream_in_order_and_is_gone_after",
     "tests/events/test_nats_batch.py::test_a_login_may_read_a_whole_stream_only_with_both_rights_on_it",
     "tests/swarm_v2/test_backup_jetstream.py::test_capture_by_name_takes_the_named_streams_alone_and_no_consumer",
