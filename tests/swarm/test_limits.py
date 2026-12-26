@@ -126,6 +126,16 @@ def test_past_the_deadline_a_master_starts_no_builder_until_it_started_an_expert
 
 
 @pytest.mark.feature("order-time-limits")
+def test_the_listing_says_since_when_an_expert_is_on_a_passed_limit() -> None:
+    limits.hold("sw", ORDER, NOW + timedelta(hours=1), NOW)
+    late = NOW + timedelta(hours=8)
+    assert limits.status("sw", late) == f'{limits.STATUS}\n{LINE}, 7 h 0 min LATE. His words: "{ORDER}"'
+    assert limits.refusal("sw", NOW + timedelta(hours=1, minutes=3), expert=True) == ""
+    worked = f'{LINE}, 7 h 0 min LATE, an expert is on it since 2026-12-22 10:25 UTC. His words: "{ORDER}"'
+    assert limits.status("sw", late) == f"{limits.STATUS}\n{worked}"
+
+
+@pytest.mark.feature("order-time-limits")
 def test_a_limit_closes_only_on_a_commit_on_dev_with_a_line_seen_live_and_a_wrong_catch_drops_with_its_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
