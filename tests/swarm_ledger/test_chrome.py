@@ -1,4 +1,5 @@
 import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -26,10 +27,11 @@ class Launcher:
 
 
 def flags_dropped(monkeypatch: pytest.MonkeyPatch, free: int) -> object:
-    monkeypatch.setattr(chrome.shutil, "disk_usage", lambda path: SimpleNamespace(free=free))
+    monkeypatch.setattr(shutil, "disk_usage", lambda path: SimpleNamespace(free=free))
     monkeypatch.setattr(chrome, "MEMORY", TESTS)
     launcher = Launcher()
-    assert chrome.launch(SimpleNamespace(chromium=launcher)) == "browser"
+    playwright: Any = SimpleNamespace(chromium=launcher)
+    assert str(chrome.launch(playwright)) == "browser"
     return launcher.asked.get("ignore_default_args")
 
 
