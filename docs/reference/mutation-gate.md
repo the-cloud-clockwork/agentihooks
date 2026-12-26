@@ -20,7 +20,7 @@ python -m scripts.ci_mutation.clearances write EVIDENCE_DIR/report.json MUTANT_N
 
 A named run mutates every line of that code. It passes when every file was graded, survivors included, and the `mutation-survivors` artifact holds each survivor's hunk. It fails when a file was not graded within the budget of 1080 seconds or a mutant did not finish, so name a small set. With no name the run grades the lines changed against `base` and fails on an uncleared survivor. Set `browser` to true when the tests of the named code drive a page.
 
-When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
+When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the `lab-verdict` job of Tests waits for the lab's mutation check run ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
 The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.
 
@@ -28,15 +28,15 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 
 Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. A gate on dev starts them in [a run of its own](#in-a-run-of-its-own), where they keep their own colour: a survivor, a killed shard or a file left over is red in that run. The status the promotion posts on `main` says that mutation is not graded there, so a missing or cut mutation run never reads as green.
 
-`Gate — Required` neither needs nor reads the mutation jobs: `mutation-plan`, `mutation-stats` and `mutation` are not among its needs, its summing step sets `MUTATION` to `false` and has no `INLINE` input, and `.github/gate-wiring.json` names the three under `not_gates` with the reason and an owner. It is the grade of the release again: `Promotion ready` and `promote` need it, and `.github/scripts/promote.cjs` reads it. The `EXEMPT` list of that script names the mutation jobs and `test-summary`; every other job holds a release by its name, a new and unknown one too.
+`Gate — Required` neither needs nor reads the mutation jobs: `mutation-plan`, `mutation-stats` and `mutation` are not among its needs, and its summing step sets `MUTATION` to `false` and has no `INLINE` input. The Tests workflow holds none of these jobs, so `.github/gate-wiring.json` has no `not_gates` entry for them; its `lab/mutation` entry names `proofs.yml/gate-mutation`. It is the grade of the release again: `Promotion ready` and `promote` need it, and `.github/scripts/promote.cjs` reads it. The `EXEMPT` list of that script names `mutation-start` and `test-summary`; every other job holds a release by its name, a new and unknown one too.
 
 Two releases at most could go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026, while the mutation jobs were still among its needs. The step of `Promotion ready` that counted them went with those needs, and the exception with it: a red `Gate — Required` holds every release.
 
 The change could land only after a release whose `scripts/gate_protected.py` accepts a `Gate — Required` without the mutation jobs, because the `lint` job of a full gate runs the protected grader of the last release on dev. No pull request starts Tests any more, so none can pass this gate with a surviving mutant.
 
-A dev gate that is already red starts no more mutation probes or shards, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need other required checks and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. A stage needs only checks whose chain of budgets ends early enough to keep the longest chain to `Gate — Required` inside the fifteen minutes of a run: the shards wait for `unit`, `helm-kind` and the image builds, the probes do not. `type-gate-tree`, `tick-scale`, `shard-check`, `coverage-ratchet` and `hierarchy-cpu` do not fit, and `sonar`, `dep-manifest`, `stage-budget` and `queue-fail-fast` end later than the shards could start, so a red one of them stops nothing. The plan, the statistics parts and the refined plan still run, and a shard that started finishes. With no shard run, `mutation` saves the test statistics the parts measured, on any event, and ends red; that holds no release. Pull requests and branch dispatches wait for the same checks but mutate beside a red one as before.
+A red gate starts no mutation run. In the run itself the stages wait only on each other. With no shard run, the closing `gate-mutation` job still saves the test statistics the parts measured and ends red.
 
-The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
+The summary of the `gate-mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
 
 A run whose only red jobs are mutation jobs still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it. A red `Gate — Required` counts as red there.
 
@@ -46,13 +46,31 @@ The `lint-actions` job of a full gate proves the mutation gate on a small sample
 
 ## In a run of its own
 
-`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
+`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
 
-`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. In the Tests workflow the eight jobs themselves run only for a dispatch on another branch. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
+`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. The Tests workflow holds no copy of the eight jobs. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
+
+On a branch start it by hand, with a full commit or `origin/dev` as the base:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=mutation-gate -f base=origin/dev
+```
+
+A run on a branch reads and saves no kept results and skips the seed job. When its only shard ran inline, the survivors are in the log of `mutation-plan` and in the artifact `mutation-report-0`.
+
+Until 26 December 2026 the Tests workflow held a second copy of these jobs, and until 25 December pull requests ran it. The sections below keep the names and the runs of that time. Two jobs have another name in Proofs, because its focused proofs use the old one:
+
+| In Tests, until 26 December 2026 | In Proofs |
+|---|---|
+| `mutation-stats` | `gate-mutation-stats` |
+| `mutation` | `gate-mutation` |
+| `mutation-stats-seed`, `mutation-plan`, `mutation-refine`, `mutation-probe`, `mutation-replan`, `mutation-shard` | the same name |
+
+The fresh session check `one-mutation-run` (`scripts/feature_checks/one_mutation_run.py`) fails when a mutation job appears in Tests again or one is missing in Proofs.
 
 ## Required gate proof
 
-`mutation-plan`, `mutation-stats` and `mutation` are no needs of
+No mutation job is a need of
 `Gate — Required` in Tests ([Beside the release](#beside-the-release)). The dev
 rules require no status check (`.github/rulesets/dev-history.json`,
 `dev-no-delete.json`). The proof below ran while they were its needs.
@@ -128,7 +146,7 @@ file is absent, the refine command falls back to import selection.
 
 ### Usage and configuration
 
-The pull request Tests workflow passes the repository to the planner
+The Proofs workflow passes the repository to the planner
 automatically. Its planning command is:
 
 ```bash
@@ -138,7 +156,7 @@ python -m scripts.ci_mutation.plan \
 ```
 
 This runs inside CI with dependencies installed and `GH_TOKEN` supplied by the
-workflow. Use the pull request Tests run or a focused Proofs mutation run; do not
+workflow. Use a mutation run of Proofs; do not
 run tests or mutation locally. `--base` defaults to `origin/dev` and `--head`
 to `HEAD`. `--repository OWNER/REPO` enables lookup of a usable dev test
 dependency record available before the lookup's UTC cutoff. Omitting it uses
@@ -827,7 +845,7 @@ runner's CPU limit:
 
 | Workflow | Step |
 |---|---|
-| `test.yml` | **Size mutation shards from stored timings** in the `mutation-plan` job |
+| `proofs.yml` | **Size mutation shards from stored timings** in the `mutation-plan` job |
 
 A new planning step needs the same entry:
 
@@ -888,7 +906,7 @@ No shard wall time comparison was recorded for this change.
 
 ## Single shard plans in the statistics job
 
-On a pull request into dev and on a dispatched Tests run, a mutation plan with
+In a mutation run a plan with
 one statistics part and one shard mutates that shard inside `mutation-stats (0)`
 and skips the separate `mutation` job. The shard no longer waits for a second
 batch runner, a second checkout and a second dependency install. Plans with two
@@ -1126,7 +1144,7 @@ files. These are delivery measurements, not a current runner speed guarantee.
 
 ## Plan job dependencies
 
-The `mutation-plan` job of the Tests run installs only the third party
+The `mutation-plan` job of the mutation run installs only the third party
 packages that the shard planner and the empty change grade import: mutmut,
 pytest, pyyaml and tomlkit, at the exact pins `.github/test-requirements.lock`
 holds. Before
@@ -1327,7 +1345,7 @@ A broken contract fails the unit suite with the test name above. Move the
 
 ## Measured shards and split mutants
 
-The pull request Tests run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard; a release gate that keeps its results [keeps each file together](#files-on-few-shards) instead. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
+The mutation run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard; a release gate that keeps its results [keeps each file together](#files-on-few-shards) instead. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
 
 The planner splits a heavy function's covering tests into a shared fast head and balanced tail slices. Every mutant of that function runs as several units: each unit runs the head plus one slice on a distinct shard. The head repeats so tests that kill mutants quickly remain available on every unit; the slices together retain every remaining covering test. Other mutants keep one shard assignment.
 
@@ -1440,7 +1458,7 @@ Splitting changes execution units, not the selected mutant set or the clearance 
 
 ### Download a run's evidence
 
-Download evidence from the Tests run being investigated into a task work folder. Replace `RUN_ID` and `EVIDENCE_DIR` with that run and folder:
+Download evidence from the mutation run being investigated into a task work folder. Replace `RUN_ID` and `EVIDENCE_DIR` with that run and folder:
 
 ```bash
 gh run download RUN_ID \
@@ -1476,7 +1494,7 @@ For example, [earlier run 38999090987](https://github.com/the-cloud-clockwork/ag
 
 ## Dev stats seed
 
-A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull request's own ref, where no other pull request can restore it. The `mutation-stats-seed` job of the Tests workflow carries those records onto dev on every dev push, so the first run of a new pull request restores them from dev through the same restore key and does not trace those test files again.
+A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull request's own ref, where no other pull request can restore it. The `mutation-stats-seed` job of a mutation run on dev carries those records onto dev, so the first run of a new pull request restores them from dev through the same restore key and does not trace those test files again.
 
 | Step | What it does |
 |---|---|
@@ -1564,11 +1582,11 @@ A failed seed leaves this behind:
 
 - The **Add the merged pull requests' test stats** step and the `mutation-stats-seed` job fail. Nothing is pruned, `seeded.sha` is not written and no summary line is printed.
 - **Save the dev test stats** does not run, so no new dev cache is saved. The newest dev cache still holds the `seeded.sha` of the last successful seed, so the next dev push reads the missed merges again, within its 50 commit subjects.
-- Promotion is unaffected. `mutation-stats-seed` is on the `EXEMPT` list of `.github/scripts/promote.cjs`, so a red, running or cancelled seed never holds or fails a promotion ([What a promotion does](promotion.md#what-a-promotion-does), step 5).
+- Promotion is unaffected. `mutation-stats-seed` runs in Proofs, so a red, running or cancelled seed never holds or fails a promotion ([What a promotion does](promotion.md#what-a-promotion-does), step 5).
 
 ### Read a seed run
 
-Find the job and read its seed lines, replacing `RUN_ID` with a dev push Tests run and `JOB_ID` with the id the first command prints:
+Find the job and read its seed lines, replacing `RUN_ID` with a mutation run on dev and `JOB_ID` with the id the first command prints:
 
 ```bash
 gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/RUN_ID/jobs?per_page=100&filter=latest" \
@@ -1652,7 +1670,7 @@ On the pull request that delivered this, the whole mutation chain finished 184 s
 
 ## Empty pull request runs
 
-On a pull request into dev and on a dispatched Tests run, mutation runs as three jobs of the Tests workflow: `mutation-plan`, then the `mutation-stats` matrix, then the `mutation` shard matrix. None of the three is a need of Gate Required. A change with no changed Python file needs no mutant work, so the plan job forwards its own grading of the empty set, `mutation-stats` succeeds after its runner setup steps, and `mutation` is skipped as for a [single shard plan](#single-shard-plans-in-the-statistics-job). This path applies to pull requests and dispatched runs.
+Mutation runs as three jobs of the Proofs workflow: `mutation-plan`, then the `mutation-stats` matrix, then the `mutation` shard matrix. None of the three is a need of Gate Required. A change with no changed Python file needs no mutant work, so the plan job forwards its own grading of the empty set, `mutation-stats` succeeds after its runner setup steps, and `mutation` is skipped as for a [single shard plan](#single-shard-plans-in-the-statistics-job).
 
 ### When the plan forwards
 
@@ -1666,8 +1684,8 @@ Everything else runs unchanged. A change with one or more changed Python files s
 
 ### Planned test selection and older heads
 
-The Tests workflow can come from the pull request merge ref while its mutation
-planner runs from the head being tested. An older head can therefore run under
+The workflow comes from the ref a mutation run starts on, while its
+planner runs from the head being graded. An older head can therefore run under
 a newer workflow without producing the new planned test selection. The
 `mutation-plan` job checks this contract before uploading anything.
 
@@ -1712,7 +1730,7 @@ promised: `if-no-files-found: error`.
 
 #### Inspecting compatibility and failures
 
-Open the Tests run's `mutation-plan` job and read **Check the planned selection
+Open the mutation run's `mutation-plan` job and read **Check the planned selection
 contract**. For an absent file, its summary says:
 
 ```text
@@ -1727,7 +1745,7 @@ gh api 'repos/the-cloud-clockwork/agentihooks/actions/runs/RUN_ID/artifacts' \
   --jq '.artifacts[] | {name, expired}'
 ```
 
-Replace `RUN_ID` with the Tests run being investigated. When the contract
+Replace `RUN_ID` with the mutation run being investigated. When the contract
 publishes a selection, download it into your task evidence folder:
 
 ```bash
@@ -1828,7 +1846,7 @@ Before it mutates anything, mutmut runs the selected tests against the unmutated
 | `report.json` | `failing_tests`, a list of failing test ids with their first error line, in the order they first appear |
 | Job summary | A `Mutation clean baseline failed` heading followed by one bullet per failing test |
 
-This applies to every job that runs `python -m scripts.ci_mutation`: in the pull request Tests run, each `mutation-stats` part, the inline mutation step of a single shard `mutation-stats` job, and each `mutation` shard. Which tests run and how mutants are graded are unchanged.
+This applies to every job that runs `python -m scripts.ci_mutation`: in the mutation run, each `gate-mutation-stats` part, the inline mutation step of a single shard `gate-mutation-stats` job, and each `mutation-shard`. Which tests run and how mutants are graded are unchanged.
 
 ### How failing tests are read
 
@@ -1893,9 +1911,9 @@ Open the run page to read the job summary, or download the evidence. On failure 
 
 | Workflow | Failed job | Artifact |
 |---|---|---|
-| Tests, on a pull request | `mutation-stats` part | `mutation-evidence-stats-<part>` |
-| Tests | `mutation-shard` part that failed or was cancelled | `mutation-log-<shard>` for the logs; `mutation-report-<shard>` holds only `report.json`, the file the `mutation` job joins |
-| Tests | Inline step of a single shard `mutation-plan` or `mutation-stats` job | `mutation-report-0`, the complete `.mutation-gate/` folder |
+| Proofs | `gate-mutation-stats` part | `mutation-evidence-stats-<part>` |
+| Proofs | `mutation-shard` part that failed or was cancelled | `mutation-log-<shard>` for the logs; `mutation-report-<shard>` holds only `report.json`, the file the `gate-mutation` job joins |
+| Proofs | Inline step of a single shard `mutation-plan` or `gate-mutation-stats` job | `mutation-report-0`, the complete `.mutation-gate/` folder |
 
 For example, for a failed statistics part:
 
@@ -1920,7 +1938,7 @@ The behavior is pinned by `tests/test_ci_mutation_runner.py`, which feeds a plan
 
 ## Results kept between release gates
 
-The release gate on dev grades every line changed since the last promoted revision, which holds more mutants than one gate can run. A gate therefore keeps the raw rows of every file it graded completely, and the next gate mutates only files without a kept result. The code is `scripts/ci_mutation/kept.py`. Only a Tests run dispatched on `dev` uses it: the plan step sets `MUTATION_KEPT` for that run alone, so a pull request run, a plant branch and a focused proof plan and grade as if nothing was kept.
+The release gate on dev grades every line changed since the last promoted revision, which holds more mutants than one gate can run. A gate therefore keeps the raw rows of every file it graded completely, and the next gate mutates only files without a kept result. The code is `scripts/ci_mutation/kept.py`. Only a mutation run on `dev` uses it: the plan step sets `MUTATION_KEPT` for that run alone, so a pull request run, a plant branch and a focused proof plan and grade as if nothing was kept.
 
 ### One gate
 
@@ -1963,7 +1981,7 @@ Known limit: a change in other product code, or in a data file a test reads, doe
 
 ### Where kept results come from
 
-The plan reads the five newest `mutation-kept` artifacts of completed Tests runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record that cannot be read keeps nothing, and a store that cannot be reached keeps nothing at all: the gate then grades from the start and passes no file for it. Both print a `Kept mutation results` warning. Artifacts live seven days.
+The plan reads the five newest `mutation-kept` artifacts of completed Tests and mutation runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record that cannot be read keeps nothing, and a store that cannot be reached keeps nothing at all: the gate then grades from the start and passes no file for it. Both print a `Kept mutation results` warning. Artifacts live seven days.
 
 ### Size of one gate
 
