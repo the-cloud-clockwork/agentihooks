@@ -11,10 +11,9 @@ import time
 from array import array
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
-from itertools import batched
 from typing import IO, Any, Protocol
 
 import nats as nats_client
@@ -33,6 +32,7 @@ PART = "jetstream"
 OWNED = ("AGENTIHOOKS-", "AGENTIHOOKS_", "KV_")
 BUCKET = "KV_"
 CHUNK = 4096
+CHUNK_BYTES = 16 << 20
 FILL = 1024
 WINDOW = 2048
 SETTLE_S = 60.0
@@ -254,6 +254,19 @@ class _Spool:
         return (record for record in map(json.loads, self.file) if record["seq"] not in gone)
 
 
+def _parts(records: Iterator[dict[str, Any]]) -> Iterator[list[dict[str, Any]]]:
+    """The records in runs of at most CHUNK, each ended by the record that brings its data to CHUNK_BYTES."""
+    part, size = list[dict[str, Any]](), 0
+    for record in records:
+        part.append(record)
+        size += len(record["data"])
+        if len(part) == CHUNK or size >= CHUNK_BYTES:
+            yield part
+            part, size = [], 0
+    if part:
+        yield part
+
+
 def _bulk(js: JetStreamContext, info: api.StreamInfo) -> bool:
     """Whether a stream can be read through a consumer: one that drops what was read is not touched by it."""
     return info.config.retention == api.RetentionPolicy.LIMITS and nats_batch.may_stream(js, _name(info))
@@ -277,11 +290,13 @@ async def _many(js: JetStreamContext, info: api.StreamInfo) -> AsyncIterator[dic
 
 
 async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> None:
-    """Read a stream to its end while others write to it. Its leader alone says that nothing is left."""
+    """Read a stream to its end while others write to it. Its leader alone says that nothing is left, and it is asked for
+    every message no reader gave, as with a login whose server refuses it one."""
     limit = info.state.messages + MORE
     if _bulk(js, info):
-        async for record in _many(js, info):
-            spool.add(record)
+        with suppress(TimeoutError):
+            async for record in _many(js, info):
+                spool.add(record)
     while len(spool.sequences) < limit:
         sequence = spool.sequences[-1] + 1 if spool.sequences else max(1, info.state.first_seq)
         try:
@@ -309,7 +324,7 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
         tell(f"storing {len(spool.sequences) - len(gone)} messages of {name}")
         summary, chunks = _Summary(name.startswith(BUCKET)), list[str]()
         first, last = 0, info.state.last_seq
-        for batch in batched(spool.records(gone), CHUNK):
+        for batch in _parts(spool.records(gone)):
             for record in batch:
                 summary.add(record)
             first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])

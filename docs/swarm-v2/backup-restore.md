@@ -81,7 +81,8 @@ adds no new name, and each stream is read for at most the message count its list
 
 A capture by names records no consumer. It reads each stream through one short lived reader that sends every message,
 at most 32 MiB ahead of what was confirmed, and then asks the stream's leader for single messages until it holds no
-newer one. A login that may not make a reader, and a stream that drops what was read, get `get_msg` for every message.
+newer one. A login that may not make a reader, and a stream that drops what was read, get `get_msg` for every
+message, and so does the rest of a stream whose reader stays silent `TRIES` times in a row.
 The records pass through a file and are stored chunk by chunk, so memory never holds the stream. The capture reads each
 stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A read the
 server does not answer in time is asked again, `TRIES` times in all. A named stream that does not exist is refused.
@@ -90,7 +91,7 @@ object store and drills every copy; see `docs/reference/cli-commands.md`.
 
 The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
 durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
-archive digests of its `chunks` (at most 512 messages each in copies made before 26 December 2026 and 4096 since, holding subject, sequence, headers and base64 data).
+archive digests of its `chunks` (at most 4096 messages or about 16 MiB of data each, 512 messages in older copies, holding subject, sequence, headers and base64 data).
 KV streams also record `keys`, the live keys after delete and purge markers. `buckets` maps each bucket name to its
 stream, `keys` and `last_revision`. Chunks keep every header as stored, `Nats-Msg-Id` and `KV-Operation` included.
 Restore republishes them without the `Nats-Expected-*` publish conditions, and the digest leaves those out too,
