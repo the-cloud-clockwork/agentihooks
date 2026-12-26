@@ -113,6 +113,15 @@ created before the first message so the server keeps what they had not acknowled
 | `partial` | some streams match; `lost` names each stream that does not and the facts that differ |
 | `failed` | no stream matches, or the restore stopped (a missing or altered chunk, a shifted sequence, a server refusal) |
 
+### The inbox of a swarm
+
+The stream `AGENTIHOOKS-<swarm in hex>-h-<hash of STATE_inbox>` holds each message once and a mark for each one a seat
+took. Messages reach a seat through the swarm's event stream, which is in no copy, so a restored inbox sends nothing by
+itself. A message that is sent again under its own id after the restore, as the sender's side does for one still open, is
+dropped when its mark says it was taken before the copy, and is delivered when it was not. So nothing that was taken,
+answered or closed after it was taken before the copy comes again. What was taken after the copy was made has no mark in
+it and can come a second time if it is still open.
+
 ## Restore drill in the chaos harness
 
 `python -m tests.chaos.restore --folder <new folder>` proves the JetStream part against a live loaded swarm bus. It

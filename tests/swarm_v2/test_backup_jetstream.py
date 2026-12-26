@@ -16,7 +16,10 @@ from nats.js import JetStreamContext, api
 
 from hooks.memory import archive
 from scripts.events import nats_batch, nats_replicas
-from scripts.events.config import REPLICAS_ENV
+from scripts.events.config import REPLICAS_ENV, BusConfig
+from scripts.events.factory import open_bus
+from scripts.events.subjects import stream_name
+from scripts.inbox.bus import Message, SeatInbox
 from scripts.swarm_v2 import backup, backup_jetstream
 from tests.events import nats_server
 
@@ -29,6 +32,7 @@ FOREIGN = "FOREIGN"
 LIMITED = "AGENTIHOOKS-LIMITED"
 INTEREST = "AGENTIHOOKS-INTEREST"
 REPEATED = "AGENTIHOOKS-REPEATED"
+SEAT = "eng-1@rig"
 READER = "drill-reader"
 NOW = 1796400000.0
 PAGE = 256
@@ -544,6 +548,34 @@ def test_a_message_id_that_came_again_after_its_window_is_restored_each_time(
     report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))
     assert (report["status"], report["lost"]) == (backup.VERIFIED, {})
     assert asyncio.run(_window(target)) == 120.0
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_restored_inbox_delivers_no_message_again_that_was_taken_before_the_copy(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    taken, waiting = Message("taken", "sender", "done"), Message("waiting", "sender", "still open")
+    live = open_bus(BusConfig(backend="nats", url=source, scoped=True))
+    try:
+        mail = SeatInbox(live, "rig")
+        reader = mail.consumer(SEAT, "old")
+        mail.send(SEAT, taken)
+        assert [reader.confirm(receipt) for receipt in reader.fetch(1, 1000)] == [True]
+        mail.send(SEAT, waiting)
+    finally:
+        live.close()
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [stream_name("rig", "STATE_inbox")])
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+    restored = open_bus(BusConfig(backend="nats", url=target, scoped=True))
+    try:
+        mail = SeatInbox(restored, "rig")
+        reader = mail.consumer(SEAT, "new")
+        assert reader.fetch(2, 300) == []
+        for message in (taken, waiting):
+            mail.send(SEAT, message)
+        assert [receipt.event.id for receipt in reader.fetch(2, 1000)] == ["waiting"]
+    finally:
+        restored.close()
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
