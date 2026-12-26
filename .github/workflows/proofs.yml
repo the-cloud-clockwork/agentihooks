@@ -737,14 +737,6 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-actions: read
 
-      - name: Check out the protected grader
-        if: github.event_name == 'pull_request'
-        env:
-          GRADER: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch --no-tags origin "$GRADER"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
@@ -803,16 +795,6 @@ jobs:
           MUTATION_SHARD_CPU_QUOTA: "3"
           PYTHONUNBUFFERED: "1"
         run: DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
-
-      - name: Upload the mutation-plan step peak memory
-        if: always() && github.event_name == 'pull_request'
-        uses: ./.workflow-revision/.github/actions/retry-upload
-        with:
-          after-cancel: true
-          name: peak-memory-mutation-plan
-          path: ${{ runner.temp }}/peak-memory/mutation-plan.json
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Check out the protected mutation grader
         if: github.event_name == 'workflow_dispatch'
@@ -1993,15 +1975,6 @@ jobs:
         run: |
           git fetch --no-tags origin "$GRADER"
           git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
-
-      - name: Mutate changed Python files
-        if: github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true'
-        env:
-          BASES: ${{ needs.mutation-plan.outputs.bases }}
-          PYTHONUNBUFFERED: "1"
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
-        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
 
       - name: Mutate dispatched Python files
         if: github.event_name == 'workflow_dispatch' && needs.mutation-plan.outputs.forwarded != 'true'

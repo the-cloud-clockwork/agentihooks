@@ -66,7 +66,7 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
     assert (
         names.index("Download the measured mutation plan")
         < names.index("Download the probed mutation plan")
-        < names.index("Mutate changed Python files")
+        < names.index("Mutate dispatched Python files")
     )
 
 

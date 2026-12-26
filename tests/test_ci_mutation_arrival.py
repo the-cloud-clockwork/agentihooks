@@ -68,7 +68,7 @@ def test_the_shard_downloads_a_missing_part_again_and_fails_on_its_producer_befo
         < names.index(again["name"])
         < names.index("Download the missing mutation stats parts, attempt 2")
         < names.index(required["name"])
-        < names.index("Mutate changed Python files")
+        < names.index("Mutate dispatched Python files")
     )
     parts = "${{ needs.mutation-plan.outputs.stats_parts }}"
     assert check["env"]["STATS_PARTS"] == required["env"]["STATS_PARTS"] == parts

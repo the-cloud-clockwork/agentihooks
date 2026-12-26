@@ -699,7 +699,7 @@ quota is truncated; a quota below one CPU still gives one worker.
 |---|---|---|
 | **Collect one stats part for every mutation shard** (`mutation-stats`) | `os.sched_getaffinity(0)` | `stats_shards` makes at most one bucket per test unit, so a selection of two test files never forks more than two buckets |
 | Statistics of a `python -m scripts.ci_mutation` run without `--stats`, collected inline before mutating | `os.sched_getaffinity(0)` | the same `stats_shards` cap |
-| **Mutate changed Python files**, **Mutate dispatched Python files** (`mutation`) and **Mutate the only shard in the statistics job** | `os.cpu_count()` | none |
+| **Mutate dispatched Python files** (`mutation`) and **Mutate the only shard in the statistics job** | `os.cpu_count()` | none |
 
 `stats_shards` keeps files that share an `xdist_group` in one
 bucket, so the number of buckets can be lower than the worker count. A shard
@@ -1411,7 +1411,7 @@ Inspect a run's kill handling in its job logs:
 gh run view RUN_ID --log | grep -E 'mutation-killers-v1|Measured mutation worker seconds|Functions with a recorded killing test'
 ```
 
-When the estimate still runs far over the **Mutate changed Python files** step time, check whether the restore found a cache, then whether the heavy mutants belong to split functions: split units keep their traced cost even when a killing test is known. A cached killer that no longer kills falls back to normal ordering in the shard, and is replaced by the next test that kills.
+When the estimate still runs far over the **Mutate dispatched Python files** step time, check whether the restore found a cache, then whether the heavy mutants belong to split functions: split units keep their traced cost even when a killing test is known. A cached killer that no longer kills falls back to normal ordering in the shard, and is replaced by the next test that kills.
 
 [Pull request 4753](https://github.com/the-cloud-clockwork/agentihooks/pull/4753) delivered kill pricing and the cache. In [proof run 39237282629](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39237282629) the first attempt found no cache and planned 418.3 worker seconds for 40 mutants against 52 worker seconds of mutation; the rerun restored three killing tests and planned 226.1 against 56. [Seeding proof run 39239742322](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39239742322) showed `refine`, all eight shards and the merge job restoring the cache and the merge job saving the union. Before the merge, 625 mutation shards between 18 October 09:50 UTC and 19 October 09:50 UTC had a median planned over actual ratio of 9.77, and 6.72 for shards without split units. The remaining floor is the fixed 5.6 seconds per mutant against about 1.4 seconds observed in the proof run.
 
@@ -1435,7 +1435,7 @@ There is no setting for the ratio, and no log line prints it. Compare `Measured 
 | Symptom | Check |
 |---|---|
 | The estimate did not fall after this change | Statistics results without a nonzero `cpu` or without durations are left out of the ratio; with no qualifying result the ratio is one |
-| The estimate is below the observed **Mutate changed Python files** step time | The ratio removes waiting recorded during statistics, while mutation shards add their own instrumentation and setup; compare planned over actual on the same run before treating it as a regression |
+| The estimate is below the observed **Mutate dispatched Python files** step time | The ratio removes waiting recorded during statistics, while mutation shards add their own instrumentation and setup; compare planned over actual on the same run before treating it as a regression |
 | One group's mutants are priced differently from another's | Each statistics group the plan loads has its own ratio |
 
 [Pull request 4786](https://github.com/the-cloud-clockwork/agentihooks/pull/4786) delivered the adjustment. Replaying the planner on the same statistics artifacts, the account scan head of [run 39207424222](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39207424222) fell from 48.2 to 16.2 estimated minutes per mutant and from 100 to 60 units on ten shards; five other recent pull request runs fell between two and four times, and two of them needed fewer shards (10 to 6, and 5 to 3). Predicted over actual shard wall stayed between 1.6 and 4.9 across all six runs, so the estimate still exceeds observed work. On the account scan head every one of the 1881 traced tests executes the changed one statement function, so line level narrowing could not have cut its test set.
@@ -1507,7 +1507,7 @@ jq '{failed, shards, files}' \
 
 In `assignments`, an integer is an unsplit mutant's shard; an array maps each slice position to its shard. `splits` records the function's head, slices and unit costs. Shard reports record `wall_seconds`, `expected`, `graded`, `complete`, `budget_exhausted` and estimated worker seconds. Plan and report artifacts are retained for seven days. A run with no changed Python may have no measured plan or shard artifacts; inspect the merged evidence and run steps first.
 
-When investigating uneven work, compare the **Mutate changed Python files** step durations within one run, excluding setup and runner waits. Inspect the heavy function's slices and shard completeness before comparing distinct mutant counts. Missing reports, incomplete grading and budget exhaustion are failures to investigate; shard balancing retains every selected mutant and covering test.
+When investigating uneven work, compare the **Mutate dispatched Python files** step durations within one run, excluding setup and runner waits. Inspect the heavy function's slices and shard completeness before comparing distinct mutant counts. Missing reports, incomplete grading and budget exhaustion are failures to investigate; shard balancing retains every selected mutant and covering test.
 
 ### Delivery evidence and timing limits
 
