@@ -14,7 +14,6 @@ from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_step import Moved, apart, as_one
 from scripts.inbox.records import GATE, Record, Step
-from scripts.storage.errors import LoginRefused
 from scripts.swarm.keyspace import ROOT
 from tests.inbox.test_record_copies import Held
 
@@ -57,7 +56,7 @@ def held() -> Moving:
 
 @pytest.fixture
 def client(held: Moving) -> StoreClient:
-    found = StoreClient(None, lambda: held)
+    found = StoreClient(lambda: held)
     assert found.on_records()
     held.reads.clear()
     return found
@@ -294,7 +293,7 @@ def test_a_client_without_joined_steps_runs_the_commands_of_a_body_one_by_one() 
 
 @pytest.mark.feature("joined-record-step")
 def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored(client: StoreClient, held: Moving) -> None:
-    second = StoreClient(None, lambda: held)
+    second = StoreClient(lambda: held)
 
     def body() -> str | None:
         client.set(OTHER, "joined")
@@ -302,15 +301,3 @@ def test_two_clients_of_one_store_see_a_joined_step_only_once_it_is_stored(clien
 
     assert as_one(client, body, [OTHER]) is None
     assert second.get(OTHER) == "joined"
-
-
-class Refusing:
-    def acl_whoami(self) -> str:
-        raise LoginRefused("the login was refused")
-
-
-def test_a_server_that_refuses_is_not_taken_for_gone(held: Moving) -> None:
-    client = StoreClient(Refusing(), lambda: held)
-    for _ in range(2):
-        with pytest.raises(LoginRefused, match="the login was refused"):
-            client.acl_whoami()

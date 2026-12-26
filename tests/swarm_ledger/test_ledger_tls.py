@@ -145,7 +145,7 @@ def tls_ledger(cert, monkeypatch):
     legacy_page.paths(SLUG, core)[0].write_text(page)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch.object(ledger_server, "ALLOWED_HOSTS", {f"localhost:{port}"}),
         patch.dict(os.environ),
     ):

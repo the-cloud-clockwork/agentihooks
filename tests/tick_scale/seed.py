@@ -17,7 +17,7 @@ PHASES = 60
 OPEN = 60
 SEATS = 40
 CI_SEATS = 10
-CHUNK = 1_000
+CHUNK = 500
 LIVE = 30
 CLAIM_MS = 3_600_000
 NEVER = 4_102_444_800_000
@@ -70,8 +70,7 @@ def seed_archive(store: RedisStore, started_ms: int) -> None:
 
 
 def seed_store(redis: Any, started_ms: int) -> RedisStore:
-    """Return a fresh swarm store on ``redis`` on the per record layout, holding the seeded execution archive."""
-    redis.flushdb()
+    """Return a swarm store on the empty ``redis`` on the per record layout, holding the seeded execution archive."""
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", max_eng=SEATS - CI_SEATS, max_ci=CI_SEATS))
     fencing.migrate_records(store, SLUG, writers_upgraded=True)

@@ -288,6 +288,22 @@ class TestGarbledStdin:
             assert result.returncode == 2, f"{raw!r} did not deny"
             assert "BLOCKED" in result.stderr
 
+    @pytest.mark.feature("guard-refusal-record")
+    def test_garbled_pretooluse_denial_leaves_a_refusal_row(self, tmp_path):
+        result = subprocess.run(
+            [sys.executable, "-m", "hooks"],
+            input='zzz "hook_event_name": "PreToolUse" zzz',
+            capture_output=True,
+            text=True,
+            cwd=_PROJECT_ROOT,
+            env=_env(tmp_path),
+        )
+        assert result.returncode == 2
+        [line] = (tmp_path / "empty_agentihooks" / "refusals" / "unknown.jsonl").read_text().splitlines()
+        row = json.loads(line)
+        assert row["guard"].startswith("hook_manager.")
+        assert row["text"].startswith("BLOCKED")
+
     def test_nested_marker_beyond_head_window_does_not_block(self, tmp_path):
         """The sniff reads only the payload head — a marker EMBEDDED deep in a
         garbled non-tool event must not deny it (a SessionStart carrying a raw

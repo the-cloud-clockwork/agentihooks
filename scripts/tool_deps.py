@@ -13,10 +13,13 @@ import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
+from hooks.context import profile_chain
 from scripts import dependency_environment
 
 SOURCE = Path(__file__).resolve().parents[1]
+CONNECTORS = "agentihooks.connectors"
 SERVER_PACKAGES = "scripts/packaging/hooks-env-excludes.txt"
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -41,6 +44,29 @@ def servers_run_elsewhere() -> bool:
 
 def declared(text: str) -> list[str]:
     return list(tomllib.loads(text).get("project", {}).get("dependencies", []))
+
+
+def _offers_connector(checkout: Path) -> bool:
+    try:
+        project = tomllib.loads((checkout / "pyproject.toml").read_text()).get("project", {})
+        return CONNECTORS in project.get("entry-points", {})
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def connector_packages() -> list[str]:
+    """The uv options that keep the package of each linked profile that offers a connector beside the command.
+
+    A `uv tool install` drops every package it does not name, and the shared server loads connectors from there.
+    """
+    found: dict[str, None] = {}
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
+    for profile in linked.values():
+        checkout = next((folder for folder in profile.parents if (folder / "pyproject.toml").is_file()), None)
+        if checkout and _offers_connector(checkout):
+            found[str(checkout)] = None
+    return [word for checkout in found for word in ("--with-editable", checkout)]
 
 
 def missing(specs: list[str], found: Callable = importlib.metadata.distribution) -> list[str]:

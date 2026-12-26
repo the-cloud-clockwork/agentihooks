@@ -1,6 +1,8 @@
 import io
 import json
 import re
+import threading
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -79,6 +81,78 @@ def test_one_read_of_the_hives_table_lists_each_swarms_agents_once(
     assert [hive["master"] for hive in before if hive["id"] == "desk"] != [None]
     hives.view(store, NOW_MS)
     assert sorted(listed) == ["empty", "empty", "sw", "sw"]
+
+
+@pytest.mark.feature("hives-table-lists-agents-once")
+def test_one_more_hive_costs_the_hives_table_at_most_one_more_store_request(
+    store: "RedisStore", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+    from scripts.swarm_ledger.api import hives
+    from tests.store_double_client import MemoryRecords
+
+    asked: list[str] = []
+    run = MemoryRecords._run
+
+    def counted(self: MemoryRecords, call: Any) -> Any:
+        asked.append(call.__qualname__)
+        return run(self, call)
+
+    def requests() -> int:
+        asked.clear()
+        hives.view(store, NOW_MS)
+        return len(asked)
+
+    monkeypatch.setattr(MemoryRecords, "_run", counted)
+    hives.view(store, NOW_MS)
+    few = requests()
+    more = [f"jr6{number}" for number in range(2, 6)]
+    for hive_id in more:
+        registry.update(store.redis, hive_id, ["ui=no", "max-agents=4", f"name=hive-{hive_id}"])
+        registry.beat(store.redis, hive_id, {"heartbeat_at": NOW_MS})
+    assert {hive["id"] for hive in hives.view(store, NOW_MS)} == {"desk", "pod", *more}
+    assert requests() <= few + len(more)
+
+
+@pytest.mark.feature("hives-table-lists-agents-once")
+def test_the_hives_table_lists_the_swarms_side_by_side(store: "RedisStore", monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm.execution import ExecutionRegistry
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_ledger.api import hives
+
+    store.create(SwarmConfig("empty", "agentihooks", 1, 1))
+    before = hives.view(store, NOW_MS)
+    both, real = threading.Barrier(2, timeout=5), ExecutionRegistry.agents
+
+    def agents(registered: ExecutionRegistry, slug: str) -> list[AgentRecord]:
+        both.wait()
+        return real(registered, slug)
+
+    monkeypatch.setattr(ExecutionRegistry, "agents", agents)
+    assert hives.view(store, NOW_MS) == before
+
+
+@pytest.mark.feature("hives-read-ends")
+def test_every_store_request_of_a_hives_read_ends_before_the_page_asks_again(
+    store: "RedisStore", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.bus import CALLS_UNTIL
+    from scripts.swarm_ledger.api import hives
+    from tests.store_double_client import MemoryRecords
+
+    ends: list[float] = []
+    run = MemoryRecords._run
+
+    def limited(self: MemoryRecords, call: Any) -> Any:
+        ends.append(CALLS_UNTIL.get())
+        return run(self, call)
+
+    monkeypatch.setattr(MemoryRecords, "_run", limited)
+    began = time.monotonic()
+    hives.view(store, NOW_MS)
+    assert len(ends) > 1
+    assert len(set(ends)) == 1
+    assert ends[0] - began < 15
 
 
 def fake_server(store, calls=None):
@@ -429,10 +503,10 @@ def test_an_unreachable_swarm_store_answers_storage_error():
     ("method", "path", "payload"), [("GET", "/api/v1/hives", None), ("PATCH", "/api/v1/hives/pod", {"ui": "no"})]
 )
 def test_a_redis_drop_after_the_store_opens_answers_storage_error(store, monkeypatch, method, path, payload):
-    import redis
+    from scripts.storage import errors
 
     def drop(*args, **kwargs):
-        raise redis.ConnectionError("Connection reset by peer")
+        raise errors.StoreGone("Connection reset by peer")
 
     monkeypatch.setattr(store.redis, "hgetall", drop)
     assert refusal(request(method, path, payload), store) == (503, "storage_error", "The swarm store is unreachable")

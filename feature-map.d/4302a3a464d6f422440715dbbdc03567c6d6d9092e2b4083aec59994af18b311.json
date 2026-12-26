@@ -1,0 +1,24 @@
+{
+  "id": "lab-plants-one-clean-twin",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plant-clean-twin-once",
+  "behaviour": "One run grades every named plant together. Plants whose fixture holds no twin edits share one clean twin commit of their base, pushed to its own branch and graded once, so a later run on that base reads the same grade and another base has another twin. Each plant gives its proof or a named refusal without ending the others; a clean twin that is red or gets no grade stops the run with its reason before any plant that stands on it is pushed. One time limit bounds the run, a failed read is tried again, and pushes and reads are spaced by how many grades wait.",
+  "seam": "scripts.ci_lab.plant_proofs.prepare over git objects, scripts.ci_lab.plant_publish.publish over GitHub requests, and scripts.ci_lab.plant_grade.prove_all and main over the check runs of a grade",
+  "tests": [
+    "tests/ci_lab/test_plant_many.py::test_plants_without_twin_edits_share_one_clean_twin_of_their_base",
+    "tests/ci_lab/test_plant_many.py::test_the_shared_twin_has_a_branch_of_its_own_and_is_published_once",
+    "tests/ci_lab/test_plant_many.py::test_a_twin_another_run_published_at_the_same_moment_is_taken",
+    "tests/ci_lab/test_plant_many.py::test_every_plant_of_a_run_is_graded_together_on_one_clean_grade",
+    "tests/ci_lab/test_plant_many.py::test_a_plant_that_is_not_caught_is_named_and_the_others_stand",
+    "tests/ci_lab/test_plant_many.py::test_a_red_clean_twin_stops_the_run_with_its_reason",
+    "tests/ci_lab/test_plant_many.py::test_a_clean_twin_without_a_grade_stops_the_run",
+    "tests/ci_lab/test_plant_many.py::test_a_red_twin_of_its_own_holds_back_its_plant_alone",
+    "tests/ci_lab/test_plant_many.py::test_a_plant_the_base_or_github_refuses_leaves_the_others_graded",
+    "tests/ci_lab/test_plant_many.py::test_a_slow_plant_expires_alone_at_the_end_of_the_run",
+    "tests/ci_lab/test_plant_many.py::test_a_slow_twin_of_its_own_holds_no_other_plant_back",
+    "tests/ci_lab/test_plant_many.py::test_a_plant_whose_turn_comes_after_the_time_limit_is_named_and_not_pushed",
+    "tests/ci_lab/test_plant_many.py::test_a_failed_read_is_tried_again_and_a_lasting_one_is_the_reason",
+    "tests/ci_lab/test_plant_many.py::test_the_pause_between_reads_grows_with_the_grades_that_wait",
+    "tests/ci_lab/test_plant_many.py::test_the_command_names_each_result_and_is_red_for_one_uncaught_plant"
+  ]
+}

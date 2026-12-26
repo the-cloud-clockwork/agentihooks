@@ -30,7 +30,7 @@ class Readiness:
                 if not guard():
                     return
                 now = self._clock()
-                placed = readiness.publish(self._bus, view, now)
+                placed = readiness.publish(self._bus, view, now, clock=self._clock)
                 offered = len(readiness.offers(view, now))
             except Exception as exc:
                 print(f"hub: readiness swarm={slug} skipped: {type(exc).__name__}: {exc}", file=sys.stderr)

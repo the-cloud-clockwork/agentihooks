@@ -13,8 +13,11 @@ import yaml
 
 from scripts import ci_select, locked_tests
 from scripts.ci_mutation import scope
+from scripts.feature_checks import docs_page_selects
 from scripts.feature_map import entry_path
+from scripts.swarm import fresh_proof
 from tests.shard_budget import step_seconds
+from tests.test_docs_sanity import PUBLIC
 
 pytestmark = pytest.mark.unit
 
@@ -507,7 +510,7 @@ def test_a_nested_test_that_names_a_changed_file_is_selected(repo):
 
 
 SUITE_SPEED = "tests/test_suite_speed.py"
-UNREGISTERED_FAKEREDIS = "import fakeredis\nfrom hooks import sample\n"
+ON_THE_DOUBLE = "from tests import store_double\nfrom hooks import sample\n"
 
 
 @pytest.mark.parametrize(
@@ -520,31 +523,24 @@ UNREGISTERED_FAKEREDIS = "import fakeredis\nfrom hooks import sample\n"
     ],
 )
 def test_a_changed_test_module_selects_the_suite_speed_checks(repo, changed):
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": UNREGISTERED_FAKEREDIS})
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": ON_THE_DOUBLE})
     write(repo, {"tests/swarm/test_plain.py": "import os\n"})
     scope, legs = decide(repo, changed)
     assert scope == "selected"
     assert SUITE_SPEED in set().union(*map(set, legs))
 
 
-def test_a_source_a_fakeredis_test_imports_selects_the_suite_speed_checks(repo):
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_store.py": UNREGISTERED_FAKEREDIS})
-    scope, legs = decide(repo, ["hooks/sample.py"])
-    assert scope == "selected"
-    assert set().union(*map(set, legs)) == {SUITE_SPEED, "tests/test_sample.py", "tests/test_store.py"}
-
-
 @pytest.mark.feature("store-test-double")
 def test_a_source_a_test_of_the_store_double_imports_selects_the_suite_speed_checks_and_the_gate(repo: Path) -> None:
-    write(repo, {SUITE_SPEED: "import os\n", "tests/test_redis_double_gate.py": "import os\n"})
-    write(repo, {"tests/test_store.py": "from tests import store_double\nfrom hooks import sample\n"})
+    write(repo, {SUITE_SPEED: "import os\n", "tests/test_no_redis_client.py": "import os\n"})
+    write(repo, {"tests/test_store.py": ON_THE_DOUBLE})
     scope, legs = decide(repo, ["hooks/sample.py"])
     assert scope == "selected"
-    chosen = {SUITE_SPEED, "tests/test_redis_double_gate.py", "tests/test_sample.py", "tests/test_store.py"}
+    chosen = {SUITE_SPEED, "tests/test_no_redis_client.py", "tests/test_sample.py", "tests/test_store.py"}
     assert set().union(*map(set, legs)) == chosen
 
 
-def test_a_source_no_fakeredis_test_imports_leaves_the_suite_speed_checks_out(repo):
+def test_a_source_no_test_of_the_store_double_imports_leaves_the_suite_speed_checks_out(repo: Path) -> None:
     write(repo, {SUITE_SPEED: "import os\n"})
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
 
@@ -600,6 +596,59 @@ def test_a_markdown_change_skips_tests_that_glob_other_files(repo: Path) -> None
 def test_a_source_change_does_not_select_the_tests_that_glob_markdown(repo: Path) -> None:
     write(repo, {"tests/test_journal.py": "DOCS = sorted(ROOT.rglob('*.md'))\n"})
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
+
+
+DOCS_CHECK = "tests/test_docs_sanity.py"
+SCANNED_PAGES = ["docs/unnamed.md", "docs/image.png", "evidence/run/result.json", "changelog.d/note.md", "README.md"]
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+@pytest.mark.parametrize("page", SCANNED_PAGES)
+def test_a_short_run_of_a_changed_public_page_takes_the_name_check(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page: str
+) -> None:
+    write(repo, {DOCS_CHECK: "import os\n"})
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "name check")
+    assert short_selection(repo, monkeypatch, tmp_path, {page: "text\n"}) == ("selected", {DOCS_CHECK})
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_a_changed_public_page_adds_only_the_name_check_to_a_selection(repo: Path) -> None:
+    write(repo, {DOCS_CHECK: "import os\n"})
+    assert decide(repo, ["docs/unnamed.md"]) == ("selected", [[DOCS_CHECK]])
+    assert decide(repo, ["docs/unnamed.md", "hooks/sample.py"]) == ("selected", [[DOCS_CHECK, "tests/test_sample.py"]])
+    assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
+    assert decide(repo, ["docsite/unnamed.md", "profiles/x/notes.md"]) == ("none", [])
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_the_name_check_replaces_neither_the_whole_suite_nor_the_fixed_set(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write(repo, dict.fromkeys([*ci_select.SHORT_TESTS, DOCS_CHECK], "import os\n"))
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "fixed set")
+    changed = {"evidence/run/result.json": "{}\n", "scripts/lonely.py": "VALUE = 8\n"}
+    assert decide(repo, list(changed)) == ("full", [])
+    selection = short_selection(repo, monkeypatch, tmp_path, changed)
+    assert selection == ("selected", {DOCS_CHECK, *ci_select.SHORT_TESTS})
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_the_selector_knows_every_root_the_name_check_scans() -> None:
+    assert ci_select.PUBLIC_DOCS == PUBLIC
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+@pytest.mark.parametrize("answer", [set(), {DOCS_CHECK}])
+def test_the_registered_check_fails_once_a_page_selects_no_check_or_every_file_does(
+    monkeypatch: pytest.MonkeyPatch, answer: set[str]
+) -> None:
+    assert fresh_proof.CHECKS["docs-page-selects-check"] is docs_page_selects.selected
+    assert docs_page_selects.selected()
+    monkeypatch.setattr(ci_select, "docs_check", lambda *_: answer)
+    assert not docs_page_selects.selected()
 
 
 CATALOGUE_TEST = "tests/test_docs_tick.py"

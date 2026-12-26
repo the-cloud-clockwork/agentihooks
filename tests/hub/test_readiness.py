@@ -256,7 +256,7 @@ def test_a_swarms_readiness_failure_does_not_block_a_later_swarms_offers(
     provider.slugs.return_value = ["broken", "rig"]
     provider.snapshot.side_effect = lambda slug: views[slug]
 
-    def publish(bus, view, now_ms):
+    def publish(bus: Bus, view: readiness.Snapshot, now_ms: int, clock: Any = None) -> list[str]:
         if view is views["broken"]:
             raise NotFoundError(code=404, err_code=10059, description="stream not found")
         return ["offer-1"]
@@ -288,7 +288,7 @@ def test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers(
         return view
 
     provider.snapshot.side_effect = snapshot
-    monkeypatch.setattr(readiness, "publish", lambda bus, view, now_ms: ["offer-1"])
+    monkeypatch.setattr(readiness, "publish", lambda bus, view, now_ms, clock: ["offer-1"])
     monkeypatch.setattr(readiness, "offers", lambda view, now_ms: [Mock()])
     with backend("memory", None) as bus:
         Readiness(cast(Bus, bus), provider, clock=lambda: 73).poll()
@@ -372,20 +372,20 @@ def test_default_hub_readiness_uses_the_shared_source_and_stops_after_lease_loss
     provider.slugs.return_value = ["rig", "other"]
     provider.snapshot.return_value = Mock()
     factory = Mock(return_value=provider)
-    publish = Mock(return_value=[])
+    publish, clock = Mock(return_value=[]), Mock(return_value=73)
     monkeypatch.setattr("scripts.hub.readiness.BusConfig.from_environ", lambda: BusConfig(backend="nats"))
     monkeypatch.setattr(readiness, "Source", factory)
     monkeypatch.setattr(readiness, "publish", publish)
     monkeypatch.setattr(readiness, "offers", Mock(return_value=[]))
     with backend("memory", None) as bus:
-        reactor = Readiness(bus, clock=lambda: 73)
+        reactor = Readiness(bus, clock=clock)
         reactor.poll(Mock(side_effect=[True, False]))
         publish.assert_not_called()
         provider.snapshot.assert_called_once_with("rig")
         provider.slugs.return_value = ["rig"]
         reactor.poll()
         factory.assert_called_once_with()
-        publish.assert_called_once_with(bus, provider.snapshot.return_value, 73)
+        publish.assert_called_once_with(bus, provider.snapshot.return_value, 73, clock=clock)
 
 
 def test_unconfigured_memory_hub_does_not_open_shared_services(monkeypatch):

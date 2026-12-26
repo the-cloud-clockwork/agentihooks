@@ -200,19 +200,17 @@ def test_a_status_section_the_redis_role_may_read_keeps_its_lines():
 
 
 def test_a_status_section_the_redis_role_may_not_read_is_named_unreadable():
-    from redis.exceptions import NoPermissionError
-
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm.status import section_lines
 
     def refused() -> list[str]:
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     assert section_lines("hive admission", refused) == ["hive admission unreadable: No permissions to access a key"]
 
 
 def test_a_status_section_lost_to_a_connection_error_still_raises():
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm.status import section_lines
 
     def lost() -> list[str]:

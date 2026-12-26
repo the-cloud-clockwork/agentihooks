@@ -52,7 +52,7 @@ PRODUCERS = {
     "test.yml/sonar": ("analysis",),
     "test.yml/sonar-after-unit": ("analysis",),
     "test.yml/queue-fail-fast": ("failed",),
-    "test.yml/mutation-plan": (
+    "proofs.yml/mutation-plan": (
         "shards",
         "stats_parts",
         "bases",
@@ -64,8 +64,8 @@ PRODUCERS = {
         "probe",
         "probe_shards",
     ),
-    "test.yml/mutation-refine": ("shards", "probe", "probe_shards"),
-    "test.yml/mutation-replan": ("shards",),
+    "proofs.yml/mutation-refine": ("shards", "probe", "probe_shards"),
+    "proofs.yml/mutation-replan": ("shards",),
     "writer-lock.yml/inputs": ("hit", "key", "hive_join", "tick", "events", "features", "lab_sandbox"),
 }
 

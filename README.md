@@ -203,7 +203,7 @@ and `agentihooks codex` read each account's quota windows and place the
 session on the account with room and the fewest live sessions.
 `agentihooks balance` and `agentihooks quota` show where each account stands.
 While a session runs, the quota policy tells it by fixed rules to hand its work
-to a new session on another account, wait for the five hour reset, or stop.
+to a new session on another account, or stop. Only the week counts.
 The swarm places its agents by the same rules.
 
 Docs: [Account load balancing](https://the-cloud-clockwork.github.io/agentihooks/docs/pillars/load-balancing/).

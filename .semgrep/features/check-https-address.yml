@@ -1,0 +1,14 @@
+rules:
+  - id: feature-check-https-address
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      A fresh session check carries a made up address with plain http. On 2026-12-25 three such checks were refused by
+      Sonar only in the full gate, over an hour after they landed. Write https://, as in https://lab or
+      https://probe.invalid. An address on localhost, 127.x or [::1] stays, and so does a server the check starts
+      itself, with its host filled in as in f"http://{HOST}:{port}".
+    pattern-regex: 'http://(?!(?:localhost|127(?:\.\d+){3}|\[::1\])(?:[:/?#{%"''\s]|$))[\w\[][^"''\s]*'
+    paths:
+      include:
+        - /scripts/feature_checks/**
+        - check-https-address.test.py

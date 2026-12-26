@@ -1,0 +1,15 @@
+{
+  "id": "retired-settings-leave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3079",
+  "behaviour": "A setting on the list of retired settings, which no code reads, leaves with the next install the env file the install seeds and with the next hive setup the shared settings record. Every other line and key stays, a long value goes whole, a second install changes nothing, only names are printed, and hive compare accepts none of the listed names.",
+  "seam": "scripts.install._seed_user_env_file and scripts.hive.setup.publish",
+  "tests": [
+    "tests/test_retired_settings.py::test_an_install_drops_a_retired_setting_and_keeps_every_other_line",
+    "tests/test_retired_settings.py::test_a_second_install_changes_nothing_and_names_no_retired_setting",
+    "tests/test_retired_settings.py::test_a_write_that_fails_midway_leaves_the_env_file_whole",
+    "tests/test_retired_settings.py::test_hive_setup_takes_a_retired_setting_out_of_the_shared_record",
+    "tests/test_retired_settings.py::test_a_dry_run_names_the_retired_setting_as_left_out",
+    "tests/test_retired_settings.py::test_no_code_reads_a_listed_name_and_the_compare_accepts_none"
+  ]
+}

@@ -4,13 +4,23 @@ import { showNote } from "./controls.js";
 import { unchanged } from "./render_cycle.js";
 import { UNNAMED, label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
 
-const HIVES_READ_MS = 15000;
+const HIVES_READ_MS = 15000, LATE_MS = 700;
 let hives = null, hivesFailed = false, hivesRead = null, hivesAt = -Infinity;
+
+function askHives() {
+  return readHives().then((resp) => (resp.ok ? resp.json() : Promise.reject(resp.status)));
+}
+
+async function firstHives() {
+  const first = askHives();
+  const late = await Promise.race([first.then(() => false), new Promise((resolve) => setTimeout(resolve, LATE_MS, true))]);
+  return late ? Promise.any([first, askHives()]) : first;
+}
 
 function loadHives() {
   if (hivesRead || Date.now() - hivesAt < HIVES_READ_MS) return;
   hivesAt = Date.now();
-  hivesRead = readHives().then((resp) => (resp.ok ? resp.json() : Promise.reject(resp.status)))
+  hivesRead = firstHives()
     .then((reply) => { hives = reply.data; hivesFailed = false; renderHives(); renderQuota(swarm, Date.now()); })
     .catch(() => { hivesFailed = true; renderHives(); })
     .finally(() => { hivesRead = null; });

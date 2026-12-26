@@ -290,7 +290,7 @@ def test_a_committed_checkpoint_pointer_is_recorded_with_its_execution_seat_and_
 
 
 def test_a_lost_checkpoint_reading_never_fails_the_committed_pointer(storage, capsys):
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     _, backend, authority = storage
 
@@ -303,7 +303,7 @@ def test_a_lost_checkpoint_reading_never_fails_the_committed_pointer(storage, ca
     assert request(api, "write", key=pointer, data=encoded(document)) == (200, {})
     assert backend.size(pointer) == len(document)
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert {"event": "checkpoint_reading_lost", "error": "ConnectionError"} in events
+    assert {"event": "checkpoint_reading_lost", "error": "StoreGone"} in events
 
 
 @pytest.mark.parametrize("backend_name,failure", [("redis", "StateConflict"), ("bus", "RuntimeError")])

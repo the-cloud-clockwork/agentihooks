@@ -2,6 +2,7 @@ import json
 import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -408,7 +409,14 @@ def test_the_newest_pull_request_run_is_still_recovered(monkeypatch, no_sleep):
     assert api.posts() == [post(f"{RUNS}/cancel"), post(f"{RUNS}/rerun-failed-jobs")]
 
 
-GATE_RUN = {**RUN, "event": "workflow_dispatch", "workflow_id": 5, "head_branch": "dev", "run_number": 70}
+GATE_RUN = {
+    **RUN,
+    "event": "workflow_dispatch",
+    "workflow_id": 5,
+    "head_branch": "dev",
+    "run_number": 70,
+    "path": ".github/workflows/test.yml",
+}
 GATES = "repos/o/r/actions/workflows/5/runs?event=workflow_dispatch&branch=dev&per_page=100"
 
 
@@ -436,6 +444,27 @@ def test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished(
         "rerun" if again else "cancel",
         f"runner lost on Gate — Required; {why}",
     )
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(
+    ("changes", "decision"),
+    [
+        ({"run_attempt": 1}, ("rerun", "first attempt lost its runner")),
+        ({"run_attempt": 2}, ("rerun", "attempt 2 of a gate lost its runner")),
+        ({"run_attempt": 3}, ("cancel", "attempt 3 lost its runner again")),
+        ({"run_attempt": 2, "head_branch": "feature"}, ("cancel", "attempt 2 lost its runner again")),
+        ({"run_attempt": 2, "event": "pull_request"}, ("cancel", "attempt 2 lost its runner again")),
+        (
+            {"run_attempt": 2, "path": ".github/workflows/proofs.yml"},
+            ("cancel", "attempt 2 lost its runner again"),
+        ),
+    ],
+)
+def test_a_gate_on_dev_is_rerun_at_its_second_attempt_and_cancelled_at_its_third(
+    changes: dict[str, Any], decision: tuple[str, str]
+) -> None:
+    assert ci_lost_runner.decide({**GATE_RUN, **changes}, stalled_run()) == decision
 
 
 def refused_cancel(monkeypatch, after):
@@ -613,6 +642,56 @@ def test_main_scans_open_runs_with_its_grace_and_waits_only_for_suspects(monkeyp
     assert ci_lost_runner.main(["--repo", "o/r", "--workflow", "test.yml", "--grace-minutes", "11.5"]) == 0
     assert json.loads(capsys.readouterr().out)["reason"] == "no job lost its runner"
     assert no_sleep == []
+
+
+MUTATION_RUN = {
+    **GATE_RUN,
+    "path": ".github/workflows/proofs.yml",
+    "display_title": f"Mutation of {'a' * 40} since {'b' * 40}",
+}
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proof(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_sleep: list[float]
+) -> None:
+    listed: dict[str, list[dict[str, Any]]] = {
+        "test.yml": [{**GATE_RUN, "id": 5}],
+        "proofs.yml": [{**MUTATION_RUN, "id": 6}, {**GATE_RUN, "id": 9, "display_title": "Proofs"}],
+    }
+    seen: list[tuple[int, bool]] = []
+
+    def look(repo: str, run: dict[str, Any], workflow: dict[Any, Any], *_: Any) -> dict[str, Any]:
+        seen.append((run["id"], "gate-mutation" in workflow["jobs"]))
+        return ci_lost_runner.report(run, "none", "healthy")
+
+    def unfinished(repo: str, name: str) -> list[dict[str, Any]]:
+        return listed[name]
+
+    monkeypatch.setattr(ci_lost_runner, "open_runs", unfinished)
+    monkeypatch.setattr(ci_lost_runner, "first_look", look)
+    monkeypatch.chdir(ROOT)
+    assert ci_lost_runner.main(["--repo", "o/r"]) == 0
+    assert seen == [(5, False), (6, True)]
+    assert len(capsys.readouterr().out.splitlines()) == 2
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open(
+    monkeypatch: pytest.MonkeyPatch, no_sleep: list[float]
+) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
+    api = Api(
+        {
+            JOBS: lines(job("mutation-plan"), lost("mutation-shard (1)"), {**gate(), "name": "gate-mutation"}),
+            RUNS: [json.dumps(MUTATION_RUN), json.dumps({**MUTATION_RUN, "status": "completed"})],
+            RUNNER_LIST: "anton-oss-light-live\n",
+        }
+    )
+    monkeypatch.setattr(ci_lost_runner, "_api", api)
+    report = ci_lost_runner.watch("o/r", MUTATION_RUN, workflow, GRACE)
+    assert report["action"] == "rerun"
+    assert api.posts() == [post(f"{RUNS}/cancel"), post(f"{RUNS}/rerun-failed-jobs")]
 
 
 def test_main_reports_a_refused_call_and_keeps_watching(monkeypatch, capsys, no_sleep):
@@ -832,7 +911,8 @@ def test_main_with_a_free_lock_holds_it_while_it_scans(monkeypatch, capsys, tmp_
 
     monkeypatch.setattr(ci_lost_runner, "_api", scan)
     monkeypatch.chdir(ROOT)
-    assert ci_lost_runner.main(["--repo", "o/r", "--cluster", "--lock", str(lock)]) == 0
+    command = ["--repo", "o/r", "--workflow", "test.yml", "--cluster", "--lock", str(lock)]
+    assert ci_lost_runner.main(command) == 0
     assert capsys.readouterr().out == ""
     assert len(api.calls) == 5
     assert seen == [None] * 5

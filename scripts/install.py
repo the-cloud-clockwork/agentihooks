@@ -2099,9 +2099,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
 
 def _rerender_profile_homes(target: str) -> None:
-    from scripts import master_claude_login
+    from scripts.profiles import render
 
-    master_claude_login.rerender(target)
+    render.rerender(target)
 
 
 def _remove_bashrc_block() -> bool:
@@ -2235,7 +2235,7 @@ def _env_manifest_keys(body: str, *, comments: bool = True) -> set[str]:
 def _seed_user_env_file() -> list[str]:
     """Refresh managed defaults without changing user assignments."""
     AGENTIHOOKS_STATE_DIR.mkdir(parents=True, exist_ok=True)
-    body = _ENV_FILE_DST.read_text(encoding="utf-8") if _ENV_FILE_DST.exists() else ""
+    body = runtime_env.drop_retired(_ENV_FILE_DST)
     defaults = _discover_user_env_defaults()
     previous = set()
     user_body = body.strip()
@@ -3814,8 +3814,8 @@ def _install_cli_tool() -> None:
         print("       Then re-run: uv run agentihooks init")
         return
 
-    cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]"]
-    label = "uv tool install --editable .[nats]"
+    cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]", *tool_deps.connector_packages()]
+    label = " ".join(["uv tool install --editable", *cmd[5:]])
     result = subprocess.run(cmd, cwd=str(AGENTIHOOKS_ROOT), capture_output=True, text=True)
     if result.returncode == 0:
         _cprint(f"  [OK] CLI installed via: {label}")

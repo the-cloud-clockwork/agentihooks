@@ -357,6 +357,38 @@ def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
         raise SwarmError(refused)
 
 
+def _front_taken(store: RedisStore, slug: str, last: str, live: set[str], at: int) -> str:
+    """Why the front door is not free for ``last``, the last master: a master is live in it, or one, ``last`` included,
+    may still be starting there. Empty when it is free."""
+    if front := _front_doors(store, slug, live):
+        return f"the front door master {front[0].name} is live"
+    for lead in _starting_leads(store, slug):
+        gone = _long_silent(store, slug, lead, live, at) or master_start.dead(lead, live, at)
+        if not gone and (lead.name != last or lead.state != SUSPECT):
+            return f"the front door master {lead.name} is {lead.state}"
+    return ""
+
+
+def _bring_back(store: RedisStore, slug: str, runtime: Any, at: int) -> Launched | str:
+    """Resume the last master under the swarm's master launch lock, or say why it cannot. Who holds the master seats is
+    read inside the lock, because another starter may have run since the operator was asked."""
+    with master_lock.held(store, slug, STARTER) as refused:
+        if refused:
+            raise SwarmError(refused)
+        live, previous = runtime.live_names(), _previous(store, slug)
+        why = _why(previous, store.config(slug), live)
+        if previous is None or why:
+            return why
+        if taken := _front_taken(store, slug, previous.agent.name, live, at):
+            return taken
+        _on_master_hive(store, slug, at, front_door.holds(slug, previous.agent.seat))
+        try:
+            with master_move.restored(store, slug, previous.agent, at):
+                return _resume(store, slug, runtime, at, previous)
+        except Exception as exc:
+            return f"resume did not start: {exc}"
+
+
 def up(
     store: RedisStore,
     slug: str,
@@ -381,15 +413,9 @@ def up(
         choice = _choose(ask)
     if choice == NEW:
         return _fresh(store, slug, runtime, at, live, replace_live, forced)
-    front = _front_doors(store, slug, live)
-    why = _why(previous, store.config(slug), live) or (front and f"the front door master {front[0].name} is live")
-    if not why:
-        _on_master_hive(store, slug, at, front_door.holds(slug, previous.agent.seat))
-        try:
-            with master_move.restored(store, slug, previous.agent, at):
-                return _resume(store, slug, runtime, at, previous)
-        except Exception as exc:
-            why = f"resume did not start: {exc}"
+    why = _bring_back(store, slug, runtime, at)
+    if not isinstance(why, str):
+        return why
     if not asked:
         raise SwarmError(f"the last master cannot be resumed: {why}; run master up --new for a new master")
     say(f"The last master cannot be resumed: {why}")

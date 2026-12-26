@@ -8,6 +8,7 @@ from typing import Any
 from hooks.context import worker_mode
 
 WORKERS = frozenset({"eng", "ci"})
+SEAT_LANES = frozenset({"expert", "slave"})
 WAIT_TOOLS = frozenset({"Bash", "Monitor"})
 NATIVE_WAITS = frozenset({"sleep", "wait"})
 NARROW_VIEWS = frozenset({"--json", "--log", "--log-failed", "--job", "-j", "--web", "-w"})
@@ -30,8 +31,7 @@ LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
 JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WORKFLOW_RUNS_RE = re.compile(r"/actions/workflows/[^/\s]+/runs\b")
 WAITED_READ = "waited-run-read"
-RUN_LIST_LOOP = "run-list-loop"
-QUOTED_LOOP = "quoted-check-loop"
+SEAT_WAIT = "seat-github-wait"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
@@ -157,7 +157,7 @@ def _lists_runs(tokens: list[str]) -> bool:
 
 def _repeats_read(tokens: list[str], variable: str) -> bool:
     """Whether a command of a ``for`` loop reads the same check status each round: a read that names the loop's variable
-    reads another run each time, and a run list looks up a run no wait can name yet."""
+    reads another run each time, and a run list has a refusal of its own."""
     if not _check_read(tokens) or _gh_args(tokens)[:2] == ["run", "list"] or LOG_PATH_RE.search(" ".join(tokens)):
         return False
     return not _names(tokens, variable)
@@ -177,23 +177,20 @@ def _without_written_text(command: str) -> str:
     return HEREDOC.sub(keep, command)
 
 
-def _sleeping_loops(command: str) -> list[tuple[str, str, list[list[str]]]]:
-    """Each ``for`` loop of the command that sleeps, as its variable, its text and its commands."""
+def _looped_commands(command: str) -> list[tuple[str, list[str]]]:
+    """Each command a ``for`` loop of the command that sleeps runs every round, with the loop's variable. What stands
+    before ``do`` runs once and is left out."""
     from pathlib import Path
 
-    loops: list[tuple[str, str, list[list[str]]]] = []
+    looped: list[tuple[str, list[str]]] = []
     for variable, loop in _for_loops(_without_written_text(command)):
         if variable:
             loop = re.sub(rf"\$\(\([^()]*\b{variable}\b[^()]*\)\)", f"${variable}", loop)
-        found = _loop_commands(loop)
+        body = re.split(r"[;\n]\s*do\b", loop, maxsplit=1)[-1]
+        found = _loop_commands(body)
         if any(Path(tokens[0]).name == "sleep" for tokens in found):
-            loops.append((variable, loop, found))
-    return loops
-
-
-def _counted_check_loop(command: str) -> bool:
-    """Whether a ``for`` loop of the command sleeps between repeated reads of the same check status."""
-    return any(_repeats_read(tokens, variable) for variable, _, found in _sleeping_loops(command) for tokens in found)
+            looped += [(variable, tokens) for tokens in found + _quoted_commands(body)]
+    return looped
 
 
 def _quoted_commands(loop: str) -> list[list[str]]:
@@ -209,47 +206,49 @@ def _quoted_commands(loop: str) -> list[list[str]]:
     return found
 
 
-def _open_loop(command: str) -> str:
-    """The gate of a sleeping ``for`` loop over GitHub that the refusal does not cover, or an empty string."""
-    for variable, loop, found in _sleeping_loops(command):
-        quoted = _quoted_commands(loop)
-        if any(_repeats_read(tokens, variable) for tokens in quoted):
-            return QUOTED_LOOP
-        if any(_lists_runs(tokens) and not _names(tokens, variable) for tokens in found + quoted):
-            return RUN_LIST_LOOP
-    return ""
-
-
-def _loop_text(slug: str, gate: str = "") -> str:
-    """What a worker reads about its loop over GitHub: the wait that replaces it."""
-    if gate == RUN_LIST_LOOP:
+def _loop_refusal(slug: str, command: str) -> str:
+    """Why a worker's loop over GitHub is refused and the wait that replaces it, or an empty string."""
+    counted = _looped_commands(command)
+    if _check_loop(command) or any(_repeats_read(tokens, variable) for variable, tokens in counted):
+        return (
+            "A loop over GitHub check status polls what the swarm already waits on. "
+            f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
+            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+        )
+    if any(_lists_runs(tokens) and not _names(tokens, variable) for variable, tokens in counted):
         return (
             "A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the "
             "run it starts; after a push, read the link with a single gh run list. Then run agentihooks swarm "
             f"{slug} wait --on checks <run url> and end the turn; the swarm ends the wait when the run finishes and "
             "tells you through the inbox."
         )
+    return ""
+
+
+def _watch_text(slug: str) -> str:
+    """What a worker reads about its GitHub watch: the wait that replaces it."""
     return (
-        "A loop over GitHub check status polls what the swarm already waits on. "
-        f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
-        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
-        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+        "Independent GitHub watches spend the shared GitHub hourly quota. "
+        f"Use agentihooks swarm {slug} wait --on checks <pr url> or <run url>. "
+        "The swarm tick resolves these waits centrally."
     )
 
 
-def _log_open_loop(slug: str, name: str, tool: str, command: str) -> None:
-    """Leave one observe row in the gate log for a loop over GitHub that still runs."""
+def _log_seat_wait(slug: str, name: str, tool: str, command: str, found: list[list[str]]) -> None:
+    """Leave one observe row in the gate log for a GitHub watch or check loop of an expert or slave, which still runs."""
     from scripts.gates.base import Who
 
-    gate = _open_loop(command)
-    if not gate:
+    watch = any(_github_watch(tokens) for tokens in found)
+    reason = _watch_text(slug) if watch else _loop_refusal(slug, command)
+    if not reason:
         return
     log: Any = import_module("scripts.gates.log")
     who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
     try:
-        log.append(slug, log.Row.of(gate, "observe", who, tool, _loop_text(slug, gate)))
+        log.append(slug, log.Row.of(SEAT_WAIT, "observe", who, tool, reason))
     except OSError as error:
-        print(f"loop over GitHub not logged: {error}", file=sys.stderr)
+        print(f"GitHub wait of a seat not logged: {error}", file=sys.stderr)
 
 
 def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
@@ -360,13 +359,10 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     command = tool_input.get("command") or tool_input.get("cmd")
     found = commands(command) if command else []
     if lane_of(name) in WORKERS and any(_github_watch(tokens) for tokens in found):
-        raise BlockAction(
-            "Independent GitHub watches spend the shared GitHub hourly quota. "
-            f"Use agentihooks swarm {slug} wait --on checks <pr url> or <run url>. "
-            "The swarm tick resolves these waits centrally."
-        )
-    if lane_of(name) in WORKERS and command and (_check_loop(command) or _counted_check_loop(command)):
-        raise BlockAction(_loop_text(slug))
+        raise BlockAction(_watch_text(slug))
+    refusal = _loop_refusal(slug, command) if lane_of(name) in WORKERS and command else ""
+    if refusal:
+        raise BlockAction(refusal)
     if any(_full_run_view(tokens) for tokens in found):
         raise BlockAction(
             "gh run view without --json, --log, --log-failed or --job reads the annotations of every job, "
@@ -375,4 +371,5 @@ def check_github_watch(payload: dict[str, Any]) -> None:
         )
     if lane_of(name) in WORKERS:
         _log_waited_reads(slug, name, str(payload["tool_name"]), found)
-        _log_open_loop(slug, name, str(payload["tool_name"]), command or "")
+    if lane_of(name) in SEAT_LANES:
+        _log_seat_wait(slug, name, str(payload["tool_name"]), command or "", found)

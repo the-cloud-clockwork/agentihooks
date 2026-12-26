@@ -16,12 +16,12 @@ from scripts.events.bus import StateConflict
 from scripts.events.nats_batch import Last
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox.record_bell import Bell
-from scripts.inbox.record_client import GATE, NO_SERVER, ON_RECORDS, Listener, StoreClient, StorePipeline
+from scripts.inbox.record_client import GATE, ON_RECORDS, Listener, StoreClient, StorePipeline
 from scripts.inbox.record_commands import COMMANDS
 from scripts.inbox.record_layout import HEADS
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_store import STEP, Answering, Call, as_redis
-from scripts.inbox.records import LAST, LAST_OF, LIFE, Message
+from scripts.inbox.records import LAST, LAST_OF, LIFE, NAMED, Message
 from tests import redis_key_guard
 
 MAX_PAYLOAD = 1024 * 1024
@@ -122,7 +122,7 @@ class MemoryRecords(Answering):
         names = [name for name in self._stored if name.startswith(wanted.removesuffix(">"))]
         return {name: last for name in names if (last := self._last(name)) is not None}
 
-    async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
+    async def _last_all(self, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
         return [self._last(self._prefix + key) for key in keys], True
 
     async def _by_name(self, names: list[str]) -> dict[str, Last]:
@@ -186,38 +186,6 @@ class StoreServer:
         return self._records
 
 
-class NoPool:
-    __slots__ = ()
-
-    def reset(self) -> None:
-        return None
-
-
-class NoRedis:
-    """The Redis of a swarm that runs none: what the client asks a server about its logins finds nobody there. It takes
-    the settings a client is given for its connections, which are never made."""
-
-    connection_pool = NoPool()
-
-    def get_connection_kwargs(self) -> dict[str, Any]:
-        return {}
-
-    def set_retry(self, _: Any) -> None:
-        return None
-
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        if name in NO_SERVER:
-            return self._unreachable
-        raise NotImplementedError(f"the store double has no Redis behind it, where {name} would go")
-
-    def _unreachable(self, *_: Any, **__: Any) -> Any:
-        from scripts.storage.redis_backend import redis
-
-        raise redis.ConnectionError("no Redis runs here")
-
-
 def _words(value: Any) -> list[Any]:
     if isinstance(value, Mapping):
         return [word for pair in value.items() for word in pair]
@@ -277,7 +245,7 @@ class PipelineDouble(NeverSent, StorePipeline):
             self._double.see(*wire(call))
         return super()._add(call)
 
-    def execute(self, raise_on_error: bool = True) -> list[Any]:
+    def execute(self) -> list[Any]:
         """A published message is seen once the step is stored, when the client publishes it."""
         sent = [wire(call) for call in self.calls if call[0] != "publish"]
         if sent and (self.transaction or self.explicit):
@@ -289,18 +257,18 @@ class PipelineDouble(NeverSent, StorePipeline):
         except BaseException:
             self.reset()
             raise
-        return super().execute(raise_on_error)
+        return super().execute()
 
 
 class StoreDouble(NeverSent, StoreClient, Any):
-    """A client of a StoreServer. Any as a base lets a type checker take it for the Redis client a caller names."""
+    """A client of a StoreServer. Any as a base lets a type checker read any name on it."""
 
     def __init__(self, server: StoreServer | None = None, decode_responses: bool = True) -> None:
         if not decode_responses:
-            raise ValueError("the swarm's store answers in text; only a proof of the Redis backend reads bytes")
+            raise ValueError("the swarm's store answers in text; nothing reads bytes")
         self.server = server or StoreServer()
         records = self.server.records()
-        super().__init__(NoRedis(), lambda: records)
+        super().__init__(lambda: records)
 
     def see(self, *command: Any, alone: bool = True) -> None:
         """Announce a command. One that goes to the store alone is a request; a pipeline that executes counts its own."""
@@ -317,10 +285,7 @@ class StoreDouble(NeverSent, StoreClient, Any):
         self.see(*wire(call))
         return super()._one(call)
 
-    def close(self) -> None:
-        return None
-
-    def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> PipelineDouble:
+    def pipeline(self, transaction: bool = True) -> PipelineDouble:
         return PipelineDouble(self, transaction)
 
     def keys(self, pattern: str = "*") -> list[str]:
@@ -343,7 +308,7 @@ class StoreDouble(NeverSent, StoreClient, Any):
 
     def pubsub(self, **options: Any) -> Listener:
         bus = self.store.records.bus
-        return Listener(self, ON_RECORDS, MemoryBell(bus) if isinstance(bus, MemoryBus) else Bell(bus))
+        return Listener(self, MemoryBell(bus) if isinstance(bus, MemoryBus) else Bell(bus))
 
     def mset(self, mapping: Mapping[str, Any]) -> bool:
         self.see("MSET", *_words(mapping))

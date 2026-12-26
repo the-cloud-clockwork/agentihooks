@@ -56,15 +56,18 @@ class ScopedQueue:
     def __init__(self, queue: WorkQueue, swarm: str, policy: QueuePolicy):
         self._queue, self._swarm, self.policy = queue, swarm, policy
 
-    def offer(self, event: Envelope) -> bool:
+    def offer(self, event: Envelope, copy: str = "") -> bool:
         require_owner(self._swarm, event)
-        return self._queue.offer(event)
+        return self._queue.offer(event, copy)
 
     def take(self, timeout_ms: int) -> Delivery | None:
         return self._queue.take(timeout_ms)
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
         return self._queue.withdraw(stale)
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        return self._queue.recall(moving)
 
     def release(self, delivery: Delivery, delay_ms: int) -> None:
         self._queue.release(delivery, delay_ms)

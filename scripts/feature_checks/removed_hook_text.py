@@ -5,6 +5,7 @@ and Codex, in a new process whose home holds only a crowded MCP file."""
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -56,7 +57,7 @@ def tell(event, **fields):
 
 
 with (
-    patch("hooks._redis.get_redis", return_value=None),
+    patch("scripts.swarm.store.shared_client", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
     patch("hooks.lifecycle.guard.kick"),
     patch("hooks.lifecycle.start_kicks.kick"),
@@ -88,6 +89,6 @@ def told(home: Path, target: str) -> str:
 
 def silent() -> bool:
     """Whether each session gets the start text that stays and none of the removed text."""
-    with TemporaryDirectory() as folder:
-        texts = [told(Path(folder) / target, target) for target in TARGETS]
+    with TemporaryDirectory() as folder, ThreadPoolExecutor(len(TARGETS)) as pool:
+        texts = list(pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS))
     return all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts)

@@ -2,10 +2,10 @@
   "id": "lab-plants-proof-job",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-plant-proofs-deployed",
-  "behaviour": "The Proofs workflow's lab-plants choice grades the plants its plants input names on the deployed lab, lint and gate-script when it names none, one matrix leg per plant, through python -m scripts.ci_lab grade, and only when dispatched from dev. Each leg writes the plant branch only through an App token minted with contents and workflows write and checks read, keeps the workflow token at contents read, persists no checkout credential, holds no lab notice secret, outlasts both grade waits and installs every distribution the command imports at module level. A plan job without a secret checks every name against the plant catalogue first and refuses an unknown one by name, so no leg starts and no branch is pushed; the input reaches it through the environment only.",
+  "behaviour": "The Proofs workflow's lab-plants choice grades the plants its plants input names on the deployed lab, lint and gate-script when it names none, all in one job, through python -m scripts.ci_lab grade, and only when dispatched from dev. The job writes the plant branches only through an App token minted with contents and workflows write and checks read, keeps the workflow token at contents read, persists no checkout credential, holds no lab notice secret, outlasts the time the command gives a run and installs every distribution the command imports at module level. A plan job without a secret checks every name against the plant catalogue first and refuses an unknown one by name, so no plant is graded and no branch is pushed; the input reaches it through the environment only.",
   "seam": "the lab-plants-plan and lab-plants jobs of .github/workflows/proofs.yml and scripts.ci_lab.plant_names main, asked by scripts.feature_checks.plant_name_refused",
   "tests": [
-    "tests/test_ci_proofs.py::test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg",
+    "tests/test_ci_proofs.py::test_the_lab_plants_proof_grades_every_named_plant_in_one_job",
     "tests/test_ci_proofs.py::test_the_lab_plants_proof_writes_only_through_its_minted_token_and_holds_no_notice_secret",
     "tests/test_ci_proofs.py::test_the_lab_plants_proof_installs_every_distribution_the_grade_command_imports",
     "tests/test_ci_proofs.py::test_the_lab_plants_plan_checks_the_named_plants_before_any_job_holds_a_token",

@@ -55,7 +55,8 @@ RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
 COLLECTING_JOBS = {
-    TEST_WORKFLOW: ("unit", "unit-selected", "mutation-stats"),
+    TEST_WORKFLOW: ("unit", "unit-selected"),
+    ".github/workflows/proofs.yml": ("gate-mutation-stats",),
 }
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
@@ -734,7 +735,7 @@ def plan_rest(
     }
     wanted = kept.keys(root, mutable, selection)
     clock = lap("keys of the changed files", clock)
-    rows = kept.load(repository, wanted)
+    rows = kept.numbered(root, wanted, kept.load(repository, wanted))
     clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))

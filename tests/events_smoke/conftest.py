@@ -1,7 +1,7 @@
 """Events launch smoke fixtures: a hub answering admissions, hive spokes and a scratch swarm on the events engine,
-all on a real nats-server and the Redis service container.
+all on a real nats-server, which holds the bus and the swarm's keys.
 
-The smoke runs only with AGENTIHOOKS_EVENTS_SMOKE=1 and without the unit suite's conftest, which refuses Redis:
+The smoke runs only with AGENTIHOOKS_EVENTS_SMOKE=1 and without the unit suite's conftest, which opens no real store:
 python -m pytest tests/events_smoke --confcutdir=tests/events_smoke
 """
 
@@ -14,10 +14,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
-from urllib.parse import urlparse
 
 import pytest
-import redis
 
 from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nats
@@ -29,26 +27,24 @@ from scripts.hub import admission, exits, slots
 from scripts.swarm import capacity, offer_quota, readiness
 from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmConfig
 from scripts.swarm_v2.runtime.base import Outcome, Status
-from tests.events import nats_server
 from tests.helpers import narrow_ledger
+from tests.inbox import records_process
 from tests.swarm.test_readiness import doc, task
 
 ENABLED = "AGENTIHOOKS_EVENTS_SMOKE"
-REDIS = "AGENTIHOOKS_EVENTS_SMOKE_REDIS_URL"
 FOLDER = Path(__file__).resolve().parent
 SLUG = "sw"
 ORIGIN = "https://github.com/o/r"
 PULL = f"{ORIGIN}/pull/1"
-LOCAL = ("127.0.0.1", "localhost")
 POLICY = QueuePolicy(ack_wait_ms=10_000)
 LAUNCH = {"harness": "codex", "profile": "engineer", "account": "work", "model": "gpt-5", "effort": "high"}
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Skip the smoke unless its NATS server and Redis service are declared."""
+    """Skip the smoke unless it is asked for."""
     if os.environ.get(ENABLED) == "1":
         return
-    skip = pytest.mark.skip(reason=f"the events smoke runs only with {ENABLED}=1 against its NATS and Redis")
+    skip = pytest.mark.skip(reason=f"the events smoke runs only with {ENABLED}=1 against its NATS")
     for item in items:
         if FOLDER in Path(item.path).parents:
             item.add_marker(skip)
@@ -191,10 +187,8 @@ class Smoke:
 
 @pytest.fixture
 def smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Smoke]:
-    """A hub serving admissions for a running scratch swarm on the events engine over a real NATS and Redis."""
-    url = os.environ.get(REDIS, "")
-    assert url, f"{REDIS} must name the Redis service"
-    assert urlparse(url).hostname in LOCAL, f"{REDIS} must name a Redis on this runner; the smoke flushes it"
+    """A hub serving admissions for a running scratch swarm on the events engine, with its bus and its keys on one real
+    NATS server."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "agentihooks"))
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
@@ -204,13 +198,8 @@ def smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Smoke]:
     monkeypatch.setattr(mcp_daemon, "ensure", lambda: True, raising=False)
     monkeypatch.setattr(offer_quota, "accounts", free_seats)
     gh_log = trap_gh(tmp_path, monkeypatch)
-    client = redis.Redis.from_url(url, decode_responses=True)
-    client.flushdb()
-    store = RedisStore(client)
     repo = tmp_path / "repo"
     repo.mkdir()
-    store.create(SwarmConfig(SLUG, str(repo), 2, 2, engine=EVENTS_ENGINE, repo_origin=ORIGIN))
-    store.update(SLUG, state="running", snapshot_minutes=0)
     ledger = Ledger(
         {
             "t1": task("t1"),
@@ -220,8 +209,11 @@ def smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Smoke]:
     )
     served: Any = ledger
     reads: Any = narrow_ledger.Reads(served)
-    admitter = admission.Admission(store, reads, readiness.Source(store, served))
-    with nats_server.running(tmp_path / "nats") as nats_url:
+    with records_process.served(tmp_path) as (client, nats_url):
+        store = RedisStore(client)
+        store.create(SwarmConfig(SLUG, str(repo), 2, 2, engine=EVENTS_ENGINE, repo_origin=ORIGIN))
+        store.update(SLUG, state="running", snapshot_minutes=0)
+        admitter = admission.Admission(store, reads, readiness.Source(store, served))
         bus = connect(nats_url)
         opened = [bus]
         try:
@@ -232,5 +224,3 @@ def smoke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Smoke]:
         finally:
             for each in reversed(opened):
                 each.close()
-            client.flushdb()
-            client.close()

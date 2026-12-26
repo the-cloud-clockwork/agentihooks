@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_test_plan
-from tests import coverage_stability, refresh_durations
+from tests import coverage_stability, mutation_run, refresh_durations
 from tests.helpers.workflow_yaml import load_yaml
 
 pytestmark = pytest.mark.unit
@@ -22,6 +22,7 @@ WORKSPACE = re.compile(r"\$\{?GITHUB_WORKSPACE\}?")
 # These API functions run only in local downloads or steps bound to the App token.
 LOCAL_ONLY = {
     ROOT / "scripts/ci_budget/rate_limit.py": {"reset_wait", "budget"},
+    ROOT / "scripts/ci_gate_dispatch.py": {"_api", "start", "start_mutation", "graded_all"},
     ROOT / "scripts/ci_stats_seed.py": {"api"},
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
@@ -46,7 +47,7 @@ def _workflow(name: str) -> dict:
 
 
 def _jobs() -> dict:
-    return _workflow("test.yml")["jobs"]
+    return {**_workflow("test.yml")["jobs"], **mutation_run.jobs()}
 
 
 def _all_jobs():
@@ -94,37 +95,9 @@ def _offends(step: dict) -> bool:
     return _holds_token(step) or (bool(API_CALL.search(step.get("run", ""))) and not on_app_quota)
 
 
-def _is_cheap_cancellation(job: str, step: dict[str, object]) -> bool:
-    checks = {
-        "lint": ("${{ github.token }}", {"lint-check": "Lint check", "format-check": "Format check"}),
-        "select": (
-            "${{ steps.cancel-token.outputs.token }}",
-            {
-                "refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading": "Refuse changelog fragments named off the branch or opening without a section heading",
-            },
-        ),
-    }
-    token, titles = checks.get(job, ("", {}))
-    for ident, title in titles.items():
-        if step.get("name") != f"Cancel remaining pull request jobs after {title}":
-            continue
-        assert step.get("if") == (
-            f"${{{{ failure() && github.event_name == 'pull_request' && steps['{ident}'].outcome == 'failure' }}}}"
-        )
-        assert step.get("env") == {"GH_TOKEN": token, "CHEAP_CHECK": title}
-        assert step.get("run") == (
-            'echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."\n'
-            'gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"\n'
-        )
-        return True
-    return False
-
-
 def test_no_step_on_any_event_holds_the_workflow_token_or_calls_the_api() -> None:
     offenders = []
     for job, step, _ in _all_steps():
-        if _is_cheap_cancellation(job, step):
-            continue
         if job == "select" and step.get("id") == "select":
             env = step.get("env") or {}
             assert env["GH_TOKEN"] == "${{ steps.app-token.outputs.token || github.token }}"
@@ -230,7 +203,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/combine.sh",
         ".github/coverage/flatten.py",
         ".github/coverage/parallel_xml.py",
-        ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
@@ -251,10 +223,10 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_budget/jobs.py",
         "scripts/ci_budget/rate_limit.py",
         "scripts/ci_changed_tests.py",
-        "scripts/ci_changelog_fragments.py",
         "scripts/ci_cpu_quota.py",
         "scripts/ci_dependency_audit.py",
         "scripts/ci_for_substitution.py",
+        "scripts/ci_gate_dispatch.py",
         "scripts/ci_gate_summary.py",
         "scripts/ci_hive_nats_grants.py",
         "scripts/ci_input_key.py",
@@ -290,7 +262,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/swarm/ledger_events.py",
         "scripts/swarm/profile_choice.py",
         "scripts/swarm/prompt.py",
-        "scripts/swarm/redis_wire.py",
         "scripts/swarm/tick.py",
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",
@@ -364,6 +335,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/dev_durations.py",
         "tests/fixtures/ci_for_substitution/red.sh",
         "tests/flake_budget.py",
+        "tests/integration/herdr_remote/run_in_worker_image.sh",
+        "tests/integration/herdr_remote/run_remote_proof.sh",
         "tests/integration/swarm_node/run_health_proof.sh",
         "tests/js_lcov.py",
         "tests/kind_request.py",
@@ -401,9 +374,10 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/swarm_ledger/test_postgres_repository.py",
         "tests/test_memory_postgres_parity.py",
         "tests/swarm_ledger/test_warm_writer_parity.py",
-        "tests/store_double.py",
-        "tests/store_double_client.py",
-        "tests/test_redis_double_gate.py",
+        ".github/scripts/base-only-deps.sh",
+        ".github/scripts/on-records.sh",
+        "scripts/inbox/record_client.py",
+        "tests/test_no_redis_client.py",
         "tests/ci_lab/test_sandbox.py",
         "tests/ci_lab/test_run_static.py",
         "tests/ci_lab/test_run_tests.py",
@@ -802,7 +776,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "SHARDS": "${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}",
         "SCOPE": "${{ needs.select.outputs.scope }}",
     }
-    assert merge["env"] == {**shards, "SOURCE_PARSE_SOCKET": "${{ steps.source-parse.outputs.socket }}"}
+    assert merge["env"] == shards
     assert arrivals["env"] == {**shards, "ARRIVALS": "${{ github.workspace }}/.github/coverage/arrivals.py"}
     assert 'bash .github/coverage/combine.sh --downloaded "$SHARDS" ||' in merge["run"]
     assert not API_CALL.search((ROOT / ".github/coverage/arrivals.py").read_text())
@@ -824,7 +798,7 @@ def test_every_reader_of_the_unit_shard_count_matches_the_matrix() -> None:
     assert ci_test_plan.COVERAGE == {f"coverage-3.12-{shard}" for shard in shards}
     assert coverage_stability.SHARDS == refresh_durations.SHARDS == count
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
-    assert workflow.count(f"--shards {count} \\") == 1
+    assert re.findall(r"--shards (\d+) \\", workflow) == [str(count)] * 2
     assert f"\n          shards={count}\n" in workflow
     assert f"needs.select.outputs.count || {count} }}}}" in workflow
 
@@ -842,8 +816,6 @@ def test_no_job_is_granted_the_actions_api(job: str) -> None:
     permissions = _jobs()[job].get("permissions") or {}
     if job == "select":
         assert permissions in ({"contents": "read"}, {"contents": "read", "actions": "read"})
-    elif job == "lint":
-        assert permissions == {"contents": "read", "actions": "write"}
     else:
         assert "actions" not in permissions
 

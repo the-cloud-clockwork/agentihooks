@@ -100,8 +100,9 @@ request base sha, or the `base` input of a dispatched run. The gate sets that in
 so a change to the type checker is graded by the released checker, never by itself. A run started by hand with the
 default base `origin/dev` compares with `dev` and takes its grader from there.
 
-Each of the jobs in the table checks out with `fetch-depth: 0`, so `origin/dev` and its
-history are local and no step fetches the grader. A protected rule or grader script
+`lint` and `lint-actions` check out with `fetch-depth: 0`, so `origin/dev` and its history are local.
+The Semgrep jobs fetch the history of the head only; their second step fetches the base
+where that history does not hold it and fails the job when it cannot. A protected rule or grader script
 that lands on `dev` while a run waits for a runner grades the pull request
 from its next push.
 

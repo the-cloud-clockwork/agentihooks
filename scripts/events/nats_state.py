@@ -3,10 +3,10 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 from nats.errors import Error as NatsError
-from nats.js.api import StreamState
+from nats.js.api import StreamConfig, StreamState
 from nats.js.errors import APIError, NotFoundError
 
-from . import legacy_inbox, nats_batch, nats_payload
+from . import legacy_inbox, nats_batch, nats_payload, nats_replicas
 from .bus import StateConflict, StateEntry
 from .nats_names import existing_stream
 from .resource_names import legacy_stream_name
@@ -54,13 +54,13 @@ class ScopedStateStore:
                 raise LegacyStateUnowned(
                     f"legacy state requires explicit key ownership: swarm {self._swarm!r} bucket {self._bucket!r}"
                 )
-            await self._root._js.add_stream(
-                name=self._stream,
+            replicas, new_replicas = self._root._config.counts(self._bucket)
+            config = StreamConfig(
                 subjects=[f"{subject(self._swarm, 'state', self._bucket)}.>"],
                 max_msgs_per_subject=HISTORY,
                 metadata={IMPORT_PENDING: "true"} if importing else None,
-                num_replicas=self._root._config.replicas,
             )
+            await nats_replicas.create(self._root._js, replicas, self._stream, config, new_replicas)
 
     async def _may_own(self, state: StreamState) -> bool:
         """Whether the shared bucket may hold entries of this swarm; a read that fails counts as yes, since the hub

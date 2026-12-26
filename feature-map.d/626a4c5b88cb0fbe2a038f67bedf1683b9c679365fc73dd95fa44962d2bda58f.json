@@ -2,18 +2,21 @@
   "id": "gate-runs-on-dev-one-at-a-time",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "The full suite and the promotion run as one dispatched Tests run on dev at a time, started with the CI App token after a green short set, and every job the dev push had runs there. A newer head replaces the waiting run and never the running one. A commit starts no gate while an unfinished one grades a newer commit whose short set passed; a gate of an unproven, older or finished commit holds none back. A gate that lost its runner is cancelled and not run again while a newer gate run is unfinished.",
+  "behaviour": "The full suite and the promotion run as one dispatched Tests run on dev at a time, started with the CI App token after a green short set, and every job the dev push had runs there. A newer head replaces the waiting run and never the running one. A commit starts no gate while an unfinished one grades a newer commit whose short set passed; a gate of an unproven, older or finished commit holds none back. The start job run again after the gate of its commit ended red starts a new gate, and none while that gate is unfinished. A run on dev that CI did not start is refused by admission on every attempt, and the refusal names the way through CI. A gate that lost its runner is cancelled and not run again while a newer gate run is unfinished.",
   "seam": ".github/workflows/test.yml and dev-push.yml, scripts.ci_gate_dispatch.start, scripts.ci_lost_runner.watch",
   "tests": [
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_short_run_starts_the_gate_with_the_app_token",
     "tests/contracts/ci_tiers/test_dev_push.py::test_one_gate_runs_at_a_time_and_only_the_newest_waits",
     "tests/contracts/ci_tiers/test_dev_push.py::test_every_job_the_dev_push_had_runs_on_the_gate",
     "tests/test_ci_gate_dispatch.py::test_a_head_the_gate_already_holds_is_not_graded_twice",
+    "tests/test_ci_gate_dispatch.py::test_the_start_job_run_again_after_a_red_gate_starts_a_new_one",
+    "tests/test_ci_gate_dispatch.py::test_the_start_job_run_again_beside_a_running_gate_starts_no_second_one",
     "tests/test_ci_gate_dispatch.py::test_an_incomplete_or_unknown_action_is_refused",
     "tests/test_ci_gate_dispatch.py::test_an_older_commit_takes_no_place_from_a_gate_of_a_newer_proven_one",
     "tests/test_ci_gate_dispatch.py::test_no_other_gate_holds_a_proven_commit_back",
     "tests/test_ci_lost_runner.py::test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished",
     "tests/swarm/test_gate_newest_proven.py::test_the_waiting_gate_check_passes_and_is_registered",
-    "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_the_waiting_gate_is_not_kept_for_the_newest_proven_commit"
+    "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_the_waiting_gate_is_not_kept_for_the_newest_proven_commit",
+    "tests/contracts/ci_tiers/test_graded_head.py::test_the_admission_ends_a_gate_that_ci_did_not_start_with_its_reason"
   ]
 }

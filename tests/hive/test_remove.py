@@ -12,7 +12,18 @@ import pytest
 from scripts import openbao_kv
 from scripts.handoff import transfers
 from scripts.handoff.transfers import first_next
-from scripts.hive import auth, cli, create, create_github, create_render, join_report, machine, registry, remove
+from scripts.hive import (
+    auth,
+    cli,
+    create,
+    create_github,
+    create_render,
+    handoff_order,
+    join_report,
+    machine,
+    registry,
+    remove,
+)
 from scripts.hive.placement import choose, place_master
 from scripts.inbox import exits
 from scripts.inbox.seats import SeatRegistry
@@ -242,7 +253,8 @@ def _hive(hive_id, **fields):
 
 
 def test_a_draining_hive_takes_no_agent_and_no_master():
-    hives = [_hive("gone", draining="yes", prefer={"eng": 1}), _hive("kept")]
+    login = {"master_login": {"claude": "a"}}
+    hives = [_hive("gone", draining="yes", prefer={"eng": 1}, **login), _hive("kept", **login)]
     assert choose("eng", "claude", "a", "subscription", "r", hives, 1000).hive == "kept"
     assert place_master("claude", "", "r", hives, 1000).hive == "kept"
     assert registry.parse(["draining=yes"]) == {"draining": "yes"}
@@ -914,6 +926,44 @@ def test_a_stopping_hive_with_no_agents_orders_nothing(store: Any, tmp_path: Pat
     assert settled == f"hive {member} drained: every agent handed off, 0 ordered to hand off"
     assert clock.slept == 0
     assert _orders(store, "engineer@1") == []
+
+
+@pytest.mark.feature("master-drain-order")
+def test_a_stopping_hive_counts_the_drain_order_its_agent_already_holds_and_sends_no_second_one(
+    store: Any, tmp_path: Path
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    text = handoff_order.LEAVE.format(hive=member, slug=SLUG)
+    held = InboxStore(store.redis).send(remove.SENDER, "engineer@1", text)
+
+    settled = remove.settle(store, member, 3600, _host(Clock(store, member, 1), Run(), tmp_path))
+
+    assert settled == f"hive {member} drained: every agent handed off, 1 ordered to hand off"
+    assert [(item.id, item.state) for item in _orders(store, "engineer@1")] == [(held.id, "cancelled")]
+
+
+@pytest.mark.feature("master-drain-order")
+@pytest.mark.parametrize(
+    ("sender", "text"),
+    [(remove.SENDER, handoff_order.ORDER), ("ci@7", handoff_order.LEAVE)],
+    ids=["another-text", "another-sender"],
+)
+def test_a_stopping_hive_still_orders_an_agent_whose_open_message_is_no_drain_order(
+    store: Any, tmp_path: Path, sender: str, text: str
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    other = InboxStore(store.redis).send(sender, "engineer@1", text.format(hive=member, slug=SLUG))
+
+    settled = remove.settle(store, member, 3600, _host(Clock(store, member, 1), Run(), tmp_path))
+
+    assert settled == f"hive {member} drained: every agent handed off, 1 ordered to hand off"
+    found = {item.id: item for item in _orders(store, "engineer@1")}
+    assert found.pop(other.id).state == "pending"
+    assert [(item.text, item.state) for item in found.values()] == [
+        (remove.ROLL.format(hive=member, slug=SLUG), "cancelled")
+    ]
 
 
 def _remote(store: Any, member: str, name: str, seat: str, report: dict | None, launched_at: int = 0) -> None:

@@ -1,6 +1,7 @@
 import json
 import subprocess
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -8,7 +9,10 @@ from scripts.swarm import dev_red
 from scripts.swarm.store import PREFIX, RedisStore
 from tests.swarm.test_tick import FakeLedger
 
-ENDPOINT = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
+ENDPOINTS = [
+    f"repos/{{owner}}/{{repo}}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status={conclusion}&per_page=20"
+    for conclusion in ("failure", "success")
+]
 JQ = (
     '.workflow_runs[] | {id, conclusion, head_sha: (((.display_title // "") '
     '| capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha), html_url} | @json'
@@ -49,10 +53,29 @@ def test_latest_reads_finished_dev_push_runs_of_tests_and_takes_the_newest():
     assert dev_red.latest("/repo", gh(runs, calls)) == {"id": 7, "conclusion": "success"}
     assert calls == [
         (
-            ["gh", "api", ENDPOINT, "--jq", JQ],
+            ["gh", "api", endpoint, "--jq", JQ],
             {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60},
         )
+        for endpoint in ENDPOINTS
     ]
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize("newest", ["success", "failure"])
+def test_latest_finds_the_newest_finished_gate_behind_more_skipped_first_attempts_than_a_page_holds(
+    newest: str,
+) -> None:
+    held = [{"id": number, "conclusion": "skipped"} for number in range(300, 100, -1)]
+    gate = {"id": 42, "conclusion": newest}
+    runs = [*held, gate, {"id": 41, "conclusion": "failure"}, {"id": 40, "conclusion": "success"}]
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        query = parse_qs(urlsplit(argv[2]).query)
+        found = [row for row in runs if query["status"][0] in ("completed", row["conclusion"])]
+        page = found[: int(query["per_page"][0])]
+        return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(row) for row in page), "")
+
+    assert dev_red.latest("/repo", run) == gate
 
 
 def test_latest_is_none_without_a_finished_run():
@@ -67,6 +90,37 @@ def test_failing_run_names_the_red_dev_run():
 @pytest.mark.parametrize("runs", [[], [{"id": 42, "conclusion": "success"}, {"id": 41, "conclusion": "failure"}]])
 def test_failing_run_is_none_when_dev_is_not_red(runs):
     assert dev_red.failing_run("/repo", gh(runs, [])) is None
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(
+    ("extra", "promote", "red"),
+    [
+        ([], "success", False),
+        ([], "skipped", True),
+        ([{"name": "lint", "conclusion": "failure"}], "success", True),
+    ],
+)
+def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_is_not_red(
+    extra: list[dict[str, str]], promote: str, red: bool
+) -> None:
+    jobs = [
+        {"name": "mutation-stats (2)", "conclusion": "failure"},
+        {"name": "Gate — Required", "conclusion": "failure"},
+        {"name": "promote / promote", "conclusion": promote},
+        *extra,
+    ]
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "/jobs?" not in argv[2]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"id": 41, "conclusion": "failure"}), "")
+        assert argv[2].endswith("/runs/41/jobs?per_page=50")
+        query = argv[argv.index("--jq") + 1]
+        given = json.dumps({"jobs": jobs})
+        answer = subprocess.run(["jq", "-r", query], input=given, capture_output=True, text=True, check=True)
+        return subprocess.CompletedProcess(argv, 0, answer.stdout, "")
+
+    assert dev_red.failing_run("/repo", run) == (41 if red else None)
 
 
 def test_hold_records_a_run_and_clears_on_none(swarm):
@@ -94,7 +148,7 @@ def test_a_green_dev_run_at_or_after_the_red_one_reopens_the_task_and_comments(s
     assert dev_red.reopen_pass("sw", config, store, ledger, ledger.rows, gh(runs, calls)) == [
         "task t1 reopened, dev Tests passed after the red run that blocked it"
     ]
-    assert [kwargs["cwd"] for _, kwargs in calls] == ["/repo"]
+    assert [kwargs["cwd"] for _, kwargs in calls] == ["/repo", "/repo"]
     assert (ledger.rows["t1"]["state"], ledger.rows["t1"]["claimed_by"]) == ("open", "")
     assert ledger.comments == [("sw", "t1", dev_red.REOPENED, "swarm")]
     assert (

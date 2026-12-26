@@ -52,6 +52,18 @@ def test_a_hook_opens_the_nats_bus_of_its_settings(monkeypatch: pytest.MonkeyPat
     open_bus.assert_called_once_with(CONFIG)
 
 
+@pytest.mark.feature("hook-redis-reuse")
+def test_a_hook_waits_a_second_at_most_and_creates_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://hub:4222")
+    settings = hook_records._settings()
+    assert settings.url == "nats://hub:4222"
+    assert settings.connect_s == hook_records.CONNECT_S
+    assert 0 < hook_records.CONNECT_S <= 1 and 0 < hook_records.ANSWER_S <= 1
+    assert not settings.provision
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
     monkeypatch: pytest.MonkeyPatch, remembered: list[str]

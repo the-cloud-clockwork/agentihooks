@@ -20,13 +20,14 @@ WORK_SECONDS = {
     "tick-pattern-tree": 18,
     "kind-due": 23,
     "coverage-baseline": 46,
-    "mutation-replan": 68,
     "flake-budget": 23,
     "brain-smoke / smoke": 165,
+    "reuse": 25,
+    "writer-lock / inputs": 13,
 }
 FEW_FILES = frozenset({"select", "test-summary"})
 NOT_IN_A_GATE = frozenset({"ledger-load / compare-grade"})
-PINNED_BY_THE_RELEASED_GRADER = frozenset({"reuse", "writer-lock / inputs", "gate-required"})
+PINNED_BY_THE_RELEASED_GRADER = frozenset({"gate-required"})
 
 
 def _jobs(root: Path, file: str, prefix: str = "") -> Iterator[tuple[str, dict[str, Any]]]:

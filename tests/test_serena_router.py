@@ -486,6 +486,106 @@ async def test_eviction_runs_only_after_a_scheduler_signal(monkeypatch):
     pool.evict_idle.assert_awaited_once_with()
 
 
+@pytest.mark.feature("serena-router-idle-loop-survives-errors")
+async def test_a_failed_wait_is_logged_and_its_round_still_evicts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from hooks.serena_router import app
+    from hooks.serena_router.pool import BackendConfig, Pool
+
+    steps: list[str] = []
+
+    async def wait(_delay: float) -> None:
+        steps.append("wait")
+        if steps.count("wait") > 1:
+            raise asyncio.CancelledError
+        raise ModuleNotFoundError("late import")
+
+    async def pause(delay: float) -> None:
+        steps.append(f"pause {delay}")
+
+    async def evict() -> list[Path]:
+        steps.append("evict")
+        return []
+
+    pool = Pool(BackendConfig(command=(sys.executable, str(FAKE))))
+    monkeypatch.setattr(pool, "evict_idle", evict)
+    monkeypatch.setattr(app, "scheduled_wait", wait)
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    with pytest.raises(asyncio.CancelledError):
+        await app._evict_forever(pool)
+    assert steps == ["wait", f"pause {app.EVICT_EVERY_SECONDS}", "evict", "wait"]
+    assert "ModuleNotFoundError: late import" in caplog.text
+
+
+@pytest.mark.feature("serena-router-idle-loop-survives-errors")
+async def test_a_failed_eviction_is_logged_and_the_next_round_evicts(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from hooks.serena_router import app
+    from hooks.serena_router.pool import BackendConfig, Pool
+
+    steps: list[str] = []
+
+    async def wait(_delay: float) -> None:
+        steps.append("wait")
+        if steps.count("wait") > 2:
+            raise asyncio.CancelledError
+
+    async def evict() -> list[Path]:
+        steps.append("evict")
+        if steps.count("evict") == 1:
+            raise RuntimeError("eviction failed")
+        return []
+
+    pool = Pool(BackendConfig(command=(sys.executable, str(FAKE))))
+    monkeypatch.setattr(pool, "evict_idle", evict)
+    monkeypatch.setattr(app, "scheduled_wait", wait)
+    with pytest.raises(asyncio.CancelledError):
+        await app._evict_forever(pool)
+    assert steps == ["wait", "evict", "wait", "evict", "wait"]
+    assert "RuntimeError: eviction failed" in caplog.text
+
+
+@pytest.mark.feature("serena-router-idle-loop-survives-errors")
+async def test_a_cancel_during_an_eviction_ends_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.serena_router import app
+    from hooks.serena_router.pool import BackendConfig, Pool
+
+    evicting = asyncio.Event()
+
+    async def wait(_delay: float) -> None:
+        return None
+
+    async def evict() -> list[Path]:
+        evicting.set()
+        await asyncio.Event().wait()
+        return []
+
+    pool = Pool(BackendConfig(command=(sys.executable, str(FAKE))))
+    monkeypatch.setattr(pool, "evict_idle", evict)
+    monkeypatch.setattr(app, "scheduled_wait", wait)
+    loop = asyncio.create_task(app._evict_forever(pool))
+    await asyncio.wait_for(evicting.wait(), timeout=30)
+    loop.cancel()
+    await asyncio.wait([loop], timeout=30)
+    assert loop.cancelled()
+
+
+@pytest.mark.feature("serena-router-idle-loop-survives-errors")
+async def test_only_a_backend_idle_for_thirty_minutes_is_released(
+    router: tuple[Pool, list[Tool]], repo: dict[str, Path]
+) -> None:
+    pool, _ = router
+    past, inside = await pool.get(repo["a"]), await pool.get(repo["b"])
+    past.last_used -= 30 * 60 + 1
+    inside.last_used -= 29 * 60
+    assert await pool.evict_idle() == [repo["a"]]
+    assert [row["root"] for row in pool.snapshot()] == [str(repo["b"])]
+    assert not past.alive
+    assert inside.alive
+
+
 async def test_app_shutdown_awaits_eviction_cleanup_before_closing_the_pool(monkeypatch):
     from hooks.serena_router import app as router_app
     from hooks.serena_router.pool import BackendConfig, Pool

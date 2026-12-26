@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import mutation_run
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -88,16 +90,16 @@ def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run
 
 def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -> None:
     jobs = _workflow("test.yml")["jobs"]
-    steps = jobs["split"]["steps"]
+    steps = jobs["unit-selected"]["steps"]
     restore = next(s for s in steps if s.get("name") == "Restore latest dev durations")
-    adopt = next(s for s in steps if s.get("name") == "Adopt latest dev durations")
+    adopt = next(s for s in jobs["split"]["steps"] if s.get("name") == "Adopt latest dev durations")
     refresh = jobs["refresh-durations"]
     save = next(s for s in refresh["steps"] if s.get("uses") == "actions/cache/save@v4")
     stage = next(s for s in refresh["steps"] if s.get("name") == "Stage merged durations for the cache")
     assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && " in refresh["if"]
     assert refresh["steps"].index(stage) == refresh["steps"].index(save) - 1
-    assert restore["uses"] == "actions/cache/restore@v4"
-    assert steps.index(restore) == steps.index(adopt) - 1
+    assert restore["uses"] == "./.github/actions/retry-cache"
+    assert steps[steps.index(restore) + 1]["name"] == "Adopt latest dev durations"
     assert "restore-keys" not in restore["with"]
     assert restore["with"]["path"] == save["with"]["path"] == "~/dev-durations"
     assert save["with"]["key"] == "durations-merged-${{ github.event.inputs.head || github.sha }}"
@@ -105,12 +107,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     assert restore["with"]["key"] == "${{ needs." + producer + ".outputs.key }}"
     assert restore["if"] == f"needs.{producer}.outputs.key != ''"
     assert restore["with"]["fail-on-cache-miss"] is True
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission"],
-        ["select", "reuse", "admission"],
-        ["select", "reuse", "admission", "queue-order"],
-        ["test-count", "select", "reuse", "admission"],
-    )
+    assert jobs["split"]["needs"] == ["admission"]
     lookup = next(s for s in jobs.get("durations", jobs["select"])["steps"] if s.get("id") == "stored")
     assert {key: jobs.get("durations", jobs["select"])["outputs"][key] for key in ("key", "queued", "base")} == {
         "key": "${{ steps.stored.outputs.cache-matched-key }}",
@@ -144,7 +141,7 @@ MEASURED = (
 @pytest.mark.feature("gate-mutation-splits-on-measured-durations")
 @pytest.mark.parametrize("name", ["mutation-plan", "mutation-shard"])
 def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(name: str) -> None:
-    steps = _workflow("test.yml")["jobs"][name]["steps"]
+    steps = mutation_run.jobs()[name]["steps"]
     names = [step.get("name") for step in steps]
     restore = steps[names.index("Restore latest dev durations")]
     adopt = steps[names.index("Adopt latest dev durations")]
@@ -164,7 +161,7 @@ def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(
 
 @pytest.mark.feature("gate-mutation-splits-on-measured-durations")
 def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched() -> None:
-    jobs = _workflow("test.yml")["jobs"]
+    jobs = mutation_run.jobs()
     plan = jobs["mutation-plan"]["steps"]
     lookup = next(step for step in plan if step.get("name") == "Restore latest dev durations")
     assert lookup["id"] == "durations"

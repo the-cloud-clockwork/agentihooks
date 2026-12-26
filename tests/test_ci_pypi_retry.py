@@ -14,6 +14,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import mutation_run
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 RETRY = ROOT / ".github/scripts/pypi-retry.sh"
@@ -379,55 +381,37 @@ def test_every_unit_install_tries_the_runner_wheelhouse_offline_before_pypi(job:
     assert offline < retry
 
 
-def _mutation_installs():
-    installs = {}
-    for workflow, names in (
-        (
-            "test.yml",
-            (
-                "mutation-plan",
-                "mutation-stats",
-                "mutation-refine",
-                "mutation-probe",
-                "mutation-replan",
-                "mutation-shard",
-            ),
-        ),
-    ):
-        jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
-        for name in names or jobs:
-            for step in jobs[name].get("steps", []):
-                for line in step.get("run", "").splitlines():
-                    if "pip install" in line:
-                        installs.setdefault((workflow, name, step["name"]), []).append(line.strip())
+def _mutation_installs() -> dict[tuple[str, str], list[str]]:
+    installs: dict[tuple[str, str], list[str]] = {}
+    for name, job in mutation_run.jobs().items():
+        for step in job["steps"]:
+            for line in step.get("run", "").splitlines():
+                if "pip install" in line:
+                    installs.setdefault((name, step["name"]), []).append(line.strip())
     return installs
 
 
 def test_every_mutation_dependency_install_runs_uv_through_the_retry():
     installs = _mutation_installs()
-    assert {key[:2] for key in installs} >= {
-        ("test.yml", "mutation-plan"),
-        ("test.yml", "mutation-stats"),
-        ("test.yml", "mutation-refine"),
-        ("test.yml", "mutation-probe"),
-        ("test.yml", "mutation-replan"),
-        ("test.yml", "mutation-shard"),
+    assert {job for job, _ in installs} >= {
+        "mutation-plan",
+        "mutation-stats",
+        "mutation-refine",
+        "mutation-probe",
+        "mutation-replan",
+        "mutation-shard",
     }
-    helper = {"test.yml": 'bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh"'}
-    for (workflow, job, _), lines in installs.items():
+    helper = 'bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh"'
+    for (job, _), lines in installs.items():
         for line in lines:
-            assert line.startswith(f'{helper[workflow]} "Install dependencies" -- uv pip install --system '), (
-                workflow,
-                job,
-                line,
-            )
+            assert line.startswith(f'{helper} "Install dependencies" -- uv pip install --system '), (job, line)
 
 
 @pytest.mark.parametrize(
     "job", ["mutation-plan", "mutation-stats", "mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard"]
 )
 def test_mutation_jobs_take_the_retry_helper_from_the_workflow_revision(job: str) -> None:
-    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
+    steps = mutation_run.jobs()[job]["steps"]
     names = [step.get("name") for step in steps]
     take = steps[names.index("Take the helper scripts from the workflow revision")]
     install = steps[names.index("Install dependencies")]
@@ -468,7 +452,7 @@ def test_a_head_that_predates_the_helper_still_runs_it_from_the_workflow_revisio
     git(origin, "add", ".")
     git(origin, "commit", "-qm", "workflow revision")
     workflow_sha = git(origin, "rev-parse", "HEAD").strip()
-    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]["steps"]
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
     take = next(s for s in steps if s.get("name") == "Take the helper scripts from the workflow revision")
     install = next(s for s in steps if s.get("name") == "Install dependencies")
     runner_temp = tmp_path / "runner"

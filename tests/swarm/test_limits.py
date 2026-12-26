@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from dataclasses import asdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -123,6 +123,19 @@ def test_past_the_deadline_a_master_starts_no_builder_until_it_started_an_expert
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(builder)))
     assert guard.main() == 0
     assert capsys.readouterr().out == guard.BROKEN.format(error="division by zero") + "\n"
+
+
+@pytest.mark.feature("order-time-limits")
+def test_the_listing_says_since_when_an_expert_is_on_a_passed_limit() -> None:
+    limits.hold("sw", ORDER, NOW + timedelta(hours=1), NOW)
+    late = NOW + timedelta(hours=8)
+    assert limits.status("sw", late) == f'{limits.STATUS}\n{LINE}, 7 h 0 min LATE. His words: "{ORDER}"'
+    started = (NOW + timedelta(hours=1, minutes=3)).astimezone(timezone(timedelta(hours=2)))
+    assert limits.refusal("sw", started, expert=True) == ""
+    worked = f'{LINE}, 7 h 0 min LATE, an expert is on it since 2026-12-22 10:25 UTC. His words: "{ORDER}"'
+    assert limits.status("sw", late) == limits.told("sw", None, late) == f"{limits.STATUS}\n{worked}"
+    assert ', an expert is on it since 2026-12-22 10:25 UTC. His words: "' in limits.block("sw")
+    assert limits.notices("sw", late) == []
 
 
 @pytest.mark.feature("order-time-limits")

@@ -18,6 +18,7 @@ import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from tests import mutation_run
 from tests.carried_jobs import carried
 from tests.swarm.hold_discovery import tracked
 
@@ -188,8 +189,7 @@ def _named_steps(job: dict[str, Any]) -> tuple[list[dict[str, Any]], list[str | 
 
 @pytest.mark.parametrize("job", ["mutation-plan", "mutation-stats", "mutation-shard"])
 def test_protected_mutation_jobs_install_with_no_branch_lock(tmp_path: Path, job: str) -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    steps, names = _named_steps(workflow["jobs"][job])
+    steps, names = _named_steps(mutation_run.jobs()[job])
     export = steps[names.index("Take the helper scripts from the workflow revision")]["run"]
     install = steps[names.index("Install dependencies")]["run"]
     trusted = tmp_path / "workflow"
@@ -217,7 +217,7 @@ export -f uv
 
 @pytest.mark.parametrize("job", ["mutation-stats", "mutation-shard"])
 def test_mutation_jobs_keep_the_head_lock_when_the_head_has_one(tmp_path: Path, job: str) -> None:
-    steps, names = _named_steps(yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][job])
+    steps, names = _named_steps(mutation_run.jobs()[job])
     install = steps[names.index("Install dependencies")]["run"]
     helper = tmp_path / "workflow/.github/scripts/pypi-retry.sh"
     helper.parent.mkdir(parents=True)
@@ -1178,20 +1178,24 @@ PINNED_TOOL_STEPS = {
         "packaging",
         "pyyaml",
     ),
-    (".github/workflows/test.yml", "mutation-plan", "Install dependencies"): ("mutmut", "pytest", "pyyaml", "tomlkit"),
-    (".github/workflows/test.yml", "mutation-refine", "Install dependencies"): (
+    (".github/workflows/proofs.yml", "mutation-plan", "Install dependencies"): (
         "mutmut",
         "pytest",
         "pyyaml",
         "tomlkit",
     ),
-    (".github/workflows/test.yml", "mutation-replan", "Install dependencies"): (
+    (".github/workflows/proofs.yml", "mutation-refine", "Install dependencies"): (
         "mutmut",
         "pytest",
         "pyyaml",
         "tomlkit",
     ),
-    (".github/workflows/test.yml", "select", "Install admission ruff"): ("ruff",),
+    (".github/workflows/proofs.yml", "mutation-replan", "Install dependencies"): (
+        "mutmut",
+        "pytest",
+        "pyyaml",
+        "tomlkit",
+    ),
     (".github/workflows/test.yml", "sonar", "Install coverage"): ("coverage", "pyyaml"),
 }
 

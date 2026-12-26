@@ -1,0 +1,207 @@
+"""The dependency recorder marks a test only for what it does that the record cannot follow."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def marks(root: Path, modules: dict[str, str], **environment: str) -> dict[str, list[tuple[str, str]]]:
+    """Run the modules in a nested session under the recorder and return each test's marks as kind and origin."""
+    for name, text in modules.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+    out = root / "inputs"
+    tests = [name for name in modules if Path(name).name.startswith("test_")]
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "tests.dep_inputs", "-p", "no:cacheprovider", *tests],
+        cwd=root,
+        env={**os.environ, "PYTHONPATH": str(ROOT), "DEP_INPUTS_DIR": str(out), "PYTEST_ADDOPTS": "", **environment},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
+    assert all(line["escapes"] is bool(line.get("reasons")) for line in lines)
+    return {
+        line["test"].split("::")[1]: [(kind, origin) for kind, origin, _ in line.get("reasons", ())] for line in lines
+    }
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_module_that_only_imports_importlib_marks_nothing(tmp_path: Path) -> None:
+    assert marks(
+        tmp_path,
+        {
+            "helper.py": "import importlib\nimport importlib.util\nfrom importlib import metadata\nVALUE = 1\n",
+            "test_sample.py": "import helper\ndef test_reads():\n    assert helper.VALUE == 1\n",
+        },
+    ) == {"test_reads": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_module_loaded_by_a_name_written_in_the_code_is_followed_without_a_mark(tmp_path: Path) -> None:
+    modules = {
+        "data.txt": "x",
+        "target.py": "from pathlib import Path\nTEXT = Path('data.txt').read_text()\n",
+        "test_sample.py": (
+            "import importlib\n"
+            "def test_first():\n    assert importlib.import_module('target').TEXT == 'x'\n"
+            "def test_again():\n    assert importlib.import_module('target').TEXT == 'x'\n"
+        ),
+    }
+    assert marks(tmp_path, modules) == {"test_first": [], "test_again": []}
+    [report] = (tmp_path / "inputs").glob("*.jsonl")
+    assert [json.loads(line)["files"] for line in report.read_text().splitlines()] == [["data.txt"], ["data.txt"]]
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+@pytest.mark.parametrize(
+    "load",
+    [
+        "importlib.import_module('tar' + part)",
+        "importlib.util.spec_from_file_location('tar' + part, 'target.py')",
+        "importlib.reload(importlib.import_module('target'))",
+        "runpy.run_path('tar' + part + '.py')",
+        "runpy.run_module('tar' + part)",
+        "pkgutil.resolve_name('tar' + part + ':VALUE')",
+    ],
+)
+def test_each_test_that_loads_a_module_by_a_computed_name_keeps_its_mark(tmp_path: Path, load: str) -> None:
+    modules = {
+        "target.py": "VALUE = 1\n",
+        "test_sample.py": (
+            "import importlib, importlib.util, pkgutil, runpy\n"
+            f"def loaded(part):\n    return {load}\n"
+            "def test_first():\n    assert loaded('get')\n"
+            "def test_cached():\n    assert loaded('get')\n"
+            "def test_other():\n    pass\n"
+        ),
+    }
+    mark = ("importlib", "test_sample.py")
+    assert marks(tmp_path, modules) == {"test_first": [mark], "test_cached": [mark], "test_other": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_name_written_beside_a_computed_load_does_not_hide_its_mark(tmp_path: Path) -> None:
+    modules = {
+        "target.py": "VALUE = 1\n",
+        "test_sample.py": (
+            "import importlib\nfrom unittest import mock\n"
+            "def loaded(name):\n"
+            "    label = 'target.VALUE'\n"
+            "    return label and importlib.import_module(name)\n"
+            "def test_beside():\n    assert loaded('target')\n"
+            "def test_patched():\n    with mock.patch('target.VALUE', 2):\n        pass\n"
+        ),
+    }
+    assert marks(tmp_path, modules) == {"test_beside": [("importlib", "test_sample.py")], "test_patched": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_computed_load_at_import_marks_the_importers_of_that_module_alone(tmp_path: Path) -> None:
+    modules = {
+        "target.py": "VALUE = 1\n",
+        "loader.py": "import importlib\nVALUE = importlib.import_module('tar' + 'get'.lower()).VALUE\n",
+        "plain.py": "VALUE = 1\n",
+        "test_first.py": "import loader, plain\ndef test_first():\n    assert loader.VALUE == plain.VALUE\n",
+        "test_later.py": "import loader\ndef test_later():\n    assert loader.VALUE\n",
+        "test_plain.py": "import plain\ndef test_plain():\n    assert plain.VALUE\n",
+    }
+    mark = ("importlib", "loader.py")
+    assert marks(tmp_path, modules) == {"test_first": [mark], "test_later": [mark], "test_plain": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_test_that_starts_a_process_keeps_its_mark(tmp_path: Path) -> None:
+    script = (
+        "import subprocess, sys\n"
+        "def test_starts():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def test_plain():\n    pass\n"
+    )
+    assert marks(tmp_path, {"test_sample.py": script}) == {
+        "test_starts": [("subprocess.Popen", "test_sample.py")],
+        "test_plain": [],
+    }
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_test_that_reads_outside_the_repository_keeps_its_mark(tmp_path: Path) -> None:
+    root = tmp_path / "repository"
+    (tmp_path / "outside.txt").write_text("x")
+    (tmp_path / "scratch").mkdir()
+    script = (
+        "import os\nfrom pathlib import Path\n"
+        "def test_outside():\n    assert Path('../outside.txt').read_text()\n"
+        "def test_scratch(tmp_path):\n"
+        "    (tmp_path / 'own.txt').write_text('x')\n    assert (tmp_path / 'own.txt').read_text()\n"
+        "def test_system():\n    assert Path('/proc/self/stat').read_text() and Path(os.__file__).read_text()\n"
+    )
+    assert marks(root, {"test_sample.py": script}, TMPDIR=str(tmp_path / "scratch")) == {
+        "test_outside": [("read.outside", "test_sample.py")],
+        "test_scratch": [],
+        "test_system": [],
+    }
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+@pytest.mark.parametrize("listed", ["os.listdir('pages')", "list(Path('pages').iterdir())", "glob.glob('pages/*')"])
+def test_a_listed_repository_folder_is_recorded_by_name_without_a_mark(tmp_path: Path, listed: str) -> None:
+    root = tmp_path / "repository"
+    modules = {
+        "pages/one.md": "x",
+        "lister.py": "from pathlib import Path\nNAMES = list(Path('.').glob('*.md'))\n",
+        "test_sample.py": (
+            "import glob, os\nfrom pathlib import Path\n"
+            f"def test_lists():\n    assert {listed}\n"
+            "def test_own(tmp_path):\n    assert os.listdir(tmp_path) == []\n"
+            "def test_imports():\n    import json.tool\n"
+            "def test_descriptor():\n    held = os.open('pages', os.O_RDONLY)\n    assert os.listdir(held)\n"
+        ),
+        "test_module.py": "import lister\ndef test_module():\n    assert lister.NAMES == []\n",
+    }
+    assert marks(root, modules, TMPDIR=str(tmp_path)) == {
+        "test_lists": [],
+        "test_own": [],
+        "test_imports": [],
+        "test_descriptor": [("listing", "test_sample.py")],
+        "test_module": [],
+    }
+    [report] = (root / "inputs").glob("*.jsonl")
+    files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
+    assert (files["test_lists"], files["test_module"], files["test_own"]) == (["pages/"], ["./"], [])
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_failed_look_at_a_file_the_harness_writes_marks_nothing(tmp_path: Path) -> None:
+    looks = [
+        "Path('reused.json').is_file()",
+        "Path('durations.json').exists()",
+        "os.path.exists('__editable__.sample-1.finder.__path_hook__')",
+        "os.path.exists('.hypothesis')",
+        "os.path.exists('<string>')",
+        "pkgutil.extend_path(['pages'], 'sample')",
+    ]
+    script = "import os, pkgutil\nfrom pathlib import Path\n" + "".join(
+        f"def test_look{number}():\n    {look}\n" for number, look in enumerate(looks)
+    )
+    found = marks(tmp_path, {"test_sample.py": script + "def test_missing():\n    Path('absent.json').exists()\n"})
+    assert found.pop("test_missing") == [("read.failed:absent.json", "test_sample.py")]
+    assert found == {f"test_look{number}": [] for number in range(len(looks))}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_pattern_that_only_names_the_import_function_marks_nothing(tmp_path: Path) -> None:
+    modules = {
+        "pattern.py": "import re\nLAUNCH = re.compile(r'\\b(?:eval|__import__)\\b')\n",
+        "caller.py": "NAME = __import__('json').__name__\n",
+        "test_pattern.py": "import pattern\ndef test_pattern():\n    assert pattern.LAUNCH\n",
+        "test_caller.py": "import caller\ndef test_caller():\n    assert caller.NAME\n",
+    }
+    assert marks(tmp_path, modules) == {"test_pattern": [], "test_caller": [("__import__", "caller.py")]}

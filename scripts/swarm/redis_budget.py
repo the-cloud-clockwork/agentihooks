@@ -1,12 +1,9 @@
-"""A tick step's Redis budget: each call waits at most CALL_TIMEOUT_S, and once the step's seconds are spent every
-further call refuses, so a stalled Redis holds the step for its budget and one call, never longer. A step that saves
-its state after a spent budget does so on the capped client, one more call of at most CALL_TIMEOUT_S."""
+"""A tick step's store budget: once the step's seconds are spent every further call refuses, so a store that answers
+slowly holds the step for its budget and one call, never longer. A step that saves its state after a spent budget does
+so on the client itself, one more call."""
 
 import copy
 import time
-from typing import Any
-
-CALL_TIMEOUT_S = 5
 
 
 class Spent(Exception):
@@ -31,26 +28,6 @@ class Budget:
             return attr(*args, **kwargs)
 
         return call
-
-
-def capped(client: Any) -> Any:
-    from redis import ConnectionPool, Redis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    from scripts.storage import redis_backend
-
-    redis_backend.adopt()
-    if type(client) is not Redis:
-        return client
-    pool = client.connection_pool
-    options = pool.connection_kwargs | {"socket_timeout": CALL_TIMEOUT_S, "retry": Retry(NoBackoff(), 0)}
-    return Redis(connection_pool=ConnectionPool(connection_class=pool.connection_class, **options))
-
-
-def release(client, source) -> None:
-    if client is not source:
-        client.connection_pool.disconnect()
 
 
 def bounded(store, budget: Budget):

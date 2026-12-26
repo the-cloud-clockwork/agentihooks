@@ -253,7 +253,7 @@ def test_status_names_the_user_bundle_only_when_one_is_linked(trees, monkeypatch
     bundles.link(root)
 
     def report():
-        with patch("hooks._redis.get_redis", return_value=None):
+        with patch("scripts.swarm.store.shared_client", return_value=None):
             results = status_checker.run_all_checks()
         return results["profile"], status_checker.format_cli(results)
 

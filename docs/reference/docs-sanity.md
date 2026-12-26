@@ -7,7 +7,7 @@ nav_order: 78
 # Docs sanity check
 
 Public docs and evidence use placeholders and documentation values only. The
-docs sanity check enforces that on every pull request and in the merge queue.
+docs sanity check enforces that on every push to `dev` and in the full gate.
 It is project agnostic: one standard library Python script that any
 repository can run.
 
@@ -61,16 +61,24 @@ python scripts/docs_sanity.py --keywords-env DOCS_SANITY_KEYWORDS docs
 
 ## In this repository
 
-The lint job of the Tests workflow scans `docs`, `evidence`, `changelog.d` and
-`README.md` on every pull request into dev, with the private keywords from the
-`DOCS_SANITY_KEYWORDS` secret and the baseline in `tests/DOCS_SANITY_BASELINE.json`.
-It runs the scanner and reads the baseline from the protected grader checkout
-of the base branch, so a pull request can neither weaken the rules that grade
-it nor raise its own allowance; only while the base lacks the scanner does it run the pull request's
-own copy. A red scan turns the lint job red, which `Gate — Required`, the
-check the dev ruleset requires, refuses. Fork pull requests get no secrets, so
-only the built in rules run for them. Workflow, chart and deployment files
-that must carry real addresses are not scanned.
+Two jobs run the check, both with the private keywords of the
+`DOCS_SANITY_KEYWORDS` secret:
+
+- The `private-words` job of a push to `dev` scans the files under `docs`,
+  `evidence` and `changelog.d` and the root `README.md` that changed since the
+  last green short run. It takes the scanner and the baseline
+  `tests/DOCS_SANITY_BASELINE.json` from that base, so a push can neither weaken
+  the rules that grade it nor raise its own allowance. A hit turns the
+  short set red. No other job of the push gets the secret. A run that is not
+  admitted to our own machines does not get it either. Without the secret only
+  the built in rules run, and the job says so in a warning.
+- The lint job of the full gate, the Tests workflow, scans all of those files.
+  It takes the scanner and the baseline from the protected grader checkout of
+  the base; only while the base lacks the scanner does it run the graded
+  commit's own copy. A red scan turns the lint job red.
+
+Workflow, chart and deployment files that must carry real addresses are not
+scanned.
 
 ## Troubleshooting
 

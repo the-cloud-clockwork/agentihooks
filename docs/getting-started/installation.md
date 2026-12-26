@@ -51,7 +51,7 @@ uv venv .venv
 uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 ```
 
-The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `redis`, `pyyaml`, `playwright`, and others.
+The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `pyyaml`, `playwright`, and others.
 
 Verify:
 
@@ -79,7 +79,7 @@ This single command:
 6. Symlinks `~/.claude/CLAUDE.md` to the chosen profile's `CLAUDE.md` (at profile root)
 7. Installs MCPs (agentihooks + bundle `.claude/.mcp.json` + profile `.claude/.mcp.json`)
 8. Reconciles the managed-MCP ledger in `~/.claude.json` — removes servers agentihooks installed on a prior run but that are no longer defined in any profile/bundle source (servers you added by hand are preserved; run `agentihooks prune` to sweep genuine cruft)
-10. Installs the `agentihooks` CLI globally via `uv tool install --editable .[nats]`
+10. Installs the `agentihooks` CLI globally via `uv tool install --editable .[nats]`, with the package of each linked profile that [offers a connector](../reference/connectors.md#keeping-its-package-installed)
 11. Writes a managed bashrc block (`agentienv` function + `agenti` alias)
 
 The install is **idempotent** -- re-running is safe. Settings are only backed up on the first run.

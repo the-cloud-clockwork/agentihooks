@@ -1,0 +1,31 @@
+{
+  "id": "every-master-claude-ai-route",
+  "origin": "operator",
+  "operator_words": "All my masters now will run there no exceptions. And all the nasters will use the same claude-ai not token. All masters uses interactive login. Period.",
+  "ordered_at": "2026-12-07",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat",
+  "behaviour": "Every Claude master, the front door and master 2, 3 and up alike, launches and resumes with the claude ai route, whatever route its task orders, whatever account its record names and however spent the declared master account is; its record says interactive and desires interactive. A login that is missing, spent or refused refuses the launch, never a token. In a swarm that holds for a master lane on any profile. A master nothing names a harness for runs Claude only where a claude ai login is stored, so a machine with Codex accounts alone still starts its master on Codex. By init-agent a named Claude launch under the master profile is forced the same way, while an unnamed launch, a launch under another profile and Codex keep their route and a slave takes the login of its master by slave-on-master-login. No worker seat is held for the successor of a master pinned to the declared account. A backend master reopens only while a stored login has room, and the live check fails for any live Claude master on no stored login.",
+  "seam": "front_door_route.check through init_agent and HerdrRuntime.spawn and resume, HerdrRuntime._route_kind, swarm.resume.blocker, routing.claude_ai.launch_claude and feature_checks.front_door_login",
+  "tests": [
+    "tests/swarm/test_every_master_route.py::test_every_named_claude_launch_under_the_master_profile_takes_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_slave_an_unnamed_launch_another_profile_and_codex_keep_their_route",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_spawns_on_the_login_whatever_route_its_task_orders",
+    "tests/swarm/test_every_master_route.py::test_a_spent_declared_account_never_moves_a_master_to_a_token",
+    "tests/swarm/test_every_master_route.py::test_a_master_with_no_harness_named_runs_claude_only_where_a_login_is_stored",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_recorded_on_a_token_resumes_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_reopens_only_while_a_stored_login_has_room",
+    "tests/swarm/test_every_master_route.py::test_only_a_launch_with_an_agent_name_claims_the_master_slot",
+    "tests/swarm/test_every_master_route.py::test_a_live_backend_master_on_no_stored_login_fails_the_live_check",
+    "tests/swarm/test_interactive_routes.py::test_every_claude_master_seat_takes_the_login_route",
+    "tests/swarm/test_every_master_route.py::test_a_quota_handoff_leaves_a_launch_bound_to_the_login_where_it_is",
+    "tests/swarm/test_every_master_route.py::test_a_master_profile_on_another_lane_resumes_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_master_with_no_open_account_still_starts_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_no_other_lane_gets_a_harness_it_was_not_given"
+  ],
+  "semgrep_rule": "feature-master-no-token-route",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.front_door_login"
+  ]
+}

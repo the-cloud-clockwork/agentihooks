@@ -46,19 +46,23 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
     assert steps[0] == {
         "uses": "actions/checkout@v4",
         "env": {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "60"},
-        "with": {"ref": "${{ github.event.inputs.head || github.sha }}", "fetch-depth": 0, "filter": "blob:none"},
+        "with": {
+            "ref": "${{ github.event.inputs.head || github.sha }}",
+            "fetch-depth": 2147483647,
+            "filter": "blob:none",
+        },
     }
     assert _jobs()["gates"]["steps"][0] == _jobs()["charts"]["steps"][0] == steps[0]
-    assert steps[1] == {"name": "Set up Python", "uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}}
-    assert [step.get("name") for step in steps[2:]] == [
+    assert steps[2] == {"name": "Set up Python", "uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}}
+    assert [step.get("name") for step in steps[3:]] == [
         "Install Semgrep",
         "Install PyYAML",
         "Check out the protected grader",
         "Resolve the merge base of the head and the base",
         "Scan own rules and new findings in parallel",
     ]
-    assert steps[2]["env"] == {"SEMGREP_VERSION": "1.177.0"}
-    assert steps[3] == {
+    assert steps[3]["env"] == {"SEMGREP_VERSION": "1.177.0"}
+    assert steps[4] == {
         "name": "Install PyYAML",
         "run": "python -m pip install --constraint .github/ci-tools/semgrep.lock pyyaml==6.0.2",
     }
@@ -86,11 +90,37 @@ def test_the_gates_before_the_scan_run_in_their_own_job_beside_the_scan() -> Non
     """
     jobs = _jobs()
     scan, gates = jobs["scan"], jobs["gates"]
-    assert gates["steps"][:5] == scan["steps"][:5]
-    assert [step.get("name") for step in gates["steps"][5:]] == GATE_STEPS
+    assert gates["steps"][:6] == scan["steps"][:6]
+    assert [step.get("name") for step in gates["steps"][6:]] == GATE_STEPS
     assert "needs" not in gates and "needs" not in scan
     assert {key: gates[key] for key in ("runs-on", "env")} == {key: scan[key] for key in ("runs-on", "env")}
     assert gates["timeout-minutes"] * 60 >= 161 + 132 + 45
+
+
+@pytest.mark.feature("lab-semgrep-steps-without-network")
+@pytest.mark.parametrize(
+    ("missing", "installs"),
+    [("0", []), ("1", ["-m pip install --constraint .github/test-requirements.lock pytest==9.1.1"])],
+    ids=["present", "missing"],
+)
+def test_the_source_guard_step_installs_pytest_only_where_it_is_missing(
+    tmp_path: Path, missing: str, installs: list[str]
+) -> None:
+    name = "Ledger load CPU source guard detects faults and accepts separate processes"
+    step = next(step for step in _jobs()["gates"]["steps"] if step.get("name") == name)
+    stub = tmp_path / "python"
+    stub.write_text('#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\n[[ "$1" != -c ]] || exit "$MISSING"\n')
+    stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STUBS": str(tmp_path), "MISSING": missing}
+
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "-c import pytest",
+        *installs,
+        "-m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py",
+    ]
 
 
 PARALLEL = "Scan own rules and new findings in parallel"
@@ -351,6 +381,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/parametrize-id-carries-interpreter-path.yml",
         ".semgrep-incidents/fake-server-close-read-ignores-reset.yml",
         ".semgrep-incidents/chart-grader-copy-keeps-source-modes.yml",
+        ".semgrep-incidents/test-clock-read-at-load.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -592,6 +623,21 @@ def test_unbounded_read_rule_covers_tick_code_and_lists_each_exception_with_a_ta
     fixture = (_ROOT / ".semgrep/tick-unbounded-read.test.py").read_text()
     assert fixture.count("# ruleid: tick-unbounded-store-read") == 12
     assert fixture.count("# ok: tick-unbounded-store-read") == 10
+
+
+@pytest.mark.feature("check-https-address")
+def test_no_fresh_session_check_holds_an_invented_plain_http_address() -> None:
+    path = _ROOT / ".semgrep/features/check-https-address.yml"
+    (rule,) = yaml.safe_load(path.read_text())["rules"]
+    fixture = path.with_suffix(".test.py")
+    assert rule["id"] == "feature-check-https-address"
+    assert rule["severity"] == "ERROR"
+    assert rule["paths"] == {"include": ["/scripts/feature_checks/**", fixture.name]}
+    refused = re.compile(rule["pattern-regex"])
+    folder = _ROOT / "scripts/feature_checks"
+    checks = sorted(path for path in folder.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+    assert checks
+    assert [check.name for check in checks if refused.search(check.read_text())] == []
 
 
 def test_ledger_write_rules_carry_no_exceptions() -> None:

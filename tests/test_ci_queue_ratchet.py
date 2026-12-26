@@ -95,8 +95,7 @@ def test_a_merge_group_whose_lost_shards_were_rerun_is_graded_on_the_rerun_legs(
     ratchet = workflow["coverage-ratchet"]
     recovered = {"!cancelled()": "1 == 1", "needs.unit.result": f"'{original}'", "needs.unit-rerun.result": "'success'"}
     assert _holds(ratchet["if"], recovered | {"github.event_name": "'merge_group'"})
-    for event in ("'push'", "'workflow_dispatch'"):
-        assert not _holds(ratchet["if"], recovered | {"github.event_name": event})
+    assert not _holds(ratchet["if"], recovered | {"github.event_name": "'push'"})
     assert "unit-rerun" in ratchet["needs"] and workflow["unit-rerun"]["steps"] == workflow["unit"]["steps"]
     [upload] = [
         step for step in workflow["unit-rerun"]["steps"] if step.get("name") == "Upload the executed lines summary"
@@ -108,6 +107,35 @@ def test_a_merge_group_whose_lost_shards_were_rerun_is_graded_on_the_rerun_legs(
     assert ci_gate_queue.verify(jobs, [2, 7], lost=lambda job: True)
     assert _summary_passes(original, "success", "success", "success")
     assert not _summary_passes(original, "success", "success", "skipped")
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("event", "unit", "runs"),
+    [
+        ("workflow_dispatch", "success", True),
+        ("workflow_dispatch", "failure", True),
+        ("workflow_dispatch", "cancelled", False),
+        ("workflow_dispatch", "skipped", False),
+        ("merge_group", "failure", False),
+        ("push", "failure", False),
+        ("pull_request", "failure", False),
+    ],
+)
+def test_a_dispatched_run_with_a_red_shard_is_graded_and_never_passes(event: str, unit: str, runs: bool) -> None:
+    ratchet = _ratchet()
+    states = {
+        "!cancelled()": "1 == 1",
+        "github.event_name": f"'{event}'",
+        "needs.unit.result": f"'{unit}'",
+        "needs.unit-rerun.result": "'skipped'",
+    }
+    assert _holds(ratchet["if"], states | {"needs.select.result": "'success'"}) == runs
+    assert _holds(ratchet["if"], states | {"needs.select.result": "'failure'"}) == (runs and unit == "success")
+    [beside] = [step for step in ratchet["steps"] if step.get("name") == "Name the lost lines beside the red shards"]
+    assert beside["run"].rstrip().endswith("\nexit 1")
+    assert "||" not in beside["run"]
+    assert "continue-on-error" not in beside
 
 
 @pytest.mark.feature("coverage-ratchet-refuses-a-queue-entry-before-it-merges")

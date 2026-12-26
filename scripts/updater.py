@@ -11,6 +11,8 @@ import urllib.request
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 
+from scripts import tool_deps
+
 PACKAGE = "agentihooks"
 PYPI_JSON = f"https://pypi.org/pypi/{PACKAGE}/json"
 
@@ -88,7 +90,7 @@ def install_mode(source_checkout: bool = False) -> str:
 
 def upgrade_command(mode: str, index_url: str | None = None) -> list[str]:
     if mode == "uv-tool":
-        cmd = ["uv", "tool", "install", "--force", f"{PACKAGE}[nats]"]
+        cmd = ["uv", "tool", "install", "--force", f"{PACKAGE}[nats]", *tool_deps.connector_packages()]
         if index_url:
             cmd += ["--index-url", index_url]
         return cmd

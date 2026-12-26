@@ -1,6 +1,6 @@
 """A ledger watch on a remote host, such as a hive worker, reads the ledger in process over the shared database as every
-other non browser read does, so it fetches no agent token and sends the hive member's Redis login no command its ACL
-refuses."""
+other non browser read does, so it fetches no agent token and sends the hive member's login no read of the credential
+store."""
 
 import sys
 import types
@@ -12,9 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.hive import auth
-from scripts.swarm.keyspace import ROOT
 from scripts.swarm_ledger import storage, watch_ledger
-from tests.hive import member_login as rights
 
 NAME = "engineer@323133-0901"
 OTHER = "engineer@323133-0902"
@@ -28,38 +26,11 @@ CONTENT = {
     "overview": "o",
     "phases": [{"title": "Watch", "description": "d"}, {"title": "Read", "description": "d"}],
 }
-READS = frozenset({"GET", "HGET", "HMGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "TTL"})
 CREDENTIAL_STORE = f"{auth.PREFIX}:state:credentials:current"
 
 
 class Stopped(Exception):
     """Ends the watch from its pause, since a watch runs until it is stopped."""
-
-
-def member_login(server: Any, admin: Any, member_id: str) -> Any:
-    """A Redis login holding the hive member grant; fakeredis drops %R~ selectors, so reads of the swarm keyspace
-    the grant allows go through the admin login and every other command meets the member ACL."""
-    import fakeredis
-
-    class Member(fakeredis.FakeRedis):
-        def execute_command(self, *args: Any, **options: Any) -> Any:
-            if str(args[0]).upper() in READS and len(args) > 1 and str(args[1]).startswith(f"{ROOT}:"):
-                return admin.execute_command(*args, **options)
-            return super().execute_command(*args, **options)
-
-    user = f"hive-{member_id}"
-    admin.acl_setuser(
-        user,
-        enabled=True,
-        nopass=True,
-        reset=True,
-        categories=rights.CATEGORIES,
-        keys=rights.keys(member_id),
-        channels=rights.CHANNELS,
-    )
-    login = Member(server=server, decode_responses=True, username=user)
-    login.auth("", username=user)
-    return login
 
 
 def comment(slug: str, comment_id: str, text: str, phase: str = "p1") -> None:
@@ -74,14 +45,12 @@ def comment(slug: str, comment_id: str, text: str, phase: str = "p1") -> None:
 
 @pytest.fixture
 def hive(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    """A hive agent with no agent token whose process Redis is the hive member login, on a ledger of its own in the
+    """A hive agent with no agent token whose process store is the hive member login, on a ledger of its own in the
     shared ledger store, with its ledger server address pointing at no server."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    grant = auth.mint(admin, "member")
-    member = member_login(server, admin, grant["id"])
+    member = StoreDouble()
+    grant = auth.mint(member, "member")
     slug = f"hive-watch-{uuid.uuid4().hex[:8]}"
     storage.default().create(slug, CONTENT)
     for name in (
@@ -98,7 +67,7 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", grant["ledger_credential"])
     monkeypatch.setenv("SWARM_URL", "http://127.0.0.1:9")
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.swarm.store.redis_client", return_value=member),
     ):
         yield {"slug": slug, "member": member}
@@ -134,13 +103,17 @@ def watched(
 
 
 @pytest.mark.feature("hive-watch-in-process")
-def test_a_hive_watch_prints_operator_events_while_its_member_login_cannot_read_the_credential_store(
+def test_a_hive_watch_prints_operator_events_while_its_member_login_reaches_no_credential_store(
     hive: dict[str, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import NoPermissionError
+    reached: list[str] = []
+    read = hive["member"].hget
 
-    with pytest.raises(NoPermissionError):
-        hive["member"].hget(CREDENTIAL_STORE, "probe")
+    def recorded(key: str, *rest: Any) -> Any:
+        reached.append(key)
+        return read(key, *rest)
+
+    monkeypatch.setattr(hive["member"], "hget", recorded)
     comment(hive["slug"], "c-first", "first word")
 
     out, pauses = watched(monkeypatch, capsys, hive["slug"], lambda: None)
@@ -150,6 +123,7 @@ def test_a_hive_watch_prints_operator_events_while_its_member_login_cannot_read_
     assert "OPERATOR rev=" in out and '"first word"' in out
     assert "WARNING ledger stream" not in out
     assert pauses == [7.0, 7.0]
+    assert CREDENTIAL_STORE not in reached
 
 
 @pytest.mark.feature("hive-watch-in-process")

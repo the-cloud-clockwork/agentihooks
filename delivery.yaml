@@ -7,10 +7,13 @@ delivery:
       words: Twst worked on besides. Yes it can go to release
       reason: >-
         Surviving mutants are worked off beside a release and hold none. Gate Required neither needs nor reads the
-        mutation jobs and decides the release; every other job still holds it by name. The mutation jobs run in every
-        full gate and keep their own colour, and the status on main and the promotion summary name the red ones.
+        mutation jobs and decides the release; every other job still holds it by name. The Gate Required that main asks
+        for is the CI lab's, which runs no mutation there. The mutation jobs run in a run of their own in Proofs, started
+        after a green gate, and keep their own colour there; the promotion summary says that mutation is not graded in
+        the gate.
 lab:
   authoritative: [lint, type-gate, test-count]
+  gate_required: true
   mutation:
     run_on: every_push
     mutants_per_changed_line: all

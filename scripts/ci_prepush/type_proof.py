@@ -1,10 +1,13 @@
 """Ask GitHub, beside the other stages, for the newest type proof of the tree a push holds, and say when none is green."""
 
+import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Thread
 from typing import Any, cast
 
-from scripts.swarm import merge_queue
+from scripts.swarm import merge_queue, run_wait
 from scripts.swarm.store import SwarmError
 
 WAIT_S = 2.0
@@ -45,11 +48,13 @@ def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
 
 
 class Asked:
-    """One question to GitHub, asked in a thread of its own."""
+    """One question to GitHub, asked in a thread of its own: the type proof of a push and the findings that hold it."""
 
     def __init__(self, push: Push) -> None:
         self.push = push
         self.found: list[tuple[str, str]] = []
+        self.graded = ""
+        self.findings: list[tuple[str, str]] = []
         self.reader = Thread(target=self._read, daemon=True)
         self.reader.start()
 
@@ -59,8 +64,21 @@ class Asked:
             workflow = merge_queue.graphql(QUERY, {"url": url}, timeout=READ_S)["resource"]
             if workflow:
                 self.found.append(newest(workflow["runs"]["nodes"], self.push))
-        except (SwarmError, KeyError, TypeError) as error:
-            print(f"ci_prepush: type proof not read; GitHub did not answer: {error}")
+                if link := self.found[0][1]:
+                    self.graded, self.findings = run_wait.static_findings(link, "prepush.type_proof")
+        except run_wait.Unfinished:
+            self.found[0] = ("unfinished", self.found[0][1])
+        except (SwarmError, run_wait.Unreachable, KeyError, TypeError, AttributeError) as error:
+            print(f"ci_prepush: type proof not read; GitHub did not answer: {error}", file=sys.stderr)
+
+    def standing(self, root: Path, wait: float = WAIT_S) -> list[str]:
+        """Return the findings of the proof in files HEAD holds as the proof graded them, none when GitHub has not
+        answered ``wait`` seconds after the caller's own work."""
+        self.reader.join(wait)
+        same = ["git", "-C", str(root), "diff", "--quiet", self.graded, "HEAD", "--"]
+        return [
+            text for path, text in self.findings if not subprocess.run([*same, path], capture_output=True).returncode
+        ]
 
     def warning(self) -> str:
         """Return the one warning line of a push without a green proof and log it, or nothing when the proof is green or
@@ -73,6 +91,16 @@ class Asked:
         named = f"{state} type proof of tree {self.push.tree[:12]}" + (f", {link}" if link else "")
         command = f"gh workflow run proofs.yml --ref {self.push.branch or 'BRANCH'} -f proof=type-gate"
         return f"{named}; run it and land on green: {command}"
+
+    def warnings(self, root: Path) -> list[str]:
+        """Return the lines a push that goes is told: the warning of its proof, then each finding that holds a
+        landing."""
+        told = [line] if (line := self.warning()) else []
+        if not self.found:
+            return told
+        return told + [
+            f"the type proof {self.found[0][1]} holds the landing: {finding}" for finding in self.standing(root)
+        ]
 
 
 def _keep(push: Push, state: str, link: str) -> None:

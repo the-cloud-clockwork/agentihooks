@@ -1,0 +1,19 @@
+{
+  "id": "dep-marks-what-a-test-does",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-escape-marks-precise",
+  "behaviour": "The test dependency recorder marks a test only for what it does that the record cannot follow. A module that merely imports importlib, a module asked for by a name written in the code, a failed look at a file the harness writes itself and the import system's own search mark nothing; a listed repository folder is recorded by its name. A module loaded by a computed name or by path, a started process and a file read outside the repository, the interpreter and the temporary folder keep the mark, also when the module was loaded before.",
+  "seam": "A nested pytest session under tests.dep_inputs",
+  "tests": [
+    "tests/ci/test_dep_marks.py::test_a_module_that_only_imports_importlib_marks_nothing",
+    "tests/ci/test_dep_marks.py::test_a_module_loaded_by_a_name_written_in_the_code_is_followed_without_a_mark",
+    "tests/ci/test_dep_marks.py::test_each_test_that_loads_a_module_by_a_computed_name_keeps_its_mark",
+    "tests/ci/test_dep_marks.py::test_a_computed_load_at_import_marks_the_importers_of_that_module_alone",
+    "tests/ci/test_dep_marks.py::test_a_test_that_starts_a_process_keeps_its_mark",
+    "tests/ci/test_dep_marks.py::test_a_test_that_reads_outside_the_repository_keeps_its_mark",
+    "tests/ci/test_dep_marks.py::test_a_listed_repository_folder_is_recorded_by_name_without_a_mark",
+    "tests/ci/test_dep_marks.py::test_a_failed_look_at_a_file_the_harness_writes_marks_nothing",
+    "tests/ci/test_dep_marks.py::test_a_pattern_that_only_names_the_import_function_marks_nothing",
+    "tests/ci/test_dep_marks.py::test_a_name_written_beside_a_computed_load_does_not_hide_its_mark"
+  ]
+}

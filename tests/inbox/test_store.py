@@ -320,7 +320,7 @@ def test_reopen_skips_a_ref_that_names_no_inbox_message(store):
 
 @pytest.mark.parametrize("conflicts", [1, 3])
 def test_reopen_retries_a_concurrent_change_then_gives_up(store, monkeypatch, conflicts):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     item, answer = refused_answer(store)
     attempt = store._try_reopen
@@ -329,7 +329,7 @@ def test_reopen_retries_a_concurrent_change_then_gives_up(store, monkeypatch, co
     def racing(*args):
         calls.append(args)
         if len(calls) <= conflicts:
-            raise WatchError()
+            raise Changed()
         return attempt(*args)
 
     monkeypatch.setattr(store, "_try_reopen", racing)
@@ -564,7 +564,7 @@ def test_open_index_backfills_old_mail_and_preserves_closed_history(store):
 
 @pytest.mark.parametrize("conflicts", [1, 3])
 def test_open_index_retries_concurrent_mail_changes(store, monkeypatch, conflicts):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     item = store.send("sender", "receiver", "open work")
     closed = store.send("sender", "receiver", "closed work")
@@ -575,7 +575,7 @@ def test_open_index_retries_concurrent_mail_changes(store, monkeypatch, conflict
     def racing(address):
         calls.append(address)
         if len(calls) <= conflicts:
-            raise WatchError()
+            raise Changed()
         return index(address)
 
     monkeypatch.setattr(store, "_index_open", racing)

@@ -24,7 +24,6 @@ WAIT_S = 30
 RETRY_S = 5
 PAGE_TTL_S = 300
 PROBE_S = 60
-FIGURES = ("five_left", "week_left", "five_resets_at", "week_resets_at", "observed_at")
 
 
 def request(store: RedisStore, slug: str) -> dict:
@@ -80,7 +79,15 @@ def _newer(decided: dict[str, Any], read: "tuple[float, Account] | None") -> dic
     """The decided row with the figures of a newer reading; its state, cap and sessions stay as decided."""
     if read is None or read[0] <= (decided.get("observed_at") or 0):
         return decided
-    return {**decided, **{name: getattr(read[1], name) for name in FIGURES}}
+    account = read[1]
+    return {
+        **decided,
+        "five_left": account.five_left,
+        "week_left": account.week_left,
+        "five_resets_at": account.five_resets_at,
+        "week_resets_at": account.week_resets_at,
+        "observed_at": account.observed_at,
+    }
 
 
 def answer(store: RedisStore, slug: str, execute: Callable[[str, dict], str]) -> list[str]:

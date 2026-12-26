@@ -67,7 +67,7 @@ def hosted(store, ledger_dir):
     remote = {"AGENTIHOOKS_DEPLOYMENT": "distributed", "LEDGER_URL": f"http://{host}", _cs().CREDENTIAL_ENV: credential}
     with (
         patch("scripts.swarm.store.redis_client", return_value=store.redis),
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.gates.talk.Budget._marks", return_value=None),
         patch.object(api_service, "relay_to_inbox", return_value=None),
         patch.object(api_service, "doctor_phrase", return_value=None),

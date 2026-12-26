@@ -80,7 +80,7 @@ def switched_on(url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     bus = open_bus(BusConfig(backend="nats", url=url))
     records = Answering(bus, BUCKET)
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    yield StoreClient(None, lambda: records)
+    yield StoreClient(lambda: records)
     bus.close()
 
 
@@ -108,12 +108,12 @@ def test_a_worker_keeps_the_claim_that_names_it_on_nats(switched_on: Any) -> Non
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any) -> None:
-    from scripts.inbox.record_client import GATE, HELD, ON_REDIS
+    from scripts.inbox.record_client import GATE
     from scripts.storage.errors import StoreGone
 
-    switched_on.store.records.run(lambda step: step.put(GATE, f"{HELD} {ON_REDIS} mover".encode()))
+    switched_on.store.records.run(lambda step: step.put(GATE, b"redis"))
     begun = time.monotonic()
-    with pytest.raises(StoreGone, match="are moving"):
+    with pytest.raises(StoreGone, match="not open in NATS records"):
         hook_redis.client()
     assert claim_watch._holder(os.environ, None, "sw", "t1") is None
     assert time.monotonic() - begun < 2
@@ -121,16 +121,16 @@ def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any)
 
 @pytest.fixture
 def held_hook(switched_on: Any) -> Any:
-    from scripts.inbox.record_client import GATE, HELD, ON_REDIS
+    from scripts.inbox.record_client import GATE
 
-    switched_on.store.records.run(lambda step: step.put(GATE, f"{HELD} {ON_REDIS} mover".encode()))
-    return hook_records.follow(None)
+    switched_on.store.records.run(lambda step: step.put(GATE, b"redis"))
+    return hook_records.follow()
 
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_pipeline_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
     begun = time.monotonic()
-    with pytest.raises(StoreGone, match="are moving"):
+    with pytest.raises(StoreGone, match="not open in NATS records"):
         with held_hook.pipeline() as pipe:
             pipe.set("held-probe", "changed")
             pipe.execute()
@@ -142,7 +142,7 @@ def test_a_hook_pipeline_refuses_a_held_gate_at_once(held_hook: Any, switched_on
 def test_a_hook_transaction_refuses_a_held_gate_at_once(held_hook: Any) -> None:
     callback = Mock()
     begun = time.monotonic()
-    with pytest.raises(StoreGone, match="are moving"):
+    with pytest.raises(StoreGone, match="not open in NATS records"):
         held_hook.transaction(callback, "held-probe")
     assert time.monotonic() - begun < 2
     callback.assert_not_called()
@@ -151,7 +151,7 @@ def test_a_hook_transaction_refuses_a_held_gate_at_once(held_hook: Any) -> None:
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_lock_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
     begun = time.monotonic()
-    with pytest.raises(StoreGone, match="are moving"):
+    with pytest.raises(StoreGone, match="not open in NATS records"):
         held_hook.lock("held-probe")
     assert time.monotonic() - begun < 2
     assert switched_on.store.read([("get", ("held-probe",), {})]) == [None]
@@ -193,19 +193,11 @@ def test_a_reader_that_goes_on_without_the_keys_finds_them_on_nats(
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_the_private_store_opens_when_redis_is_gone(switched_on: Any) -> None:
-    import redis
-
     from scripts.swarm_v2.herdr import publications
 
-    def gone(url: str, **options: Any) -> Any:
-        return redis.Redis(host="127.0.0.1", port=1, decode_responses=True)
-
-    def lookup(host: str, port: int, type: int) -> list[Any]:
-        return [(socket.AF_INET, type, 6, "", ("10.10.30.207", port))]
-
     switched_on.set("probe", "seen")
-    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "rediss://swarm.homeofanton.com/0"}
-    assert publications.connect(environ, lookup, gone).redis.get("probe") == "seen"
+    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "rediss://swarm.homeofanton.com/0", "AGENTIHOOKS_SWARM_STORE": "records"}
+    assert publications.connect(environ).redis.get("probe") == "seen"
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -214,7 +206,7 @@ def test_a_hook_without_nats_settings_says_so(monkeypatch: pytest.MonkeyPatch) -
 
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
     with pytest.raises(StoreGone, match="no NATS settings"):
-        hook_records.follow(None).get("probe")
+        hook_records.follow().get("probe")
 
 
 @pytest.fixture(params=["", "memory"])
@@ -237,7 +229,7 @@ def saved_login(
 def opened_by(way: str) -> Any:
     from scripts.inbox.record_client import StoreClient, open_records
 
-    return hook_records.follow(None) if way == "hook" else StoreClient(None, open_records)
+    return hook_records.follow() if way == "hook" else StoreClient(open_records)
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -280,7 +272,7 @@ def test_the_hives_clients_follow_the_keys() -> None:
     from scripts.hive import daemon
     from scripts.inbox.record_client import StoreClient, open_records
 
-    source = StoreClient(object(), open_records)
+    source = StoreClient(open_records)
     clients = daemon.clients(source)
     assert [type(client) for client in clients] == [StoreClient] * 2
-    assert [client.base for client in clients] == [source.base] * 2
+    assert [client.opens for client in clients] == [source.opens] * 2

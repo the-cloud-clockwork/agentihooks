@@ -7,10 +7,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from scripts import ci_stats_seed as seed
 from scripts.ci_mutation.stats_dependencies import CONTEXT, SHARED
+from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 
@@ -709,7 +709,7 @@ def test_main_requires_the_head_and_the_push_before(folder, given):
 
 @pytest.mark.feature("mutation-stats-seed-keeps-the-run-key-free")
 def test_the_seed_saves_under_a_key_the_gates_own_statistics_never_need() -> None:
-    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     saves = {
         job: [step["with"] for step in spec.get("steps", []) if step.get("uses", "").startswith("actions/cache/save")]
         for job, spec in jobs.items()
@@ -721,14 +721,14 @@ def test_the_seed_saves_under_a_key_the_gates_own_statistics_never_need() -> Non
 
 
 def test_dev_pushes_save_the_stats_cache_pull_request_runs_restore():
-    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     key = "mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-seed"
     restored = next(s for s in jobs["mutation-stats"]["steps"] if s.get("name") == "Restore compatible test stats")
     job = jobs["mutation-stats-seed"]
     steps = {step.get("name"): step for step in job["steps"]}
     assert seed.BUDGET * 2 <= job["timeout-minutes"] * 60
-    assert job["if"] == "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
-    assert job["needs"] == "admission"
+    assert job["if"] == "${{ inputs.proof == 'mutation-gate' && github.ref == 'refs/heads/dev' }}"
+    assert job["needs"] == []
     assert job["permissions"] == {"contents": "read"}
     mint = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert mint["with"]["permission-actions"] == mint["with"]["permission-pull-requests"] == "read"

@@ -9,22 +9,25 @@ import pytest
 import yaml
 
 from scripts import ci_executor, ci_runner_trust
-from scripts.ci_executor import compatibility
+from scripts.ci_executor import compatibility, report
 from scripts.ci_executor.services import service
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 KNOWN_GAPS = {
+    "access-audit.yml/audit: NTFY_WRITER_PASSWORD belongs to this job alone and has no carrier",
+    "changelog.yml/explain: CHANGELOG_LITELLM_KEY belongs to this job alone and has no carrier",
     "feature-suite.yml/features: step Restore the service images saved on dev: "
     "a job composite cannot hold the deadline of actions/cache/restore@v4",
     "feature-suite.yml/features: step Save the service images for later runs: "
     "a job composite cannot hold the deadline of actions/cache/save@v4",
     "test.yml/unit-selected: step Wait for the early collection: "
     "a job composite cannot hold the deadline of .github/actions/await-download",
-    "test.yml/mutation-plan: output docker is not one the executor returns",
+    "proofs.yml/mutation-plan: output docker is not one the executor returns",
     "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
     "dev-push.yml/short-set: output publish is not one the executor returns",
+    "dev-short.yml/tests: step 1: action ./.github/jobs/proofs/focused-tests has no carrier",
     "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
     "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
@@ -202,6 +205,18 @@ def test_the_named_recipe_is_the_smallest_carrier_that_holds_the_job(needs: dict
 )
 def test_a_need_no_carrier_holds_is_named(job: dict[str, Any], problem: str) -> None:
     assert grade(job).problems == (problem,)
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+def test_a_secret_one_job_owns_is_a_gap_of_that_job_beside_its_carrier(monkeypatch: pytest.MonkeyPatch) -> None:
+    job = JOB | {"env": {"ID": "${{ secrets.TCC_CI_CLIENT_ID }}", "KEY": "${{ secrets.LOGIN }}"}}
+    monkeypatch.setitem(report.OWN, "a.yml/build", frozenset({"LOGIN"}))
+    owner = grade(job)
+    assert (owner.recipe, owner.secrets) == ("job_apps", ("LOGIN", "TCC_CI_CLIENT_ID"))
+    assert owner.problems == ("LOGIN belongs to this job alone and has no carrier",)
+    monkeypatch.delitem(report.OWN, "a.yml/build")
+    monkeypatch.setitem(report.OWN, "b.yml/build", frozenset({"LOGIN"}))
+    assert grade(job).problems == ("no job carrier holds LOGIN, TCC_CI_CLIENT_ID",)
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")

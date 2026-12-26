@@ -1,0 +1,48 @@
+# ruleid: feature-slot-rule-docs
+reason: "reserved for 2 live masters"
+# ruleid: feature-slot-rule-docs
+rule: The 70/60/50 rule is a ceiling on the week used
+# ruleid: feature-slot-rule-docs
+line: workers stop at 60% of the week
+# ruleid: feature-slot-rule-docs
+key: agentihooks:reserved-closed:claude:home
+# ruleid: feature-slot-rule-docs
+open: the stored closure holds until the week resets
+# ruleid: feature-slot-rule-docs
+table: Worker ceiling of the week used per live master
+# ruleid: feature-slot-rule-docs
+state: "Remote Control: off (fallback auth)"
+# ruleid: feature-slot-rule-docs
+chain: the login chain ended on the subscription token fallback
+# ruleid: feature-slot-rule-docs
+link: swarm.md#auth-fallback-and-move-back
+# ruleid: feature-slot-rule-docs
+launch: Claude masters prefer a valid native login at launch
+# ruleid: feature-slot-rule-docs
+spent: the master launches on token routing instead
+# ruleid: feature-slot-rule-docs
+cap: A master placed on a token route sees the declared account
+# ruleid: feature-slot-rule-docs
+seats: the other seats route on subscription or api slots
+# ruleid: feature-slot-rule-docs
+pool: only a Claude front door takes the claude ai login and Remote Control
+# ruleid: feature-slot-rule-docs
+hive: only the front door seat `master@<id>` takes the hive's native Claude login
+# ruleid: feature-slot-rule-docs
+quota: Pool master seats (`master-2@<slug>` and up) keep their routed quota tokens
+# ruleid: feature-slot-rule-docs
+backend: A backend master never writes page chat and never takes the login
+# ruleid: feature-slot-rule-docs
+rotation: the account with the fewest live sessions under its five hour band
+# ok: feature-slot-rule-docs
+reason: "reserved master slot: workers stop at 70% of the week left"
+# ok: feature-slot-rule-docs
+login: Every Claude master runs on a stored claude ai login, never on a pool token
+# ok: feature-slot-rule-docs
+control: Only the front door gets Remote Control
+# ok: feature-slot-rule-docs
+finding: master-fallback-auth/<seat>
+# ok: feature-slot-rule-docs
+window: The five hour window gates nothing
+# ok: feature-slot-rule-docs
+codex: A Codex master takes a subscription or api slot

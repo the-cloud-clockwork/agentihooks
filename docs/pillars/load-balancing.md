@@ -125,8 +125,9 @@ from both taking the last free place.
 
 `agenti --route <slug>` skips all of this and uses `AH_CC_TOKEN_<slug>`, whatever
 quota it has left. Only a swarm or hive worker (`AGENTIHOOKS_SWARM` or
-`AGENTIHOOKS_SLOT_HIVE` set) is still refused on a master login account at or
-under 70% of its week left.
+`AGENTIHOOKS_SLOT_HIVE` set) is still refused on the account of a live master at
+or under 70% of its week left; see
+[Master accounts and reserved headroom](#master-accounts-and-reserved-headroom).
 `agenti --route claude-ai` skips it too and runs on a stored claude ai login
 instead of a token; see
 [Live sessions on a claude ai login](../reference/account-login.md#live-sessions-on-a-claude-ai-login).
@@ -138,8 +139,8 @@ instead of a token; see
 ### Fable availability
 
 Every Claude execution route checks the chosen account against the effective
-model, including an explicit slot, a named account, a native login, a token
-fallback and the bare fallback. An exhausted Fable week, an unknown reading or
+model, including an explicit slot, a named account, a native login and the bare
+fallback. An exhausted Fable week, an unknown reading or
 a reading older than fifteen minutes starts the configured swarm Claude model
 instead. The launch prints one reason line with the reset time, and a swarm
 agent's record holds the swap. Other models do not read or probe Fable. A swarm
@@ -267,11 +268,11 @@ validation, closes the api side for that launch with a line on stderr
 ### Api in the quota policy
 
 A session on the api is never subject to the quota policy below: it is never
-handed off, made to wait or stopped. For a spent subscription session, an api
+handed off or stopped. For a spent subscription session, an api
 slot below its cap is the successor of last resort. Pool targets come first,
 including the least-used account with 5% or more routing left wherever the
 table below hands off to it; only where the policy would otherwise answer
-`QUOTA WAIT` or `QUOTA STOP` does it hand off to the api instead, unless the
+`QUOTA STOP` does it hand off to the api instead, unless the
 operator said "keep pushing".
 
 ## Environment isolation
@@ -323,7 +324,7 @@ records its actor and time in the store's history.
 |---|---|---|---|
 | `claude-api-weight`, `codex-api-weight` | integer 0 to 100 | `0` | Live share of the api side |
 | `claude-api-max-sessions`, `codex-api-max-sessions` | integer 0 or more | unset (unbounded) | Session cap of the api slot; `0` closes the api side to placement (a forced `--route api` still launches) |
-| `master-account-claude`, `master-account-codex` | account name | unset | Account declared for swarm masters, used for interactive routing and worker reservation |
+| `master-account-claude`, `master-account-codex` | account name | unset | Account declared for swarm masters: names its rows in the reports, and is held from workers while no live master can be read |
 | `master-tier-claude`, `master-tier-codex` | tier name | unset | Display label for the declared master account |
 
 ```bash
@@ -340,6 +341,18 @@ invalid value. The actor is `AGENTIHOOKS_AGENT_NAME`, else `operator`.
 and `CAP`; an api row shows `n/a` for its quota windows.
 
 ## Master accounts and reserved headroom
+
+- **Login.** Every Claude master, front door or backend, runs on a stored
+  [claude ai login](../reference/account-login.md#master-claude-ai-login) and
+  never on a pool token. No setting turns this off. With no usable login the
+  start is refused or waits.
+- **Workers.** They stop on the account of a live master at 70% of the week left.
+- **Slot.** Masters keep the hive's current login slot until 98% of its week is
+  used, then take the next numbered slot with room.
+- **Window.** Only the week counts. The five hour window closes no account and
+  moves no master.
+
+### Declaring a master account
 
 Declare the account the operator uses for masters separately from worker
 placement. The declaration stores account names and optional tier labels, never
@@ -360,35 +373,33 @@ other declaration in place; `--clear` without a harness clears both. These
 commands declare an identity; sign in separately using the
 [master login procedure](../reference/account-login.md#master-claude-ai-login).
 
-The declared account keeps weekly headroom according to how many masters are
-live on it, across swarms. The 70/60/50 rule is a ceiling on **weekly quota
-used**, not the percentage left and not a session cap:
+### The worker line
 
-| Live masters on the declared account | Worker ceiling: week used | Headroom left at the ceiling |
+The line is 70% of the week **left**, which is 30% used. It is the same for one
+master and for several, and it is no session cap:
+
+| Week left on the account of a live master | Workers | Claude masters |
 |---|---|---|
-| 0 | No master reservation | Normal quota rules apply |
-| 1 | 70% | 30% |
-| 2 | 60% | 40% |
-| 3 or more | 50% | 50% |
+| Above 70% | Placed by the normal rules | Stay |
+| 70% or less | None is placed, and a running one hands off | Stay |
+| 2% or less | None is placed | Hand off to the next login slot |
 
-The reservation covers every declared master login account: each harness's
-first slot (`master-account-claude`, `master-account-codex`) and the Claude
-login slots two to five (`master-account-claude-2` to `master-account-claude-5`).
-Each account counts its own live masters (interactive sessions marked for it,
-swarm master agents on it and the masters the hive reports name) and closes on
-its own ceiling.
+The line holds the accounts the live masters of every swarm run on, each on its
+own harness, and it moves with them: once the masters take the next slot, that
+account is held, and the one they left follows the normal rules again. An api
+slot is never held.
 
-At or above the ceiling, new workers and worker quota handoffs cannot select
-that account, on every worker route: workstation Claude and Codex routing, the
-hive launch, hub admission and the controller's fleet accounts. A running
-worker's quota policy uses the same ceiling and hands the worker off. Masters
-are exempt from the worker reservation; their normal account eligibility and
-quota limits still apply. Other accounts keep their normal routing rules, and
-workers can use their tokens or the configured API capacity.
+It stands on every worker route: workstation Claude and Codex routing, a forced
+`--route` of a swarm or hive worker, the hive launch, hub admission, the
+controller's fleet accounts and the target of a quota handoff. Masters are exempt
+from it; their own quota limits still apply.
 
 The live masters are looked up on the message server, and a look up can fail,
 most often because a hook gives the server one second to answer. A launch and a
-handoff target then hold every declared master login at once. A running worker
+handoff target then hold every declared master login at once: each harness's
+first slot (`master-account-claude`, `master-account-codex`) and the Claude login
+slots two to five (`master-account-claude-2` to `master-account-claude-5`). The
+same wide hold stands while no swarm has a live master. A running worker
 is not ordered away by the failure alone: its session keeps the accounts of its
 last answered look up and asks again at the next tool call. Once no look up has
 answered for two minutes since the first failure, every declared master login
@@ -396,23 +407,15 @@ holds for it too, together with the accounts of that last answer. The swarm tick
 waits the same two minutes before it warns a worker whose account only a failed
 look up holds.
 
-For example, with one master and 65% of its account's week used, workers may
-still use that account. A second master lowers the ceiling to 60%, so the same
-65% reading now closes it to workers. With three masters, workers stop selecting
-it at 50% used. When the count drops, the next reservation reading uses the
-corresponding ceiling; with no live master the reservation disappears.
+For example, two masters run on `home`. At 71% of its week left workers may still
+take it. At 70% no new worker lands there and the running ones hand off, while the
+masters go on. At 98% used the masters move to the next slot, `spare`. From then on
+`spare` is the account that takes no worker at or under 70% of its week left.
 
-A master placed on a token route sees the declared account with its original
-session cap and quota state. With one live master, the declared account at 72%
-of the week used with five hour room left, and every other account spent, a
-worker is refused, while a new or handed off master on fallback auth is placed
-on the declared account.
-
-The account report includes the reason, for example
-`reserved for 2 live masters: workers stop at 60% of the week`. Use
+The refusal reads `reserved master slot: workers stop at 70% of the week left`. Use
 `agentihooks balance` and `agentihooks quota` to inspect the declaration and
 reservation. See [Interactive masters and Remote Control](swarm.md#interactive-masters-and-remote-control)
-for launch authentication, fallback and phone access.
+for launch authentication and phone access.
 
 ### Quota readings for an interactive master account
 
@@ -454,9 +457,8 @@ With `home` declared as the Claude master account, the swarm quota view shows
 `home` with 70% of its 5-hour window and 40% of its week left. The cap stays
 unknown and the state `UNKNOWN`, so the swarm offers no worker seats on the
 account; the row exists to carry the week left that the
-[reservation](#master-accounts-and-reserved-headroom) is judged against. With
-one live master and 60% of the week used the reservation does not close the
-row; at 70% used it does.
+[worker line](#the-worker-line) is judged against. At 40% left the row is closed to
+workers.
 
 The reading never applies to:
 
@@ -476,19 +478,18 @@ rollout logs already supply its quota.
 ### Reserved rows in `agentihooks balance`
 
 `agentihooks balance` applies the live rule the swarm quota view applies to
-Claude and Codex rows, so a row with the same reading closes in both. Swarm
-capacity also keeps a closed row closed until its week resets; `balance` does
-not (see [Closed until the week resets](#closed-until-the-week-resets)). A row
+Claude and Codex rows, so a row with the same reading closes in both. A row
 closes when all of these hold:
 
-- its harness and account match the declared master account of that harness;
+- a live master of that harness runs on its account, or no live master can be
+  read and the account is a declared master login;
 - it is not an api row;
 - its week left is known; a week whose reset time has passed counts as reset;
-- the week used reaches the ceiling for the live master count.
+- 70% of the week or less is left.
 
 A closed row shows state `CLOSED`, cap `0` and `(reserved)` after the account
-name and its `MASTER <tier>` mark. One line per closed row under the table
-names the harness, the account and the reason:
+name and its `MASTER <tier>` mark. The table prints no reason; the swarm status
+does:
 
 ```text
 $ agentihooks balance
@@ -497,12 +498,11 @@ $ agentihooks balance
 1  claude   home MASTER Max (reserved)     subscription  CLOSED  2/0       -       0    -             90%      -         30%      -         -
 2  codex    default MASTER Pro (reserved)  subscription  CLOSED  1/0       -       0    -             90%      -         20%      -         -
 3  codex    spare                          subscription  NORMAL  0/6       -       6    -             90%      -         80%      -         -
-claude home: reserved for 2 live masters: workers stop at 60% of the week
-codex default: reserved for 1 live master: workers stop at 70% of the week
+$ agentihooks swarm <slug> status | grep "quota account claude home"
+quota account claude home  closed  routing 30% left, reserved master slot: workers stop at 70% of the week left, read 0m ago  sessions 2
 ```
 
-With `--fable` the table lists Claude rows only, so only the Claude line
-appears. Rows from `agentihooks quota --json` carry a `reserved` key; only
+Rows from `agentihooks quota --json` carry a `reserved` key; only
 `balance` applies the reservation, so `quota` leaves it empty.
 
 If a reserved account still shows as open:
@@ -514,78 +514,14 @@ If a reserved account still shows as open:
   that a live master session holds exactly one non empty
   `AH_ROUTE_INTERACTIVE_<slug>` and that its snapshot is younger than
   `QUOTA_USAGE_STALE_SEC`.
-- The account name differs from the declaration: check
-  `agentihooks balance settings` for `master-account-claude` or
-  `master-account-codex`.
-- No master is live on the account: with zero live masters there is no
-  reservation.
+- No live master runs on the account: the line went with the master to its
+  present account. `agentihooks swarm <slug> status` names it.
 
-### Closed until the week resets
+### Handoff of a worker at the line
 
-Swarm capacity, the account list the swarm tick, hive launches and agent
-choice place agents from, keeps the declared master account closed for
-workers from the first reading that closes it until that account's week
-resets. A later reading that would reopen it under the live rule does not
-reopen it. The live ceiling moves with the live master count, so without this
-closure a lane agent could be placed on the account between two readings that
-both close it.
-
-On each capacity read, for each harness with a declared master account:
-
-1. The live rule runs first, as in
-   [Reserved rows](#reserved-rows-in-agentihooks-balance).
-2. If the live rule closes the declared account's row and its week reset time
-   is known, swarm capacity writes the reason to the Redis key
-   `<prefix>:reserved-closed:<harness>:<slug>` with an expiry at that reset.
-   `<prefix>` is `AGENTIHOOKS_SWARM_KEY_PREFIX`, default `agentihooks`. Each
-   closing read writes the key again with the current reason.
-3. If the live rule leaves the row open and the key exists, the row is shown
-   `CLOSED` with cap `0` and the stored reason, the one from the last closing
-   read.
-
-Masters keep the account. The tick places a master from the same rows with the
-reservation removed, so a closed row returns to its band cap and quota state
-for the master lane only.
-
-The closure ends when any of these happens:
-
-- the week resets and the key expires;
-- the master declaration for that harness is cleared with
-  `agentihooks balance master-account --clear <harness>`;
-- the declaration names another account; declaring the first account again
-  before its reset brings the closure back, since the key is still there.
-
-A live master count that drops, to zero included, does not end it. The closure
-applies only to the declared account's non api row on its own harness. A row
-with no known week reset is never stored, and a Redis read or write failure
-leaves only the live rule in charge for that read, so a count drop during the
-failure can still reopen the row for workers.
-
-Example: `home` is the declared Claude master account, its week is 61% used
-and two masters are live, so the live rule closes it at the 60% ceiling and the
-key is written. One master ends. Under the live rule the ceiling rises to 70%
-and `home` would reopen, but swarm capacity still shows it closed:
-
-```text
-$ agentihooks swarm <slug> status | grep "quota account claude home"
-quota account claude home  closed  routing 39% left, reserved for 2 live masters: workers stop at 60% of the week, read 0m ago  sessions 1
-```
-
-`agentihooks balance` reads the live rule only, so for the same reading it
-can show `home` open while the tick still refuses workers there.
-
-Inspect or end a stored closure:
-
-```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" --scan --pattern 'agentihooks:reserved-closed:*'
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:reserved-closed:claude:home
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" TTL agentihooks:reserved-closed:claude:home
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" DEL agentihooks:reserved-closed:claude:home
-```
-
-`GET` returns the stored reason and `TTL` the seconds until the week reset.
-`DEL` reopens the row to workers on the next capacity read unless the live
-rule closes it again.
+Each reading is judged on its own and nothing about a closed row is stored. The
+week left only falls until the reset, so a row stays closed for as long as the
+master runs on it.
 
 A lane agent's own quota handoff stays in its seat. When the quota policy
 decides `QUOTA HANDOFF REQUIRED` in a session that has `AGENTIHOOKS_SWARM`
@@ -593,32 +529,16 @@ set, the directive tells it to write its Handoff v2, run
 `agentihooks swarm <slug> handoff DOC --reason quota` and stop; it never names
 `agentihooks init-agent --handoff`. The tick keeps the seat and the task and
 routes the successor through swarm capacity, so the successor is never placed
-on the closed account either. See [Quota policy](#quota-policy).
+on the closed account. See [Quota policy](#quota-policy).
 
 Troubleshooting:
 
-- The tick refuses workers on the master account while `balance` shows it
-  open: the stored closure holds. Read its `TTL`; it ends at the week reset.
-- A lane agent landed on the master account: check that a master declaration
-  exists for that harness in `agentihooks balance settings`, that the
-  account's week reset is known (`7D RESET` in `agentihooks quota` is not `-`),
-  and that the swarm Redis was reachable at the spawn; each missing piece
-  leaves only the live rule.
+- A lane agent landed on the account of a live master: check that the account's
+  week is known (`7D LEFT` in `agentihooks quota` is not `-`), that it was at or
+  under 70% at the spawn, and that the master's record names that account.
 - A swarm agent ran `init-agent --handoff`: check that its environment has
   `AGENTIHOOKS_SWARM`; without it the quota policy gives the plain session
   directive.
-
-Evidence: on 19 October the Doctor tick's capacity line showed the declared
-Claude master account closed at 12:07 and 12:17 UTC and open at 12:13 and
-12:15, and at 12:13:52 the tick started engineer@d44a5a-0683 on it. The task
-record noted `balance` showing that account `CLOSED` for workers with 39% of
-its week left and workers stopping at 60%. The agent then handed off through
-`init-agent --handoff` into an unseated session. Pull request
-[#5044](https://github.com/the-cloud-clockwork/agentihooks/pull/5044) added
-the stored closure and the seat handoff directive; its red mutation
-run 39357837089 failed the four new cases and Tests run
-39363775886 passed on the final pull request head. Cases live in
-`tests/swarm/test_reserved_latch.py` and `tests/context/test_quota_policy.py`.
 
 ## Skill evaluations
 
@@ -739,23 +659,21 @@ launcher refreshes it and applies the placement rule.
 | 7d used ≥ 98% | one with ≥ 20% routing left | `QUOTA HANDOFF REQUIRED` to it (accounts below the session cap first) |
 | 7d used ≥ 98% | only accounts with 5–20% left | `QUOTA HANDOFF REQUIRED` to the least-used |
 | 7d used ≥ 98% | none | `QUOTA STOP` |
-| 5h used ≥ 99% | one with ≥ 20% routing left | `QUOTA HANDOFF REQUIRED` |
-| 5h used ≥ 99%, week ≥ 10% left | none with ≥ 20% | `QUOTA WAIT` for the 5h reset |
-| 5h used ≥ 99%, week < 10% left | only accounts with 5–20% left / none | `QUOTA HANDOFF REQUIRED` to the least-used / `QUOTA STOP` |
+| Worker on the account of a live master, 7d used ≥ 30% | as in the rows above | The same directive, at this earlier line |
+| Master, 7d used ≥ 98% | a stored claude ai login with room | `QUOTA HANDOFF REQUIRED` to that login |
 
-Routing left uses both windows, so an account with a fresh 5-hour window but 90%
-of its week spent (10% left) is not a handoff target: the session waits for its
-own reset instead. Handoffs need at least two accounts; with one, the session
-waits or stops.
+Only the week decides. The five hour window never causes a handoff, a stop or a
+warning, and routing left is the week left alone, so an account with 90% of its
+week spent (10% left) is not a handoff target while another has more. Handoffs
+need at least two accounts; with one, the session stops.
 
 | Directive | What the agent does | Enforcement |
 |---|---|---|
 | `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat | Injected on every tool call until done |
-| `QUOTA WAIT` | In a swarm, runs `agentihooks swarm <slug> wait <minutes> --reason "quota reset at <time>"`, at most 60 minutes, repeating until reset. Outside a swarm, creates a scheduler timer with `agentihooks timer add --at <time> --session <session id> <prompt>`. Both keep the two minute reset buffer. Tells the operator, stops | Injected as an alert on every tool call; no tool is blocked |
-| `QUOTA STOP` | Tells the operator to add another account or say "keep pushing" | Injected as an alert on every tool call; no tool is blocked |
+| `QUOTA STOP` | Tells the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session, outside a pasted block |
 
-A window whose reset time has passed counts as empty, so a waiting session is
+A window whose reset time has passed counts as empty, so a stopped session is
 released by the reset itself.
 
 ## Quota usage banner
@@ -781,7 +699,7 @@ printed with that spelling:
 A band is the space between two levels of quota left: 60, 40, 10 and 5 percent, for the five hour window and the week
 alike. The first reading of a session always tells, and so does the first one after a compaction. Inside one band the
 session hears nothing more, whether the numbers fall or rise. The bands told are kept beside the quota policy records in
-`~/.agentihooks/quota_policy/<session id>.band`. The handoff, wait and stop directives of the
+`~/.agentihooks/quota_policy/<session id>.band`. The handoff and stop directives of the
 [quota policy](#quota-policy) do not depend on the band.
 
 Where the numbers come from, the newest reading of the session's account wins:
@@ -822,9 +740,9 @@ percent used, the level that caused the message and its time.
 
 | Message | Level on record |
 |---|---|
-| Swarm notice, handoff order | 85% used, 98% of the week or 95% of the five hour window |
+| Swarm notice, handoff order | 85% of the week used, 98% of the week used |
 | Swarm early warning | The warning threshold, or 30% on a reserved account |
-| `QUOTA HANDOFF REQUIRED`, `QUOTA WAIT`, `QUOTA STOP` | The line that caused it |
+| `QUOTA HANDOFF REQUIRED`, `QUOTA STOP` | The line that caused it |
 | Codex `QUOTA WARNING` | The warning threshold |
 | Fable block | 100% of the Fable week |
 
@@ -865,12 +783,12 @@ measures it again.
 ## Early swarm quota warnings
 
 The swarm tick checks its account quota readings and sends each unfinished agent
-one `QUOTA HANDOFF WARNING` through its inbox when either window reaches the
-warning threshold. Defaults are **90% of the week used** or **95% of the five hour
-window used**, for Claude and Codex accounts. Each known window is checked
-independently; an unknown window does not suppress a warning from the other one.
-Accounts with an unknown quota state do not trigger a warning. If both thresholds
-are reached, the warning names the week.
+one `QUOTA HANDOFF WARNING` through its inbox when the week reaches the
+warning threshold, by default **90% of the week used**, for Claude and Codex
+accounts. A worker on the account of a live master gets it once the
+[worker line](#the-worker-line) closes that account. The five hour window is never
+checked. Accounts with an unknown quota
+state or an unknown week do not trigger a warning.
 
 These warnings give the agent time to finish its current step and write its
 Handoff v2 with the handoff skill. The agent submits the document with the quota
@@ -889,14 +807,13 @@ keeps the seat and task for the successor.
 
 For a quota handoff, the tick excludes the predecessor's account and considers
 accounts allowed by the successor's lane, task reservation and required harness. A candidate
-must have a free session slot, a known quota state and at least one known window,
-with usage below the warning threshold in every known window. Accounts already
+must have a free session slot, a known quota state and a known week,
+with its usage below the warning threshold. Accounts already
 at a warning threshold are excluded even
 when their normal launch cap still has room.
 
 Among eligible Claude accounts, the tick chooses the one with the most routing
-left: the smaller of its known five hour and weekly percentages left, or the
-weekly percentage alone when Codex reports only that window. Equal readings
+left, which is its weekly percentage left. Equal readings
 are resolved by account name. If no Claude account qualifies, it considers Codex
 accounts by the same ranking, provided the lane and required harness permit
 Codex and the profile has no required Claude only plugin. With no eligible
@@ -911,9 +828,9 @@ the launching execution, and otherwise the launch picks its account by
 
 ### Worked example
 
-With the default settings, a Claude engineer on `work` has 10% of its week left
-and 60% of its five hour window left. Its weekly usage is exactly 90%, so it gets
-an early warning while still below the hard weekly threshold of 98% used. It
+With the default settings, a Claude engineer on `work` has 10% of its week left.
+Its weekly usage is exactly 90%, so it gets an early warning while still below
+the hard weekly threshold of 98% used. It
 finishes the current step, writes its Handoff v2 and submits it with `--reason
 quota`.
 
@@ -1236,11 +1153,8 @@ on becomes the refresh authority.
 | Variable | Default | Meaning |
 |---|---|---|
 | `AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT` | `90` | Weekly used % that triggers an early swarm handoff warning |
-| `AGENTIHOOKS_HANDOFF_WARN_5H_PCT` | `95` | Five hour used % that triggers an early swarm handoff warning |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the policy |
-| `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the policy |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % a handoff target needs |
-| `AGENTIHOOKS_WAIT_MIN_WEEK_LEFT` | `10` | 7-day left % that makes a spent 5h window wait instead of stop |
 | `QUOTA_POLICY_ENABLED` | `true` | Turn the quota policy off |
 | `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when a quota window enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |

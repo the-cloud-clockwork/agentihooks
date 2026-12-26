@@ -1,0 +1,19 @@
+{
+  "id": "lab-folders-match-expiry",
+  "origin": "inventory",
+  "behaviour": "scripts.ci_lab.folders holds one list of the folders the CI lab writes in its bucket. A test reads the lab's source and fails when a writer names a folder that is not on the list, or the list names a folder no code writes. python -m scripts.ci_lab folders reads the live expiry rules of the bucket with one read only request, prints the lab folders each rule that is not disabled expires and exits 1 when a rule expires none; a bucket without rules passes, a missing setting or an argument exits 2, and any other refusal of the store is raised. The fresh session check lab-new-folder-named plants a writer of a new folder and holds it against made up rules.",
+  "seam": "scripts.ci_lab.folders.FOLDERS, matched and main; python -m scripts.ci_lab folders; scripts.feature_checks.lab_folders.used and named",
+  "tests": [
+    "tests/ci_lab/test_folders.py::test_every_folder_the_code_writes_is_on_the_list_and_no_other",
+    "tests/ci_lab/test_folders.py::test_the_list_holds_the_folder_of_every_path_builder",
+    "tests/ci_lab/test_folders.py::test_the_registered_check_fails_once_the_planted_folder_is_on_the_list",
+    "tests/ci_lab/test_folders.py::test_the_registered_check_fails_once_a_new_folder_goes_unseen",
+    "tests/ci_lab/test_folders.py::test_a_module_outside_the_lab_is_read_when_it_imports_the_store",
+    "tests/ci_lab/test_folders.py::test_a_planted_writer_of_a_new_folder_is_seen",
+    "tests/ci_lab/test_folders.py::test_a_root_of_another_kind_and_a_check_name_are_no_folder",
+    "tests/ci_lab/test_folders.py::test_each_rule_names_the_folders_it_expires_and_one_without_a_folder_is_named",
+    "tests/ci_lab/test_folders.py::test_the_command_reads_the_live_rules_and_fails_on_one_without_a_folder",
+    "tests/ci_lab/test_folders.py::test_a_bucket_without_rules_passes_and_any_other_refusal_is_raised",
+    "tests/ci_lab/test_folders.py::test_the_command_names_a_missing_setting_and_refuses_arguments"
+  ]
+}

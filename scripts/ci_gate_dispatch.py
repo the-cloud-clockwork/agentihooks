@@ -11,9 +11,11 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import quote
 
@@ -23,6 +25,9 @@ SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
+SINCE = re.compile(r"Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
+PROOFS = "proofs.yml"
+MUTATED = re.compile(r"Mutation of ([0-9a-f]{40}) since ([0-9a-f]{40})")
 CANDIDATES = 100
 READERS = 16
 TIMEOUT_S = 60
@@ -105,6 +110,12 @@ def graded_head(run: dict[str, Any]) -> str:
     return named[1] if named else str(run["head_sha"])
 
 
+def named_base(run: Mapping[str, Any]) -> str:
+    """The base commit the title of a gate run names, empty when it names no full commit."""
+    named = SINCE.fullmatch(str(run.get("display_title")))
+    return named[1] if named else ""
+
+
 def workflow_files(repository: str, commit: str) -> str:
     """The tree of the commit's workflow files, which a run always takes from the tip of dev."""
     entries: list[dict[str, Any]] = _api(f"repos/{repository}/git/trees/{commit}")["tree"]
@@ -168,15 +179,71 @@ def start(repository: str, head: str) -> str:
     return f"Started the gate on {head} for everything since {base}"
 
 
+def graded_all(repository: str, run: dict[str, Any]) -> bool:
+    """Whether a finished mutation run graded every file it planned, read from its merged report, or from the report
+    of its only shard when that ran in the plan job. A cut run and one without a readable report did not."""
+    if run["conclusion"] in ("success", "cancelled"):
+        return run["conclusion"] == "success"
+    for name in ("mutation-report", "mutation-report-0"):
+        with TemporaryDirectory() as folder:
+            source = ("--repo", repository, "--name", name, "--dir", folder)
+            try:
+                _run("gh", "run", "download", str(run["id"]), *source)
+                report = json.loads((Path(folder) / "report.json").read_text())
+                if name == "mutation-report" or report["shard"]["total"] == 1:
+                    return not (report["not_mutated"] or report.get("missing_shards"))
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                print(f"{name} of run {run['id']} cannot be read: {type(error).__name__}", file=sys.stderr)
+    return False
+
+
+def start_mutation(repository: str, base: str, head: str) -> str:
+    """Start the mutation run of a gate beside it, unless one is unfinished. The next run also takes the commits no
+    run covered: it starts from the last run's head, or from its base when it did not grade every file it planned,
+    when that is older than the gate's base."""
+    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
+    listed = _api(f"repos/{repository}/actions/workflows/{PROOFS}/runs?{query}")["workflow_runs"]
+    runs = [(run, named) for run in listed if (named := MUTATED.fullmatch(run["display_title"]))]
+    for run, named in runs:
+        if run["status"] != "completed":
+            return f"The mutation run of {named[1]} is not finished; the next one covers {head}"
+    if runs:
+        run, named = runs[0]
+        if named[1] == head and run["conclusion"] != "cancelled":
+            return f"The mutation run of {head} is already finished"
+        covered = named[1] if graded_all(repository, run) else named[2]
+        base = covered if contains(base, covered) else base
+    _run(
+        "gh",
+        "workflow",
+        "run",
+        PROOFS,
+        "--repo",
+        repository,
+        "--ref",
+        BRANCH,
+        "-f",
+        "proof=mutation-gate",
+        "-f",
+        f"base={base}",
+        "-f",
+        f"head={head}",
+    )
+    return f"Started the mutation run on {head} for everything since {base}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("selection-base", "publish", "start"))
+    parser.add_argument("action", choices=("selection-base", "publish", "start", "start-mutation"))
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--head", required=True)
     parser.add_argument("--before", default="")
     args = parser.parse_args(argv)
     if args.action == "start":
         print(start(args.repository, args.head))
+        return 0
+    if args.action == "start-mutation":
+        print(start_mutation(args.repository, args.before, args.head))
         return 0
     if args.action == "publish":
         name, value = "publish", str(publishes(args.repository, args.head)).lower()

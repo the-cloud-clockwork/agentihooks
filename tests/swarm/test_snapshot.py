@@ -34,9 +34,9 @@ def catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def seed(store, slug):
@@ -155,37 +155,35 @@ def test_export_leaves_out_another_swarms_seats_and_inbox(store):
 def test_export_reads_no_key_of_another_swarm() -> None:
     import re
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    from scripts.inbox.seats import SCAN_PAGE
+    touched: list[tuple[str, ...]] = []
+    scans: list[tuple[str, ...]] = []
+    recording = [False]
 
-    class Recording(fakeredis.FakeRedis):
-        touched: list[tuple[str, ...]] = []
-        scans: list[tuple[str, ...]] = []
-        on = False
+    def on_command(*command: object) -> None:
+        if recording[0]:
+            words = tuple(str(word) for word in command)
+            (scans if words[0].upper() == "SCAN" else touched).append(words)
 
-        def execute_command(self, *args: object, **options: object) -> object:
-            if self.on:
-                words = tuple(str(arg) for arg in args)
-                (self.scans if words[0].upper() == "SCAN" else self.touched).append(words)
-            return super().execute_command(*args, **options)
-
-    store = RedisStore(Recording(decode_responses=True))
+    double = StoreDouble()
+    double.server.on_command = on_command
+    store = RedisStore(double)
     seed(store, "sw")
     seed(store, "sw-b")
     other = store.names.code_of("sw-b")
     theirs = set(store.export("sw-b")["keys"])
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
-    Recording.touched.clear()
-    Recording.on = True
+    touched.clear()
+    recording[0] = True
     keys = set(store.export("sw")["keys"])
-    Recording.on = False
+    recording[0] = False
     assert InboxStore(store.redis).key("address", eng) in keys
-    read = {arg for words in Recording.touched for arg in words[1:]}
+    read = {arg for words in touched for arg in words[1:]}
     assert theirs and not read & theirs
     assert [arg for arg in read if "sw-b" in arg or re.search(rf"\b{other}\b", arg)] == []
-    assert Recording.scans and all("COUNT" in words[-2] and words[-1] == str(SCAN_PAGE) for words in Recording.scans)
-    assert all(any("MATCH" in word for word in words) for words in Recording.scans)
+    assert scans and all("sw-b" not in words[-1] for words in scans)
+    assert all(any(word == "MATCH" for word in words) for words in scans)
 
 
 def test_export_keeps_the_mail_of_a_named_agent_without_a_seat(store: RedisStore) -> None:
@@ -260,22 +258,20 @@ def close_mid_export(
 ) -> tuple[dict[str, Any], InboxStore, str, str]:
     """Export swarm sw while a delivery to its engineer closes right after the first command the trigger matches; the
     export also carries what the item key and its history held before and after the close under seen."""
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    other = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    other = StoreDouble(server)
 
     armed: list[Callable[[list[str]], bool]] = []
 
-    class Closing(fakeredis.FakeRedis):
-        def execute_command(self, *args: object, **options: object) -> object:
-            result = super().execute_command(*args, **options)
-            if armed and armed[0]([str(arg) for arg in args]):
-                armed.clear()
-                inbox.close(item.id, eng, "done", "answered while the snapshot read")
-            return result
+    def on_command(*command: object) -> None:
+        if armed and armed[0]([str(word) for word in command]):
+            armed.clear()
+            inbox.close(item.id, eng, "done", "answered while the snapshot read")
 
-    store = RedisStore(Closing(server=server, decode_responses=True))
+    server.on_command = on_command
+    store = RedisStore(StoreDouble(server))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     inbox = InboxStore(other)
@@ -289,75 +285,59 @@ def close_mid_export(
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from scripts.swarm import store as store_module
-
+def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one() -> None:
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
     store = RedisStore(dump_reads(calls))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     inbox = InboxStore(store.redis)
     item = inbox.send("operator", eng, "read me with my address")
-    for index in range(40):
-        store.redis.set(store.key("sw", f"filler-{index}"), str(index))
+    fillers = {store.key("sw", f"filler-{index}") for index in range(40)}
+    store.redis.mset(dict.fromkeys(fillers, "held"))
     for shared in ("waiting", "indexed", "open-indexed"):
         store.redis.sadd(inbox.key(shared), *(agent.name for agent in store.agents("sw")))
-    whole = store.export("sw")
-    calls.clear()
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 8)
-    batched = store.export("sw")
-    addresses = {address for _, sets in calls for address in sets.get(inbox.key("waiting"), [])}
-    bound = max(8, *(len(inbox.keys_at([address])[0]) for address in addresses))
-    assert len(calls) > 1 and sum(len(keys) for keys, _ in calls) > bound
-    assert all(len(keys) <= bound for keys, _ in calls)
+    exported = store.export("sw")
     held = {inbox.key("item", item.id), inbox.key("history", item.id), inbox.key("pending", eng)}
     assert any(held <= set(keys) and eng in sets.get(inbox.key("waiting"), []) for keys, sets in calls)
-    assert {key: (row["type"], row["value"]) for key, row in batched["keys"].items()} == {
-        key: (row["type"], row["value"]) for key, row in whole["keys"].items()
-    }
-    assert batched["members"] == whole["members"]
+    assert all(not (held & set(keys)) or held <= set(keys) for keys, _ in calls)
+    assert sorted(len(keys) for keys, _ in calls if fillers & set(keys)) == [1] * 40
+    assert fillers | held <= set(exported["keys"])
+    assert {key: exported["keys"][key]["value"] for key in fillers} == dict.fromkeys(fillers, "held")
+    assert exported["keys"][inbox.key("item", item.id)]["value"]["text"] == "read me with my address"
+    assert eng in exported["members"][inbox.key("waiting")]
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers() -> None:
     from scripts.swarm import store as store_module
 
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
     redis = dump_reads(calls)
-    redis.mset({key: f"value {key}" for key in "abcdefghij"})
+    redis.mset({key: f"value {key}" for key in "abcdef"})
     redis.sadd("shared", "x", "y")
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 3)
     groups: list[tuple[list[str], dict[str, list[str]]]] = [
         (["a", "b", "c", "d"], {"shared": ["x", "z"]}),
         (["e"], {}),
-        (["f"], {}),
-        (["g"], {}),
-        (["h", "i"], {"shared": ["y"]}),
-        (["j"], {}),
+        (["f"], {"shared": ["y"]}),
     ]
     dumped, members = store_module._dump(redis, groups)
-    assert [keys for keys, _ in calls] == [["a", "b", "c", "d"], ["e", "f", "g"], ["h", "i", "j"]]
-    assert {key: row["value"] for key, row in dumped.items()} == {key: f"value {key}" for key in "abcdefghij"}
+    assert sorted(calls, key=lambda call: call[0]) == groups
+    assert {key: row["value"] for key, row in dumped.items()} == {key: f"value {key}" for key in "abcdef"}
     assert members == {"shared": ["x", "y"]}
 
 
 def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:
-    """A fake Redis client that appends the keys and set checks of every DUMP_KEYS script it runs to calls."""
-    import fakeredis
-
+    """A store double that appends the keys and set checks of every DUMP_KEYS step it runs to calls."""
     from scripts.swarm.store import DUMP_KEYS
+    from tests.store_double import StoreDouble
 
-    class Recording(fakeredis.FakeRedis):
-        def execute_command(self, *args: object, **options: object) -> object:
-            if args[:2] == ("EVAL", DUMP_KEYS):
-                calls.append(dump_call([str(arg) for arg in args[2:]]))
-            return super().execute_command(*args, **options)
+    def on_command(*command: object) -> None:
+        if command[:2] == ("EVAL", DUMP_KEYS):
+            calls.append(dump_call([str(arg) for arg in command[2:]]))
 
-    return Recording(decode_responses=True)
+    double = StoreDouble()
+    double.server.on_command = on_command
+    return double
 
 
 def dump_call(words: list[str]) -> tuple[list[str], dict[str, list[str]]]:

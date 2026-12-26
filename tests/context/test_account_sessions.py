@@ -199,7 +199,7 @@ def test_fleet_slots_add_to_the_local_counts(tmp_path):
 
 
 def test_fleet_slots_stay_out_while_distributed_launches_are_off():
-    with patch("hooks._redis.get_redis", side_effect=AssertionError("Redis read while local")):
+    with patch("scripts.swarm.store.shared_client", side_effect=AssertionError("Redis read while local")):
         assert acc.fleet_held({}) == {}
         assert acc.fleet_held({"AGENTIHOOKS_RUNTIME_BACKEND": "local"}) == {}
         assert (
@@ -209,18 +209,17 @@ def test_fleet_slots_stay_out_while_distributed_launches_are_off():
 
 
 def test_fleet_slots_need_redis():
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         assert acc.fleet_held({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}) == {}
 
 
 def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
     with (
-        patch("hooks._redis.get_redis", return_value=redis),
+        patch("scripts.swarm.store.shared_client", return_value=redis),
         patch.object(redis, "scan_iter", side_effect=RedisConnectionError("down")),
     ):
         assert acc.fleet_held({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}) == {}
@@ -235,7 +234,7 @@ def test_fleet_slots_are_read_from_the_account_store():
     slot = Slot("alpha", "fleet/eng-1@fleet", "exe-1", 1, RESERVED, 10**15)
     redis.hset(f"{ROOT}:accounts:alpha", slot.holder, encode(slot))
 
-    with patch("hooks._redis.get_redis", return_value=redis):
+    with patch("scripts.swarm.store.shared_client", return_value=redis):
         assert acc.fleet_held({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}) == {"alpha": 1}
 
 
@@ -433,7 +432,7 @@ def _held_store(monkeypatch, *rows):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     redis.sadd(f"{PREFIX}:index", "sw")
     bindings = BindingStore(RedisStore(redis))
     for execution, state, account in rows:
@@ -519,7 +518,7 @@ def test_a_record_on_an_unmanaged_endpoint_keys_by_its_execution(monkeypatch):
 
 
 def test_no_redis_holds_nothing(monkeypatch):
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     assert acc.managed_held() == set()
 
 
@@ -555,7 +554,7 @@ def test_reserved_executions_count_only_unstarted_records_on_this_host_with_a_li
     bindings.redis.hset(bindings.store.key("sw", RECORDS), "exe-g009", "{not json")
     bindings.redis.hset(bindings.store.key("sw", ENDPOINTS), _endpoint("exe-g009"), "exe-g009")
     assert acc.reserved_executions() == 3
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     assert acc.reserved_executions() == 0
 
 
@@ -579,11 +578,11 @@ def test_a_redis_failure_holds_what_the_store_last_held(monkeypatch):
             raise StoreError("down")
 
     monkeypatch.setattr(acc, "_LAST_HELD", set())
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: Broken())
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: Broken())
     assert acc.managed_held() == set()
     _held_store(monkeypatch, ("exe-f000000000000001", "connected", "alpha"))
     assert acc.managed_held() == {("f000000000000001", "alpha")}
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: Broken())
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: Broken())
     assert acc.managed_held() == {("f000000000000001", "alpha")}
 
 

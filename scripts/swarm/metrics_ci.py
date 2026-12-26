@@ -87,6 +87,7 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
     ts_ms = round(ci_budget.seconds(end) * 1000)
     started = ci_budget.seconds(item["run_started_at"])
     attempt = item["run_attempt"]
+    reserved = item["event"] == "workflow_dispatch" and attempt > 1
     key = f"{item['id']}:{attempt}"
     run_row = {
         **_base(slug, item, ts_ms, f"ci-run:{key}"),
@@ -97,7 +98,7 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
         "head_sha": item["head_sha"],
         "attempt": attempt,
         "conclusion": item["conclusion"],
-        "queue_s": started - ci_budget.seconds(item["created_at"]),
+        "queue_s": 0.0 if reserved else started - ci_budget.seconds(item["created_at"]),
         "run_s": ci_budget.seconds(end) - started,
     }
     pickups, runners = _pickups(jobs)
@@ -107,7 +108,7 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
             "attempt": attempt,
             "stage": stage,
             "seconds": spent,
-            "budget": ci_budget.budget(stage, jobs) or 0,
+            "budget": ci_budget.budget(stage) or 0,
             "pickup_s": pickups.get(stage, 0.0),
             "runner": runners.get(stage, ""),
         }

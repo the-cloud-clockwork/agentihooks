@@ -57,12 +57,6 @@ class Signal:
         )
         return connection_id
 
-    def disconnect(self, connection_id: str) -> None:
-        def change(entry):
-            entry["slots"] = [slot for slot in entry["slots"] if slot["id"] != connection_id]
-
-        self.scheduler.update(self.entry_id, change)
-
 
 def bucket(environ: "Mapping[str, str] | None" = None) -> str:
     from scripts.swarm_ledger import ledger_link

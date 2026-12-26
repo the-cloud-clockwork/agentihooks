@@ -1,6 +1,7 @@
 """Live check that the waiting place of the release gate stays with the newest proven commit, that no job of the gate
-reads the sent commit before admission took it, and that a start refused for moved workflow files is tried again or
-ends red. The installed start is played against a made up GitHub, and the workflow is read from this checkout."""
+reads the sent commit before admission took it, that a start refused for moved workflow files is tried again or ends
+red, and that admission ends a gate CI did not start. The installed start is played against a made up GitHub, and the
+workflow is read from this checkout."""
 
 import json
 import os
@@ -15,6 +16,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 PROMOTED, OLDER, NEWER, TIP = HISTORY = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 WAITS, RED = "waits", "red"
+BY_HAND = "Only CI starts a gate on dev"
 SENT = re.compile(r"\binputs\.head\b")
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|failure)\(\)")
 SUCCEEDED = re.compile(r"needs\.([\w-]+)\.result == 'success'")
@@ -125,13 +127,26 @@ def _admission_first(root: Path) -> bool:
         return SENT.search(json.dumps(job) + inner) is not None
 
     readers = {name for name, job in jobs.items() if reads(job)}
+    ended, said = _admitted(jobs, "tcc-main-ci[bot]")
+    return bool(readers) and readers <= _stopped(jobs) and ended == 1 and BY_HAND not in said
+
+
+def _admitted(jobs: dict[str, dict[str, Any]], actor: str) -> tuple[int, str]:
+    """How admission ends a run on dev that the actor started without naming a commit, and what it says."""
     run = {"GITHUB_REF": "refs/heads/dev", "GITHUB_SHA": TIP, "GATE_PLANT": "true", "GATE_BASE": PROMOTED}
     admit = str(jobs["admission"]["steps"][-1]["run"])
-    env = {**os.environ, **run, "GATE_HEAD": ""}
-    unnamed = subprocess.run(["bash", "-e", "-c", admit], env=env, capture_output=True, timeout=5)
-    return bool(readers) and readers <= _stopped(jobs) and unnamed.returncode == 1
+    env = {**os.environ, **run, "GATE_HEAD": "", "GITHUB_ACTOR": actor}
+    ended = subprocess.run(["bash", "-e", "-c", admit], env=env, capture_output=True, text=True, timeout=5)
+    return ended.returncode, ended.stdout
+
+
+def _by_hand_refused(root: Path) -> bool:
+    """Whether admission ends a gate that CI did not start, with the reason."""
+    jobs = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
+    ended, said = _admitted(jobs, "nestorcolt")
+    return ended == 1 and BY_HAND in said
 
 
 def kept(root: Path = ROOT) -> bool:
-    """Whether all three repairs of the waiting gate hold in the installed start and the workflow at the root."""
-    return _newest_waits() and _refused_start_is_told() and _admission_first(root)
+    """Whether all repairs of the waiting gate hold in the installed start and the workflow at the root."""
+    return _newest_waits() and _refused_start_is_told() and _admission_first(root) and _by_hand_refused(root)

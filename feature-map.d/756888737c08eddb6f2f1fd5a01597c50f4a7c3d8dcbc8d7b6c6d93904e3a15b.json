@@ -10,6 +10,7 @@
     "tests/profiles/test_brain_server_once.py::test_a_home_that_does_not_name_the_brain_keeps_the_direct_one",
     "tests/profiles/test_brain_server_once.py::test_copilot_names_no_home_to_the_shared_server_and_keeps_the_direct_brain",
     "tests/profiles/test_brain_server_once.py::test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to",
+    "tests/profiles/test_brain_server_once.py::test_a_bound_launch_is_answered_after_another_test_linked_a_file_the_server_loaded",
     "tests/profiles/test_brain_server_once.py::test_the_direct_brain_is_back_at_the_next_render_after_the_proxy_went_away",
     "tests/profiles/test_brain_server_once.py::test_the_tool_filter_of_the_direct_brain_follows_its_tools",
     "tests/profiles/test_brain_server_once.py::test_a_shared_server_that_answers_too_late_leaves_the_direct_brain",

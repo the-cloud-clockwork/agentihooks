@@ -4,8 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from redis import TimeoutError as RedisTimeoutError
 
+from scripts.storage.errors import StoreError
 from scripts.swarm_v2.api import health, readiness
 
 pytestmark = pytest.mark.unit
@@ -28,46 +28,6 @@ def test_readiness_is_open_and_reports_redis_without_deep_diagnostics(available:
         )
     ping.assert_called_once_with(checker.store.redis)
     checker.diagnose.assert_not_called()
-
-
-@pytest.mark.parametrize("failure", [False, True])
-@pytest.mark.feature("controller-busy-node-probes")
-def test_readiness_redis_uses_bounded_sockets_without_retries(failure: bool, monkeypatch: pytest.MonkeyPatch) -> None:
-    import redis
-
-    from scripts.swarm_v2.api import readiness
-
-    pool = Mock()
-    factory = Mock(return_value=pool)
-    bounded = Mock()
-    if failure:
-        bounded.ping.side_effect = redis.TimeoutError("private connection details")
-    else:
-        bounded.ping.return_value = True
-    client_factory = Mock(return_value=bounded)
-    monkeypatch.setattr(redis, "ConnectionPool", factory)
-    monkeypatch.setattr(redis, "Redis", client_factory)
-    source = SimpleNamespace(
-        connection_pool=SimpleNamespace(connection_class=object, connection_kwargs={"host": "redis"})
-    )
-
-    assert readiness.available(source) is (not failure)
-
-    options = factory.call_args.kwargs
-    assert options["connection_class"] is object
-    assert options["host"] == "redis"
-    assert options["socket_timeout"] == 2
-    assert options["socket_connect_timeout"] == 2
-    assert options["retry"].get_retries() == 0
-    failure_callback = Mock()
-    assert options["retry"].call_with_retry(lambda: True, failure_callback) is True
-    failure_callback.assert_not_called()
-    assert options["health_check_interval"] == 0
-    assert options["retry_on_timeout"] is False
-    assert options["retry_on_error"] == []
-    client_factory.assert_called_once_with(connection_pool=pool)
-    bounded.ping.assert_called_once_with()
-    pool.disconnect.assert_called_once_with()
 
 
 @pytest.mark.parametrize(("coordination", "remaining", "elapsed"), [(1.5, 2.5, 4), (3.75, 0.25, 4)])
@@ -138,14 +98,12 @@ def test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks(
     assert ping.call_count == 2
 
 
-@pytest.mark.parametrize("outcome", [True, False, RedisTimeoutError("unavailable")])
+@pytest.mark.parametrize("outcome", [True, False, StoreError("unavailable")])
 @pytest.mark.parametrize("direct", [False, True])
 @pytest.mark.feature("controller-busy-node-probes")
 def test_overlapping_readiness_calls_share_one_ping(
-    monkeypatch: pytest.MonkeyPatch, outcome: bool | RedisTimeoutError, direct: bool
+    monkeypatch: pytest.MonkeyPatch, outcome: bool | StoreError, direct: bool
 ) -> None:
-    import redis
-
     started = threading.Event()
     release = threading.Event()
     joined_or_returned = threading.Event()
@@ -163,7 +121,7 @@ def test_overlapping_readiness_calls_share_one_ping(
         started.set()
         try:
             assert release.wait(10)
-            if isinstance(outcome, RedisTimeoutError):
+            if isinstance(outcome, StoreError):
                 raise outcome
             return outcome
         finally:
@@ -188,14 +146,8 @@ def test_overlapping_readiness_calls_share_one_ping(
     monkeypatch.setattr(
         readiness, "threading", SimpleNamespace(Lock=threading.Lock, Thread=Worker, Event=threading.Event)
     )
-    pool = Mock()
-    pool_factory = Mock(return_value=pool)
-    redis_client = Mock()
-    redis_client.ping.side_effect = ping
-    monkeypatch.setattr(redis, "ConnectionPool", pool_factory)
-    monkeypatch.setattr(redis, "Redis", Mock(return_value=redis_client))
     checker = Mock()
-    checker.store.redis.connection_pool.connection_kwargs = {}
+    checker.store.redis.answers.side_effect = ping
     api = health.HealthAPI(checker)
 
     def request(index: int) -> None:
@@ -226,10 +178,7 @@ def test_overlapping_readiness_calls_share_one_ping(
     assert responses == {0: expected, 1: expected}
     assert maximum == 1
     assert active == 0
-    redis_client.ping.assert_called_once_with()
-    pool_factory.assert_called_once()
-    pool.disconnect.assert_called_once_with()
-    checker.diagnose.assert_not_called()
+    checker.store.redis.answers.assert_called_once_with()
 
 
 @pytest.mark.feature("controller-busy-node-probes")

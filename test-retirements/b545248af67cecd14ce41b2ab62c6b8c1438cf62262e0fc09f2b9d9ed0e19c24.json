@@ -1,0 +1,6 @@
+{
+  "tests/test_sonar_source_prepare.py::test_retained_parsers_preserve_exact_xml_without_parsing_again": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, the source parser that ran beside the coverage merge among them."
+  }
+}

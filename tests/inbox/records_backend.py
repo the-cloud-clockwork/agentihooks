@@ -1,6 +1,6 @@
-"""A pytest plugin that runs a test file with every fake Redis and store double it opens kept in NATS records.
+"""A pytest plugin that runs a test file with every store double it opens kept in NATS records.
 
-The records live at AGENTIHOOKS_TEST_RECORDS_URL; no key may be left in a fake Redis when a test ends.
+The records live at AGENTIHOOKS_TEST_RECORDS_URL.
 """
 
 import itertools
@@ -47,7 +47,7 @@ def opened(url: str, name: str) -> Iterator[Any]:
         records = Answering(bus, name)
         records.provision()
         records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-        yield StoreClient(None, lambda: records)
+        yield StoreClient(lambda: records)
     finally:
         bus.close()
 
@@ -80,32 +80,17 @@ def hold(url: str, name: str, stored: Path, left_out: Iterable[str] = ()) -> Non
 def records_client() -> Iterator[None]:
     """Its own patches, because a test may undo the ones pytest shares with it. A test that moves time.time moves the
     clock of the records with it."""
-    import fakeredis
-
     from scripts.inbox import records
     from scripts.inbox.record_bell import Bell
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, StorePipeline
-    from scripts.inbox.record_layout import HEADS
+    from scripts.inbox.record_client import GATE, ON_RECORDS
     from scripts.inbox.record_store import Answering
     from tests.store_double import StoreServer
 
     if not URL:
         yield
         return
-    opened = fakeredis.FakeRedis
     stores: weakref.WeakKeyDictionary[Any, Answering] = weakref.WeakKeyDictionary()
     buckets: list[str] = []
-    plain: list[Any] = []
-
-    class Client(StoreClient):
-        def flushall(self) -> bool:
-            for held in (self.store.records, self.store.records.logins):
-                assert isinstance(held, Answering)
-                for key in held.notes(HEADS):
-                    held.run(lambda step, key=key: step.drop(key))
-            return True
-
-        flushdb = flushall
 
     def kept(server: Any) -> Answering:
         if server not in stores:
@@ -115,21 +100,8 @@ def records_client() -> Iterator[None]:
             stores[server].run(lambda step: step.put(GATE, ON_RECORDS.encode()))
         return stores[server]
 
-    def fake(*args: Any, server: Any = None, **kwargs: Any) -> Any:
-        server = server or fakeredis.FakeServer()
-        if server not in stores:
-            plain.append(opened(server=server, decode_responses=True))
-        records = kept(server)
-        return Client(opened(*args, server=server, **kwargs), lambda: records)
-
-    def stack(pipe: StorePipeline) -> list[Any]:
-        return [((name.upper(), *args), options) for name, args, options in pipe.calls]
-
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(fakeredis, "FakeRedis", fake)
-        patch.setattr(fakeredis, "FakeStrictRedis", fake)
         patch.setattr(StoreServer, "records", kept)
-        patch.setattr(StorePipeline, "command_stack", property(stack), raising=False)
         patch.setattr(records, "boot_s", lambda: time.time())
         patch.setattr(records, "CLOCK_S", float("inf"))
         patch.setattr(Bell, "connection", property(lambda bell: bell if bell.subscribed else None), raising=False)
@@ -142,5 +114,3 @@ def records_client() -> Iterator[None]:
             _buses[0]._loop.run(_buses[0]._js.delete_stream(stream))
     with Path(STORED).open("a") as log:
         log.write(f"{stored}\n")
-    left = [key for client in plain for key in client.keys("*")]
-    assert not left, f"keys left in Redis: {left[:5]}"

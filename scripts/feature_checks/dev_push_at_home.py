@@ -33,17 +33,22 @@ def _jobs(run: int) -> list[dict[str, Any]]:
     return jobs
 
 
-def holds() -> bool:
-    """Whether at least one job of the last green dev push ran and each that ran did so at home."""
+def at_home(address: str, what: str) -> bool:
+    """Whether at least one job of the newest run an address lists ran and each that ran did so at home."""
     from scripts import ci_minutes
     from scripts.swarm.lab_start_check import CannotTell
     from scripts.swarm.store import SwarmError
 
     try:
-        runs = _read(RUNS)["workflow_runs"]
-        if not runs:
-            raise CannotTell("GitHub lists no green push run of dev")
-        ran = [job for job in _jobs(runs[0]["id"]) if job["conclusion"] != "skipped"]
+        found = _read(address)["workflow_runs"]
+        if not found:
+            raise CannotTell(f"GitHub lists no {what}")
+        ran = [job for job in _jobs(found[0]["id"]) if job["conclusion"] != "skipped"]
     except (SwarmError, KeyError, TypeError) as error:
-        raise CannotTell(f"GitHub did not answer about the last dev push: {error}") from error
+        raise CannotTell(f"GitHub did not answer about the last {what}: {error}") from error
     return bool(ran) and all(map(ci_minutes.on_anton, ran))
+
+
+def holds() -> bool:
+    """Whether at least one job of the last green dev push ran and each that ran did so at home."""
+    return at_home(RUNS, "green push run of dev")

@@ -505,6 +505,13 @@ agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatev
 next numbered one with room, and prints
 `[agenti] account=<name> route=claude-ai slot=<n>`; see
 [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login).
+Every Claude master launches this way, whatever route or slot it was given, and
+keeps the current slot until 98% of its week is used.
+
+`--route <slug>` of a swarm or hive worker is refused on the account of a live
+master at 70% of the week left or less, with
+`reserved master slot: workers stop at 70% of the week left`; see
+[the worker line](../pillars/load-balancing.md#the-worker-line).
 
 The launch line reports `account`, `routing_left` and `sessions=n/cap`, or
 `account=api kind=api` for the api side. The api weight decides which side a
@@ -531,8 +538,8 @@ agentihooks balance set codex-api-max-sessions=4     # api session cap; none cle
 
 `balance set KEY=VALUE ...` takes the keys `claude-api-weight`,
 `codex-api-weight`, `claude-api-max-sessions`, `codex-api-max-sessions`,
-`master-account-claude`, `master-account-codex`, `master-tier-claude` and
-`master-tier-codex`. It validates every pair before writing, prints
+`master-account-claude` (and `master-account-claude-2` to `-5` for the other login
+slots), `master-account-codex`, `master-tier-claude` and `master-tier-codex`. It validates every pair before writing, prints
 `store=redis` or `store=file <path>` and one `key: before -> after` line per key,
 and exits 2 on an unknown key or an invalid value. See
 [Claude Account Load Balancing](../pillars/load-balancing.md#routing-settings).
@@ -1139,7 +1146,8 @@ hours, whole and newest first, each pasted block cut to one line. The open time 
 stand above those words.
 
 `seat limits` prints the time limits the operator typed in the master pane that are
-still open, each with its id, its deadline, how long it has left or how late it is, and
+still open, each with its id, its deadline, how long it has left or how late it is, since
+when an expert is on it, and
 his words. Code reads a limit from his typed words and keeps it at once, as one file
 beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one. A bare `in 8
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
@@ -1193,6 +1201,12 @@ agentihooks progress-email due agentihooks
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
 | `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+| `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
+| `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+
+Only a master holds the Google sign in, so a master saves the copy and the sender, on any
+computer, builds the email from it. See
+[Overdue progress email](../pillars/swarm.md#overdue-progress-email).
 
 A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
 brings its values into the record at its first command, while there is no record.
@@ -1965,12 +1979,7 @@ after a lost connection. Name one or more families to count or write only those.
 ```bash
 agentihooks unread-keys                      # count every family
 agentihooks unread-keys order-acks --apply   # give one family its 7 day life
-agentihooks unread-keys --given 2026-12-22T14:28Z 2026-12-22T14:30Z --end-in 600   # count what to end sooner
 ```
-
-`--given FROM TO --end-in SECONDS` counts only the keys whose 7 days began in that time and that nothing read or wrote
-since, and with `--apply` ends them that many seconds from now, 60 at least. No option takes this back. After a restart
-of Redis every key counts as used, so it ends none.
 
 | Family | Keys |
 |---|---|

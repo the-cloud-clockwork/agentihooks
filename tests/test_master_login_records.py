@@ -84,7 +84,7 @@ def test_a_second_slot_reads_and_writes_only_its_own_record(monkeypatch):
     (login.root(1)).mkdir(parents=True, exist_ok=True)
     (login.root(1) / login.OWNER).write_text(json.dumps({"epoch": 50}))
     assert login.stored("bao", 2) == {}
-    assert login.checkpoint({"CLAUDE_CONFIG_DIR": str(login.home(2))}) is True
+    assert login.checkpoint({login.SELECTORS[1]: str(login.home(2))}) is True
     entries = {"grant": json.dumps(GRANT), "account": json.dumps(TWO), "epoch": "3", "generation": "7"}
     assert bao.merges == [("agentihooks/master-claude-login-2", entries, ())]
 

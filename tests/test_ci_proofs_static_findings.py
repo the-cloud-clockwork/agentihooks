@@ -7,10 +7,14 @@ from typing import Any
 import pytest
 import yaml
 
+from scripts.swarm import run_wait
+
 ROOT = Path(__file__).resolve().parents[1]
 JOBS = ("branch-dead-code", "branch-own-rules")
 DEAD_CODE = "Name new dead code in hooks and scripts"
 OWN_RULES = "Name new findings of our own rules"
+HOLD = "Hold the landing on a new finding"
+CLOCK_RULE = ".semgrep-incidents/test-clock-read-at-load.yml"
 
 
 def _jobs() -> dict[str, Any]:
@@ -26,23 +30,35 @@ def _run(tmp_path: Path, job: str, name: str) -> tuple[subprocess.CompletedProce
     summary = tmp_path / "summary.md"
     env = {
         **os.environ,
+        **{key: value for key, value in _step(job, name).get("env", {}).items() if "${{" not in value},
+        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
         "RUNNER_TEMP": str(tmp_path),
         "GITHUB_WORKSPACE": str(tmp_path),
         "GITHUB_STEP_SUMMARY": str(summary),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
     }
     script = _step(job, name)["run"]
     ran = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True)
     return ran, summary.read_text()
 
 
+def _held(tmp_path: Path) -> bool:
+    output = tmp_path / "output"
+    return output.exists() and output.read_text() == "held=true\n"
+
+
 @pytest.mark.feature("type-proof-names-static-findings")
 @pytest.mark.parametrize("name", JOBS)
-def test_a_static_job_of_the_type_proof_holds_nothing_and_is_waited_on_by_nothing(name: str) -> None:
+def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_finding(name: str) -> None:
     jobs = _jobs()
     job = jobs[name]
     assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate'"
-    assert [step.get("continue-on-error") for step in job["steps"]] == [True] * len(job["steps"])
-    assert job["steps"][-1]["timeout-minutes"] == 3
+    *graded, hold = job["steps"]
+    assert [step.get("continue-on-error") for step in graded] == [True] * len(graded)
+    assert graded[-1]["timeout-minutes"] == 3
+    assert hold == {"name": HOLD, "if": f"steps.{graded[-1]['id']}.outputs.held == 'true'", "run": "exit 1"}
+    assert hold["name"] == run_wait.HOLD_STEP
+    assert name in run_wait.STATIC_JOBS
     assert job["timeout-minutes"] == 5
     assert "needs" not in job
     assert "needs" not in jobs["branch-type-gate"]
@@ -95,31 +111,51 @@ def _dead_code(tmp_path: Path, output: str, code: int) -> tuple[subprocess.Compl
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_new_dead_code_is_named_as_a_warning_and_leaves_the_job_green(tmp_path: Path) -> None:
-    found = "scripts/a.py:3: unused function 'planted' (60% confidence)"
+def test_new_dead_code_is_named_as_an_error_and_holds_the_job(tmp_path: Path) -> None:
+    unused = "unused function 'planted' (60% confidence)"
     counted = "scripts/a.py has 1 unused names; the base holds 0"
-    ran, summary = _dead_code(tmp_path, f"1 files hold dead code\n::error::{counted}\n::error::{found}", 1)
+    output = f"1 files hold dead code, 0 on the base, 2 errors\n::error::{counted}\n::error::scripts/a.py:3: {unused}"
+    ran, summary = _dead_code(tmp_path, output, 1)
     assert ran.returncode == 0, ran.stderr
-    assert f"::warning file=scripts/a.py,line=3,title=dead-code::{found}" in ran.stdout
-    assert "::error" not in ran.stdout + ran.stderr
-    assert summary == f"### Dead code\n- dead-code: {counted}\n- dead-code: {found}\n"
+    assert ran.stdout.splitlines()[1:] == [
+        f"::error file=scripts/a.py,title=dead-code::dead-code: {counted}",
+        f"::error file=scripts/a.py,line=3,title=dead-code::scripts/a.py:3: dead-code: {unused}",
+    ]
+    assert summary == f"### Dead code\n- dead-code: {counted}\n- dead-code: scripts/a.py:3: {unused}\n"
+    assert _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
 def test_a_head_with_no_new_dead_code_names_none(tmp_path: Path) -> None:
-    ran, summary = _dead_code(tmp_path, "0 files hold dead code, 0 on the base, 0 errors", 0)
+    ran, summary = _dead_code(tmp_path, "3 files hold dead code, 3 on the base, 0 errors", 0)
     assert (ran.returncode, summary) == (0, "### Dead code\nNo new unused name.\n")
     assert "::warning" not in ran.stdout + ran.stderr
+    assert "::error" not in ran.stdout + ran.stderr
+    assert not _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_dead_code_check_that_breaks_says_so_and_leaves_the_job_green(tmp_path: Path) -> None:
-    ran, summary = _dead_code(tmp_path, "", 1)
+@pytest.mark.parametrize(
+    "output",
+    ["", "::error::vulture cannot parse every graded file in head; its error is above"],
+    ids=["silent", "refused"],
+)
+def test_a_dead_code_check_that_breaks_says_so_and_holds_nothing(tmp_path: Path, output: str) -> None:
+    ran, summary = _dead_code(tmp_path, output, 1)
     assert (ran.returncode, summary) == (0, "### Dead code\nThe check did not grade this head.\n")
     assert "::warning title=dead-code::" in ran.stderr
+    assert "::error" not in ran.stdout + ran.stderr
+    assert not _held(tmp_path)
 
 
-def _own_rules(tmp_path: Path, results: list[dict[str, Any]] | None, code: int) -> tuple[Any, str]:
+def _own_rules(
+    tmp_path: Path,
+    results: list[dict[str, Any]] | None,
+    code: int,
+    changes: tuple[str, ...] = (),
+    tests_report: str = "",
+    tests_code: int = 0,
+) -> tuple[subprocess.CompletedProcess[str], str]:
     scripts = tmp_path / "grader/.github/scripts"
     scripts.mkdir(parents=True)
     report = "" if results is None else json.dumps({"results": results, "errors": []})
@@ -128,10 +164,84 @@ def _own_rules(tmp_path: Path, results: list[dict[str, Any]] | None, code: int) 
         if report
         else f"exit {code}\n"
     )
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(tmp_path / "base")]
-    subprocess.run(["git", "init", "-q", str(tmp_path / "base")], check=True)
-    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin/semgrep").write_text(
+        '#!/usr/bin/env bash\necho "$*" >> "$RUNNER_TEMP/calls"\n'
+        'cat "$RUNNER_TEMP/tests-report" > "$RUNNER_TEMP/semgrep-tests.json"\n'
+        f"exit {tests_code}\n"
+    )
+    (tmp_path / "bin/semgrep").chmod(0o755)
+    (tmp_path / "tests-report").write_text(tests_report)
+    for folder in ("grader/.semgrep-incidents", ".semgrep-incidents", "tests"):
+        (tmp_path / folder).mkdir()
+    for rule in (tmp_path / "grader" / CLOCK_RULE, tmp_path / CLOCK_RULE):
+        rule.touch()
+    for name in ("tests/test_kept.py", "tests/test_gone.py"):
+        (tmp_path / name).write_text("base\n")
+
+    def git(*args: str) -> None:
+        who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", *who, "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    git("add", "tests")
+    git("commit", "-q", "-m", "base")
+    git("worktree", "add", "-q", "--detach", str(tmp_path / "base"))
+    (tmp_path / "tests/test_gone.py").unlink()
+    for name in changes:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("head\n")
+    git("add", "tests", *changes)
+    git("commit", "-q", "-m", "head")
     return _run(tmp_path, "branch-own-rules", OWN_RULES)
+
+
+def _scanned(tmp_path: Path) -> list[str]:
+    calls = tmp_path / "calls"
+    return calls.read_text().splitlines() if calls.exists() else []
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
+    full = next(step for step in workflow["jobs"]["gates"]["steps"] if "RULES" in step.get("env", {}))
+    rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"]
+    assert rules == full["env"]["RULES"]
+    assert CLOCK_RULE in rules.split()
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: Path) -> None:
+    found = {**_finding("test-clock-read-at-load"), "path": "tests/test_new.py"}
+    report = json.dumps({"results": [found], "errors": []})
+    changes = ("tests/test_new.py", "scripts/a.py")
+    ran, summary = _own_rules(tmp_path, [], 0, changes=changes, tests_report=report, tests_code=1)
+    assert ran.returncode == 0, ran.stderr
+    named = "tests/test_new.py:7: test-clock-read-at-load: Say why in words."
+    assert ran.stdout.splitlines() == [f"::error file=tests/test_new.py,line=7,title=test-clock-read-at-load::{named}"]
+    assert summary == f"### Our own Semgrep rules\n- {named}\n"
+    assert _held(tmp_path)
+    (call,) = _scanned(tmp_path)
+    words = call.split()
+    assert words[-1] == "tests/test_new.py"
+    assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
+    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --baseline-commit" in call
+    assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_branch_that_changes_no_test_file_scans_none(tmp_path: Path) -> None:
+    ran, summary = _own_rules(tmp_path, [], 0, changes=("scripts/a.py",))
+    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nNo new finding.\n")
+    assert _scanned(tmp_path) == []
+
+
+@pytest.mark.feature("test-clock-read-at-load-refused")
+def test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+    ran, summary = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_code=2)
+    assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
+    assert "::warning title=own-rules::" in ran.stderr
+    assert not _held(tmp_path)
 
 
 def _finding(rule: str) -> dict[str, Any]:
@@ -144,12 +254,14 @@ def _finding(rule: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_new_finding_of_our_own_rules_is_named_once_and_leaves_the_job_green(tmp_path: Path) -> None:
-    ran, summary = _own_rules(tmp_path, [_finding("planted-rule"), _finding("planted-rule")], 1)
+@pytest.mark.parametrize("code", [1, 2])
+def test_a_new_finding_of_our_own_rules_is_named_once_and_holds_the_job(tmp_path: Path, code: int) -> None:
+    ran, summary = _own_rules(tmp_path, [_finding("planted-rule"), _finding("planted-rule")], code)
     assert ran.returncode == 0, ran.stderr
     named = "scripts/a.py:7: planted-rule: Say why in words."
-    assert ran.stdout.splitlines() == [f"::warning file=scripts/a.py,line=7,title=planted-rule::{named}"]
+    assert ran.stdout.splitlines() == [f"::error file=scripts/a.py,line=7,title=planted-rule::{named}"]
     assert summary == f"### Our own Semgrep rules\n- {named}\n"
+    assert _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
@@ -157,13 +269,15 @@ def test_a_head_with_no_new_finding_names_none(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0)
     assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nNo new finding.\n")
     assert "::warning" not in ran.stdout + ran.stderr
+    assert not _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_scan_that_breaks_says_so_and_leaves_the_job_green(tmp_path: Path) -> None:
+def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, None, 2)
     assert (ran.returncode, summary) == (0, "### Our own Semgrep rules\nThe scan did not grade this head.\n")
     assert "::warning title=own-rules::" in ran.stderr
+    assert not _held(tmp_path)
 
 
 @pytest.mark.feature("type-proof-names-static-findings")

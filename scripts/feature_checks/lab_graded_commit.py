@@ -60,7 +60,7 @@ def _fetched() -> bool:
     return manifests.fetch(github, PICKED) == packed
 
 
-def _event(name: str) -> Any:
+def event(name: str) -> Any:
     """The envelope the receiver records for a passed check of the run."""
     from scripts.ci_lab import webhooks
 
@@ -91,7 +91,7 @@ def _taken_in() -> bool:
         seen.append(check["check_run"]["head_sha"])
 
     consumer: Any = MagicMock()
-    consumer.fetch.return_value = [MagicMock(event=_event(name)) for name in (webhooks.GATE_JOB, "lint")]
+    consumer.fetch.return_value = [MagicMock(event=event(name)) for name in (webhooks.GATE_JOB, "lint")]
     with patch.object(gate_runs, "Actions") as actions:
         actions.return_value.json.return_value = RUN
         heads = scheduler.BusInbox(consumer, observe=observe).heads()

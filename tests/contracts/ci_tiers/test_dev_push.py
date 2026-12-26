@@ -3,6 +3,7 @@ promotes."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,12 +15,16 @@ import yaml
 
 from scripts import ci_branch_lanes as lanes
 from scripts import ci_runner_trust
+from tests import mutation_run
 from tests.carried_jobs import is_carried, view
+from tests.test_ci_anton_runners import TRUSTED_EVENTS, UNTRUSTED_EVENTS, event, resolve
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
 ON_DEV = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
-SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "select", "tests"}
+SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "private-words", "select", "tests"}
+LEG = ".github/jobs/proofs/focused-tests"
+PRIVATE_WORDS = "Keep internal addresses, identifiers and private keywords out of the changed public docs"
 IMAGES = {
     "swarm-image": "swarm-image/publish",
     "worker-image": "swarm-node-image/image",
@@ -32,7 +37,7 @@ MOVED = {
     "tick-pattern-tree",
     "sonar-after-unit",
     "refresh-durations",
-    "mutation-stats-seed",
+    "mutation-start",
     "flake-budget",
     "coverage-baseline",
     "promotion-ready",
@@ -82,11 +87,11 @@ def test_one_short_run_tests_at_a_time_and_only_the_newest_push_waits() -> None:
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-@pytest.mark.parametrize(("event", "retries"), [("push", ["--reruns", "2"]), ("workflow_dispatch", [])])
+@pytest.mark.parametrize(("trigger", "retries"), [("push", ["--reruns", "2"]), ("workflow_dispatch", [])])
 def test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never(
-    tmp_path: Path, event: str, retries: list[str]
+    tmp_path: Path, trigger: str, retries: list[str]
 ) -> None:
-    steps = view(_workflow("dev-short.yml")["jobs"]["tests"])["steps"]
+    steps = yaml.safe_load((ROOT / LEG / "action.yml").read_text())["runs"]["steps"]
     [run] = [step["run"] for step in steps if step.get("name") == "Run selected tests"]
     [unit] = [
         step["run"] for step in _workflow("test.yml")["jobs"]["unit"]["steps"] if "--reruns" in step.get("run", "")
@@ -95,7 +100,7 @@ def test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never(
     stub = tmp_path / "python"
     stub.write_text(f'#!/usr/bin/env bash\n[[ "$2" != pytest ]] || echo "$@" > "{tmp_path}/asked"\necho 2\n')
     stub.chmod(0o755)
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_EVENT_NAME": event}
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_EVENT_NAME": trigger}
     subprocess.run(["bash", "-e", "-c", run], env={**env, "TEST_PATHS": "tests/test_a.py"}, check=True)
     asked = (tmp_path / "asked").read_text().split()
     assert asked[: 3 + len(retries)] == ["-m", "pytest", "tests/test_a.py", *retries]
@@ -239,7 +244,7 @@ def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
 
 @pytest.mark.feature("gate-statistics-leave-runners-to-dev-pushes")
 def test_the_gates_statistics_parts_take_at_most_twelve_runners_at_once() -> None:
-    strategy = _workflow("test.yml")["jobs"]["mutation-stats"]["strategy"]
+    strategy = mutation_run.jobs()["mutation-stats"]["strategy"]
     assert strategy["max-parallel"] == 12
     assert strategy["matrix"] == {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"}
 
@@ -275,14 +280,96 @@ def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
     assert any(step.get("uses") == "./.github/actions/input-key" for step in steps)
 
 
+@pytest.mark.feature("gate-reuses-the-short-runs-docs-and-tick-pattern")
+@pytest.mark.parametrize("name", ["docs", "tick-pattern-tree"])
+def test_the_gate_reuses_a_docs_build_and_a_tick_pattern_pass_only_of_its_own_commit(name: str) -> None:
+    short = view(_workflow("dev-short.yml")["jobs"][name])
+    gate = _workflow("test.yml")["jobs"][name]
+    given = {}
+    for home, job in (("short", short), ("gate", gate)):
+        [key] = [step for step in job["steps"] if step.get("uses") == "./.github/actions/input-key"]
+        given[home] = key["with"]
+    assert given == {
+        "short": {"job": name, "environment": "commit=${{ github.sha }}"},
+        "gate": {"job": name, "environment": "commit=${{ github.event.inputs.head || github.sha }}"},
+    }
+
+
 @pytest.mark.feature("dev-push-runs-the-short-set")
 def test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_take_the_home_choice() -> None:
     dev, checks = _workflow("dev-push.yml"), _workflow("dev-short.yml")
-    for name in SHORT - {"base"}:
+    for name in SHORT - {"base", "tests"}:
         assert is_carried(checks["jobs"][name]), name
     direct = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
-    assert direct == dict.fromkeys(("base", "short-set", "gate"), ci_runner_trust.home("light"))
+    light = dict.fromkeys(("base", "short-set", "gate"), ci_runner_trust.home("light"))
+    assert direct == {**light, "tests": ci_runner_trust.home("standard")}
     assert lanes.problems(dev) == lanes.problems(checks) == []
+
+
+@pytest.mark.feature("dev-push-legs-share-one-admission")
+@pytest.mark.parametrize(
+    ("scope", "answer", "starts"),
+    [
+        ("selected", "true", True),
+        ("selected", "", False),
+        ("selected", "false", False),
+        ("none", "true", False),
+        ("", "", False),
+    ],
+)
+def test_a_leg_starts_only_on_the_good_answer_of_the_one_admission(scope: str, answer: str, starts: bool) -> None:
+    leg = _workflow("dev-short.yml")["jobs"]["tests"]
+    assert "uses" not in leg
+    assert _needs(leg) == {"select"}
+    assert not re.search(r"\b(always|cancelled|failure)\s*\(", leg["if"])
+    given = {"select.scope": scope, "select.authoritative": answer}
+    assert resolve(f"${{{{ {leg['if']} }}}}", given) is starts
+
+
+@pytest.mark.feature("dev-push-legs-share-one-admission")
+@pytest.mark.parametrize(
+    ("asked", "runner"),
+    [
+        *((asked, "anton-oss") for asked in TRUSTED_EVENTS),
+        *((asked, "ubuntu-latest") for asked in UNTRUSTED_EVENTS),
+        (event("push", triggering="stranger", ref="refs/heads/dev"), "ubuntu-latest"),
+        (event("push", actor="stranger", ref="refs/heads/dev"), "ubuntu-latest"),
+    ],
+)
+def test_each_start_of_a_leg_asks_again_who_started_it(asked: dict[str, Any], runner: str) -> None:
+    leg = _workflow("dev-short.yml")["jobs"]["tests"]
+    assert "needs." not in leg["runs-on"]
+    assert resolve(leg["runs-on"], **asked) == runner
+
+
+@pytest.mark.feature("dev-push-legs-share-one-admission")
+@pytest.mark.parametrize(("machine", "answer"), [("self-hosted", "authoritative=true\n"), ("github-hosted", "")])
+def test_the_selection_passes_on_the_good_answer_only_from_a_home_machine(
+    tmp_path: Path, machine: str, answer: str
+) -> None:
+    assert is_carried(_workflow("dev-short.yml")["jobs"]["select"])
+    action = yaml.safe_load((ROOT / ".github/jobs/dev-push/select/action.yml").read_text())
+    assert action["outputs"]["authoritative"]["value"] == "${{ steps.admitted.outputs.authoritative }}"
+    [step] = [step for step in action["runs"]["steps"] if step.get("id") == "admitted"]
+    assert "if" not in step
+    output = tmp_path / "output"
+    output.touch()
+    environ = {**os.environ, "RUNNER_ENVIRONMENT": machine, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], check=True, env=environ)
+    assert output.read_text() == answer
+
+
+@pytest.mark.feature("dev-push-legs-share-one-admission")
+def test_a_leg_runs_the_shared_steps_on_the_pushed_commit_with_a_read_only_token() -> None:
+    leg = _workflow("dev-short.yml")["jobs"]["tests"]
+    assert leg["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(leg)
+    checkout, run = leg["steps"]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+    assert run["uses"] == f"./{LEG}"
+    given = json.loads(re.sub(r"\$\{\{.*?\}\}", "null", run["with"]["context"]))
+    read = set(re.findall(r"fromJSON\(inputs\.context\)\.([a-z]+)", (ROOT / LEG / "action.yml").read_text()))
+    assert set(given) == read
 
 
 @pytest.mark.feature("own-jobs-run-at-home")
@@ -336,7 +423,7 @@ def test_the_selection_starts_at_once_and_finds_the_last_green_short_run_in_ever
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-@pytest.mark.parametrize("job", ["docs", "lint", "select"])
+@pytest.mark.parametrize("job", ["docs", "lint", "private-words", "select"])
 @pytest.mark.parametrize(("age", "reached"), [(1, 3), (4, 6)])
 def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_base(
     tmp_path: Path, job: str, age: int, reached: int
@@ -367,3 +454,87 @@ def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_ba
     assert git(clone, "merge-base", base, "HEAD") == base
     assert git(clone, "rev-list", "--count", "HEAD") == str(reached)
     assert git(clone, "for-each-ref", "--format=%(refname)") == "refs/remotes/origin/dev"
+
+
+@pytest.mark.feature("dev-push-checks-private-words")
+def test_the_private_words_reach_one_job_of_a_dev_push_alone() -> None:
+    word = "DOCS_SANITY_KEYWORDS"
+    dev, short = _workflow("dev-push.yml"), _workflow("dev-short.yml")
+    assert _events(short)["workflow_call"]["secrets"][word] == {"required": False}
+    held = "${{ secrets." + word + " }}"
+    assert [name for name, job in dev["jobs"].items() if word in json.dumps(job)] == ["short"]
+    assert dev["jobs"]["short"]["secrets"][word] == held
+    assert [name for name, job in short["jobs"].items() if word in json.dumps(job)] == ["private-words"]
+    job = short["jobs"]["private-words"]
+    assert job["with"]["recipe"] == "job_docs"
+    assert job["secrets"][word] == held
+    steps = view(job)["steps"]
+    assert [step["name"] for step in steps if word in json.dumps(step)] == [PRIVATE_WORDS]
+
+
+@pytest.mark.feature("dev-push-checks-private-words")
+@pytest.mark.parametrize(
+    ("changes", "code", "out"),
+    [
+        ({"docs/a page.md": "fine\nsee QuokkaHost here\n"}, 1, "docs/a page.md:2: keyword\n"),
+        ({"README.md": "quokkahost\n"}, 1, "README.md:1: keyword\n"),
+        ({"docs/held.md": "quokkahost\nquokkahost\n"}, 1, "docs/held.md:1: keyword\ndocs/held.md:2: keyword\n"),
+        ({"docs/held.md": "quokkahost, reworded\n"}, 0, ""),
+        ({"docs/clean.md": "fine\n", "docs/gone.md": None}, 0, ""),
+        ({"docs/gone.md": None}, 0, "No public page changed\n"),
+        ({"scripts/tool.py": "quokkahost\n"}, 0, "No public page changed\n"),
+        (
+            {
+                "docs/new.md": "quokkahost\n",
+                "scripts/docs_sanity.py": "",
+                "tests/DOCS_SANITY_BASELINE.json": '{"docs/new.md": {"keyword": 1}}',
+            },
+            1,
+            "docs/new.md:1: keyword\n",
+        ),
+    ],
+)
+def test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hidden(
+    tmp_path: Path, changes: dict[str, str | None], code: int, out: str
+) -> None:
+    steps = view(_workflow("dev-short.yml")["jobs"]["private-words"])["steps"]
+    [scan] = [step for step in steps if step.get("name") == PRIVATE_WORDS]
+    repo, runner = tmp_path / "repo", tmp_path / "runner"
+    runner.mkdir()
+
+    def commit(files: dict[str, str | None]) -> str:
+        for name, text in files.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if text is None:
+                path.unlink()
+            else:
+                path.write_text(text)
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(repo), *identity, "commit", "-q", "-m", "change"], check=True)
+        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    base = commit(
+        {
+            "docs/gone.md": "fine\n",
+            "docs/held.md": "quokkahost\n",
+            "docs/untouched.md": "quokkahost\n",
+            "scripts/docs_sanity.py": (ROOT / "scripts/docs_sanity.py").read_text(),
+            "tests/DOCS_SANITY_BASELINE.json": '{"docs/held.md": {"keyword": 1}}',
+        }
+    )
+    commit(changes)
+
+    def run(words: str) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "BASE": base, "RUNNER_TEMP": str(runner), "DOCS_SANITY_KEYWORDS": words}
+        command = ["bash", "-e", "-c", scan["run"]]
+        return subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+
+    ran = run("quokkahost")
+    assert (ran.returncode, ran.stdout) == (code, out), ran.stderr
+    assert "quokkahost" not in (ran.stdout + ran.stderr).lower()
+    unarmed = run("")
+    assert unarmed.returncode == 0, unarmed.stderr
+    assert unarmed.stdout.startswith("No public page changed" if out.startswith("No") else "::warning::")

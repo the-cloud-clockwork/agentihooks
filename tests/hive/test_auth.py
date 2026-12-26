@@ -16,10 +16,12 @@ import pytest
 
 from scripts import openbao_kv
 from scripts.hive import auth, cli, server
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import expert_lineage, store
 from scripts.swarm.keyspace import ROOT
 from tests.codex_fakes import BAO_TOKEN, BAO_URL
 from tests.hive import member_login
+from tests.store_double import StoreDouble, StoreServer
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 if TYPE_CHECKING:
@@ -31,17 +33,8 @@ STARTER_KEYS = (expert_lineage.SEQUENCE, expert_lineage.MISSIONS, expert_lineage
 
 
 @pytest.fixture
-def redis_lib():
-    import redis
-
-    return redis
-
-
-@pytest.fixture
 def admin():
-    import fakeredis
-
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def test_a_minted_member_has_a_ledger_credential_and_no_redis_user(admin):
@@ -55,11 +48,8 @@ def test_a_minted_member_has_a_ledger_credential_and_no_redis_user(admin):
 
 
 def test_a_member_can_drop_task_lifts_from_either_worker_version():
-    import fakeredis
-
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    member = fakeredis.FakeRedis(server=server, decode_responses=True, **member_login.login(admin, "mixed-worker"))
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server)
     task_lifts = f"{ROOT}:swarm:proof:gate-lifts:tasks:t1"
     drops = f"{ROOT}:swarm:proof:gate-lift-drops"
     admin.hset(task_lifts, "subagents", "{}")
@@ -235,32 +225,19 @@ def test_a_member_writes_the_keys_swarm_block_and_swarm_learned_write():
 @pytest.mark.feature("review-record-post")
 @pytest.mark.parametrize("granted", [True, False])
 def test_a_member_reviewer_posts_findings_only_with_the_review_keys(granted: bool) -> None:
-    import fakeredis
-    from redis.exceptions import ResponseError
-
     from scripts.review import record
     from tests.review.fakes import HEAD, REVIEWER, URL, FakeForge
 
-    fake_server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
-    patterns = [pattern for pattern in member_login.keys("m1") if granted or ":review" not in pattern]
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=patterns,
-        channels=member_login.CHANNELS,
-    )
-    member = fakeredis.FakeRedis(server=fake_server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
+    server = StoreServer()
+    admin = StoreDouble(server)
+    member = member_login.Member(server, without=() if granted else ("review:*", "review-tasks"))
     host = store.RedisStore(admin)
     if granted:
         posted = record.post(store.RedisStore(member), "proof", FakeForge(), URL, REVIEWER, "r1", ["First"])
         assert record.read(host, "proof", URL, HEAD) == posted
         assert admin.hgetall(host.key("proof", "review-tasks")) == {"r1": "1"}
     else:
-        with pytest.raises(ResponseError):
+        with pytest.raises(NotPermitted):
             record.post(store.RedisStore(member), "proof", FakeForge(), URL, REVIEWER, "r1", ["First"])
         assert record.read(host, "proof", URL, HEAD) is None
         assert admin.hgetall(host.key("proof", "review-tasks")) == {}
@@ -614,49 +591,14 @@ def test_redis_url_uses_the_hive_credential_only_outside_local_mode(environ, url
     assert store.redis_url(environ) == url
 
 
-def test_redis_client_connects_over_tls_for_a_rediss_url(redis_lib, monkeypatch):
-    monkeypatch.setattr(redis_lib.Redis, "ping", lambda self: True)
-
-    client = store.redis_client(
-        {"AGENTIHOOKS_DEPLOYMENT": "distributed", "AGENTIHOOKS_HIVE_REDIS_URL": "rediss://hive-a:p@h:1/0"}
-    )
-
-    assert client.connection_pool.connection_class is redis_lib.connection.SSLConnection
-    assert client.connection_pool.connection_kwargs["username"] == "hive-a"
-
-
 def test_a_member_credential_runs_a_checked_wait_and_a_cover_and_no_other_writes(monkeypatch):
-    import fakeredis
-    from redis.exceptions import NoPermissionError
-
     from scripts.swarm import idle, prerequisite_wait, stage_cover
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=member_login.keys("m1"),
-        channels=member_login.CHANNELS,
-    )
-    reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "TTL", "PTTL"}
-
-    # fakeredis drops %R~ read selectors, so reads the member's %R~ grant allows go through the admin client.
-    class Member(fakeredis.FakeRedis):
-        def execute_command(self, *args, **options):
-            if str(args[0]).upper() in reads:
-                return admin.execute_command(*args, **options)
-            return super().execute_command(*args, **options)
-
-    member = Member(server=server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
-    assert member.acl_whoami() == "hive-m1"
-    assert f"%R~{ROOT}:*" in member_login.keys("m1")
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server)
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://hive.example:6380/2")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     swarm = store.RedisStore(member)
     agent = store.AgentRecord(name="engineer@0001-0001", lane="eng", task="t1")
     held = {"kind": "checks", "target": "https://github.com/o/r/pull/1"}
@@ -673,37 +615,15 @@ def test_a_member_credential_runs_a_checked_wait_and_a_cover_and_no_other_writes
     assert admin.exists(f"{ROOT}:hive:m1:swarm:proof:wait:{agent.name}")
     assert json.loads(admin.hget(swarm.key("proof", stage_cover.KEY), "build")) == covered
     for forbidden in (f"{ROOT}:hive:m2:swarm:proof:wait:{agent.name}", swarm.key("proof", "config")):
-        with pytest.raises(NoPermissionError):
+        with pytest.raises(NotPermitted):
             member.set(forbidden, "write")
 
 
 def test_a_member_credential_records_its_pull_request_and_voids_older_task_lifts(monkeypatch):
-    import fakeredis
-    from redis.exceptions import NoPermissionError
-
     from scripts.swarm import cli as swarm_cli
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=member_login.keys("m1"),
-        channels=member_login.CHANNELS,
-    )
-    reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
-
-    # fakeredis drops %R~ read selectors, so reads the member's %R~ grant allows go through the admin client.
-    class Member(fakeredis.FakeRedis):
-        def execute_command(self, *args, **options):
-            if str(args[0]).upper() in reads:
-                return admin.execute_command(*args, **options)
-            return super().execute_command(*args, **options)
-
-    member = Member(server=server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server)
     host = store.RedisStore(admin)
     host.create(store.SwarmConfig("proof", "/repo", 1, 0, "running"))
     host.put_agent("proof", store.AgentRecord(name="engineer@0001-0001", lane="eng", task="t1"))
@@ -722,8 +642,6 @@ def test_a_member_credential_records_its_pull_request_and_voids_older_task_lifts
             updates.append((task, fields, by))
 
     swarm = store.RedisStore(member)
-    # The agent listing reads through a read only Lua pipeline that fakeredis checks without the %R~ grant.
-    swarm.agents = host.agents
     member.time = lambda: (100, 5)
     monkeypatch.setattr(swarm_cli, "connect", lambda: swarm)
     monkeypatch.setattr(swarm_cli, "LedgerClient", Ledger)
@@ -745,38 +663,15 @@ def test_a_member_credential_records_its_pull_request_and_voids_older_task_lifts
     assert host.gate_lift("proof", "tasks", "t2", "subagents") == {}
     host.put_gate_lift("proof", "agents", "t1", "subagents", {"at": 1.0})
     assert host.gate_lift("proof", "agents", "t1", "subagents") == {"at": 1.0}
-    with pytest.raises(NoPermissionError):
+    with pytest.raises(NotPermitted):
         member.hset(host.key("proof", "gate-lifts", "agents", "t1"), "subagents", "{}")
 
 
 def test_a_member_credential_records_its_pull_request_before_a_lift_cleanup_refusal(monkeypatch):
-    import fakeredis
-    from redis.exceptions import NoPermissionError
-
     from scripts.swarm import cli as swarm_cli
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    starved = [pattern for pattern in member_login.keys("m1") if "gate-lift-drops" not in pattern]
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=starved,
-        channels=member_login.CHANNELS,
-    )
-    reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
-
-    # fakeredis drops %R~ read selectors, so reads the member's %R~ grant allows go through the admin client.
-    class Member(fakeredis.FakeRedis):
-        def execute_command(self, *args, **options):
-            if str(args[0]).upper() in reads:
-                return admin.execute_command(*args, **options)
-            return super().execute_command(*args, **options)
-
-    member = Member(server=server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server, without=("gate-lift-drops",))
     member.time = lambda: (100, 5)
     host = store.RedisStore(admin)
     host.create(store.SwarmConfig("proof", "/repo", 1, 0, "running"))
@@ -796,13 +691,12 @@ def test_a_member_credential_records_its_pull_request_before_a_lift_cleanup_refu
             updates.append((task, fields, by))
 
     swarm = store.RedisStore(member)
-    swarm.agents = host.agents
     monkeypatch.setattr(swarm_cli, "connect", lambda: swarm)
     monkeypatch.setattr(swarm_cli, "LedgerClient", Ledger)
     monkeypatch.setattr(swarm_cli, "pull_branch", lambda pull: ("", ""))
     monkeypatch.setattr("scripts.gates.intent.stamp_body", lambda *args, **kwargs: False)
 
-    with pytest.raises(NoPermissionError):
+    with pytest.raises(NotPermitted):
         swarm_cli.main(["proof", "--as", "engineer@0001-0001", "pr", url])
 
     assert updates == [("t1", {"state": "pr", "awaiting": "", "pr_url": url}, "engineer@0001-0001")]
@@ -826,10 +720,8 @@ def _fenced_record_keys(client: object) -> list[str]:
 def test_the_member_acl_writes_every_key_the_fenced_record_batch_touches() -> None:
     from fnmatch import fnmatchcase
 
-    import fakeredis
-
     patterns = auth.writable_keys("m1")
-    keys = _fenced_record_keys(fakeredis.FakeRedis(decode_responses=True))
+    keys = _fenced_record_keys(StoreDouble())
 
     assert [key for key in keys if not any(fnmatchcase(key, pattern) for pattern in patterns)] == []
 
@@ -842,36 +734,11 @@ def test_a_member_queue_applies_priority_or_reports_a_permission_refusal(
     from types import SimpleNamespace
     from typing import Any
 
-    import fakeredis
-
     from scripts.swarm import ledger_events, merge_queue, queue_priority, queue_record
     from tests.swarm.test_merge_queue_priority import READ_PULL, URL, FakeQueue
 
-    fake_server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
-    patterns = [pattern for pattern in member_login.keys("m1") if not denied or not pattern.endswith(f":{denied}")]
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=patterns,
-        channels=member_login.CHANNELS,
-    )
-    reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
-    writes: list[tuple[str, str]] = []
-
-    class Member(fakeredis.FakeRedis):
-        def execute_command(self, *args: Any, **options: Any) -> Any:
-            command = str(args[0]).upper()
-            if command in reads:
-                return admin.execute_command(*args, **options)
-            if command in {"SET", "DEL", "INCRBY", "INCR", "HSET", "HDEL"}:
-                writes.append((command, str(args[1])))
-            return super().execute_command(*args, **options)
-
-    member = Member(server=fake_server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server, without=(denied,) if denied else ())
     host = store.RedisStore(admin)
     host.create(store.SwarmConfig("proof", "/repo", 1, 0, "running"))
     swarm = store.RedisStore(member)
@@ -901,7 +768,7 @@ def test_a_member_queue_applies_priority_or_reports_a_permission_refusal(
         assert result["priority"]["errors"] == []
         assert [entry["pullRequest"]["id"] for entry in queue.entries] == ["P1", "P9", "P2", "P3"]
         assert queue.mutations == [("queue", 9), ("dequeue", 3), ("dequeue", 2), ("queue", 2), ("queue", 3)]
-        assert {key for _, key in writes} == {
+        assert member.wrote == {
             swarm.key("proof", queue_priority.ACTIVE),
             swarm.key("proof", queue_priority.DISPLACED),
             swarm.key("proof", queue_priority.ORDER),
@@ -930,45 +797,18 @@ def test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert
 def test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_of_its_keys(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, denied: tuple[str, ...]
 ) -> None:
-    from typing import Any
-
-    import fakeredis
-    from redis.exceptions import NoPermissionError
-
     from scripts.swarm import cli as swarm_cli
     from scripts.swarm import ledger_events
     from tests.handoff.test_mission_proof import VALID
     from tests.swarm.test_expert_mission import GOOD
 
     expert = "expert@a1b2c3-0001"
-    fake_server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
-    taken = tuple(f":{key}" for key in denied)
-    patterns = [pattern for pattern in member_login.keys("m1") if not pattern.endswith(taken)]
-    admin.acl_setuser(
-        "hive-m1",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=patterns,
-        channels=member_login.CHANNELS,
-    )
-    reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
-
-    class Member(fakeredis.FakeRedis):
-        """The member's client: fakeredis drops the read only grant, so the reads it allows go through the admin."""
-
-        def execute_command(self, *args: Any, **options: Any) -> Any:
-            if str(args[0]).upper() in reads:
-                return admin.execute_command(*args, **options)
-            return super().execute_command(*args, **options)
-
-    member = Member(server=fake_server, decode_responses=True, username="hive-m1")
-    member.auth("", username="hive-m1")
+    server = StoreServer()
+    admin, member = StoreDouble(server), member_login.Member(server, without=denied)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://hive.example:6380/2")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", expert)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setattr("hooks.context.broadcast.session_name", lambda pid: "")
@@ -977,7 +817,6 @@ def test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_
     lineage = expert_lineage.start(host, "sw", GOOD, "/missions/batch.md", "xhigh", "master@a1b2c3-0001", 1_000)
     host.put_agent("sw", store.AgentRecord(expert, "expert", lineage.id, seat=lineage.seat, state="working"))
     swarm = store.RedisStore(member)
-    swarm.agents = host.agents
     monkeypatch.setattr(swarm_cli, "connect", lambda: swarm)
     monkeypatch.setattr(ledger_events, "view", lambda url: ledger_events.PullRequest("MERGED", 5, 1, False, True))
     proof = tmp_path / "proof.md"
@@ -985,10 +824,10 @@ def test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_
     complete = ["sw", "expert", "complete", str(proof)]
 
     for refused in STARTER_KEYS:
-        with pytest.raises(NoPermissionError):
+        with pytest.raises(NotPermitted):
             member.set(swarm.key("sw", refused), "write")
     if denied:
-        with pytest.raises(NoPermissionError):
+        with pytest.raises(NotPermitted):
             swarm_cli.main(complete)
         assert expert_lineage.get(host, "sw", lineage.id) == lineage
         assert not expert_lineage.proof(host, "sw", lineage.id)

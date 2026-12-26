@@ -1,7 +1,8 @@
 """Keeps the raw rows of every completely graded file between release gates, each under a key of all that decides them.
 
 A key covers the file and its changed lines, its selected tests with their helpers and conftests, the modules that
-grade it and the tools it runs on. Other product code is outside the key.
+grade it and the tools it runs on. Other product code is outside the key, and so are blank lines, comments and the
+order of imports.
 """
 
 import ast
@@ -10,21 +11,28 @@ import io
 import json
 import platform
 import subprocess
+import tokenize
 import zipfile
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import cache
 from importlib.metadata import version
+from itertools import accumulate, groupby
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from scripts.ci_mutation import scope
 from scripts.ci_mutation.stats import SharedStats
 
 ARTIFACT = "mutation-kept"
+GATE = ".github/workflows/test.yml"
+BESIDE = ".github/workflows/proofs.yml"
 PLAN = ".mutation-kept.json"
 RECORD = "kept.json"
 LEFT = "left for the next gate"
+EXACT = "exact-"
 RECORDS_READ = 5
 CANDIDATES = 20
 SETTLED = frozenset({"killed", "survived", "no tests"})
@@ -70,16 +78,20 @@ class Tree:
         self.links: dict[str, set[str]] = {}
 
     def digest(self, name: str) -> str:
+        """Return the digest of a file, for a Python one that of its code without layout."""
         if name not in self.digests:
             path = self.root / name
-            self.digests[name] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "absent"
+            if not path.is_file():
+                self.digests[name] = "absent"
+            elif path.suffix == ".py":
+                self.digests[name] = digest(code_of(path.read_text()).parts)
+            else:
+                self.digests[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         return self.digests[name]
 
     def held(self, module: str) -> Iterator[str]:
         """Name the files an import of a dotted module loads, its packages included."""
-        parts = module.split(".")
-        for end in range(1, len(parts) + 1):
-            base = "/".join(parts[:end])
+        for base in accumulate(module.split("."), "{}/{}".format):
             yield from (name for name in (f"{base}.py", f"{base}/__init__.py") if (self.root / name).is_file())
 
     def imports(self, name: str) -> set[str]:
@@ -98,27 +110,100 @@ class Tree:
 
     def reached(self, names: Iterable[str], folders: tuple[str, ...]) -> list[str]:
         """Name the given files with every file below the folders they reach by import, and their conftests."""
-        seen = {name for name in names if (self.root / name).is_file()}
-        pending = list(seen)
-        while pending:
-            name = pending.pop()
+        seen = [name for name in names if (self.root / name).is_file()]
+        for name in seen:
             linked = self.imports(name) | self.conftests(name)
-            found = {path for path in linked - seen if path.startswith(folders)}
-            seen |= found
-            pending.extend(found)
+            seen.extend(path for path in linked - set(seen) if path.startswith(folders))
         return sorted(seen)
+
+
+class Code(NamedTuple):
+    """A Python text without blank lines, comments and import order, and the numbers of its lines outside imports."""
+
+    parts: list[Any]
+    lines: list[int]
+
+
+def stripped(text: str) -> dict[int, str]:
+    """Return the numbered lines of a text that hold code or a pragma, or belong to a string, without comments."""
+    lines = dict(enumerate(text.split("\n"), 1))
+    quoted: set[int] = set()
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
+        row, column = token.start
+        if token.type == tokenize.COMMENT and "pragma" not in token.string:
+            lines[row] = lines[row][:column].rstrip()
+        elif token.type in (tokenize.STRING, tokenize.FSTRING_MIDDLE):
+            quoted.update(range(row, token.end[0]))
+    return {number: line for number, line in lines.items() if number in quoted or line.strip()}
+
+
+def bound(statement: ast.Import | ast.ImportFrom) -> Iterator[tuple[str, str, str]]:
+    """Yield each name an import binds, what the name points to and the import of that name alone."""
+    for alias in statement.names:
+        if isinstance(statement, ast.ImportFrom):
+            origin = f"{'.' * statement.level}{statement.module or ''}:{alias.name}"
+            alone = ast.ImportFrom(statement.module, [alias], statement.level)
+            yield alias.asname or alias.name, origin, ast.unparse(alone)
+        else:
+            package = alias.name.partition(".")[0]
+            origin = alias.name if alias.asname else package
+            yield alias.asname or package, origin, ast.unparse(ast.Import([alias]))
+
+
+def import_runs(text: str, lines: Mapping[int, str]) -> Iterator[list[ast.Import | ast.ImportFrom]]:
+    """Yield the consecutive imports whose order binds the same names, none of them beside another statement."""
+
+    def alone(statement: ast.stmt) -> bool:
+        before = lines[statement.lineno].encode()[: statement.col_offset]
+        after = lines[statement.end_lineno or statement.lineno].encode()[statement.end_col_offset :]
+        return isinstance(statement, ast.Import | ast.ImportFrom) and not before.strip() and not after.strip()
+
+    for node in ast.walk(ast.parse(text)):
+        for field in ("body", "orelse", "finalbody"):
+            block: list[ast.stmt] | ast.expr | None = getattr(node, field, None)
+            for imports, group in groupby(block if isinstance(block, list) else [], alone):
+                run = [statement for statement in group if isinstance(statement, ast.Import | ast.ImportFrom)]
+                if imports:
+                    points = {(name, origin) for statement in run for name, origin, _ in bound(statement)}
+                    names = {name for name, _ in points}
+                    if "*" not in names and len(names) == len(points):
+                        yield run
+
+
+@cache
+def code_of(text: str) -> Code:
+    lines = stripped(text)
+    parts: dict[int, Any] = dict(lines)
+    code = set(lines)
+    for run in import_runs(text, lines):
+        for statement in run:
+            for number in range(statement.lineno, (statement.end_lineno or statement.lineno) + 1):
+                parts.pop(number, None)
+                code.discard(number)
+        parts[run[0].lineno] = [run[0].col_offset, sorted(alone for item in run for _, _, alone in bound(item))]
+    return Code([parts[number] for number in sorted(parts)], sorted(code))
+
+
+def replaceable(text: str) -> set[int]:
+    """Name the lines of every expression, simple statement and match, which a mutant can replace as one."""
+    found: set[int] = set()
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Import | ast.ImportFrom) or hasattr(node, "body") and isinstance(node, ast.stmt):
+            continue
+        if isinstance(node, ast.stmt | ast.expr):
+            found.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
+    return found
 
 
 def at_load(text: str) -> str:
     """Keep only the statements that import while a module loads, conditional ones included."""
-    pending: list[ast.AST] = [*ast.parse(text).body]
+    nodes: list[ast.AST] = [*ast.parse(text).body]
     found: list[ast.stmt] = []
-    while pending:
-        statement = pending.pop()
+    for statement in nodes:
         if isinstance(statement, ast.Import | ast.ImportFrom):
             found.append(statement)
         elif isinstance(statement, ast.If | ast.Try | ast.ExceptHandler):
-            pending.extend(ast.iter_child_nodes(statement))
+            nodes.extend(ast.iter_child_nodes(statement))
     return ast.unparse(ast.Module(found, []))
 
 
@@ -127,11 +212,14 @@ def holds_functions(text: str) -> bool:
 
 
 def digest(parts: object) -> str:
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def keys(root: Path, changes: Mapping[str, set[int]], selection: Mapping[str, list[str]]) -> dict[str, str]:
-    """Return the key of each changed file; any difference in what a key covers grades the file again."""
+    """Return the key of each changed file; any difference in what a key covers grades the file again.
+
+    The changed lines count by their place among the lines of code. A changed line without code that a mutant can
+    replace with its statement makes the key exact: it then covers the text and the changed lines as they are."""
     tree = Tree(root)
     graders = tree.reached(GRADERS, ("scripts/", "hooks/"))
     tools = [platform.python_version(), version("mutmut"), {name: tree.digest(name) for name in (*INPUTS, *graders)}]
@@ -141,9 +229,35 @@ def keys(root: Path, changes: Mapping[str, set[int]], selection: Mapping[str, li
         entries = sorted(selection[path])
         reached = tree.reached({scope.test_file(entry) for entry in entries}, ("tests/", "conftest.py"))
         sources = {name: tree.digest(name) for name in (path, *reached)}
-        return digest([shared, path, sorted(lines), entries, sources])
+        text = (root / path).read_text()
+        code = code_of(text).lines
+        if (lines - set(code)) & replaceable(text):
+            return EXACT + digest([shared, path, sorted(lines), entries, sources, text])
+        changed = [bisect_left(code, number) for number in sorted(lines & set(code))]
+        return digest([shared, path, changed, entries, sources])
 
     return {path: key(path, lines) for path, lines in changes.items()}
+
+
+def placed(root: Path, path: str, key: str, rows: list[Row]) -> list[Row]:
+    """Return the rows of a graded file with each line number as its place among the lines of code, a line without
+    code as that of the next one."""
+    if key.startswith(EXACT):
+        return rows
+    code = code_of((root / path).read_text()).lines
+    return [{**row, "lines": sorted({bisect_left(code, line) for line in row["lines"]})} for row in rows]
+
+
+def numbered(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]]) -> dict[str, list[Row]]:
+    """Return the kept rows with each place among the lines of code as its line number in the current file."""
+    found: dict[str, list[Row]] = {}
+    for path, kept in rows.items():
+        if wanted[path].startswith(EXACT):
+            found[path] = kept
+        else:
+            code = code_of((root / path).read_text()).lines
+            found[path] = [{**row, "lines": [code[place] for place in row["lines"]]} for row in kept]
+    return found
 
 
 def valid(entry: Any) -> bool:
@@ -157,16 +271,24 @@ def valid(entry: Any) -> bool:
     )
 
 
+def handed_on(run: dict[str, Any], repository: str) -> bool:
+    """Whether a run may hand its rows on: a finished gate on dev, or the mutation run a gate started beside it."""
+    from scripts.ci_test_plan import _recorded  # pyright: ignore[reportPrivateUsage]
+
+    beside = run["event"] == "workflow_dispatch" and run["path"] == BESIDE
+    return _recorded({**run, "path": GATE} if beside else run, repository)
+
+
 def records(repository: str) -> Iterator[bytes]:
     """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork."""
-    from scripts.ci_test_plan import _api, _recorded  # pyright: ignore[reportPrivateUsage]
+    from scripts.ci_test_plan import _api  # pyright: ignore[reportPrivateUsage]
 
     actions = f"repos/{repository}/actions"
     listed = json.loads(_api(f"{actions}/artifacts?name={ARTIFACT}&per_page=100"))["artifacts"]
     live = sorted((item for item in listed if not item["expired"]), key=lambda item: item["created_at"], reverse=True)
     read = 0
     for item in live[:CANDIDATES]:
-        if read < RECORDS_READ and _recorded(
+        if read < RECORDS_READ and handed_on(
             json.loads(_api(f"{actions}/runs/{item['workflow_run']['id']}")), repository
         ):
             read += 1
@@ -190,7 +312,7 @@ def merge_record(store: dict[str, list[Row]], data: bytes) -> None:
     """Add the entries of one record under keys the store does not hold yet, or none of them when one is malformed."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            found = cast("dict[str, Any]", json.loads(archive.read(RECORD)))
+            found: dict[str, Any] = json.loads(archive.read(RECORD))
         if not all(valid(entry) for entry in found.values()):
             raise ValueError("a kept row is not settled")
     except UNREADABLE as error:
@@ -303,7 +425,7 @@ def settled(rows: Collection[Row]) -> bool:
     return all(row["status"] in SETTLED for row in rows)
 
 
-def save(target: Path, reports: list[Report], whole: Mapping[str, list[Row]]) -> None:
+def save(root: Path, target: Path, reports: list[Report], whole: Mapping[str, list[Row]]) -> None:
     """Write the rows of every completely graded file for the next gate, when the gate planned with kept results."""
     wanted = {path: key for report in reports for path, key in report.get("keys", {}).items()}
     if not any("keys" in report for report in reports):
@@ -311,6 +433,9 @@ def save(target: Path, reports: list[Report], whole: Mapping[str, list[Row]]) ->
     done = {path: rows for path, rows in whole.items() if path in wanted and settled(rows)}
     held = {path for report in reports for path in report.get("kept", ())} & done.keys()
     left = {entry["path"] for report in reports for entry in report["not_mutated"] if entry["reason"] == LEFT}
-    target.write_text(json.dumps({wanted[path]: {"path": path, "rows": rows} for path, rows in done.items()}) + "\n")
+    entries = {
+        wanted[path]: {"path": path, "rows": placed(root, path, wanted[path], rows)} for path, rows in done.items()
+    }
+    target.write_text(json.dumps(entries) + "\n")
     print(summary(len(held), len(done) - len(held), len(left)))
     print(f"Mutation files planned but not completely graded: {len(wanted) - len(done)}")

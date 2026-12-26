@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_a_check_the_lost_runner_repair_may_still_turn_green_is_not_red[skipped-mutation-probe]": {
+    "reader": "Standards reader",
+    "reason": "The exact needs dict covers any check a mutation stage could wait on."
+  }
+}

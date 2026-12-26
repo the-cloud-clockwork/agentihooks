@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tests import test_ci_sonar_speed
+from tests import mutation_run, test_ci_sonar_speed
 from tests.contracts.ci_tiers.test_workflow import enabled
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -29,6 +29,7 @@ ELSEWHERE = {
     ("test.yml", "gate-required"),
     ("test.yml", "queue-fail-fast"),
     ("test.yml", "test-summary"),
+    ("test.yml", "mutation-start"),
 }
 
 
@@ -58,6 +59,18 @@ def test_every_checkout_the_gate_reaches_reads_the_graded_commit() -> None:
     }
     assert strays == ELSEWHERE
     assert len({file for file, _, _ in found}) >= 10
+
+
+@pytest.mark.feature("one-mutation-run")
+def test_every_checkout_of_the_mutation_run_reads_the_commit_it_names() -> None:
+    refs = [
+        str(step["with"].get("ref", ""))
+        for job in mutation_run.jobs().values()
+        for step in job["steps"]
+        if str(step.get("uses", "")).startswith("actions/checkout@") and "repository" not in step["with"]
+    ]
+    assert len(refs) >= len(mutation_run.JOBS)
+    assert [ref for ref in refs if "github.event.inputs.head" not in ref] == []
 
 
 class _Unset:
@@ -98,7 +111,7 @@ def test_no_job_reads_the_sent_commit_after_admission_refused_it() -> None:
     readers = {name for name, job in _workflow("test.yml")["jobs"].items() if _reads_head(job)}
     assert {"feature-suite", "tick-scale", "tick-pattern-tree", "hierarchy-cpu"} <= readers
     assert _ran(admitted=False) & readers == set()
-    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-stats-seed"} <= _ran(admitted=True)
+    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-start"} <= _ran(admitted=True)
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
@@ -147,6 +160,7 @@ def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
     for name, value in {
+        "GITHUB_ACTOR": "tcc-main-ci[bot]",
         "GITHUB_REF": ref,
         "GITHUB_SHA": TIP,
         "GITHUB_REPOSITORY": "o/r",
@@ -160,6 +174,22 @@ def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     ran = subprocess.run([bash, "-e", "-c", admit["run"]], capture_output=True, text=True)
     assert (ran.returncode == 0) == (said == ""), ran.stdout + ran.stderr
     assert said in ran.stdout
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("actor", ["agenticore-app[bot]", "nestorcolt", "tcc-main-ci", ""])
+@pytest.mark.parametrize("head", [HEAD, ""])
+@pytest.mark.parametrize("ref", ["refs/heads/dev", "refs/heads/task"])
+def test_the_admission_ends_a_gate_that_ci_did_not_start_with_its_reason(actor: str, head: str, ref: str) -> None:
+    [_, admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    env = {"GITHUB_ACTOR": actor, "GITHUB_REF": ref, "GITHUB_SHA": TIP, "GITHUB_REPOSITORY": "o/r"}
+    sent = {"GATE_PLANT": "true", "GATE_BASE": BASE, "GATE_HEAD": head}
+    bash = shutil.which("bash")
+    assert bash
+    ran = subprocess.run([bash, "-e", "-c", admit["run"]], env=env | sent, capture_output=True, text=True)
+    by_hand = "Only CI starts a gate on dev" in ran.stdout and "rerun the job Start the gate" in ran.stdout
+    assert by_hand == (ref == "refs/heads/dev")
+    assert ran.returncode == (0 if ref != "refs/heads/dev" and not head else 1), ran.stdout + ran.stderr
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")

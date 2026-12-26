@@ -15,6 +15,10 @@ from scripts import ci_jobs
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
+GATE = "test.yml"
+GATE_ATTEMPT = 2
+MUTATION = "Mutation of "
+WATCHED = {GATE: "", "proofs.yml": MUTATION}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
 RED = ("failure", "timed_out")
 HOSTED_GROUP = "GitHub Actions"
@@ -145,8 +149,11 @@ def decide(run: dict[str, Any], jobs: list[dict[str, Any]]) -> tuple[str, str]:
     failed = [job["name"] for job in jobs if job.get("conclusion") in RED]
     if failed:
         return "cancel", f"failed on its own: {', '.join(failed)}"
-    if run["run_attempt"] != 1:
-        return "cancel", f"attempt {run['run_attempt']} lost its runner again"
+    attempt = run["run_attempt"]
+    if attempt == GATE_ATTEMPT and gate_on_dev(run):
+        return "rerun", f"attempt {attempt} of a gate lost its runner"
+    if attempt != 1:
+        return "cancel", f"attempt {attempt} lost its runner again"
     return "rerun", "first attempt lost its runner"
 
 
@@ -176,9 +183,18 @@ def superseded(repo: str, run: dict[str, Any]) -> bool:
     return json.loads(_api(url))["workflow_runs"][0]["id"] != run["id"]
 
 
+def titled(run: dict[str, Any], start: str) -> bool:
+    return str(run.get("display_title") or "").startswith(start)
+
+
+def gate_on_dev(run: dict[str, Any]) -> bool:
+    found = (run.get("event"), run.get("head_branch"), run.get("path"))
+    return found == ("workflow_dispatch", "dev", f".github/workflows/{GATE}")
+
+
 def newer_gate(repo: str, run: dict[str, Any]) -> bool:
     """Whether the run is a gate on dev behind which a newer one is not finished, whose place a rerun would take."""
-    if (run.get("event"), run.get("head_branch")) != ("workflow_dispatch", "dev"):
+    if not gate_on_dev(run):
         return False
     url = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?event=workflow_dispatch&branch=dev&per_page=100"
     gates = json.loads(_api(url))["workflow_runs"]
@@ -294,7 +310,7 @@ def guarded(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--workflow", default="test.yml")
+    parser.add_argument("--workflow")
     parser.add_argument("--run-id", action="append", default=[])
     parser.add_argument("--grace-minutes", type=float)
     parser.add_argument("--cluster", action="store_true")
@@ -309,21 +325,28 @@ def main(argv: list[str] | None = None) -> int:
     minutes = args.grace_minutes
     if minutes is None:
         minutes = 0 if args.cluster else GRACE_MINUTES
-    workflow = yaml.safe_load((WORKFLOWS / args.workflow).read_text())
     grace = timedelta(minutes=minutes)
-    runs = [run_state(args.repo, run_id) for run_id in args.run_id] or open_runs(args.repo, args.workflow)
-    reports, suspects = cast(list[dict[str, Any]], []), cast(list[dict[str, Any]], [])
-    for run in runs:
-        found = guarded(first_look, args.repo, run, workflow, grace, source)
+    if args.run_id:
+        runs = [(run_state(args.repo, run_id), args.workflow or GATE) for run_id in args.run_id]
+    else:
+        names = [args.workflow] if args.workflow else [*WATCHED]
+        runs = [
+            (run, name) for name in names for run in open_runs(args.repo, name) if titled(run, WATCHED.get(name, ""))
+        ]
+    workflows = {name: yaml.safe_load((WORKFLOWS / name).read_text()) for _, name in runs}
+    reports = cast(list[dict[str, Any]], [])
+    suspects = cast(list[tuple[dict[str, Any], str]], [])
+    for run, name in runs:
+        found = guarded(first_look, args.repo, run, workflows[name], grace, source)
         if found:
             reports.append(found)
             print(json.dumps(found))
         else:
-            suspects.append(run)
+            suspects.append((run, name))
     if suspects:
         time.sleep(confirm)
-    for run in suspects:
-        found = guarded(watch, args.repo, run, workflow, grace, source)
+    for run, name in suspects:
+        found = guarded(watch, args.repo, run, workflows[name], grace, source)
         reports.append(cast(dict[str, Any], found))
         print(json.dumps(found))
     return 1 if any(found["action"] == "error" for found in reports) else 0

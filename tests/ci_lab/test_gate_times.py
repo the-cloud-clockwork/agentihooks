@@ -20,7 +20,7 @@ START, WORKER, RUNNING, REST = "to start", "for a worker", "running", "preparing
 def asked(runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, event: str = webhooks.GATE) -> Run:
     """Return a lab that took in, at 61 seconds, a head whose event was sent at 1 second."""
     run = runs({HEAD_A: pull_plan({"lint": UNITS})})
-    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: BASE, raising=False)
+    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head, named: BASE, raising=False)
     head = HeadEvent(event, REPO, HEAD_A, BASE, ACTOR, "completed")
     run.lab.inbox.pending.append(scheduler.Head(head, f"gate/{HEAD_A}", asked_ms=1_000))
     run.tick(61_000)
@@ -84,7 +84,7 @@ def test_a_gate_grade_the_cache_answers_needs_no_worker(
     run = runs({HEAD_A: pull_plan({"lint": UNITS})})
     for item in UNITS:
         run.cache(item)
-    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: BASE, raising=False)
+    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head, named: BASE, raising=False)
     head = HeadEvent(webhooks.GATE, REPO, HEAD_A, "", ACTOR, "completed")
     run.lab.inbox.pending.append(scheduler.Head(head, f"gate/{HEAD_A}", asked_ms=1_000))
     run.tick(61_000)
@@ -96,7 +96,7 @@ def test_a_unit_another_grade_of_the_head_began_counts_from_the_start_of_the_gat
     runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = runs({HEAD_A: pull_plan({"lint": UNITS})})
-    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: "1" * 40, raising=False)
+    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head, named: "1" * 40, raising=False)
     run.push(HEAD_A, event="notice")
     run.tick(1_000)
     [first] = run.lease(ttl_ms=600_000)

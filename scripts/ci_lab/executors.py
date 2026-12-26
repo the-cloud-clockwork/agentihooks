@@ -35,6 +35,7 @@ from scripts.ci_lab import (
     contract,
     head_steps,
     metrics,
+    rule_packs,
     run_mutation,
     run_static,
     run_tests,
@@ -74,6 +75,7 @@ __all__ = [
 ]
 
 STATIC = "static"
+COUNT = "test-count"
 TEST = "test"
 STATS = run_mutation.STATS
 MUTANT = "mutant"
@@ -187,7 +189,8 @@ class Pod:
     whitelist, the unit time limit, the clock that times a unit, the secrets static steps read, by name, and the
     scheduler's bundle port a static unit asks for a lease's graded commit its own store cannot fetch, when it
     serves one, and the node's uv cache a venv build reads offline, when the worker names one, and the stats records
-    it shares with the lab's other workers, when it does."""
+    it shares with the lab's other workers, when it does, and the folder of the Semgrep registry packs a static step
+    reads instead of the registry, when it has one."""
 
     trees: Trees
     root: Path
@@ -200,6 +203,7 @@ class Pod:
     trampolines: Trampolines = field(default_factory=Trampolines)
     node_cache: Path | None = None
     records: Shared | None = None
+    rule_packs: Path | None = None
 
     @property
     def runs(self) -> Path:
@@ -316,7 +320,8 @@ def _ensure_graded(pod: Pod, lease: Lease) -> None:
 def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     """Run the static gate the lease names over its head, with its base and grader trees and the context of its lease
     fields and the secrets its steps read, on a view of the venv of the head's lockfile that finds the project in the
-    tree it grades, cutting every folder inside root; a gate whose step rewrites its tree runs in a private tree of
+    tree it grades, cutting every folder inside root; a test count gate also gets the packages only the base's lock
+    names, on its base side alone; a gate whose step rewrites its tree runs in a private tree of
     the head, dropped when it ends, and every other in the shared one; the report counts the git and uv cache lookups
     it made, and each secret value the steps printed reads *** in the log and the summary, as Actions masks it. A
     lease that names a graded commit reads and checks out that test merge instead of the bare head."""
@@ -333,7 +338,11 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         context = _context(lease, found, pod.secrets)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
         viewed = private.enter_context(venvs.graded(venv, tree, root))
-        options = run_static.Settings(root, viewed, pod.ports, pod.whitelist, pod.timeout, context, slots=lease.slots)
+        if found.job == COUNT:
+            venvs.lend_base(viewed, base, head, lockfile_digest(base), pod.venvs, pod.build)
+        packs = {rule_packs.VARIABLE: str(pod.rule_packs)} if pod.rule_packs else {}
+        whitelist = {**pod.whitelist, **packs}
+        options = run_static.Settings(root, viewed, pod.ports, whitelist, pod.timeout, context, slots=lease.slots)
         started = pod.clock()
         result = run_static.run(found, tree, base, grader, options)
         seconds = pod.clock() - started
@@ -533,6 +542,7 @@ def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
         bundler=bundler,
         node_cache=node_cache,
         records=records,
+        rule_packs=rule_packs.beside(node),
     )
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)

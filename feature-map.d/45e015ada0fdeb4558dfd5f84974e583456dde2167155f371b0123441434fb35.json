@@ -1,0 +1,19 @@
+{
+  "id": "woken-slave-revive-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-woken-slave-revive-lock",
+  "behaviour": "A master revive refused because a tick pass holds the tick lock leaves one revive request, which that pass or the next one, started at once, serves through the shared respawn budget with no grace; a spent budget, a retiring seat and a stopping swarm leave none, and with the two minute fallback it still gives one master. Bringing the last master back by hand holds the master launch lock from the read of who holds the master seats until the session is recorded, is refused while another starter holds it, starts nothing beside a front door master that is live or still starting, and frees the lock before a new master is offered.",
+  "seam": "scripts.swarm_v2.slave_seats.revive_command, scripts.swarm.controller._cadence_wait, scripts.swarm.master_launch.up, scripts.swarm.master_lock.held",
+  "tests": [
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_refused_by_the_running_pass_is_served_by_the_next_with_no_grace",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_refused_by_the_running_pass_ends_the_wait_for_the_next",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_waiting_revive_and_the_two_minute_fallback_give_one_master",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_refused_revive_with_a_spent_budget_or_a_stopping_swarm_leaves_nothing_waiting",
+    "tests/swarm/test_master_lock.py::test_a_held_lock_refuses_the_last_master_brought_back_by_hand",
+    "tests/swarm/test_master_lock.py::test_the_last_master_brought_back_by_hand_releases_the_lock",
+    "tests/swarm/test_master_starters_race.py::test_the_tick_master_step_waits_while_the_last_master_is_brought_back_by_hand",
+    "tests/swarm/test_master_starters_race.py::test_a_master_started_during_the_question_keeps_the_last_one_from_coming_back",
+    "tests/swarm/test_master_starters_race.py::test_a_last_master_still_starting_is_resumed_only_past_its_start_deadline",
+    "tests/swarm/test_woken_slave_revive_lock.py::test_the_registered_check_fails_once_the_revive_is_lost_or_the_hand_start_unlocked"
+  ]
+}

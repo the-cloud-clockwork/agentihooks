@@ -1512,29 +1512,18 @@ def quota_master(monkeypatch, tmp_path, observed, store):
     return rt, routes
 
 
-def test_a_new_master_leaves_a_warned_account_or_refuses_naming_it(up, monkeypatch, tmp_path):
+@pytest.mark.parametrize("left", [5, 90])
+def test_a_new_claude_master_takes_its_login_whatever_the_token_accounts_have_left(up, monkeypatch, tmp_path, left):
     store, _, _ = up
-    rt, routes = quota_master(monkeypatch, tmp_path, [account("w", left=5), account("ok")], store)
-    launched, _ = direct(store, rt, master_launch.NEW)
-    assert routes == ["ok"]
-    store.drop_agent("sw", launched.master)
-    rt, routes = quota_master(monkeypatch, tmp_path, [account("w", left=5)], store)
-    refusal = "no claude or codex account has placeable quota seats: claude w is at its week quota warning"
-    with pytest.raises(SwarmError, match=f"^the new master could not start: {refusal}$"):
-        direct(store, rt, master_launch.NEW)
-    assert routes == []
+    rt, routes = quota_master(monkeypatch, tmp_path, [account("w", left=5), account("other", left=left)], store)
+    direct(store, rt, master_launch.NEW)
+    assert routes == ["claude-ai"]
 
 
-def test_a_new_master_free_to_pick_its_harness_refuses_naming_every_warned_account(up, monkeypatch, tmp_path):
+def test_a_new_master_with_only_warned_codex_accounts_refuses_naming_them(up, monkeypatch, tmp_path):
     store, _, _ = up
-    rt, routes = quota_master(
-        monkeypatch, tmp_path, [account("w", left=5), account("cw", harness="codex", left=5)], store
-    )
-    warned = "claude w is at its week quota warning; codex cw is at its week quota warning"
-    with pytest.raises(
-        SwarmError,
-        match=f"^the new master could not start: no claude or codex account has placeable quota seats: {warned}$",
-    ):
+    rt, routes = quota_master(monkeypatch, tmp_path, [account("cw", harness="codex", left=5)], store)
+    with pytest.raises(SwarmError, match="codex cw is at its week quota warning$"):
         direct(store, rt, master_launch.NEW)
     assert routes == []
 

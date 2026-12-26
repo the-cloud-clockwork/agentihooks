@@ -2,12 +2,16 @@
   "id": "lane-grader-admits-the-tests-gate-on-dev",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "The branch lane grader keeps trusting the Tests workflow when its only event change is dropping the push to dev, and admits two exact concurrency blocks: one in which a dispatch on dev is the single gate run and a dispatch on any other branch stays on a hosted lane, and one in which a dispatch on dev that names no head stays on a hosted lane too. Any other event change, group, queue, cancellation, workflow name, untrusted baseline or new job is refused.",
+  "behaviour": "The branch lane grader keeps trusting the Tests workflow when its only event change is dropping the push to dev, and admits four exact concurrency blocks: one for a gate reserved at the push, in which a run that CI started joins the single gate group from its second attempt on, whoever runs it again, only an attempt CI triggered replaces the waiting run, and a first attempt or a run started by hand keeps a group of its own, one in which only a dispatch on dev that CI started is the single gate run, a later attempt of it waits without replacing the waiting one and any other dispatch on dev keeps a group of its own, one in which a dispatch on dev is the single gate run and a dispatch on any other branch stays on a hosted lane, and one in which a dispatch on dev that names no head stays on a hosted lane too. Any other event change, group, queue, cancellation, workflow name, untrusted baseline or new job is refused.",
   "seam": "ci_branch_lanes.problems",
   "tests": [
     "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group",
     "tests/test_ci_branch_lanes.py::test_the_tests_gate_on_dev_never_shares_a_lane_with_a_branch_dispatch",
     "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_keep_a_dispatch_without_a_head_out_of_the_gate_group",
-    "tests/test_ci_branch_lanes.py::test_only_a_dispatch_on_dev_that_names_a_head_joins_the_gate_group"
+    "tests/test_ci_branch_lanes.py::test_only_a_dispatch_on_dev_that_names_a_head_joins_the_gate_group",
+    "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_keep_a_gate_started_by_hand_out_of_the_gate_group",
+    "tests/test_ci_branch_lanes.py::test_only_a_gate_ci_started_joins_the_gate_group_and_only_its_first_attempt_replaces_a_waiting_run",
+    "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_reserve_its_gate_at_the_push",
+    "tests/test_ci_branch_lanes.py::test_a_reserved_gate_joins_the_gate_group_when_a_run_ci_started_runs_again"
   ]
 }

@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests import mutation_run
+
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +15,8 @@ PATTERN_DOWNLOAD = "./.workflow-revision/.github/actions/pattern-download"
 
 
 def _jobs():
-    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    gate = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    return {**gate, **mutation_run.jobs()}
 
 
 def _first_attempts():
@@ -79,7 +82,7 @@ def test_a_failed_download_names_the_outage_waits_and_downloads_once_more(job, i
 def test_each_retried_shared_mutation_stats_download_gives_up_after_one_minute() -> None:
     attempts = [
         step
-        for spec in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"].values()
+        for spec in _jobs().values()
         for step in spec.get("steps") or []
         if step.get("name") in ("Download the shared mutation stats", "Download the shared mutation stats, attempt 2")
         and (step.get("continue-on-error") or step["name"].endswith("attempt 2"))

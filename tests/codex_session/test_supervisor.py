@@ -228,20 +228,20 @@ def test_failed_hive_app_server_start_returns_the_canonical_account_slot(
 
 
 def test_a_failed_cleanup_keeps_the_launch_failure(store, server, clock, root, tmp_path, monkeypatch):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     def failed(*args):
         raise RuntimeError("startup failed")
 
     def denied(*args, **kwargs):
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     monkeypatch.setattr(supervisor, "_connect_bound", failed)
     monkeypatch.setattr(store, "drop_agent", denied)
     with pytest.raises(RuntimeError) as raised:
         supervisor.launch(store, launch_spec(store, server, tmp_path), deps(server, clock, root))
     assert str(raised.value) == "startup failed"
-    assert "NoPermissionError" in raised.value.__notes__[0]
+    assert "NotPermitted" in raised.value.__notes__[0]
     assert only_record(store).state == FAILED
 
 

@@ -1,0 +1,76 @@
+rules:
+  - id: test-clock-read-at-load
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test file reads the present time while it loads. A shard loads every file first and runs a test minutes
+      later, so a comparison with the real clock then fails by chance: the quiet flag test added 170 seconds to
+      such a time against a limit of 180, and failed once its file had been loaded for ten seconds. Read the
+      clock inside the test or a fixture, or use a fixed time.
+    paths:
+      include:
+        - /tests/
+        - test-clock-read-at-load.py
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: time.time()
+              - pattern: time.time_ns()
+              - pattern: time.monotonic()
+              - pattern: time.monotonic_ns()
+              - pattern: time.perf_counter()
+              - pattern: time.perf_counter_ns()
+              - pattern: time.localtime()
+              - pattern: time.gmtime()
+              - pattern: time.ctime()
+              - pattern: time.strftime($FORMAT)
+              - pattern: datetime.datetime.now(...)
+              - pattern: datetime.datetime.utcnow()
+              - pattern: datetime.datetime.today()
+              - pattern: datetime.date.today()
+          - pattern-not-inside: |
+              def $FUNCTION(...):
+                  ...
+          - pattern-not-inside: "lambda $...ARGUMENTS: $VALUE"
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  def $FUNCTION(..., $PARAMETER=$GIVEN, ...):
+                      ...
+              - pattern: |
+                  def $FUNCTION(..., $PARAMETER: $TYPE = $GIVEN, ...):
+                      ...
+              - pattern: |
+                  @$DECORATOR(..., $GIVEN, ...)
+                  def $FUNCTION(...):
+                      ...
+              - pattern: |
+                  @$DECORATOR(..., $KEYWORD=$GIVEN, ...)
+                  def $FUNCTION(...):
+                      ...
+          - pattern-not-inside: |
+              def $OUTER(...):
+                  ...
+                  def $FUNCTION(...):
+                      ...
+                  ...
+          - metavariable-pattern:
+              metavariable: $GIVEN
+              patterns:
+                - pattern-either:
+                    - pattern: time.time()
+                    - pattern: time.time_ns()
+                    - pattern: time.monotonic()
+                    - pattern: time.monotonic_ns()
+                    - pattern: time.perf_counter()
+                    - pattern: time.perf_counter_ns()
+                    - pattern: time.localtime()
+                    - pattern: time.gmtime()
+                    - pattern: time.ctime()
+                    - pattern: time.strftime($FORMAT)
+                    - pattern: datetime.datetime.now(...)
+                    - pattern: datetime.datetime.utcnow()
+                    - pattern: datetime.datetime.today()
+                    - pattern: datetime.date.today()
+                - pattern-not-inside: "lambda $...ARGUMENTS: $VALUE"
+          - focus-metavariable: $GIVEN

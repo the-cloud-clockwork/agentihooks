@@ -1,0 +1,21 @@
+{
+  "id": "promotion-close-in-batches",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-promotion-close-in-batches",
+  "behaviour": "A green dev gate run closes at most fifty red promotion tasks a pass, over the ledger of the owner and those of former owners, in one ledger write and one write for their comments, which name the run. The tasks left over keep their held causes and close in the next passes, and the run counts as handled only once none waits. Every task closes once, a task the ledger keeps blocked never holds the ones behind it, and a partly refused write still comments the tasks that landed.",
+  "seam": "scripts.swarm.promotion_watch.refresh on a green promoted run, with LedgerClient.finish_tasks and LedgerClient.comment_tasks",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_a_green_run_over_a_hundred_open_red_tasks_ends_each_pass_in_the_step_budget",
+    "tests/swarm/test_promotion_watch.py::test_a_run_is_handled_only_once_no_red_task_waits_and_says_how_many_do",
+    "tests/swarm/test_promotion_watch.py::test_a_waiting_red_task_keeps_its_cause_held_until_it_closes",
+    "tests/swarm/test_promotion_watch.py::test_tasks_the_ledger_keeps_blocked_never_hold_the_ones_behind_them",
+    "tests/swarm/test_promotion_watch.py::test_the_room_of_a_pass_is_shared_with_the_ledger_of_a_former_owner",
+    "tests/swarm/test_promotion_watch.py::test_a_pass_that_leaves_tasks_waiting_comments_an_unpinned_fixer_once_at_the_end",
+    "tests/swarm/test_ledger_client_task.py::test_many_tasks_finish_in_one_write_and_only_the_done_ones_get_their_comment",
+    "tests/swarm/test_ledger_client_task.py::test_a_partly_refused_batch_comments_the_tasks_that_landed_and_then_raises",
+    "tests/swarm/test_ledger_client_task.py::test_a_batch_that_finished_nothing_posts_no_comment",
+    "tests/swarm/test_ledger_client_task.py::test_many_comments_go_out_in_plain_words_within_the_limit_of_one_request",
+    "tests/test_promotion_close_batch_check.py::test_the_fresh_check_passes_on_this_code_and_fails_once_a_pass_closes_all_or_writes_each_task_alone"
+  ],
+  "semgrep_rule": "promotion-batch-closes-pinned"
+}

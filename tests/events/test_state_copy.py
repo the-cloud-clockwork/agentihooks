@@ -40,9 +40,9 @@ def target(url: str) -> Iterator[state_copy.NatsTarget]:
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def _seed(redis: Any) -> None:

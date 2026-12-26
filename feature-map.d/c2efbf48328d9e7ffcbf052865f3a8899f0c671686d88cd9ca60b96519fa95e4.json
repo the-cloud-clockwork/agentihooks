@@ -1,0 +1,15 @@
+{
+  "id": "no-redis-client",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2066",
+  "behaviour": "No Python file, shell script or workflow of the repository loads the Redis client or its fake, by import, by import call or in the text of a script, and no dependency or lock names them. The check prints the path of a file that does.",
+  "seam": "every tracked Python, shell and workflow file, pyproject.toml and the locks, read by tests/test_no_redis_client.py",
+  "tests": [
+    "tests/test_no_redis_client.py::test_no_python_file_of_the_repository_loads_the_redis_client_or_its_fake",
+    "tests/test_no_redis_client.py::test_no_shell_script_or_workflow_runs_python_that_loads_the_redis_client",
+    "tests/test_no_redis_client.py::test_no_dependency_and_no_lock_names_the_redis_client",
+    "tests/test_no_redis_client.py::test_a_planted_import_is_found",
+    "tests/test_no_redis_client.py::test_a_name_that_only_holds_the_word_is_left_alone",
+    "tests/test_no_redis_client.py::test_a_planted_pin_is_found"
+  ]
+}

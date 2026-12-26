@@ -18,19 +18,11 @@ def test_controller_scheduler_keys_use_the_swarm_namespace(monkeypatch, deployme
 
 
 def test_controller_can_register_dispatch_and_retire_a_timer(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    from scripts.swarm.keyspace import ROOT
-
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    grants = [f"{ROOT}:scheduler:*", f"{ROOT}:swarm:state:scheduler:*"]
-    admin.acl_setuser("controller", enabled=True, nopass=True, categories=["+@all"], keys=grants)
-    controller = fakeredis.FakeRedis(server=server, decode_responses=True, username="controller")
-    controller.auth("", username="controller")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
-    state = RedisStateStore(controller, "scheduler")
+    state = RedisStateStore(StoreDouble(), "scheduler")
     entry = Scheduler(state).timer(owner="controller", payload="due", delay=0)
     entry.start()
     assert Scheduler(state).run_due(now=entry.record["due"]) == 1

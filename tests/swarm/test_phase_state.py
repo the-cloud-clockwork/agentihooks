@@ -189,7 +189,7 @@ def test_phase_pass_reads_each_phase_s_tasks_and_states_from_the_pass_document(s
         "phase p3 ticked",
     ]
     assert Ledger.ticked == [("p1", True), ("p2", False), ("p3", True)]
-    assert Inbox.sent[0].endswith("all 2 tasks closed.") and Inbox.sent[1].endswith("reopened for t3, t8.")
+    assert Inbox.sent == ["For your information: phase p2 Ship reopened for t3, t8."]
 
 
 def test_the_ledger_client_reads_the_hierarchy_resource(monkeypatch):

@@ -25,19 +25,22 @@ async def raised(js: JetStreamContext, info: StreamInfo, replicas: int) -> Strea
     return await js.update_stream(config=replace(info.config, num_replicas=replicas))  # pyright: ignore[reportUnknownMemberType]
 
 
-async def create(js: JetStreamContext, replicas: int, name: str, config: StreamConfig) -> StreamInfo:
-    """Create the stream ``name`` from ``config`` at the count; an existing stream is raised to it or keeps a higher
-    count it holds.
+async def create(
+    js: JetStreamContext, replicas: int, name: str, config: StreamConfig, new_replicas: int = 1
+) -> StreamInfo:
+    """Create the stream ``name`` from ``config`` at the higher of the two counts; an existing stream is raised to
+    ``replicas`` only, or keeps a higher count it holds.
 
     Any other difference from the existing stream's configuration still fails with the server's name in use error.
     """
+    asked = max(replicas, new_replicas)
     try:
-        return await js.add_stream(config, name=name, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+        return await js.add_stream(config, name=name, num_replicas=asked)  # pyright: ignore[reportUnknownMemberType]
     except APIError as exc:
         if exc.err_code != NAME_IN_USE:
             raise
         info = await js.stream_info(name)
-        if held(info) == replicas:
+        if held(info) == asked:
             raise
     info = await raised(js, info, replicas)
     return await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]

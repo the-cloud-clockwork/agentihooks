@@ -160,7 +160,14 @@ all arrive as inbox items. `agentihooks msg inbox` lists them,
 ## Master pool
 
 Claude and Codex masters run this loop identically; only a Claude front door
-takes the claude ai login and Remote Control.
+gets Remote Control.
+
+- Every Claude master, front door or backend, runs on a stored claude ai login,
+  never on a pool token. Masters keep the current slot until 98% of its week is
+  used, then take the next numbered one with room. A master that waits for a
+  login needs a slot added with `agentihooks claude login --master`.
+- Workers stop on the account of a live master at 70% of the week left, however
+  many masters run there. Only the week counts.
 
 - Read your seat from your name: `master@<slug>` is the front door,
   `master-2@<slug>` and up are backend masters. Every master has the same
@@ -183,8 +190,7 @@ takes the claude ai login and Remote Control.
   A swarm below one step behaves exactly as a single master swarm.
 - The front door, `master@<slug>` or the lowest numbered live master while
   that seat is empty, alone receives page chat and every operator write and
-  holds Priorities. A Claude front door also
-  takes the claude ai login and Remote Control; Codex masters take neither. A
+  holds Priorities. A Claude front door also gets Remote Control. A
   backend master's page chat write is refused; ask the front door instead.
 - Sync with the other masters, never with workers:
   `agentihooks swarm <slug> masters-channel say "<text>"` posts, and

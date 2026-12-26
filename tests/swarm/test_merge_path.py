@@ -2,6 +2,7 @@ import json
 import subprocess
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -102,6 +103,26 @@ def test_counts_the_merge_path_inside_the_window_only():
         "open_ready_pull_requests": 3,
         "lead_time_minutes": 70.0,
     }
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_a_skipped_first_attempt_is_no_gate_run_and_the_attempt_ci_starts_is_no_rerun() -> None:
+    ci, watchdog = {"login": "tcc-main-ci[bot]"}, {"login": "agenticore-app[bot]"}
+
+    def gate(run_id: int, conclusion: str, attempt: int, actor: dict[str, str]) -> dict[str, Any]:
+        fields = {"head_branch": "dev", "run_attempt": attempt, "triggering_actor": actor}
+        return run(run_id, "workflow_dispatch", conclusion, **fields)
+
+    runs = [
+        gate(20, "skipped", 1, ci),
+        gate(21, "success", 1, ci),
+        gate(22, "success", 2, ci),
+        gate(23, "failure", 2, watchdog),
+        gate(24, "success", 3, ci),
+        run(25, "pull_request", "skipped", run_attempt=2),
+    ]
+    found = merge_path.count(runs, [], {}, 0, WINDOW)
+    assert (found["tests_runs"], found["reruns"]) == ({"pull_request": 1, "workflow_dispatch": 4}, 3)
 
 
 @pytest.mark.parametrize(

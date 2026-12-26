@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_the_shards_stay_skipped_when_the_probes_were": {
+    "reader": "Standards reader",
+    "reason": "The lint-failure half depended on Tests shard needs that were removed; the skipped-probes half is asserted by test_the_shards_wait_for_a_replan_that_ran_and_not_for_skipped_probes."
+  }
+}

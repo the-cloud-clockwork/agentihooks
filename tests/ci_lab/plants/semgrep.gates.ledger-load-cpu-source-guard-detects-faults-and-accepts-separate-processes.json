@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/gates/ledger-load-cpu-source-guard-detects-faults-and-accepts-separate-processes",
+  "reason": "test_cpu_rule_scans_the_executable_gate: the rule of the CPU budgets names a gate file that does not exist",
+  "edits": [
+    {
+      "path": ".semgrep/features/ledger-load-process-cpu-budgets.yml",
+      "before": "        - /tests/ledger_load/gate.py\n",
+      "after": "        - /tests/ledger_load/gates.py\n"
+    }
+  ]
+}

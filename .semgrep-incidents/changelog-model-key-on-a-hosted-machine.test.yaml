@@ -1,0 +1,52 @@
+name: fixture
+on:
+  release:
+    types: [published]
+jobs:
+  asks-from-a-hosted-machine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain every change of the release in 20 to 100 words
+        env:
+          # ruleid: changelog-model-key-on-a-hosted-machine
+          CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  holds-the-key-for-every-step:
+    runs-on: ubuntu-latest
+    env:
+      # ruleid: changelog-model-key-on-a-hosted-machine
+      CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+    steps:
+      - run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  picks-a-hosted-machine-by-an-expression:
+    runs-on: ${{ github.event_name == 'release' && 'ubuntu-latest' || 'ubuntu-24.04' }}
+    steps:
+      - name: Explain every change of the release in 20 to 100 words
+        env:
+          # ruleid: changelog-model-key-on-a-hosted-machine
+          CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  asks-from-home:
+    runs-on: ${{ contains(fromJSON('["owner"]'), github.actor) && 'anton-oss-light' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain every change of the release in 20 to 100 words
+        env:
+          # ok: changelog-model-key-on-a-hosted-machine
+          CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  writes-without-the-key:
+    # ok: changelog-model-key-on-a-hosted-machine
+    runs-on: ubuntu-latest
+    steps:
+      - run: python -m scripts.release_changelog insert "$RUNNER_TEMP/section.md" "$RUNNER_TEMP/RELEASES.md"

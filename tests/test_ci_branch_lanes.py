@@ -1160,6 +1160,108 @@ def test_only_a_dispatch_on_dev_that_names_a_head_joins_the_gate_group(
     assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
 
 
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize("change", [None, "actor", "attempt", "queue", "cancel", "push"])
+def test_the_tests_workflow_may_keep_a_gate_started_by_hand_out_of_the_gate_group(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    updated = copy.deepcopy(baseline)
+    block: dict[str, Any] = {**lanes.STARTED_GATE_CONCURRENCY}
+    updated["concurrency"] = block
+    if change == "actor":
+        block["group"] = block["group"].replace("tcc-main-ci[bot]", "nestorcolt")
+    elif change == "attempt":
+        block["queue"] = block["queue"].replace("github.run_attempt != 1", "github.run_attempt == 1")
+    elif change == "queue":
+        block["queue"] = "max"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "push":
+        updated["on" if "on" in updated else True]["push"] = {"branches": ["dev"]}
+    assert bool(lanes.problems(updated, baseline)) == (change is not None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    ("event", "ref", "actor", "attempt", "group", "queue"),
+    [
+        ("workflow_dispatch", "refs/heads/dev", "tcc-main-ci[bot]", 1, "promotion-dev", "single"),
+        ("workflow_dispatch", "refs/heads/dev", "tcc-main-ci[bot]", 2, "promotion-dev", "max"),
+        ("workflow_dispatch", "refs/heads/dev", "agenticore-app[bot]", 1, "gate-by-hand-42", "single"),
+        ("workflow_dispatch", "refs/heads/dev", "nestorcolt", 2, "gate-by-hand-42", "max"),
+        ("workflow_dispatch", "refs/heads/task", "tcc-main-ci[bot]", 1, "hosted-lane-a", "max"),
+        ("workflow_dispatch", "refs/heads/task", "nestorcolt", 2, "hosted-lane-a", "max"),
+        ("merge_group", "refs/heads/dev", "tcc-main-ci[bot]", 2, "tests-merge_group-42", "single"),
+    ],
+)
+def test_only_a_gate_ci_started_joins_the_gate_group_and_only_its_first_attempt_replaces_a_waiting_run(
+    event: str, ref: str, actor: str, attempt: int, group: str, queue: str
+) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    block = dict(lanes.STARTED_GATE_CONCURRENCY)
+    found = _resolve(block, event_name=event, ref=ref, actor=actor, run_attempt=attempt, run_id="42", event={})
+    assert (found["group"], found["queue"]) == (group, queue)
+    assert not found["cancel-in-progress"]
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    "change", [None, "attempt", "starter", "starter-is-rerunner", "rerunner", "queue", "cancel", "push"]
+)
+def test_the_tests_workflow_may_reserve_its_gate_at_the_push(change: str | None) -> None:
+    block: dict[str, Any] = {**lanes.RESERVED_GATE_CONCURRENCY}
+    events: list[Any] = [{"workflow_dispatch": {}, "merge_group": None}]
+    if change == "attempt":
+        block["group"] = block["group"].replace("github.run_attempt != 1 && ", "")
+    elif change == "starter":
+        block["group"] = block["group"].replace("github.actor == 'tcc-main-ci[bot]' && ", "")
+    elif change == "starter-is-rerunner":
+        block["group"] = block["group"].replace("github.actor", "github.triggering_actor")
+    elif change == "rerunner":
+        block["queue"] = block["queue"].replace(" || github.triggering_actor != 'tcc-main-ci[bot]'", "")
+    elif change == "queue":
+        block["queue"] = "single"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "push":
+        events.append({"push": {"branches": ["dev"]}})
+    assert lanes.gate_group(block, events) == (change is None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    ("ref", "starter", "rerunner", "attempt", "group", "queue"),
+    [
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 1, "gate-own-42", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 2, "promotion-dev", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 3, "promotion-dev", "single"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "agenticore-app[bot]", 2, "promotion-dev", "max"),
+        ("refs/heads/dev", "tcc-main-ci[bot]", "nestorcolt", 3, "promotion-dev", "max"),
+        ("refs/heads/dev", "nestorcolt", "nestorcolt", 1, "gate-own-42", "max"),
+        ("refs/heads/dev", "nestorcolt", "tcc-main-ci[bot]", 2, "gate-own-42", "single"),
+        ("refs/heads/task", "tcc-main-ci[bot]", "tcc-main-ci[bot]", 2, "hosted-lane-a", "max"),
+    ],
+)
+def test_a_reserved_gate_joins_the_gate_group_when_a_run_ci_started_runs_again(
+    ref: str, starter: str, rerunner: str, attempt: int, group: str, queue: str
+) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    found = _resolve(
+        dict(lanes.RESERVED_GATE_CONCURRENCY),
+        event_name="workflow_dispatch",
+        ref=ref,
+        actor=starter,
+        triggering_actor=rerunner,
+        run_attempt=attempt,
+        run_id="42",
+        event={},
+    )
+    assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:
@@ -1459,7 +1561,7 @@ DEDICATED_GROUPS = {
 JOB_BOUND_GROUPS = sorted(set(DEDICATED_GROUPS) - {"focused_proof_group"})
 LANE_RULE_EXCEPTIONS = {
     "job unchanged since the merge base": (frozenset(), False),
-    "dev push and mutation run groups": (frozenset({"dev_push_group", "mutation_group"}), True),
+    "dev push group": (frozenset({"dev_push_group"}), True),
     "Tests workflow group": (frozenset({"TESTS_GROUPS", "gate_group"}), True),
     "trusted block kept": (frozenset(), True),
 }
@@ -1655,49 +1757,6 @@ def test_a_new_proofs_job_and_dispatch_option_keep_the_focused_group_and_a_job_o
     assert lanes.grade(yaml.safe_dump(head), yaml.safe_dump(trusted), yaml.safe_dump(trusted)) == []
     head["jobs"]["off"] = {**lab, "concurrency": {**trusted["concurrency"], "group": "off-${{ github.run_id }}"}}
     assert lanes.problems(head, trusted) == ["job off has no shared hosted lane concurrency group"]
-
-
-def _mutation_run() -> dict[Any, Any]:
-    dev = "github.ref == 'refs/heads/dev'"
-    block = {
-        "group": f"${{{{ {dev} && 'mutation-dev' || {lanes.LANE} }}}}",
-        "queue": f"${{{{ {dev} && 'single' || 'max' }}}}",
-        "cancel-in-progress": False,
-    }
-    return {**_workflow(block), "name": "Mutation"}
-
-
-@pytest.mark.feature("mutation-run-slot")
-def test_a_new_dispatched_mutation_workflow_takes_its_own_slot_on_dev_and_a_shared_lane_elsewhere() -> None:
-    from tests.test_ci_hosted_lanes import _resolve
-
-    head = _mutation_run()
-    assert lanes.problems(head) == []
-    assert lanes.grade(yaml.safe_dump(head)) == []
-    for ref, group, queue in (("dev", "mutation-dev", "single"), ("other", "hosted-lane-a", "max")):
-        found = _resolve(
-            dict(head["concurrency"]), ref=f"refs/heads/{ref}", run_id="42", event_name="workflow_dispatch"
-        )
-        assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
-
-
-@pytest.mark.feature("mutation-run-slot")
-@pytest.mark.parametrize("change", ["name", "push", "pull_request", "group", "queue", "cancel", "job"])
-def test_the_mutation_slot_is_refused_to_any_other_workflow_event_or_form(change: str) -> None:
-    head = _mutation_run()
-    if change == "name":
-        head["name"] = "Other mutation"
-    elif change == "job":
-        head["jobs"]["replay"]["concurrency"] = head.pop("concurrency")
-    elif change in ("push", "pull_request"):
-        head["on"] = {**head["on"], change: {"branches": ["dev"]}}
-    elif change == "group":
-        head["concurrency"]["group"] = "mutation-dev"
-    elif change == "queue":
-        head["concurrency"]["queue"] = "single"
-    else:
-        head["concurrency"]["cancel-in-progress"] = True
-    assert lanes.problems(head) == ["job replay has no shared hosted lane concurrency group"]
 
 
 @pytest.mark.parametrize("change", ["push", "pull_request", "spelling", "name", "untrusted", "base"])

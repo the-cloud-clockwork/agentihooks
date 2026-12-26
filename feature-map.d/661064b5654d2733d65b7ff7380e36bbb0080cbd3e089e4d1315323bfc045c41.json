@@ -1,0 +1,17 @@
+{
+  "id": "one-mutation-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-lose-mutation-jobs",
+  "behaviour": "The mutation jobs live in one workflow. The Tests workflow holds none of them, only the job that starts the run in Proofs, and the gate wiring, the runner classes and the released grader agree. The run in Proofs holds all eight, reads the commit it is asked to grade, skips its statistics and refine jobs when the plan collected the statistics itself, and its closing job lists each survivor by file. A change to its statistics job makes a recorded coverage stale. A fresh session proves the split from the class table.",
+  "seam": "The jobs of the Tests and the Proofs workflow, .github/gate-wiring.json, .github/runner-classes.json, scripts.gate_protected.grade and scripts.feature_checks.one_mutation_run",
+  "tests": [
+    "tests/test_ci_one_mutation_run.py::test_the_tests_workflow_holds_no_job_of_the_mutation_run",
+    "tests/test_ci_one_mutation_run.py::test_the_wiring_names_the_mutation_jobs_only_where_they_run",
+    "tests/test_ci_one_mutation_run.py::test_the_closing_job_of_the_mutation_run_lists_a_survivor",
+    "tests/test_ci_one_mutation_run.py::test_the_live_check_is_registered_and_fails_on_a_second_copy_or_a_lost_job",
+    "tests/test_gate_protected_beside.py::test_the_tests_workflow_may_lose_the_mutation_jobs_with_their_declarations",
+    "tests/contracts/ci_tiers/test_graded_head.py::test_every_checkout_of_the_mutation_run_reads_the_commit_it_names",
+    "tests/contracts/ci_tiers/test_workflow.py::test_a_plan_that_collected_the_stats_skips_the_stats_and_refine_jobs",
+    "tests/test_ci_mutation_planned_selection.py::test_the_statistics_job_of_the_mutation_run_decides_a_collection_change"
+  ]
+}

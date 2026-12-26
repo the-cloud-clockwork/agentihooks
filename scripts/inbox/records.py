@@ -34,8 +34,11 @@ ATTEMPTS = 8
 BATCH_LIMIT = 1000
 GATE = "_gate"
 TOGETHER = 500
+NAMED = 8
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
+FEW_BYTES = 1024 * 1024
+ROOM = 12
 PAGE = 10_000
 REPEATS = 5
 REPEAT_S = 0.3
@@ -72,6 +75,11 @@ class Record:
     value: bytes | None
     revision: int
     steps: tuple[str, ...] = field(default=(), compare=False)
+
+
+class Few(list[str]):
+    """The subjects of one page of a plain read. Its answer ends at FEW_BYTES and takes one of the ROOM places a
+    connection has, so more of them are under way at once than answers of ANSWER_BYTES."""
 
 
 class TooLarge(ValueError):
@@ -267,31 +275,36 @@ class Records:
         return self.many([key])[key]
 
     def many(self, keys: list[str]) -> dict[str, Record]:
-        """Each of keys as the stream's leader holds it."""
-        return self.at_once(keys)[0]
+        """Each of keys as the stream's leader holds it, NAMED of them in one request. A server answers a request inside
+        one hold of the stream and loads the block of each record it names there, so every other read and write of the
+        stream waits that long."""
+        if not keys:
+            return {}
+        found: list[Any] = self._run(self._last_all(keys))[0]
+        return {key: _record(last) for key, last in zip(keys, found)}
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         """Each of keys as the stream's leader holds it, and whether all are of one moment. One key comes from the
         leader, more of them in one answer of a server that holds everything the leader held when this began. No write
         lands within one such answer, not even a part of a step."""
-        if not keys:
-            return {}, True
-        found, one = self._run(self._last_all(keys))
+        found, one = self._run(self._last_all(keys, TOGETHER))
         return {key: _record(last) for key, last in zip(keys, found)}, one
 
-    async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
-        """The gate is asked for with every page, because an answer that holds nothing does not say how far its server
-        is. What an answer had no room for is asked for again. A login that may not ask for such an answer reads key by
-        key, so not of one moment. One key is asked of the leader, unless the leader is believed for a while."""
+    async def _last_all(self, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
+        """A page of named keys goes in one request. The gate is asked for with every page, because an answer that holds
+        nothing does not say how far its server is. What an answer had no room for is asked for again. A login that may
+        not ask for such an answer reads key by key, so not of one moment. One key is asked of the leader, unless the
+        leader is believed for a while."""
         if not self._direct or (len(keys) <= 1 and not self._believed_s):
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-            return await self._caught_up([*{self._prefix + key: None for key in (*page, GATE)}], leader)
+            subjects = [*{self._prefix + key: None for key in (*page, GATE)}]
+            return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
 
-        pages = [[*page] for page in batched(keys, TOGETHER)]
+        pages = [[*page] for page in batched(keys, named)]
         newest, answers = await asyncio.gather(leader, asyncio.gather(*map(answer, pages)))
         found: dict[str, Any] = {}
         one = len(pages) == 1
@@ -302,7 +315,7 @@ class Records:
                 asked = [key for key in page if found[key] is None] if left else []
             if asked:
                 one = False
-                again = (await self._last_all(asked))[0] if upto >= newest else await self._from_leader(asked)
+                again = (await self._last_all(asked, named))[0] if upto >= newest else await self._from_leader(asked)
                 found |= dict(zip(asked, again))
         return [found[key] for key in keys], one
 
@@ -367,20 +380,34 @@ class Records:
 
     async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         """The last messages of subjects in one answer, with seq those from that sequence on, the last sequence its
-        server had stored then, and how many more there are, because an answer ends once it holds ANSWER_BYTES. Each
-        message names the one sent before it, so an answer that lost one on the way fails.
+        server had stored then, and how many more there are, because an answer ends once it holds ANSWER_BYTES, a page
+        of a plain read at FEW_BYTES. Each message names the one sent before it, so an answer that lost one on the way
+        fails.
 
         Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
-        leader's. It is -1 when there is no such answer: too many subjects match, or none does. ANSWERS of them run at
-        once on a connection, so that they and one paced listing stay below what the server lets wait."""
-        async with nats_batch.room(self._bus._nc, "answers", ANSWERS):
+        leader's. It is -1 when there is no such answer: too many subjects match, or none does. A connection has ROOM
+        places for them: a page of a plain read takes one and every other answer as many as leave ANSWERS of them at
+        once, so that they and one paced listing stay below what the server lets wait. They are taken one reader at a
+        time, so a wide answer is not kept waiting by the pages that come after it."""
+        nc, held = self._bus._nc, 0
+        places = 1 if isinstance(subjects, Few) else ROOM // ANSWERS
+        free, turn = nats_batch.room(nc, "answers", ROOM), nats_batch.room(nc, "answers turn", 1)
+        try:
+            async with turn:
+                while held < places:
+                    await free.acquire()
+                    held += 1
             return await self._answer(subjects, **start)
+        finally:
+            for _ in range(held):
+                free.release()
 
     async def _answer(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
-            asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES, **start}).encode()
+            most = FEW_BYTES if isinstance(subjects, Few) else ANSWER_BYTES
+            asked = json.dumps({"multi_last": subjects, "max_bytes": most, **start}).encode()
             direct = f"{self._api}.DIRECT.GET.{self._stream}"
             nats_payload.validate(nc, direct, asked)
             await nc.publish(direct, asked, reply=answers.subject)
@@ -405,10 +432,11 @@ class Records:
         return self.below(key_of(*parts))
 
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
-        """Every record held below the stored name root, all of them for an empty one.
+        """Every record held below the stored name root, all of them for an empty one, and never the one beside.
 
         The server that answers may lag. With beside, a record that is written after the ones below root in the same
-        batch, the answer is asked for again until it holds beside at revision or later."""
+        batch, a consumer's answer is asked for again until it holds beside at revision or later. Read by name, a
+        page counts only from a server that holds what the leader held when the read began, which is no less."""
         found = self._run(self._below(f"{root}.>" if root else ">", beside, revision))
         return {
             subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
@@ -434,15 +462,20 @@ class Records:
         return found if upto >= least and not left else None
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
+        """A reader that asks the leader lists the names there and reads them by name: one request for all below wanted
+        has its server load the block of each record inside one hold of the stream. One that believes the leader for a
+        while, a hook, has no second request for it and asks for them in one answer."""
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
-        if self._direct:
+        if self._believed_s:
             leader = asyncio.ensure_future(self._newest())
             (found, upto, left), newest = await asyncio.gather(self._caught_up(subjects, leader), leader)
             if upto >= newest and not left:
                 found.pop(self._prefix + beside, None)
                 return found
         if not self._by_consumer:
-            return await self._by_name(await self._subjects(self._prefix + wanted))
+            found = await self._by_name(await self._subjects(self._prefix + wanted))
+            found.pop(self._prefix + beside, None)
+            return found
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
             mark = found.pop(self._prefix + beside, None) if beside else None

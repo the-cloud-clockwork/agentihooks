@@ -1,4 +1,4 @@
-"""Stale executions are archived a page at a time, on Redis and on NATS records, where one step holds 1,000 changes."""
+"""Stale executions are archived a page at a time, in memory and on NATS records, where one step holds 1,000 changes."""
 
 from collections.abc import Iterator
 from typing import Any
@@ -15,12 +15,12 @@ from tests.inbox.records_backend import opened
 ROWS, KEPT = 600, 450
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def store(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        yield RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    if request.param == "memory":
+        yield RedisStore(StoreDouble())
         return
     with running(tmp_path_factory.mktemp("archive") / "nats") as url, opened(url, "archive") as records:
         yield RedisStore(records)

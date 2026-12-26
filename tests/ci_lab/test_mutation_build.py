@@ -1,7 +1,9 @@
 import json
+import re
 import subprocess
 import threading
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,10 +11,14 @@ import pytest
 
 from scripts.ci_lab import expand_mutation, mutation_build, scheduler
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.manifests import FetchPending
+from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import GATE, HeadEvent
 from tests.ci_lab import test_scheduler as fixtures
-from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Run, pull_plan, unit
+from tests.ci_lab.test_manifest_cache import _expander, _stored
+from tests.ci_lab.test_manifest_cache import parses as parses
+from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Run, pull_plan, unfetched, unit
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless
 
@@ -81,7 +87,9 @@ def test_a_waiting_gate_is_graded_while_the_mutation_units_of_an_agent_branch_ar
     ticking.join()
     assert not stalled
     assert [grade.head for grade in run.grades()] == [HEAD_A]
-    assert f"holding {suite.head}: the mutation units of {suite.head} are still prepared" in passes[1]
+    held = f"holding {suite.head}: the mutation units of {suite.head} are still prepared, "
+    [line] = [action for action in passes[1] if action.startswith(held)]
+    assert re.fullmatch(r"\d+\.\d s of this pass", line.removeprefix(held))
     _settled(run.engine.builds)
     run.tick(3000)
     wanted = {(item.kind, item.key) for units in expected.gates.values() for item in units}
@@ -119,6 +127,88 @@ def test_the_units_prepared_beside_the_pass_are_the_units_prepared_in_place(tmp_
     assert expected.gates["mutation-stats"]
     assert expected.gates["mutation"]
     assert beside.expand(request) == expected
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+def test_a_head_whose_units_are_not_prepared_yet_is_held_before_its_static_gates_are_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    beside = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path)
+    builds = beside.builds = mutation_build.Builds(beside=True)
+    planned: list[object] = []
+    discover = scheduler.discover
+
+    def counted(*args: object) -> object:
+        planned.append(args)
+        return discover(*args)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(scheduler, "discover", counted)
+    request = suite.request(Priority.PULL_REQUEST)
+    with pytest.raises(mutation_build.Preparing):
+        beside.expand(request)
+    assert planned == []
+    _settled(builds)
+    assert beside.expand(request).gates["mutation"]
+    assert len(planned) == 1
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize("fetched", [False, True])
+def test_the_scheduler_prepares_an_agent_branch_without_parsing_its_manifest_in_its_own_process(
+    tmp_path: Path, parses: Counter[str], fetched: bool
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    request = suite.request(Priority.PULL_REQUEST)
+    objects = _stored(tmp_path, suite)
+    note = {"tests": [fixtures.SECOND_TEST], "outside": ["pyproject.toml"]}
+    scheduler.note_outside(objects, suite.remote, suite.base, note["tests"], note["outside"])
+    expected = _expander(_folder(tmp_path / "in-place"), scheduler.StoredManifests(objects, unfetched)).expand(request)
+    assert expected.gates["mutation-stats"]
+    assert expected.gates["mutation"]
+    source = scheduler.StoredManifests(objects, unfetched)
+    if fetched:
+        file = fixtures.packed_file(fixtures.SUITE_MANIFEST, suite.base)
+        source = scheduler.StoredManifests(
+            LocalObjects(tmp_path / "empty"),
+            lambda _slug, _commit: file,
+            search=lambda _slug, commits: (commits[0], file),
+        )
+        expected = _expander(_folder(tmp_path / "fetched"), scheduler.StoredManifests(source.objects, source.fetch))
+        expected = expected.expand(request)
+    beside = _expander(_folder(tmp_path / "beside"), source)
+    builds = beside.builds = mutation_build.Builds(beside=True)
+    parses.clear()
+    with pytest.raises(mutation_build.Preparing):
+        beside.expand(request)
+    _settled(builds)
+    assert beside.expand(request) == expected
+    assert [item.manifest for item in beside.expand(request).gates["mutation"]] == [
+        item.manifest for item in expected.gates["mutation"]
+    ]
+    assert +parses == Counter()
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+def test_an_agent_branch_whose_manifest_search_runs_past_its_limit_is_graded_without_mutation_units(
+    tmp_path: Path,
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    request = suite.request(Priority.PULL_REQUEST)
+
+    def pending(slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        raise FetchPending(f"{slug} {commits}")
+
+    source = scheduler.StoredManifests(LocalObjects(tmp_path / "empty"), unfetched, search=pending)
+    beside = _expander(_folder(tmp_path / "beside"), source)
+    builds = beside.builds = mutation_build.Builds(beside=True)
+    with pytest.raises(mutation_build.Preparing):
+        beside.expand(request)
+    _settled(builds)
+    assert not beside.expand(request).gates.get("mutation")
 
 
 @pytest.mark.feature("lab-mutation-build-off-pass")

@@ -23,7 +23,7 @@ from scripts.ci_executor import CARRIERS, OUTPUTS, is_candidate
 from scripts.ci_executor.authority import PROFILES, TOKEN, profile_of
 from scripts.ci_executor.budgets import parse_budget
 from scripts.ci_executor.carriers import MINUTES, SERVED, discover
-from scripts.ci_executor.report import REFERENCE
+from scripts.ci_executor.report import OWN, REFERENCE
 from scripts.ci_executor.services import SHAPES, service
 from scripts.ci_executor.steps import NATIVE_ACTIONS
 from scripts.ci_executor.transfer import EXPRESSION
@@ -197,13 +197,16 @@ def _direct(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement:
     secrets = tuple(sorted(set(cast(list[str], REFERENCE.findall(json.dumps(job, default=str)))) - {TOKEN}))
     services = _names(job.get("services"))
     outputs = _names(job.get("outputs"))
-    profile, recipe, pool = profile_of(granted), _recipe(secrets, services), _pool(job.get("runs-on"))
+    own = [name for name in secrets if name in OWN.get(key, ())]
+    recipe = _recipe([name for name in secrets if name not in own], services)
+    profile, pool = profile_of(granted), _pool(job.get("runs-on"))
     budget = _budget_problem(job.get(DEADLINE))
     checks = (
         (pool is not None, "its runner is not one class pool"),
         (profile is not None, "its permissions have no protected profile"),
         (covers(granted, PROFILES["read"]), "its permissions do not grant the executor contents read"),
         (recipe is not None, f"no job carrier holds {', '.join((*secrets, *services))}"),
+        (not own, f"{', '.join(own)} belongs to this job alone and has no carrier"),
         ("defaults" not in workflow, "workflow defaults do not reach a job composite"),
         (budget is None, f"minutes: {budget}"),
     )

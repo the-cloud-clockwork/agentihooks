@@ -39,6 +39,12 @@ OVERDUE = (
     "none went out since. Find out what kept the slave from sending it, then have it sent now. Its state "
     "shows with agentihooks progress-email read {repo}."
 )
+ASK_S = 900
+ASK = (
+    "The progress email to the operator goes out at {at:%H:%M} UTC and its sender has no Google sign in. Save a copy of "
+    "his doc for it now: in a checkout of {repo} run the swarm-progress-notification-email skill's collect.py with "
+    "--save. Without it the email goes out from the last copy and names that copy's hour. " + QUIET
+)
 DOCUMENT = "seat-crons"
 TICKED = "tick"
 SERVED = "seat_docs"
@@ -101,9 +107,19 @@ def missed_check(record: progress_email.Record | None, now: float) -> float | No
     return check if now - check >= OVERDUE_S else None
 
 
+def copy_check(record: progress_email.Record | None, now: float) -> float | None:
+    """When the due check runs that sends the next progress email, from ASK_S before it; None at any other time."""
+    due = None if record is None else progress_email.due_at(record)
+    if due is None:
+        return None
+    check = next_due(EMAIL_CHECK, "UTC", due)
+    return check if 0 < check - now <= ASK_S else None
+
+
 def _alarm(store: RedisStore, slug: str, now: float) -> None:
-    """Give the front door master one item per progress email that is overdue; the ref keeps it from the live slave,
-    which is the one that did not send it."""
+    """Give the front door master one item per progress email that is overdue, and one that asks for a copy of the doc
+    before each is sent; the ref keeps both from the live slave, which did not send the one and has no Google sign in
+    for the other."""
     from scripts.inbox.outbox import stable_id
     from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
 
@@ -115,11 +131,14 @@ def _alarm(store: RedisStore, slug: str, now: float) -> None:
         if config.state in ENDED:
             return
         repo = Path(config.repo).name
-        check = missed_check(progress_email.read(store, repo, Path.home()), now)
+        record = progress_email.read(store, repo, Path.home())
+        kind, words, check = "progress-email", OVERDUE, missed_check(record, now)
+        if check is None:
+            kind, words, check = "progress-email-doc", ASK, copy_check(record, now)
         if check is None:
             return
-        key = f"progress-email:{slug}:{check:.0f}"
-        text = OVERDUE.format(at=datetime.fromtimestamp(check, UTC), repo=repo)
+        key = f"{kind}:{slug}:{check:.0f}"
+        text = words.format(at=datetime.fromtimestamp(check, UTC), repo=repo)
         inbox = InboxStore(store.redis)
         inbox.send("swarm", front_door.seat(slug), text, ref=f"inbox-escalation:{key}", item_id=stable_id(key))
     except DuplicateItem:
@@ -134,8 +153,9 @@ CRONS = (
     SeatCron(
         "progress-email",
         EMAIL_CHECK,
-        "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
-        "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
+        'Progress email due check (seat cron): run `bash "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/skills/'
+        'swarm-progress-notification-email/scripts/due_check.sh" {repo}`. On no stop. On yes follow the '
+        "swarm-progress-notification-email skill steps from lock acquire through mark sent. " + QUIET,
         _email,
         ("jq",),
     ),
@@ -441,7 +461,7 @@ def lacking(cron: SeatCron, where: Place) -> list[str] | None:
 def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
-        email=where.email.parent,
+        repo=where.email.parent.name,
         master=front_door.seat(where.slug),
     )
 

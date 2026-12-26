@@ -343,7 +343,7 @@ def test_a_daemon_first_start_keys_every_scheduler_key_under_the_member_it_is_no
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", left["id"])
     monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", left["ledger_credential"])
-    monkeypatch.setattr(store, "_pinged", lambda redis, url: admin)
+    monkeypatch.setattr(store, "_pooled_client", lambda pid: admin)
     monkeypatch.setattr(daemon, "clients", lambda source: (source, source))
     monkeypatch.setattr(daemon.quota_refresh, "refresh", lambda environ: None)
     monkeypatch.setattr(daemon.quota_refresh, "start", lambda environ, worker, attempted_at: (None, attempted_at))

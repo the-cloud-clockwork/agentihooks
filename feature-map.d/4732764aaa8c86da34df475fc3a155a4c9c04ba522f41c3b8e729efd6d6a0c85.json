@@ -1,0 +1,16 @@
+{
+  "id": "lab-plant-test-pair",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-plant-grade-test-kind",
+  "behaviour": "A plant may carry twin edits, which make up its green commit so the lab runs a real test batch on it, and further gates it must turn red. The pair is proven only when the twin passes and the plant fails on every named gate and on no other; a twin without a verdict of a named gate is refused.",
+  "seam": "scripts.ci_lab.plant_proofs.prepare over git objects, scripts.ci_lab.plant_grade.prove over the check runs of a grade, and the registered check scripts.feature_checks.plant_test_pair.proven",
+  "tests": [
+    "tests/ci_lab/test_plant_test_pair.py::test_a_twin_with_edits_is_the_green_commit_and_the_plant_stands_on_it",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_plant_without_a_twin_keeps_an_unchanged_twin_and_names_one_gate",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_twin_and_its_plant_add_at_most_one_module_together",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_pair_is_proven_when_its_twin_ran_and_its_plant_fails_on_every_named_gate",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_pair_is_refused_on_a_missing_verdict_or_a_gate_it_does_not_name",
+    "tests/ci_lab/test_plant_test_pair.py::test_the_broken_batch_twin_adds_one_healthy_module_and_names_the_test_count",
+    "tests/ci_lab/test_plant_test_pair.py::test_the_fresh_session_check_fails_once_a_wrong_pair_passes_or_a_right_one_is_refused"
+  ]
+}

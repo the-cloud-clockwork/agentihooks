@@ -1,0 +1,36 @@
+{
+  "id": "master-session-linked-folder",
+  "origin": "operator",
+  "operator_words": "About the slot thing, I do not want copies. I think hyperlinks are better",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots",
+  "behaviour": "A master's session runs in a folder of its own that links every entry of the profile render its launch reads, as a worker's session on a stored login does, and only the storage variable names the login folder of its slot. The slot folder holds the login file and the account file and nothing of the profile: the launch copies no instruction, settings, skill or binding file into it. What an older version copied there is set aside whole beside the slot folder, never deleted, by every start on a stored login, the front door's and any other master's or slave's, and only once nobody may be running inside the slot: the owner record marks each holder that took the slot for a session in a folder of its own, and a slot with any other live holder, a session an older version started there or a login in progress, is left as it is, as is a slot that holds a login while the process table shows a live process with the slot folder as its config folder, though no record names it: no entry is set aside and no stored login is restored there; a holder loses its mark before it logs in through the browser inside a slot it already took. A master that joins a slot whose other holders all run apart only sets such entries aside: it neither rewrites the account file nor restores the stored login over the live one. Files Claude Code keeps beside the login file and the account file, named after them, stay in the slot. Both files are replaced whole through a staged file of the writer's own, removed when the write fails, so a session that reads the slot without a claim never meets half of one. Two masters on one slot each read their own profile. The login check runs in the linked folder, so it leaves nothing in the slot; the profile report is rehomed onto the linked folder; the stop checkpoint finds the slot by the storage variable; the login folder check reads a master's folder like any other.",
+  "seam": "scripts.routing.claude_ai.session, read by claude_ai._front, claude_ai.prepare, master_claude_login.launch_claude and master_claude_login._usable; master_claude_login._rebuild, _aside, prepare, _claim, _inside, _unmark and _write; claude_ai._restored; scripts.profiles.homes.live_homes over the process table, read by _inside; master_claude_login.checkpoint; scripts.routing.login_folder_check.differences",
+  "semgrep_rule": "feature-master-session-linked-folder",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.routing.login_folder_check"
+  ],
+  "tests": [
+    "tests/test_master_login_folder.py::test_a_master_launch_runs_in_a_linked_folder_of_its_own_and_keeps_its_login_in_the_slot",
+    "tests/test_master_login_folder.py::test_the_front_door_launch_runs_in_a_linked_folder_of_its_own",
+    "tests/test_master_login_folder.py::test_what_an_older_version_copied_into_a_slot_is_set_aside_and_never_deleted",
+    "tests/test_master_login_folder.py::test_a_slot_another_master_still_runs_in_is_left_as_it_is",
+    "tests/test_master_login_folder.py::test_two_masters_on_one_slot_each_read_their_own_profile",
+    "tests/test_master_login_folder.py::test_the_stop_checkpoint_finds_the_slot_by_the_storage_variable",
+    "tests/test_master_login_folder.py::test_the_login_check_runs_in_the_linked_folder_and_leaves_nothing_in_the_slot",
+    "tests/test_master_login_folder.py::test_the_profile_report_of_a_master_launch_is_rehomed_onto_its_linked_folder",
+    "tests/test_master_login_folder.py::test_the_login_folder_check_reads_the_folder_of_a_master",
+    "tests/test_master_login_folder.py::test_an_older_copy_is_set_aside_once_every_other_holder_runs_in_a_folder_of_its_own",
+    "tests/test_master_login_folder.py::test_a_login_in_progress_on_a_slot_keeps_a_joining_master_from_touching_it",
+    "tests/test_master_login_folder.py::test_a_login_file_is_replaced_whole_so_a_reader_never_meets_half_of_it",
+    "tests/test_master_login_folder.py::test_two_writers_of_one_slot_file_each_stage_a_file_of_their_own",
+    "tests/test_master_login_folder.py::test_what_claude_code_keeps_beside_the_login_and_the_account_file_stays_in_the_slot",
+    "tests/test_master_login_folder.py::test_a_browser_login_inside_a_taken_slot_keeps_a_joining_master_from_touching_it",
+    "tests/test_master_login_folder.py::test_a_folder_that_is_the_login_folder_of_no_slot_is_refused_by_name",
+    "tests/test_master_login_folder.py::test_a_start_that_is_no_front_door_sets_an_older_copy_aside_too",
+    "tests/test_master_login_folder.py::test_a_slot_a_live_process_runs_in_without_a_claim_is_left_as_it_is_by_every_start",
+    "tests/test_master_login_folder.py::test_a_slot_without_a_login_is_restored_though_a_process_names_its_folder"
+  ]
+}

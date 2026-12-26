@@ -653,6 +653,19 @@ def _failed(entry: dict, reason: str, result: StepResult) -> None:
     result.contexts.append(f"[condition {entry['file']}] failed ({reason}) — skipped")
 
 
+def _will_refuse(step: str, decision: str) -> bool:
+    """Whether decision at step will really leave the hook stopped or changed, the only case worth tracing."""
+    if decision == "allow" or step == "start":
+        return False
+    from hooks.targets.capabilities import honors_allow_ask, supports_output_rewrite
+
+    if step == "post":
+        return decision == "deny" and supports_output_rewrite()
+    if decision == "ask":
+        return step == "pre" and not honors_allow_ask()
+    return True
+
+
 def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult:
     result = StepResult()
     for entry, run in runs:
@@ -665,7 +678,7 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
         if code == 2:
             result.decisions.append("deny")
             result.reasons.append(f"[condition {label}] {(run.get('stderr') or '').strip() or 'blocked'}")
-            refusal_trace.condition(payload, label, step, run.get("stderr") or "")
+            refusal_trace.condition(payload, label, step, run.get("stderr") or "", refuses=_will_refuse(step, "deny"))
             continue
         out = _parse_stdout(run.get("stdout", ""))
         session = str(payload.get("session_id") or "")
@@ -687,7 +700,9 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
                 result.output_writers.append(label)
         if out.get("decision") in ("allow", "ask", "deny"):
             result.decisions.append(out["decision"])
-            refusal_trace.condition(payload, label, step, out.get("reason") or "", out["decision"])
+            refusal_trace.condition(
+                payload, label, step, out.get("reason") or "", refuses=_will_refuse(step, out["decision"])
+            )
             if out.get("reason"):
                 result.reasons.append(f"[condition {label}] {out['reason']}")
     if len(result.output_writers) > 1:

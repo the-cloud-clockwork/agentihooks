@@ -1,9 +1,12 @@
+import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from scripts import install
+from hooks.context import profile_chain
+from scripts import install, updater
 
 
 @pytest.fixture
@@ -114,6 +117,93 @@ def test_a_failed_editable_install_reports_uv(wheel_install, monkeypatch):
     install._install_cli_tool()
 
     assert printed == ["  [!!] uv tool install failed: boom"]
+
+
+BRAIN = (
+    '[project]\nname = "agentibrain"\n[project.entry-points."agentihooks.connectors"]\nbrain = "agentibrain:brain"\n'
+)
+PLAIN = '[project]\nname = "plain"\n[project.scripts]\nplain = "plain:main"\n'
+
+
+@pytest.fixture
+def linked(tmp_path: Path) -> Callable[..., list[Path]]:
+    """Link one profile for each project file, in a checkout of its own; None leaves the checkout without one."""
+
+    def link(*projects: str | None) -> list[Path]:
+        checkouts = [tmp_path / f"kernel-{number}" for number in range(len(projects))]
+        rows: list[dict[str, str]] = []
+        for checkout, project in zip(checkouts, projects, strict=True):
+            profile = checkout / "package" / "profiles" / checkout.name
+            profile.mkdir(parents=True)
+            if project is not None:
+                (checkout / "pyproject.toml").write_text(project)
+            rows.append({"name": checkout.name, "path": str(profile)})
+        profile_chain.state_path().parent.mkdir(parents=True, exist_ok=True)
+        profile_chain.state_path().write_text(json.dumps({"linked_profiles": rows}))
+        return checkouts
+
+    return link
+
+
+@pytest.fixture
+def reinstall(wheel_install: tuple[Path, Path, list[str]], monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[str]]:
+    """The uv command one reinstall from a source checkout runs."""
+
+    def run() -> list[str]:
+        calls: list[tuple[list[str], dict[str, object]]] = []
+        monkeypatch.setattr(install, "_is_source_checkout", lambda: True)
+        monkeypatch.setattr(install.shutil, "which", lambda name: "/bin/uv")
+        monkeypatch.setattr(subprocess, "run", _uv_run(calls))
+        install._install_cli_tool()  # pyright: ignore[reportPrivateUsage]
+        return calls[0][0]
+
+    return run
+
+
+@pytest.mark.feature("brain-package-kept-in-server-python")
+def test_every_reinstall_names_the_checkout_of_a_linked_brain(
+    linked: Callable[..., list[Path]], reinstall: Callable[[], list[str]], wheel_install: tuple[Path, Path, list[str]]
+) -> None:
+    brain, _plain = linked(BRAIN, PLAIN)
+    command = ["/bin/uv", "tool", "install", "--editable", "--force", ".[nats]", "--with-editable", str(brain)]
+
+    assert [reinstall(), reinstall()] == [command, command]
+    assert wheel_install[2][0] == (
+        f"  [OK] CLI installed via: uv tool install --editable .[nats] --with-editable {brain}"
+    )
+
+
+@pytest.mark.feature("brain-package-kept-in-server-python")
+def test_an_upgrade_of_the_tool_names_the_checkout_of_a_linked_brain(linked: Callable[..., list[Path]]) -> None:
+    (brain,) = linked(BRAIN)
+    command = ["uv", "tool", "install", "--force", "agentihooks[nats]", "--with-editable", str(brain)]
+
+    assert updater.upgrade_command("uv-tool") == command
+
+
+@pytest.mark.feature("brain-package-kept-in-server-python")
+@pytest.mark.parametrize(
+    "project",
+    [PLAIN, None, "not = [toml", "project = 1", "[project]\nentry-points = 1"],
+    ids=["no connector", "no project file", "broken", "project is no table", "entry points are no table"],
+)
+def test_a_linked_profile_that_offers_no_connector_leaves_the_install_as_it_is(
+    project: str | None, linked: Callable[..., list[Path]], reinstall: Callable[[], list[str]]
+) -> None:
+    linked(project)
+
+    assert reinstall() == ["/bin/uv", "tool", "install", "--editable", "--force", ".[nats]"]
+    assert updater.upgrade_command("uv-tool") == ["uv", "tool", "install", "--force", "agentihooks[nats]"]
+
+
+@pytest.mark.feature("brain-package-kept-in-server-python")
+def test_a_linked_brain_whose_checkout_is_gone_leaves_the_install_as_it_is(
+    linked: Callable[..., list[Path]], reinstall: Callable[[], list[str]]
+) -> None:
+    (brain,) = linked(BRAIN)
+    brain.rename(brain.with_name("moved"))
+
+    assert reinstall() == ["/bin/uv", "tool", "install", "--editable", "--force", ".[nats]"]
 
 
 @pytest.mark.parametrize(

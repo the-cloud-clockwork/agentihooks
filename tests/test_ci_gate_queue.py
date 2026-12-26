@@ -462,6 +462,21 @@ def test_the_early_gate_accepts_the_split_jobs_only_together(
             ci_gate_queue.normalize(workflows)
 
 
+@pytest.mark.parametrize(
+    ("dropped", "accepted"),
+    [("unit-selected", True), ("semgrep", False), ("unit", False), ("shard-check", False)],
+)
+@pytest.mark.feature("gate-required-split-jobs")
+def test_the_early_gate_lets_only_the_selected_tests_job_leave(dropped: str, accepted: bool) -> None:
+    inventory = ci_gate_queue.REQUIRED | ci_gate_queue.SKIPPED | {"unit", "unit-lost", "unit-rerun", "queue-fail-fast"}
+    workflows = _reviewed_pair(sorted((inventory | ci_gate_queue.ANNOUNCED | ci_gate_queue.SPLIT) - {dropped}))
+    if accepted:
+        assert ci_gate_queue.normalize(workflows)["test.yml"]["jobs"]["gate-required"]["name"] == "Gate — Required"
+    else:
+        with pytest.raises(ValueError, match="reviewed graded inventory"):
+            ci_gate_queue.normalize(workflows)
+
+
 @pytest.mark.feature("gate-required-split-jobs")
 def test_the_early_gate_refuses_a_gate_that_names_no_needs() -> None:
     workflows = _reviewed_pair([])

@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.contracts.ci_tiers.test_workflow import enabled
+
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).parent.parent
@@ -38,44 +40,53 @@ def test_the_collection_step_propagates_its_exit_code(tmp_path: Path, exit_code:
     assert outcome.returncode == exit_code
 
 
-@pytest.mark.parametrize(
-    ("mode", "exit_code", "expected"),
-    [(True, 0, 0), (True, 1, 1), (False, 0, 1)],
-    ids=["approved", "refused", "base without the mode"],
-)
-@pytest.mark.feature("count-floor-retirement-needs-code-owner-approval")
-def test_the_approval_hold_runs_the_base_floor_and_ends_with_its_exit_code(
-    tmp_path: Path, mode: bool, exit_code: int, expected: int
+@pytest.mark.feature("collect-dev-checkout-fetches-graded-history")
+def test_the_collection_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit() -> None:
+    first, second = _workflow()["jobs"]["collect"]["steps"][:2]
+    checkout = first["with"]
+    assert second["with"] == checkout
+    assert set(checkout) == {"ref", "fetch-depth", "filter"}
+    assert checkout["ref"] == "${{ github.event.inputs.head || github.sha }}"
+    assert checkout["filter"] == "blob:none"
+    depth = str(checkout["fetch-depth"])
+    assert depth.endswith("&& 2147483647 || 0 }}")
+    assert [event for event in ("merge_group", "workflow_dispatch") if enabled(depth, event, {})] == [
+        "workflow_dispatch"
+    ]
+    assert not enabled(depth, "workflow_dispatch", {}, ref="refs/heads/feature")
+
+
+def _git(root: Path, *args: str) -> str:
+    identity = ["-c", "user.name=gate", "-c", "user.email=gate@example.com"]
+    done = subprocess.run(["git", "-C", str(root), *identity, *args], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["held", "missing"])
+@pytest.mark.feature("collect-dev-checkout-fetches-graded-history")
+def test_the_collection_reads_its_base_from_the_graded_history_alone_and_fails_on_a_missing_base(
+    tmp_path: Path, known: bool
 ) -> None:
-    base = tmp_path / "base"
-    (base / "tests").mkdir(parents=True)
-    (base / "tests" / "count_floor.py").write_text('parser.add_argument("--approvals")\n' if mode else "")
-    calls = tmp_path / "calls"
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    python = binary / "python"
-    python.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "$PWD" "$@" > "{calls}"\nexit {exit_code}\n')
-    python.chmod(0o755)
-    step = next(
-        step
-        for step in _workflow()["jobs"]["collect"]["steps"]
-        if step.get("name") == "Hold each new retirement to a code owner's approval"
-    )
+    origin, work, runner = tmp_path / "origin", tmp_path / "work", tmp_path / "runner"
+    for folder in (origin, work, runner):
+        folder.mkdir()
+    _git(origin, "init", "-q", "-b", "dev")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "promoted")
+    promoted = _git(origin, "rev-parse", "HEAD")
+    _git(origin, "commit", "-q", "--allow-empty", "-m", "graded")
+    graded = _git(origin, "rev-parse", "HEAD")
+    _git(work, "init", "-q")
+    _git(work, "fetch", "-q", "--no-tags", "--depth=2147483647", origin.as_uri(), graded)
+    _git(work, "checkout", "-q", "--detach", graded)
+    step = next(s for s in _workflow()["jobs"]["collect"]["steps"] if s.get("name") == "Check out the base revision")
     outcome = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env=dict(
-            os.environ,
-            PATH=f"{binary}:{os.environ['PATH']}",
-            RUNNER_TEMP=str(tmp_path),
-            GITHUB_WORKSPACE=str(tmp_path / "head"),
-        ),
+        cwd=work,
+        env=dict(os.environ, BASE=promoted if known else "1" * 40, RUNNER_TEMP=str(runner)),
         capture_output=True,
         text=True,
     )
-    assert outcome.returncode == expected, outcome.stdout + outcome.stderr
-    if mode:
-        floor = ["-m", "tests.count_floor", "--approvals", "--base", str(base), "--head", str(tmp_path / "head")]
-        assert calls.read_text().splitlines() == [str(base), *floor]
-    else:
-        assert not calls.exists()
-        assert "::error::The base carries no count floor approvals mode" in outcome.stdout
+    assert (outcome.returncode == 0) is known
+    assert (runner / "base").exists() is known
+    if known:
+        assert _git(runner / "base", "rev-parse", "HEAD") == promoted

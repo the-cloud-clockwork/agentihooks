@@ -443,7 +443,7 @@ def test_a_held_failure_ends_the_pass_and_an_unheld_one_raises_again() -> None:
 
 
 def test_a_held_redis_error_raises_again_for_the_outage_guard() -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     dropped = RedisConnectionError("dropped")
     with pytest.raises(RedisConnectionError) as raised:

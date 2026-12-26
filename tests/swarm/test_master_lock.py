@@ -10,7 +10,7 @@ from scripts.swarm import master_launch, master_lock
 from scripts.swarm.store import SwarmError
 from scripts.tick.steps import masters
 from tests.swarm.test_cli import env  # noqa: F401
-from tests.swarm.test_master_launch import ResumingRuntime, up  # noqa: F401
+from tests.swarm.test_master_launch import ResumingRuntime, gone_master, stored_master_login, up  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
@@ -71,7 +71,7 @@ def test_a_lock_that_changed_hands_is_never_renewed_by_its_old_holder(
 def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
     swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent as RedisTimeout
 
     store, _ = swarm
     renew, failed = master_lock._renew, []
@@ -94,7 +94,7 @@ def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
 def test_a_release_that_fails_leaves_no_renewal_running(
     swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent as RedisTimeout
 
     store, _ = swarm
 
@@ -142,9 +142,9 @@ class Conflicted:
         return None
 
     def execute(self) -> None:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
-        raise WatchError("the lock changed during the renewal")
+        raise Changed("the lock changed during the renewal")
 
 
 @pytest.mark.feature("master-fallback-reboot-hardening")
@@ -234,6 +234,30 @@ def test_a_held_lock_refuses_master_up(swarm: tuple[Any, ResumingRuntime], choic
     assert str(refused.value) == "the master launch lock of swarm sw is held by tick master, so no second master starts"
     assert rt.masters == []
     assert store.agents("sw") == []
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+def test_a_held_lock_refuses_the_last_master_brought_back_by_hand(swarm: tuple[Any, ResumingRuntime]) -> None:
+    store, rt = swarm
+    gone_master(store)
+    with master_lock.held(store, "sw", "tick master"), pytest.raises(SwarmError) as refused:
+        master_launch.up(store, "sw", rt, NOW, master_launch.LAST, input, print)
+    assert str(refused.value) == "the master launch lock of swarm sw is held by tick master, so no second master starts"
+    assert rt.resumed == [] and rt.masters == []
+    assert store.agents("sw") == []
+
+
+@pytest.mark.feature("woken-slave-revive-lock")
+@pytest.mark.parametrize("failure", ["", "herdr never answered"])
+def test_the_last_master_brought_back_by_hand_releases_the_lock(
+    swarm: tuple[Any, ResumingRuntime], failure: str
+) -> None:
+    store, rt = swarm
+    gone_master(store)
+    rt.resume_fail = failure
+    launched = master_launch.up(store, "sw", rt, NOW, "", lambda question: "1" if "Choose" in question else "y", print)
+    assert launched.choice == (master_launch.NEW if failure else master_launch.LAST)
+    assert held_by(store) is None
 
 
 @pytest.mark.feature("master-launch-lock")

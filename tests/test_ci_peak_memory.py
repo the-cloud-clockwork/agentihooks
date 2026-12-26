@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests import mutation_run
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 PEAK = ROOT / ".github/scripts/peak_memory.py"
@@ -74,14 +76,6 @@ def test_refuses_a_call_without_label_and_command(tmp_path: Path, arguments: lis
     ("job", "step", "label", "helper", "action", "guard"),
     [
         (
-            "select",
-            "Select the tests the change reaches",
-            "select",
-            '-I "$RUNNER_TEMP/grader/.github/scripts/peak_memory.py"',
-            "./.github/actions/retry-upload",
-            "'pull_request'",
-        ),
-        (
             "mutation-plan",
             "Size mutation shards from stored timings",
             "mutation-plan",
@@ -94,7 +88,8 @@ def test_refuses_a_call_without_label_and_command(tmp_path: Path, arguments: lis
 def test_pull_request_tests_record_and_upload_the_step_peak(
     job: str, step: str, label: str, helper: str, action: str, guard: str
 ) -> None:
-    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]
+    held = mutation_run.jobs() if job == "mutation-plan" else yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    steps = held[job]["steps"]
     names = [entry.get("name") for entry in steps]
     measured = steps[names.index(step)]
     assert f"{helper} {label} --" in measured["run"]

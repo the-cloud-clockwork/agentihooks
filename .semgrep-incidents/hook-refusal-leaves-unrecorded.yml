@@ -5,9 +5,11 @@ rules:
     message: >-
       A block that leaves the hook manager without refusal_trace.block leaves no record, so no guard can show a live
       refusal and the operator's bar for hooks and conditions cannot be applied, as found on 25 December. Record the
-      refusal in the handler that leaves with 2.
+      refusal in the handler that leaves with 2. The handler's own indentation is captured and reused, so the body
+      scanned for refusal_trace.block and for the exit stays bounded to that handler and never runs past it into
+      unrelated code at any indentation.
     paths:
       include:
         - /hooks/hook_manager.py
         - '**/hook-refusal-leaves-unrecorded*.py'
-    pattern-regex: '(?m)^    except BlockAction as \w+:\n(?:(?!.*refusal_trace\.block\().*\n)*?.*\bleave\(2\)'
+    pattern-regex: '(?m)^([ \t]*)except BlockAction as \w+:\n(?:(?:\1[ \t](?!.*refusal_trace\.block\().*|[ \t]*)\n)*?\1[ \t].*\bleave\(2\)'

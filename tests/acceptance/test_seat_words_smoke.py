@@ -2,10 +2,13 @@
 fresh session check reads. No session, herdr or store server runs here."""
 
 import contextlib
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
+import tarfile
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -277,6 +280,65 @@ def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monk
     answers = [smoke.after_update(store.redis, at) for at in (1_000.0, 1_100.0, 2_000.0, 3_000.0, 4_000.0)]
     assert answers == [False, False, True, False, True]
     assert [argv[-3:] for argv in started] == [["swarm", "sw", "seat-words-smoke"]] * 2
+
+
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a machine with no nats-server of its own asks for; the answer is a small archive pinned for this test."""
+    name = f"nats-server-{smoke.NATS_RELEASE}-linux-amd64"
+    program = b"the pinned server"
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+        entry = tarfile.TarInfo(f"{name}/nats-server")
+        entry.size = len(program)
+        archive.addfile(entry, io.BytesIO(program))
+    asked: list[str] = []
+
+    def answer(url: str, timeout: float) -> io.BytesIO:
+        asked.append(url)
+        return io.BytesIO(packed.getvalue())
+
+    monkeypatch.setattr(smoke.shutil, "which", lambda program: None)
+    monkeypatch.setattr(smoke.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(smoke.urllib.request, "urlopen", answer)
+    monkeypatch.setitem(smoke.NATS_BUILDS, "x86_64", ("amd64", hashlib.sha256(packed.getvalue()).hexdigest()))
+    return asked
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_machine_without_a_nats_server_fetches_the_pinned_one(tmp_path: Path, fetched: list[str]) -> None:
+    found = Path(smoke.nats_binary(tmp_path))
+    release = smoke.NATS_RELEASE
+    assert fetched == [f"{smoke.NATS_DOWNLOADS}/{release}/nats-server-{release}-linux-amd64.tar.gz"]
+    assert found == tmp_path / "nats-server" and found.read_bytes() == b"the pinned server"
+    assert os.access(found, os.X_OK)
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_fetched_server_that_is_not_the_pinned_one_never_runs(
+    tmp_path: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(smoke.NATS_BUILDS, "x86_64", ("amd64", "0" * 64))
+    with pytest.raises(smoke.Red, match="not the pinned one"):
+        smoke.nats_binary(tmp_path)
+    assert not (tmp_path / "nats-server").exists()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_an_installed_nats_server_is_used_and_nothing_is_fetched(
+    tmp_path: Path, fetched: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(smoke.shutil, "which", lambda program: f"/bin/{program}")
+    assert smoke.nats_binary(tmp_path) == "/bin/nats-server" and fetched == []
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_live_run_and_github_pin_the_same_nats_server() -> None:
+    action = Path(__file__).resolve().parents[2] / ".github/actions/nats-server/action.yml"
+    pinned = action.read_text(encoding="utf-8")
+    assert f"NATS_SERVER_RELEASE: {smoke.NATS_RELEASE}\n" in pinned
+    for build, digest in smoke.NATS_BUILDS.values():
+        assert f"NATS_SERVER_SHA256_{build.upper()}: {digest}\n" in pinned
 
 
 @pytest.mark.feature("master-seat-words-smoke")

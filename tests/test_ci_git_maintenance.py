@@ -31,13 +31,12 @@ def _worktree_jobs() -> list[tuple[str, str, dict]]:
 def test_every_worktree_job_turns_off_maintenance_before_it_touches_the_repository():
     jobs = _worktree_jobs()
     assert {(file, job_id) for file, job_id, _ in jobs} >= {
-        ("test.yml", "select"),
         ("test.yml", "test-count"),
         ("test.yml", "unit"),
         ("test.yml", "unit-rerun"),
         ("test.yml", "lint"),
         ("test.yml", "coverage-ratchet"),
-        ("test.yml", "mutation-plan"),
+        ("proofs.yml", "mutation-plan"),
         ("count-record.yml", "count-record"),
         ("ledger-load.yml", "load"),
     }

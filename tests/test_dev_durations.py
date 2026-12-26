@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from tests import dev_durations
-from tests.dev_durations import CPU_DURATIONS
 
 
 @pytest.fixture(autouse=True)
@@ -166,26 +165,15 @@ def test_main_splits_on_the_committed_durations_when_the_restored_file_is_torn(t
     assert "::warning::Refusing the torn restored dev durations" in capsys.readouterr().out
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_main_adopts_the_restored_cpu_seconds_with_the_restored_durations(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.feature("queue-shards-balance-wall-seconds")
+@pytest.mark.parametrize("stale", ['{"t.py::a": 1.5}', '{"t.py::a": 1.'], ids=["whole", "torn"])
+def test_main_adopts_only_the_wall_durations_of_an_old_cache_that_holds_cpu_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stale: str
 ) -> None:
     restored = _restored(tmp_path / "restored", {"t.py::a": 2.0}, {"t.py::a": 3.0})
-    (restored / CPU_DURATIONS).write_text(json.dumps({"t.py::a": 1.5}))
+    (restored / ".test_durations.cpu").write_text(stale)
     monkeypatch.setattr(dev_durations, "_ROOT", tmp_path)
     dev_durations.main(["3.12", str(restored)])
-    assert json.loads((tmp_path / CPU_DURATIONS).read_text()) == {"t.py::a": 1.5}
+    assert not (tmp_path / ".test_durations.cpu").exists()
     assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 3.0}
-
-
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
-def test_main_refuses_torn_restored_cpu_seconds_and_keeps_the_restored_durations(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    restored = _restored(tmp_path / "restored", {"t.py::a": 2.0}, {"t.py::a": 3.0})
-    (restored / CPU_DURATIONS).write_text('{"t.py::a": 1.')
-    monkeypatch.setattr(dev_durations, "_ROOT", tmp_path)
-    dev_durations.main(["3.12", str(restored)])
-    assert not (tmp_path / CPU_DURATIONS).exists()
-    assert json.loads((tmp_path / ".test_durations").read_text()) == {"t.py::a": 3.0}
-    assert "::warning::Refusing the restored CPU seconds" in capsys.readouterr().out
+    assert "::warning::" not in capsys.readouterr().out

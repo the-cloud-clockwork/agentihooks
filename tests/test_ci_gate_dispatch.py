@@ -1,14 +1,20 @@
 """The short run's selection base and the gate's base and start."""
 
+import json
+import os
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from threading import Barrier
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import ci_gate_dispatch as gate
 
+ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "o/r"
 
 
@@ -268,6 +274,227 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
     )
     _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], gates=[{**run, **where}])
     assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
+
+
+def _start_job(root: Path, commits: list[str], gate_run: dict[str, Any]) -> tuple[str, list[str]]:
+    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts."""
+    tools, started = root / "tools", root / "started"
+    tools.mkdir()
+    answers = {
+        "*/commits/main": {"commit": {"message": f"Graded dev revision: {commits[1]}"}},
+        "*/commits/dev": {"sha": commits[3]},
+        "*/git/trees/*": {"tree": [{"path": ".github", "sha": "same"}]},
+        "*/workflows/test.yml/runs*": {"workflow_runs": [{"head_sha": commits[3], **gate_run}]},
+    }
+    cases = "\n".join(f"  {path}) echo {shlex.quote(json.dumps(answer))};;" for path, answer in answers.items())
+    scripts = {
+        "gh": f'[[ "$1" == api ]] || {{ echo "$*" >> {shlex.quote(str(started))}; exit; }}\n'
+        f'case "$2" in\n{cases}\n  *) exit 9;;\nesac',
+        "python": f'exec {shlex.quote(sys.executable)} "$@"',
+    }
+    for name, body in scripts.items():
+        (tools / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (tools / name).chmod(0o755)
+    step = yaml.safe_load((ROOT / ".github/workflows/dev-push.yml").read_text())["jobs"]["gate"]["steps"][-1]
+    given = {"GITHUB_SHA": commits[2], "GITHUB_REPOSITORY": REPOSITORY, "PYTHONPATH": str(ROOT)}
+    env = {**os.environ, **given, "PATH": f"{tools}:{os.environ['PATH']}"}
+    ran = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    return ran.stdout.strip(), started.read_text().splitlines() if started.exists() else []
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_the_start_job_run_again_after_a_red_gate_starts_a_new_one(
+    commits: list[str], tmp_path: Path, conclusion: str
+) -> None:
+    red = {"status": "completed", "conclusion": conclusion, "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, red)
+    assert said == f"Started the gate on {commits[2]} for everything since {commits[1]}"
+    assert started == [
+        f"workflow run test.yml --repo {REPOSITORY} --ref dev -f gate_plant=true -f base={commits[1]} -f head={commits[2]}"
+    ]
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("status", ["pending", "queued", "in_progress"])
+def test_the_start_job_run_again_beside_a_running_gate_starts_no_second_one(
+    commits: list[str], tmp_path: Path, status: str
+) -> None:
+    running = {"status": status, "conclusion": None, "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, running)
+    assert (said, started) == (f"The gate already has a run for {commits[2]}", [])
+
+
+GRADED = {"mutation-report": {"files": [], "not_mutated": []}}
+
+
+def _mutation(head: str, base: str, status: str = "completed", conclusion: str | None = "failure") -> dict[str, Any]:
+    return {"id": 7, "status": status, "conclusion": conclusion, "display_title": f"Mutation of {head} since {base}"}
+
+
+def _listed(
+    monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]], reports: dict[str, Any] = GRADED
+) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Answer GitHub with the Proofs runs of dev, newest first, and their reports, and keep what was asked and
+    started."""
+    asked: list[str] = []
+    ran: list[tuple[str, ...]] = []
+
+    def answer(*command: str) -> str:
+        if command[:3] != ("gh", "run", "download"):
+            ran.append(command)
+            return ""
+        given = dict(zip(command[4::2], command[5::2], strict=True))
+        assert (command[3], given["--repo"]) == ("7", REPOSITORY)
+        if given["--name"] not in reports:
+            raise subprocess.CalledProcessError(1, command)
+        (Path(given["--dir"]) / "report.json").write_text(json.dumps(reports[given["--name"]]))
+        return ""
+
+    monkeypatch.setattr(gate, "_api", lambda path: asked.append(path) or {"workflow_runs": runs})
+    monkeypatch.setattr(gate, "_run", answer)
+    return asked, ran
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_gate_starts_the_mutation_run_of_its_own_head_and_base(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = {"status": "in_progress", "conclusion": None, "display_title": "Proofs"}
+    asked, ran = _listed(monkeypatch, [other])
+    said = f"Started the mutation run on {commits[2]} for everything since {commits[1]}"
+    command = ["start-mutation", "--repository", REPOSITORY, "--before", commits[1], "--head", commits[2]]
+    assert gate.main(command) == 0
+    assert capsys.readouterr().out == f"{said}\n"
+    assert asked == ["repos/o/r/actions/workflows/proofs.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"]
+    started = ("gh", "workflow", "run", "proofs.yml", "--repo", REPOSITORY, "--ref", "dev")
+    named = ("-f", "proof=mutation-gate", "-f", f"base={commits[1]}", "-f", f"head={commits[2]}")
+    assert ran == [(*started, *named)]
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize("status", ["queued", "pending", "in_progress"])
+def test_no_mutation_run_starts_while_one_is_unfinished(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    finished = _mutation(commits[0], commits[0])
+    _, ran = _listed(monkeypatch, [finished, _mutation(commits[1], commits[0], status, None)])
+    assert gate.start_mutation(REPOSITORY, commits[1], commits[2]) == (
+        f"The mutation run of {commits[1]} is not finished; the next one covers {commits[2]}"
+    )
+    assert ran == []
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(("conclusion", "starts"), [("success", 0), ("failure", 0), ("cancelled", 1)])
+def test_a_second_start_for_the_same_head_runs_only_after_a_cut_run(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, conclusion: str, starts: int
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[2], commits[1], conclusion=conclusion)])
+    said = gate.start_mutation(REPOSITORY, commits[1], commits[2])
+    assert len(ran) == starts
+    assert (said == f"The mutation run of {commits[2]} is already finished") is not bool(starts)
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("last", "conclusion", "promoted", "since"),
+    [
+        ((1, 0), "failure", 2, 1),
+        ((1, 0), "success", 2, 1),
+        ((1, 0), "cancelled", 2, 0),
+        ((2, 0), "failure", 2, 2),
+        ((2, 1), "failure", 1, 1),
+    ],
+    ids=["skipped-commits", "after-a-green-run", "after-a-cancelled-run", "promoted-head", "not-promoted"],
+)
+def test_the_next_mutation_run_covers_the_commits_no_run_took(
+    commits: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    last: tuple[int, int],
+    conclusion: str,
+    promoted: int,
+    since: int,
+) -> None:
+    head, base = (commits[number] for number in last)
+    older = _mutation(commits[0], commits[0])
+    _, ran = _listed(monkeypatch, [_mutation(head, base, conclusion=conclusion), older])
+    gate.start_mutation(REPOSITORY, commits[promoted], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+
+
+LEFT = {"path": "scripts/a.py", "reason": "left for the next gate"}
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("reports", "since"),
+    [
+        ({"mutation-report": {"not_mutated": []}}, 1),
+        ({"mutation-report": {"not_mutated": [LEFT]}}, 0),
+        ({"mutation-report-0": {"not_mutated": [], "shard": {"total": 1}}}, 1),
+        ({"mutation-report-0": {"not_mutated": [LEFT], "shard": {"total": 1}}}, 0),
+        ({"mutation-report-0": {"not_mutated": [], "shard": {"total": 2}}}, 0),
+        ({"mutation-report": {"not_mutated": [LEFT]}, "mutation-report-0": {"not_mutated": []}}, 0),
+        ({"mutation-report": {"not_mutated": [], "missing_shards": ["0"]}}, 0),
+        ({"mutation-report": {}}, 0),
+        ({}, 0),
+    ],
+    ids=[
+        "all",
+        "left",
+        "inline-all",
+        "inline-left",
+        "one-shard-of-two",
+        "merged-wins",
+        "lost-shard",
+        "malformed",
+        "no-report",
+    ],
+)
+def test_a_red_mutation_run_that_left_a_file_is_taken_again_from_its_base(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, reports: dict[str, Any], since: int
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[1], commits[0])], reports)
+    gate.start_mutation(REPOSITORY, commits[2], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("conclusion", "since", "told"),
+    [
+        ("success", 1, ""),
+        (
+            "failure",
+            0,
+            "mutation-report of run 7 cannot be read: CalledProcessError\n"
+            "mutation-report-0 of run 7 cannot be read: CalledProcessError\n",
+        ),
+    ],
+)
+def test_only_a_red_mutation_run_is_asked_for_its_report(
+    commits: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    conclusion: str,
+    since: int,
+    told: str,
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[1], commits[0], conclusion=conclusion)], {})
+    gate.start_mutation(REPOSITORY, commits[2], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+    assert capsys.readouterr().err == told
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_last_mutation_run_outside_the_history_leaves_the_base_of_the_gate(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation("f" * 40, "e" * 40)])
+    gate.start_mutation(REPOSITORY, commits[1], commits[2])
+    assert [command[-3] for command in ran] == [f"base={commits[1]}"]
 
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")

@@ -1,5 +1,5 @@
-"""The loads a refused head asks of the node cache: the packages of its own lock, so it is graded without dev carrying
-them first.
+"""The loads a refused head asks of the node cache: the packages of its own lock and of its base's, so it is graded
+without dev carrying them first.
 
 `ask` keeps what a refused head of the repository needs, `respond` tells each node's warmer which loads it has not
 answered and takes its answer, and `due` grades the head again once every live node holds the packages. A head is
@@ -175,6 +175,8 @@ def ask(scheduler: Scheduler, states: Sequence[State]) -> int:
     caches = source(first.repo, first.head, first.ref, list(commits))
     if not caches:
         return 0
+    bases = dict.fromkeys(state.base for state in states)
+    caches = {**source(first.repo, first.head, first.ref, list(bases)), **caches}
     entry = {"repo": first.repo, "head": first.head, "tries": tries + 1, "since": 0, "open": True, "runs": runs}
     _keep(client, {**entry, "caches": caches})
     return tries + 1

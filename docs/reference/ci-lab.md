@@ -1781,14 +1781,17 @@ check's sender is the actor the trust list judges. The check's `details_url` nam
 is terminated and the gate gets no lab grade. An event recorded without a link to
 its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
 a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler
-reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
-the dev revision `main` names as promoted.
+reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails.
+The same title names the base, and the lab grades against it whatever `main` promoted since. The waiting head keeps
+it as `named_base`, and a second gate of a waiting head that names another base, or none, replaces the first. A title
+that names no full commit as base, or an event without a link to its run, takes the dev revision `main`
+names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
 promoted revision lists, against the same base the gate run compares with. It builds no mutation
-unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
-revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`. When
-git or the App token cannot answer the read of that base, the gate waits with an empty base and each
+unit. A head `dev` does not reach, a head that does not follow its base or is that base, or, when the run
+names no base, a `main` that names no graded revision gets no grade, and the scheduler
+prints `cannot resolve the promoted base of gate head`. When git or the App token cannot answer the read of that base, the gate waits with an empty base and each
 start reads it again, under the limit of [unanswered fetches](#test-units), whose tenth in a row
 refuses the gate with that same line as its reason.
 The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
@@ -2616,9 +2619,10 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
   plan's earlier rule that any change under `.github/` invalidates every test fingerprint does not
   apply to lab keys.
 - The test expander applies the manifest's fallbacks before it builds `tests` and `opened`: a test
-  that reaches code by dynamic import, starts a process the tracer cannot follow or opens a file
-  outside the manifest is fingerprinted on the whole measured source tree, and each file opened
-  outside the manifest enters `opened` by blob id.
+  that loads code by a computed name, starts a process the tracer cannot follow or opens a file outside
+  the manifest is fingerprinted on the whole measured source tree, and
+  each file opened outside the manifest enters `opened` by blob id. Any other test is also keyed on
+  the code of the measured trees that runs while modules load.
 - Line numbers, the changed line scope and mutation clearances stay out of a mutant key; they apply
   at grade time.
 - The expander marks a unit that reads the clock or the network nondeterministic, and the store
@@ -3456,9 +3460,9 @@ covers this as `lab-unbuilt-head-refused`.
 
 ##### The lab loads the packages and grades the head again
 
-The refusal of a head of the repository also asks the node cache for the packages of that head's lock, and the check
-says so with the try it is. `scripts/ci_lab/loads.py` keeps the ask with the lock, the excludes and the project's
-dependency lists of the head and, for a pull request grade, of the test merge it was graded on. The warmer of each
+The refusal of a head of the repository also asks the node cache for the packages of that head's lock and of its
+base's, and the check says so with the try it is. `scripts/ci_lab/loads.py` keeps the ask with the lock, the excludes and the project's
+dependency lists of the head, of its base and, for a pull request grade, of the test merge it was graded on. The warmer of each
 node reads the ask on its next pass, loads the packages into a cache folder of that lock's own and answers; see
 [Loads for refused heads](ci-lab-node-cache.md#loads-for-refused-heads). Once every node that asked within the last 5
 minutes answered that it holds them, the pass prints `grading <head> again: the node cache holds its packages` and
@@ -3481,7 +3485,9 @@ A head is tried twice (`loads.TRIES`). Its ask and its cache folders are forgott
 
 The summary of every completed check run with units, the required check included, carries a line
 `Units: F failed, L lost, P passed` and one line per failed or lost unit with its state, kind, whole
-key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
+key and a link. A unit that failed, then passed on identical inputs, counts as passed and has a line of its own after
+those, `passed only on its retry`, with the link to its report, whether this grade ran it or read it from the store.
+A cancelled check carries neither. The link opens the unit's stored `report.json`; its
 log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
 dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
 lease history, or that its job record was gone. An `unbuilt` unit is in the count `L lost` and its line reads `refused (unbuilt)`; only
@@ -3630,7 +3636,7 @@ count as a kill. A test that opens the browser in its own body is caught only wh
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3857,13 +3863,37 @@ expansion still reads the mirror with `git ls-tree` and `git show`.
 
 The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
-a time on its own thread, the most urgent class first, and computes the stats keys in a child process
-(`python -m scripts.ci_lab.mutation_build`), whose memory, about 1.2 GiB at its peak, is given back
-when it ends. Until the units are there the head keeps waiting and each pass prints
-`holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
-merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
+a time on its own thread, the most urgent class first, and does the work in two child processes of
+`python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
+file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
+about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
+`holding <head>: the mutation units of <head> are still prepared, <seconds> s of this pass`, the seconds
+the pass spent on that head. The preparation is asked for before the static gates of the head are planned, so
+a held head costs the pass none of that work. The head is then graded on the merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
 start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+
+That preparation finds its manifest with `manifests.Search`, not with the fetch of the newest
+`MANIFEST_DEPTH` commits: direct landings put the nearest manifest hundreds of commits behind a base. Unless the
+base itself has one stored, it lists the hundred newest `dep-manifest-packed` artifacts and the hundred
+newest gate runs, takes the nearest commit of the chain ahead of the nearest stored one that kept a live manifest,
+downloads that one and stores it. With none nearer, or when GitHub refuses, the nearest stored manifest is used.
+The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
+that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
+manifest is used, and the head goes without units only when none is stored.
+
+A head graded without mutation units because they could not be built gets one line in the scheduler log,
+`no mutation units for <head> against <base>: <error>: <cause>`:
+
+| Error | Cause |
+|---|---|
+| `ValueError: no dependency manifest at or before <base>` | None is stored and GitHub keeps none on the chain |
+| `FetchPending` | The search still ran at its limit |
+| `FetchRefused`, `FetchUnanswered` | GitHub refused, or did not answer, and none is stored |
+| Any other | Building the units failed with that error |
+
+A head that changes no measured function has no units and no such line.
+
 The jobs and their units:
 
 | Job | Units |
@@ -3905,7 +3935,7 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, no dependency manifest is found for it, or building them raises an error that would leave any other head unexpanded; the scheduler log names the cause and the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
 | Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
 | Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
@@ -4156,7 +4186,7 @@ completes when every part is final and fails when any part fails.
 | Symptom | Cause | Check |
 |---|---|---|
 | A promotion grade has no `mutation` check | The head changes no kept line: only tests, docs, files outside `hooks/` and `scripts/`, docstrings, annotations or moved code | `git diff <base>...<head> -- hooks/ scripts/` |
-| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
+| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, no dependency manifest was found for it, or building its mutation units failed; the lab then expands its other gates without them and logs `no mutation units for <head>` with the cause. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
 | A merge group grade has no `mutation` check | Merge group grades hold no mutation gate, and the test workflow runs no mutation on `merge_group` | Nothing to fix |
 | `cannot expand <head>: <checkout>/pyproject.toml pins no mutmut version` | The head's `pyproject.toml` holds no quoted `mutmut==<version>` | Pin mutmut in the head's `pyproject.toml` |
 | `cannot expand <head>: no dependency manifest at or before <base>` | No manifest is stored or fetchable on the base's first parent chain | Read [Test units](#test-units) for how the lab fetches manifests |
@@ -4250,7 +4280,7 @@ On a pull request into `dev` listing each gate gives:
 | Listed gate | Lab check run on a pull request or hotfix grade | `Gate — Required` |
 |---|---|---|
 | `lint`, `type-gate`, `test-count` | Graded from its static units: `queued`, `in_progress`, then `completed` with the gate's conclusion | Passes on `success` |
-| A gate whose job has a step in `static_gate_exclusions.json`, such as `semgrep` | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
+| A gate whose job has a step in `static_gate_exclusions.json`, which names none now | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
 | `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
@@ -4547,6 +4577,17 @@ it. `unit_path(kind, key, name)` builds a unit path and raises `ValueError: not 
 `is_report(path)` matches only `lab/<kind>/<64 hex>/report.json`, so grade, head and upload objects
 are never read as verdicts.
 
+`scripts.ci_lab.folders.FOLDERS` lists every folder the lab writes. `tests/ci_lab/test_folders.py` reads the lab's
+source and fails on a writer whose folder is not on that list, so a new folder is added there in the same change. With
+the scheduler's `CI_LAB_MINIO_*` settings, this command reads the live expiry rules of the bucket, changes nothing and
+exits 1 when a rule expires no folder of the lab:
+
+```bash
+python -m scripts.ci_lab folders
+# lab/test/: expires lab/test/
+# logs/: no folder of the lab
+```
+
 Two backends implement the `Objects` protocol of `write_once`, `read`, `keys`, `remove` and
 `upload_url`. `remove(path)` deletes one object, unlinking the file or calling `delete_object`, and
 takes a missing path as already gone:
@@ -4784,8 +4825,10 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
 3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
    and traces only the test files no record fits.
-   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own, and keeps the
-   records of a batch in `CI_LAB_MUTATION_CACHE` when that batch ends green, before the next one starts.
+   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own and at most 4 side
+   by side (`run_mutation.LANES`), and itself keeps the records of a batch in `CI_LAB_MUTATION_CACHE` when that
+   batch ends green. After a red batch it starts no other and keeps the green ones that still ran beside it.
+   The lanes go on while it saves, so the saves are bound by the unit's time limit alone.
 4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
    unit's time limit, so the next worker traces only the files that are left.
 
@@ -6032,6 +6075,22 @@ included. When each uv command
 ends, on success, failure or timeout, the sandbox sends `SIGKILL` to its process group, so a
 background child a hook leaves in that group does not outlive the command.
 
+#### Packages only the base needs
+
+A unit of the `test-count` job collects the base's tests beside the head's, on the venv of the head's lock.
+When the two trees hold different locks, `venvs.lend_base` first installs each package the base's lock names
+and the head's lock dropped, at the pin of the base and without its dependencies. It runs
+`.github/scripts/base-only-deps.sh`, the script the GitHub jobs run, from the copy the worker image holds at
+`/opt/ci-lab/base-only-deps.sh`, so a head cannot change what is installed. The install runs like a venv
+build, from the base tree and from the node cache loaded for the base's lock when there is one.
+
+The packages land in the folder `base-packages` of the unit's own view of the venv, removed with it. A start
+file in the view adds that folder last to the import path of a Python process whose working folder is inside
+the base tree. The head's collection starts in the head tree, so a head that still imports a package it
+dropped stays red. A package the node cache lacks refuses the unit by name, and [the load that
+follows](#the-lab-loads-the-packages-and-grades-the-head-again) asks for the base's lock too.
+`tests/ci_lab/test_base_packages.py` covers this as `lab-count-base-only-packages`.
+
 #### Offline builds from the node uv cache
 
 A build whose lock the node loaded for a refused head runs from `heads/<digest>` of the node cache, any other from
@@ -6665,18 +6724,38 @@ calling job filter for pull requests and merge groups. A missing catalog preserv
 and malformed policy refuses expansion. The protected catalog records the reason
 for each exclusion.
 
-The command creates an unchanged twin and its planted child from `origin/dev`, with fixed
+The command creates a twin, unchanged unless the plant has `twin` edits, and its planted child from `origin/dev`, with fixed
 commit identity and dates. It preserves the checkout, HEAD and normal index. `--base`
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
-`origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
+`origin`; `--timeout` bounds the whole run in seconds, with a default of 3000. `--plant` takes one or more names.
 
 Each edit names a file of the base and an old text found there exactly once. A path missing in the
 base and an empty old text are refused. The one exception is a single edit with an empty old text that
-adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+adds a new `test_*.py` module directly under `tests/ci_lab`, as the twin of the `unit.fail-once` plant does.
 
-Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
-The twin is pushed and must pass before the plant is pushed. A rerun on the same base
-reuses those commits; another base gets a separate branch. No plant pull request is opened.
+A plant grade runs only the test modules its head adds or changes, so an unchanged twin gets no `unit` check. Three
+optional keys let a pair prove a test fault, as `unit.broken-batch` and `unit.fail-once` do:
+
+| Key | Holds | Effect |
+|---|---|---|
+| `twin` | Edits in the same form as `edits` | They make up the twin commit, and the plant's own edits apply on top of them. Together they add at most one module |
+| `also` | Names of further jobs, such as `test-count` | The plant must turn each of them red beside the job of its `gate`, and no other; the twin must pass each of them |
+| `retry` | `true` | The planted test fails its first attempt and passes the retry, which the lab grades green. Both grades must pass, the summary of the plant's `gate` check must name a unit that `passed only on its retry` and the twin's must name none. The plant's `reason` is not looked for, and the `red` link opens the plant's green grade |
+
+A twin without a passing check of every named job is refused.
+
+Every plant without the `twin` key stands on one clean twin of its base: a commit with a fixed message, date and
+parent, on the branch `diffcheck/lab-plant-clean-twin-<base>`. It is pushed and graded once for all of them. A later run
+on that base makes the same commit and reads the same grade; another base makes another commit, so its grade is never
+taken. A plant commit uses `diffcheck/lab-plant-<plant>-<base>`, and so does a twin with edits of its own. No plant pull
+request is opened.
+
+A plant is pushed once its twin is green, and one process waits for all of them. A clean twin that is red or gets no
+grade stops the run with that reason, and no plant that stands on it is pushed; it stays red for its base, so take
+another dev commit. A twin with its own edits holds back its own plant only. Each plant gives its own result, a JSON
+row or `<plant>: <reason>` on standard error, and the command fails when one is not proven. Started again on the same
+base, the proof reads every grade that has finished since and waits only for the rest. A read that GitHub refuses is
+tried again, up to ten times in a row.
 
 The authenticated push receiver must recognize that prefix, resolve both heads against
 trusted `dev` and grade them in the pull request class with their merge base as grader.
@@ -6684,10 +6763,11 @@ Proofs runners hold no lab notice secret and make no request to the receiver. An
 promotion grade cannot satisfy this proof: its grade identity and grader differ.
 
 Only checks carrying the exact grade key are read. The twin's required check must pass;
-the plant's required check must fail with `lint` as its only failing static gate. Failed
+the plant's required check must fail with the jobs the plant names as its only failing ones. Failed
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
-`forbidden comment`. A check title or summary cannot satisfy that requirement.
+`forbidden comment`. A check title or summary cannot satisfy that requirement. A plant with the `retry` key is the
+exception to both: see its row above.
 
 The expected diagnostic is the `reason` of the plant up to its first colon. It must be text the check prints:
 a message, a test name or a rule id. `scripts.ci_lab.plant_texts` reads those from the scripts, inline Python
@@ -6700,12 +6780,12 @@ Dispatch any plants of the catalog by name with
 Names are separated by spaces, and with no `plants` the proof grades `lint` and `gate-script`. The job `lab-plants-plan`
 checks every name against `tests/ci_lab/plants` first: an unknown one is refused by name, the run is red and no plant
 branch is pushed. The proof runs only when
-dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
-job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
+dispatched from `dev`; on any other branch it is skipped and grades nothing. One job grades every named plant. It
+mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 
-Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row
-with green and red GitHub check links, which remain usable outside the cluster.
+When `GITHUB_STEP_SUMMARY` is set, the command also appends one row per plant: green and red GitHub check links, which
+remain usable outside the cluster, or `not proven` with the reason.
 
 Both plants were graded on the deployed lab on 24 December 2026, each from the dev commit its row names:
 
@@ -6715,4 +6795,4 @@ Both plants were graded on the deployed lab on 24 December 2026, each from the d
 | `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
 
 Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
-seconds the workflow allows each grade: `gate-script` in the first run, `lint` in the second.
+seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.

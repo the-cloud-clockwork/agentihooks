@@ -1,4 +1,4 @@
-"""A held key is taken, renewed and dropped the same on Redis, by the scripts, and on NATS records, by the steps."""
+"""A held key is taken, renewed and dropped the same in memory, by the doubles, and on NATS records, by the steps."""
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -23,12 +23,12 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def client(request: pytest.FixtureRequest) -> Iterator[Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        fake = fakeredis.FakeRedis(decode_responses=True)
+    if request.param == "memory":
+        fake = StoreDouble()
         fake.ping()
         yield fake
         return

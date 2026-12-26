@@ -11,6 +11,7 @@ from pathlib import Path
 from coverage import Coverage, CoverageData
 from coverage.exceptions import NotPython
 
+from tests.coverage_beside_red import judge, shard_files
 from tests.coverage_grade import (
     Measurement,
     Result,
@@ -168,9 +169,17 @@ def main(argv: list[str] | None = None) -> int:
     head_input.add_argument("--head-summaries", type=Path, help="downloaded executed-lines-3.12-N artifacts")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--base-baseline", type=Path, help="exact base measurement restored from the Actions cache")
+    parser.add_argument("--beside-red", type=Path, help="reports of a run with a red unit shard, which never passes")
+    parser.add_argument("--base-record", type=Path, help="the base's per test record")
     args = parser.parse_args(argv)
+    if args.beside_red and not (args.head_summaries and args.base_record):
+        parser.error("--beside-red needs --head-summaries and --base-record")
+    red, unjudged = [], []
     if args.head_summaries:
         head_files = [args.head_summaries / f"executed-lines-3.12-{n}" / SUMMARY for n in range(1, args.shards + 1)]
+        if args.beside_red:
+            red, found = shard_files(args.head_summaries, args.beside_red, args.shards)
+            head_files = found or head_files
     else:
         head_files = [args.head_shards / f"coverage-3.12-{n}" / ".coverage" for n in range(1, args.shards + 1)]
         head_files += sorted(args.head_shards.glob("coverage-3.12-*/reused-coverage/.coverage"))
@@ -180,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as scratch:
         try:
             head, base, result = _grade(args, head_files, Path(scratch), workers)
+            if args.beside_red:
+                unjudged = judge(result, base, args.beside_red, args.base_record, args.shards, red)
             if os.environ.get("GITHUB_EVENT_NAME") == "merge_group":
                 changed = set(git("diff", "--name-only", "--no-renames", "HEAD^", "HEAD", cwd=args.head).splitlines())
                 result.lost = {path: lines for path, lines in result.lost.items() if path in changed}
@@ -192,6 +203,7 @@ def main(argv: list[str] | None = None) -> int:
         {path: len(lines) for path, lines in head.items()},
         {path: len(lines) for path, lines in base.executed.items()},
     )
+    text += "".join(f"{line}\n" for line in unjudged)
     spent, held = _usage()
     print(
         f"Coverage grade took {time.monotonic() - started:.1f} s wall and {spent - cpu:.1f} CPU seconds"
@@ -204,8 +216,13 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"::error::{lost} lines the base ran are no longer run by any head test; see the coverage-ratchet report."
         )
-        return 1
-    return 0
+    if args.beside_red:
+        shards = f"beside the red shards {', '.join(map(str, red))}"
+        if lost:
+            print(f"::warning::{len(unjudged)} lines are not judged {shards}; the coverage-ratchet report lists them.")
+        else:
+            print(f"::error::No lost line is proven {shards} and {len(unjudged)} lines are not judged.")
+    return int(bool(lost or args.beside_red))
 
 
 def _read(path: Path) -> str | None:

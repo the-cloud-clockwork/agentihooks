@@ -10,7 +10,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.source_control import CheckState
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 CACHE_SECONDS = 60
 CHECKS_SECONDS = 20
@@ -61,7 +61,7 @@ def _memo(redis, key, compute):
     return hit == "1"
 
 
-def cached(redis: Redis, prefix: str, read: Read = read, approval: bool = False) -> Callable[[str], bool]:
+def cached(redis: StoreClient, prefix: str, read: Read = read, approval: bool = False) -> Callable[[str], bool]:
     """Probe whether a pull request waits on checks, answering from a per minute cache."""
 
     def probe(pr_url: str) -> bool:
@@ -71,7 +71,7 @@ def cached(redis: Redis, prefix: str, read: Read = read, approval: bool = False)
     return probe
 
 
-def cached_green(redis: Redis, prefix: str, read: Read = read) -> Callable[[str], bool]:
+def cached_green(redis: StoreClient, prefix: str, read: Read = read) -> Callable[[str], bool]:
     """Probe whether a pull request's checks passed, answering from a per minute cache."""
     return lambda pr_url: _memo(redis, f"{prefix}:green:{pr_url}", lambda: passing(pr_url, read))
 

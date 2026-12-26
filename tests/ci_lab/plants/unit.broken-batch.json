@@ -1,10 +1,20 @@
 {
   "gate": "unit/broken-batch",
+  "also": [
+    "test-count"
+  ],
   "reason": "no worker finished collecting: the planted file kills its worker at import",
-  "edits": [
+  "twin": [
     {
       "path": "tests/ci_lab/test_lab_broken_batch.py",
       "before": "",
+      "after": "from scripts.ci_lab import plant_proofs\n\n\ndef test_a_planted_test_passes() -> None:\n    assert plant_proofs.CATALOG.name == \"plants\"\n"
+    }
+  ],
+  "edits": [
+    {
+      "path": "tests/ci_lab/test_lab_broken_batch.py",
+      "before": "from scripts.ci_lab import plant_proofs\n\n\ndef test_a_planted_test_passes() -> None:\n    assert plant_proofs.CATALOG.name == \"plants\"\n",
       "after": "import os\n\nos._exit(1)\n\n\ndef test_a_planted_test_never_runs() -> None:\n    raise AssertionError\n"
     }
   ]

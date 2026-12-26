@@ -1,11 +1,10 @@
 {
   "id": "swarm-removal-lease",
   "origin": "inventory",
-  "behaviour": "A swarm removal holds a lease, on Redis and on NATS records. Every page of its deletions, and its last step with the list entry and the mark of a half restore, checks and renews the lease in the same step; the emptied fencing document and the released code are written right after a check. A removal whose lease ended, or whose swarm was restored meanwhile, stops with an error and deletes nothing more. A removal stops the swarm first and deletes its config with the list entry, so one that stopped part way leaves a stopped swarm the next removal finishes. The swarm list names a swarm whose config is gone, with the removal that finishes it, and goes on.",
-  "seam": "scripts.swarm.store.RedisStore.remove and scripts.swarm.cli list and remove, over a real nats-server and over Redis",
+  "behaviour": "A swarm removal holds a lease. Every page of its deletions, and its last step with the list entry and the mark of a half restore, checks and renews the lease in the same step; the emptied fencing document and the released code are written right after a check. A removal whose lease ended, or whose swarm was restored meanwhile, stops with an error and deletes nothing more. A removal stops the swarm first and deletes its config with the list entry, so one that stopped part way leaves a stopped swarm the next removal finishes. The swarm list names a swarm whose config is gone, with the removal that finishes it, and goes on.",
+  "seam": "scripts.swarm.store.RedisStore.remove and scripts.swarm.cli list and remove, over a real nats-server",
   "tests": [
     "tests/swarm/test_restore_neighbours_nats.py::test_a_removal_whose_lease_ended_leaves_the_swarm_that_was_restored_meanwhile",
-    "tests/swarm/test_restore_neighbours_nats.py::test_a_restore_on_redis_ends_a_removal_that_still_holds_its_lease",
     "tests/swarm/test_restore_neighbours_nats.py::test_a_removal_that_stopped_part_way_leaves_a_stopped_swarm_the_next_one_removes",
     "tests/swarm/test_restore_neighbours_nats.py::test_list_names_a_swarm_without_a_config_and_remove_finishes_it"
   ]

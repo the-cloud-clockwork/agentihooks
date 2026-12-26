@@ -14,6 +14,7 @@ from packaging.utils import canonicalize_name
 
 from scripts.swarm_v2.worker_base_revision import pinned_revision
 from tests.carried_jobs import carried
+from tests.contracts.promotion.test_release_images import _fakes, _tags
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -211,7 +212,7 @@ def test_base_lock_satisfies_every_requirement_of_the_workstation_install():
         canonicalize_name(name): version
         for name, version in re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", lock, re.M)
     }
-    assert {"croniter", "boto3", "psycopg2-binary", "redis"} <= {canonicalize_name(r.name) for r in wanted}
+    assert {"croniter", "boto3", "psycopg2-binary"} <= {canonicalize_name(r.name) for r in wanted}
     unmet = [
         str(r)
         for r in wanted
@@ -617,49 +618,14 @@ def test_a_release_builds_the_hive_worker_on_its_released_worker_and_lets_the_sc
 def release_hive(
     tmp_path: Path,
     *,
-    version: str,
-    candidate: str = "not found",
-    newest: str = "v2.1.7",
-    newer: str = "not found",
-    published: tuple[str, ...] = (),
+    published: dict[str, str] | None = None,
+    newer: str = "",
+    error: str = "",
+    unreachable: bool = False,
     release: str = "v2.1.7",
-) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    log = tmp_path / "commands"
-    (tools / "docker").write_text(
-        '#!/usr/bin/env bash\nprintf "docker %s\\n" "$*" >> "$COMMAND_LOG"\n'
-        'if [[ "$1 $2 $3" == "buildx imagetools inspect" ]]; then\n'
-        '  case "$4" in\n'
-        '    *:2.1.7) answer="$FAKE_VERSION" ;;\n'
-        '    *:abc123) answer="$FAKE_CANDIDATE" ;;\n'
-        '    *) answer="$FAKE_NEWER"; [[ " $FAKE_PUBLISHED " != *" ${4##*:} "* ]] || answer=published ;;\n'
-        "  esac\n"
-        '  [[ "$answer" == published ]] && exit 0\n'
-        '  echo "ERROR: $4: $answer" >&2; exit 1\nfi\n'
-    )
-    (tools / "docker").chmod(0o755)
-    (tools / "git").write_text(
-        '#!/usr/bin/env bash\nprintf "git %s\\n" "$*" >> "$GIT_LOG"\n'
-        '[[ "$1 $2 $3 $4" == "ls-remote --tags --refs origin" ]] || exit 2\n'
-        '[[ "$FAKE_NEWEST" == unreachable ]] && { echo "fatal: unable to access origin" >&2; exit 128; }\n'
-        'cat "$FAKE_TAGS"\n'
-    )
-    (tools / "git").chmod(0o755)
-    tags = ("v2.1.6", "v2.1.7", "v2.1.7rc1", *newest.split(), "v2.1.10-beta")
-    (tmp_path / "tags").write_text("".join(f"{0:040d}\trefs/tags/{tag}\n" for tag in tags))
-    env = {
-        **os.environ,
-        "PATH": f"{tools}:{os.environ['PATH']}",
-        "COMMAND_LOG": str(log),
-        "GIT_LOG": str(tmp_path / "git"),
-        "FAKE_VERSION": version,
-        "FAKE_CANDIDATE": candidate,
-        "FAKE_NEWEST": newest,
-        "FAKE_NEWER": newer,
-        "FAKE_PUBLISHED": " ".join(published),
-        "FAKE_TAGS": str(tmp_path / "tags"),
-    }
+) -> tuple[subprocess.CompletedProcess[str], list[str], dict[str, str]]:
+    seeded = {"2.1.6": "older", "release": "older", **(published or {})}
+    registry, env = _fakes(tmp_path, f"v2.1.6 v2.1.7 {newer}", seeded, error, unreachable)
     result = subprocess.run(
         ["bash", str(ROOT / "deploy/worker/release-hive.sh"), "registry/hive", release, "abc123"],
         env=env,
@@ -667,50 +633,50 @@ def release_hive(
         text=True,
         cwd=ROOT,
     )
-    return result, log.read_text().splitlines() if log.exists() else []
+    return result, (tmp_path / "commands").read_text().splitlines(), _tags(registry)
 
 
-def test_a_rerun_of_a_published_hive_release_pushes_no_digest(tmp_path):
-    result, commands = release_hive(tmp_path, version="published")
+def creates(commands: list[str]) -> list[str]:
+    return [command.partition(" create ")[2] for command in commands if " create " in command]
+
+
+def test_a_rerun_of_a_published_hive_release_leaves_every_digest_and_builds_nothing(tmp_path: Path) -> None:
+    published = {"sha-abc123": "built", "2.1.7": "built", "release": "built"}
+    result, commands, left = release_hive(tmp_path, published=published)
     assert result.returncode == 0, result.stderr
-    assert commands == ["docker buildx imagetools inspect registry/hive:2.1.7"]
-    assert "already published" in result.stdout
+    assert left == {"2.1.6": "older", **published}
+    assert all(command.startswith("docker buildx imagetools ") for command in commands)
 
 
-def test_a_rerun_after_a_partial_hive_release_retags_the_built_digest_without_building(tmp_path):
-    result, commands = release_hive(tmp_path, version="not found", candidate="published")
+def test_a_rerun_after_a_partial_hive_release_tags_the_built_digest_without_building(tmp_path: Path) -> None:
+    result, commands, left = release_hive(tmp_path, published={"sha-abc123": "built"})
     assert result.returncode == 0, result.stderr
-    assert commands == [
-        "docker buildx imagetools inspect registry/hive:2.1.7",
-        "docker buildx imagetools inspect registry/hive:abc123",
-        "docker buildx imagetools create --tag registry/hive:release registry/hive:abc123",
-        "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
-    ]
+    assert left == {"2.1.6": "older", "sha-abc123": "built", "2.1.7": "built", "release": "built"}
+    assert all(command.startswith("docker buildx imagetools ") for command in commands)
 
 
-@pytest.mark.parametrize("newest", ["v2.1.7", "v2.1.8"])
-def test_an_unpublished_hive_release_builds_proves_and_pushes_release_before_its_version(
-    tmp_path: Path, newest: str
+@pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
+@pytest.mark.parametrize("newer", ["", "v2.1.8"])
+def test_an_unpublished_hive_release_builds_proves_and_pushes_its_version_before_the_release_tag(
+    tmp_path: Path, newer: str
 ) -> None:
-    result, commands = release_hive(tmp_path, version="not found", newest=newest)
+    result, commands, _ = release_hive(tmp_path, newer=newer)
     assert result.returncode == 0, result.stderr
     assert commands[:2] == [
         "docker buildx imagetools inspect registry/hive:2.1.7",
-        "docker buildx imagetools inspect registry/hive:abc123",
+        "docker buildx imagetools inspect registry/hive:sha-abc123",
     ]
     build, proof = commands[2], commands[3]
     assert build.startswith("docker build -f deploy/worker/Dockerfile ")
     assert "--build-arg WORKER_IMAGE=ghcr.io/the-cloud-clockwork/agentihooks-worker:2.1.7" in build
     assert "--build-arg AGENTIHOOKS_REF=abc123" in build
     assert "--build-arg AGENTIHOOKS_VERSION=2.1.7" in build
-    assert build.endswith("--tag registry/hive:abc123 .")
+    assert build.endswith("--tag registry/hive:sha-abc123 .")
     assert proof.startswith("docker run --rm ") and "agentihooks init --profile engineer" in proof
-    newer = [] if newest == "v2.1.7" else ["docker buildx imagetools inspect registry/hive:2.1.8"]
-    assert commands[4:] == [
-        "docker push registry/hive:abc123",
-        *newer,
-        "docker buildx imagetools create --tag registry/hive:release registry/hive:abc123",
-        "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
+    assert commands[4] == "docker push registry/hive:sha-abc123"
+    assert creates(commands) == [
+        "--tag registry/hive:2.1.7 registry/hive:sha-abc123",
+        "--tag registry/hive:release registry/hive:2.1.7",
     ]
 
 
@@ -724,7 +690,7 @@ def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
     tmp_path: Path, proof: str, records: tuple[str, ...], accepted: bool
 ) -> None:
     if proof == "release":
-        checks = release_hive(tmp_path, version="not found")[1][3]
+        checks = release_hive(tmp_path)[1][3]
     else:
         pod = next(line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '"))
         script = f'in_pod() {{ printf %s "$2"; }}\n{pod}\nwait\n'
@@ -740,6 +706,14 @@ def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
     assert (result.returncode == 0) is accepted, result.stderr
 
 
+@pytest.mark.feature("ledger-start-from-bytecode")
+def test_the_worker_base_compiles_the_standard_library_as_the_controller_image_does() -> None:
+    compiles = "python -m compileall -q -x /site-packages/ /usr/local/lib/python3.12\n"
+    assert compiles in (ROOT / "Dockerfile").read_text()
+    dockerfile = (ROOT / "docker/swarm-node/Dockerfile").read_text()
+    assert compiles in dockerfile[dockerfile.index("\nFROM ${BASE_IMAGE} AS worker\n") :]
+
+
 @pytest.mark.feature("hive-image-one-version-record")
 def test_the_worker_base_removes_its_placeholder_record_in_the_step_that_installs_it() -> None:
     dockerfile = re.sub(r"\\\n\s*", " ", (ROOT / "docker/swarm-node/Dockerfile").read_text())
@@ -752,83 +726,68 @@ def test_the_worker_base_removes_its_placeholder_record_in_the_step_that_install
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
-@pytest.mark.parametrize("newest", ["v2.1.8", "v2.1.10", "v3.0.0"])
-@pytest.mark.parametrize("candidate", ["not found", "published"])
+@pytest.mark.parametrize("newer", ["v2.1.8", "v2.1.10", "v3.0.0"])
+@pytest.mark.parametrize("built", [{}, {"sha-abc123": "built"}])
 def test_a_newer_release_at_move_time_keeps_the_release_tag_and_still_tags_the_version(
-    tmp_path: Path, newest: str, candidate: str
+    tmp_path: Path, newer: str, built: dict[str, str]
 ) -> None:
-    result, commands = release_hive(
-        tmp_path, version="not found", candidate=candidate, newest=newest, newer="published"
-    )
+    published = {**built, newer.removeprefix("v"): "newer", "release": "newer"}
+    result, commands, left = release_hive(tmp_path, published=published, newer=newer)
     assert result.returncode == 0, result.stderr
-    assert all(":release " not in command for command in commands)
-    assert commands[-2:] == [
-        f"docker buildx imagetools inspect registry/hive:{newest.removeprefix('v')}",
-        "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
-    ]
-    assert f"the newest published release is {newest}, not v2.1.7; leaving the release tag where it is" in result.stdout
-    assert (tmp_path / "git").read_text().splitlines() == ["git ls-remote --tags --refs origin"]
+    assert left["release"] == "newer"
+    assert left["2.1.7"] == left["sha-abc123"] != "newer"
+    assert creates(commands) == ["--tag registry/hive:2.1.7 registry/hive:sha-abc123"]
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
-@pytest.mark.parametrize("newest", ["v2.1.8", "v2.1.10", "v3.0.0"])
-def test_a_release_moves_the_release_tag_while_newer_releases_have_no_hive_image(tmp_path: Path, newest: str) -> None:
-    result, commands = release_hive(tmp_path, version="not found", candidate="published", newest=newest)
+@pytest.mark.parametrize("newer", ["v2.1.8", "v2.1.10", "v3.0.0"])
+def test_a_release_moves_the_release_tag_while_newer_releases_have_no_hive_image(tmp_path: Path, newer: str) -> None:
+    result, _, left = release_hive(tmp_path, published={"sha-abc123": "built"}, newer=newer)
     assert result.returncode == 0, result.stderr
-    assert commands[-3:] == [
-        f"docker buildx imagetools inspect registry/hive:{newest.removeprefix('v')}",
-        "docker buildx imagetools create --tag registry/hive:release registry/hive:abc123",
-        "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
-    ]
+    assert left == {"2.1.6": "older", "sha-abc123": "built", "2.1.7": "built", "release": "built"}
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
 def test_a_registry_error_on_a_newer_release_image_fails_before_moving_any_tag(tmp_path: Path) -> None:
-    result, commands = release_hive(
-        tmp_path, version="not found", candidate="published", newest="v2.1.8", newer="unauthorized"
-    )
+    result, commands, _ = release_hive(tmp_path, published={"sha-abc123": "built"}, newer="v2.1.8", error="2.1.8")
     assert result.returncode != 0
     assert "unauthorized" in result.stderr
-    assert all("imagetools create" not in command for command in commands)
+    assert creates(commands) == []
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
-def test_a_release_stops_at_the_newest_published_release_past_newer_unpublished_ones(tmp_path: Path) -> None:
-    result, commands = release_hive(
-        tmp_path, version="not found", candidate="published", newest="v2.1.8 v2.1.9", published=("2.1.8",)
-    )
+def test_a_release_moves_the_tag_to_the_newest_published_release_past_newer_unpublished_ones(tmp_path: Path) -> None:
+    published = {"sha-abc123": "built", "2.1.8": "newer"}
+    result, _, left = release_hive(tmp_path, published=published, newer="v2.1.8 v2.1.9")
     assert result.returncode == 0, result.stderr
-    assert commands[-3:] == [
-        "docker buildx imagetools inspect registry/hive:2.1.9",
-        "docker buildx imagetools inspect registry/hive:2.1.8",
-        "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
-    ]
-    assert "the newest published release is v2.1.8, not v2.1.7; leaving the release tag where it is" in result.stdout
+    assert left == {"2.1.6": "older", **published, "2.1.7": "built", "release": "newer"}
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
 def test_a_prerelease_leaves_the_release_tag_without_reading_tags_and_still_tags_its_version(tmp_path: Path) -> None:
-    result, commands = release_hive(tmp_path, version="not found", candidate="published", release="v2.1.7rc1")
+    result, commands, _ = release_hive(tmp_path, published={"sha-abc123": "built"}, release="v2.1.7rc1")
     assert result.returncode == 0, result.stderr
     assert commands == [
         "docker buildx imagetools inspect registry/hive:2.1.7rc1",
-        "docker buildx imagetools inspect registry/hive:abc123",
-        "docker buildx imagetools create --tag registry/hive:2.1.7rc1 registry/hive:abc123",
+        "docker buildx imagetools inspect registry/hive:sha-abc123",
+        "docker buildx imagetools create --tag registry/hive:2.1.7rc1 registry/hive:sha-abc123",
     ]
     assert "v2.1.7rc1 is not a stable release; leaving the release tag where it is" in result.stdout
     assert not (tmp_path / "git").exists()
 
 
 def test_a_failed_newest_release_read_fails_before_moving_any_tag(tmp_path: Path) -> None:
-    result, commands = release_hive(tmp_path, version="not found", candidate="published", newest="unreachable")
+    result, commands, _ = release_hive(tmp_path, published={"sha-abc123": "built"}, unreachable=True)
     assert result.returncode != 0
     assert "unable to access" in result.stderr
-    assert all("imagetools create" not in command for command in commands)
+    assert creates(commands) == []
 
 
-@pytest.mark.parametrize(("version", "candidate"), [("unauthorized", "not found"), ("not found", "unauthorized")])
-def test_a_registry_error_other_than_not_found_fails_the_hive_release_without_building(tmp_path, version, candidate):
-    result, commands = release_hive(tmp_path, version=version, candidate=candidate)
+@pytest.mark.parametrize("error", ["2.1.7", "sha-abc123"])
+def test_a_registry_error_other_than_not_found_fails_the_hive_release_without_building(
+    tmp_path: Path, error: str
+) -> None:
+    result, commands, _ = release_hive(tmp_path, error=error)
     assert result.returncode != 0
     assert "unauthorized" in result.stderr
     assert all(command.startswith("docker buildx imagetools inspect ") for command in commands)
@@ -869,10 +828,14 @@ def test_kind_proof_warms_nats_without_downloading_the_worker_base_twice() -> No
     )
 
 
-def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
+def cleanup_source() -> str:
     text = PROOF.read_text()
     start = text.index("cleanup() {")
-    function = text[start : text.index("\n}\n", start) + 3]
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
+    function = cleanup_source()
     tools = tmp_path / "bin"
     tools.mkdir()
     for name in ("docker", "kubectl"):
@@ -893,6 +856,99 @@ def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
 @pytest.mark.parametrize("status", [0, 3])
 def test_a_failed_kind_cluster_delete_keeps_the_proof_exit_status(tmp_path: Path, status: int) -> None:
     assert run_cleanup(tmp_path, status) == (status, ["delete cluster --name worker-hive-proof"])
+
+
+KEY_BODY = "MIIEowIBAAKCAQEAplantedbody"
+ADMIN_KEY = "LS0tLS1CRUdJTi" + "BSU0EgUFJJVkFURSBLRVktLS0tLQplanted"
+JOIN_TOKEN = "plantd." + "0123456789abcdef"
+CERTIFICATE_KEY = "c0ffee" * 10 + "beef"
+SESSION = "planted" + "Session0123456789abcdef"
+PLANTED = (KEY_BODY, ADMIN_KEY, JOIN_TOKEN, CERTIFICATE_KEY, SESSION)
+PLANTED_LOG = "\n".join(
+    [
+        "-----BEGIN RSA " + "PRIVATE KEY-----",
+        KEY_BODY,
+        "-----END RSA " + "PRIVATE KEY-----",
+        f"    client-key-data: {ADMIN_KEY}",
+        f"kubeadm join 172.18.0.2:6443 --token {JOIN_TOKEN} --certificate-key {CERTIFICATE_KEY}",
+        f"Authorization: Bearer {SESSION}",
+    ]
+)
+
+
+def failed_start(tmp_path: Path, status: int, *, ready: bool, redactor: bool = True) -> tuple[int, list[str], Path]:
+    """Run the cleanup of a proof that ends with ``status`` over a cluster log and a node that both hold planted keys;
+    answer its exit status, the docker and kind commands in order and the folder of the proof."""
+    out, tools, log, planted = (tmp_path / name for name in ("out", "bin", "commands", "planted"))
+    out.mkdir()
+    tools.mkdir()
+    planted.write_text(f"{PLANTED_LOG}\n")
+    (out / "cluster.log").write_text(f"{PLANTED_LOG}\nthe API server did not answer in time\n")
+    stubs = {
+        "kubectl": "",
+        "kind": 'printf "kind %s\\n" "$*" >> "$COMMANDS"\n',
+        "docker": 'printf "docker %s\\n" "$*" >> "$COMMANDS"\ncat "$PLANTED"\necho "node says $1"\n',
+    }
+    if not redactor:
+        stubs["python3"] = "exit 1\n"
+    for name, body in stubs.items():
+        (tools / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (tools / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "COMMANDS": str(log), "PLANTED": str(planted)}
+    env["HIVE_REGISTRY_KEEP"] = "true"
+    script = (
+        f"set -euo pipefail\ncluster=worker-hive-proof\nout={out}\n{cleanup_source()}trap cleanup EXIT\n"
+        f"{'cluster_ready=true' if ready else ''}\nexit {status}\n"
+    )
+    result = subprocess.run(["bash", "-c", script], env=env, cwd=ROOT, capture_output=True, text=True)
+    return result.returncode, log.read_text().splitlines(), out
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_a_cluster_that_does_not_start_leaves_its_log_and_its_nodes_log_without_a_key(tmp_path: Path) -> None:
+    status, commands, out = failed_start(tmp_path, 3, ready=False)
+    assert status == 3
+    assert "the API server did not answer in time" in (out / "cluster.txt").read_text()
+    node = (out / "node.txt").read_text()
+    assert "node says logs" in node
+    assert "node says exec" in node
+    saved = "".join(path.read_text() for path in out.glob("*.txt"))
+    assert [secret for secret in PLANTED if secret in saved] == []
+    assert commands == [
+        "docker logs worker-hive-proof-control-plane",
+        "docker exec worker-hive-proof-control-plane journalctl --no-pager",
+        "kind delete cluster --name worker-hive-proof",
+    ]
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+@pytest.mark.parametrize(("status", "ready"), [(0, True), (0, False), (3, True)])
+def test_a_green_proof_or_a_started_cluster_saves_no_cluster_log(tmp_path: Path, status: int, ready: bool) -> None:
+    ended, commands, out = failed_start(tmp_path, status, ready=ready)
+    assert ended == status
+    assert commands == ["kind delete cluster --name worker-hive-proof"]
+    assert not {"cluster.txt", "node.txt"} & {path.name for path in out.iterdir()}
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_a_failed_redaction_saves_no_raw_log_and_still_deletes_the_cluster(tmp_path: Path) -> None:
+    status, commands, out = failed_start(tmp_path, 3, ready=False, redactor=False)
+    assert status == 3
+    assert commands[-1] == "kind delete cluster --name worker-hive-proof"
+    assert {name: (out / name).read_text() for name in ("cluster.txt", "node.txt")} == {
+        "cluster.txt": "",
+        "node.txt": "",
+    }
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_the_node_of_a_failed_start_waits_for_the_cleanup_and_its_logs_are_uploaded() -> None:
+    lines = PROOF.read_text().splitlines()
+    (create,) = (line for line in lines if "kind create cluster" in line)
+    assert "--retain" in create.split()
+    assert lines[lines.index('wait "$cluster_pid"') + 1] == "cluster_ready=true"
+    upload = next(step for step in hive_jobs()["kind"]["steps"] if step.get("name") == "Retain proof output")
+    assert upload["with"]["path"] == "~/scratchpad/worker-hive-proof/*.txt"
 
 
 def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():

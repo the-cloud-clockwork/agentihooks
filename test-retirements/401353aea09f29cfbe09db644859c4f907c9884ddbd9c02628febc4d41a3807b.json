@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_admission_base.py::test_admission_excludes_fragments_landed_after_the_event_base": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start; the prepush gate grades the changelog fragment of a branch before it lands."
+  }
+}

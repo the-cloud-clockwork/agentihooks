@@ -36,6 +36,17 @@ connectors:
 Render the profile again and start a new session. `connector_status` tells what is installed, what your home names and
 what each reports. A connector that is named but not installed is left out and named in the hooks log.
 
+## Keeping its package installed
+
+The shared MCP server loads connectors from the Python of the `agentihooks` command, and a reinstall of that command
+drops every package it does not name. So `agentihooks init` from a source checkout and `agentihooks update` of a uv tool
+install name the checkout of each [linked
+profile](../getting-started/profiles.md#linking-external-profile-dirs-into-the-chain) whose `pyproject.toml` offers a
+connector; the project file nearest above the profile decides. The brain comes this way: link its profile from a checkout
+of its repository and run `agentihooks init`.
+Nothing changes for a machine with no such link. A command linked from a wheel, as in the hive images, holds what its
+image was built with.
+
 ## Who owns which setting
 
 | Setting | Owner |
@@ -125,6 +136,13 @@ is off, its brain does not answer within ten seconds, or the home is Copilot's, 
 who calls. A swarm launch bound to a brain gives its own entry up only when the address the connector reports as `mcp`
 in its `status` has the bound origin. The answer is part of the render stamp, so the next render after a change brings
 the direct server back or takes it out. Sessions that run keep the list they started with.
+
+The shared server serves the brain connector to no swarm session that was refused a brain, though its home names the
+brain. It reads the refusal from the process that calls, so one decided after the render counts too; where that process
+says nothing, the launch the home was rendered for decides. A brain tool of the shared server is known by its name on
+the direct one where searches are counted and where a trigger or an enforcement names `mcp__agentibrain`:
+`mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and `brain_refresh` are the
+shared server's own tools and stay outside.
 
 ## The example
 

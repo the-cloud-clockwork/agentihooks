@@ -1,15 +1,16 @@
+import json
 import re
 from collections.abc import Callable, Mapping
+from io import StringIO
 from pathlib import Path
 from shlex import quote
-from typing import Any, cast
 
 from scripts.events import config
 
+RETIRED_SETTINGS = Path(__file__).resolve().parents[1] / "profiles" / "_base" / "env.retired.json"
 KEY = "LANGFUSE_MCP_URL"
 START = "# BEGIN agentihooks sampler environment"
 END = "# END agentihooks sampler environment"
-_, REDIS, HIVE_REDIS = config.REDIS_ENVS
 STORE_NAMES = frozenset(
     {
         config.STORE_ENV,
@@ -22,10 +23,44 @@ STORE_NAMES = frozenset(
         config.SCOPED_ENV,
         config.SWARMS_ENV,
         config.REPLICAS_ENV,
+        config.COPIED_STORES_ENV,
         "AGENTIHOOKS_STATE_BACKEND",
         "AGENTIHOOKS_STATE_BUS_BUCKETS",
     }
 )
+
+
+def retired() -> frozenset[str]:
+    """The settings no code reads any more, which an install and hive setup take out."""
+    return frozenset(json.loads(RETIRED_SETTINGS.read_text(encoding="utf-8")))
+
+
+def without(body: str, names: frozenset[str]) -> tuple[str, list[str]]:
+    """The env file text without the statements that set these names, and the names it held."""
+    from dotenv.parser import parse_stream
+
+    kept: list[str] = []
+    dropped: set[str] = set()
+    for statement in parse_stream(StringIO(body)):
+        text = statement.original.string
+        if statement.key in names:
+            dropped.add(statement.key)
+            text = text[: text.rfind("\n", 0, len(text) - len(text.lstrip())) + 1]
+        kept.append(text)
+    return "".join(kept), sorted(dropped)
+
+
+def drop_retired(path: Path) -> str:
+    """Take the retired settings out of the env file, name them without a value, and return the text it holds now."""
+    from scripts.aicode_tokens import atomic_write
+
+    if not path.exists():
+        return ""
+    body, dropped = without(path.read_text(encoding="utf-8"), retired())
+    if dropped:
+        atomic_write(path.resolve(), body.encode("utf-8"), 0o600)
+        print(f"  [OK] Removed retired settings from {path}: {', '.join(dropped)}")
+    return body
 
 
 def seed(seeder: Callable[[], list[str]], destination: Path, settings: dict) -> list[str]:
@@ -65,25 +100,21 @@ def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
     names = proof_names(environ)
     if not names:
         return {}
-    from scripts.swarm_ledger import ledger_link
-
     swarm = environ["AGENTIHOOKS_SWARM"]
     held = {name: environ.get(name, "") for name in sorted(names)}
-    redis = ("" if cast(Any, ledger_link).local_mode(environ) else held[HIVE_REDIS]) or held[REDIS]
-    store = held[config.STORE_ENV] or ("redis" if redis else "records")
-    on_nats = held[config.BACKEND_ENV] == "nats" and held[config.URL_ENV]
-    if not (on_nats if store == "records" else redis):
-        nats = f"{config.BACKEND_ENV}=nats and {config.URL_ENV}, or {REDIS} for a proof on its own Redis"
+    if not config.on_records(held):
+        raise ValueError(f"proof swarm {swarm} cannot start: {config.ON_REDIS}")
+    if held[config.BACKEND_ENV] != "nats" or not held[config.URL_ENV]:
         raise ValueError(
             f"proof swarm {swarm} names no store of its own, and a proof never opens the live one; set "
-            f"{nats if store == 'records' else REDIS}"
+            f"{config.BACKEND_ENV}=nats and {config.URL_ENV}"
         )
     if held[config.CREDENTIALS_ENV].startswith(config.INLINE_CREDENTIALS):
         raise ValueError(
             f"{config.CREDENTIALS_ENV} of proof swarm {swarm} holds the credentials themselves; name a file or an "
             "OpenBao record"
         )
-    return {**held, config.STORE_ENV: store, REDIS: redis, HIVE_REDIS: ""}
+    return {**held, config.STORE_ENV: "records", **dict.fromkeys(config.REDIS_ENVS, "")}
 
 
 def shell_kept(environ: Mapping[str, str]) -> set[str]:

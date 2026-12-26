@@ -182,17 +182,20 @@ Known limits: two gate runs whose `flake-budget` jobs overlap restore the same h
 
 ## Slice 4 as delivered
 
-The 3.12 unit shards run with `--cov-context=test` and `-p tests.dep_inputs`. The plugin's audit hook records every repository file opened for reading (Python sources excluded; coverage covers them) and whether a test starts a process (`subprocess.Popen`, `os.posix_spawn`, `os.spawn`, `os.system`, `os.exec`, `os.fork`). A read made outside any test, during collection for instance, counts for every test of that worker. Each shard ships its `dep-inputs/` lines in its `coverage-3.12-<shard>` artifact.
+The 3.12 unit shards run with `--cov-context=test` and `-p tests.dep_inputs`. The plugin's audit hook records every repository file opened for reading (Python sources excluded; coverage covers them) and whether a test starts a process (`subprocess.Popen`, `os.posix_spawn`, `os.spawn`, `os.system`, `os.exec`, `os.fork`). A read made outside any test, during collection for instance, counts for every test of that worker. The plugin also marks a test that loads a module by path or by a name built at run time, or reads a file outside the repository, the interpreter's folders and the temporary folder. A repository folder a test lists is recorded by its name with a closing slash. Importing `importlib` marks nothing, a module asked for by a name written in the code is followed like an import, and a failed look at `reused.json`, `durations.json` or the installer's path entry marks nothing, since the harness writes those. Each shard ships its `dep-inputs/` lines in its `coverage-3.12-<shard>` artifact.
 
 After the coverage merge, `sonar` runs `python -m scripts.dep_manifest build` on full scope runs and uploads `dep-manifest`; a build with no input reports is red. Each executed line maps to the innermost function whose body holds it; every other line, def and decorator lines included, is the file's module level unit, and every test that ran a line of a file also depends on that file's module level unit. A function's fingerprint is its source from the def line to its end, so a nested function's change also moves its parent. The module level fingerprint skips blank lines and comment tokens, so adding a function moves nothing a test ran. `coverage-baseline`, which runs only on the gate run, saves the run's manifest to the Actions cache as `dep-manifest-<sha>` once `Gate — Required` passed; the sonar job itself never names the dev head.
 
 `python -m scripts.dep_manifest invalidated` lists the tests a diff invalidates, from the manifest's commit to a head:
 
-- a change under `.github/`, to `pyproject.toml` or the stored durations, or to Python outside `hooks/`, `scripts/` and `tests/` invalidates every test;
+- a change under `.github/`, to `pyproject.toml` or the stored durations, or to Python outside `hooks/`, `scripts/` and `tests/` invalidates every test, except the two cases of the next line;
+- for version 2 manifests, a workflow other than `test.yml`, a file under `.github/` that no job the unit tests need uses, and a Semgrep example (`.semgrep/`, `.semgrep-guards/`, `.semgrep-incidents/`) invalidate every test of a module where one test read it, and every test whose inputs could not be followed. One that appears or goes also invalidates each module that read any file of the same kind, since a directory listing is not recorded. `scripts/dep_manifest.py` reads the use from `test.yml` at both commits: the unit, `split` and `collect` jobs and the jobs they need, the local actions, scripts and files their steps name, and what those name in turn. A use it cannot decide, such as the whole folder handed to a command or a workflow that does not parse, makes every changed file under `.github/` count for every test. The Python modules those jobs run are not followed; `tests/test_dep_manifest.py` pins the `.github/` paths they name. `test.yml` invalidates every test when one of those jobs, its env or its defaults changed;
 - a changed function or module level unit under `hooks/` or `scripts/` invalidates the tests that ran it;
+- a changed module level name (a constant, a class body, a signature) also invalidates the tests that can see it without running a line of its file. `scripts/dep_names.py`, which the gate and branch planners ask, follows the name by its spelling through every statement and function that uses it, and treats a changed function that ran while modules loaded, which the manifest lists under `loading`, as a changed name. A function that ran only while a test loaded its module counts for that test alone;
 - a test module invalidates its own tests; any other Python file under `tests/` invalidates every test;
 - any other file invalidates the tests that opened it;
-- any change under `hooks/`, `scripts/` or `tests/` invalidates every test that started a process.
+- a file that appears or goes invalidates the tests that listed its folder, when the folder then holds other names;
+- any change under `hooks/`, `scripts/` or `tests/` invalidates every test that started a process or carries another mark.
 
 A test that only reads a module constant runs no line of that module, so no context names the dependency; the gate run's full run is the backstop for it, as for every hidden input.
 
@@ -241,11 +244,13 @@ Known limits. Each is detected only after the merge, by the next gate run, which
 
 ## Slice 6 as delivered
 
-Each keyed job declares its inputs in `.github/input-keys.json`: repository paths at the head, base paths read at the grading base, and the tools it runs. `scripts/ci_input_key.py` hashes the git object of every declared path, the keyer's own script and action, the declared tools, the runner (`RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_ENVIRONMENT`, `ImageOS`, `ImageVersion`), any resolved external input the job passes, such as the Redis service image id, and the UTC day. A declared path missing at its revision fails the step.
+Each keyed job declares its inputs in `.github/input-keys.json`: repository paths at the head, base paths read at the grading base, and the tools it runs. `scripts/ci_input_key.py` hashes the git object of every declared path, the keyer's own script and action, the declared tools, the runner (`RUNNER_OS`, `RUNNER_ARCH`, `RUNNER_ENVIRONMENT`, `ImageOS`, `ImageVersion`), any resolved external input the job passes, such as a service image id, and the UTC day. A declared path missing at its revision fails the step.
 
 `.github/actions/input-key` looks the key up with `actions/cache/restore` in lookup only mode. On a hit every heavy step is skipped, the job stays green and raises an `Input key reused` notice naming the key. On a miss the heavy steps run, and `.github/actions/input-key/save` saves the key after they pass, only on push and dispatch runs. A cache entry is visible only to runs of the ref that saved it, so dev runs read only keys written by runs of code already on dev.
 
-`ledger-load` keys its Redis service image id and `brain-smoke` its collector image id, both read with `docker inspect`. Both adopt it. Over the last 100 dev merges about half changed none of their declared inputs.
+`docs` and `tick-pattern-tree` key the graded commit itself, so the gate skips them only when the dev round passed them on that same commit. A dev round whose push changed no page builds no site and saves no `docs` key, and the gate then decides the build against its own base. On a hit the gate retains no `documentation-site` artifact.
+
+`brain-smoke` keys its collector image id, read with `docker inspect`. `ledger-load` and `brain-smoke` adopt it. Over the last 100 dev merges about half changed none of their declared inputs.
 
 | Run | Plant | Result |
 |---|---|---|
@@ -558,6 +563,8 @@ gh run view "$RUN" --log | grep -E "Python 3\.1[12]: ran [0-9]+, reused|fell bac
 
 ## Pull request branch reuse as delivered
 
+The Tests workflow starts on no pull request, so none of the pull request paths below runs today. They stay in the workflow until the released protected grader accepts a gate without the `unit-selected` and `sonar-prepare` jobs they feed.
+
 A Tests run of a pull request into dev from a branch of this repository skips every test that passed on an earlier Tests run of the same pull request, at any earlier head and including runs a newer push cancelled, when nothing the test depended on changed between that earlier run's commit and the current head. The dependencies are measured at the earlier run's own commit, not taken from the dev record, because the pull request may have changed what the test calls. Both scopes take part: the selected legs of a narrowed run and the twenty unit shards of a full scope run. Issue [#7644](https://github.com/the-cloud-clockwork/agentihooks/issues/7644).
 
 ### What runs where
@@ -569,7 +576,6 @@ A Tests run of a pull request into dev from a branch of this repository skips ev
 | `unit` | `Upload this leg's branch record`, `Upload this leg's branch coverage` | none | Publish `branch-record-3.12-<leg>-<attempt>` and `branch-coverage-3.12-<leg>-<attempt>` |
 | `unit-selected` | `Prepare selected test records`, `Upload selected test records` | head for preparation | Publish `durations-3.12-<leg>-<attempt>` with coverage, the branch record, durations, elapsed time and flakes |
 | `collect` | `Plan the tests whose inputs did not change` | grader, `origin/dev` | Runs `scripts.ci_branch_plan` after `scripts.ci_test_plan` |
-| `collect` | `Upload the pull request runs' test plan` | none | Publishes `reused-branch-3.12` when the plan reuses at least one test |
 | `collect` | `Deselect the reused tests` | grader | Deselects the dev plan and the branch plan together |
 | `unit-selected` | `Wait for the early collection`, `Adopt the reused tests from the protected grader` | grader | Hands the leg the deselected tests as `CI_REUSED` |
 | `unit-selected` | `Check every selected test ran once or was reused` | grader | Grades the leg |
@@ -599,7 +605,7 @@ The plan step runs `scripts.ci_branch_plan` from the grader after `scripts.ci_te
 3. Fetches each record's commit into the head checkout and invalidates the record's manifest with the diff from that commit to the head.
 4. Reuses a test that passed and stays valid in some record, unless any record has it failed or flaky while valid. Tests the dev plan already reuses stay attributed to dev.
 
-It writes `$RUNNER_TEMP/reused-branch.json` and `branch=<n>` and `branch_runs=<ids>` to the step output, and never fails the step. `reused-branch-3.12` is uploaded only when `branch` is not 0.
+It writes `$RUNNER_TEMP/reused-branch.json` and `branch=<n>` and `branch_runs=<ids>` to the step output, and never fails the step. The Tests workflow starts on no pull request, so no step uploads `reused-branch-3.12`.
 
 ### Deselect
 
@@ -646,7 +652,7 @@ gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$RUN/artifacts?per_pa
 
 - Open evidence: the scratch pull request that shows head 2 reusing tests that passed on head 1, and head 3 reusing from a cancelled head 2.
 - Hypotheses not yet observed: the arcs flushed at each context switch survive a killed worker, the record step finishes inside GitHub's cancellation window, and an earlier `refs/pull/<n>/merge` commit can still be fetched by its sha. A commit that cannot be fetched is a barrier for its run and every older one.
-- A change to a global input between a record's commit and the head invalidates every record, as `dep_manifest.global_input` decides: anything under `.github/` except, for these version 2 manifests, workflow files other than `test.yml` and `test.yml` changes that leave the unit jobs' execution unchanged; `pyproject.toml`; any path starting `.test_durations`; and any `.py` file outside `hooks/`, `scripts/` and `tests/`. 75 of 460 dev commits over 3 days touched `.github/`, `pyproject.toml` or `uv.lock`.
+- A change to a global input between a record's commit and the head invalidates every record, as `dep_manifest.global_input` decides: anything under `.github/` except, for these version 2 manifests, the files no job the unit tests need uses, workflow files other than `test.yml` and `test.yml` changes that leave the unit jobs' execution unchanged; `pyproject.toml`; any path starting `.test_durations`; and any `.py` file outside `hooks/`, `scripts/`, `tests/` and the Semgrep example folders. 75 of 460 dev commits over 3 days touched `.github/`, `pyproject.toml` or `uv.lock`.
 - The venv cache key carries the UTC day, so a record from an earlier day never matches. Records expire after 7 days.
 - Selected legs now wait for `collect`'s early collection, up to 4 minutes, before running tests.
 - Selected legs carry no dev coverage for tests the dev plan reuses. Those tests depend on no changed unit, so coverage on changed lines is unaffected; the run's overall coverage figure drops.

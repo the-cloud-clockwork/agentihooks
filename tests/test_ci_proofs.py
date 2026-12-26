@@ -31,7 +31,9 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    assert set(inputs["proof"]["options"]) - {"type-gate"} == set(workflow["jobs"]) - {
+    gate = {key for key in workflow["jobs"] if key.startswith(("gate-mutation", "mutation-"))} - {"mutation-stats"}
+    assert set(inputs["proof"]["options"]) - {"type-gate", "mutation-gate"} == set(workflow["jobs"]) - {
+        *gate,
         "branch-type-gate",
         "branch-dead-code",
         "branch-own-rules",
@@ -79,21 +81,33 @@ def _lab_plants() -> dict[str, Any]:
 
 
 @pytest.mark.feature("lab-plants-proof-job")
-def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
+def test_the_lab_plants_proof_grades_every_named_plant_in_one_job(tmp_path: Path) -> None:
     job = _lab_plants()
     assert job["if"] == "inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'"
     assert job["needs"] == "lab-plants-plan"
-    assert job["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.lab-plants-plan.outputs.matrix) }}"}
+    assert "strategy" not in job
     grade = job["steps"][-1]
     assert grade["env"] == {
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
-        "PLANT": "${{ matrix.plant }}",
+        "PLANTS": "${{ needs.lab-plants-plan.outputs.matrix }}",
         "LAB_BASE": "${{ inputs.base }}",
         "LAB_REPOSITORY": "${{ github.server_url }}/${{ github.repository }}",
     }
-    command = 'python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY"'
-    assert grade["run"].splitlines()[-1] == f"{command} --timeout 1500"
-    assert job["timeout-minutes"] * 60 > 2 * 1500
+    (tmp_path / "python").write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$@"\n')
+    (tmp_path / "python").chmod(0o755)
+    environ = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "PLANTS": "lint gate-script lint.lint-check",
+        "LAB_BASE": "origin/dev",
+        "LAB_REPOSITORY": "https://github.com/acme/widgets",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }
+    ran = subprocess.run(["bash", "-e", "-c", grade["run"]], env=environ, capture_output=True, text=True, check=True)
+    assert ran.stdout.split() == [
+        *("-m", "scripts.ci_lab", "grade", "--plant", "lint", "gate-script", "lint.lint-check"),
+        *("--base", "origin/dev", "--repository", "https://github.com/acme/widgets", "--timeout", "3000"),
+    ]
+    assert 3600 > job["timeout-minutes"] * 60 >= 3000 + 300
 
 
 @pytest.mark.feature("lab-plants-proof-job")

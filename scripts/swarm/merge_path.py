@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from scripts.swarm import ci_speed, github_reads
 from scripts.swarm.store import SwarmError
@@ -19,6 +20,7 @@ PAGE = 100
 LISTED_CAP = 1000
 STANDARD = frozenset(("anton-oss", "anton-oss-queue"))
 SHORT = {"pull_request": "head", "merge_group": "queue", "workflow_dispatch": "gate"}
+GATE_STARTER = "tcc-main-ci[bot]"
 WORDS = 50
 QUEUE_EVENTS = "ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT"
 TIMELINE = 100
@@ -70,6 +72,19 @@ def _promotion(run: dict) -> bool:
     )
 
 
+def _reservation(run: dict[str, Any]) -> bool:
+    """A gate's first attempt that ended skipped: it only holds the commit until CI starts the gate as attempt 2."""
+    return run["event"] == "workflow_dispatch" and run["conclusion"] == "skipped"
+
+
+def _started_gate(run: dict[str, Any]) -> bool:
+    return (
+        run["event"] == "workflow_dispatch"
+        and run["run_attempt"] == 2
+        and run["triggering_actor"]["login"] == GATE_STARTER
+    )
+
+
 def _queue_events(pulls: list[dict], since_s: float, until_s: float) -> tuple[int, Counter]:
     events = [
         event
@@ -84,11 +99,21 @@ def _queue_events(pulls: list[dict], since_s: float, until_s: float) -> tuple[in
     return added, removed
 
 
-def count(runs: list[dict], pulls: list[dict], jobs: dict, open_ready: int, window: tuple[float, float]) -> dict:
+def count(
+    runs: list[dict[str, Any]],
+    pulls: list[dict[str, Any]],
+    jobs: dict[int, list[list[str]]],
+    open_ready: int,
+    window: tuple[float, float],
+) -> dict[str, Any]:
     """Counts the merge path over [since, until); jobs maps a merge group run id to its job runner labels."""
     since_s, until_s = window
     merged = [pull for pull in pulls if _within(pull.get("mergedAt"), since_s, until_s)]
-    mine = [run for run in runs if _within(run["created_at"], since_s, until_s) and not _promotion(run)]
+    mine = [
+        run
+        for run in runs
+        if _within(run["created_at"], since_s, until_s) and not _promotion(run) and not _reservation(run)
+    ]
     by_event = Counter(run["event"] for run in mine)
     heads = [run for run in mine if run["event"] == "pull_request" and run["conclusion"] in ci_speed.FINISHED]
     queue = [run for run in mine if run["event"] == "merge_group"]
@@ -112,7 +137,7 @@ def count(runs: list[dict], pulls: list[dict], jobs: dict, open_ready: int, wind
         "cancelled_pull_request_runs": sum(
             run["event"] == "pull_request" and run["conclusion"] == "cancelled" for run in mine
         ),
-        "reruns": sum(run["run_attempt"] > 1 for run in mine),
+        "reruns": sum(run["run_attempt"] > 1 and not _started_gate(run) for run in mine),
         "enqueues": enqueues,
         "removals": dict(sorted(removals.items())),
         "head_failure_rate": _per(sum(run["conclusion"] == "failure" for run in heads), len(heads)),

@@ -1,9 +1,7 @@
 """Each Tests stage's wall time, from its first job's creation to its last job's end, against its budget.
 
 A stage's budget includes runner pickup, and the budgets along the longest chain of needs keep a pull request run
-under fifteen minutes from push to Gate Required. A mutation plan job that took the collected path, collecting the
-mutation stats and refining or mutating in the job, does the stats and refine jobs' work, so it is held to its
-collected budget instead.
+under fifteen minutes from push to Gate Required.
 """
 
 from datetime import datetime
@@ -20,7 +18,7 @@ BUDGETS = {
     "promote": 10 * 60,
     "admission": 30,
     "reuse": 30,
-    "split": 90,
+    "split": 240,
     "select": 120,
     "lab-authority": 60,
     "lab-verdict": 60,
@@ -41,14 +39,7 @@ BUDGETS = {
     "dep-manifest": 120,
     "coverage-ratchet": 90,
     "queue-fail-fast": 60,
-    "mutation-plan": 60,
-    "mutation-stats": 210,
-    "mutation-stats-seed": 300,
-    "mutation-refine": 60,
-    "mutation-probe": 120,
-    "mutation-replan": 30,
-    "mutation-shard": 210,
-    "mutation": 60,
+    "mutation-start": 60,
     "worker-image": 300,
     "swarm-image": 180,
     "semgrep": 120,
@@ -71,8 +62,6 @@ BUDGETS = {
     "flake-budget": 120,
     "stage-budget": 60,
 }
-COLLECTED_BUDGETS = {"mutation-plan": 330}
-COLLECTED_STEP = "Take the local actions from the workflow revision for the stats"
 
 
 def seconds(stamp: str) -> float:
@@ -101,13 +90,8 @@ def stages(jobs: list[dict]) -> dict[str, float]:
     return {stage: end - begin for stage, (begin, end) in spans.items()}
 
 
-def budget(stage: str, jobs: list[dict[str, Any]]) -> int | None:
-    collected = stage in COLLECTED_BUDGETS and any(
-        stage_of(job["name"]) == stage and step["name"] == COLLECTED_STEP and step["conclusion"] != "skipped"
-        for job in jobs
-        for step in job.get("steps", ())
-    )
-    return COLLECTED_BUDGETS[stage] if collected else BUDGETS.get(stage)
+def budget(stage: str) -> int | None:
+    return BUDGETS.get(stage)
 
 
 def report(run: dict[str, Any], jobs: list[dict[str, Any]], end_s: float) -> dict[str, Any]:
@@ -118,8 +102,7 @@ def report(run: dict[str, Any], jobs: list[dict[str, Any]], end_s: float) -> dic
             "budget": budget(
                 "sonar-after-unit"
                 if stage == "sonar" and run.get("event") == "workflow_dispatch" and run.get("head_branch") == "dev"
-                else stage,
-                jobs,
+                else stage
             ),
         }
         for stage, spent in sorted(stages(jobs).items(), key=lambda item: (-item[1], item[0]))

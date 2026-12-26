@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from scripts import openbao_kv
+from scripts import openbao_kv, runtime_env
 from scripts.hive import auth, bundle_origin, linked_profiles, registry
 from scripts.hive.config import TOKEN_PREFIXES
 
@@ -115,11 +115,12 @@ def host_only(name: str, value: str) -> str:
 
 def entries(environ: Mapping[str, str], home: Path) -> tuple[dict[str, str], dict[str, str]]:
     kept, left_out = {}, {}
+    retired = runtime_env.retired()
     for name in names(home):
         value = environ.get(name)
         if value is None:
             continue
-        reason = _reason(name, value)
+        reason = "retired" if name in retired else _reason(name, value)
         if reason:
             left_out[name] = reason
         else:
@@ -162,5 +163,5 @@ def publish(environ: Mapping[str, str], path: str, dry_run: bool, opener: Callab
             f"dry run, nothing written to OpenBao {openbao_kv.MOUNT}/{path}: {written}; "
             f"left out {skipped}; {linked}{lacks}"
         )
-    total = bundle_origin.write(environ, path, kept, opener)
+    total = bundle_origin.write(environ, path, kept, opener, runtime_env.retired())
     return f"{openbao_kv.summary(path, kept, total)}; left out {skipped}; {linked}{lacks}"

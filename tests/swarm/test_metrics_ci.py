@@ -70,24 +70,26 @@ def test_a_run_yields_one_gate_row_with_queue_and_run_seconds():
     ]
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("attempt", "created", "queue_s"), [(1, "07:00:00", 30.0), (2, "05:30:00", 0.0)])
+def test_a_gate_counts_no_queue_before_its_own_attempt(attempt: int, created: str, queue_s: float) -> None:
+    gate = {
+        **RUN,
+        "event": "workflow_dispatch",
+        "head_branch": "dev",
+        "run_attempt": attempt,
+        "created_at": f"2026-10-09T{created}Z",
+    }
+    (row,) = metrics_ci.rows("sw", gate, JOBS, {})[metrics_ci.RUNS]
+    assert (row["queue_s"], row["run_s"]) == (queue_s, 600.0)
+
+
 def test_each_stage_carries_its_wall_time_budget_and_longest_pickup():
     rows = metrics_ci.rows("sw", RUN, JOBS, {})
     stages = {row["stage"]: row for row in rows[metrics_ci.STAGES]}
     assert set(stages) == {"unit", "gate-required"}
     assert (stages["unit"]["seconds"], stages["unit"]["budget"], stages["unit"]["pickup_s"]) == (530.0, 300, 30.0)
     assert stages["unit"]["event_id"] == "ci-stage:7:2:unit"
-
-
-@pytest.mark.feature("ci-readers-collected-stage-budget")
-@pytest.mark.parametrize(("conclusion", "expected"), [("success", 330), ("failure", 330), ("skipped", 60), (None, 60)])
-def test_stage_metrics_resolve_the_collected_budget_and_stored_fallback(conclusion: str | None, expected: int) -> None:
-    job = _job(20, "mutation-plan", "00:00", "00:00", "03:00")
-    if conclusion is not None:
-        job["steps"] = [
-            {"name": "Take the local actions from the workflow revision for the stats", "conclusion": conclusion}
-        ]
-    rows = metrics_ci.rows("sw", RUN, [job], {})[metrics_ci.STAGES]
-    assert [(row["stage"], row["seconds"], row["budget"]) for row in rows] == [("mutation-plan", 180.0, expected)]
 
 
 def test_failed_tests_are_rows_with_their_message_and_signature_once_each():

@@ -1,0 +1,19 @@
+{
+  "id": "lab-mutation-names-cause",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-no-mutation-says-why",
+  "behaviour": "The CI lab prints one line for each hotfix, pull request or plant head it grades without mutation units because the units could not be built: the head, its base and the cause, which is no manifest at or before the base, a manifest search still running at its limit, a refused or unanswered request, or the error of the build. A head that changes no measured function prints none. The preparation beside the pass waits for the manifest search, so a manifest that arrives inside the limit gives the head its units. The search asks GitHub for two listings however far back the nearest manifest lies, downloads only that one, skips forks, other branches, expired and mislabelled ones, and a stored manifest answers when the search finds no nearer one or fails.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture with scheduler.StoredManifests and mutation_build.Builds beside the pass, and manifests.Fetcher.nearest over a fake Actions API",
+  "tests": [
+    "tests/ci_lab/test_mutation_says_why.py::test_a_head_graded_without_mutation_units_for_want_of_a_manifest_is_logged_with_its_base_and_the_cause",
+    "tests/ci_lab/test_mutation_says_why.py::test_a_head_whose_manifest_is_still_fetched_gets_its_mutation_units_once_the_fetch_ends",
+    "tests/ci_lab/test_mutation_says_why.py::test_a_head_whose_mutation_units_fail_to_build_in_the_pass_is_logged_with_the_error",
+    "tests/ci_lab/test_mutation_says_why.py::test_a_head_whose_mutation_units_fail_to_build_beside_the_pass_is_logged_with_the_error",
+    "tests/ci_lab/test_mutation_says_why.py::test_a_stored_manifest_answers_when_the_search_finds_no_nearer_one",
+    "tests/ci_lab/test_mutation_says_why.py::test_a_nearer_manifest_the_search_finds_is_used_and_stored",
+    "tests/ci_lab/test_mutation_says_why.py::test_the_search_reaches_the_nearest_manifest_hundreds_of_commits_back_with_two_listings_and_one_archive",
+    "tests/ci_lab/test_mutation_says_why.py::test_the_search_never_downloads_an_artifact_no_dev_commit_of_the_chain_kept",
+    "tests/ci_lab/test_mutation_says_why.py::test_the_search_passes_a_gone_archive_and_one_recorded_for_another_commit_to_the_next",
+    "tests/ci_lab/test_mutation_says_why.py::test_the_registered_check_fails_once_a_cause_is_not_logged_or_a_late_manifest_gives_no_units"
+  ]
+}

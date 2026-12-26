@@ -6,7 +6,7 @@ from typing import Any
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
-SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "select", "tests"}
+SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "private-words", "select", "tests"}
 AFTER_SHORT = {"short-set", "gate", "swarm-image", "worker-image", "hive-worker-image", "hive-worker-contracts"}
 PROVEN = {"hierarchy-cpu", "tick-scale", "feature-suite", "tick-pattern-tree", "type-gate-tree", "promotion-ready"}
 ON_DEV = "!cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && "

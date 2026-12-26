@@ -102,7 +102,7 @@ def test_a_worker_credential_expired_by_server_time_is_unauthenticated(world):
 
 
 def test_an_unavailable_store_is_reported_as_a_dependency_failure(world, worker, monkeypatch):
-    from redis.exceptions import ConnectionError as StoreLost
+    from scripts.storage.errors import StoreGone as StoreLost
 
     agent, token = worker
 
@@ -483,7 +483,7 @@ def test_a_heartbeat_never_releases_a_lock_another_heartbeat_holds(world, worker
 
 
 def test_a_heartbeat_commit_that_keeps_conflicting_writes_nothing(world, worker, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     agent, token = worker
     heartbeats = world.store.key("fixture", "heartbeats")
@@ -511,7 +511,7 @@ def test_a_heartbeat_commit_that_keeps_conflicting_writes_nothing(world, worker,
         def execute(self):
             if heartbeats in self.keys:
                 attempts.append(1)
-                raise WatchError("fixture conflict")
+                raise Changed("fixture conflict")
             return self.pipe.execute()
 
     monkeypatch.setattr(world.store.redis, "pipeline", lambda *a, **k: Conflicting(real(*a, **k)))
@@ -845,7 +845,7 @@ def test_a_repeated_registration_reports_the_accepted_archive_watermark(world, w
 
 
 def test_a_failed_lock_release_keeps_the_committed_heartbeat(world: Any, worker: Any) -> None:
-    from redis.exceptions import ConnectionError as StoreLost
+    from scripts.storage.errors import StoreGone as StoreLost
 
     agent, token = worker
     lock = world.store.key("fixture", "heartbeat-lock", agent.execution_id)

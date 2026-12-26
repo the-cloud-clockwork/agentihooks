@@ -3,10 +3,8 @@ import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from typing import TYPE_CHECKING
 from uuid import uuid4
-
-from redis import Redis
-from redis.client import Pipeline
 
 from scripts.storage.errors import Changed, StoreError
 from scripts.swarm import held_key, lease
@@ -15,6 +13,9 @@ from scripts.swarm_v2 import contracts
 from scripts.swarm_v2.auth_context import IDENTIFIER, GrantRefused, LaunchAuthority, Registration
 from scripts.swarm_v2.authority import RenewalFence, TaskAuthority, TaskClaim
 from scripts.swarm_v2.runtime.operations import SPAWN, OperationJournal, digest
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_client import StoreClient, StorePipeline
 
 DEFAULT_LEASE_MS = 240_000
 HEARTBEAT_LOCK_MS = 5_000
@@ -183,7 +184,7 @@ class ExecutionsAPI:
                     continue
         raise GrantRefused("dependency_unavailable", "heartbeats kept changing; the heartbeat was not recorded")
 
-    def _record(self, reader: Redis | Pipeline, execution_id: str) -> dict | None:
+    def _record(self, reader: "StoreClient | StorePipeline", execution_id: str) -> dict | None:
         raw = reader.hget(self.store.key(self.slug, "heartbeats"), execution_id)
         return json.loads(raw) if raw else None
 

@@ -110,10 +110,10 @@ def test_a_master_placed_on_the_api_route_records_gateway(tmp_path):
     assert (placed.route_kind, placed.remote_control) == ("api", {"state": "off", "detail": "gateway"})
 
 
-TOKEN_OFF = {"state": "off", "detail": "subscription token fallback"}
+GATEWAY_OFF = {"state": "off", "detail": "gateway"}
 
 
-@pytest.mark.parametrize(("placement", "decided"), [("fallback", TOKEN_OFF), ("forced", ON)])
+@pytest.mark.parametrize(("placement", "decided"), [("", ON), ("forced", ON)])
 @pytest.mark.feature("remote-control-token-fallback-reason")
 def test_a_front_door_master_records_remote_control_by_where_its_login_landed(tmp_path, placement, decided):
     passed, placed = _spawn(tmp_path, "master", "claude", "interactive", reported=f"placement={placement}\n")
@@ -121,7 +121,7 @@ def test_a_front_door_master_records_remote_control_by_where_its_login_landed(tm
     assert (placed.route_kind, placed.remote_control) == ("interactive", decided)
 
 
-@pytest.mark.parametrize(("placement", "decided"), [("fallback", TOKEN_OFF), ("forced", ON)])
+@pytest.mark.parametrize(("placement", "decided"), [("", ON), ("forced", ON)])
 @pytest.mark.feature("remote-control-token-fallback-reason")
 def test_a_front_door_resume_records_remote_control_by_where_its_login_landed(tmp_path, placement, decided):
     runtime, config, agent, _ = _resuming(tmp_path, "c0ffee", "claude")
@@ -142,9 +142,9 @@ def replace_stdout(proc, extra):
 
 
 @pytest.mark.feature("remote-control-phone-access-wording")
-def test_a_master_on_the_token_fallback_reports_phone_access_unavailable_with_the_reason():
-    assert remote_control.line({"remote_control": TOKEN_OFF}) == (
-        "Remote Control: off (subscription token fallback), phone access unavailable"
+def test_a_master_on_the_api_route_reports_phone_access_unavailable_with_the_reason():
+    assert remote_control.line({"remote_control": GATEWAY_OFF}) == (
+        "Remote Control: off (gateway), phone access unavailable"
     )
 
 
@@ -160,12 +160,12 @@ def test_swarm_status_prints_phone_access_for_each_master():
     from scripts.swarm.cli import _remote_control_text
 
     agents = [
-        SimpleNamespace(name="m1", remote_control=TOKEN_OFF),
+        SimpleNamespace(name="m1", remote_control=GATEWAY_OFF),
         SimpleNamespace(name="m2", remote_control=ON),
         SimpleNamespace(name="e1", remote_control={}),
     ]
     assert _remote_control_text(agents) == (
-        "Remote Control: off (subscription token fallback), phone access unavailable\n"
+        "Remote Control: off (gateway), phone access unavailable\n"
         "Remote Control: on (master 1 · proof), phone access available\n"
     )
 
@@ -186,11 +186,11 @@ def _resumed(tmp_path, lane, harness, kind, seat=""):
 
 
 @pytest.mark.parametrize("kind", ["interactive", "subscription"])
-def test_a_backend_master_spawns_without_the_master_login_or_remote_control(tmp_path, kind):
+def test_a_backend_master_spawns_on_the_login_without_remote_control(tmp_path, kind):
     passed, placed = _spawn(tmp_path, "master", "claude", kind, seat="master-2@proof")
-    assert not {"master-login", "--settings", "--remote-control"} & set(passed)
+    assert passed[:2] == ["--route", "claude-ai"]
     assert _rc(passed) == [] and placed.remote_control == {}
-    assert placed.route_kind == kind
+    assert placed.route_kind == "interactive"
 
 
 def test_the_front_door_seat_spawns_with_remote_control(tmp_path):
@@ -203,13 +203,13 @@ def test_a_backend_master_never_reaches_the_master_login_home(tmp_path, monkeypa
     for name in ("build", "claim", "prepare", "publish", "restore"):
         monkeypatch.setattr(master_claude_login, name, lambda *_, **__: pytest.fail("master login touched"))
     passed, _ = _spawn(tmp_path, "master", "claude", "interactive", seat="master-3@proof")
-    assert passed[:2] == ["--route", "interactive"]
+    assert passed[:2] == ["--route", "claude-ai"]
 
 
-def test_a_backend_master_resumes_without_the_master_login_or_remote_control(tmp_path):
+def test_a_backend_master_resumes_on_the_login_without_remote_control(tmp_path):
     passed, placed = _resumed(tmp_path, "master", "claude", "interactive", seat="master-2@proof")
-    assert passed[:2] == ["--route", "interactive"]
-    assert not {"master-login", "--remote-control"} & set(passed)
+    assert passed[:2] == ["--route", "claude-ai"]
+    assert "--remote-control" not in passed
     assert (placed.route_kind, placed.remote_control) == ("interactive", {})
 
 
@@ -256,7 +256,7 @@ def test_the_login_off_always_reports_flag(kind):
 
 @pytest.mark.parametrize(
     ("kind", "reason"),
-    [("interactive", ""), ("api", "gateway"), ("subscription", "fallback auth"), ("", "fallback auth")],
+    [("interactive", ""), ("api", "gateway"), ("subscription", "gateway"), ("", "gateway")],
 )
 def test_off_reason_by_route_kind(kind, reason):
     assert remote_control.off_reason(kind, True) == reason
@@ -273,8 +273,8 @@ def test_only_an_on_decision_produces_launch_arguments():
     [
         (ON, "Remote Control: on (master 1 · proof), phone access available"),
         (
-            {"state": "off", "detail": "fallback auth"},
-            "Remote Control: off (fallback auth), phone access unavailable",
+            {"state": "off", "detail": "flag"},
+            "Remote Control: off (flag), phone access unavailable",
         ),
         ({}, ""),
         (None, ""),

@@ -506,10 +506,10 @@ def test_install_refuses_when_systemctl_fails(tmp_path, error, named):
 
 
 def test_install_command_names_an_unreachable_scheduler_redis_and_keeps_the_old_units(tmp_path, monkeypatch):
-    import redis
+    from scripts.storage.errors import StoreGone
 
     def refuse():
-        raise redis.ConnectionError("Connection refused")
+        raise StoreGone("Connection refused")
 
     monkeypatch.setattr(operator_setup.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(operator_setup, "redis_client", refuse)
@@ -521,14 +521,14 @@ def test_install_command_names_an_unreachable_scheduler_redis_and_keeps_the_old_
     assert run_main(["install", "--check"], {}, Who(), tmp_path / "home") == (
         1,
         "",
-        "operator terminal install refused: the scheduler store is unreachable: ConnectionError\n",
+        "operator terminal install refused: the scheduler store is unreachable: StoreGone\n",
     )
     for name in LEGACY:
         (units / name).write_text("old\n")
     assert run_main(["install"], {}, Who(), tmp_path / "home") == (
         1,
         "",
-        "operator terminal install refused: the scheduler store is unreachable: ConnectionError\n",
+        "operator terminal install refused: the scheduler store is unreachable: StoreGone\n",
     )
     assert sorted(path.name for path in units.iterdir()) == sorted(LEGACY)
 
@@ -1346,7 +1346,7 @@ def test_a_refused_setup_before_the_hive_transport_alerts_the_swarms_of_the_mach
 
 @pytest.mark.parametrize("kind", ["redis", "socket", "swarm"])
 def test_an_unreachable_machine_redis_leaves_a_refusal_in_the_journal_only(tmp_path, monkeypatch, kind):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     errors = {"redis": RedisConnectionError("gone"), "socket": OSError("no socket"), "swarm": SwarmError("refused")}
 
@@ -1366,8 +1366,7 @@ def test_an_unreachable_machine_redis_leaves_a_refusal_in_the_journal_only(tmp_p
 
 @pytest.mark.parametrize("kind", ["socket", "redis"])
 def test_a_hive_transport_failing_at_the_socket_falls_back_to_the_machine_redis(tmp_path, monkeypatch, kind):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm_v2.herdr import publications
 
     class Dropped:

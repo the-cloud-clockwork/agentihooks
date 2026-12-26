@@ -33,8 +33,23 @@ jobs:
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 2147483647
           filter: blob:none
+
+      - name: Fetch the base where the history of the head does not hold it
+        env:
+          BASE: ${{ inputs.base }}
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        run: |
+          held() { GIT_NO_LAZY_FETCH=1 git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null; }
+          spec="$BASE"
+          if [[ "$BASE" == origin/* ]]; then spec="+refs/heads/${BASE#origin/}:refs/remotes/$BASE"; fi
+          for _ in 1 2 3; do
+            if held; then exit 0; fi
+            git fetch --no-tags --filter=blob:none origin "$spec" || sleep 5
+          done
+          held || { echo "::error::cannot read base $BASE"; exit 1; }
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -96,8 +111,23 @@ jobs:
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 2147483647
           filter: blob:none
+
+      - name: Fetch the base where the history of the head does not hold it
+        env:
+          BASE: ${{ inputs.base }}
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        run: |
+          held() { GIT_NO_LAZY_FETCH=1 git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null; }
+          spec="$BASE"
+          if [[ "$BASE" == origin/* ]]; then spec="+refs/heads/${BASE#origin/}:refs/remotes/$BASE"; fi
+          for _ in 1 2 3; do
+            if held; then exit 0; fi
+            git fetch --no-tags --filter=blob:none origin "$spec" || sleep 5
+          done
+          held || { echo "::error::cannot read base $BASE"; exit 1; }
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -143,7 +173,7 @@ jobs:
 
       - name: Outage rules for tests hold on every test file
         env:
-          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml
+          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml
         run: |
           args=()
           for rule in $RULES; do
@@ -162,7 +192,7 @@ jobs:
 
       - name: Ledger load CPU source guard detects faults and accepts separate processes
         run: |
-          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -c "import pytest" 2>/dev/null || python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
           python -m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py
 
       - name: New test waits keep a bound of ten seconds or more
@@ -368,8 +398,23 @@ jobs:
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
-          fetch-depth: 0
+          fetch-depth: 2147483647
           filter: blob:none
+
+      - name: Fetch the base where the history of the head does not hold it
+        env:
+          BASE: ${{ inputs.base }}
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        run: |
+          held() { GIT_NO_LAZY_FETCH=1 git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null; }
+          spec="$BASE"
+          if [[ "$BASE" == origin/* ]]; then spec="+refs/heads/${BASE#origin/}:refs/remotes/$BASE"; fi
+          for _ in 1 2 3; do
+            if held; then exit 0; fi
+            git fetch --no-tags --filter=blob:none origin "$spec" || sleep 5
+          done
+          held || { echo "::error::cannot read base $BASE"; exit 1; }
 
       - name: Set up Python
         uses: actions/setup-python@v5

@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 15
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      BASE_PYTHON: ${{ github.workspace }}/base-python/bin/python
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,12 +51,27 @@ jobs:
       - name: Pick the released grader
         id: grader
         if: steps.base.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          EXCEPTION_CONTROL: the ledger comparison in the gate to main
+          EXCEPTION_REASON: the copy in release 2.17.1584 cannot start its two sides in separate environments
+          EXCEPTION_OWNER: master-2@rig-grade-swarm
+          EXCEPTION_EXPIRES: '2026-12-28T23:59:00Z'
+          EXCEPTION_BASE: caaeb5395c5857398d296539f433f880eb8a8897
+          EXCEPTION_FILES: equivalence.sh repository_replay.py
+          EXCEPTION_SUMS: |
+            2461c4b3591ab56da52d8524ab35b3c38a5a1e2b8b1d76e6ba6318d97bf6751e  equivalence.sh
+            8b9974e81f32e9cc271cf73d3a7daebb1e49dbbedc9ea6d03391736c0c6ba87f  repository_replay.py
         run: |
-          if [[ -f base/tests/swarm_ledger/expected_changes.py ]]; then
-            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          if [[ "$BASE" == "$EXCEPTION_BASE" && "$now" < "$EXCEPTION_EXPIRES" ]] &&
+            (cd head/tests/swarm_ledger && sha256sum --check --status <<< "$EXCEPTION_SUMS"); then
+            cp -a base grader
+            for name in $EXCEPTION_FILES; do cp "head/tests/swarm_ledger/$name" grader/tests/swarm_ledger/; done
+            echo "::warning::Exception for $EXCEPTION_CONTROL, base $BASE: $EXCEPTION_REASON, so the start of the two sides comes from the graded commit of dev. What counts as a difference stays the released one. Owner $EXCEPTION_OWNER, ends $EXCEPTION_EXPIRES."
+            echo "GRADER=$PWD/grader" >> "$GITHUB_ENV"
           else
-            echo "::warning::The released revision cannot read declared changes yet; the head copy grades this run."
-            echo "GRADER=$PWD/head" >> "$GITHUB_ENV"
+            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-python@v5
         if: steps.base.outputs.changed == 'true'
@@ -73,6 +89,13 @@ jobs:
           UV_CONSTRAINT: head/.github/test-constraints.txt
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
+      - name: Install the released side from its own lock
+        if: steps.base.outputs.changed == 'true'
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          uv venv --python 3.12 base-python
+          uv pip install --python "$BASE_PYTHON" --constraint base/.github/test-requirements.lock --excludes base/.github/test-excludes.txt -e './base[dev,all]'
       - name: Plant a dropped checkbox update and a dropped chat recipient in copies of head
         if: steps.base.outputs.changed == 'true'
         run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" plant

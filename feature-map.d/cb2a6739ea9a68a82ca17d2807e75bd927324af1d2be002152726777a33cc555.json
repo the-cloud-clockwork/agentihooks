@@ -1,0 +1,13 @@
+{
+  "id": "serena-router-idle-loop-survives-errors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-serena-idle-evict",
+  "behaviour": "The idle loop of the Serena router logs an error of its wait or of an eviction with its traceback and keeps releasing backends idle for 30 minutes, and a cancellation still ends it.",
+  "seam": "hooks.serena_router.app._evict_forever",
+  "tests": [
+    "tests/test_serena_router.py::test_a_failed_wait_is_logged_and_its_round_still_evicts",
+    "tests/test_serena_router.py::test_a_failed_eviction_is_logged_and_the_next_round_evicts",
+    "tests/test_serena_router.py::test_a_cancel_during_an_eviction_ends_the_loop",
+    "tests/test_serena_router.py::test_only_a_backend_idle_for_thirty_minutes_is_released"
+  ]
+}

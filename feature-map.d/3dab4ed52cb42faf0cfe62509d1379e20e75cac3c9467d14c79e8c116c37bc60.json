@@ -1,0 +1,30 @@
+{
+  "id": "promotion-fixer-closes-pinned",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/rg-fix-contract-fixers",
+  "behaviour": "A green dev gate run closes a fixer that carries the regression contract only when a commit on dev since its red run pins the failure with a test: a commit naming the fixer or its issue adds or changes a test, or the failing unit test itself changed. Without one the fixer stays open, keeps its held cause and says which test is missing. A lint finding, a Sonar finding and a job no runner took close without a new test and say why. Fixers filed before the contract close as before, and no release waits on a fixer.",
+  "seam": "scripts.swarm.promotion_watch.refresh over a red and a green run, with scripts.swarm.fixer_pin.Pins",
+  "tests": [
+    "tests/swarm/test_fixer_pin.py::test_a_finding_of_a_standing_check_or_an_untaken_job_closes_without_a_test_and_says_why",
+    "tests/swarm/test_fixer_pin.py::test_lost_coverage_and_every_other_kind_stay_open_without_a_test",
+    "tests/swarm/test_fixer_pin.py::test_a_green_run_leaves_a_fixer_whose_commit_added_no_test_open_and_names_the_test",
+    "tests/swarm/test_fixer_pin.py::test_a_red_run_on_the_cause_of_a_fixer_left_open_files_no_second_one",
+    "tests/swarm/test_fixer_pin.py::test_a_green_run_closes_a_fixer_whose_commit_changed_a_test",
+    "tests/swarm/test_fixer_pin.py::test_a_test_changed_before_the_red_run_pins_nothing",
+    "tests/swarm/test_fixer_pin.py::test_a_commit_of_another_task_pins_a_failed_unit_test_only_by_changing_that_test",
+    "tests/swarm/test_fixer_pin.py::test_a_fixer_filed_before_the_contract_closes_without_a_test_and_reads_no_commit",
+    "tests/swarm/test_fixer_pin.py::test_a_failed_read_closes_no_fixer_and_the_run_is_judged_again_at_most_three_passes",
+    "tests/swarm/test_fixer_pin.py::test_a_run_read_after_a_failed_pass_closes_its_pinned_fixer",
+    "tests/swarm/test_fixer_pin.py::test_the_commits_are_read_once_for_all_fixers_and_no_further_than_the_bound",
+    "tests/swarm/test_fixer_pin.py::test_a_red_run_then_green_runs_close_the_fixer_only_once_a_test_landed",
+    "tests/test_fixer_pinned_check.py::test_the_fresh_check_passes_on_this_code_and_fails_once_every_or_no_fixer_closes",
+    "tests/swarm/test_fixer_pin.py::test_two_failed_tests_of_one_file_read_its_commits_once"
+  ],
+  "semgrep_rule": "promotion-fixer-closes-pinned",
+  "smoke": [
+    "tests/swarm/test_fixer_pin.py::test_a_red_run_then_green_runs_close_the_fixer_only_once_a_test_landed"
+  ],
+  "regression": [
+    "tests/swarm/test_fixer_pin.py::test_a_green_run_leaves_a_fixer_whose_commit_added_no_test_open_and_names_the_test"
+  ]
+}

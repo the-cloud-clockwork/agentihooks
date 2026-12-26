@@ -14,6 +14,11 @@ cleanup() {
     kubectl logs deployment/hive-join --tail=100 > "$out/join.txt" 2>&1 || true
     kubectl logs deployment/hive-join --previous --tail=100 > "$out/previous-join.txt" 2>&1 || true
   fi
+  if [[ "$status" != 0 && ${cluster_ready:-false} != true ]]; then
+    timeout 60 python3 -m scripts.cluster_log < "$out/cluster.log" > "$out/cluster.txt" || echo "the log of the cluster start could not be saved" >&2
+    { timeout 20 docker logs "$cluster-control-plane" || true; timeout 40 docker exec "$cluster-control-plane" journalctl --no-pager || true; } 2>&1 \
+      | timeout 100 python3 -m scripts.cluster_log > "$out/node.txt" || echo "the log of the cluster node could not be saved" >&2
+  fi
   kill ${init_pid:-} ${tools_pid:-} ${browser_pid:-} 2>/dev/null || true
   if [[ ${HIVE_REGISTRY_KEEP:-false} != true ]]; then
     docker rm -f "$cluster-registry" >/dev/null 2>&1 || true
@@ -24,7 +29,7 @@ trap cleanup EXIT
 docker run -d --name "$cluster-registry" -p 127.0.0.1:5001:5000 mirror.gcr.io/library/registry:2 >/dev/null
 printf '%s\n' "$cluster-registry" > "$out/registry.txt"
 {
-  kind create cluster --name "$cluster" --image mirror.gcr.io/kindest/node:v1.37.0 --wait 120s
+  kind create cluster --name "$cluster" --image mirror.gcr.io/kindest/node:v1.37.0 --wait 120s --retain
   docker network connect kind "$cluster-registry"
   docker exec "$cluster-control-plane" mkdir -p /etc/containerd/certs.d/localhost:5001
   printf '[host."http://%s:5000"]\n' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml
@@ -78,6 +83,7 @@ docker buildx build -f deploy/worker/Dockerfile --build-arg WORKER_IMAGE="$worke
 docker buildx imagetools inspect "$image" > "$out/image.txt"
 printf 'worker_hive_image_build_seconds=%s\nworker_base=%s\n' "$((SECONDS - build_started))" "$worker_base" | tee "$out/build.txt"
 wait "$cluster_pid"
+cluster_ready=true
 in_pod() {
   kubectl run "$1" --image="$image" --restart=Never --attach --rm --quiet --pod-running-timeout=120s --overrides="$(python3 -c '
 import json, sys

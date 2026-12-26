@@ -33,8 +33,19 @@ covered() {
   done
 }
 
+pack() {
+  local sum=""
+  read -r sum < "$CI_LAB_RULE_PACKS/$1" || true
+  if [[ -z "$sum" ]] || ! sha256sum --check --status <<< "$sum  $CI_LAB_RULE_PACKS/$sum.yml"; then
+    echo "The node cache holds no whole Semgrep rule pack p/$1 under $CI_LAB_RULE_PACKS" >&2
+    return 1
+  fi
+  echo "Rule pack p/$1 from the node cache: $sum" >&2
+  echo "$CI_LAB_RULE_PACKS/$sum.yml"
+}
+
 baseline() {
-  local config rule listed changed code=0 args=() helpers=() late=() report="$RUNNER_TEMP/semgrep.json"
+  local config rule folder listed changed code=0 args=() helpers=() late=() report="$RUNNER_TEMP/semgrep.json"
   listed="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../../scripts/ci_test_helpers.py" .)"
   [[ -z "$listed" ]] || mapfile -t helpers <<< "$listed"
   echo "CI helpers listed under tests: ${#helpers[@]}: ${helpers[*]}"
@@ -42,9 +53,17 @@ baseline() {
   if ((${#helpers[@]})); then changed="$(git diff --name-only "$BASE" -- "${helpers[@]}")"; fi
   helpers=()
   [[ -z "$changed" ]] || mapfile -t helpers <<< "$changed"
-  for config in $CONFIGS; do args+=(--config "$config"); done
+  for config in $CONFIGS; do
+    if [[ -n "${CI_LAB_RULE_PACKS:-}" && "$config" == p/* ]]; then config="$(pack "${config#p/}")" || return 1; fi
+    args+=(--config "$config")
+  done
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
+  if [[ -n "${CI_LAB_RULE_PACKS:-}" ]]; then
+    folder="${CI_LAB_RULE_PACKS#/}"
+    folder="${folder//\//.}"
+    for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "${folder//[^a-zA-Z0-9._-]/}.$rule"); done
+  fi
   scan() {
     semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report" "$@"
   }

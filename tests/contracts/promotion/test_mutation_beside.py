@@ -14,21 +14,12 @@ from scripts import ci_wiring
 from scripts.ci_budget import GATE
 from scripts.ci_mutation import beside
 from scripts.swarm import dev_red, promotion_watch
+from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
-JOBS = {
-    "mutation-stats-seed",
-    "mutation-plan",
-    "mutation-stats",
-    "mutation-refine",
-    "mutation-probe",
-    "mutation-replan",
-    "mutation-shard",
-    "mutation",
-}
-NEEDED = {"mutation-plan", "mutation-stats", "mutation"}
+JOBS = {"mutation-start"}
 READY = "promotion-ready"
 GRADED = "gate-required"
 SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind"}
@@ -77,7 +68,7 @@ def test_gate_required_neither_needs_nor_reads_the_mutation_jobs() -> None:
     assert env["MUTATION"] == "false"
     assert "INLINE" not in env
     declared = json.loads((ROOT / ci_wiring.CONFIG).read_text())["not_gates"]
-    assert {f"test.yml/{name}" for name in NEEDED} <= set(declared)
+    assert not [key for key in declared if key.startswith("test.yml/mutation")]
 
 
 @pytest.mark.feature("mutation-beside-release")
@@ -105,14 +96,13 @@ def test_the_promotion_script_and_the_watches_name_the_same_jobs() -> None:
         ["node", "-p", f"JSON.stringify(require({script}).EXEMPT)"], capture_output=True, text=True, check=True
     )
     assert set(json.loads(listed.stdout)) == JOBS | {"test-summary"}
-    assert set(dev_red.BESIDE) == JOBS
+    assert set(dev_red.BESIDE) == JOBS | set(mutation_run.JOBS)
 
 
 @pytest.mark.feature("mutation-beside-release")
 def test_the_mutation_jobs_keep_their_colour() -> None:
-    jobs = workflow()
-    for name in JOBS:
-        assert "continue-on-error" not in jobs[name]
+    for job in (workflow()["mutation-start"], *mutation_run.jobs().values()):
+        assert "continue-on-error" not in job
     assert ci_wiring.check(ci_wiring.load(ROOT), json.loads((ROOT / ci_wiring.CONFIG).read_text())) == []
 
 

@@ -509,6 +509,37 @@ def test_amygdala_user_prompt_dispatch(enabled, monkeypatch):
         check.assert_not_called()
 
 
+@pytest.mark.feature("guard-refusal-record")
+def test_a_handler_json_decode_error_after_a_valid_payload_is_recorded_under_its_session(monkeypatch, tmp_path):
+    import io
+    from unittest.mock import Mock
+
+    from hooks import hook_manager
+
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(hook_manager.os, "_exit", Mock())
+    payload = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "Bash",
+        "tool_input": {"command": "echo hi"},
+        "session_id": "real-session",
+    }
+    monkeypatch.setattr(hook_manager.sys, "stdin", io.StringIO(json.dumps(payload)))
+
+    def _boom(_payload):
+        raise json.JSONDecodeError("bad", "doc", 0)
+
+    monkeypatch.setattr(hook_manager, "EVENT_HANDLERS", {**hook_manager.EVENT_HANDLERS, "PreToolUse": _boom})
+
+    hook_manager.main()
+
+    refusals = Path(tmp_path) / "refusals"
+    assert not (refusals / "unknown.jsonl").exists()
+    [line] = (refusals / "real-session.jsonl").read_text().splitlines()
+    row = json.loads(line)
+    assert row["event"] == "PreToolUse"
+
+
 class TestBlockActionIntegration:
     """Integration tests: BlockAction propagates through main() with exit 2."""
 
@@ -566,6 +597,25 @@ class TestBlockActionIntegration:
         row = json.loads(line)
         assert (row["event"], row["tool"]) == ("PreToolUse", "Bash")
         assert row["guard"].startswith("hook_manager.")
+        assert row["text"].startswith("BLOCKED")
+
+    @pytest.mark.feature("guard-refusal-record")
+    def test_a_copilot_batchs_second_call_is_recorded_under_its_own_payload(self):
+        key = "AKIA" + "IOSFODNN7EXAMPLE"
+        payload = {
+            **self._bash_payload("echo hi"),
+            "session_id": "call-one",
+            "copilot_extra_tool_calls": [
+                {"session_id": "call-two", "tool_input": {"command": f"echo 'KEY={key}' > /tmp/.env"}}
+            ],
+        }
+        result = self._run(payload)
+        assert result.returncode == 2
+        refusals = Path(self._empty_home) / "refusals"
+        assert not (refusals / "call-one.jsonl").exists()
+        [line] = (refusals / "call-two.jsonl").read_text().splitlines()
+        row = json.loads(line)
+        assert row["tool"] == "Bash"
         assert row["text"].startswith("BLOCKED")
 
     def test_bash_inline_secret_exits_0(self):

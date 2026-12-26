@@ -18,7 +18,9 @@ TAG = {"event_name": "release", "ref": "refs/tags/v2.9.1", "run_id": 1000}
 WORKER = "registry/agentihooks-worker"
 SWARM = "ghcr.io/the-cloud-clockwork/agentihooks-swarm"
 LAB = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
+HIVE = "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker"
 RELEASE_JOBS = {
+    HIVE: ("swarm-node-image.yml", "hive"),
     LAB: ("ci-lab-image.yml", "image"),
     WORKER: ("swarm-node-image.yml", "release"),
     SWARM: ("swarm-image.yml", "release"),
@@ -179,7 +181,11 @@ def _fakes(
     (tools / "docker").write_text(
         "#!/usr/bin/env bash\n"
         'printf "docker %s\\n" "$*" >> "$COMMAND_LOG"\n'
-        '[[ "$1" != tag && "$1" != push ]] || exit 0\n'
+        '[[ "$1" != tag && "$1" != build && "$1" != run ]] || exit 0\n'
+        'if [[ "$1" == push ]]; then\n'
+        '  [[ -f "$REGISTRY/${2##*:}" ]] || printf "built %s" "${2##*:}" > "$REGISTRY/${2##*:}"\n'
+        "  exit 0\n"
+        "fi\n"
         '[[ "$1 $2" == "buildx imagetools" ]] || exit 2\n'
         'if [[ "$3" == inspect ]]; then\n'
         '  image="${*: -1}"\n'
@@ -242,7 +248,8 @@ def _tags(registry: Path) -> dict[str, str]:
 def _release_step(image: str) -> str:
     workflow, job = RELEASE_JOBS[image]
     steps = _load(workflow)["jobs"][job]["steps"]
-    [run] = [step["run"] for step in steps if "/release.sh " in step.get("run", "")]
+    scripts = ("/release.sh ", "/release-hive.sh ")
+    [run] = [step["run"] for step in steps if any(script in step.get("run", "") for script in scripts)]
     return run
 
 
@@ -309,6 +316,29 @@ def test_the_swarm_release_tag_ends_on_the_newer_release_when_two_runs_overlap(
 ) -> None:
     left = _overlapping_releases(tmp_path, SWARM, first, rival, before)
     assert left == {**SEEDED, "2.1.7": "d7", "2.1.8": "d8", "release": "d8"}
+
+
+@pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
+@pytest.mark.parametrize(("first", "rival", "before"), OVERLAPS)
+def test_the_hive_release_tag_ends_on_the_newer_release_when_two_runs_overlap(
+    tmp_path: Path, first: str, rival: str, before: str
+) -> None:
+    left = _overlapping_releases(tmp_path, HIVE, first, rival, before)
+    assert left["release"] == left["2.1.8"] != left["2.1.7"]
+
+
+@pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")
+def test_a_hive_release_whose_tag_never_moves_fails_and_its_rerun_repairs_it_without_building(tmp_path: Path) -> None:
+    registry, env = _fakes(tmp_path, "v2.1.6 v2.1.7", {"2.1.6": "d6", "release": "d6"})
+    stuck = _release_step_run(HIVE, {**env, "FAKE_STUCK": "release"}, "v2.1.7")
+    assert stuck.returncode == 1
+    assert f"{HIVE}:release does not hold v2.1.7 after 5 moves" in stuck.stderr
+    built = _tags(registry)["2.1.7"]
+    assert _tags(registry)["release"] == "d6"
+    rerun = _release_step_run(HIVE, env, "v2.1.7")
+    assert rerun.returncode == 0, rerun.stderr
+    assert _tags(registry)["release"] == _tags(registry)["2.1.7"] == built
+    assert (tmp_path / "commands").read_text().count("docker build ") == 1
 
 
 @pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")

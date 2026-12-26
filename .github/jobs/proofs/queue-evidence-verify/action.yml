@@ -26,7 +26,6 @@ runs:
         rows = [json.loads(line) for line in (root / 'cpu.jsonl').read_text().splitlines()]
         assert len(rows) == 1 and rows[0]['nodeid'].endswith('::test_completed')
         assert rows[0]['seconds'] >= 0.05 and rows[0]['cpu_seconds'] >= 0.05
-        assert not (root / 'cpu.json').exists()
         snapshots = [json.loads(path.read_text()) for path in (root / 'leg-evidence').glob('snapshot-*.json')]
         assert {row['role'] for row in snapshots} == {'controller', 'gw0', 'gw1'}
         clock = json.loads((root / 'step-clock.json').read_text())

@@ -2,7 +2,7 @@
   "id": "mutation-gate-keeps-results",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-rmb-kept-verdicts",
-  "behaviour": "The release gate on dev keeps the raw rows of every completely graded file under a key of the file, its changed lines, its selected tests with their helpers and conftests, the grading modules, the dependency files, the mutmut version and the Python version. The next gate mutates no file whose key still matches, plans the others by fewest selected tests until its shards or statistics parts are full, names the rest as left for the next gate and stays red while one is left. Survivors, lost shards and unsettled mutants stay red, only finished runs on dev are read, and every other run behaves as before.",
+  "behaviour": "The release gate on dev keeps the raw rows of every completely graded file under a key of the file, its changed lines, its selected tests with their helpers and conftests, the grading modules, the dependency files, the mutmut version and the Python version. The next gate mutates no file whose key still matches, plans the others by fewest selected tests until its shards or statistics parts are full, names the rest as left for the next gate and stays red while one is left. Survivors, lost shards and unsettled mutants stay red, only finished runs on dev are read, and every other run behaves as before. The closing report names each planned file a lost or short shard left without all its rows, and the reason.",
   "seam": "scripts.ci_mutation.plan.main, scripts.ci_mutation.runner.run_gate, scripts.ci_mutation.merge.main and scripts.ci_mutation.kept over a faked GitHub API",
   "tests": [
     "tests/test_ci_mutation_kept.py::test_a_second_gate_grades_only_the_files_the_first_one_left",
@@ -31,6 +31,17 @@
     "tests/test_ci_mutation_kept.py::test_a_run_without_the_switch_keeps_nothing_and_plans_every_file",
     "tests/test_ci_mutation_kept.py::test_only_the_gate_on_dev_plans_with_kept_results",
     "tests/test_ci_mutation_kept.py::test_a_red_gate_uploads_the_kept_files",
-    "tests/swarm/test_fresh_checks.py::test_the_kept_results_check_fails_once_a_kept_file_is_planned_again"
+    "tests/swarm/test_fresh_checks.py::test_the_kept_results_check_fails_once_a_kept_file_is_planned_again",
+    "tests/test_ci_mutation_kept.py::test_an_import_loads_its_packages_and_a_relative_one_starts_at_the_folder_of_its_file",
+    "tests/test_ci_mutation_kept.py::test_files_that_import_each_other_are_each_named_once",
+    "tests/test_ci_mutation_kept.py::test_a_hook_module_the_grading_code_loads_and_the_name_of_the_mutation_tool_are_in_the_key",
+    "tests/test_ci_mutation_kept.py::test_a_record_with_an_unsettled_row_is_refused_with_its_reason",
+    "tests/test_ci_mutation_kept.py::test_a_shard_records_the_keys_the_kept_files_and_the_rows_each_owes",
+    "tests/test_ci_mutation_kept.py::test_a_note_tells_a_kept_file_from_one_without_functions",
+    "tests/test_ci_mutation_kept.py::test_the_merge_counts_the_files_kept_graded_left_and_not_completely_graded",
+    "tests/test_ci_mutation_kept.py::test_a_gate_without_any_report_names_every_file_it_planned_and_left",
+    "tests/test_ci_mutation_kept.py::test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard",
+    "tests/test_ci_mutation_kept.py::test_a_file_a_shard_graded_in_part_is_named_with_that_shard",
+    "tests/test_ci_mutation_kept.py::test_the_closing_job_reads_the_plan_before_it_merges"
   ]
 }

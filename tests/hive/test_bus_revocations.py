@@ -31,11 +31,9 @@ class Down:
 
 @pytest.fixture
 def fleet(admin: Any, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    copies: dict[str, Any] = {
-        bucket: RedisStateStore(fakeredis.FakeRedis(decode_responses=True), bucket) for bucket in both_stores.BUCKETS
-    }
+    copies: dict[str, Any] = {bucket: RedisStateStore(StoreDouble(), bucket) for bucket in both_stores.BUCKETS}
     world = SimpleNamespace(redis=admin, signer=signer, signed=True, push=nats_grant.push)
     monkeypatch.delenv(BUS, raising=False)
     monkeypatch.setattr(both_stores, "_PAUSED", {})
@@ -168,10 +166,10 @@ def test_two_revocations_at_once_never_drop_one_another(
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
-def test_a_redis_error_while_the_bus_revocation_is_sent_still_ends_the_redis_login(
+def test_a_store_error_while_the_bus_revocation_is_sent_still_ends_the_login(
     fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as Unreachable
+    from scripts.storage.errors import StoreGone as Unreachable
 
     member = _joined(fleet, "h1")
 

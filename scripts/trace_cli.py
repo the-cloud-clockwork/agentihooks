@@ -168,8 +168,17 @@ def release(argv):
 
 
 def refusals(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="agentihooks trace refusals")
-    parser.add_argument("--hours", type=float, default=0.0)
+    parser = argparse.ArgumentParser(
+        prog="agentihooks trace refusals",
+        description="Each guard that refused a call, how often, and the time of its last refusal.",
+    )
+    parser.add_argument(
+        "--hours",
+        type=float,
+        default=0.0,
+        help="only refusals from the last HOURS hours; 0, the default, means every row still kept"
+        " (rows are pruned 14 days after their session ends)",
+    )
     args = parser.parse_args(argv)
     found = refusal_trace.counts(refusal_trace.hours_ago(args.hours) if args.hours else "")
     for guard, seen in sorted(found.items(), key=lambda item: (-item[1]["count"], item[0])):

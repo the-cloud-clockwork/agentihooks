@@ -17,19 +17,21 @@ bypass from that mode.
 `main-prod-lockdown.json` protects `main` with the same three rules, a pull
 request rule and the required check `Gate — Required`, and has no bypass
 actors. The check must come from the `tcc-main-ci` App, `integration_id`
-5243008, which the promotion workflow reports on the snapshot commit it opens
-as the promotion pull request head, so promotion cannot merge with the grade
-missing, pending or red. `python -m scripts.ci_wiring` is red unless that
-grade has exactly one producer.
+5243008. The CI lab posts it on the snapshot commit the promotion workflow
+opens as the promotion pull request head, so promotion cannot merge with the
+grade missing, pending or red. The lab is its only producer;
+`python -m scripts.ci_wiring` is red with two producers or none.
 
 The two dev files and `main-prod-lockdown.json` are frozen gate files: announce
 the new bytes with `python -m scripts.ci_frozen announce`, then land them.
 
-The antoncore `Organization secrets and dev rulesets` workflow applies these
-files and reads them back. It is disabled since 14 December 2026. Its
-reconcile script still demands a required check in `dev-no-delete.json` and
-stops before it writes the dev rules when there is none, so it needs its own
-change before it is enabled again.
+The antoncore `Organization secrets and dev rulesets` workflow is disabled
+since 14 December 2026. Of these files it applies only
+`main-prod-lockdown.json` and reads it back; it leaves the two dev files out.
+Its reconcile script accepts the agentihooks `dev-no-delete.json` without a
+required check only when it holds exactly the three `dev` rules named above, and
+`dev-history.json` must then hold the same three. It refuses any other dev file
+without a required check before it writes.
 Agents cannot mutate remote rulesets.
 
 Verify the effective rules and bypass lists:

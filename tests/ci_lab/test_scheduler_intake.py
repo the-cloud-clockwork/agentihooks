@@ -39,7 +39,7 @@ def head(number: int) -> Delivery:
 
 
 def clock(monkeypatch: pytest.MonkeyPatch, pages: Pages) -> None:
-    monkeypatch.setattr(scheduler, "time", SimpleNamespace(monotonic=lambda: pages.now))
+    monkeypatch.setattr("scripts.ci_lab.inbox.time", SimpleNamespace(monotonic=lambda: pages.now))
 
 
 @pytest.mark.feature("lab-intake-drain")

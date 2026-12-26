@@ -1,0 +1,17 @@
+{
+  "id": "phases-told-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-phase-done-one-notice",
+  "behaviour": "Phases the tick marks done are told to the front door master in one information message, sent ten minutes after the first of them closed, with their count and at most ten names. A phase under an operator order or with more than one task is always named, a phase made only to plan one thin task sends nothing, and a phase reopened before the message is left out of it. The fresh session check phases-told-together plays that on the installed code.",
+  "seam": "scripts.swarm.cli._phase_steps through scripts.swarm.phases.apply_change and scripts.swarm.phases.tell_done",
+  "tests": [
+    "tests/swarm/test_phase_notice.py::test_thirty_phases_closed_in_one_pass_are_told_in_one_message_with_ten_names",
+    "tests/swarm/test_phase_notice.py::test_a_phase_closed_within_ten_minutes_joins_the_message_and_a_later_one_gets_its_own",
+    "tests/swarm/test_phase_notice.py::test_an_ordered_phase_and_every_phase_of_several_tasks_are_named_before_the_rest",
+    "tests/swarm/test_phase_notice.py::test_a_phase_made_to_plan_one_thin_task_sends_nothing_unless_it_is_ordered",
+    "tests/swarm/test_phase_notice.py::test_a_phase_reopened_before_the_message_is_left_out_of_it",
+    "tests/swarm/test_phase_notice.py::test_a_pass_that_ends_between_the_send_and_the_clean_up_sends_no_second_message",
+    "tests/swarm/test_phase_notice.py::test_the_message_asks_for_no_work_and_a_swarm_with_no_closed_phase_keeps_nothing",
+    "tests/swarm/test_phase_notice.py::test_the_fresh_session_check_fails_once_a_phase_is_told_at_once"
+  ]
+}

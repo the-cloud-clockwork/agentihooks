@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_admission.py::test_pull_request_selection_waits_for_each_cheap_check[scripts.ci_changelog_fragments]": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

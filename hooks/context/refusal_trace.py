@@ -40,6 +40,10 @@ def begin(payload: dict[str, Any]) -> None:
 
 
 def _write(payload: dict[str, Any], guard: str, event: str, step: str, reason: object) -> None:
+    from scripts.swarm import hook_process
+
+    if not hook_process.active:
+        return
     try:
         from hooks.secrets import redact
 
@@ -85,9 +89,9 @@ def _never_stops() -> Generator[None, None, None]:
         logger.exception("refusal trace record failed")
 
 
-def condition(payload: dict[str, Any], label: str, step: str, reason: object, decision: str = "deny") -> None:
-    """A condition file answered; only a deny is a refusal."""
-    if decision != "deny":
+def condition(payload: dict[str, Any], label: str, step: str, reason: object, *, refuses: bool = True) -> None:
+    """A condition file answered; only an answer that will really stop or change something is a refusal."""
+    if not refuses:
         return
     _event["carried"] = True
     with _never_stops():
@@ -100,6 +104,12 @@ def block(event: str, error: BaseException) -> None:
         with _never_stops():
             _write(_event["payload"], _raised_in(error), event, "", error)
     _event["left"] = True
+
+
+def unparsed(reason: str, payload: dict[str, Any], event: str) -> None:
+    """A payload that could not be parsed but named a tool-permission event, denied before any event began."""
+    with _never_stops():
+        _write(payload, _named(sys._getframe(1).f_code), event, "", reason)  # pyright: ignore[reportPrivateUsage]
 
 
 def decision(event: str, decision: str | None, reason: str) -> None:

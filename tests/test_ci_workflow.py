@@ -16,7 +16,7 @@ import yaml
 from _pytest.config import default_plugins
 
 from scripts import ci_gate_queue
-from tests import refresh_durations
+from tests import mutation_run, refresh_durations
 from tests.carried_jobs import carried
 from tests.helpers.workflow_yaml import load_yaml
 from tests.records_limit import on_records
@@ -154,9 +154,14 @@ def test_lint_setup_python_caches_pip_keyed_on_pyproject():
     assert step["env"]["SEGMENT_DOWNLOAD_TIMEOUT_MINS"] == "1"
 
 
+def test_lint_actions_sets_up_python_without_a_package_cache() -> None:
+    (step,) = _setup_python_steps("lint-actions")
+    assert step["with"] == {"python-version": "3.12"}
+
+
 def _tests_workflow_steps() -> list[dict]:
-    workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
-    steps = [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
+    jobs = {**load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"], **mutation_run.jobs()}
+    steps = [step for job in jobs.values() for step in job.get("steps", [])]
     actions = {
         step["uses"].split(".github/actions/")[1] for step in steps if ".github/actions/" in step.get("uses", "")
     }
@@ -790,14 +795,8 @@ def test_queued_merges_select_artifact_checks_against_the_queue_base():
     )
 
 
-def _mutation_workflow():
-    separate = _ROOT / ".github/workflows/mutation.yml"
-    path = separate if separate.is_file() else _ROOT / ".github/workflows/test.yml"
-    return load_yaml(path)
-
-
 def test_mutation_job_installs_chromium_before_mutating():
-    steps = _mutation_workflow()["jobs"]["mutation-shard"]["steps"]
+    steps = mutation_run.jobs()["mutation-shard"]["steps"]
     names = [s.get("name") for s in steps]
     install = _browser_install(steps)
     assert install["name"] == "Install the browser that page tests drive"
@@ -807,14 +806,14 @@ def test_mutation_job_installs_chromium_before_mutating():
 
 
 def test_mutation_browser_setup_is_selected_bounded_and_reports_failure():
-    steps = _mutation_workflow()["jobs"]["mutation-shard"]["steps"]
+    steps = mutation_run.jobs()["mutation-shard"]["steps"]
     names = [step.get("name") for step in steps]
     assert "Select mutation tests before browser setup" not in names
     install = names.index("Install the browser that page tests drive")
     assert steps[install]["if"] == "needs.mutation-plan.outputs.browser == 'true'"
     assert steps[install]["id"] == "browser"
     assert steps[install]["timeout-minutes"] == 6
-    job = _mutation_workflow()["jobs"]["mutation-shard"]
+    job = mutation_run.jobs()["mutation-shard"]
     assert job["env"]["PLAYWRIGHT_BROWSERS_PATH"] == "${{ github.workspace }}/.playwright"
     selection = next(step for step in steps if step.get("name") == "Download planned mutation test selection")
     assert selection["with"]["name"] == "mutation-selection"
@@ -826,7 +825,7 @@ def test_mutation_browser_setup_is_selected_bounded_and_reports_failure():
 
 
 def test_mutation_browser_dependencies_use_the_responsive_mirror():
-    steps = _mutation_workflow()["jobs"]["mutation-shard"]["steps"]
+    steps = mutation_run.jobs()["mutation-shard"]["steps"]
     setup = _browser_setup_steps(steps)
     mirror = next(step for step in setup if step.get("name") == "Use the Ubuntu archive for browser dependencies")
     install = _browser_install(setup)
@@ -1011,11 +1010,7 @@ def _workflow() -> dict:
 def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission", "queue-order"],
-        ["select", "reuse", "admission", "queue-order"],
-        ["test-count", "select", "reuse", "admission", "queue-order"],
-    )
+    assert jobs["split"]["needs"] == ["admission", "queue-order"]
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
@@ -1145,26 +1140,18 @@ def _await_steps():
     return load_yaml(_ROOT / ".github/actions/await-download/action.yml")["runs"]["steps"]
 
 
-def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token() -> None:
+def test_a_split_downloads_the_collection_before_it_adopts_the_dev_durations() -> None:
     jobs = _workflow()["jobs"]
     steps = jobs["split"]["steps"]
     guard = next(step for step in steps if step.get("name") == "Require successful early collection")
     download = next(step for step in steps if step.get("name") == "Download the early collection")
-    fork = next(step for step in steps if step.get("name") == "Wait for the early collection on a fork")
     upload = next(step for step in jobs["collect"]["steps"] if step.get("name") == "Upload the early collection")
     mint = next(step for step in steps if step.get("id") == "app-token")
     same = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-    assert mint["if"] == guard["if"] == same
-    assert fork["if"] == (
-        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
-    )
-    assert fork["uses"] == "./.github/actions/await-download"
-    assert fork["with"] == {"name": upload["with"]["name"]}
-    assert (
-        steps.index(download)
-        < steps.index(fork)
-        < steps.index(next(step for step in steps if step.get("name") == "Adopt latest dev durations"))
-    )
+    assert mint["if"] == guard["if"] == download["if"] == same
+    assert download["with"]["name"] == upload["with"]["name"]
+    adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
+    assert steps.index(guard) < steps.index(download) < steps.index(adopt)
 
 
 def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):
@@ -1337,7 +1324,7 @@ def test_unit_shards_check_out_full_history_without_old_file_contents():
 
 @pytest.mark.feature("partial-clone-checkout-stall-bound")
 def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_once_in_place() -> None:
-    jobs = _workflow()["jobs"]
+    jobs = {**_workflow()["jobs"], **mutation_run.jobs()}
     checkouts = {
         name: [
             s
@@ -1673,7 +1660,6 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"].split() == [
         "durations.json",
-        "cpu.json",
         "cpu.jsonl",
         "leg-evidence/",
         "durations.sha256",
@@ -2088,9 +2074,9 @@ def test_credential_parameters_have_readable_timing_identifiers():
 
 
 def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     refine, shard, merged = jobs["mutation-refine"], jobs["mutation-shard"], jobs["mutation"]
-    assert refine["needs"] == ["mutation-plan", "mutation-stats", "admission"]
+    assert refine["needs"] == ["mutation-plan", "mutation-stats"]
     assert "needs.mutation-plan.outputs.stats_parts != '[0]'" in refine["if"]
     assert "needs.mutation-plan.outputs.forwarded != 'true'" in refine["if"]
     assert refine["outputs"]["shards"] == "${{ steps.refine.outputs.shards }}"
@@ -2118,8 +2104,6 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
         "mutation-probe",
         "mutation-replan",
         "mutation-shard",
-        "admission",
-        "lab-authority",
     ]
     assert "strategy" not in merged
     steps = {step.get("name"): step for step in merged["steps"]}
@@ -2135,7 +2119,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
 
 
 def test_tests_mutation_carries_kill_memory_to_the_next_plan() -> None:
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     restore = "Restore the tests that killed this branch's earlier mutants"
     key = "mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}"
     prefix = "mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-"
@@ -2159,7 +2143,7 @@ def test_tests_mutation_carries_kill_memory_to_the_next_plan() -> None:
     assert collect["if"] == f"always() && {forwarded}"
     own = '-type f -newer "$RUNNER_TEMP/killers-restored" -exec cp {} .mutation-killers/ \\;'
     assert f"find .mutation-gate -path '*/killers/*' {own}" in collect["run"]
-    source = (_ROOT / ".github/workflows/test.yml").read_text()
+    source = mutation_run.PROOFS.read_text()
     assert "killers" in source and "cp -t" not in source
     upload = shard["Upload the tests that killed mutants"]
     assert upload["if"] == f"always() && {forwarded}"
@@ -2199,22 +2183,20 @@ def test_the_pull_request_tests_run_is_the_only_mutation_source() -> None:
         branches = push.get("branches", ["*"]) if isinstance(push, dict) else ["*"]
         if "scripts.ci_mutation" in path.read_text():
             assert all(branch == "dev" or branch.startswith("diffcheck/") for branch in branches), path.name
-    refine = {step.get("name"): step for step in _mutation_workflow()["jobs"]["mutation-refine"]["steps"]}
+    refine = {step.get("name"): step for step in mutation_run.jobs()["mutation-refine"]["steps"]}
     assert not [name for name in refine if "preflight" in str(name)]
     assert "Waiting for an earlier preflight" not in (_ROOT / ".github/workflows/test.yml").read_text()
     assert not (_ROOT / "scripts/ci_mutation/reuse.py").exists()
 
 
 def test_mutation_job_runs_independently_and_keeps_its_evidence():
-    spec = _mutation_workflow()
-    job = spec["jobs"]["mutation-shard"]
-    assert job["needs"][:6] == [
+    job = mutation_run.jobs()["mutation-shard"]
+    assert job["needs"] == [
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
         "mutation-probe",
         "mutation-replan",
-        "admission",
     ]
     assert job["timeout-minutes"] == 26
     steps = job["steps"]
@@ -2242,7 +2224,7 @@ GRADER_FALLBACK = (
 
 
 def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
-    steps = _mutation_workflow()["jobs"]["mutation-plan"]["steps"]
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
     names = [step.get("name") for step in steps]
     dispatch = steps[names.index("Check out the protected mutation grader")]
     held = steps[names.index("Hold the planned mutation bases to the protected grader")]
@@ -2289,7 +2271,7 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
 def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     job: str, mutate: str, upload: str, guard: str
 ) -> None:
-    steps = _mutation_workflow()["jobs"][job]["steps"]
+    steps = mutation_run.jobs()[job]["steps"]
     names = [step.get("name") for step in steps]
     checkout = steps[names.index("Check out the protected mutation grader")]
     grade = steps[names.index("Grade the shard report from the protected grader")]
@@ -2310,24 +2292,30 @@ def test_mutation_shards_grade_their_rows_with_the_protected_grader(
     assert names.index(checkout["name"]) < names.index(mutate) < names.index(grade["name"]) < names.index(upload)
 
 
+MUTATION_EVENTS = (
+    "((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch')"
+)
+MUTATION_SHARD_RUNS = (
+    "${{ !cancelled() && needs.mutation-plan.result == 'success'"
+    " && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
+    " && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true')"
+    f" && {MUTATION_EVENTS}"
+    " && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped'"
+    " && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true'))"
+    " && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}"
+)
+
+
 def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     plan, mutation = jobs["mutation-plan"], jobs["mutation-shard"]
-    assert plan.get("needs", []) in ([], ["admission"])
-    assert (plan["if"], mutation["if"]) in (
-        (
-            "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-            "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-        ),
-        (
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
-            "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && contains(needs.*.result, 'failure')) && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
-        ),
-    )
+    assert plan["needs"] == []
+    assert plan["if"] == "${{ !cancelled() && inputs.proof == 'mutation-gate' }}"
+    assert mutation["if"] == MUTATION_SHARD_RUNS
     step = next(step for step in plan["steps"] if step.get("id") == "plan")
     assert "if" not in step
     assert step["run"] == (
-        'python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- '
+        'DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- '
         "python -m scripts.ci_mutation." + 'plan --base "$BASE" --repository "$GITHUB_REPOSITORY"'
     )
     assert step["env"] == {
@@ -2367,6 +2355,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     }
     assert mutation["strategy"] == {
         "fail-fast": False,
+        "max-parallel": 8,
         "matrix": {
             "shard": "${{ fromJSON(needs.mutation-replan.outputs.shards || needs.mutation-refine.outputs.shards"
             " || needs.mutation-plan.outputs.shards) }}"
@@ -2384,20 +2373,16 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
 
 
 def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     plan, stats, mutation = jobs["mutation-plan"], jobs["mutation-stats"], jobs["mutation-shard"]
     assert plan["outputs"]["stats_parts"] == "${{ steps.plan.outputs.stats_parts }}"
-    assert stats["needs"] in ("mutation-plan", ["mutation-plan", "admission"])
-    assert (stats["if"], mutation["if"]) in (
-        (
-            "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-            "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-        ),
-        (
-            "${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.collected != 'true' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
-            "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && contains(needs.*.result, 'failure')) && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
-        ),
+    assert stats["needs"] == ["mutation-plan"]
+    assert stats["if"] == (
+        "${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true'"
+        " && needs.mutation-plan.outputs.collected != 'true'"
+        f" && {MUTATION_EVENTS} }}}}"
     )
+    assert mutation["if"] == MUTATION_SHARD_RUNS
     assert stats["strategy"] == {
         "fail-fast": False,
         "max-parallel": 12,
@@ -2437,7 +2422,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
-        and step.get("name") not in ("Restore latest dev durations", "Fetch the old list a test reads")
+        and step.get("name") != "Restore latest dev durations"
         and "actions/checkout@" not in step.get("uses", "")
     ]
     checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]
@@ -2480,14 +2465,14 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
 
 
 def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     stats, mutation = jobs["mutation-stats"], jobs["mutation"]
     single = "needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]'"
     assert (
         "(needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
         in mutation["if"]
     )
-    assert "INLINE" not in jobs["gate-required"]["steps"][-1]["env"]
+    assert "INLINE" not in _workflow()["jobs"]["gate-required"]["steps"][-1]["env"]
     names = [step.get("name") for step in stats["steps"]]
     mutate = stats["steps"][names.index("Mutate the only shard in the statistics job")]
     assert mutate["id"] == "mutate"
@@ -2507,7 +2492,7 @@ def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
 
 
 def test_the_inline_statistics_shard_restores_this_branch_kill_memory_before_it_mutates() -> None:
-    stats = _mutation_workflow()["jobs"]["mutation-stats"]["steps"]
+    stats = mutation_run.jobs()["mutation-stats"]["steps"]
     names = [step.get("name") for step in stats]
     restore = stats[names.index("Restore the tests that killed this branch's earlier mutants")]
     mutate = "Mutate the only shard in the statistics job"
@@ -2522,7 +2507,7 @@ def test_the_inline_statistics_shard_restores_this_branch_kill_memory_before_it_
 
 
 def test_every_pull_request_stats_part_restores_one_merged_cache_saved_once_after_all_parts_finish():
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     skipped = "needs.mutation-plan.outputs.forwarded != 'true'"
     key = "mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}"
     cached = {
@@ -2662,7 +2647,7 @@ def _planner_third_party() -> set[str]:
 
 
 def test_mutation_plan_installs_only_what_the_planner_imports_at_the_project_pins() -> None:
-    plan = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["mutation-plan"]
+    plan = mutation_run.jobs()["mutation-plan"]
     (install,) = [step for step in plan["steps"] if step.get("name") == "Install dependencies"]
     lock = (_ROOT / ".github/test-requirements.lock").read_text().splitlines()
     pinned = dict(line.split(" ", 1)[0].split("==", 1) for line in lock if "==" in line and not line.startswith("#"))
@@ -2676,7 +2661,7 @@ def test_mutation_plan_installs_only_what_the_planner_imports_at_the_project_pin
 
 
 def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> None:
-    jobs = _mutation_workflow()["jobs"]
+    jobs = mutation_run.jobs()
     plan, stats, mutation = jobs["mutation-plan"], jobs["mutation-stats"], jobs["mutation-shard"]
     assert "reused" not in plan["outputs"]
     names = [step.get("name") for step in plan["steps"]]
@@ -2756,7 +2741,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
 
 
 def test_jobs_on_the_pull_request_head_run_local_actions_from_the_workflow_revision() -> None:
-    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
+    jobs = mutation_run.jobs()
     head = "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
     local = {
         name: [step for step in job["steps"] if step.get("uses", "").startswith("./.")]
@@ -2843,7 +2828,7 @@ def test_a_head_that_predates_the_local_actions_gets_them_from_the_workflow_revi
     git("checkout", "-q", "--detach", head)
     assert not (tmp_path / ".github/actions").exists()
 
-    steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["mutation-stats"]["steps"]
+    steps = mutation_run.jobs()["mutation-stats"]["steps"]
     take = next(s for s in steps if s.get("name") == "Take the local actions from the workflow revision")
     run_env = {**env, "GITHUB_SHA": workflow_sha}
     subprocess.run(["bash", "-euo", "pipefail", "-c", take["run"]], cwd=tmp_path, env=run_env, check=True)
@@ -2935,10 +2920,10 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-leg-live-evidence")
 def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
     steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run tests")["run"]
     upload = next(step for step in steps if step.get("name") == "Upload durations")
-    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
-    assert "cpu.json" in upload["with"]["path"].split()
+    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.jsonl " in run
+    assert "cpu.jsonl" in upload["with"]["path"].split()

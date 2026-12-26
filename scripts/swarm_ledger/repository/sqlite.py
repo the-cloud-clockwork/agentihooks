@@ -168,11 +168,6 @@ def assembled(slug: str, rows: dict[str, tuple[Any, ...]], events: list[dict[str
     return state
 
 
-def read_partial(connection: Any, slug: str, keys: tuple) -> dict:
-    """Rows under each key path only, assembled; `_meta.events` is filled from the events table."""
-    return assembled(slug, *fetched(connection, slug, keys))
-
-
 def key_parts(key: str) -> list:
     """`tasks`, `_meta.members` or `tasks/t1` as stored path parts."""
     name, _, item = key.partition("/")
@@ -199,7 +194,7 @@ def read_only(directory):
         connection.close()
 
 
-def read_ledger(directory, slug: str, *keys: str) -> dict | None:
+def read_ledger(directory: object, slug: str, *keys: str) -> dict[str, Any] | None:
     """Named parts of a stored ledger through a read only connection, for hooks; None when it is not stored."""
     with read_only(directory) as connection:
         if connection is None:
@@ -207,9 +202,13 @@ def read_ledger(directory, slug: str, *keys: str) -> dict | None:
         try:
             with connection:
                 connection.execute(BEGIN)
-                return read_partial(connection, slug, tuple(key_parts(key) for key in keys))
-        except (Missing, sqlite3.OperationalError):
+                rows, events = fetched(connection, slug, tuple(key_parts(key) for key in keys))
+        except sqlite3.OperationalError:
             return None
+    try:
+        return assembled(slug, rows, events)
+    except Missing:
+        return None
 
 
 def read_registry(directory, name: str) -> dict:
@@ -296,22 +295,23 @@ def read_slugs(directory) -> list:
             return []
 
 
-def read_ledgers(directory, *keys: str) -> dict:
+def read_ledgers(directory: object, *keys: str) -> dict[str, Any]:
     """One snapshot; a slug whose root row is missing is left out."""
     parts = tuple(key_parts(key) for key in keys)
     with read_only(directory) as connection:
         if connection is None:
             return {}
-        found = {}
         try:
             with connection:
                 connection.execute(BEGIN)
-                for (slug,) in connection.execute(SLUGS).fetchall():
-                    with suppress(Missing):
-                        found[slug] = read_partial(connection, slug, parts)
+                stored = {slug: fetched(connection, slug, parts) for (slug,) in connection.execute(SLUGS).fetchall()}
         except sqlite3.OperationalError:
             return {}
-        return found
+    found: dict[str, Any] = {}
+    for slug, (rows, events) in stored.items():
+        with suppress(Missing):
+            found[slug] = assembled(slug, rows, events)
+    return found
 
 
 def read_document(directory, slug: str) -> dict | None:
@@ -807,7 +807,7 @@ class SQLiteLedgerRepository:
             paths = refresh.changed_paths(connection, slug, since, row[0], CHANGES_KEPT) if known else None
         return row[0], None if paths is None else refresh.part_names(paths)
 
-    def task_rows(self, slug: str, since: tuple | None = None) -> tuple:
+    def task_rows(self, slug: str, since: tuple[Any, ...] | None = None) -> tuple[Any, ...]:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
         write reached; since is a tuple this returned earlier."""
         self._adopt(slug)
@@ -836,7 +836,8 @@ class SQLiteLedgerRepository:
                         built = refresh.build(connection, slug, TASKS_PATH, since[2], refresh.touched(dirty))
                         rows = [item for _, item in built]
                     return row[0], meta, rows
-            return row[0], meta, read_partial(connection, slug, (["tasks"],)).get("tasks") or []
+            stored, events = fetched(connection, slug, (["tasks"],))
+        return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
     def apply_ops(
         self,

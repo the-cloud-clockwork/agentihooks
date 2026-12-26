@@ -714,12 +714,11 @@ def test_main_explain_covers_the_whole_history_for_the_first_release(repo, monke
 
 
 @pytest.mark.feature("changelog-explain-handoff")
-def test_hosted_explain_section_keeps_its_artifact_paths_and_access_secrets() -> None:
+def test_the_explain_section_keeps_its_artifact_paths_and_access_secrets() -> None:
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
     jobs = workflow["jobs"]
     explain = jobs["explain"]
     changelog = jobs["changelog"]
-    assert explain["runs-on"] == "ubuntu-latest"
     assert changelog["needs"] == "explain"
     upload = next(step for step in explain["steps"] if step.get("uses") == "./.github/actions/retry-upload")
     download = next(step for step in changelog["steps"] if step.get("with", {}).get("name") == "changelog-section")

@@ -4,6 +4,8 @@ inputs:
   context:
     required: true
 outputs:
+  authoritative:
+    value: ${{ steps.admitted.outputs.authoritative }}
   matrix:
     value: ${{ steps.matrix.outputs.matrix }}
   scope:
@@ -102,3 +104,7 @@ runs:
       with:
         path: ~/dep-records
         key: ${{ steps.records.outputs.key }}
+    - name: Pass on that the admission put this job on a home machine
+      id: admitted
+      shell: bash -e {0}
+      run: '[[ "$RUNNER_ENVIRONMENT" != self-hosted ]] || echo "authoritative=true" >> "$GITHUB_OUTPUT"'

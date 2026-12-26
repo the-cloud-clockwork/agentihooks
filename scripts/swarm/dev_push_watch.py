@@ -2,8 +2,9 @@
 
 The promotion refresh of the tick calls it. It reads the failed jobs of a round while the round still runs, so a repair
 can join the next one. An error the last finished round already held is not told again. An error in a file that landings
-of the round changed goes to those landings, else to those that changed a module its failure text names, else to every
-landing of the round; the master hears of an error when one of its landings has no live agent or names no task.
+since the last green round changed goes to those landings, else to those that changed a file its failure text names,
+else to every landing since then; the master hears of an error when one of its landings has no live agent or names no
+task.
 
 In the swarm of this repository it also tells the master of each failed antoncore run a schedule started.
 """
@@ -36,6 +37,8 @@ RUNS_JQ = (
 )
 FAILED_JQ = '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | {id, name} | @json'
 LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filename}) | @json"
+SELECT_JQ = '.jobs[] | select(.name | endswith("/ select / execute_job")) | {id} | @json'
+SELECTED = re.compile(r"\bfiles_\d+=(.*)")
 SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
@@ -51,13 +54,15 @@ OUTAGE_LINES = 15
 REFRESH_MS = 120_000
 LOGS_A_PASS = 4
 PATHS_A_PASS = 10
+GREENS_A_PASS = 4
 NAMED = 10
 LOG_TRIES = 3
 KEEP_S = 86_400
 TEXT = (
-    "Dev push round {url} is red on errors it added: {errors}. {why} Repair yours on dev now: no image and no full "
-    "gate comes out until a round is green."
+    "Dev push round {url} is red on errors it added: {errors}. {why}{landed} Repair yours on dev now: no image and no "
+    "full gate comes out until a round is green."
 )
+LANDED = " The landings looked at, cancelled rounds included, likeliest first: {tasks}."
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
 UNNAMED = "a landing that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
@@ -125,29 +130,31 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
 
 
 def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tuple[dict[str, set[str]], list[str]]:
-    """The tasks each commit of the round names, by commit, and the files the round changed; a commit that names no
-    task counts as a landing no agent holds."""
-    found = _read(repo, f"repos/{{owner}}/{{repo}}/compare/{before}...{head}", LANDED_JQ, run)
+    """The tasks each commit since a base names, by commit, and the files changed since; a commit that names no task
+    counts as a landing no agent holds."""
+    asked = f"repos/{{owner}}/{{repo}}/compare/{before}...{head}?per_page=100"
+    found = _read(repo, asked, LANDED_JQ, run, ("--paginate",))
     tasks = {row["sha"]: set(TASK.findall(row["message"])) or {UNNAMED} for row in found if "sha" in row}
     return tasks, [row["filename"] for row in found if "filename" in row]
 
 
 def _named(text: str, files: Iterable[str]) -> list[str]:
-    """The modules among the files that a failure text names, by path or by dotted name."""
+    """The files among the given ones that a failure text names, by path or, for a module, by dotted name."""
     text = CHECKOUT.sub("", text)
-    modules = [path for path in files if "/" in path and path.endswith(".py")]
-    return [
-        path
-        for path in modules
-        if re.search(rf"(?<![\w./-])(?:{re.escape(path)}|{re.escape(path[:-3].replace('/', '.'))})(?!\w)", text)
-    ]
+    known = [path for path in files if "/" in path or not path.endswith(".py")]
+    return [path for path in known if re.search(rf"(?<![\w./-])(?:{_names(path)})(?!\w)", text)]
 
 
-def _suspects(
+def _names(path: str) -> str:
+    dotted = f"|{re.escape(path[:-3].replace('/', '.'))}" if path.endswith(".py") else ""
+    return re.escape(path) + dotted
+
+
+def _pointed(
     repo: str, head: str, errors: dict[str, list[str]], landings: dict[str, set[str]], run: Callable[..., Any]
 ) -> dict[str, set[str]]:
-    """The tasks that can have caused each error, given with the modules its text names: those that changed its file,
-    else those that changed such a module, else every task of the round."""
+    """The tasks each error, given with the files its text names, points at: those that changed its own file, else
+    those that changed such a file."""
     changed: dict[str, set[str]] = {}
 
     def landed(paths: list[str]) -> set[str]:
@@ -161,11 +168,78 @@ def _suspects(
         return {task for path in paths for task in changed[path]}
 
     own = {error: landed(FILE.findall(error.removeprefix("type errors in "))[:1]) for error in errors}
-    everyone = {task for tasks in landings.values() for task in tasks}
-    return {error: own[error] or landed(modules) or everyone for error, modules in errors.items()}
+    return {error: own[error] or landed(files) for error, files in errors.items()}
 
 
-def _tell(mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]]) -> list[str]:
+def _ran(repo: str, green: dict[str, Any], tests: set[str], run: Callable[..., Any]) -> set[str]:
+    """The test files a green round ran, as its selection log lists them; every one when that log cannot be read."""
+    jobs = f"repos/{{owner}}/{{repo}}/actions/runs/{green['id']}/jobs?per_page=100"
+    try:
+        logs = [
+            _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
+            for job in _read(repo, jobs, SELECT_JQ, run, ("--paginate",))
+        ]
+    except dev_red.READ_ERRORS:
+        return tests
+    listed = {unit.split("::")[0] for log in logs for units in SELECTED.findall(log) for unit in units.split()}
+    return tests & listed if logs else tests
+
+
+def _proven(
+    repo: str, greens: list[dict[str, Any]], errors: Iterable[str], run: Callable[..., Any]
+) -> dict[str, list[str]]:
+    """The failed tests by the head of the newest green round that ran their file, else of the last one looked at."""
+    files = {error: error.split("::")[0] for error in errors}
+    proven: dict[str, str] = {}
+    head: str = ""
+    for green in greens[:GREENS_A_PASS]:
+        unproven: set[str] = {file for file in files.values() if file not in proven}
+        if not unproven:
+            break
+        head = str(green["head_sha"])
+        proven.update(dict.fromkeys(_ran(repo, green, unproven, run), head))
+    starts: dict[str, list[str]] = {}
+    for error, file in files.items():
+        starts.setdefault(proven.get(file, head), []).append(error)
+    return starts
+
+
+def _since(
+    repo: str, base: str, head: str, found: dict[str, str], run: Callable[..., Any]
+) -> tuple[dict[str, set[str]], set[str]]:
+    """The tasks each error, given with its failure text, points at among the landings since a base, and every task
+    landed since."""
+    landings, files = _landings(repo, base, head, run)
+    named = {error: _named(text, files) for error, text in found.items()}
+    return _pointed(repo, head, named, landings, run), {task for tasks in landings.values() for task in tasks}
+
+
+def _blame(
+    repo: str, last: dict[str, Any], earlier: list[dict[str, Any]], found: dict[str, str], run: Callable[..., Any]
+) -> tuple[dict[str, set[str]], list[str]]:
+    """The tasks that can have caused each error of a round, given with its failure text, and every task landed since
+    the last green round, those an error points at first. A failed test that points at no landing since then is looked
+    for since the last green round that ran it."""
+    head = last["head_sha"]
+    greens = [before for before in earlier if before["conclusion"] == "success"]
+    start = (greens or earlier[-1:] or [{"head_sha": f"{head}^"}])[0]["head_sha"]
+    pointed, landed = _since(repo, start, head, found, run)
+    suspects = {error: tasks or landed for error, tasks in pointed.items()}
+    everyone = set(landed)
+    lost = [error for error, tasks in pointed.items() if not tasks and "::" in error]
+    for base, errors in _proven(repo, greens, lost, run).items():
+        if base not in ("", start):
+            again, older = _since(repo, base, head, {error: found[error] for error in errors}, run)
+            suspects.update({error: tasks or older for error, tasks in again.items()})
+            pointed.update(again)
+            everyone.update(older)
+    likely = {task for tasks in pointed.values() for task in tasks}
+    return suspects, [*sorted(likely), *sorted(everyone - likely)]
+
+
+def _tell(
+    mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]], landed: Iterable[str] = ()
+) -> list[str]:
     rows = {task["id"]: task for task in doc.get("tasks", [])}
     told: dict[tuple[str, frozenset[str], int], set[str]] = {}
     for error, tasks in suspects.items():
@@ -182,16 +256,19 @@ def _tell(mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[s
         more = f" and {len(listed) - NAMED} more" if len(listed) > NAMED else ""
         names = ", ".join(sorted(tasks)) or "a task"
         why = YOURS.format(tasks=names, count=count) if count else GONE.format(tasks=names)
-        text = TEXT.format(url=last["html_url"], errors=", ".join(listed[:NAMED]) + more, why=why)
+        since = LANDED.format(tasks=", ".join(landed)) if landed else ""
+        named = ", ".join(listed[:NAMED]) + more
+        text = TEXT.format(url=last["html_url"], errors=named, why=why, landed=since)
         digest = sha256("\n".join([*listed, *sorted(tasks)]).encode()).hexdigest()[:16]
         actions += mail.send(f"dev-push-{last['id']}-{address}-{digest}", address, text)
     return actions
 
 
 def _round(
-    slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], before: str, run: Any
+    slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], earlier: list[Any], run: Any
 ) -> tuple[list[str], bool]:
-    """Tell the new errors of a round and say whether the round is finished with every failed job read."""
+    """Tell the new errors of a round, given the rounds before it from the newest, and say whether the round is
+    finished with every failed job read."""
     redis = store.redis
     read, errors = key(slug, f"read:{last['id']}"), key(slug, f"errors:{last['id']}")
     listed = f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100"
@@ -205,10 +282,9 @@ def _round(
     new = sorted(found.keys() - redis.smembers(key(slug, "open")) - redis.smembers(errors))
     actions: list[str] = []
     if new:
-        landings, files = _landings(repo, before, last["head_sha"], run)
-        named = {error: _named(found[error], files) for error in new}
+        suspects, landed = _blame(repo, last, earlier, {error: found[error] for error in new}, run)
         mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
-        actions = _tell(mail, doc, last, _suspects(repo, last["head_sha"], named, landings, run))
+        actions = _tell(mail, doc, last, suspects, landed)
     if now:
         redis.sadd(read, *(str(job["id"]) for job in now))
         redis.expire(read, KEEP_S)
@@ -235,8 +311,7 @@ def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, A
         for at, last in enumerate(rounds):
             if last["id"] <= done or (not done and at < len(rounds) - 1):
                 continue
-            before = rounds[at - 1]["head_sha"] if at else f"{last['head_sha']}^"
-            told, finished = _round(slug, store, doc, repo, last, before, run)
+            told, finished = _round(slug, store, doc, repo, last, rounds[:at][::-1], run)
             actions += told
             if not finished:
                 break

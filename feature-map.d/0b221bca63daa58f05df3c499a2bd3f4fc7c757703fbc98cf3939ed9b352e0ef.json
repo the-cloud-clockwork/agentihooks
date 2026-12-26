@@ -1,0 +1,11 @@
+{
+  "id": "hives-read-ends",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "All message store requests of one read of the hives table share one deadline, which passes before the page asks again. When the first answer is late the page asks once more and shows whichever answer comes first; an answer in time is asked for once.",
+  "seam": "scripts.swarm_ledger.api.hives.view",
+  "tests": [
+    "tests/swarm_ledger/test_hives_api.py::test_every_store_request_of_a_hives_read_ends_before_the_page_asks_again",
+    "tests/swarm_ledger/test_hives_panel.py::test_the_hives_are_asked_for_once_more_only_when_the_first_answer_is_late"
+  ]
+}

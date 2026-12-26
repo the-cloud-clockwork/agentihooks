@@ -188,9 +188,9 @@ agentihooks swarm <slug> set engine=events
    task's `claim_generation` goes up by one.
 2. **Offer.** The hub's `readiness` reactor offers each claimable task of an `events` swarm on every pass. The
    offer is a `task.ready` event, with id `ready:<slug>:<task>:<generation>`, on the lane work queue
-   `swarm.<slug>.ready.<lane>`. The hub offers no event still on the queue, and the bus drops a repeat of the same
-   id that arrives within 120 seconds, so a task whose offer left the queue unclaimed is offered again after that
-   window. Each work queue is its own stream on `agentihooks.queue.<name>`.
+   `swarm.<slug>.ready.<lane>`. The hub offers no event still on the queue, except to move it behind a
+   better one, and the bus drops a repeat of the same id that arrives within 120 seconds, so a task whose offer left
+   the queue unclaimed is offered again after that window. Each work queue is its own stream on `agentihooks.queue.<name>`.
 3. **Pull.** A hive's spoke takes an offer only when it has room. Before it acts, the offer is checked against a
    fresh ledger read: by a master spoke itself, and by the hub when it admits an eng, ci, review or plan offer. The
    hub reads only the task, the rows it names, the running rows, its phase and the ledger overview (the whole
@@ -293,8 +293,11 @@ operator requests into tasks with full specs, rewrite task descriptions, set cap
 talk to agents, and check merged UI work in a real browser, closing the shared browser after.
 
 The master learns what agents do without watching for it: the tick sends it an inbox item for each agent
-follow up, question, blocked task and done task, each phase it ticks or reopens, and each new health finding
-(see [The tick](#the-tick)), and the wake ladder carries every item to it asleep or awake.
+follow up, question, blocked task and done task, each phase it reopens, and each new health finding
+(see [The tick](#the-tick)), and the wake ladder carries every item to it asleep or awake. The phases it ticks are told
+together: one information item goes out on the first tick ten minutes after the first of them closed, with their count
+and at most ten names. A phase under an operator order or with more than one task is always named, a phase made only to
+plan one thin task is not told, and a phase reopened before the item goes out is left out of it.
 
 The master recycles like any agent: at `AGENTIHOOKS_COMPACT_LIMIT` it writes a handoff document and runs
 `agentihooks swarm <id> handoff <doc>`. The next tick retires it and spawns the next master with the document,
@@ -542,35 +545,28 @@ print(m and (m.name, m.execution_id, m.generation, m.started_at))'
 
 ### Interactive masters and Remote Control
 
-Claude masters prefer a valid native claude.ai login at launch and handoff;
-workers retain their token and API routing. Declare the master account and
-optional tier with `agentihooks balance master-account` as described under
-[reserved headroom](load-balancing.md#master-accounts-and-reserved-headroom).
-The declaration alone neither signs in nor enables Remote Control. A master on
-an interactive login has no token to probe; its quota reading comes from its
-own sessions, as described under
+Every Claude master, the front door and each backend seat, runs on a stored claude ai login, at launch, resume and
+handoff. It never runs on a pool token or the API, and no setting turns this off; with no usable login it is refused or
+waits. Workers run on token and API slots, and stop on the account of a live master at 70% of the week left; see
+[reserved headroom](load-balancing.md#master-accounts-and-reserved-headroom). A master on an interactive login has no
+token to probe; its quota reading comes from its own sessions, as described under
 [Quota readings for an interactive master account](load-balancing.md#quota-readings-for-an-interactive-master-account).
 
-A declared master account with 95 percent or more of its week used does not
-take a new master while another Claude account has a free seat: the master
-launches on token routing instead. A master already on the declared account
-gets a quota handoff at the same level, to a free claude.ai master login when one
-has room, otherwise to the open subscription account with the most room, never
-the API.
+All masters of a hive share its current login slot. They keep it until 98% of its week is used, or
+`AGENTIHOOKS_HANDOFF_WEEK_PCT` when that is lower, or until the primary login is down to its reserve. The quota policy
+then hands each seat off, and the successor takes the next numbered slot with room.
 
-For the lead Claude master to start and to appear in the Claude app, the
-operator signs in from their own terminal:
+For the Claude masters to start, and for the front door to appear in the Claude
+app, the operator signs in from their own terminal:
 
 ```bash
 agentihooks claude login --master
 ```
 
-The login is always on for every swarm on the machine. The front door master of
-each swarm uses the one private Claude config home, forces `claudeai` login and receives
-`--remote-control "master 1 · <id>"`. Pool masters and workers do not receive this login or the
-Remote Control flags. A failed private login, conflicting declared master
-account or live login holder refuses this route;
-it does not silently replace the selected private login. See
+The login is always on for every swarm on the machine. Each Claude master forces the `claudeai` login; the front door
+alone also receives `--remote-control "master 1 · <id>"`. Workers receive neither. A slave of a Claude master uses the
+login of its master, or waits. A login that is expired, drained or held is passed over for the next one, and the launch
+is refused when none is left. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
 
@@ -600,82 +596,51 @@ recorded launch decision:
 |---|---|
 | `Remote Control: on (master 1 · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
 | `Remote Control: off (flag), phone access unavailable` | The master did not launch on the master login route. |
-| `Remote Control: off (fallback auth), phone access unavailable` | The master uses subscription token authentication. |
-| `Remote Control: off (gateway), phone access unavailable` | The master uses the API route. |
-| `Remote Control: off (subscription token fallback), phone access unavailable` | The front door master asked for its native login, but the login chain ended on the subscription token fallback, so it launched without Remote Control. The master card shows the same reason. |
-| `master-fallback-auth/<seat>` | An active master wanted interactive authentication but runs on fallback auth: phone access is lost. Returning to interactive auth removes this finding. |
+| `Remote Control: off (gateway), phone access unavailable` | The recorded route of the master is not its claude ai login. |
+| `master-fallback-auth/<seat>` | The record of the front door names another route than its claude ai login: phone access is lost. Hand the seat off; the successor starts on a stored login, which removes this finding. |
 | `master-rc/<seat>` | A Remote Control failure notification was recorded since this master started: phone access is lost even if the launch decision was on. A `Remote Control back on` notification clears the recorded failure. |
 
 Codex masters have no Claude Remote Control decision. These findings report
 lost access; they do not stop the master or change its authentication.
 
-#### Auth fallback and move back
+#### Which login a master starts on
 
-This behavior covers one host: the login probe, the placement and the recorded
-route all belong to the machine running the swarm tick. It applies outside the
-explicitly enabled private login route.
+| Seat | Starts on |
+|---|---|
+| Any Claude master, whatever route its task orders | A stored claude ai login: the hive's current slot, else the next numbered one with room |
+| Slave of a Claude master | The login of its master; it waits while that login is spent or not stored |
+| Codex master and its slave | A Codex account; see [the harness of the master lane](hives.md#the-harness-of-the-master-lane) |
 
-| Master | Tries the login first | Records the desired interactive route |
-|---|---|---|
-| Front door Claude master (seat `master@<id>`, or no seat) with no ordered route | Yes | Yes |
-| Pool Claude master (`master-2@<id>` and later) with no ordered route | Yes | No |
-| Any master whose task orders a route (`route_kind`) | No: the ordered route is used | No |
-| Codex master, or the successor of a Codex master | No | No |
+A login is valid when `claude auth status --text` exits zero and prints `Login method: Claude account`. The check runs
+at every master launch, without `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
+`ANTHROPIC_BASE_URL`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK`, any `AH_CC_TOKEN_<slug>` and
+any `CLAUDE_CODE_USE_*` variable. A login that fails it is passed over and the current slot stays; when it reads
+expired, the front door gets an inbox message that names the slot to sign in again.
 
-A master with no harness set takes the login on Claude. A master whose
-predecessor ran on Codex stays on Codex, unless its profile is Claude only.
+With no usable login a launch on the machine refuses and prints the reason. On hives the master waits, and the wait
+names each login that is at the master floor; see [Backend master seats](hives.md#backend-master-seats). Only the front
+door also starts on a hive that has no login stored, because that start signs one in.
 
-A login is valid when `claude auth status --text` exits zero and prints
-`Login method: Claude account`. The probe runs without the routed credentials:
-`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
-`ANTHROPIC_BASE_URL`, every `AH_CC_TOKEN_<slug>` and every `CLAUDE_CODE_USE_*`
-variable are removed. It runs when the route is chosen at every master spawn,
-including a handoff, a quota handoff and a recycle. A failed, timed out or
-expired check at that point sends the master to fallback placement. A master
-routed to the login is checked once more just before launch; a failure there
-refuses that launch as unavailable, and the
-[master outage](#master-outage-and-promotion) rules bring a master back.
-
-On fallback the master is placed with normal subscription token placement and
-configured API capacity under the
-[live share rules](load-balancing.md#live-share-weight). With the default API
-weight of zero, the order is interactive login, token pool, then API overflow;
-a nonzero weight can select API capacity earlier. The master may use room
-[reserved from workers](load-balancing.md#master-accounts-and-reserved-headroom),
-even when the declared master account is the only account with room. It cannot
-bypass a spent or otherwise ineligible account; if no permitted account has
-room, launch fails.
-
-A quota handoff whose successor finds a valid login skips the quota transfer to
-another token account and launches on the login. Without a valid login, the
-quota handoff moves to another account as for any agent.
-
-The desired route is stored per agent in the swarm's `desired-routes` record,
-outside the agent projection, and in the execution record. A resumed master
-keeps it, each new placement sets it again and dropping the agent removes it.
-The running master never changes credentials: the next handoff or recycle
-checks the login again and returns to it when it is valid, with no operator
-action. That successor launch clears `master-fallback-auth/<seat>`.
-
-Restore phone access after a fallback, in a shell with none of the routed
-credential variables above set:
+A running master never changes credentials. The next handoff or recycle reads the logins again. To give the masters a
+login:
 
 ```bash
-claude auth status --text                 # must print: Login method: Claude account
-claude auth login                         # renew the native login if it is expired
-agentihooks swarm <id> status             # master-fallback-auth/<seat> stays until the next master launch
+agentihooks claude login --master --list   # each stored login, its holder and its usage
+agentihooks claude login --master          # sign in the first empty slot
+agentihooks swarm <id> status              # the master starts at the next tick
 ```
 
-Renew the private login with `agentihooks claude login --master`; see
-[Master claude ai login](../reference/account-login.md#master-claude-ai-login).
+See [Master claude ai login](../reference/account-login.md#master-claude-ai-login).
 
 ### Master outage and promotion
 
-The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item that
-names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A seat is down when its
-master left it, and also when its master was killed in it: a working master past its start deadline (two minutes, or
-the launch budget it carries) whose session no longer runs on this host, or that the report of its own hive leaves
-out. A hive that sends no report never makes a master down.
+The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item
+that names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A revive asked
+while a tick pass still holds the tick lock is kept and served by the next pass, which the controller starts at
+once; the machine tick serves it within its minute. A seat is down when its master left it, and also when its master
+was killed in it: a working master past its start deadline (two minutes, or the launch budget it carries) whose
+session no longer runs on this host, or that the report of its own hive leaves out. A hive that sends no report
+never makes a master down.
 
 When a swarm has had no live master (none whose hook reported) for `AGENTIHOOKS_MASTER_DOWN_MINUTES` (default 5),
 the tick forces a master launch through its own master launch path, even after the startup retry gave up, and
@@ -806,8 +771,8 @@ execution by writing to Redis by hand.
 
 `swarm <id> set masters=N` gives a swarm N master seats: `master@<id>` is the lead, the address every single master
 swarm already uses, then `master-2@<id>` up to `master-N@<id>`. A swarm with no count has one seat and routes as
-before. On hives, only the front door seat `master@<id>` takes the hive's native Claude login; the other seats route
-on subscription or api slots, see [Backend master seats](hives.md#backend-master-seats). Code gives every ledger
+before. Every Claude master seat runs on a claude ai login its hive has stored, and several seats share one; see
+[Backend master seats](hives.md#backend-master-seats). Code gives every ledger
 phase one owning seat and saves the owners per swarm, so a restart reads the same owners. A phase keeps its owner
 while its seat exists, except that a seat add or removal rebalances: an added seat takes the busiest seats' last
 phases up to an even share, a removed seat's phases go to the seats owning fewest, and every other phase keeps its
@@ -859,7 +824,7 @@ never takes a token.
 
 Masters scale with the swarm so no single master drowns in inbox items. Claude and Codex masters behave
 identically: the same seats, pool, channel and duties, and both read the same master role text and swarm-master
-skill. Only a Claude front door takes the claude ai login and Remote Control. A swarm below one step behaves exactly as a single master swarm.
+skill. Every Claude master runs on a stored claude ai login; only the front door gets Remote Control. A swarm below one step behaves exactly as a single master swarm.
 
 - **Sizing.** With no `master-per` rule, the wanted count is one plus the unfinished engineer, CI and planner agents
   divided by `masters-step` (default 12), masters not counted: 0 to 11 agents one master, 12 two, 24 three. Every
@@ -886,8 +851,8 @@ skill. Only a Claude front door takes the claude ai login and Remote Control. A 
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
   operator: it receives page chat and every operator write, holds Priorities and,
-  on a Claude front door, takes the claude ai login and Remote Control; Codex masters take neither. A backend master's page chat write is refused
-  naming the front door, and its launch carries no login route and no Remote Control. The operator reaches a backend
+  on Claude, gets Remote Control. A backend master's page chat write is refused
+  naming the front door, and its launch carries no Remote Control. Codex masters take neither the login nor Remote Control. The operator reaches a backend
   master through its herdr pane, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
   `agentihooks swarm <id> masters-channel read`; only master seats send and read, and engineer, CI and planner
@@ -1169,7 +1134,7 @@ time, in seconds from the retire request to the retirement. Both are written to 
 | The count did not fall when agents finished. | The cool off has not run ten minutes at the lower count, or a rise restarted it. A count falls only past seats whose master has left; a master asked to hand off keeps its seat until it runs `swarm <id> handoff`. |
 | `master-2@<id>` still answers after the step changed. | The cool off has not run ten minutes, the asked master has not handed off yet, the swarm is stopping or stopped and so never shrinks, or a `master-per` rule overrides the step (run `set master-per=off`). |
 | The front door seat never retires. | That is by design: scaling only retires backend seats, highest number first. |
-| The count rose but `master-2@<id>` and up never launch, failing with `account reservation is full` on every tick. | Backend seats picked the front door's native login on a hive; see [Backend master seats](hives.md#backend-master-seats) for the cause and the fix. |
+| The count rose but `master-2@<id>` and up never launch, failing with `account reservation is full` on every tick. | The seats are Codex masters and every Codex account is full, or the controller runs a release from before every Claude master took a stored login; see [Backend master seats](hives.md#backend-master-seats). |
 | `master scale` burns tens of CPU seconds a pass, the steps that take the placement lock wait on it (`spawn` is abandoned at its budget on releases that have it), and one seat's launches all end `account reservation is full` for the same account. | A release without pull request 10731 retries a refused master launch on the same native login until the tick lock goes stale; see [Retry after a full account reservation](hives.md#retry-after-a-full-account-reservation). To find where any step spends its time, see [Profile a step](../reference/tick-engine-steps.md#profile-a-step). |
 
 ### Master inbox pool
@@ -1359,7 +1324,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks ledger time-writes --slug SLUG --as NAME [--count N] TASK` | Measure sequential comment writes to an existing scratch task, each in a fresh process. Prints JSON with process, request and substep wall and CPU, waits, load averages, median and max. Defaults to five real writes; TASK is the bare task id. See [command-line write baselines](../reference/ledger-request-metrics.md#command-line-write-baselines) for configuration, saved results and failure handling. |
 | `agentihooks swarm init NAME [--plan FILE] [--content FILE] [--repo DIR] [--template NAME] [--operator-asked WORDS] [--active] [--timeout SECONDS]` | The one way to create a swarm. NAME is one or two lowercase words joined by a dash and ending in `swarm`, such as `rig-grade-swarm`; it names both the swarm and its ledger. A missing, invalid or taken name is refused with the rule and two suggestions built from the plan title, before anything starts. It then brings up the local swarm stack, NATS with its login, the ledger server and the controller, from the Compose files packaged with agentihooks into `$AGENTIHOOKS_HOME/swarm-stack`. The first run writes `.env` there with a random NATS password, free ledger and NATS ports and `SWARM_IMAGE_TAG=release`, so the stack runs the released swarm image; later runs keep them and the data. `SWARM_COMPOSE_PROJECT` in that `.env` names the Compose project (default `agentihooks-swarm`), so a second stack home, such as a scratch proof, never touches the first. It waits until every service is healthy (default 300 seconds) and the ledger home page answers. A missing Docker, daemon or Compose plugin, an unhealthy service or a silent ledger page is named with its fix and exits 1. Then it creates the ledger and the swarm inside the stack, with the stack's own code, ledger folder and store, so the stack's ledger page serves it: the ledger comes from `--content`, or one automatic phase titled after `--plan` when there is no content, and `sources`, being host paths, stay out of it. In the shared ledger folder only a master seat or the operator may run it, and content with fewer than three phases or tasks needs `--operator-asked` quoting the operator. It never starts the swarm. A stack of an older release that still keeps its keys in its own Redis is refused and left as it was until [they are moved](../getting-started/compose-quick-start.md#move-an-older-stack-off-its-redis). Running it again for the same swarm prints its ledger page and changes nothing; a name held by a swarm on another repository, or by a ledger that is not a swarm's, is refused with the rule and suggestions. Output is coloured on a terminal, plain when piped or with `NO_COLOR`. |
 | `agentihooks swarm names check NAME [--plan FILE]` | Prints `valid: NAME`, or `invalid:` with the reason, the name rule and two free suggestions from the plan title. A name the stack already uses for a swarm, or for a ledger that is not a swarm's, is taken; a swarm ledger left without its swarm stays free so init can finish it. With the stack down only the rule is checked, and the output says so. Exits 1 when invalid. |
-| `agentihooks swarm init --adopt [--no-start]` | Hand the existing shared ledger folder, user and home to the bundle. Refuses, and records nothing, while this host names a Redis of its own. It records `SWARM_ADOPT_LEDGER_DIR`, `SWARM_ADOPT_HOME`, `SWARM_ADOPT_UID`, `SWARM_ADOPT_GID`, `SWARM_ADOPT_CODE` (this agentihooks checkout) and `SWARM_PORT=8765` in the stack `.env`; later runs without `--adopt` keep them, and each `--adopt` run writes them again. While recorded, every stack Compose call adds `deploy/compose/adopt.yaml`, so the `swarm` service runs as that user on the host PID and network namespaces, bound to 127.0.0.1:8765, from that checkout with reload on, against the stack's NATS, and serves the folder at its own path, so every swarm keeps its ledger, inbox items and seats; `ledger serve --ensure` and `--stop` for that folder, and the Doctor and watchdog restarts, go to the bundle `swarm` service (a start also pulls and brings up `api` and `controller` after it, without failing on them; a stop stops only `swarm`) and never restore the legacy `ledger` service of the `agentihooks-ledger` Compose project; and another shared folder is refused by name. It moves no data or seats and activates no hive. Rollback: stop the bundle `swarm` service, move the adoption lines out of the stack `.env`, and run `ledger serve --ensure` to start the legacy service again. Details: [Docker Compose quick start](../getting-started/compose-quick-start.md#adopt-an-existing-workstation-ledger). |
+| `agentihooks swarm init --adopt [--no-start]` | Hand the existing shared ledger folder, user and home to the bundle. Refuses, and records nothing, while the shell or the stack's settings name a Redis with no records store chosen. It records `SWARM_ADOPT_LEDGER_DIR`, `SWARM_ADOPT_HOME`, `SWARM_ADOPT_UID`, `SWARM_ADOPT_GID`, `SWARM_ADOPT_CODE` (this agentihooks checkout) and `SWARM_PORT=8765` in the stack `.env`; later runs without `--adopt` keep them, and each `--adopt` run writes them again. While recorded, every stack Compose call adds `deploy/compose/adopt.yaml`, so the `swarm` service runs as that user on the host PID and network namespaces, bound to 127.0.0.1:8765, from that checkout with reload on, against the stack's NATS, and serves the folder at its own path, so every swarm keeps its ledger, inbox items and seats; `ledger serve --ensure` and `--stop` for that folder, and the Doctor and watchdog restarts, go to the bundle `swarm` service (a start also pulls and brings up `api` and `controller` after it, without failing on them; a stop stops only `swarm`) and never restore the legacy `ledger` service of the `agentihooks-ledger` Compose project; and another shared folder is refused by name. It moves no data or seats and activates no hive. Rollback: stop the bundle `swarm` service, move the adoption lines out of the stack `.env`, and run `ledger serve --ensure` to start the legacy service again. Details: [Docker Compose quick start](../getting-started/compose-quick-start.md#adopt-an-existing-workstation-ledger). |
 | `agentihooks swarm init --no-start` | Check Docker and the Compose plugin, write the stack files, `.env` (adoption included with `--adopt`) and `client.env`, then stop: no service, swarm or ledger is started or created. |
 | `agentihooks swarm list` | One line per swarm: state, caps, agent count, repo. A swarm whose removal stopped part way and left no config is named with the command that finishes it. |
 | `agentihooks swarm tick-watch` | The stale tick watcher, run by its own user service: one inbox alert per stale tick episode to the front door master seat and every live agent seat, a resolved notice when a fresh pass lands, on a workstation a scheduler tick restart and a respawn of an empty front door master while the tick is stale, and in a cluster a placement of an empty front door master (see [Tick heartbeat and stale watcher](#tick-heartbeat-and-stale-watcher)). A swarm whose restore ended part way has no tick to judge: its master seat gets one item a day with the two commands that help. |
@@ -1382,7 +1347,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> close [--note TEXT] [--now]` | Close the ledger, with open tasks, follow ups or questions left or not: write a Summary section into the ledger overview, built from the ledger (merged tasks with their pull request links, tasks still open, follow ups still open, questions unanswered, phases done out of total, `--note` as a plain words paragraph on top), take a snapshot, retire every agent with the master last, put claimed tasks back to open, mark the ledger closed with `closed_at` and leave the swarm stopped. Settings, culture, seats and learned notes stay. While a master is live, `close` (and the ledger page's Close button, which runs the same command) hands the close to it as an inbox item instead; the master writes its paragraph and runs `close --note`. Without a live master, run by the master itself or with `--now`, it closes at once. The page then shows a Closed banner and HOME lists the ledger under Closed. |
 | `agentihooks swarm <id> reopen` | Reopen a closed ledger, retaining its Summary as history and running with the kept settings. A removed swarm is recreated from its newest snapshot. The tick starts a fresh master in the master seat; its prompt carries the summary and asks it to name that summary in its first ledger chat line. Engineers start only for eligible open tasks. The Closed banner and closed HOME card both run this command. A master still retiring must exit first. With no task left to start, the swarm drains and the master stays online. |
 | `agentihooks swarm <id> take-master [--replace]` | Run inside any Claude or Codex session to make it the swarm's master; the `take-master` skill runs it when the operator types "you are the master of ledger <id>". Refuses while another master is live; `--replace` retires that master first, and a dead master record is dropped. A session without `AGENTIHOOKS_AGENT_NAME` is named `master@<code>-<n>` on its session registry record, so `terminate-agent`, the tick and the inbox see it under that name. Like a launched seat, it is refused a recurring session cron and pointed to `agentihooks cron add --seat`. The session occupies the `master@<id>` seat and its agent record keeps the tick from spawning a second master. A closed ledger is reopened and a stopped or stopping swarm set running. Prints the full master priming: seat handoff, culture, recaps, learned notes, ledger summary and standing duties. |
-| `agentihooks swarm <id> master up [--last\|--new\|--replace]` | Run from a plain terminal to bring a master online. Without a flag it shows the last master (name, harness, when it last ran) and asks one question: 1 brings back the last master by reopening its own Claude or Codex conversation (`init-agent --resume`) in the `master@<id>` seat; 2 starts a new master through the tick's launch path, primed with the seat handoff, culture, recaps and learned notes. The last master is the newest master, from the agent registry or the swarm history. When it cannot be resumed (still running, no conversation id, harness not recorded, swarm repo gone, account out of quota, resume did not start) it says why and offers the new master; it never switches silently. An unclear answer is asked again, three tries in all. `--last` and `--new` answer without a prompt; `--last` that cannot resume exits non zero. A saved launch assignment or handoff launch missing a profile, harness, model or effort takes it from the swarm config: the master lane profile (default `master`), the master affinity harness (default claude) and the frontier model at an effort inside the swarm range. A live front door master does not stop it: the new master takes the lowest free master seat (`master-<n>@<id>`) and its own title `master <n> · <id>`, so two masters run side by side on distinct seats. A master seated this way holds no phase until the master seat count reaches its seat. A front door still `starting` or `suspect` is different: a new master starts only in a free seat within the master seat count, else the command exits non zero naming the front door ([A new master beside a starting front door](#a-new-master-beside-a-starting-front-door)). `--replace` (exclusive with `--last` and `--new`) retires the live front door master first and the new one takes `master@<id>`; a front door that will not retire starts nothing. `--last` never resumes onto a live front door: it says why and offers the new master. The master joins the ledger as orchestrator; a closed ledger is reopened and a stopped swarm set paused. Prints the master, pane, seat and choice as JSON; a failed launch prints the reason and exits non zero. |
+| `agentihooks swarm <id> master up [--last\|--new\|--replace]` | Run from a plain terminal to bring a master online. Without a flag it shows the last master (name, harness, when it last ran) and asks one question: 1 brings back the last master by reopening its own Claude or Codex conversation (`init-agent --resume`) in the `master@<id>` seat; 2 starts a new master through the tick's launch path, primed with the seat handoff, culture, recaps and learned notes. The last master is the newest master, from the agent registry or the swarm history. When it cannot be resumed (still running, no conversation id, harness not recorded, swarm repo gone, account out of quota, resume did not start) it says why and offers the new master; it never switches silently. An unclear answer is asked again, three tries in all. `--last` and `--new` answer without a prompt; `--last` that cannot resume exits non zero. A saved launch assignment or handoff launch missing a profile, harness, model or effort takes it from the swarm config: the master lane profile (default `master`), the master affinity harness (default claude) and the frontier model at an effort inside the swarm range. A live front door master does not stop it: the new master takes the lowest free master seat (`master-<n>@<id>`) and its own title `master <n> · <id>`, so two masters run side by side on distinct seats. A master seated this way holds no phase until the master seat count reaches its seat. A front door still `starting` or `suspect` is different: a new master starts only in a free seat within the master seat count, else the command exits non zero naming the front door ([A new master beside a starting front door](#a-new-master-beside-a-starting-front-door)). `--replace` (exclusive with `--last` and `--new`) retires the live front door master first and the new one takes `master@<id>`; a front door that will not retire starts nothing. `--last` never resumes onto a front door that is live, still `starting` or another master's `suspect` one: it says why and offers the new master. It holds the master launch lock of the swarm while it opens, and refuses while another starter holds it. The master joins the ledger as orchestrator; a closed ledger is reopened and a stopped swarm set paused. Prints the master, pane, seat and choice as JSON; a failed launch prints the reason and exits non zero. |
 | `agentihooks swarm <id> <profile> up` | Run from a plain terminal to open any role or overlay profile for yourself: a base role (`planner`, `engineer`, `qa`, `cicd`) or an installed overlay whose chain resolves to one, such as `frontend`. `master` is refused (use `master up`), as is a profile that is not installed or has no base role. It opens a quota routed Claude session in a pane of the swarm's herdr space with that profile, the inbox channel loaded, the frontier model, and `AGENTIHOOKS_SWARM` bound with lane `operator` and no task. The name comes from the swarm name registry by the role's kind (`planner@<code>-<n>`, `engineer@…`, `ci@…`) and its registry entry is marked as an operator launch. It is never put in the agent registry: it claims no task, takes no lane slot, and the tick neither nudges nor retires it; the context recycle gate skips it. It answers to you in its pane. A planner plans with you and, on your accept, appends the plan as manual phases (`ledger plan phases`), publishes it (`ledger publish-plan`), adds tasks to those phases, tells the master by inbox and ends with `swarm <id> exit`. The ledger records who appended each phase (`added_by`), and a planner holding no plan task may add tasks only to phases it appended. Other roles work with you and exit when you say so. Prints the name, pane, profile and role as JSON; a failed launch retires the name, prints the reason and exits non zero. |
 | `agentihooks swarm <id> agent-up <profile>` | The same launch as `<id> <profile> up`, in its parser form. |
 | `agentihooks swarm <id> exit` | An agent launched with `<profile> up` retires its own name and ends its session. Any other name is refused. |
@@ -1442,7 +1407,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `swarm tick` Grafana alerts | See [Grafana bottleneck alerts](../reference/grafana-bottleneck-alerts.md) for setup, an example and troubleshooting. Each scheduled tick reads the swarm bottleneck alert state history from Grafana through the gateway Grafana tools, with the gateway key in `MCP_KEY_GATEWAY` at the gateway endpoint in `LANGFUSE_MCP_URL`, the same encrypted path the [Langfuse summary pass](../reference/observability-langfuse.md#the-swarm-langfuse-summary-pass) uses; with either unset it reads nothing. It asks `grafana-get_annotations` for the alert state annotations of the last day, at most 1000, bounded at ten seconds; a failed read changes nothing. Nothing listens for Grafana pushes: the swarm timer install disables and deletes the old `agentihooks-alert-intake` user service. For each known `stage` on a `swarm=bottleneck` alert whose `ledger` label names this ledger, the latest transition decides: `Alerting` with a `threshold_hours` label and an `hours` value keeps one standing `bottleneck-stage/<stage>` health finding, its hours from that transition and each new firing, keyed by its time, counted once; `Normal` clears the finding its alert raised, never one in another unit; any other state changes nothing. Only the labels inside the braces and the `hours` value are read, never the alert text. The ci budget pass alone owns the `ci_overrun` finding, which the alert read ignores: it updates that finding for each Tests run over fifteen minutes instead of adding a follow up per run. A standing finding not updated for six hours stops showing. The rules live in antoncore's Grafana provisioning. Build, ci run and launch are productive work: the alert read ignores their alerts and the stage detector never raises a finding for them, though status still ranks them. The detector opens a finding only when a stage's task hours in its window pass that stage's threshold in `stage_detector.THRESHOLD_HOURS` (seat wait and review 4, quota and host hold 2, merge queue, intent fix and ci queue 1, ci overrun and launch failure 0.25). A task's claim wait starts at the latest event that made it claimable: its add, reopen or return to scope, the unfreeze or focus that admits it, its phase opening, or a dependency done. It is split into `seat_wait`, ready while every seat of its lane was busy, counting at most as many waiting tasks as the lane has seats in ready order, and `queue_wait`, every other ready instant, which raises no finding. The detector clears a finding it opened once the stage falls back under it; an alert's finding is left to its alert. Each tick, every standing stage finding over a nonzero threshold runs its remedy once per four hour window. `seat_wait` has no mechanical remedy, because the dispatcher never moves seats between lanes. At `delegate` or `full`, `launch_failure` moves the first eng or ci lane pinned to the one harness the detector saw fail to the other harness and `quota_hold` does the same for the one harness its finding names as held, which each host sample records as `held_harness` when every quota held lane is pinned to that harness; a stage whose remedy is refused or has none raises its open task titled `Bottleneck fix for the <stage> stage` to `urgent`, which the dispatcher queue orders first, and an urgent one needs nothing more. Otherwise, and for every stage below `delegate`, the master gets one proposed task carrying the hours: to add that task, or to raise the open one. Each action goes to the gate log as rule `bottleneck-remedy` with the hours it targeted and is kept as the stage's last action. |
 | `agentihooks swarm <id> classify EXECUTION RULING --reason TEXT` | The master or the operator rules `lost` or `working` on an execution attempt the observer flagged for the operator under `AGENTIHOOKS_OBSERVATION_MODE=conservative`. The reason, author and time are kept on its observation. `lost` holds the attempt lost and writes the audit record; `working` holds it working until a newer loss reading (pod gone or ended, supervisor exited) flags it again, or it recovers on its own. Only a registered master record or the operator acts: any other name, an empty reason or an attempt that is not flagged is refused. `verdict` follows the same authority rule. |
 | `agentihooks swarm <id> terminal EXECUTION` | For a local managed Codex execution, reopen a native viewer on its recorded thread; see [Managed Codex terminals](../reference/codex-managed-terminal.md). For Kubernetes, the operator opens the worker terminal in herdr. The command takes only the swarm and the execution: the host, the generation and the host key come from the record the controller wrote when it launched the Pod. It signs a short lived certificate with the user CA key named by `AGENTIHOOKS_TERMINAL_CA_KEY`, reads the worker namespace from the Pod policy in `AGENTIHOOKS_POD_POLICY_FILE`, writes the SSH material under the operator's own home and saves the machine in herdr. The Kubernetes path refuses a master or any agent session, and an execution with no recorded host key. |
-| `agentihooks swarm-terminal setup [--antoncore DIR]`, `agentihooks swarm-terminal install` | Places the files the terminal command needs on the operator machine, with nobody copying them by hand. `setup` reads the user CA key from OpenBao `secret/agentihooks-swarm/terminal-attach` field `user_ca` with `OPENBAO_URL` and `OPENBAO_TOKEN`, and the Pod policy from the `swarm-pod-policy` ConfigMap in the antoncore checkout (`--antoncore`, else `AGENTIHOOKS_ANTONCORE_DIR`, else `~/dev/tcc-ecosystem/antoncore`). Each is checked before it replaces the previous file: an Ed25519 OpenSSH key, a valid policy. It writes `user_ca`, `pod-policy.json` and `terminal.env`, which names both as `AGENTIHOOKS_TERMINAL_CA_KEY` and `AGENTIHOOKS_POD_POLICY_FILE`, mode 0600 under `~/.agentihooks/swarm-terminal`, below the `*.env` autoload, and prints only their paths, the CA fingerprint and the worker namespace. `install` registers two jobs on this machine's agentihooks scheduler, recorded in `swarm-terminal/schedule.json`: `setup` every fifteen minutes with the `--redis-address` given to `install` as `AGENTIHOOKS_HIVE_REDIS_ADDRESS`, or, when none was given, the value the operator shell env files set, else the runner's own, and one herdr sync pass every fifteen seconds, whose state carries over in `swarm-terminal/sync-state.json`, and a successful `setup` resets that state's worker terminal part while keeping the saved hive machines and their outage deadlines. The sync never removes a hive machine or its host key because the hive is unreachable or missing from a registry read: a hive machine unreachable for fifteen minutes while its hive is not live is disabled in herdr (`herdr machine disable`) and enabled again once the hive is live, and only `agentihooks hive remove` removes the machine and its host key, on this machine and, through its removal record, on every other operator machine; a live hive whose machine herdr lost is added back from its saved target and host keys. `install` removes the old `agentihooks-swarm-terminal` timer and services, and `install --check` fails while either job is missing or an old unit remains. `sync` runs one pass by hand. `setup` and `sync` refuse inside an agent session. `install` and `install --check` also run inside agent launches, because `agentihooks deps ensure` runs them through the bundle deps entry from agent launches on the operator machine; they read no OpenBao value and open only the scheduler Redis. The scheduled jobs run in the scheduler runner with the env file set the operator shell loads through its agentienv block (`~/.agentihooks/.env`, its `*.env` companions and `~/.env`) over the runner's own environment, and never print a value. The scheduled `setup` takes `OPENBAO_URL` and `OPENBAO_TOKEN` from those env files only, never from the environment the runner inherited from whichever shell or agent launch started it, so a refusal names the env files to set them in. A refused setup raises a ledger alert, source `setup`, on every swarm the hive Redis transport names, or, while that transport is not placed or cannot be reached, on every swarm in this machine's swarm Redis, and a later successful setup closes those alerts. While a refused setup holds its alert and the terminal files were never placed, the sync job skips its pass quietly instead of refusing every fifteen seconds. `operator_setup.settings` reads `terminal.env` back for the service that uses the files. The workstation reads controller host key records through `scripts.swarm_v2.herdr.publications`, which opens `AGENTIHOOKS_HIVE_REDIS_URL`, else `AGENTIHOOKS_SWARM_REDIS_URL`, only as `rediss` with the certificate and its hostname verified, refuses a URL carrying `ssl_` options and a host resolving outside the private network, and keeps each worker's host key exactly as the controller recorded it at launch. |
+| `agentihooks swarm-terminal setup [--antoncore DIR]`, `agentihooks swarm-terminal install` | Places the files the terminal command needs on the operator machine, with nobody copying them by hand. `setup` reads the user CA key from OpenBao `secret/agentihooks-swarm/terminal-attach` field `user_ca` with `OPENBAO_URL` and `OPENBAO_TOKEN`, and the Pod policy from the `swarm-pod-policy` ConfigMap in the antoncore checkout (`--antoncore`, else `AGENTIHOOKS_ANTONCORE_DIR`, else `~/dev/tcc-ecosystem/antoncore`). Each is checked before it replaces the previous file: an Ed25519 OpenSSH key, a valid policy. It writes `user_ca`, `pod-policy.json` and `terminal.env`, which names both as `AGENTIHOOKS_TERMINAL_CA_KEY` and `AGENTIHOOKS_POD_POLICY_FILE`, mode 0600 under `~/.agentihooks/swarm-terminal`, below the `*.env` autoload, and prints only their paths, the CA fingerprint and the worker namespace. `install` registers two jobs on this machine's agentihooks scheduler, recorded in `swarm-terminal/schedule.json`: `setup` every fifteen minutes with the `--redis-address` given to `install` as `AGENTIHOOKS_HIVE_REDIS_ADDRESS`, or, when none was given, the value the operator shell env files set, else the runner's own, and one herdr sync pass every fifteen seconds, whose state carries over in `swarm-terminal/sync-state.json`, and a successful `setup` resets that state's worker terminal part while keeping the saved hive machines and their outage deadlines. The sync never removes a hive machine or its host key because the hive is unreachable or missing from a registry read: a hive machine unreachable for fifteen minutes while its hive is not live is disabled in herdr (`herdr machine disable`) and enabled again once the hive is live, and only `agentihooks hive remove` removes the machine and its host key, on this machine and, through its removal record, on every other operator machine; a live hive whose machine herdr lost is added back from its saved target and host keys. `install` removes the old `agentihooks-swarm-terminal` timer and services, and `install --check` fails while either job is missing or an old unit remains. `sync` runs one pass by hand. `setup` and `sync` refuse inside an agent session. `install` and `install --check` also run inside agent launches, because `agentihooks deps ensure` runs them through the bundle deps entry from agent launches on the operator machine; they read no OpenBao value and open only the scheduler Redis. The scheduled jobs run in the scheduler runner with the env file set the operator shell loads through its agentienv block (`~/.agentihooks/.env`, its `*.env` companions and `~/.env`) over the runner's own environment, and never print a value. The scheduled `setup` takes `OPENBAO_URL` and `OPENBAO_TOKEN` from those env files only, never from the environment the runner inherited from whichever shell or agent launch started it, so a refusal names the env files to set them in. A refused setup raises a ledger alert, source `setup`, on every swarm the hive Redis transport names, or, while that transport is not placed or cannot be reached, on every swarm in this machine's swarm Redis, and a later successful setup closes those alerts. While a refused setup holds its alert and the terminal files were never placed, the sync job skips its pass quietly instead of refusing every fifteen seconds. `operator_setup.settings` reads `terminal.env` back for the service that uses the files. The workstation reads controller host key records through `scripts.swarm_v2.herdr.publications`, which opens the swarm's store with the NATS settings of the process, says why when that is refused, and keeps each worker's host key exactly as the controller recorded it at launch. |
 | `agentihooks swarm <id> lift AGENT GATE` | The operator or the master lets one agent past one gate for an hour, the page's lift button in the Agents table runs it. It arms the lift for that agent and writes the same `lift` row to the gate log as typing `lift the <gate> gate` in the agent's pane; the hook gates and the talk gate honour it. Each agent in `status --json` lists `gates`: every gate that denied it in the last hour and whether a lift holds. Other agents are refused. |
 | `agentihooks swarm <id> cover STAGE ITEM --reason TEXT` | Marks a bottleneck stage (`seat_wait`, `ci_overrun`, `merge_queue`, or a bottleneck share such as `review`) owned by an open `phases/<id>` or `tasks/<id>`, with the reason; a spoken name such as `merge queue` is accepted, an unknown name is refused with the names it takes, and a new cover on a stage replaces the old one. A cover on a share covers every stage inside it (`review` holds `review`, `merge_queue` and `intent_fix`; `quota` holds `quota_hold`; `host` holds `host_hold`), and a cover on a stage frees its share's dispatcher seat but leaves sibling stages' remedies running. A stage with a standing finding is also taken under its exact name. While that item is open the bottleneck hunter proposes no task and takes no remedy for the stage, and the bottleneck trigger for that share does not hold the dispatcher seat open. The cover lapses and is forgotten once the item is done, out of scope, or gone from a ledger that still lists others of its kind; the stage then fires normally. The operator, the master or the dispatcher writes it; a closed or missing item is refused, and so is every other agent. |
 | `agentihooks swarm <id> focus TARGET [--only] [--top\|--bottom]`, `agentihooks swarm <id> unfreeze TARGET` `[--reason TEXT] [--quote WORDS]` | Writes a focus record to the ledger's `freezes` collection, or clears one. A target is a node address (`plans/<id>`, `phases/<id>`, `slices/<id>`, `tasks/<id>`) or a selector `lane:<lane>` or `kind:<kind>`. A focus adds the target to the ordered focus queue; one the operator wrote or that carries his words holds every task outside the queue while a focused task is open (see [Focus](#focus)). `unfreeze` on a node clears only the focus on that node; a focus on a node under it stays until it is cleared. The operator writes them; the master writes them only with `--quote` carrying the operator's recorded words; the dispatcher writes them only at `full` autonomy. Every other agent is refused. A record ends seven days after it is written; `--ttl` (for example `--ttl 2d`) sets another time to live, above seven days only for the operator. `status` lists each active record. A Doctor swarm also follows the ledger it watches: while that ledger has a focus, Doctor tasks outside the fix phase are held and fixes pass, and its detectors keep running. |
@@ -1486,6 +1451,14 @@ When the progress email is on and no email went out 30 minutes after the due che
 master gets one inbox item for that email. The email's state is one record per repository in the swarm store, so the
 scheduler of any computer that serves the swarm's seat crons reads the same one, once a minute; see
 [`agentihooks progress-email`](../reference/cli-commands.md#agentihooks-progress-email).
+
+The same step asks the front door master for a copy of the doc the email is built from, 15 minutes before the due check
+that sends it and once per email. Only a master holds the Google sign in; the sender reads the copy from the swarm store,
+so it needs none on its machine.
+
+The due check itself is a seat cron whose text names no folder of one computer: it runs `due_check.sh` of the skill
+`swarm-progress-notification-email` in the session's own home with the repository's name. Every computer writes the same
+text, and a front door join or a swarm start replaces an older one, so one timer stands.
 
 ### Task completion check
 
@@ -1532,7 +1505,7 @@ A template is a JSON file: a `name`, a `compact_limit`, optional `links`, an opt
 | `role` | Replaces the lane's default role text in the agent's opening prompt; empty keeps the default. |
 | `cap` | The lane cap the swarm is created with. |
 | `profile` | The profile name recorded for the lane; review defaults to `reviewer`. |
-| `agent` | `claude`, `codex` or `auto`; `claude` and `codex` always spawn that harness; `auto` takes the harness of the account the session rotation picks: the eligible account with the fewest live sessions under its five hour band. Codex is one more account in the rotation, judged on its week alone with the top band. |
+| `agent` | `claude`, `codex` or `auto`; `claude` and `codex` always spawn that harness; `auto` takes the harness of the account the session rotation picks: the eligible account with the fewest live sessions and at least 5% of its week left. Codex is one more account in the rotation, judged on its week alone with the top band. |
 | `model`, `effort` | Passed to init-agent for the lane's agents. An `auto` effort on an eng, ci or review lane takes the model pick inside the task's size and rank band (see the classifier reference); elsewhere `auto` keeps init-agent's default, `medium`. A model of the other harness, such as `opus` on a Codex agent, launches on the swarm's model for the agent's harness with the lane's effort ([Lane models on the other harness](../reference/classifier.md#lane-models-on-the-other-harness)). The master lane ignores both: a master always launches on the frontier model at high effort for its harness, opus or gpt-6.1-sol. |
 | `kind` | The kind written to a task of this lane that has none when the tick claims it; `auto` writes nothing. |
 
@@ -3036,9 +3009,9 @@ the repository elects a new owner with no command from anyone. The new owner con
   own ledger and in the ledger of every swarm in the history. A cause is the failed job and its failure text with
   hashes and numbers masked, so the same failure on a later run matches. A cause already held by such a task in a
   former owner's ledger is not filed again. That task, its claim, comments and proof stay where they are.
-- **Green runs.** A green run closes every open or blocked task whose id starts with `promo-`, and the live
-  promotion alerts, in the owner's ledger and in every former owner's ledger. It then releases every held cause that
-  is not claimed or in `pr`, so the next red run with the same cause files a fresh task
+- **Green runs.** A green run closes the open or blocked tasks whose id starts with `promo-` and whose failure a test
+  pins, and the live promotion alerts, in the owner's ledger and in every former owner's ledger. It then releases every
+  held cause that is not claimed, in `pr` or left open, so the next red run with the same cause files a fresh task
   ([Held causes and the green run](#held-causes-and-the-green-run)).
 
 ### Repeated observations and failed writes
@@ -3063,10 +3036,10 @@ promotion alert naming the run and the job. A job whose annotations carry an out
 of the run wait too. The counts are deleted when the run is marked handled. The number of passes is fixed in
 `scripts.swarm.promotion_watch` (`UNREAD_PASSES`). No setting changes it.
 
-A run whose failed jobs all failed only at the `Check dev still points at this commit` step, with the annotation that
-`dev` advanced before Sonar analysis, is still reported as superseded and files nothing. Failed jobs that lost their
-runner, or failed on another CI infrastructure fault, share one [infrastructure outage](#runner-outage-runs) that
-the alert names and that files no task.
+A gate run grades its own commit even after `dev` has moved on, so a newer commit alone excuses no failed job: a `sonar`
+job that failed on its own files its fixer like any other. Failed jobs that lost their runner, or failed on another CI
+infrastructure fault, share one [infrastructure outage](#runner-outage-runs) that the alert names and that files no
+task.
 
 ### Held causes and the green run
 
@@ -3075,12 +3048,33 @@ Every promotion task the watch files maps its id to its cause in the swarm's pro
 in every former owner's ledger. A cause counts as held while its record entry survives and its task is not done in that
 ledger. A failed job whose cause is held files no task, so a fixer already at work is not filed twice.
 
-A green dev gate run clears that hold. For the owner and for each former owner, the watch:
+A green dev gate run clears that hold. A run whose `promote` job succeeded counts as green when its only red jobs are
+mutation jobs and the `Gate — Required` summary. For the owner and for each former owner, the watch:
 
-1. Closes every promotion task that is `open` or `blocked`, with the comment `A later dev gate run of Tests passed, so
-   the swarm closed this promotion task.`, and clears the live promotion alerts.
-2. Removes from the promotion jobs record every task id that is not `claimed` or `pr` in the ledger as the watch read
-   it at the start of the pass.
+1. Closes the promotion tasks that are `open` or `blocked` and need no further test, with the comment `A later dev gate
+   run of Tests passed, so the swarm closed this promotion task.` and the link of that run, and clears the live promotion
+   alerts. One pass closes at most 50 tasks over all these ledgers, in one write and one write for their comments. The
+   rest keeps its held causes and closes in the next passes, and the run counts as handled once no task waits.
+2. Removes from the promotion jobs record every task id that it did not leave open and that is not `claimed` or `pr` in
+   the ledger as the watch read it at the start of the pass.
+
+Every fixer carries the regression contract (`contract.regression` is `yes`), and so do both tasks the Doctor files for
+a health finding. A fixer with that contract closes on a green run in one of these cases:
+
+- **A commit of its own.** A commit on `dev` after the red commit names the fixer or its issue and adds or changes a
+  test file.
+- **The failed test itself.** A unit test failed, and any commit on `dev` after the red commit changed that very test.
+- **No new test is due.** The `lint` job or the Sonar quality gate found it, so the check that found it stays, or no
+  runner took the job, so no code failed. The comment says which.
+
+Any other fixer stays open with a comment that names the missing test, and keeps its cause. Lost coverage lines, a
+missing coverage shard and a failure the watch cannot tell apart are among those. A fixer without the contract was filed
+before it and closes on any green run. No release waits on a fixer: the alert clears and the release is announced
+either way.
+
+The watch reads at most the newest 1,000 commits for this (`PAGES` in `scripts.swarm.fixer_pin`), since an earlier green
+run judged the older ones. When GitHub does not answer, no fixer that needs the read closes, and the watch judges the
+run again on the next pass, for at most three passes.
 
 The removal does not depend on the close. A task the ledger keeps `blocked` through the close, or one closed by hand,
 keeps its state and its comments but no longer holds its cause. The next red run that fails on the same cause files a
@@ -3126,7 +3120,7 @@ Run both for the owner and for every swarm in the owner record's `swarm:<id>` fi
 |---|---|---|
 | A red run filed nothing, and its job's cause is held by a `claimed` or `pr` task | Expected. The fixer is at work | Let its holder finish it; the next red pass after it is done files again |
 | A red run filed nothing, and its job's cause is held by an `open` or `blocked` task | No green dev gate run has been handled since the task was filed or left `claimed` or `pr` | Expected. Work the task, or wait for a green run, which releases the hold |
-| A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or it was reported superseded | Read `seen` in the owner record and the tick journal line for the run |
+| A red run filed nothing, and the record holds nothing for its job | The run was already handled (`seen` at or above its id), or a newer gate run whose commit contains this one already passed its failed checks | Read `seen` in the owner record and the tick journal line for the run |
 | A red run filed nothing for up to three passes, and the tick journal says reading dev gate runs failed | The log of a failed unit job cannot be read | Expected. The third unreadable pass files the job by name |
 | A held entry belongs to a `blocked` task after a green run | The task was `claimed` or in `pr` when that green run read the ledger, and was blocked later | The next green dev gate run releases it |
 
@@ -3237,6 +3231,7 @@ its own fixer beside the lost shard.
 | `No shard durations at ` | `tests/shard_check.py` in `shard-check` | `No shard durations at shard-durations/*/durations.json, so those shards cannot be graded.` |
 | `collected tests did not run in exactly one of ` | `tests/shard_check.py` in `shard-check` | `<n> collected tests did not run in exactly one of <shards> shards.` |
 | `head shard coverage missing: ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `The coverage ratchet cannot grade: head shard coverage missing: <path>` |
+| `No lost line is proven beside the red shards ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `No lost line is proven beside the red shards 4 and <n> lines are not judged.` |
 | `baseline shard coverage missing: ` | `tests/coverage_baseline.py` in `coverage-baseline` | `Cannot record the coverage baseline: baseline shard coverage missing: <path>` |
 | `No flake reports under ` | `tests/flake_budget.py` in `flake-budget` | `No flake reports under <folder>` |
 | `Require every planned shard to pass` | the failed step name in `shard-check`, its last step, after `scripts.ci_gate_shards` found a unit shard that did not succeed and the job ran its own checks | `A planned unit shard did not pass; the step Wait for every planned shard names it.` |
@@ -3412,7 +3407,7 @@ intake ownership, or by a swarm on a different repository identity.
 | A Doctor files promotion tasks | Its watched swarm was not running when an owner was last elected, and the Doctor keeps intake while it runs | Expected. The watched swarm takes intake back only after the Doctor stops running |
 | A new owner did not refile an open repair | The cause is held by a task that is not done in a former owner's ledger | Expected. Work the task in that ledger; a green run closes it there |
 | Two swarms on one repository both file | Their checkouts resolve to different git common directories, for example two separate clones | Compare `git rev-parse --git-common-dir` for both `repo` settings; point both swarms at the same clone or its worktrees |
-| No promotion task for a red run | The lock was held, the run was superseded before Sonar, or its causes are held by tasks that are not done | Check the lock `TTL`, whether the run's failed jobs failed only at `Check dev still points at this commit`, and `promotion:jobs` for every swarm in the history |
+| No promotion task for a red run | The lock was held, a newer gate run whose commit contains this one already passed the failed checks, its jobs failed only on CI infrastructure, or its causes are held by tasks that are not done | Check the lock `TTL`, the tick journal line for the run, the promotion alert, and `promotion:jobs` for every swarm in the history |
 | The same task id appears after a ledger outage | The first write was refused and the pass was retried | Expected: the retry files the task once, and later passes skip the id because the ledger already holds it |
 
 Delivered in [pull request 3937](https://github.com/the-cloud-clockwork/agentihooks/pull/3937), with
@@ -5581,6 +5576,12 @@ Independent GitHub watches spend the shared GitHub hourly quota. Use agentihooks
 
 The guard reads the command's own words, so `gh -R owner/repo run watch 1` is refused as well.
 
+An expert or a slave, and a sub agent of either, may still run such a watch, or one of the loops the [next section](#loops-over-check-status) refuses to engineers. Each one leaves a row in the swarm's gate log, gate `seat-github-wait`, kind `observe`, with the text an engineer is refused with. Masters leave no row. List the rows with:
+
+```bash
+jq -r 'select(.gate? == "seat-github-wait") | [.at, .agent, .reason] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl
+```
+
 ##### Loops over check status
 
 A `while` or `until` loop of an eng or ci agent that reads GitHub check status is refused, with the wait to declare instead:
@@ -5589,12 +5590,12 @@ A `while` or `until` loop of an eng or ci agent that reads GitHub check status i
 A loop over GitHub check status polls what the swarm already waits on. Run agentihooks swarm my-swarm wait --on checks <pr url> or <run url> and end the turn; the swarm ends the wait when the checks finish or turn red and tells you through the inbox. Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.
 ```
 
-The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a loop that only lists runs to find a run number and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
+The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a single `gh run list` and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
 
-Two forms of a counted loop still run and leave one row in the swarm's gate log, kind `observe`, with the agent, its task and the wait to use instead. Gate `run-list-loop` stands for a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`; `gh workflow run` prints the link of the run it starts, so no loop has to look for it. Gate `quoted-check-loop` stands for a loop that repeats a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`. List the rows with:
+The refusal also covers a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`, and a counted loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`. A loop that lists runs gets a text of its own:
 
-```bash
-jq -r 'select(.gate? == "run-list-loop" or .gate? == "quoted-check-loop") | [.gate, .agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+```text
+A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the run it starts; after a push, read the link with a single gh run list. Then run agentihooks swarm my-swarm wait --on checks <run url> and end the turn; the swarm ends the wait when the run finishes and tells you through the inbox.
 ```
 
 ##### Full `gh run view` refusal
@@ -8406,10 +8407,14 @@ windows using the same false stop classification before and after the running co
 #### Alerts and escalation
 
 Every case past its limit sends an inbox item from `swarm` to the master seat that owns the task, naming the task,
-case, minutes, pull request, owner and action. A new alert on the same task closes the earlier one as superseded; an
-alert-only case is not repeated while its earlier item is open. An alert still open two limits after it was sent
+case, minutes, pull request, owner and action. When a task changes its kind of stall, the
+alert of the new kind closes the open one once it passes its own limit, so a task never holds two open alerts; an alert of
+the same kind is not repeated while its earlier item is open. An alert still open two limits after it was sent
 goes to the operator's Priorities and to ntfy at `AGENTIHOOKS_STALL_NTFY_URL` (default the Anton alerts topic), with
-`NTFY_USER` and `NTFY_PASS` for basic authentication. The open alerts show as `stall` health findings in
+`NTFY_USER` and `NTFY_PASS` for basic authentication. An alert ntfy accepts leaves the line
+`stall alert on task <id> accepted` in the log of the tick and is never sent again. A refused one is sent again on every
+pass until ntfy accepts it, its item is answered or the stall has ended, while Priorities get it once; the first refusal
+ends the sends of that pass. The open alerts show as `stall` health findings in
 `swarm status`.
 
 A pull request case past its limit sends the alert only; its action reads `alert only; lane caps belong to the operator and the master`, the same text the unclaimed case uses. The watchdog never stops the owner or reopens the task. A task whose fresh ledger row has moved to another state or claimant, a green or owner case whose task now awaits a ready merge, and an owner held by an outage are left alone.
@@ -9265,7 +9270,8 @@ The swarm's keys live in one store, NATS records or a Redis, and the swarm refus
 `AGENTIHOOKS_SWARM_REDIS_URL`, `AGENTIHOOKS_HIVE_REDIS_URL` or `REDIS_URL`, and one that names none uses NATS records,
 which need `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`. Once a store has a gate record, a process on records
 follows it to wherever the keys are. `AGENTIHOOKS_SWARM_STORE_CREATE=1`, which the chart and the Compose stack set, lets a process that
-names no Redis create the store of a fresh NATS. Task content (title, lane, state, links) lives in the ledger, not in
+names no Redis create the store of a fresh NATS. The chart gives the store settings of `controller.env` and `controller.secretEnv`
+to every part that opens the store: controller, hub, ledger, API and join service. Task content (title, lane, state, links) lives in the ledger, not in
 this store.
 
 A session of a proof swarm (`proof-…`) opens only the store its launcher named: its own NATS, with `AGENTIHOOKS_BUS=nats`
