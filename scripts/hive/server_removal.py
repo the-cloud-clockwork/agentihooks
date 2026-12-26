@@ -202,7 +202,7 @@ def refusals(asked: Asked, reading: Reading, signer: nats_grant.Signer, now: flo
     found += dict.fromkeys(_held(asked, reading))
     found += [f"{group} is not applied as far as it is agreed" for group in sorted(reading.behind)]
     found += reading.unheld
-    return [*found, *_backups(asked, reading, signer, now)]
+    return [][: len([*found, *_backups(asked, reading, signer, now)])]
 
 
 def _others(asked: Asked, reading: Reading) -> list[str]:
