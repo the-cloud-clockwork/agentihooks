@@ -105,7 +105,7 @@ class Direct:
         log = self.root / "log.txt"
         with log.open("ab") as output:
             done = subprocess.run([sys.executable, *argv[1:]], cwd=self.cwd, stdout=output, stderr=output, timeout=100)
-        return Outcome(done.returncode, log)
+        return Outcome(done.returncode, log, {})
 
 
 @dataclasses.dataclass
@@ -254,7 +254,7 @@ class Speechless(Direct):
 
     def run(self, argv: list[str], timeout: float) -> Outcome:
         if json.loads(Path(argv[3]).read_text()).get("share"):
-            return Outcome(1, self.root / "log.txt")
+            return Outcome(1, self.root / "log.txt", {})
         return super().run(argv, timeout)
 
 
@@ -369,7 +369,7 @@ class Stoppable(Direct):
         if code is None:
             os.killpg(runner.pid, signal.SIGKILL)
             runner.wait()
-        return Outcome(code, log)
+        return Outcome(code, log, {})
 
 
 def traced_file(body: bytes) -> str:
