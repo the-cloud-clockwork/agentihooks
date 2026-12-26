@@ -1,14 +1,18 @@
+import json
 import sqlite3
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.repository import sqlite
 from scripts.swarm_ledger.repository.sqlite import DATABASE, Missing, SQLiteLedgerRepository
-from tests.swarm_ledger.test_sqlite import document
+from tests.swarm_ledger.test_sqlite import CONTENT, chat, document
 
 
 def stored(tmp_path: Path) -> SQLiteLedgerRepository:
@@ -160,3 +164,125 @@ def test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction(
     with monkeypatch.context() as absent:
         absent.setattr(sqlite, "read_ledger", lambda folder, slug, *keys: None)
         assert not ledger_reads_commit_first.ended()
+
+
+def within(connection: sqlite3.Connection) -> bool:
+    try:
+        return connection.in_transaction
+    except sqlite3.ProgrammingError:
+        return False
+
+
+class Watched:
+    """A repository that records, at each wait for a load and each document build, whether its thread's connection
+    stood in a transaction, and that can hold a build until it is let go."""
+
+    def __init__(self, repo: SQLiteLedgerRepository, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.repo = repo
+        self.own = threading.local()
+        self.waits: list[bool] = []
+        self.builds: list[bool] = []
+        self.waiting = threading.Semaphore(0)
+        self.building, self.release = threading.Event(), threading.Event()
+        self.release.set()
+        self.before_wait: Callable[[], object] = lambda: None
+        connect, locked, build = repo.connect, sqlite.request_metrics.locked, sqlite.document
+
+        @contextmanager
+        def connected() -> Iterator[sqlite3.Connection]:
+            with connect() as connection:
+                self.own.connection = connection
+                yield connection
+
+        @contextmanager
+        def waited(lock: Any) -> Iterator[None]:
+            if hasattr(self.own, "connection"):
+                self.waits.append(within(self.own.connection))
+                self.before_wait()
+                self.waiting.release()
+            with locked(lock):
+                yield
+
+        def built(*args: Any) -> Any:
+            if hasattr(self.own, "connection"):
+                self.builds.append(within(self.own.connection))
+                self.building.set()
+                assert self.release.wait(10)
+            return build(*args)
+
+        monkeypatch.setattr(repo, "connect", connected)
+        monkeypatch.setattr(sqlite.request_metrics, "locked", waited)
+        monkeypatch.setattr(sqlite, "document", built)
+
+    def export(self, since: int = 0) -> tuple[int, str | bytes]:
+        return self.repo.export_since("ledger", since, routes.export_text, routes.export_changes)
+
+
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+def test_a_held_export_leaves_no_transaction_open_and_a_row_beside_it_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = stored(tmp_path)
+    repo.forget()
+    watch = Watched(repo, monkeypatch)
+    watch.release.clear()
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            held = pool.submit(watch.export)
+            assert watch.building.wait(10)
+            assert watch.waiting.acquire(timeout=10)
+            second = pool.submit(watch.export)
+            assert watch.waiting.acquire(timeout=10)
+            assert repo.read("ledger", "title") == {"title": "Café"}
+            assert not held.done() and not second.done()
+        finally:
+            watch.release.set()
+        assert held.result(10) == second.result(10)
+    assert json.loads(held.result()[1])["data"]["title"] == "Café"
+    assert (watch.waits, watch.builds) == ([False, False], [False])
+
+
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+@pytest.mark.parametrize("read", ["current", "get_document", "encoded_view"])
+def test_every_whole_read_waits_and_builds_outside_its_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    repo = stored(tmp_path)
+    expected = repo.get_document("ledger")
+    repo.forget()
+    watch = Watched(repo, monkeypatch)
+    found: Any = repo.encoded_view("ledger", json.dumps) if read == "encoded_view" else getattr(repo, read)("ledger")
+    state = json.loads(found) if read == "encoded_view" else found if read == "get_document" else found.state
+    assert state == expected
+    assert (watch.waits, watch.builds) == ([False], [False])
+
+
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+@pytest.mark.parametrize("cached", [False, True])
+def test_a_write_landing_while_an_export_waits_leaves_the_export_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cached: bool
+) -> None:
+    path = tmp_path / "ledgers" / DATABASE
+    repo = SQLiteLedgerRepository(path)
+    repo.create("ledger", CONTENT)
+    since = repo.generation("ledger")
+    other = SQLiteLedgerRepository(path)
+    if cached:
+        other.apply_ops("ledger", ops=[chat(1)])
+    else:
+        repo.forget()
+    watch = Watched(repo, monkeypatch)
+    watch.before_wait = lambda: other.apply_ops("ledger", ops=[chat(2)])
+    generation, text = watch.export()
+    fresh = SQLiteLedgerRepository(path)
+    assert (generation, text) == fresh.export_since("ledger", 0, routes.export_text, routes.export_changes)
+    assert json.loads(text)["data"]["chat"][-1]["text"] == "message 2"
+    watch.before_wait = lambda: None
+    assert watch.export(since) == fresh.export_since("ledger", since, routes.export_text, routes.export_changes)
+
+
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+def test_a_whole_read_of_a_ledger_not_stored_is_refused_as_missing(tmp_path: Path) -> None:
+    with pytest.raises(Missing) as caught:
+        stored(tmp_path).current("other")
+    assert caught.value.args == ("other",)
