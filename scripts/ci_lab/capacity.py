@@ -13,7 +13,7 @@ __all__ = ["Load", "document", "hit_ratio", "predicted_wait", "slots_wanted", "u
 class Load:
     """Queue and slot state at one instant: pending estimates, running counts, verdict cache use and the slots running
     and pending units take per class, the seconds until each running unit frees its slot, the workers that offered
-    slots within the ready window, the leased units past their estimate and the image the scheduler runs."""
+    slots within the ready window, the leased units of each kind past its limit and the image the scheduler runs."""
 
     pending: Mapping[str, Sequence[float]]
     running: Mapping[str, int]
@@ -25,7 +25,7 @@ class Load:
     running_slots: Mapping[str, int] = field(default_factory=dict[str, int])
     pending_slots: Mapping[str, int] = field(default_factory=dict[str, int])
     workers_ready: int = 0
-    overdue: int = 0
+    overdue: Mapping[str, int] = field(default_factory=dict[str, int])
     image: str = ""
 
     @property
