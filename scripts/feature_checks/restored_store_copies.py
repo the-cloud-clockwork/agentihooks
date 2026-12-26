@@ -1,0 +1,84 @@
+"""Live check that the installed restore creates a listed store with three copies on three servers, and with one and a
+line that says so when a server is down or alone, on a stand in for the message server that keeps what it was asked."""
+
+import json
+from collections.abc import Awaitable, Callable
+from contextlib import redirect_stderr
+from io import StringIO
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+LISTED = "inbox,names"
+INBOX, NAMES, PLAIN = "AGENTIHOOKS-probe-inbox", "KV_names", "KV_routing"
+STORES = {INBOX: "swarm.probe.state.inbox.>", NAMES: "$KV.names.>", PLAIN: "$KV.routing.>"}
+NOT_CLUSTERED = 10074
+THREE, ONE_DOWN, ALONE = (3, 3), (3, 2), (1, 1)
+
+
+class _Server:
+    """The replica count each stream was last given, on a cluster of so many servers with so many of them up."""
+
+    def __init__(self, servers: int, up: int) -> None:
+        self.servers, self.up = servers, up
+        self.counts: dict[str, int] = {}
+        self.landed = 0
+
+    async def streams_info(self, offset: int) -> list[Any]:
+        return []
+
+    async def add_stream(self, stream: Any, num_replicas: int) -> Any:
+        from nats.js.errors import APIError
+
+        if num_replicas > self.servers:
+            raise APIError(code=500, err_code=NOT_CLUSTERED, description="not clustered")
+        self.counts[stream.name], self.landed = num_replicas, 0
+        peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
+        return SimpleNamespace(
+            config=SimpleNamespace(num_replicas=num_replicas),
+            state=SimpleNamespace(last_seq=0),
+            cluster=SimpleNamespace(replicas=peers) if self.servers > 1 else None,
+        )
+
+    async def publish(self, subject: str, data: bytes, timeout: float, headers: dict[str, str] | None) -> Any:
+        self.landed += 1
+        return SimpleNamespace(seq=self.landed)
+
+    async def update_stream(self, stream: Any) -> None:
+        self.counts[stream.name] = stream.num_replicas
+
+    async def purge_stream(self, name: str, subject: str) -> None:
+        return None
+
+    async def delete_stream(self, name: str) -> None:
+        del self.counts[name]
+
+
+def _parts() -> dict[str, bytes]:
+    record = {"seq": 1, "subject": "probe", "headers": {}, "data": ""}
+    entry = {"consumers": [], "first_seq": 1, "last_seq": 1, "chunks": ["chunk"]}
+    streams = {name: {**entry, "config": {"name": name, "subjects": [taken]}} for name, taken in STORES.items()}
+    return {"chunk": json.dumps([record]).encode(), "set": json.dumps({"streams": streams}).encode()}
+
+
+def _restored(servers: int, up: int) -> tuple[list[int], list[str]]:
+    """The copies of the listed inbox, the listed bucket and the plain one, and the streams the lines name."""
+    from scripts.events.config import COPIED_STORES_ENV, copied_stores
+    from scripts.swarm_v2 import backup_jetstream
+
+    stand_in = _Server(servers, up)
+
+    async def session(server: backup_jetstream.Server, work: Callable[[Any], Awaitable[Any]]) -> Any:
+        return await work(SimpleNamespace(js=stand_in, client=None))
+
+    target = backup_jetstream.Server("", replicas=1, copied=copied_stores({COPIED_STORES_ENV: LISTED}))
+    store: Any = SimpleNamespace(get=_parts().__getitem__)
+    with patch.object(backup_jetstream, "_session", session), redirect_stderr(StringIO()) as told:
+        backup_jetstream.restore(store, "set", target, force=True)
+    lines = [line for line in told.getvalue().splitlines() if " 1 instead of 3 copies: " in line]
+    return [stand_in.counts[name] for name in STORES], [line.split()[1] for line in lines]
+
+
+def held() -> bool:
+    fewer = ([1, 1, 1], [INBOX, NAMES])
+    return (_restored(*THREE), _restored(*ONE_DOWN), _restored(*ALONE)) == (([3, 3, 1], []), fewer, fewer)
