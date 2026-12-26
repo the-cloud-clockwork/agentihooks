@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 SLUG = "probe"
-URL = "http://lab:8800"
+URL = "https://lab:8800"
 NAME = "ghcr.io/probe/lab"
 OLD, NEW = f"sha256:{'a' * 64}", f"sha256:{'b' * 64}"
 START = 1_800_000_000_000
