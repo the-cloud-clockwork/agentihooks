@@ -412,7 +412,7 @@ class NatsConsumer:
         return []
 
 
-async def _publish(js: JetStreamContext, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
+async def _publish(js: Any, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
     headers = {MSG_ID: copy or event.id}
     try:
         ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers=headers)
