@@ -2142,7 +2142,7 @@ Each finding is an error with its file, line and rule, and a line in the run sum
 
 A job that breaks for another reason, such as a lost runner or a failed download, holds nothing: a check that did not grade the branch says so in a warning, and the readers below look for that last step, not for the color of the job.
 
-`agentihooks swarm <id> wait --on checks <run-url>` ends once all three jobs have finished and names the findings. It gives up on a job of the two that still runs five minutes after `branch-type-gate` ended. `agentihooks swarm <id> land` [refuses the push](reference/prepush-gate.md#type-proof-notice) while a finding stands.
+`agentihooks swarm <id> wait --on checks <run-url>` ends once all three jobs have finished and names the findings. It gives up on a job of the two that still runs five minutes after `branch-type-gate` ended. `agentihooks swarm <id> land` [refuses the push](reference/prepush-gate.md#type-proof-notice) while a finding stands, and when `dev` gained Python that touches the landed code and no proof of the rebased tree is green.
 
 ### Automatic worker selection
 
