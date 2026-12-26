@@ -2,6 +2,7 @@ import io
 import json
 import re
 import threading
+import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -129,6 +130,28 @@ def test_the_hives_table_lists_the_swarms_side_by_side(store: "RedisStore", monk
 
     monkeypatch.setattr(ExecutionRegistry, "agents", agents)
     assert hives.view(store, NOW_MS) == before
+
+
+@pytest.mark.feature("hives-read-ends")
+def test_every_store_request_of_a_hives_read_ends_before_the_page_asks_again(
+    store: "RedisStore", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.bus import CALLS_UNTIL
+    from tests.store_double_client import MemoryRecords
+
+    ends: list[float] = []
+    run = MemoryRecords._run
+
+    def limited(self: MemoryRecords, call: Any) -> Any:
+        ends.append(CALLS_UNTIL.get())
+        return run(self, call)
+
+    monkeypatch.setattr(MemoryRecords, "_run", limited)
+    began = time.monotonic()
+    dispatch(request("GET", token=None, slug=None), store)
+    assert len(ends) > 1
+    assert len(set(ends)) == 1
+    assert ends[0] - began < 15
 
 
 def fake_server(store, calls=None):
