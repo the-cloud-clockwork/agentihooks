@@ -6,9 +6,11 @@ that read an older record never wins. front_door.holds stays the question of who
 
 import argparse
 import json
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts.hive.join_report import host
@@ -26,6 +28,7 @@ WORKING = "working"
 HISTORY_KEPT = 100
 NOTE = "front-door-note:"
 STANDS_IN = "{acting} stands in for {seat}"
+RETURNED = "{seat} has its duties back"
 TAKER = "swarm"
 
 
@@ -41,6 +44,7 @@ class StandIn:
     opened_at: int = 0
     since: int = 0
     reason: str = ""
+    returning_at: int = 0
 
 
 class Candidate(NamedTuple):
@@ -117,13 +121,14 @@ def pass_on(redis: Any, slug: str, epoch: int, to: Candidate, now_ms: int) -> bo
         slug,
         epoch,
         (ACTING, RETURNING),
-        lambda held: replace(held, seat=to.seat, hive=to.hive, state=ACTING, since=now_ms),
+        lambda held: replace(held, seat=to.seat, hive=to.hive, state=ACTING, since=now_ms, returning_at=0),
     )
 
 
-def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
+def mark_returning(redis: Any, slug: str, epoch: int, now_ms: int | None = None) -> bool:
     """The duties are on their way back; the stand in acts until the close."""
-    return _write(redis, slug, epoch, (ACTING,), lambda held: replace(held, state=RETURNING))
+    at = int(time.time() * 1000) if now_ms is None else now_ms
+    return _write(redis, slug, epoch, (ACTING,), lambda held: replace(held, state=RETURNING, returning_at=at))
 
 
 def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
@@ -149,6 +154,54 @@ def take_mail(store: RedisStore, slug: str) -> list[str]:
                 if not _stays(item) and inbox.redirect(item.id, TAKER, to, reason, expected_address=item.address):
                     moved.append(item.id)
     return moved
+
+
+def return_mail(store: RedisStore, slug: str) -> list[str] | None:
+    """Move the open items that came from the front door seat or its slave seat back to that seat, pending again, and
+    return their ids; None while a progress email is being sent, which holds the return for at most its lock time.
+    Nothing moves while the stand in still acts, and on a second run. Until the close the acting pair gets new items,
+    so a run after the close brings those back too."""
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm_v2 import slave_seats
+
+    record = current(store.redis, slug)
+    if record.state == ACTING:
+        return []
+    if record.state and _mail_in_flight(store, slug, record):
+        return None
+    homes = (seat_address(slug, MASTER), seat_address(slug, SLAVE))
+    acted = {line["seat"] for line in history(store.redis, slug)} - {homes[0]}
+    away = [seat for master in sorted(acted) for seat in (master, slave_seats.slave_seat_address(slug, master))]
+    moved: list[str] = []
+    for inbox in InboxStore(store.redis).worlds():
+        items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
+        entries = inbox.histories([item.id for item in items])
+        for item in items:
+            to = _origin(entries[item.id], homes)
+            if to and inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
+                moved.append(item.id)
+    return moved
+
+
+def _mail_in_flight(store: RedisStore, slug: str, record: StandIn) -> bool:
+    from scripts.swarm import progress_email
+
+    now = time.time()
+    mail = progress_email.read(store, Path(store.config(slug).repo).name, Path.home())
+    waited_s = now - record.returning_at / 1000
+    return mail is not None and progress_email.locked(mail, now) and waited_s < progress_email.LOCK_S
+
+
+def _origin(entries: list[dict[str, Any]], homes: tuple[str, ...]) -> str:
+    """The home seat another master stood in for when the item last moved between them, '' for an item that is not
+    from one or that already went back."""
+    for entry in reversed(entries):
+        for seat in homes:
+            if entry["reason"] == RETURNED.format(seat=seat):
+                return ""
+            if entry["reason"].endswith(STANDS_IN.format(acting="", seat=seat)):
+                return seat
+    return ""
 
 
 def _stays(item: "Item") -> bool:

@@ -120,10 +120,15 @@ def due(record: Record, now: float) -> bool:
     return at is not None and now >= at
 
 
+def locked(record: Record, now: float) -> bool:
+    """Whether a send of the last LOCK_S seconds holds the send lock."""
+    held = record["lock"]
+    return held is not None and now - held["at"] < LOCK_S
+
+
 def lock(record: Record, by: str, now: float) -> bool:
     """Take the send lock, only while the email is due and no other send of the last LOCK_S seconds holds it."""
-    held = record["lock"]
-    if not due(record, now) or (held is not None and now - held["at"] < LOCK_S):
+    if not due(record, now) or locked(record, now):
         return False
     record["lock"] = Lock(by=by, at=now)
     return True
