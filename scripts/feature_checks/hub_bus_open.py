@@ -6,6 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
+from types import SimpleNamespace
 from typing import Any, cast
 
 OPENING_S = 0.2
@@ -20,13 +21,12 @@ def before_ready() -> bool:
         mark = Path(folder) / "serving"
         early: list[bool] = []
 
-        class Slow:
-            def open_swarms(self, within_s: float) -> dict[str, str]:
-                sleep(min(OPENING_S, within_s))
-                early.append(mark.exists())
-                return {CLOSED: "no quorum"}
+        def slowly(within_s: float) -> dict[str, str]:
+            sleep(min(OPENING_S, within_s))
+            early.append(mark.exists())
+            return {CLOSED: "no quorum"}
 
         log = io.StringIO()
         with redirect_stderr(log):
-            runner.report_ready(cast(Any, Slow()), str(mark))
+            runner.report_ready(cast(Any, SimpleNamespace(open_swarms=slowly)), str(mark))
         return early == [False] and mark.is_file() and CLOSED in log.getvalue()
