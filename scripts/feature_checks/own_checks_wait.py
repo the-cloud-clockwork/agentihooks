@@ -39,8 +39,8 @@ def _told() -> list[list[str]]:
     def required(target: str, head: str) -> bool:
         return True
 
-    on = {**waits.on("checks", NAMED), "head": "first"}
-    idle.declare_wait(redis, SLUG, AGENT, waits.CHECKED_MINUTES * 60_000, "the named one", 1, on)
+    on = {"kind": "checks", "target": NAMED, "head": "first"}
+    cast(Any, idle).declare_wait(redis, SLUG, AGENT, waits.CHECKED_MINUTES * 60_000, "the named one", 1, on)
     pr_wait.mark(redis, SLUG, AGENT, 1, "o/other", "proof", "")
     with patch.object(waits, "required_green", required):
         for now in (60_000, 120_000):
