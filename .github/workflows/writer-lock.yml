@@ -19,11 +19,6 @@ jobs:
     outputs:
       hit: ${{ steps.key.outputs.hit }}
       key: ${{ steps.key.outputs.key }}
-      hive_join: ${{ steps.hive-join.outputs.due }}
-      tick: ${{ steps.tick.outputs.due }}
-      events: ${{ steps.events.outputs.due }}
-      features: ${{ steps.features.outputs.due }}
-      lab_sandbox: ${{ steps.lab-sandbox.outputs.due }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,150 +29,10 @@ jobs:
         uses: ./.github/actions/input-key
         with:
           job: writer-lock
-      - name: Select hive join smoke inputs
-        id: hive-join
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: origin/${{ github.base_ref }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          HIVE_JOIN_INPUTS: >-
-            scripts/hive/daemon.py scripts/hive/dispatch.py scripts/hive/orders.py
-            scripts/packaging/hive-join-smoke.sh .github/workflows/writer-lock.yml
-            .github/workflows/swarm-smoke.yml .github/workflows/hive-join.yml .github/workflows/test.yml
-        run: |
-          base=$(git merge-base "$PR_BASE" "$PR_HEAD")
-          git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/hive-join-changed"
-          due=false
-          read -r -a inputs <<< "$HIVE_JOIN_INPUTS"
-          while IFS= read -r -d '' path; do
-            for input in "${inputs[@]}"; do
-              if [[ "$path" == "$input" ]]; then due=true; fi
-            done
-          done < "$RUNNER_TEMP/hive-join-changed"
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-
-      - name: Select tick guard inputs
-        id: tick
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: origin/${{ github.base_ref }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          TICK_INPUTS: >-
-            scripts/tick/* scripts/swarm/tick*.py scripts/swarm/scheduled_tick.py
-            scripts/swarm/store.py scripts/swarm/lease.py scripts/swarm/ledger_client.py scripts/swarm/health/*
-            tests/swarm/test_tick.py tests/swarm/test_tick_idle.py tests/swarm/test_tick_claims.py tests/swarm/test_delivery.py
-            tests/swarm/tick_scenarios/* tests/swarm/tick_equivalence.sh tests/swarm/test_tick_load.py
-            .github/workflows/tick-equivalence.yml .github/workflows/writer-lock.yml
-            scripts/tick_pattern.py scripts/size_limits.py tests/TICK_PATTERN_ALLOWLIST.json tests/tick/*
-            profiles/package/skills/tick-step/* profiles/package/rules/tick-pattern.md docs/reference/tick-step-catalogue.md
-        run: |
-          base=$(git merge-base "$PR_BASE" "$PR_HEAD")
-          git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/tick-changed"
-          due=false
-          read -r -a inputs <<< "$TICK_INPUTS"
-          while IFS= read -r -d '' path; do
-            for input in "${inputs[@]}"; do
-              # shellcheck disable=SC2053
-              if [[ "$path" == $input ]]; then due=true; fi
-            done
-          done < "$RUNNER_TEMP/tick-changed"
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-
-      - name: Select events launch smoke inputs
-        id: events
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: origin/${{ github.base_ref }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          EVENTS_INPUTS: >-
-            scripts/hub/* scripts/hive/* scripts/tick/* scripts/events/* tests/events_smoke/*
-            scripts/swarm/readiness.py scripts/swarm/execution*.py scripts/swarm/tick*.py scripts/swarm/engine_migration.py
-            scripts/swarm/fleet_red.py
-            .github/workflows/events-smoke.yml .github/workflows/writer-lock.yml
-        run: |
-          base=$(git merge-base "$PR_BASE" "$PR_HEAD")
-          git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/events-changed"
-          due=false
-          read -r -a inputs <<< "$EVENTS_INPUTS"
-          while IFS= read -r -d '' path; do
-            for input in "${inputs[@]}"; do
-              # shellcheck disable=SC2053
-              if [[ "$path" == $input ]]; then due=true; fi
-            done
-          done < "$RUNNER_TEMP/events-changed"
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-
-      - name: Select feature suite inputs
-        id: features
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: origin/${{ github.base_ref }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          FEATURE_INPUTS: >-
-            scripts/swarm_ledger/*.py scripts/swarm/store.py scripts/swarm/lease.py scripts/swarm/ledger_*.py
-            scripts/tick/* scripts/swarm/tick*.py scripts/swarm/scheduled_tick.py scripts/swarm/controller.py scripts/scheduler/*
-            scripts/swarm/cli.py scripts/swarm/idle.py scripts/swarm/launch_check.py scripts/swarm/promotion_watch.py
-            scripts/events/redis_state.py scripts/hive/headroom.py scripts/init_agent.py scripts/profiles/binding.py
-            scripts/install.py scripts/handoff/* tests/features/* tests/swarm/test_tick.py
-            .github/workflows/feature-suite.yml .github/workflows/writer-lock.yml
-        run: |
-          base=$(git merge-base "$PR_BASE" "$PR_HEAD")
-          git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/features-changed"
-          due=false
-          read -r -a inputs <<< "$FEATURE_INPUTS"
-          while IFS= read -r -d '' path; do
-            for input in "${inputs[@]}"; do
-              # shellcheck disable=SC2053
-              if [[ "$path" == $input ]]; then due=true; fi
-            done
-          done < "$RUNNER_TEMP/features-changed"
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-
-      - name: Select lab sandbox inputs
-        id: lab-sandbox
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BASE: origin/${{ github.base_ref }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          LAB_SANDBOX_INPUTS: >-
-            scripts/ci_lab/sandbox.py scripts/ci_lab/run_static.py scripts/ci_lab/run_tests.py
-            tests/ci_lab/test_sandbox.py tests/ci_lab/test_run_static.py tests/ci_lab/test_run_tests.py
-            .github/workflows/writer-lock.yml
-        run: |
-          base=$(git merge-base "$PR_BASE" "$PR_HEAD")
-          git diff --no-ext-diff --no-renames --name-only -z "$base" "$PR_HEAD" > "$RUNNER_TEMP/lab-sandbox-changed"
-          due=false
-          read -r -a inputs <<< "$LAB_SANDBOX_INPUTS"
-          while IFS= read -r -d '' path; do
-            for input in "${inputs[@]}"; do
-              if [[ "$path" == "$input" ]]; then due=true; fi
-            done
-          done < "$RUNNER_TEMP/lab-sandbox-changed"
-          echo "due=$due" >> "$GITHUB_OUTPUT"
-
-  events:
-    needs: [inputs]
-    if: github.event_name == 'pull_request' && needs.inputs.outputs.events == 'true'
-    uses: ./.github/workflows/events-smoke.yml
-
-  tick:
-    needs: [inputs]
-    if: github.event_name == 'pull_request' && needs.inputs.outputs.tick == 'true'
-    uses: ./.github/workflows/tick-equivalence.yml
-
-  hive-join:
-    needs: [inputs]
-    if: github.event_name == 'pull_request' && needs.inputs.outputs.hive_join == 'true'
-    uses: ./.github/workflows/hive-join.yml
-
-  features:
-    needs: [inputs]
-    if: github.event_name == 'pull_request' && needs.inputs.outputs.features == 'true'
-    uses: ./.github/workflows/feature-suite.yml
 
   lab-sandbox:
     needs: [inputs]
-    if: (github.event_name == 'pull_request' && needs.inputs.outputs.lab_sandbox == 'true') || github.workflow == 'Writer lock'
+    if: github.workflow == 'Writer lock'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
