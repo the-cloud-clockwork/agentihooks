@@ -8686,7 +8686,9 @@ address the checks or finish the task as the notice requests.
 ### Priorities clear themselves
 
 Each tick first sweeps the priorities agents raised: one whose item is done, out of scope or gone, or a task whose
-pull request merged, is cleared. Then it reads the ledger events since its own `priority-cursor`. Each comment,
+pull request merged, is cleared. A priority the ledger refuses to clear is named once in the tick's stderr, does not
+hold back the others and is tried again in the next pass; an outage of the ledger ends the sweep at once. Then the
+tick reads the ledger events since its own `priority-cursor`. Each comment,
 comment edit, answer or chat line by the operator or an agent on an item that carries a priority (a chat line
 counts for an item whose id it names) asks the classifier one yes or no question, with purpose
 `priority-resolve`: does this write resolve what the priority asks. A yes clears the priority, marks a follow up
