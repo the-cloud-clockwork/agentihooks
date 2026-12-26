@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from hooks.context import github_endpoint
+from scripts.feature_checks import github_rule_forms
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -145,7 +146,8 @@ def test_a_deep_nest_of_substitutions_is_folded_ten_times_at_most() -> None:
 
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_the_fresh_session_check_fails_once_a_hidden_form_passes_or_a_read_is_refused() -> None:
-    check = fresh_proof.CHECKS["github-rule-hidden-forms"]
+    check = github_rule_forms.refused
+    assert fresh_proof.CHECKS["github-rule-hidden-forms"] is check
     assert check()
     for answer in (True, False):
         with patch.object(github_endpoint, "hides_change", return_value=answer):
