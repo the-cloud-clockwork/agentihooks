@@ -351,6 +351,38 @@ def test_only_the_executions_of_a_quiet_pod_end_while_its_sibling_beats(
     ]
 
 
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize(
+    ("wanted", "beating", "ends"),
+    [
+        (1, ("hive-a",), {"execution-a": None}),
+        (2, ("hive-a",), {"execution-a": "hive-lost"}),
+        (1, (), {"execution-a": "hive-lost", "execution-b": "hive-lost"}),
+    ],
+    ids=["replaced pod", "pod of a pair", "whole hive quiet"],
+)
+def test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    wanted: int,
+    beating: tuple[str, ...],
+    ends: dict[str, str | None],
+) -> None:
+    from scripts.hive import presence, registry
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    two_pods(rig, monkeypatch)
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": T0, registry.WANTED: wanted})
+
+    drive(rig, T0 + 4 * presence.TTL_MS, beating=beating)
+
+    exits = [call.args[1] for call in rig.loss._emit.call_args_list]
+    assert {event.key: event.data.get("reason") for event in exits} == ends
+    assert {event.type for event in exits} == {"execution.exited"}
+    assert ("lost" in capsys.readouterr().err) is ("hive-lost" in ends.values())
+
+
 @pytest.mark.feature("hive-pod-identity")
 def test_a_pod_that_beats_again_within_one_beat_of_its_lapse_keeps_its_executions(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
