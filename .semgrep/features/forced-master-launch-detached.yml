@@ -1,0 +1,15 @@
+rules:
+  - id: feature-forced-master-launch-detached
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A forced launch of the front door master, asked by a revive or the night watch, goes through
+      master_tick_launch.start: launched in the asking tick step it ended with a tick that is one process per pass
+      and left the master launch lock standing for its lease of five minutes.
+    pattern-either:
+      - pattern: tick._master(..., forced=True)
+      - pattern: partial(tick._master, forced=True)
+    paths:
+      include:
+        - /scripts/tick/steps/masters.py
+        - forced-master-launch-detached.test.py
