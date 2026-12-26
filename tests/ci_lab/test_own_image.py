@@ -14,12 +14,11 @@ from tests.ci_lab.test_pods import Opener, kube, pod_body
 from tests.ci_lab.test_scheduler import Consumer, FakeChecks, Run, fake_redis
 from tests.ci_lab.test_scheduler import lab as lab
 
-pytestmark = pytest.mark.feature("lab-build-behind")
-
 NAME = "ghcr.io/org/swarm"
 OLD, OTHER = f"sha256:{'a' * 64}", f"sha256:{'b' * 64}"
 
 
+@pytest.mark.feature("lab-build-behind")
 @pytest.mark.parametrize(
     ("declared", "named"),
     [(f"{NAME}@{OLD}", f"{NAME}@{OLD}"), (f"{NAME}:dev", f"{NAME}:dev@{OTHER}")],
@@ -35,6 +34,7 @@ def test_the_own_image_carries_the_declared_digest_else_the_running_one_and_is_r
     assert request.full_url.endswith("/pods/ci-lab-scheduler-1")
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_an_unread_own_image_is_empty_and_read_again(tmp_path: Path) -> None:
     opener = Opener(OSError("refused"), pod_body(f"{NAME}@{OLD}", f"{NAME}@{OLD}"))
     own = pods.OwnImage(kube(tmp_path, opener).images, "ci-lab-scheduler-1")
@@ -43,6 +43,7 @@ def test_an_unread_own_image_is_empty_and_read_again(tmp_path: Path) -> None:
     assert own() == f"{NAME}@{OLD}"
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_no_pod_is_read_without_a_pod_name() -> None:
     def refuse(pod: str) -> pods.Images | None:
         pytest.fail(f"read {pod!r}")
@@ -50,6 +51,7 @@ def test_no_pod_is_read_without_a_pod_name() -> None:
     assert pods.OwnImage(refuse, "")() == ""
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknown(lab: Callable[..., Run]) -> None:
     run = lab({})
     assert "image" not in capacity.document(run.engine.load(1000))
@@ -58,6 +60,7 @@ def test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknow
     assert "image" not in capacity.document(Load({}, {}, slots_total=0, slots_busy=0))
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_build_reads_the_image_of_the_pod_its_host_name_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scheduler.MirrorExpander, "trusted", lambda self, repo: frozenset({repo}))
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: Policy())

@@ -10,8 +10,6 @@ from scripts.swarm import lab_capacity, status
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import image_tag
 
-pytestmark = pytest.mark.feature("lab-build-behind")
-
 NOW = 1_800_000_000_000
 MINUTE = 60_000
 HOUR = 60 * MINUTE
@@ -83,6 +81,7 @@ def overtaken(rig: Rig) -> int:
     return at
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_a_build_overtaken_more_than_an_hour_ago_is_one_finding_that_clears_when_level(rig: Rig) -> None:
     at = overtaken(rig)
     assert rig.tick(at + HOUR) == []
@@ -97,6 +96,7 @@ def test_a_build_overtaken_more_than_an_hour_ago_is_one_finding_that_clears_when
     assert rig.tick(at + 2 * HOUR + MINUTE) == []
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_a_roll_to_another_build_starts_the_hour_anew(rig: Rig) -> None:
     at = overtaken(rig)
     rig.running, rig.published = f"{NAME}@{NEW}", NEWER
@@ -105,6 +105,7 @@ def test_a_roll_to_another_build_starts_the_hour_anew(rig: Rig) -> None:
     assert len(rig.tick(at + 2 * HOUR + 2 * MINUTE)) == 1
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_a_silent_registry_neither_raises_nor_clears(rig: Rig) -> None:
     rig.down = True
     assert rig.tick(NOW) == []
@@ -115,6 +116,7 @@ def test_a_silent_registry_neither_raises_nor_clears(rig: Rig) -> None:
     assert len(rig.tick(NOW + 5 * HOUR + MINUTE)) == 1
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_a_lab_reading_older_than_ten_minutes_raises_nothing(rig: Rig) -> None:
     at = overtaken(rig)
     assert len(rig.tick(at + 2 * HOUR)) == 1
@@ -124,6 +126,7 @@ def test_a_lab_reading_older_than_ten_minutes_raises_nothing(rig: Rig) -> None:
     assert rig.found() == []
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_a_lab_that_names_no_image_is_compared_with_nothing(rig: Rig) -> None:
     rig.running = ""
     assert rig.tick(NOW) == []
@@ -133,6 +136,7 @@ def test_a_lab_that_names_no_image_is_compared_with_nothing(rig: Rig) -> None:
     assert "build" not in block
 
 
+@pytest.mark.feature("lab-build-behind")
 def test_the_registry_is_asked_once_in_five_minutes_and_at_once_for_another_build(rig: Rig) -> None:
     for minute in (0, 1, 4, 5):
         rig.tick(NOW + minute * MINUTE)
