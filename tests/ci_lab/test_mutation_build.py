@@ -3,7 +3,7 @@ import re
 import subprocess
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 
@@ -171,7 +171,11 @@ def test_the_scheduler_prepares_an_agent_branch_without_parsing_its_manifest_in_
     source = scheduler.StoredManifests(objects, unfetched)
     if fetched:
         file = fixtures.packed_file(fixtures.SUITE_MANIFEST, suite.base)
-        source = scheduler.StoredManifests(LocalObjects(tmp_path / "empty"), lambda _slug, _commit: file)
+        source = scheduler.StoredManifests(
+            LocalObjects(tmp_path / "empty"),
+            lambda _slug, _commit: file,
+            search=lambda _slug, commits: (commits[0], file),
+        )
         expected = _expander(_folder(tmp_path / "fetched"), scheduler.StoredManifests(source.objects, source.fetch))
         expected = expected.expand(request)
     beside = _expander(_folder(tmp_path / "beside"), source)
@@ -189,14 +193,16 @@ def test_the_scheduler_prepares_an_agent_branch_without_parsing_its_manifest_in_
 
 @pytest.mark.feature("lab-mutation-build-off-pass")
 @pytest.mark.usefixtures("staticless")
-def test_an_agent_branch_whose_manifest_is_still_fetched_is_graded_without_mutation_units(tmp_path: Path) -> None:
+def test_an_agent_branch_whose_manifest_search_runs_past_its_limit_is_graded_without_mutation_units(
+    tmp_path: Path,
+) -> None:
     suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
     request = suite.request(Priority.PULL_REQUEST)
 
-    def pending(slug: str, commit: str) -> bytes | None:
-        raise FetchPending(f"{slug} {commit}")
+    def pending(slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        raise FetchPending(f"{slug} {commits}")
 
-    source = scheduler.StoredManifests(LocalObjects(tmp_path / "empty"), pending)
+    source = scheduler.StoredManifests(LocalObjects(tmp_path / "empty"), unfetched, search=pending)
     beside = _expander(_folder(tmp_path / "beside"), source)
     builds = beside.builds = mutation_build.Builds(beside=True)
     with pytest.raises(mutation_build.Preparing):

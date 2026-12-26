@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from scripts.ci_lab.expand_tests import UNLISTED
-from scripts.ci_lab.manifests import Packed
+from scripts.ci_lab.manifests import FetchRefused, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
 from scripts.ci_lab.units import Unit
 
@@ -92,23 +92,32 @@ def noted(objects: Objects, base: Manifest, folder: str) -> Manifest:
 
 
 def packed(
-    objects: Objects, fetch: Callable[[str, str], bytes | None], slug: str, commits: Sequence[str], depth: int
+    objects: Objects,
+    search: Callable[[str, Sequence[str]], tuple[str, bytes] | None],
+    slug: str,
+    commits: Sequence[str],
 ) -> tuple[bytes, list[Note]] | None:
     """Return the packed manifest file, not parsed, of the first commit that has one stored, with the notes of its
-    commit, or among the newest `depth` commits one fetched, which is stored first; None when none has. The parse a
-    fetch made is let go, since the caller reads the bytes in a process of its own."""
+    commit, or of a nearer one the search finds, which is stored first; None when none has. A search that fails is
+    raised only when no commit has one stored. The parse a search made is let go, since the caller reads the bytes in
+    a process of its own."""
     folder = manifest_folder(slug)
-    for index, commit in enumerate(commits):
-        path = f"{folder}{commit}.json"
-        if objects.exists(path):
-            return objects.read(path), notes(objects, f"{folder}{NOTES}{commit}/")
-        found = fetch(slug, commit) if index < depth else None
-        if found is not None:
-            objects.write_once(path, found)
-            if isinstance(found, Packed):
-                found.parse = None
-            return found, []
-    return None
+    stored = next((index for index, commit in enumerate(commits) if objects.exists(f"{folder}{commit}.json")), None)
+    try:
+        found = None if stored == 0 else search(slug, commits[:stored])
+    except FetchRefused:
+        if stored is None:
+            raise
+        found = None
+    if found is not None:
+        commit, file = found
+        objects.write_once(f"{folder}{commit}.json", file)
+        if isinstance(file, Packed):
+            file.parse = None
+        return file, []
+    if stored is None:
+        return None
+    return objects.read(f"{folder}{commits[stored]}.json"), notes(objects, f"{folder}{NOTES}{commits[stored]}/")
 
 
 def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:

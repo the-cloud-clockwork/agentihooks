@@ -89,7 +89,16 @@ from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
 from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, noted, packed, shared_values
-from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered, load, parsed
+from scripts.ci_lab.manifests import (
+    Background,
+    Fetcher,
+    FetchPending,
+    FetchRefused,
+    FetchUnanswered,
+    Search,
+    load,
+    parsed,
+)
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -1991,6 +2000,9 @@ class StoredManifests:
     objects: Objects
     fetch: Fetch = field(default_factory=lambda: Background(Fetcher()))
     bases: Bases = field(default_factory=Bases)
+    search: Callable[[str, Sequence[str]], tuple[str, bytes] | None] = field(
+        default_factory=lambda: Search(Fetcher().nearest)
+    )
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
@@ -2012,7 +2024,7 @@ class StoredManifests:
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
-        return packed(self.objects, self.fetch, _slug(repo), commits, MANIFEST_DEPTH)
+        return packed(self.objects, self.search, _slug(repo), commits)
 
     def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
         """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
@@ -2039,6 +2051,13 @@ def stored_manifest(objects: Objects, unit: Unit) -> str:
     if path not in objects.keys(str(PurePosixPath(path).parent) + "/"):
         return ""
     return objects.read(path).decode()
+
+
+def _unmutated(request: GradeRequest, error: Exception) -> dict[str, list[Unit]]:
+    """Print why a head is graded without mutation units and return none."""
+    cause = f"{type(error).__name__}: {git_auth.failure(error)}"
+    print(f"no mutation units for {request.head} against {request.base}: {cause}", flush=True)
+    return {}
 
 
 class MirrorExpander:
@@ -2440,38 +2459,43 @@ class MirrorExpander:
     def _pulled_mutation(
         self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
     ) -> dict[str, list[Unit]]:
-        """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
-        without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
-        running or unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the
-        head unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
+        """Return the mutation units of a hotfix or ordinary pull request head, or none, with the cause printed, when
+        they cannot be built: no dependency manifest on the base's first parent chain, its fetch still running or
+        unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the head
+        unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
         if (found := self.builds.found(request)) is not None:
             return found
         if self.builds.beside and isinstance(self.manifests, StoredManifests):
             return self.builds.prepare(request, partial(self._apart, mirror, request, head, since))
         try:
             manifest = self._manifest(mirror, request)
-        except MUTATION_BUILD_ERRORS:
-            return {}
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
 
         def build(stats: mutation_build.Stats) -> dict[str, list[Unit]]:
-            with suppress(*MUTATION_BUILD_ERRORS):
+            try:
                 return self._mutation(mirror, request, manifest, self._contents(mirror, head), since, stats)
-            return {}
+            except MUTATION_BUILD_ERRORS as error:
+                return _unmutated(request, error)
 
         return self.builds.prepare(request, build)
 
     def _apart(
         self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str, stats: mutation_build.Stats
     ) -> dict[str, list[Unit]]:
-        """Return what `_pulled_mutation` describes, its manifest looked up on this thread and parsed in a child."""
+        """Return what `_pulled_mutation` describes, its manifest looked up on this thread, which waits for GitHub
+        within the search's limit, and parsed in a child."""
         reading = request.graded_commit or request.head
-        with suppress(*MUTATION_BUILD_ERRORS):
+        try:
             ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
-            if (held := cast("StoredManifests", self.manifests).packed(request.repo, ancestry)) is not None:
-                with self._checkout(mirror, reading) as root:
-                    found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
-                return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
-        return {}
+            held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
+            if held is None:
+                raise ValueError(f"no dependency manifest at or before {request.base}")
+            with self._checkout(mirror, reading) as root:
+                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
+        return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _keyed_plant(self, mirror: Mirror, request: GradeRequest, since: str) -> bool:
         """Whether the request is a plant pull request head with a unit keyed on the dependency manifest."""
@@ -2484,12 +2508,12 @@ class MirrorExpander:
         self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str
     ) -> dict[str, list[Unit]]:
         """Return the mutation units of a plant pull request head from the manifest and file contents its test units
-        read, or none when building them raises an error that would leave any other head unexpanded, so the plant
-        keeps its test units."""
+        read, or none, with the error printed, when building them raises one that would leave any other head
+        unexpanded, so the plant keeps its test units."""
         try:
             return self._mutation(mirror, request, manifest, contents, since)
-        except MUTATION_BUILD_ERRORS:
-            return {}
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
 
     @contextmanager
     def _checkout(self, mirror: Mirror, sha: str) -> Generator[Path]:

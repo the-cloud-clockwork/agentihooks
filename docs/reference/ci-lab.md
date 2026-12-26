@@ -3632,7 +3632,7 @@ count as a kill. A test that opens the browser in its own body is caught only wh
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, and one that needs a wait leaves them out |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3868,6 +3868,27 @@ the pass spent on that head. The preparation is asked for before the static gate
 a held head costs the pass none of that work. The head is then graded on the merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
 start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+
+That preparation finds its manifest with `manifests.Search`, not with the fetch of the newest
+`MANIFEST_DEPTH` commits: direct landings put the nearest manifest hundreds of commits behind a base. Unless the
+base itself has one stored, it lists the hundred newest `dep-manifest-packed` artifacts and the hundred
+newest gate runs, takes the nearest commit of the chain ahead of the nearest stored one that kept a live manifest,
+downloads that one and stores it. With none nearer, or when GitHub refuses, the nearest stored manifest is used.
+The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives late
+still gives the head its units while the pass waits for nothing.
+
+A head graded without mutation units because they could not be built gets one line in the scheduler log,
+`no mutation units for <head> against <base>: <error>: <cause>`:
+
+| Error | Cause |
+|---|---|
+| `ValueError: no dependency manifest at or before <base>` | None is stored and GitHub keeps none on the chain |
+| `FetchPending` | The search still ran at its limit |
+| `FetchRefused`, `FetchUnanswered` | GitHub refused, or did not answer, and none is stored |
+| Any other | Building the units failed with that error |
+
+A head that changes no measured function has no units and no such line.
+
 The jobs and their units:
 
 | Job | Units |
@@ -3909,7 +3930,7 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, its dependency manifest cannot be read without waiting (none stored on the base's first parent chain, a fetch still running, GitHub unanswered), or building them raises an error that would leave any other head unexpanded; the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, no dependency manifest is found for it, or building them raises an error that would leave any other head unexpanded; the scheduler log names the cause and the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
 | Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
 | Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
@@ -4160,7 +4181,7 @@ completes when every part is final and fails when any part fails.
 | Symptom | Cause | Check |
 |---|---|---|
 | A promotion grade has no `mutation` check | The head changes no kept line: only tests, docs, files outside `hooks/` and `scripts/`, docstrings, annotations or moved code | `git diff <base>...<head> -- hooks/ scripts/` |
-| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, its dependency manifest could not be read without waiting, or building its mutation units failed; the lab then expands its other gates without them. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
+| A pull request, plant or hotfix grade has no `mutation` check | The head changes no kept line, no dependency manifest was found for it, or building its mutation units failed; the lab then expands its other gates without them and logs `no mutation units for <head>` with the cause. A plant waits for its manifest instead, since its test units need it | `git diff <base>...<head> -- hooks/ scripts/`, and the manifest paragraph of [Test units](#test-units) |
 | A merge group grade has no `mutation` check | Merge group grades hold no mutation gate, and the test workflow runs no mutation on `merge_group` | Nothing to fix |
 | `cannot expand <head>: <checkout>/pyproject.toml pins no mutmut version` | The head's `pyproject.toml` holds no quoted `mutmut==<version>` | Pin mutmut in the head's `pyproject.toml` |
 | `cannot expand <head>: no dependency manifest at or before <base>` | No manifest is stored or fetchable on the base's first parent chain | Read [Test units](#test-units) for how the lab fetches manifests |
