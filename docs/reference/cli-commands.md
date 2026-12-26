@@ -1039,7 +1039,7 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--dir PATH]
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read

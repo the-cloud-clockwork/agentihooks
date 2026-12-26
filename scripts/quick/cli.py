@@ -12,6 +12,7 @@ from pathlib import Path
 
 from scripts import herdr_host
 from scripts.quick import grace, guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
+from scripts.quick import names as crew_names
 from scripts.quick.guard import QuickError
 from scripts.swarm import operator_grace, safety_nudge
 
@@ -27,6 +28,9 @@ NO_START = (
 NO_ROUND = (
     "agentihooks quick: the hourly round could not be installed ({reason}); the swarm starts without it, so nobody "
     "nudges an idle engineer, and a start that fails is tried again for about 15 minutes only"
+)
+NOT_RENAMED = (
+    "agentihooks quick: herdr did not take the name {name} for this pane; the master's next session starts under it"
 )
 STOP_NOW = ", or run agentihooks quick stop --now when he told you to stop it"
 DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
@@ -54,6 +58,8 @@ def parser() -> argparse.ArgumentParser:
         "--auth", default="routed", help="routed, default or named:reference; one choice or one per engineer"
     )
     up.add_argument("--dir", default="", help="Directory the engineers work in; default the current one")
+    up.add_argument("--names", help="Session name of each engineer in pane order, kept at every later start: a,b,c")
+    up.add_argument("--master-name", help="Session name of the master's seat, kept at every later start")
     sub.add_parser("status", help="Print every seat of this session's quick swarm")
     given = sub.add_parser("handoff", help="Accept this seat's Handoff v2 and start its successor in this pane")
     given.add_argument("document", nargs="?", default="", help="Handoff v2 file; default the seat's handoff")
@@ -107,14 +113,15 @@ def _swarm_for(
     commands = recipe.recipes(
         args.command_argv, args.engineer_command or [], harnesses, {**environ, "PWD": str(directory)}
     )
+    titles = crew_names.crew(quick_id, names, args.names, args.master_name, caller, environ)
     panes = layout.build(caller, args.agents, layout.HerdrPanes(directory, environ))
     harness = environ.get("AGENTIHOOKS_TARGET") or "claude"
     session = environ.get("CLAUDE_CODE_SESSION_ID", "")
-    master = registry.Seat(1, names[0], caller, harness, f"{quick_id}-{names[0]}", session_id=session)
+    master = registry.Seat(1, names[0], caller, harness, titles[0], session_id=session)
     engineers = [
-        registry.Seat(position, name, pane, harness, f"{quick_id}-{name}", auth=mode, account=account, command=command)
-        for position, (name, pane, harness, (mode, account), command) in enumerate(
-            zip(names[1:], panes[1:], harnesses, policies, commands, strict=True), 2
+        registry.Seat(position, name, pane, harness, title, auth=mode, account=account, command=command)
+        for position, (name, pane, harness, title, (mode, account), command) in enumerate(
+            zip(names[1:], panes[1:], harnesses, titles[1:], policies, commands, strict=True), 2
         )
     ]
     return registry.Swarm(quick_id, str(directory), (master, *engineers))
@@ -145,6 +152,10 @@ def _up(args: argparse.Namespace, environ: dict[str, str]) -> int:
         paths.create(folder, [seat.seat for seat in swarm.seats])
         registry.save(folder, swarm)
         paths.register(environ, quick_id, folder)
+    if args.master_name is not None and not environ.get("AGENTIHOOKS_SWARM"):
+        title = swarm.seats[0].name
+        if not herdr_host.rename_agent(caller, title, environ):
+            print(NOT_RENAMED.format(name=title), file=sys.stderr)
     started = launch.start_all(folder, swarm, environ)
     exited = launch.exited(swarm.seats[1:], tick.LiveHerdr(environ).bare)
     pending = {seat.seat for seat in _launch_registry(folder).seats[1:] if seat.state == registry.PENDING}

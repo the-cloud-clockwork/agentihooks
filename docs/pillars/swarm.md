@@ -133,6 +133,25 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - `agentihooks quick stop` removes the room, each seat's place in it and the registry; the seat folders stay.
   While the operator talks to the master it is refused; `--now` stops the swarm at once.
 
+### Names of the crew
+
+`quick up --names marketer,video-director,publisher` gives each engineer its session name in pane order, and
+`--master-name orchestrator` names the master's seat. The master that runs the command decides both. The name stands
+in `seats.json`, so every handoff, relaunch, forced relaunch and retry starts the agent under the same name: in Claude
+Code, in Codex, in herdr and in the address the seats read in their opening prompt. The herdr pane of the running
+master takes its name at once, unless the master is an agent of a ledger swarm; its session takes it at its next
+start. Seat ids, seat folders and `quick send` keep `master`, `eng-1` and so on. Without the options a session is
+named after the quick id and its seat, such as `quick-1a2b3c4d-eng-1`.
+
+`quick up` refuses these names before any pane opens:
+
+- a list that does not hold one name for each engineer
+- a name given twice
+- a name a live session on this computer has, or one another quick swarm saved for a seat whose pane still stands
+- the name of a swarm agent, such as `master@code`
+- a name herdr or a folder would change: only lowercase letters, digits and dashes, starting with a letter and ending
+  with a letter or digit, at most 32 characters; `api`, `default`, `help`, `status` and `operator` are taken
+
 ### Saved local commands
 
 Use `quick up --command` with a JSON argument list for all engineers, or repeat

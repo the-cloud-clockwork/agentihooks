@@ -1,7 +1,7 @@
 ---
 name: quick-swarm-init
 description: "Starts a quick swarm in the current herdr tab, this session as master. Use when the operator says \"start a quick swarm\" or \"quick swarm\"."
-argument-hint: "[--agents N] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON]"
+argument-hint: "[--agents N] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name x]"
 ---
 
 # Quick Swarm Init
@@ -18,6 +18,19 @@ It runs only inside herdr; outside it the command refuses and says why.
    `--agents 5` for four engineers, `--agents 2` for one. One
    harness for every engineer with `--harness codex`, or one per engineer in
    pane order with `--harness claude,codex,claude`.
+
+   You decide what your crew is called. `--names` gives each engineer its
+   session name in pane order, one per engineer, and `--master-name` names
+   your own seat. Example: `agentihooks quick up --agents 4 --names marketer,video-director,publisher --master-name orchestrator`.
+   Every handoff, relaunch, forced relaunch and retry gives the agent the same
+   name again, so the operator finds it by that name in the console. Your own
+   herdr pane takes the name at once and your successor starts under it. Seat
+   ids stay `master`, `eng-1` and so on: `quick send` and the seat folders use
+   those. Without the options an agent is called after the quick id and its
+   seat, such as `quick-1a2b3c4d-eng-1`. A name holds lowercase letters, digits
+   and dashes, starts with a letter and has at most 32 characters. A name given
+   twice, one a live session or another crew has, and one of a swarm agent are
+   refused before any pane opens.
 
    Authentication defaults to `--auth routed`. Use `--auth default` when the
    operator requests each native CLI's local login outside automatic quota
