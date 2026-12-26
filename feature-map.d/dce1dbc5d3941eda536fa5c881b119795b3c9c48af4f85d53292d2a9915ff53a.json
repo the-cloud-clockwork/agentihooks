@@ -7,7 +7,7 @@
   "tests": [
     "tests/inbox/test_operator_front_door.py::test_the_acting_seat_reply_to_an_operator_item_posts",
     "tests/inbox/test_operator_front_door.py::test_any_other_answer_to_an_operator_item_goes_to_the_acting_seat_with_his_item",
-    "tests/inbox/test_operator_front_door.py::test_no_master_writes_to_the_operator_first_while_another_stands_in",
+    "tests/inbox/test_operator_front_door.py::test_a_first_write_to_the_operator_is_refused_to_the_acting_seat_and_handed_to_it_from_the_old_front_door",
     "tests/inbox/test_operator_front_door.py::test_a_queued_answer_of_the_old_front_door_is_referred_at_replay",
     "tests/inbox/test_operator_front_door.py::test_only_the_old_front_door_answers_an_item_that_moved_away_from_it",
     "tests/inbox/test_operator_front_door.py::test_the_front_door_answers_the_operator_again_after_the_close",
