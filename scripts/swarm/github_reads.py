@@ -167,7 +167,7 @@ def conditional_pages(caller: str, endpoint: str, fetch: Callable) -> list[dict]
     return list(pages.values())
 
 
-def _write(path, body):
+def _write(path: Path, body: dict[str, Any]) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(path, json.dumps(body).encode(), 0o644)
