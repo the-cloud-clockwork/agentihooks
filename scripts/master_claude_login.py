@@ -512,7 +512,7 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
     with _locked(root(number)) as folder:
         record = stored(bao, number)
         found = way(record, target)
-        if read or found == CURRENT:
+        if read or found in (CURRENT, OTHER):
             return found
         if found == TAKE:
             restore(record, target)

@@ -23,6 +23,7 @@ STORE = login.SELECTORS[1]
 @pytest.fixture(autouse=True)
 def no_managed_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
+    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
 
 
 @pytest.fixture
