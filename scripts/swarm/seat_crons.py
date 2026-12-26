@@ -399,7 +399,8 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
 def serve(host: Scheduler, now: float | None = None) -> None:
     """Move this host's seat crons and seat timers into their swarms' documents before the host claims them, then fire
     each swarm document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue progress
-    email. A row with any target other than a seat inbox of one known swarm stays on the host."""
+    email. An ended swarm first loses the crons its stop left, and nothing of it fires while another holds the setup
+    lock. A row with any target other than a seat inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
     hosted = _typed(host).document()
     rows: list[Document] = list(hosted["entries"].values())
@@ -418,6 +419,8 @@ def serve(host: Scheduler, now: float | None = None) -> None:
     for slug in served:
         _alarm(store, slug, now)
         on = document(store, slug)
+        if _ended(store, slug) and not _swept(store, on, slug):
+            continue
         if now - _ticked(on) >= BACKUP_S and _due(on, now):
             with suppress(Busy, LostLock):
                 on.run_due(now=now)
@@ -531,12 +534,39 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
     return kept
 
 
-def cancel(on: Scheduler, slug: str) -> None:
-    """Cancel every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a
-    master added, so a stopped swarm keeps no seat cron."""
+def _standing(on: Scheduler, slug: str) -> list[dict[str, Any]]:
+    """Every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a master
+    added."""
     front = front_door.seat(slug)
+    return aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front))
+
+
+def cancel(on: Scheduler, slug: str) -> None:
+    """Cancel every standing cron of the swarm, so a stopped swarm keeps no seat cron."""
     with held(on.state, on.name(LOCK), WAIT_S, on.holder):
-        _drop(on, aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front)))
+        _drop(on, _standing(on, slug))
+
+
+def _ended(store: RedisStore, slug: str) -> bool:
+    """Whether the swarm is stopping or stopped; one the store no longer holds is not."""
+    try:
+        return store.config(slug).state in ENDED
+    except SwarmError:
+        return False
+
+
+def _swept(store: RedisStore, on: Scheduler, slug: str) -> bool:
+    """Cancel the standing crons an ended swarm still holds because its stop met a held setup lock, and return whether
+    none is left. The state is read again under the lock, so a swarm started in between keeps its crons."""
+    if not _standing(on, slug):
+        return True
+    try:
+        with held(on.state, on.name(LOCK), 0, on.holder):
+            if _ended(store, slug):
+                _drop(on, _standing(on, slug))
+    except (Busy, commands.CommandError):
+        return False
+    return True
 
 
 def _guarded(slug: str, done: str, step: Callable[[], object]) -> None:
