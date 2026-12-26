@@ -139,8 +139,8 @@ def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_man
 ) -> None:
     heads = (HEAD_A, HEAD_B, HEAD_C, HEAD_D)
     run = lab({head: plan({"lint": (unit(2 * at), unit(2 * at + 1))}) for at, head in enumerate(heads)})
-    for head in heads:
-        run.push(head, lane=head)
+    for at, head in enumerate(heads):
+        run.push(head, lane=f"lane-{at}")
     run.tick(1000)
     run.tick(1100)
     assert len(run.lease(ttl_ms=DAY_MS)) == 1
