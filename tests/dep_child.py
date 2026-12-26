@@ -200,7 +200,7 @@ class Reporter:
         """Report the event. Nothing raises here, since that would fail the call the hook observes."""
         try:
             if event == "open":
-                self.opened(*args, sys._getframe().f_back)
+                self.opened(args, sys._getframe().f_back)
             elif event == "exec":
                 path = os.path.normpath(args[0].co_filename)
                 if path.startswith(self.roots):
@@ -224,7 +224,8 @@ class Reporter:
         """Open a file as os.open does; its frame tells the audit hook the folder the path starts from."""
         return operation(path, *args, dir_fd=dir_fd)
 
-    def opened(self, path: Any, mode: str | None, flags: int, frame: FrameType | None) -> None:
+    def opened(self, args: tuple[Any, ...], frame: FrameType | None) -> None:
+        path, mode, flags = args
         folder = None
         if frame is not None and frame.f_globals.get("__name__") == "dep_child":
             if frame.f_code.co_name != "opening":
