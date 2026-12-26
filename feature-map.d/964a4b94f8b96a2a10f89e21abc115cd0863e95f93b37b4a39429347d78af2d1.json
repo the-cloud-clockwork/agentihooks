@@ -8,6 +8,7 @@
     "tests/test_ci_select.py::test_a_short_run_of_a_changed_public_page_takes_the_name_check",
     "tests/test_ci_select.py::test_a_changed_public_page_adds_only_the_name_check_to_a_selection",
     "tests/test_ci_select.py::test_the_name_check_replaces_neither_the_whole_suite_nor_the_fixed_set",
-    "tests/test_ci_select.py::test_the_selector_knows_every_root_the_name_check_scans"
+    "tests/test_ci_select.py::test_the_selector_knows_every_root_the_name_check_scans",
+    "tests/test_ci_select.py::test_the_registered_check_fails_once_a_page_selects_no_check_or_every_file_does"
   ]
 }

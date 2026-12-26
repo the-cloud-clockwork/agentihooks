@@ -13,7 +13,9 @@ import yaml
 
 from scripts import ci_select, locked_tests
 from scripts.ci_mutation import scope
+from scripts.feature_checks import docs_page_selects
 from scripts.feature_map import entry_path
+from scripts.swarm import fresh_proof
 from tests.shard_budget import step_seconds
 from tests.test_docs_sanity import PUBLIC
 
@@ -636,6 +638,17 @@ def test_the_name_check_replaces_neither_the_whole_suite_nor_the_fixed_set(
 @pytest.mark.feature("ci-select-public-docs-check")
 def test_the_selector_knows_every_root_the_name_check_scans() -> None:
     assert ci_select.PUBLIC_DOCS == PUBLIC
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+@pytest.mark.parametrize("answer", [set(), {DOCS_CHECK}])
+def test_the_registered_check_fails_once_a_page_selects_no_check_or_every_file_does(
+    monkeypatch: pytest.MonkeyPatch, answer: set[str]
+) -> None:
+    assert fresh_proof.CHECKS["docs-page-selects-check"] is docs_page_selects.selected
+    assert docs_page_selects.selected()
+    monkeypatch.setattr(ci_select, "docs_check", lambda *_: answer)
+    assert not docs_page_selects.selected()
 
 
 CATALOGUE_TEST = "tests/test_docs_tick.py"
