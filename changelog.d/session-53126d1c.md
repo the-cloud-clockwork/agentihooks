@@ -12,7 +12,7 @@
 ### Changed
 
 - With pane restore on, a session that a typed command started reports
-  `agentihooks pane restore --agent KIND --conversation ID` to herdr as its resume command, also on a stored claude ai
-  login. A swarm pane, `AGENTIHOOKS_RESUME_LAUNCHER` and a pane a launcher started report what they reported before.
+  `agentihooks pane restore --agent KIND --conversation ID --pane ADDRESS` to herdr as its resume command, also on a
+  stored claude ai login. A swarm pane, `AGENTIHOOKS_RESUME_LAUNCHER` and a pane a launcher started report what they reported before.
 - With pane restore on, `ignoredups` leaves `HISTCONTROL` in a pane shell and `ignoreboth` becomes `ignorespace`: the
   shell removes a repeated history entry itself at the next prompt.

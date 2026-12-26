@@ -1,4 +1,5 @@
 import json
+import shlex
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
@@ -441,15 +442,111 @@ def test_after_a_restart_a_running_agent_comes_back_in_its_folder(tmp_path: Path
 
 
 @pytest.mark.feature("pane-restore")
-def test_a_conversation_whose_transcript_is_gone_starts_fresh(tmp_path: Path) -> None:
-    _journal(
-        tmp_path, _start("agenti", alias="agentihooks claude"), _agent(NOW, transcript=str(tmp_path / "gone.jsonl"))
-    )
+def test_a_conversation_whose_transcript_is_gone_starts_fresh_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gone = str(tmp_path / "gone.jsonl")
+    _journal(tmp_path, _start("agenti", alias="agentihooks claude"), _agent(NOW, transcript=gone))
     assert _main(["restore", "--auto"], _environ(tmp_path))[1].ran == [("agenti", "/work")]
+    assert NOW in capsys.readouterr().err
+    _journal(tmp_path, _start("agenti", alias="agentihooks claude"), _agent(NOW, transcript=gone))
+    typed_by_herdr = ["restore", "--agent", "claude", "--conversation", NOW, "--pane", PANE]
+    assert _main(typed_by_herdr, _environ(tmp_path))[1].ran == [("agenti", "/work")]
+    assert NOW in capsys.readouterr().err
     kept = tmp_path / "kept.jsonl"
     kept.write_text("{}\n")
     _journal(tmp_path, _start("agenti", alias="agentihooks claude"), _agent(NOW, transcript=str(kept)))
     assert _main(["restore", "--auto"], _environ(tmp_path))[1].ran == [(f"agenti --resume {NOW}", "/work")]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("pane-restore")
+def test_the_transcript_is_kept_where_the_links_of_a_session_home_point(tmp_path: Path) -> None:
+    shared = (tmp_path / "shared" / "projects").resolve()
+    shared.mkdir(parents=True)
+    (shared / "now.jsonl").write_text("{}\n")
+    home = tmp_path / "pid_42"
+    home.mkdir()
+    (home / "projects").symlink_to(shared)
+    path = _journal(tmp_path, _start("agenti", life=LIFE, alias="agentihooks claude"))
+    payload = {"session_id": NOW, "transcript_path": str(home / "projects" / "now.jsonl")}
+    assert pane_restore.note_agent(payload, _environ(tmp_path), "claude", None) is True
+    (home / "projects").unlink()
+    home.rmdir()
+    run = pane_restore.read(path)
+    assert run is not None
+    assert run.transcript == str(shared / "now.jsonl")
+    later = _environ(tmp_path, AGENTIHOOKS_PANE_SHELL=f"{SOCKET}|{PANE}|9.9")
+    assert _main(["restore", "--auto"], later)[1].ran == [(f"agenti --resume {NOW}", "/work")]
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize("hostile", ["x;touch /tmp/p", "$(id)", "`id`", "a b", "it's", 'say "hi"', "two\nlines", "*"])
+def test_a_word_a_restore_adds_reaches_the_shell_as_one_word(hostile: str) -> None:
+    changes = pane_restore.Changes(route=hostile, extra=(hostile,))
+    typed = pane_restore.compose(_run("agenti", alias="agentihooks claude"), hostile, CLAUDE, changes)
+    assert shlex.split(typed.line) == ["agenti", "--route", hostile, hostile, "--resume", hostile]
+    stored = ("agentihooks", "claude", "--route", hostile, "--resume", OLD)
+    kept = pane_restore.compose(_run("cd /srv && agenti", resume=stored), hostile, CLAUDE)
+    assert shlex.split(kept.line) == ["agentihooks", "claude", "--route", hostile, "--resume", hostile]
+    plain = pane_restore.compose(_run("ssh host", agent=""), "", CLAUDE, pane_restore.Changes(extra=(hostile,)))
+    assert shlex.split(plain.line) == ["ssh", "host", hostile]
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    ("kind", "why"), [("private", "shell history"), ("managed", "launcher"), ("typed", "no command")]
+)
+def test_a_command_that_was_never_recorded_runs_nothing_and_says_why(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str, why: str
+) -> None:
+    _journal(tmp_path, _start("", kind=kind), END)
+    status, launch = _main(["restore", "--", "--added"], _environ(tmp_path))
+    assert (status, launch.ran) == (1, [])
+    assert why in capsys.readouterr().err
+    assert _main(["last"], _environ(tmp_path))[0] == 0
+    assert "nothing: " in capsys.readouterr().out
+
+
+@pytest.mark.feature("pane-restore")
+def test_every_harness_table_names_the_same_harnesses() -> None:
+    assert set(pane_restore.DROPPED) == set(pane_restore.ONE_SHOT) == set(pane_restore.RESUME)
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    ("command", "alias"),
+    [
+        ("agentihooks codex --route team --search", ""),
+        (f"codex resume {OLD}", ""),
+        ("agenti --effort high", "agentihooks claude"),
+    ],
+)
+def test_a_launch_whose_session_reported_nothing_yet_comes_back_as_typed_after_a_restart(
+    tmp_path: Path, command: str, alias: str
+) -> None:
+    _journal(tmp_path, _start(command, alias=alias))
+    assert _main(["restore", "--auto"], _environ(tmp_path))[1].ran == [(command, "/work")]
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize("command", ["claude -p hello", "claude mcp serve", "codex exec fix-it", "smith claude"])
+def test_a_one_shot_run_a_subcommand_and_a_wrapper_are_only_named_after_a_restart(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    _journal(tmp_path, _start(command))
+    assert _main(["restore", "--auto"], _environ(tmp_path))[1].ran == []
+    assert command in capsys.readouterr().err
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_route_is_refused_for_a_pane_that_started_no_agent_session(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _journal(tmp_path, _start("ssh host"), END)
+    status, launch = _main(["restore", "--route", "spare"], _environ(tmp_path))
+    assert (status, launch.ran) == (1, [])
+    assert "route" in capsys.readouterr().err
 
 
 @pytest.mark.feature("pane-restore")
@@ -624,7 +721,9 @@ def test_a_session_start_adds_its_agent_line_to_the_run_of_its_own_shell(tmp_pat
         True,
     )
     assert pane_restore.note_agent(payload, _environ(tmp_path), "claude", ["echo", "agentihooks", "swarm"]) is True
-    assert pane_restore.read(path).resume == ()
+    again = pane_restore.read(path)
+    assert again is not None
+    assert again.resume == ()
 
 
 @pytest.mark.feature("pane-restore")

@@ -492,7 +492,8 @@ def test_the_kick_forks_nothing_when_herdr_keeps_its_own_resume(monkeypatch):
 
 SOCKET = "/run/herdr/herdr.sock"
 LIFE = "4242.1766700000000000"
-RESTORE = ["agentihooks", "pane", "restore", "--agent", "claude", "--conversation", SESSION]
+HERE = ["--pane", PANE["HERDR_PANE_ID"]]
+RESTORE = ["agentihooks", "pane", "restore", "--agent", "claude", "--conversation", SESSION, *HERE]
 
 
 def _typed(home: Path, **more: str) -> dict[str, str]:
@@ -525,9 +526,11 @@ def test_a_session_a_typed_command_started_reports_the_pane_restore_command(
 @pytest.mark.feature("pane-restore")
 def test_a_typed_codex_session_reports_the_pane_restore_command_as_codex(tmp_path: Path) -> None:
     environ = _typed(tmp_path, AGENTIHOOKS_TARGET="codex", AH_CX_TOKEN_team="token-value")
-    kept = ["agentihooks", "pane", "restore", "--agent", "codex", "--conversation", SESSION]
+    kept = ["agentihooks", "pane", "restore", "--agent", "codex", "--conversation", SESSION, *HERE]
     assert herdr_resume.resume_argv(environ, SESSION, "codex") == kept
-    assert herdr_resume.report_command({"session_id": SESSION}, environ)[-len(kept) :] == kept
+    command = herdr_resume.report_command({"session_id": SESSION}, environ)
+    assert command is not None
+    assert command[-len(kept) :] == kept
 
 
 @pytest.mark.feature("pane-restore")

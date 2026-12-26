@@ -195,6 +195,24 @@ def test_a_line_kept_out_of_history_is_never_stored(shell) -> None:
 
 
 @pytest.mark.feature("pane-restore")
+def test_a_line_that_erases_its_older_copies_from_history_is_still_recorded(shell, tmp_path: Path) -> None:
+    pane = shell(before="HISTCONTROL=ignoreboth:erasedups")
+    pane.type("echo one")
+    pane.type("echo two")
+    pane.type("echo one")
+    assert (pane.lines()[0]["kind"], pane.lines()[0]["command"]) == ("typed", "echo one")
+    pane.type(" echo hidden-word")
+    assert (pane.lines()[0]["kind"], pane.lines()[0]["command"]) == ("private", "")
+    time.sleep(1.1)
+    pane.type("echo one")
+    assert (pane.lines()[0]["kind"], pane.lines()[0]["command"]) == ("typed", "echo one")
+    pane.type(f"history -w {tmp_path}/written")
+    pane.type(f'printf %s "$HISTCONTROL" > {tmp_path}/control')
+    assert (tmp_path / "written").read_text().splitlines()[:2] == ["echo two", "echo one"]
+    assert (tmp_path / "control").read_text() == "ignorespace:erasedups"
+
+
+@pytest.mark.feature("pane-restore")
 def test_exit_a_pane_command_and_a_launcher_line_are_never_stored_as_the_command(shell, tmp_path: Path) -> None:
     launcher = tmp_path / "agentihooks-claude-terminal" / "launch.sh"
     launcher.parent.mkdir()

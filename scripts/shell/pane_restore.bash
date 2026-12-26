@@ -45,7 +45,7 @@ __ahp_pre() {
   last=$(HISTTIMEFORMAT='' builtin history 1)
   [[ $last =~ $shape ]] || return 0
   number=${BASH_REMATCH[1]} text=${BASH_REMATCH[2]}
-  if ((number < __ahp_histcmd)); then
+  if ((number < __ahp_histcmd)) && [[ -z $__ahp_seen || $(HISTTIMEFORMAT='%s ' builtin history 1) == "$__ahp_seen" ]]; then
     kind=private text=
   else
     case $text in
@@ -121,7 +121,8 @@ __ahp_prompt() {
     __ahp_history
   fi
   case ":${HISTCONTROL-}:" in *:ignoreboth:* | *:ignoredups:*) __ahp_histcontrol ;; esac
-  __ahp_histcmd=$HISTCMD
+  __ahp_histcmd=$HISTCMD __ahp_seen=''
+  case ":${HISTCONTROL-}:" in *:erasedups:*) __ahp_seen=$(HISTTIMEFORMAT='%s ' builtin history 1) ;; esac
   return "$status"
 }
 
@@ -153,7 +154,7 @@ __ahp_install() {
   [[ -d $folder ]] || mkdir -p -m 700 "$folder" 2> /dev/null || return 0
   __ahp_life="$$.${EPOCHREALTIME/[.,]/}"
   __ahp_run="$folder/${pane//[^A-Za-z0-9]/_}.run"
-  __ahp_first=1 __ahp_histcmd=0 __ahp_prev_hist=-1 __ahp_prev_cmd='' __ahp_dedupe=0
+  __ahp_first=1 __ahp_histcmd=0 __ahp_prev_hist=-1 __ahp_prev_cmd='' __ahp_dedupe=0 __ahp_seen=''
   export AGENTIHOOKS_PANE_SHELL="$pane|$__ahp_life"
   if [[ -n $successor ]]; then
     __ahp_first=

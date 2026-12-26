@@ -66,10 +66,12 @@ def resume_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
 
 def chosen_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
     """A session a typed command started in a pane whose shell records its commands comes back through pane restore;
-    a swarm, a named launcher and every other pane keep the command stored for them."""
+    a swarm, a named launcher and every other pane keep the command stored for them. The command names the address
+    the journal is kept under, so it still finds the journal after herdr gave a moved pane another address."""
     if environ.get("AGENTIHOOKS_SWARM") or environ.get(LAUNCHER, "").split() or not pane_restore.typed_pane(environ):
         return stored_argv(environ, session_id, target)
-    return ["agentihooks", "pane", "restore", "--agent", target, "--conversation", session_id]
+    restore = ["agentihooks", "pane", "restore", "--agent", target, "--conversation", session_id]
+    return [*restore, "--pane", environ["HERDR_PANE_ID"]]
 
 
 def stored_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:

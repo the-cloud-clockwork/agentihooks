@@ -34,12 +34,19 @@ ROUTE = "--route"
 RESTORED = "restored"
 RERUN = frozenset({"typed", RESTORED})
 HELP_TIMEOUT_S = 10.0
-OPTION = re.compile(r"^ {2,8}(?:(-\w), )?(--[\w-]+)(?:[ =](<[^>]+>|\[[^\]]+\]))?(?: {2,}.*)?$")
+OPTION = re.compile(r"^ {2,8}(?:(-\w), )?(--[\w-]+)(?:[ =](<[^>]+>|\[[^\]]+\]))?(?: {2}.*)?$")
 COMMAND = re.compile(r"^ {2,4}([a-z][\w|-]*)(?: .*)?$")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 WORD = re.compile(r"""(?:[^\s'"\\;&|()<>`$]|\\.|'[^']*'|"(?:[^"\\$`]|\\.)*")+""")
 NO_RECORD = "agentihooks: pane {pane} has no recorded command"
 UNREAD = "the typed line cannot be read safely and the session stored no command for it"
+UNRECORDED = {
+    "private": "the last command was kept out of the shell history, so it was not recorded",
+    "managed": "a launcher started the last command, and herdr brings its session back",
+}
+NO_COMMAND = "no command was recorded"
+NO_SESSION = "a route moves an agent session, and the last command of this pane started none"
+NO_TRANSCRIPT = "agentihooks: conversation {conversation} left no transcript; starting a new session"
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 Launcher = Callable[[str, str, Mapping[str, str]], int]
@@ -233,7 +240,9 @@ def typed_pane(environ: Mapping[str, str]) -> bool:
 def note_agent(
     payload: Mapping[str, object], environ: Mapping[str, str], agent: str, resume: Sequence[str] | None
 ) -> bool:
-    """Add the agent of a session, its conversation and the command reported before to the run of its own shell."""
+    """Add the agent of a session, its conversation and the command reported before to the run of its own shell.
+    The transcript path is kept with its links resolved: a session's home can be a folder of links that is removed
+    with its process, while the transcript stays where the links pointed."""
     conversation = payload.get("session_id")
     life = _life(environ)
     if not enabled(environ) or not life or not isinstance(conversation, str) or not conversation:
@@ -248,7 +257,7 @@ def note_agent(
         "at": int(time.time()),
         "agent": agent,
         "conversation": conversation,
-        "transcript": transcript if isinstance(transcript, str) else "",
+        "transcript": os.path.realpath(transcript) if isinstance(transcript, str) and transcript else "",
         "resume": [] if not resume or resume[0] == "echo" else list(resume),
     }
     with path.open("a", encoding="utf-8") as out:
@@ -314,6 +323,7 @@ def _body(words: Sequence[Word]) -> int:
 
 
 def _alias(run: Run, first: str) -> list[str]:
+    """The words the first word of a run stands for: its alias as the pane shell recorded it, else the word itself."""
     try:
         return shlex.split(run.alias) or [first]
     except ValueError:
@@ -393,7 +403,7 @@ def _sort(typed: Typed, known: Shapes, rerouted: bool) -> Sorted:
 
 def _joined(words: Sequence[str], agent: str, conversation: str, changes: Changes) -> str:
     route = [ROUTE, shlex.quote(changes.route)] if changes.route else []
-    resume = [*RESUME[agent], conversation] if conversation else []
+    resume = [*RESUME[agent], shlex.quote(conversation)] if conversation else []
     return " ".join([*words, *route, *map(shlex.quote, changes.extra), *resume])
 
 
@@ -416,8 +426,10 @@ def compose(run: Run, conversation: str, known: Shapes, changes: Changes = Chang
     """The command line that brings a run back. An agent launch is its typed line without a prompt or an earlier
     session selector, on the conversation given. When a word of the line cannot be told, the command the session
     hook stored takes its place, and without one the harness comes back as typed with none of its options. A command
-    that started no agent comes back as typed."""
+    that started no agent comes back as typed, and one that was never recorded gives the reason."""
     if run.agent not in RESUME:
+        if not run.command:
+            return Plan(reason=UNRECORDED.get(run.kind, NO_COMMAND))
         return Plan(line=" ".join([run.command, *map(shlex.quote, changes.extra)]))
     typed = _typed(run)
     if typed is not None and typed.agent != run.agent:
@@ -442,6 +454,7 @@ def _approved(run: Run, environ: Mapping[str, str]) -> bool:
 
 
 def _known(agent: str, run: Runner) -> Shapes:
+    """What the help text of a harness says about its options and subcommands; nothing when it cannot be asked."""
     try:
         done = run([agent, "--help"], capture_output=True, text=True, timeout=HELP_TIMEOUT_S)
     except (OSError, subprocess.SubprocessError):
@@ -450,9 +463,13 @@ def _known(agent: str, run: Runner) -> Shapes:
 
 
 def _plan(picked: Run, changes: Changes, run: Runner) -> Plan:
+    """The plan for a picked run. A conversation whose transcript file is gone cannot be resumed: its launch starts a
+    new session, and that is said."""
     if picked.agent not in RESUME:
         return compose(picked, "", Shapes({}, frozenset()), changes)
     gone = bool(picked.transcript) and not Path(picked.transcript).is_file()
+    if gone:
+        print(NO_TRANSCRIPT.format(conversation=picked.conversation), file=sys.stderr)
     return compose(picked, "" if gone else picked.conversation, _known(picked.agent, run), changes)
 
 
@@ -516,6 +533,13 @@ def _ask(argv: list[str]) -> Ask:
     )
 
 
+def _starts_session(picked: Run, run: Runner) -> bool:
+    """Whether the typed line of a run with no agent line starts a harness session: a launch whose session reported
+    nothing yet, as a Codex session does until its first prompt. A one shot run and a subcommand start none."""
+    typed = _typed(picked)
+    return typed is not None and not _sort(typed, _known(typed.agent, run), False).refusal
+
+
 def _pick(ask: Ask, environ: Mapping[str, str]) -> Run | None:
     """The run an ask is about: the last one, or for a restore by hand the last agent launch when a plain command
     came after it."""
@@ -529,7 +553,8 @@ def _pick(ask: Ask, environ: Mapping[str, str]) -> Run | None:
 def _typed_by_herdr(picked: Run | None, ask: Ask) -> Run:
     """The run for a conversation herdr kept: the recorded one when it is that harness, else a plain launch."""
     if picked is not None and picked.agent == ask.agent:
-        return replace(picked, conversation=ask.conversation, transcript="")
+        transcript = picked.transcript if picked.conversation == ask.conversation else ""
+        return replace(picked, conversation=ask.conversation, transcript=transcript)
     stored = ("agentihooks", ask.agent, *RESUME.get(ask.agent, ()), ask.conversation)
     return Run(kind=RESTORED, agent=ask.agent, conversation=ask.conversation, resume=stored)
 
@@ -545,13 +570,13 @@ def _auto(picked: Run | None, ask: Ask, environ: Mapping[str, str], run: Runner,
         return 0
     if picked.life == _life(environ):
         return 0
-    again = "agentihooks: run it again with: agentihooks pane restore"
-    if picked.agent not in RESUME and not _approved(picked, environ):
-        print(f"agentihooks: this pane was running: {picked.command}\n{again}", file=sys.stderr)
+    named = f"agentihooks: this pane was running: {picked.command}\nagentihooks: "
+    if picked.agent not in RESUME and not _approved(picked, environ) and not _starts_session(picked, run):
+        print(f"{named}run it again with: agentihooks pane restore", file=sys.stderr)
         return 0
     plan = _plan(picked, ask.changes, run)
     if not plan.line:
-        print(f"agentihooks: this pane was running: {picked.command}\nagentihooks: {plan.reason}", file=sys.stderr)
+        print(f"{named}{plan.reason}", file=sys.stderr)
         return 0
     return _go(picked, plan.line, environ, launch)
 
@@ -565,7 +590,7 @@ def _restore(ask: Ask, environ: Mapping[str, str], run: Runner, launch: Launcher
     if picked is None:
         print(NO_RECORD.format(pane=ask.pane or environ.get("HERDR_PANE_ID", "")), file=sys.stderr)
         return 1
-    plan = _plan(picked, ask.changes, run)
+    plan = Plan(reason=NO_SESSION) if ask.changes.route and not picked.agent else _plan(picked, ask.changes, run)
     if not plan.line:
         print(f"agentihooks: {plan.reason}", file=sys.stderr)
         return 1
