@@ -5,14 +5,24 @@ import sys
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from scripts.ci_lab.digests import SCHEMAS
 from scripts.ci_lab.objects import ROOT
 
-__all__ = ["FOLDERS", "KINDS", "main", "matched"]
+__all__ = ["FOLDERS", "main", "matched"]
 
-KINDS = tuple(kind for kind in SCHEMAS if kind != "grade")
-SHARED = ("flakes", "grades", "heads", "manifests", "shadow", "stats-records", "uploads")
-FOLDERS = tuple(sorted(f"{ROOT}{name}/" for name in (*KINDS, *SHARED)))
+NAMES = (
+    "flakes",
+    "grades",
+    "heads",
+    "manifests",
+    "mutant",
+    "shadow",
+    "static",
+    "stats",
+    "stats-records",
+    "test",
+    "uploads",
+)
+FOLDERS = tuple(f"{ROOT}{name}/" for name in NAMES)
 NO_RULES = "NoSuchLifecycleConfiguration"
 
 
@@ -23,9 +33,12 @@ def _prefix(rule: Mapping[str, Any]) -> str:
 
 
 def matched(rules: Iterable[Mapping[str, Any]]) -> list[tuple[str, tuple[str, ...]]]:
-    """Return each rule's prefix with the lab folders it expires objects of."""
-    prefixes = [_prefix(rule) for rule in rules]
-    return [(one, tuple(name for name in FOLDERS if name.startswith(one) or one.startswith(name))) for one in prefixes]
+    """Return the prefix of each rule that is not disabled with the lab folders it expires objects of."""
+    prefixes = [_prefix(rule) for rule in rules if rule.get("Status") != "Disabled"]
+    return [
+        (prefix, tuple(name for name in FOLDERS if name.startswith(prefix) or prefix.startswith(name)))
+        for prefix in prefixes
+    ]
 
 
 def _rules(environ: Mapping[str, str]) -> list[dict[str, Any]]:

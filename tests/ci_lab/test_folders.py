@@ -8,14 +8,14 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import __main__ as cli
-from scripts.ci_lab import folders, objects, scheduler
+from scripts.ci_lab import digests, folders, objects, scheduler
 
 REPO = Path(__file__).resolve().parents[2]
-OBJECTS = "scripts.ci_lab.objects"
+STORE_MODULE = "scripts.ci_lab.objects"
 SINKS = frozenset({"write_once", "upload_url"})
 LITERAL = re.compile(r"lab/[a-z][a-z-]*/")
-KIND = "lab/<kind>/"
-BY_KIND = {"scripts/ci_lab/objects.py", "scripts/ci_lab/grade_hash.py"}
+KINDS = [kind for kind in digests.SCHEMAS if kind != "grade"]
+BY_KIND = {"scripts/ci_lab/objects.py": {"lab/<kind>/"}, "scripts/ci_lab/grade_hash.py": {"lab/<KIND>/"}}
 RULES = [
     {"ID": "a", "Status": "Enabled", "Filter": {"Prefix": "lab/test/"}, "Expiration": {"Days": 7}},
     {"ID": "b", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 14}},
@@ -26,7 +26,7 @@ def _roots(tree: ast.Module) -> set[str]:
     """The names a module gives the root of the lab's objects."""
     found: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == OBJECTS:
+        if isinstance(node, ast.ImportFrom) and node.module == STORE_MODULE:
             found |= {name.asname or name.name for name in node.names if name.name == "ROOT"}
         elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value == objects.ROOT:
             found |= {target.id for target in node.targets if isinstance(target, ast.Name)}
@@ -34,7 +34,7 @@ def _roots(tree: ast.Module) -> set[str]:
 
 
 def _text(node: ast.expr, roots: set[str]) -> str:
-    """The text an expression builds, with <kind> where only a run knows it."""
+    """The text an expression builds, with <its source> for a part only a run knows."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     if isinstance(node, ast.JoinedStr):
@@ -43,11 +43,10 @@ def _text(node: ast.expr, roots: set[str]) -> str:
         return _text(node.value, roots)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _text(node.left, roots) + _text(node.right, roots)
-    if isinstance(node, ast.Name) and node.id in roots:
+    source = ast.unparse(node)
+    if source in {*roots, "objects.ROOT", f"{STORE_MODULE}.ROOT"}:
         return objects.ROOT
-    if isinstance(node, ast.Attribute) and ast.unparse(node) in {"objects.ROOT", f"{OBJECTS}.ROOT"}:
-        return objects.ROOT
-    return "<kind>"
+    return f"<{source.replace('/', '.')}>"
 
 
 def _folder(path: str) -> str:
@@ -62,41 +61,55 @@ def used(source: str) -> set[str]:
     roots = _roots(tree)
     found: set[str] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr | ast.BinOp | ast.Constant):
+        if isinstance(node, ast.JoinedStr | ast.BinOp):
             text = _text(node, roots)
-            if LITERAL.match(text) or (text.startswith(KIND) and not isinstance(node, ast.Constant)):
+            if text.startswith(objects.ROOT) and text != objects.ROOT:
                 found.add(_folder(text))
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in SINKS:
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and LITERAL.match(node.value):
+            found.add(_folder(node.value))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in SINKS:
             text = _text(node.args[0], roots) if node.args else ""
-            if "/" in text and not text.startswith("<kind>"):
+            if "/" in text and not text.startswith("<"):
                 found.add(_folder(text))
     return found
+
+
+def knows_the_store(source: str) -> bool:
+    """Whether a module imports the lab's object store, in any import form."""
+    if "ci_lab" not in source:
+        return False
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names |= {name.name for name in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            names |= {f"{node.module}", *(f"{node.module}.{name.name}" for name in node.names)}
+    return STORE_MODULE in names
 
 
 def _writers() -> dict[str, set[str]]:
     """The folders each module that knows the lab's objects names."""
     lab = REPO / "scripts/ci_lab"
-    sources = {path: path.read_text() for path in (REPO / "scripts").rglob("*.py")}
+    sources = {path: path.read_text() for top in ("scripts", "hooks") for path in (REPO / top).rglob("*.py")}
     return {
         path.relative_to(REPO).as_posix(): used(source)
         for path, source in sources.items()
-        if path.is_relative_to(lab) or OBJECTS in source
+        if path != lab / "folders.py" and (path.is_relative_to(lab) or knows_the_store(source))
     }
 
 
 @pytest.mark.feature("lab-folders-match-expiry")
 def test_every_folder_the_code_writes_is_on_the_list_and_no_other() -> None:
     writers = _writers()
-    assert {name for name, found in writers.items() if KIND in found} == BY_KIND
-    unlisted = {name: sorted(found - {KIND} - set(folders.FOLDERS)) for name, found in writers.items()}
-    assert {name: found for name, found in unlisted.items() if found} == {}
-    named = set[str]().union(*writers.values()) | {f"{objects.ROOT}{kind}/" for kind in folders.KINDS}
+    unlisted = {name: found - set(folders.FOLDERS) for name, found in writers.items()}
+    assert {name: found for name, found in unlisted.items() if found} == BY_KIND
+    named = set[str]().union(*writers.values()) | {f"{objects.ROOT}{kind}/" for kind in KINDS}
     assert set(folders.FOLDERS) - named == set()
 
 
 @pytest.mark.feature("lab-folders-match-expiry")
 def test_the_list_holds_the_folder_of_every_path_builder() -> None:
-    keys = {kind: f"{kind}-v1-{'a' * 64}" for kind in folders.KINDS}
+    keys = {kind: f"{kind}-v1-{'a' * 64}" for kind in KINDS}
     paths = [objects.unit_path(kind, key, "report") for kind, key in keys.items()]
     paths += [objects.flakes_path(kind, key) for kind, key in keys.items()]
     paths += [objects.grade_prefix("1"), objects.upload_path("j", "log"), objects.failed_path("j")]
@@ -105,8 +118,23 @@ def test_the_list_holds_the_folder_of_every_path_builder() -> None:
 
 
 @pytest.mark.parametrize(
+    "source",
+    [
+        "from scripts.ci_lab import objects",
+        "from scripts.ci_lab.objects import ROOT",
+        "import scripts.ci_lab.objects",
+    ],
+)
+@pytest.mark.feature("lab-folders-match-expiry")
+def test_a_module_outside_the_lab_is_read_when_it_imports_the_store(source: str) -> None:
+    assert knows_the_store(source)
+    assert not knows_the_store("from scripts.ci_lab import digests")
+
+
+@pytest.mark.parametrize(
     ("source", "folder"),
     [
+        ('from scripts.ci_lab.objects import ROOT\nNEW = f"{ROOT}{name}/x.json"', "lab/<name>/"),
         ('from scripts.ci_lab.objects import ROOT\nNEW = f"{ROOT}planted/{run}"', "lab/planted/"),
         ('from scripts.ci_lab.objects import ROOT as TOP\nNEW = TOP + "planted/x"', "lab/planted/"),
         ('from scripts.ci_lab import objects\nNEW = f"{objects.ROOT}planted/x"', "lab/planted/"),
@@ -131,7 +159,8 @@ def test_each_rule_names_the_folders_it_expires_and_one_without_a_folder_is_name
     whole: dict[str, Any] = {"ID": "all", "Filter": {}, "Expiration": {"Days": 1}}
     inside = {"ID": "in", "Filter": {"And": {"Prefix": "lab/heads/ab"}}, "Expiration": {"Days": 1}}
     old = {"ID": "old", "Prefix": "lab/tes"}
-    found = folders.matched([*RULES, whole, inside, old])
+    off = {"ID": "off", "Status": "Disabled", "Filter": {"Prefix": "lab/test/"}}
+    found = folders.matched([*RULES, whole, inside, old, off])
     assert found == [
         ("lab/test/", ("lab/test/",)),
         ("logs/", ()),
