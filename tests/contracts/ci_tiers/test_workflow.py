@@ -321,10 +321,14 @@ def test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_g
     assert not MUTATION & jobs_for("workflow_dispatch")
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     start = jobs["mutation-start"]
-    assert set(start["needs"]) == {"gate-required", "promote"}
+    assert set(start["needs"]) == {"admission", "gate-required", "promote"}
     for grade in ("success", "failure", "cancelled", "skipped"):
         for promoted in ("success", "failure", "skipped"):
-            needs = {"gate-required": SimpleNamespace(result=grade), "promote": SimpleNamespace(result=promoted)}
+            needs = {
+                "admission": SimpleNamespace(result="success"),
+                "gate-required": SimpleNamespace(result=grade),
+                "promote": SimpleNamespace(result=promoted),
+            }
             assert enabled(start["if"], "workflow_dispatch", needs) is (grade == "success")
             assert not enabled(start["if"], "workflow_dispatch", needs, ref="refs/heads/task")
             assert not enabled(start["if"], "pull_request", needs)

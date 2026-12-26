@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.ci_lab import executors, lease_api, leases, objects, queue, shared_stats, worker
+from scripts.ci_lab import executors, lease_api, leases, objects, queue, run_mutation, shared_stats, worker
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.units import Unit
@@ -64,6 +64,7 @@ class Bucket:
 
         handler = type("BucketHandler", (BaseHTTPRequestHandler,), {"do_GET": answer, "do_PUT": answer})
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server.socket.listen(lease_api.BACKLOG)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def upload_url(self, path: str, expires_s: int) -> str:
@@ -366,10 +367,15 @@ class Stoppable(Direct):
         return Outcome(code, log)
 
 
+def traced_file(body: bytes) -> str:
+    [name] = {test.partition("::")[0] for test in json.loads(gzip.decompress(body))["record"]["durations"]}
+    return name
+
+
 @pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
-@pytest.mark.parametrize("fault", ["stopped", "failed", "crashed"])
+@pytest.mark.parametrize(("fault", "lost"), [("stopped", 0), ("failed", 0), ("crashed", 0), ("failed", 1)])
 def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, fault: str
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, fault: str, lost: int
 ) -> None:
     monkeypatch.setattr(executors, "Sandbox", Stoppable)
     lab.files = tuple(f"tests/test_many_{index:02}.py" for index in range(MANY))
@@ -382,8 +388,13 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
 
     assert lab.grade("one")[0] == FAILED
     assert traced.read_text().split() == list(lab.files)
-    stored = len(lab.bucket.bodies)
-    assert MANY / 2 <= stored < MANY
+    if lost:
+        [early] = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
+        del lab.bucket.bodies[early]
+    stored = {traced_file(body) for body in lab.bucket.bodies.values()}
+    ended = (MANY - 1) // run_mutation.BATCH * run_mutation.BATCH
+    assert stored <= set(lab.files[:ended])
+    assert MANY / 2 <= len(stored)
 
     (lab.root / "fault").unlink()
     (lab.root / "hanging").unlink(missing_ok=True)
@@ -391,7 +402,7 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
     outcome, report = lab.grade("two")
 
     assert outcome == PASSED
-    assert traced.read_text().split() == list(lab.files[stored:])
+    assert traced.read_text().split() == [name for name in lab.files if name not in stored]
     assert reached(report) == {f"{name}::test_fee" for name in lab.files}
     assert len(lab.bucket.bodies) == MANY
 

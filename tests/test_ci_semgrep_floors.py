@@ -92,6 +92,23 @@ def test_findings_scan_every_rule_strictly_on_the_target(rules_dir, monkeypatch)
     assert calls == [("--json", "--strict", "--verbose", *configs, "hooks")]
 
 
+@pytest.mark.feature("lab-semgrep-steps-without-network")
+def test_the_scan_of_the_tree_keeps_to_the_slots_of_a_lab_unit(
+    rules_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def scan(*args: str) -> subprocess.CompletedProcess[str]:
+        calls.append(args)
+        return subprocess.CompletedProcess([], 0, json.dumps({"results": [], "errors": []}), "")
+
+    monkeypatch.setattr(floors, "_semgrep", scan)
+    monkeypatch.setenv("CI_LAB_UNIT_SLOTS", "2")
+    rule = rules_dir / "a.yml"
+    assert floors.findings([rule], "hooks") == []
+    assert calls == [("--json", "--strict", "--verbose", "--jobs", "2", "--config", str(rule), "hooks")]
+
+
 @pytest.mark.parametrize(
     ("code", "stdout"),
     [

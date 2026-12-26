@@ -56,12 +56,10 @@ def test_two_live_front_doors_share_the_current_stored_login(monkeypatch, render
     login.keep_current({"slot": number, "account": ["oneatexample_com", "twoatexample_com"][number - 1]})
     _room(monkeypatch, oneatexample_com=50.0 if number == 2 else 40.0, twoatexample_com=50.0 if number == 1 else 40.0)
     first, first_account = _launch_elsewhere(monkeypatch, rendered, "master@rig-1")
-    (first / "live-session").write_text("keep")
     second, second_account = login.prepare(_environ(rendered, "master@doctor-1"), rendered.parent)
     assert first == login.home(number)
     assert first_account == ("oneatexample_com" if number == 1 else "twoatexample_com")
     assert (second, second_account) == (first, first_account)
-    assert (second / "live-session").read_text() == "keep"
     assert login.holders(login.root(number)) == {"master@rig-1": os.getppid(), "master@doctor-1": os.getpid()}
     assert login.holders(login.root(3 - number)) == {}
 

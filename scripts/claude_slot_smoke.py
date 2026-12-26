@@ -84,6 +84,16 @@ for number in map(int, sys.argv[1:]):
         break
 print(json.dumps({"slots": len(names), "kept": kept, "different": len(names) == 2 and names[0] != names[1]}))
 """
+MASTER = """
+import contextlib, os, subprocess, sys
+from scripts import master_claude_login as login
+
+with contextlib.ExitStack() as held:
+    for number in map(int, sys.argv[1].split(",")):
+        held.enter_context(login.holding("master@smoke-held", os.getpid(), alone=False, number=number))
+    raise SystemExit(subprocess.run(sys.argv[2:], check=False).returncode)
+"""
+MASTER_NAME = "master 1 · smoke"
 
 
 @dataclass(frozen=True)
@@ -306,6 +316,26 @@ def engineer_clean(world: World, slot: Path, login: Path, new: Mapping[str, str]
     return answered(result, new, old)
 
 
+def master_apart(world: World, numbers: list[int], new: Mapping[str, str], old: Mapping[str, str]) -> str:
+    """The launch runs while a stand in holds every slot: a stored login is reached through a link to its folder,
+    and a master that finds itself alone on a slot would rearrange that folder."""
+    command = [sys.executable, "-c", MASTER, ",".join(map(str, numbers)), "agentihooks", "claude"]
+    environ = {**world.environ("smoke_front"), "AGENTIHOOKS_PROFILE": "master"}
+    wrong = answered(world.run([*command, *session_flags("--name", MASTER_NAME), ASK], environ), new, old)
+    home = world.slot("smoke_front")
+    if wrong:
+        return wrong
+    if not (home / "CLAUDE.md").is_symlink():
+        return "the master did not run in a linked folder of its own"
+    if (home / ".credentials.json").exists():
+        return "the master's own folder holds a login file"
+    return (
+        "the master launch set entries of its login folder aside"
+        if list(world.store.glob("master-login*/copy-*"))
+        else ""
+    )
+
+
 def play(world: World, numbers: list[int]) -> list[Step]:
     old, new, code_word, conversation = words(), words(), f"p{secrets.token_hex(4)}", str(uuid.uuid4())
     write_words(world.main, old)
@@ -333,6 +363,10 @@ def play(world: World, numbers: list[int]) -> list[Step]:
             (
                 "6 an old copied folder is set aside and its conversation resumes",
                 lambda: copy_replaced(world, conversation, code_word),
+            ),
+            (
+                "7 a master launch reads the main folder in a folder of its own and leaves its login folder alone",
+                lambda: master_apart(world, numbers, new, old),
             ),
         ],
         [

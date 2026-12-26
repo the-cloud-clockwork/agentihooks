@@ -59,14 +59,20 @@ building an empty home. Recovery copies under
 
 The Claude front door master of every swarm, seat
 `master@<slug>` (or a master with no seat, which predates seats), launches
-and resumes on route `master-login` from one private home,
-`$AGENTIHOOKS_HOME/master-login/claude`, copied from its rendered master
-profile without the shared credential link. Pool master seats
+and resumes on route `master-login` on the login kept in one private folder,
+`$AGENTIHOOKS_HOME/master-login/claude`. That folder holds the login file and
+the account file and nothing of the profile. The session runs in a folder of
+its own, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, whose entries are links
+to its rendered master profile, as a standalone session on a stored login
+does. What an older version copied into the login folder is set aside beside
+it as `copy-<time>`, never deleted, and not while another holder may still be
+running inside it. Pool master seats
 (`master-2@<slug>` and up) keep their routed quota tokens. A front door
 launched from an order on an explicit subscription or API route takes the
 login too, so every swarm's front door, the Doctor's included, registers
-Remote Control as `master 1 · <slug>`. `CLAUDE_CONFIG_DIR` and
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` both point at that home, the session gets
+Remote Control as `master 1 · <slug>`. `CLAUDE_CONFIG_DIR` points at the
+session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
+the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
 OAuth tokens, API keys, custom endpoints and provider selectors. Settings that
 bring back a credential, an `apiKeyHelper` or another login method refuse the
@@ -223,8 +229,8 @@ Codex rotation.
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
   the agent name as an account slug (`s-251025` becomes `s_251025`, and
-  `pid_<pid>` with no agent name). That folder holds only the slot's account and
-  login files and a real `plans` folder; every other entry is a link to its rendered profile, or to
+  `pid_<pid>` with no agent name). That folder holds only the slot's account
+  file, never a login file, and a real `plans` folder; every other entry is a link to its rendered profile, or to
   `~/.claude` without one, so a change there shows in the slot at once. A launch
   from inside a slot or master login folder links to `~/.claude`, never to that
   folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
@@ -335,12 +341,12 @@ are in the main folder; the login stays in its slot. Inside such a session
 the one of the main folder, or of the launch's profile render, and exits 1; the
 fresh session check `login-folder-current` reads the same.
 
-In a master session the same command compares the slot, a copy of its profile
-render, with the current render of that profile: it names each entry whose text
-or name differs, or says that the render is gone. The login, the account file,
-session state, skills the account synced and `modelSettings` are not compared.
-A master that joins a slot another live master holds brings the slot's text to
-its own render first, unless the two wear different overlays.
+A master session runs in such a folder too, so the command reads it the same
+way. In a master that an older version started inside its login folder, a copy
+of its profile render, the command compares that copy with the current render
+of the profile: it names each entry whose text or name differs, or says that
+the render is gone. The login, the account file, session state, skills the
+account synced and `modelSettings` are not compared.
 
 ```bash
 ./scripts/claude_slot_smoke.sh                    # live, real sessions in a throwaway home
@@ -350,8 +356,10 @@ its own render first, unless the two wear different overlays.
 The smoke test needs one stored login, two for the account step, and takes about
 twenty seconds of the smallest model. It checks that a slot session reads the
 main folder, that a restart from inside the slot and a quick engineer of a slot
-master do too, that settings saved in a slot land in the main folder, and that an
-old copied folder is set aside with its conversation resumable. It reaches the
+master do too, that settings saved in a slot land in the main folder, that an
+old copied folder is set aside with its conversation resumable, and that a
+master launch reads the main folder through a folder of its own and leaves its
+login folder as it found it. It reaches the
 login through a link and never writes to `~/.claude`. Exit 0 is green, 1 red, 2
 could not run.
 

@@ -1918,7 +1918,7 @@ login has not yet been released:
 | Try | Refused set | Placement | Result |
 |---|---|---|---|
 | 1 | empty | `desk`, `unrouted`, `interactive` | `account reservation is full: account=claude:unrouted sessions=1 cap=1 five_left=None week_left=None`; the record ends |
-| 2 | `claude:unrouted` | `desk`, `ops`, `subscription` | The order is sent; the record is `launching` |
+| 2 | `claude:unrouted` | `desk`, `ops`, `subscription` | The start is placed for the hive to claim; the record is `launching` |
 
 Read the reasons of the ended tries from the endings hash, keyed by execution id:
 

@@ -19158,6 +19158,11 @@
       "id": "mutation-run-slot",
       "reason": "No workflow named Mutation was ever added: the mutation jobs of a gate run in Proofs, whose per run group needs no slot; mutation-run-beside-the-next-gate holds the behaviour.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-gate-lane"
+    },
+    {
+      "id": "init-master-login-settings",
+      "reason": "A master's session reads its settings through the links of a folder of its own, so no copy in a login folder is left for init to refresh; master-session-linked-folder holds the new rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots"
     }
   ]
 }

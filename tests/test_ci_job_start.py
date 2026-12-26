@@ -18,6 +18,9 @@ _ORDER_EDGE_REASONS = {
     ("sonar-after-unit", "unit"): "Beside the legs it held a runner they queued for (run 45890810721).",
     ("queue-fail-fast", "shard-check"): "The queue verifier reads the shard-check result via the jobs API.",
     ("coverage-baseline", "coverage-ratchet"): "A baseline is published only from a passed ratchet.",
+    ("mutation-start", "gate-required"): "Only a green grade starts the mutation run.",
+    ("mutation-start", "promote"): "The mutation run takes no runner before the promotion ended.",
+    ("mutation-stats-seed", "mutation-plan"): "The seed runs only beside a plan, which a gate on dev leaves to Proofs.",
 }
 
 

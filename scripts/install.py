@@ -2099,9 +2099,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
 
 def _rerender_profile_homes(target: str) -> None:
-    from scripts import master_claude_login
+    from scripts.profiles import render
 
-    master_claude_login.rerender(target)
+    render.rerender(target)
 
 
 def _remove_bashrc_block() -> bool:

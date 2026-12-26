@@ -1598,6 +1598,26 @@ def test_the_browser_path_of_the_image_reaches_every_unit(tmp_path: Path) -> Non
     assert pod.whitelist == {"LANG": "C.UTF-8", "PLAYWRIGHT_BROWSERS_PATH": "/opt/playwright"}
 
 
+@pytest.mark.feature("lab-rule-packs-in-node-cache")
+def test_the_rule_packs_beside_the_node_mirror_reach_only_a_static_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, static_trees: FakeWorktrees
+) -> None:
+    served = executors.settings(environ_of(tmp_path))[0]
+    assert served.rule_packs == tmp_path / "semgrep"
+    assert "CI_LAB_RULE_PACKS" not in served.whitelist
+    name = sorted(found.name for found in static_gates.discover(WORKFLOW, REGISTRY))[1]
+    summary = folder(tmp_path, "run", {"summary.md": "ok\n"}) / "summary.md"
+    ran = Recorder(run_static.Result(name, 0, tmp_path / "log.txt", summary))
+    monkeypatch.setattr(executors.run_static, "run", ran)
+    pod = dataclasses.replace(pod_of(tmp_path, static_trees), rule_packs=served.rule_packs)
+
+    executors.static(pod, lease("static", "k", (name,)), pod.runs)
+
+    [call] = ran.calls
+    packs = {"CI_LAB_RULE_PACKS": str(tmp_path / "semgrep")}
+    assert cast("run_static.Settings", call[-1]).whitelist == {**WHITELIST, **packs}
+
+
 @pytest.mark.feature("lab-worker-executors")
 def test_settings_start_without_the_retired_manifest_variable(tmp_path: Path) -> None:
     environ = environ_of(tmp_path)

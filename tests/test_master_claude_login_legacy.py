@@ -83,7 +83,7 @@ def test_a_single_legacy_login_is_adopted_and_its_folder_removed(ah, rendered, t
     assert target == login.home() == ah / "master-login" / "claude"
     assert found == "masteratexample_com"
     assert json.loads((target / login.CREDENTIALS).read_text()) == GRANT
-    assert (target / "settings.json").is_file()
+    assert {path.name for path in target.iterdir()} == {login.CREDENTIALS, login.CONFIG}
     assert not legacy.exists()
     assert (ah / "master-claude" / "doctor").is_dir()
 
