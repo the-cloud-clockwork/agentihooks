@@ -46,18 +46,13 @@ class Store:
         self.claims = 0
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ: self)
         monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (dict(self.record) if path == RECORD else {}, 1))
-        monkeypatch.setattr(openbao_kv, "merge", self.merge)
         monkeypatch.setattr(openbao_kv, "update", self.update)
-
-    def merge(self, bao: object, path: str, entries: dict[str, str], stale: tuple[str, ...] = ()) -> int:
-        self.record |= entries
-        self.writes += 1
-        return len(self.record)
 
     def update(self, bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
         entries = dict(change(dict(self.record)))
         self.record |= entries
-        self.claims += bool(entries)
+        self.writes += "grant" in entries
+        self.claims += bool(entries) and "grant" not in entries
         return len(self.record)
 
     def grant(self) -> dict[str, object]:

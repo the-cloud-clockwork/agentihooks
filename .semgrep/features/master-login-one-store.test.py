@@ -20,7 +20,14 @@ def second_claim(bao: object, number: int) -> None:
 
 def publish(bao: object, number: int, entries: dict[str, str]) -> None:
     # ok: feature-master-login-one-writer
+    openbao_kv.update(bao, creds(number), lambda current: entries)
+    # ruleid: feature-master-login-one-writer
     openbao_kv.merge(bao, creds(number), entries)
+
+
+def remove(bao: object, number: int) -> None:
+    # ok: feature-master-login-one-writer
+    openbao_kv.merge(bao, creds(number), {}, ("grant",))
 
 
 def renewal(bao: object, number: int) -> None:

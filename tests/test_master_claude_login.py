@@ -379,17 +379,18 @@ class FakeBao:
         self.stored = dict(stored or {})
         self.writes = []
 
+    def kept(self, bao, path):
+        return self.stored if (bao, path) == ("bao", "agentihooks/master-claude-login") else {}
+
+    def update(self, bao, path, change):
+        entries = dict(change(dict(self.kept(bao, path))))
+        if entries and bao == "bao":
+            self.writes.append((path, entries))
+        return len(entries)
+
     def install(self, monkeypatch):
-        monkeypatch.setattr(
-            openbao_kv,
-            "read",
-            lambda bao, path: (self.stored if (bao, path) == ("bao", "agentihooks/master-claude-login") else {}, 3),
-        )
-        monkeypatch.setattr(
-            openbao_kv,
-            "merge",
-            lambda bao, path, entries: self.writes.append((path, dict(entries))) if bao == "bao" else None,
-        )
+        monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (self.kept(bao, path), 3))
+        monkeypatch.setattr(openbao_kv, "update", self.update)
         return self
 
 
@@ -625,7 +626,7 @@ def test_keep_publishes_and_reports_a_failed_write(tmp_path, monkeypatch, capsys
     def sealed(*_):
         raise openbao_kv.OpenBaoError(503, "sealed")
 
-    monkeypatch.setattr(openbao_kv, "merge", sealed)
+    monkeypatch.setattr(openbao_kv, "update", sealed)
     assert login.keep("bao", target, 2) is False
     assert capsys.readouterr().err == "master login recovery copy not stored: OpenBao HTTP 503: sealed\n"
 

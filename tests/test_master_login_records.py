@@ -37,6 +37,12 @@ class Bao:
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
         monkeypatch.setattr(openbao_kv, "read", self.read)
         monkeypatch.setattr(openbao_kv, "merge", self.merge)
+        monkeypatch.setattr(openbao_kv, "update", self.update)
+
+    def update(self, bao, path, change):
+        entries = dict(change(self.read(bao, path)[0]))
+        if entries:
+            self.merges.append((path, entries, ()))
 
     def read(self, bao, path):
         assert bao == "bao"
