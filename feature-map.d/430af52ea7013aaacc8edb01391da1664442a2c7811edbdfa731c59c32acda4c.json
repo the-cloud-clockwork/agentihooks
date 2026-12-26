@@ -1,0 +1,14 @@
+{
+  "id": "connector-brain-command",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-command-through-connector",
+  "behaviour": "The brain command asks the brain connector where the home names one and names a connector that fails; the adapter answers only where no brain connector loads.",
+  "seam": "scripts.install._cmd_brain with a profile home",
+  "tests": [
+    "tests/connectors/test_brain_command.py::test_a_home_without_a_brain_connector_reads_as_before",
+    "tests/connectors/test_brain_command.py::test_a_refresh_publishes_the_blocks_of_the_connector_and_none_of_the_adapter",
+    "tests/connectors/test_brain_command.py::test_the_status_is_the_one_of_the_connector",
+    "tests/connectors/test_brain_command.py::test_a_connector_that_fails_is_named_and_the_adapter_stays_out",
+    "tests/connectors/test_brain_command.py::test_a_connector_that_does_not_load_is_named_before_the_adapter_answers"
+  ]
+}
