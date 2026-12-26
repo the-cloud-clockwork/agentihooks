@@ -1,0 +1,20 @@
+{
+  "id": "stand-in-return-mail",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-give-back-seat-mail",
+  "behaviour": "Once the duties of the front door are on their way back, return_mail moves every open item that came from the front door seat or its slave seat back to that seat, pending again, with id, sender, ref, text and history kept. The origin is the newest line of the item's history that names a stand in; every seat that stood in and its slave seat is looked at, in every hive. Items sent to the acting pair for itself stay, so does a notice meant for one life and an item the front door gave to master two after a return. A second run moves nothing, and a run after the close brings back what was sent in between. While the stand in still acts, and with no stand in, nothing moves. While the send lock of the progress email is fresh it moves nothing and returns None, at most the 15 minutes of the lock from the moment the return began, also when the sender renews it; the mail goes out once. A cron due during the change fires once and its next slot fires at the home pair.",
+  "seam": "scripts.swarm_v2.stand_in.return_mail, scripts.swarm_v2.stand_in.mark_returning, scripts.swarm.progress_email.locked, scripts.swarm.seat_crons.fire",
+  "tests": [
+    "tests/inbox/test_stand_in_return.py::test_items_go_back_to_the_seat_they_came_from_and_those_of_master_two_stay",
+    "tests/inbox/test_stand_in_return.py::test_nothing_moves_while_master_two_acts_or_with_no_stand_in",
+    "tests/inbox/test_stand_in_return.py::test_the_items_of_every_seat_that_stood_in_go_back",
+    "tests/inbox/test_stand_in_return.py::test_an_item_sent_between_the_return_and_the_close_goes_back_after_the_close",
+    "tests/inbox/test_stand_in_return.py::test_an_item_the_front_door_gives_to_master_two_after_the_return_stays_there",
+    "tests/inbox/test_stand_in_return.py::test_a_notice_for_one_life_does_not_reach_the_front_door_that_came_back",
+    "tests/inbox/test_stand_in_return.py::test_items_held_by_the_hive_of_slave_two_go_back",
+    "tests/inbox/test_stand_in_return.py::test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair",
+    "tests/inbox/test_stand_in_return.py::test_the_return_waits_for_a_mail_in_flight_and_it_goes_out_once",
+    "tests/inbox/test_stand_in_return.py::test_the_lock_of_a_sender_that_died_holds_the_return_no_longer_than_its_time",
+    "tests/inbox/test_stand_in_return.py::test_a_renewed_lock_does_not_hold_the_return_past_the_lock_time_and_no_second_mail_starts"
+  ]
+}
