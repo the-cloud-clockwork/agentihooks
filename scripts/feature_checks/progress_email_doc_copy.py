@@ -40,8 +40,9 @@ def holds() -> bool:
     def run(argv: list[str], **given: Any) -> subprocess.CompletedProcess[str]:
         if argv[0] != "gws":
             return cast(Any, progress_email_store)._command(argv, **given)
-        found = (0, json.dumps(DOC), "") if signed_in else (2, "", "no credentials")
-        return subprocess.CompletedProcess(argv, *found)
+        if signed_in:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(DOC), "")
+        return subprocess.CompletedProcess(argv, 2, "", "no credentials")
 
     def played(*argv: str) -> str:
         printed = StringIO()
