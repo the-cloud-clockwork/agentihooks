@@ -12092,6 +12092,7 @@
         "tests/test_docs_sanity.py::test_each_edge_of_the_lab_host_and_ipv6_rules",
         "tests/test_docs_sanity.py::test_a_password_or_token_like_value_is_flagged",
         "tests/test_docs_sanity.py::test_a_placeholder_reference_or_version_is_not_a_secret",
+        "tests/test_docs_sanity.py::test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once",
         "tests/test_docs_sanity.py::test_a_baseline_holds_existing_lab_names_and_fails_only_on_growth",
         "tests/test_docs_sanity.py::test_a_baseline_never_holds_addresses_or_secrets",
         "tests/test_docs_sanity.py::test_the_stale_flag_names_every_number_above_the_hits_of_the_given_pages",
