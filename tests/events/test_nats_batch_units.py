@@ -214,6 +214,17 @@ def test_a_page_is_over_once_all_the_leader_held_came(sent: int) -> None:
 
 
 @pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("server", ["lead", "other"])
+@pytest.mark.parametrize("begin", [1, 7])
+def test_a_page_ends_only_at_a_heartbeat_past_all_the_leader_held(server: str, begin: int) -> None:
+    held = [_msg("s.a", None, None, 7), _beat(1, 8), _msg("s.b", None, None, 9), _beat(2, 9), _beat(2, 10)]
+    client = _Client(_served_by(server, 3), [*held, _msg("s.c", None, None, 11)], newest=10)
+    found, after = asyncio.run(nats_batch.page_from(_js(client), "S", "s.>", begin, 5))
+    assert ([*found], after) == (["s.a", "s.b"], 0)
+    assert [message.subject for message in client.sub.messages] == ["s.c"]
+
+
+@pytest.mark.feature("bus-state-batch")
 def test_headers_up_to_a_mark_are_the_last_ones_sent_before_it() -> None:
     sent = [_msg("s.a", None, None, 1), _msg("s.b", None, None, 2), _msg("s.a", None, {"h": "new"}, 3)]
     client = _Client({}, [*sent, _msg("mark", None, None, 4), _msg("s.c", None, None, 5)])

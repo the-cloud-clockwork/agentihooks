@@ -66,10 +66,10 @@ def leave_parts(records: Answering, *keys: str) -> None:
 
 
 def sweep_from_the_start(records: Answering) -> None:
-    """One whole round. A round that goes on where an earlier call stopped does not look at what lies before that place,
-    so it is ended first."""
+    """One whole round and no second one. A round that goes on where an earlier call stopped does not look at what lies
+    before that place, so where one is kept that round is ended first."""
     sweeper = Sweeper(records)
-    for _ in range(2):
+    for _ in range(2 if int(records.get(record_sweep.PLACE).value or 0) else 1):
         more = True
         while more:
             found = sweeper.sweep()
