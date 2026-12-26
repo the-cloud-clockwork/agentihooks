@@ -17,6 +17,7 @@ from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import cache
 from importlib.metadata import version
 from itertools import groupby
 from pathlib import Path
@@ -175,6 +176,7 @@ def import_runs(text: str, lines: Mapping[int, str]) -> Iterator[list[ast.Import
                         yield run
 
 
+@cache
 def code_of(text: str) -> Code:
     lines = stripped(text)
     parts: dict[int, Any] = dict(lines)
