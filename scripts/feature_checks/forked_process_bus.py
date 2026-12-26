@@ -3,7 +3,10 @@ stand in, so no server is asked."""
 
 import asyncio
 import os
+import signal
 from unittest.mock import Mock, patch
+
+LIMIT_S = 10
 
 
 def own_connection() -> bool:
@@ -12,11 +15,17 @@ def own_connection() -> bool:
     from scripts.events import factory, nats, state
     from scripts.events.bus import BusClosed, calls_within
     from scripts.events.config import BusConfig
+    from scripts.events.record_names import BUCKET, LOGIN_BUCKET
     from scripts.inbox.record_client import StoreClient
+    from scripts.inbox.record_store import Answering
 
     config = BusConfig(url="nats://forked-process-probe")
-    client = StoreClient(lambda: state._root(config))  # pyright: ignore[reportPrivateUsage, reportArgumentType]
-    loop = nats._Loop()  # pyright: ignore[reportPrivateUsage]
+
+    def records() -> Answering:
+        return Answering(state._root(config), BUCKET, LOGIN_BUCKET)  # pyright: ignore[reportPrivateUsage]
+
+    def connection(_config: BusConfig) -> Mock:
+        return Mock()
 
     def refused() -> bool:
         try:
@@ -26,16 +35,20 @@ def own_connection() -> bool:
             return True
         return False
 
-    with patch.object(factory, "open_bus", Mock(side_effect=lambda _: Mock())), patch.object(state, "atexit"):
+    client = StoreClient(records)
+    loop = nats._Loop()  # pyright: ignore[reportPrivateUsage]
+    with patch.object(factory, "open_bus", connection), patch.object(state, "atexit"):
         try:
-            inherited = client.store.records
+            inherited = client.store.records.bus
             child = os.fork()
             if child == 0:
                 code = 1
                 try:
-                    code = 0 if client.store.records is not inherited and refused() else 1
+                    signal.signal(signal.SIGALRM, signal.SIG_DFL)
+                    signal.alarm(LIMIT_S)
+                    code = 0 if client.store.records.bus is not inherited and refused() else 1
                 finally:
                     os._exit(code)
-            return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 0 and client.store.records is inherited
+            return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 0 and client.store.records.bus is inherited
         finally:
             loop.close()

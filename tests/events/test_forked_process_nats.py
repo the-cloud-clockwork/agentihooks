@@ -20,7 +20,7 @@ pytestmark = pytest.mark.wall_clock
 CHECKOUT = Path(__file__).resolve().parents[2]
 AT_ONCE_S = 10
 STARTED = """
-import json, os, sys, time
+import gc, json, os, sys, time
 from scripts.events import scheduler_state
 from scripts.events.bus import BusClosed
 from scripts.events.config import BusConfig
@@ -38,9 +38,11 @@ def ended(child):
     return {"code": code, "took": time.monotonic() - began}
 
 
-def newest():
+def next_number():
     probe = open_bus(BusConfig(backend="nats", url=os.environ["AGENTIHOOKS_BUS_URL"], provision=False))
-    return probe._nc.client_id
+    number = probe._nc.client_id
+    probe.close()
+    return number
 """
 FIRST_CALL = """
 assert OPENED.get("probe") is None
@@ -61,6 +63,7 @@ if child == 0:
     assert kept.get("probe") == store.redis_client().get("probe") == "parent"
     assert kept.store.records.bus._nc.client_id != connection
     assert kept.store.records.bus is store.redis_client().store.records.bus
+    gc.collect()
     sys.exit(0)
 found = ended(child)
 found["same"] = bus._nc.client_id == connection and bus._nc.stats["reconnects"] == 0
@@ -69,11 +72,11 @@ lease.release()
 print(json.dumps(found))
 """
 IDLE_CHILD = """
-before = newest()
+expected = next_number() + 1
 child = os.fork()
 if child == 0:
     sys.exit(0)
-print(json.dumps({**ended(child), "opened": newest() - before - 1}))
+print(json.dumps({**ended(child), "opened": next_number() - expected}))
 """
 INHERITED = """
 bus._lock.acquire()
