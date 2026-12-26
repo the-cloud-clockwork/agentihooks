@@ -80,7 +80,10 @@ REVIVE_RETIRING = "master seat {master} is retiring as the swarm shrinks, so it 
 NO_WAKE = "could not wake slave {slave} for its down master seat {master}: {error}"
 NO_MASTER_ALERT = "the ledger did not take the master down alert for seat {master}: {error}"
 REVIVE_NOT_RUN = "master seat {master} was not revived: the swarm is stopping"
-REVIVE_NEXT_PASS = "master seat {master} revive handed to the next pass of the tick: a running one holds the tick lock"
+REVIVE_NEXT_PASS = (
+    "master seat {master} revive handed to the next pass of the tick: a running pass or another controller holds the "
+    "swarm now"
+)
 REVIVE_HANDED = (
     "master seat {master} revive handed to the controller on {host}, which leads this swarm and respawns the seat in "
     "its next pass"
