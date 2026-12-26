@@ -191,7 +191,7 @@ def graded_all(repository: str, run: dict[str, Any]) -> bool:
                 _run("gh", "run", "download", str(run["id"]), *source)
                 report = json.loads((Path(folder) / "report.json").read_text())
                 if name == "mutation-report" or report["shard"]["total"] == 1:
-                    return not report["not_mutated"]
+                    return not (report["not_mutated"] or report.get("missing_shards"))
             except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
                 print(f"{name} of run {run['id']} cannot be read: {type(error).__name__}", file=sys.stderr)
     return False
