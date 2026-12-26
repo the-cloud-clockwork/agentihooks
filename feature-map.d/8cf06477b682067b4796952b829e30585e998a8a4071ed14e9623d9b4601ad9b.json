@@ -13,6 +13,7 @@
     "tests/ci_lab/test_mutation_says_why.py::test_a_nearer_manifest_the_search_finds_is_used_and_stored",
     "tests/ci_lab/test_mutation_says_why.py::test_the_search_reaches_the_nearest_manifest_hundreds_of_commits_back_with_two_listings_and_one_archive",
     "tests/ci_lab/test_mutation_says_why.py::test_the_search_never_downloads_an_artifact_no_dev_commit_of_the_chain_kept",
-    "tests/ci_lab/test_mutation_says_why.py::test_the_search_passes_a_gone_archive_and_one_recorded_for_another_commit_to_the_next"
+    "tests/ci_lab/test_mutation_says_why.py::test_the_search_passes_a_gone_archive_and_one_recorded_for_another_commit_to_the_next",
+    "tests/ci_lab/test_mutation_says_why.py::test_the_registered_check_fails_once_a_cause_is_not_logged_or_a_late_manifest_gives_no_units"
   ]
 }

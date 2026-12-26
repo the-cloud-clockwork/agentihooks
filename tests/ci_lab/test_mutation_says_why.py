@@ -228,3 +228,19 @@ def test_the_search_passes_a_gone_archive_and_one_recorded_for_another_commit_to
     archives = {9: None, 10: archive({"packed.json": packed("e" * 40)}), 11: archive({"packed.json": packed(OTHER)})}
     fake = _github(entries, [], archives)
     assert Fetcher(lambda _: fake).nearest("example/repo", [COMMIT, OTHER]) == (OTHER, packed(OTHER))
+
+
+@pytest.mark.feature("lab-mutation-names-cause")
+@pytest.mark.parametrize("fault", ["", "silent", "late manifest dropped"])
+def test_the_registered_check_fails_once_a_cause_is_not_logged_or_a_late_manifest_gives_no_units(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_mutation_cause
+    from scripts.swarm import fresh_proof
+
+    if fault == "silent":
+        monkeypatch.setattr(scheduler, "_unmutated", lambda _request, _error: {})
+    if fault == "late manifest dropped":
+        monkeypatch.setattr(scheduler, "packed", lambda *_: None)
+    assert fresh_proof.CHECKS["lab-mutation-names-cause"] is lab_mutation_cause.named
+    assert lab_mutation_cause.named() is not bool(fault)
