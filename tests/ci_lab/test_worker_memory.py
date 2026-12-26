@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import resource
+import signal
 import subprocess
 import sys
 import threading
@@ -579,6 +581,40 @@ def test_a_peak_between_two_readings_still_counts(tmp_path: Path) -> None:
             assert sandbox.tree_bytes(child.pid) >= size
         finally:
             child.kill()
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_pages_forked_children_share_count_once(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    forks = (
+        "import os, sys, time; block = b'x' * int(sys.argv[1]); "
+        "parent = all(os.fork() for _ in range(3)); "
+        "os.write(1, b'.'); time.sleep(30)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", forks, str(size)], stdout=subprocess.PIPE, start_new_session=True
+    ) as parent:
+        try:
+            assert parent.stdout is not None
+            assert parent.stdout.read(4) == b"...."
+            assert size <= sandbox.tree_bytes(parent.pid) < 2 * size
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memory(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    for pid, share in ((10, "Rss: 60 kB\nPss: 25 kB\nPss_Anon: 9 kB\n"), (11, "Rss: 60 kB\n")):
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(f"{pid} (a) S 1 10 10 0\n")
+        (folder / "status").write_text("Name:\ta\nVmHWM:\t    100 kB\nVmRSS:\t    60 kB\n")
+        (folder / "smaps_rollup").write_text(share)
+    assert sandbox.tree_bytes(10, tmp_path) == (25 + 40 + 100) * 1024
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
