@@ -9,6 +9,7 @@
     "tests/ci_lab/test_module_walk.py::test_the_facts_of_one_text_differ_by_the_package_that_holds_it",
     "tests/ci_lab/test_module_walk.py::test_facts_that_cannot_be_read_are_made_again_for_their_file_alone",
     "tests/ci_lab/test_module_walk.py::test_a_store_of_facts_that_is_no_text_is_made_again",
+    "tests/ci_lab/test_module_walk.py::test_two_walks_at_a_time_keep_the_facts_of_both",
     "tests/ci_lab/test_module_walk.py::test_facts_no_walk_used_for_some_days_are_dropped",
     "tests/ci_lab/test_module_walk.py::test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first"
   ]

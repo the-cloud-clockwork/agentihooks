@@ -72,7 +72,7 @@ def decoded(text: str) -> Facts | None:
 
 class KeptFacts:
     """The facts of source files in one file, a line each: the name of what they were read from, the day a walk last
-    used them and the facts. A line two units write at once may be lost and is made again."""
+    used them and the facts. Of two units that save in the same moment the last one wins; what is lost is parsed again."""
 
     def __init__(self, file: Path) -> None:
         self.file = file
@@ -80,12 +80,15 @@ class KeptFacts:
         self.day = today()
         self.used: set[str] = set()
         self.changed = False
-        self.lines: dict[str, tuple[int, str]] = {}
+        self.lines = self._held()
+
+    def _held(self) -> dict[str, tuple[int, str]]:
+        """Return the day and the facts of each line the file holds now."""
         try:
-            rows = [line.split(" ", 2) for line in file.read_text().split("\n")]
+            rows = [line.split(" ", 2) for line in self.file.read_text().split("\n")]
         except (FileNotFoundError, UnicodeDecodeError):
-            rows = []
-        self.lines.update((row[0], (int(row[1]), row[2])) for row in rows if len(row) == 3 and row[1].isdecimal())
+            return {}
+        return {row[0]: (int(row[1]), row[2]) for row in rows if len(row) == 3 and row[1].isdecimal()}
 
     def of(self, root: Path, path: str, fingerprint: str | None) -> tuple[str, Facts]:
         """Return the facts of a source file whose sha256 was fingerprint, with the sha256 of the text they are from."""
@@ -108,14 +111,15 @@ class KeptFacts:
         return hashlib.sha256(f"{self.reader} {fingerprint} {package}".encode()).hexdigest()
 
     def save(self) -> None:
-        """Write the lines when one is new or used on another day, the ones of this walk first and then the last used,
-        without those no walk used for FACTS_DAYS and none beyond FACTS_BYTES."""
+        """Write the lines when one is new or used on another day, with those other units wrote meanwhile: the ones of
+        this walk first and then the last used, without those no walk used for FACTS_DAYS and none beyond FACTS_BYTES."""
         if not self.changed:
             return
+        held = self.lines | self._held() | {name: self.lines[name] for name in self.used}
         lines: list[str] = []
         size = 0
         for name, (day, text) in sorted(
-            self.lines.items(), key=lambda item: (item[0] in self.used, item[1][0]), reverse=True
+            held.items(), key=lambda item: (item[0] in self.used, item[1][0]), reverse=True
         ):
             line = f"{name} {day} {text}\n"
             size += len(line)

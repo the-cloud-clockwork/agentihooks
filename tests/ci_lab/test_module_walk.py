@@ -287,6 +287,20 @@ def test_a_store_of_facts_that_is_no_text_is_made_again(tree: Path, tmp_path: Pa
 
 
 @pytest.mark.feature("lab-stats-kept-module-facts")
+def test_two_walks_at_a_time_keep_the_facts_of_both(tree: Path, tmp_path: Path, parsed: list[str]) -> None:
+    paths = ["scripts/part_01.py", "scripts/part_02.py"]
+    walks = [module_walk.KeptFacts(tmp_path / FACTS) for _ in paths]
+    for walk, path in zip(walks, paths, strict=True):
+        walk.of(tree, path, None)
+        walk.save()
+    parsed.clear()
+    later = module_walk.KeptFacts(tmp_path / FACTS)
+    for path in paths:
+        later.of(tree, path, stats_cache.runtime_digest(tree, path))
+    assert parsed == []
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
 def test_facts_no_walk_used_for_some_days_are_dropped(
     tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
