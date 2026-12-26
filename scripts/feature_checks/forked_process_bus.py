@@ -24,8 +24,8 @@ def own_connection() -> bool:
     def records() -> Answering:
         return Answering(state._root(config), BUCKET, LOGIN_BUCKET)  # pyright: ignore[reportPrivateUsage]
 
-    def connection(_config: BusConfig) -> Mock:
-        return Mock()
+    def connection(asked: BusConfig) -> Mock:
+        return Mock(_config=asked)
 
     def refused() -> bool:
         try:
