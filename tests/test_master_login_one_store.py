@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -7,6 +8,8 @@ import pytest
 
 from scripts import claude_login, openbao_kv
 from scripts import master_claude_login as login
+from scripts.hive import master_login_recovery
+from scripts.routing import native_login
 
 ACCOUNT = {"emailAddress": "master@example.com"}
 RECORD = "agentihooks/master-claude-login"
@@ -24,19 +27,36 @@ NEW: dict[str, object] = {
 }
 SHORT: dict[str, object] = {key: value for key, value in NEW.items() if key != "refreshToken"}
 EMPTIED: dict[str, object] = {"refreshTokenExpiresAt": 900_000, "expiresAt": 1000}
+RENEWED: dict[str, object] = {
+    **NEW,
+    "accessToken": "renewed-access",
+    "refreshToken": "renewed-renewal",
+    "expiresAt": 30_000_000,
+}
+FAR: dict[str, object] = {**NEW, "expiresAt": 4_000_000_000_000}
+OTHER_ACCOUNT = json.dumps({"emailAddress": "other@example.com"})
+DUE, ENDED = 1.9, 5.0
 
 
 class Store:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, record: dict[str, str] | None = None) -> None:
         self.record = dict(record or {})
         self.writes = 0
+        self.claims = 0
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ: self)
         monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (dict(self.record) if path == RECORD else {}, 1))
         monkeypatch.setattr(openbao_kv, "merge", self.merge)
+        monkeypatch.setattr(openbao_kv, "update", self.update)
 
     def merge(self, bao: object, path: str, entries: dict[str, str], stale: tuple[str, ...] = ()) -> int:
         self.record |= entries
         self.writes += 1
+        return len(self.record)
+
+    def update(self, bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        entries = dict(change(dict(self.record)))
+        self.record |= entries
+        self.claims += bool(entries)
         return len(self.record)
 
     def grant(self) -> dict[str, object]:
@@ -208,3 +228,171 @@ def test_the_sync_command_prints_the_way_of_its_slot_and_no_key(
     assert _held(target) == NEW
     assert not any(key in printed for key in ("new-access", "new-renewal", "old-access"))
     assert login.mark({}) == "no login"
+
+
+def _native(monkeypatch: pytest.MonkeyPatch, renewed: dict[str, object] | None) -> list[str]:
+    asked: list[str] = []
+
+    def rejected(environ: Mapping[str, str], account: str) -> bool:
+        target = Path(environ[login.SELECTORS[1]])
+        asked.append(str(target))
+        assert environ["CLAUDE_CONFIG_DIR"] != str(target)
+        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: renewed or {}}))
+        return renewed is None
+
+    monkeypatch.setattr(native_login, "rejected", rejected)
+    return asked
+
+
+def _used(monkeypatch: pytest.MonkeyPatch, used: bool) -> None:
+    monkeypatch.setattr(login, "in_use", lambda number: used)
+
+
+def test_only_one_machine_takes_a_renewal_that_no_machine_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(NEW))
+    assert login.renewal(_bao(store), 1, DUE)["renewer"] == "workstation"
+    monkeypatch.setattr(login, "machine", lambda: "automation")
+    assert login.renewal(_bao(store), 1, DUE)["renewer"] == "workstation"
+    assert store.claims == 1
+    assert login.renewal(_bao(store), 1, ENDED)["renewer"] == "automation"
+    assert store.claims == 2
+
+
+def test_a_launch_takes_the_renewal_only_where_no_machine_holds_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(FAR, renewer="other-machine"))
+    assert login.for_launch(_bao(store), 1, store.record)["renewer"] == "other-machine"
+    assert login.for_launch(None, 1, _record(NEW)) == _record(NEW)
+    assert store.claims == 0
+    store.record = _record(NEW, renewer="other-machine")
+    assert login.for_launch(_bao(store), 1, store.record)["renewer"] == "workstation"
+    store.record = _record(FAR)
+    assert login.for_launch(_bao(store), 1, store.record)["renewer"] == "workstation"
+
+
+def test_a_recovery_takes_the_renewal_of_a_login_whose_access_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(EMPTIED)
+    assert login.recover(target, {}) is True
+    assert _held(target) == NEW
+
+
+def test_the_renewer_lets_claude_code_renew_a_login_about_to_end_and_publishes_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, True)
+    assert login.tend({}, 1, now=DUE) == "publish"
+    assert store.grant() == RENEWED
+    assert store.record["renewer"] == "workstation"
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == [str(target)]
+
+
+@pytest.mark.parametrize(("renewer", "used", "current"), [("other-machine", True, 1), ("workstation", False, 2)])
+def test_a_machine_that_is_not_the_renewer_and_an_idle_slot_send_no_renewal(
+    monkeypatch: pytest.MonkeyPatch, renewer: str, used: bool, current: int
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer=renewer))
+    _slot(NEW if renewer == "workstation" else SHORT)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, used)
+    login.keep_current({"slot": current, "account": "masteratexample_com"})
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == []
+    assert store.claims == 0
+
+
+def test_the_renewer_renews_the_current_slot_of_its_hive_though_no_session_here_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    login.keep_current({"slot": 1, "account": "masteratexample_com"})
+    assert login.tend({}, 1, now=DUE) == "publish"
+    assert len(asked) == 1
+    assert store.grant() == RENEWED
+
+
+def test_a_login_far_from_its_end_is_not_renewed(monkeypatch: pytest.MonkeyPatch) -> None:
+    Store(monkeypatch, _record(FAR, renewer="workstation"))
+    _slot(FAR)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, True)
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == []
+
+
+def test_a_machine_with_sessions_takes_the_renewal_of_an_ended_login_and_renews_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(SHORT)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, True)
+    assert login.tend({}, 1, now=ENDED) == "publish"
+    assert asked == [str(target)]
+    assert store.record["renewer"] == "workstation"
+    assert store.grant() == RENEWED
+    assert _held(target) == RENEWED
+
+
+def test_a_refused_renewal_takes_the_stored_login_again_and_is_not_sent_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(NEW)
+    asked = _native(monkeypatch, None)
+    _used(monkeypatch, True)
+    assert login.tend({}, 1, now=DUE) == "take"
+    assert _held(target) == NEW
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert len(asked) == 1
+    assert store.grant() == NEW
+
+
+def test_a_slot_is_in_use_while_a_live_process_reads_its_login(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    (proc / "41").mkdir(parents=True)
+    (proc / "self").mkdir()
+    (proc / "41" / "environ").write_bytes(f"PATH=/bin\0{login.SELECTORS[1]}={login.home(1)}\0".encode())
+    assert login.in_use(1, proc) is True
+    assert login.in_use(2, proc) is False
+
+
+def test_a_login_of_another_account_replaces_nothing_unless_the_sign_in_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = Store(monkeypatch, {**_record(OLD), "account": OTHER_ACCOUNT})
+    target = _slot(NEW)
+    assert login.publish(_bao(store), target, 1) is False
+    assert capsys.readouterr().err == (
+        "the master login here is of masteratexample_com and the stored one of otheratexample_com: "
+        "neither replaces the other\n"
+    )
+    assert login.sync({}, 1) == "another account, left alone"
+    assert login.restore({**_record(RENEWED), "account": OTHER_ACCOUNT}, target) is False
+    assert _held(target) == NEW
+    assert claude_login.main(["--master", "--sync", "--slot", "1"], {}) == 1
+    assert login.publish(_bao(store), target, 1, replace=True) is True
+    assert store.grant() == NEW
+
+
+def test_the_sync_command_refuses_without_a_store(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    _slot(NEW)
+    assert claude_login.main(["--master", "--sync"], {}) == 1
+    assert "OPENBAO_URL and OPENBAO_TOKEN are not set" in capsys.readouterr().err
+
+
+def test_the_hive_keeper_tends_every_slot_that_holds_a_login_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(NEW)
+    _slot(None, 3)
+    tended: list[int] = []
+    monkeypatch.setattr(login, "tend", lambda environ, number: tended.append(number) or "current")
+    master_login_recovery.refresh({})
+    assert tended == [1]
