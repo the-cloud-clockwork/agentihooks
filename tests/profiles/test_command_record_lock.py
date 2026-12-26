@@ -205,6 +205,7 @@ def test_a_failed_forced_init_puts_the_old_install_back_before_the_install_besid
     def failing(_args: argparse.Namespace) -> None:
         beside.start()
         beside.join(2)
+        assert beside.is_alive()
         raise SystemExit(7)
 
     monkeypatch.setattr(machine, "install_global", failing)
