@@ -48,7 +48,7 @@ class GradedProject:
     @staticmethod
     def find_spec(fullname, path=None, target=None):
         parts = fullname.split(".")
-        if parts[0] in {names!r}:
+        if parts[0] in {names!r} and len(parts) < 3:
             return PathFinder.find_spec(fullname, [os.path.join({tree!r}, *parts[:-1])])
         return None
 
