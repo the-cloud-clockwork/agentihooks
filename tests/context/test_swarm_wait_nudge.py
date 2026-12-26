@@ -702,7 +702,10 @@ def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_the_loo
 
 
 @pytest.mark.feature("counted-check-loop-refused")
-@pytest.mark.parametrize(("reader", "blind"), [("_quoted_commands", []), ("_lists_runs", False)])
+@pytest.mark.parametrize(
+    ("reader", "blind"),
+    [("_quoted_commands", []), ("_lists_runs", False), ("_reads_once", False), ("_reads_once", True)],
+)
 def test_the_registered_fresh_check_fails_for_a_guard_that_misses_one_loop_form(
     monkeypatch: pytest.MonkeyPatch, reader: str, blind: Any
 ) -> None:
