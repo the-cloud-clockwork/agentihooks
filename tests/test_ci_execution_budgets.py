@@ -152,9 +152,9 @@ def test_all_four_pools_retain_merge_group_provenance(pool: str) -> None:
     case, answers = provenance.merge_group(["nestorcolt"])
     expected = {
         "light": "anton-oss-light",
-        "standard": "anton-oss-queue",
+        "standard": "anton-oss",
         "batch": "anton-oss-batch",
-        "queue": "anton-oss-queue",
+        "queue": "anton-oss",
     }
     assert provenance.decide(case, answers, pool) == (expected[pool], "admitted")
     assert provenance.decide(case, {}, pool)[0] == "ubuntu-latest"

@@ -457,7 +457,7 @@ def test_every_job_behind_the_executor_reaches_a_home_lab_runner_only_for_a_trus
     trusted = [source(event, **push) for event in sorted(ci_runner_trust.ACTOR_EVENTS)]
     assert {decide(case, pool=pool)[0] for case in trusted} == {label}
     assert decide(*queue_push(["nestorcolt"]), pool)[0] == label
-    assert decide(*merge_group(["nestorcolt"]), pool)[0] == ci_runner_trust.QUEUE_POOLS.get(label, label)
+    assert decide(*merge_group(["nestorcolt"]), pool)[0] == label
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
