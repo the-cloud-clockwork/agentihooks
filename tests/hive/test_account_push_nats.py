@@ -223,7 +223,7 @@ class Cluster:
         async def ask() -> None:
             client: Any = await library.connect(self.signer.url, **login)
             try:
-                await account_push._ask(client, account_push.PING, b"", hear, time.monotonic() + 1)
+                await account_push.ask(client, account_push.PING, b"", hear, time.monotonic() + 1)
             finally:
                 await client.close()
 
