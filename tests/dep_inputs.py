@@ -36,6 +36,7 @@ SKIPPED = (
     "__editable__.",
 )
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
+TESTS = "tests/"
 LOADERS = (
     "<frozen importlib",
     f"{os.sep}importlib{os.sep}",
@@ -115,6 +116,20 @@ def dynamic_importer(text: str) -> bool:
     )
 
 
+def plugin_names(text: str) -> set[str]:
+    """The modules a source names in pytest_plugins, which pytest loads without an import statement."""
+    if "pytest_plugins" not in text:
+        return set()
+    return {
+        part.value
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+        and any(isinstance(part, ast.Name) and part.id == "pytest_plugins" for part in ast.walk(node))
+        for part in ast.walk(node)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    }
+
+
 def read_path(path: str | bytes) -> str | None:
     decoded = os.fsdecode(path)
     if os.path.basename(decoded).startswith("<") and decoded.endswith(">"):
@@ -157,6 +172,9 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
+        self.placed: dict[str, tuple[int, set[str]]] = {}
+        self.preloaded: set[str] = set()
+        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str]]] = {}
         self.named: dict[str, set[str]] = {}
         self.marked: dict[str, set[Reason]] = {}
         machine = (sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), tempfile.gettempdir())
@@ -598,6 +616,46 @@ class DepInputs:
         self.closures[path] = loaded, (reads, escapes)
         return reads, escapes
 
+    def under_tests(self) -> set[str]:
+        """The files under tests that the modules loaded now come from."""
+        filenames = {getattr(module, "__file__", "") or "" for module in list(sys.modules.values())}
+        return {name[len(self.root) :] for name in filenames if name.startswith(self.root + TESTS)}
+
+    def helpers(self, path: str) -> set[str]:
+        """The files under tests that a module's imports and plugins name. Each name is also looked for on disk, from
+        the root and beside the module, since a module can leave sys.modules while its importer keeps it."""
+        found = self.module_imports(path)[0]
+        asked = self.named.get(path, set())
+        cached = self.placed.get(path)
+        if cached is None or cached[0] != len(asked):
+            names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
+            places = {
+                folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")
+            }
+            cached = len(asked), {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
+            cached = len(asked), {file for file in cached[1] if file.startswith(TESTS) and self.file(self.root + file)}
+            self.placed[path] = cached
+        return cached[1] | {name for name in found if name.startswith(TESTS) and self.file(self.root + name)}
+
+    def loads(self, path: str) -> list[str]:
+        """The files under tests that a test module loads: itself, its conftests and packages, the plugins of the
+        command line and every one these reach."""
+        followed = len(sys.modules), next(reversed(sys.modules), None), sum(map(len, self.named.values()))
+        cached = self.loaded.get(path)
+        if cached and cached[0] == followed:
+            return cached[1]
+        beside = (
+            (parent / name).as_posix() for parent in Path(path).parents for name in ("conftest.py", "__init__.py")
+        )
+        pending = [name for name in (path, *beside, *self.preloaded) if self.file(self.root + name)]
+        seen = {name for name in pending if name.startswith(TESTS)}
+        while pending:
+            fresh = self.helpers(pending.pop()) - seen
+            pending.extend(fresh)
+            seen |= fresh
+        self.loaded[path] = followed, sorted(seen)
+        return self.loaded[path][1]
+
     @pytest.hookimpl(hookwrapper=True)
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
@@ -675,6 +733,8 @@ class DepInputs:
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
+        if loaded := self.loads(test.split("::", 1)[0]):
+            found["loaded"] = loaded
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
@@ -727,6 +787,7 @@ def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[None]
     plugin = early_config.pluginmanager.getplugin("dep-inputs")
     if isinstance(plugin, DepInputs):
         plugin.collecting = "initial"
+        plugin.preloaded = plugin.under_tests()
     try:
         yield
     finally:

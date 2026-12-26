@@ -243,7 +243,12 @@ def test_a_new_helper_reruns_the_tests_whose_import_it_can_shadow() -> None:
 
 @pytest.mark.feature("changed-helper-reruns-its-loaders")
 def test_a_changed_test_module_reruns_the_modules_that_loaded_it() -> None:
-    assert _hit_modules(_loaders(), "tests/test_a.py") == "ab"
+    assert _hit_modules(_loaders(), "tests/test_a.py") == "abd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_test_without_a_whole_record_reruns_whatever_changed() -> None:
+    assert _hit_modules(_loaders(), "docs/other.md") == "d"
 
 
 @pytest.mark.feature("changed-helper-reruns-its-loaders")

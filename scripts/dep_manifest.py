@@ -24,6 +24,7 @@ import yaml
 
 MODULE = "<module>"
 MEASURED = ("hooks/", "scripts/")
+RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py"}
 GLOBAL_FILES = {
     "pyproject.toml",
     ".github/test-requirements.lock",
@@ -186,6 +187,19 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
     )
 
 
+def _load(held: dict[str, set[str] | None], module: str, files: list[str] | None) -> None:
+    """Add the files under tests one report says a test module loaded; a report without them voids the module's."""
+    known = held.setdefault(module, set())
+    if known is None or files is None:
+        held[module] = None
+    else:
+        known.update(files)
+
+
+def _loaded(held: dict[str, set[str] | None]) -> dict[str, list[str] | None]:
+    return {module: None if files is None else sorted(files) for module, files in sorted(held.items())}
+
+
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
     executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
@@ -195,22 +209,29 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         for test, found in executed.items()
     }
     shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
+    held: dict[str, set[str] | None] = {}
+    unreported = set(tests)
     for report in inputs:
         with report.open() as handle:
             for line in filter(str.strip, handle):
                 seen = json.loads(line)
+                unreported.discard(seen["test"])
+                _load(held, _module(seen["test"]), seen.get("loaded"))
                 test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
                 test["files"] = sorted(set(test["files"]) | set(seen["files"]))
                 test["escapes"] = test["escapes"] or seen["escapes"]
                 if "reasons" in seen:
                     merged = tuple(sorted({tuple(reason) for reason in [*test.get("reasons", ()), *seen["reasons"]]}))
                     test["reasons"] = shared.setdefault(merged, [list(reason) for reason in merged])
+    for test in unreported:
+        _load(held, _module(test), None)
     return {
         "version": 2,
         "commit": commit,
         "environment": environment,
         "units": units,
         "loading": sorted(loading),
+        "loaded": _loaded(held),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -235,7 +256,10 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     index = {name: number for number, name in enumerate(units)}
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
+    held: dict[str, set[str] | None] = {}
     for part in parts:
+        for module in set(map(_module, part["tests"])):
+            _load(held, module, part.get("loaded", {}).get(module))
         numbers = [index[name] for name in part["units"]]
         for test, found in part["tests"].items():
             moved: dict[str, Any] = {**found, "units": [numbers[unit] for unit in found["units"]]}
@@ -250,6 +274,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "environment": environment,
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
+        "loaded": _loaded(held),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -512,6 +537,43 @@ def relisted(manifest: dict[str, Any], repo: Path, head: str) -> set[str]:
     return {test for test, found in tests.items() if not moved.isdisjoint(found["files"])}
 
 
+def _module(test: str) -> str:
+    return test.split("::", 1)[0]
+
+
+def _unrecorded(manifest: dict[str, Any]) -> set[str]:
+    """Return the tests of each module without a whole record, such as one whose tests a gate reused: it kept their
+    coverage but no report of what they read. A manifest from before the loaded map tells none."""
+    loaded: dict[str, list[str] | None] | None = manifest.get("loaded")
+    return set() if loaded is None else {test for test in manifest["tests"] if loaded.get(_module(test)) is None}
+
+
+def _loaders(manifest: dict[str, Any], path: str, new: bool) -> set[str]:
+    """Return the tests a changed helper reruns: those of each module that loaded it, or a file of its name when it is
+    new and can shadow that one, and those of each module without a whole record."""
+    loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
+    name = path.rsplit("/", 1)[-1]
+
+    def reruns(module: str) -> bool:
+        held = loaded.get(module)
+        return held is None or path in held or new and any(file.rsplit("/", 1)[-1] == name for file in held)
+
+    modules = {module for module in set(map(_module, manifest["tests"])) if reruns(module)}
+    return {test for test in manifest["tests"] if _module(test) in modules}
+
+
+def _changed_test_file(manifest: dict[str, Any], path: str, new: bool) -> set[str]:
+    """Return the tests a changed Python file under tests reruns."""
+    name = path.rsplit("/", 1)[-1]
+    if name.startswith("test_"):
+        loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
+        modules = {path} | {module for module, held in loaded.items() if held is not None and path in held}
+        return {test for test in manifest["tests"] if _module(test) in modules}
+    if name == "conftest.py" or path in RECORDERS or new and name.removesuffix(".py") in sys.stdlib_module_names:
+        return set(manifest["tests"])
+    return _loaders(manifest, path, new)
+
+
 def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
     tests = manifest["tests"]
     executed = changed.executed if isinstance(changed, Changes) else None
@@ -519,7 +581,7 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
         if global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
     units = affected_units(manifest["units"], changed)
-    hit: set[str] = set()
+    hit = _unrecorded(manifest)
     source_changed = False
     for path, old, new in changed:
         hit.update(test for test, found in tests.items() if path in found["files"] or path in found.get("outside", ()))
@@ -529,10 +591,7 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
                 continue
         if path.startswith("tests/") and path.endswith(".py"):
             source_changed = True
-            if path.rsplit("/", 1)[-1].startswith("test_"):
-                hit.update(test for test in tests if test.split("::", 1)[0] == path)
-            else:
-                hit.update(tests)
+            hit |= _changed_test_file(manifest, path, old is None)
             continue
         if path.startswith((".github/", *EXAMPLES)):
             modules = _reader_modules(tests, path, old is None or new is None)
