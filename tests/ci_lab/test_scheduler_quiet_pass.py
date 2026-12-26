@@ -134,6 +134,50 @@ def test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it(
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_many_grades_wait(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heads = (HEAD_A, HEAD_B, HEAD_C, HEAD_D)
+    run = lab({head: plan({"lint": (unit(2 * at), unit(2 * at + 1))}) for at, head in enumerate(heads)})
+    for head in heads:
+        run.push(head, lane=head)
+    run.tick(1000)
+    assert len(run.lease(ttl_ms=DAY_MS)) == 1
+    run.tick(1100)
+    asked: list[tuple[str, str]] = []
+
+    def note(*args: Any) -> None:
+        if len(args) > 1:
+            asked.append((str(args[0]), str(args[1])))
+
+    monkeypatch.setattr(run.lab.client.server, "on_command", note)
+    assert run.tick(1200) == []
+    assert _started(run, *heads) == 1
+    assert [(name, key) for name, key in asked if key.startswith(f"{queue.PREFIX}job:")] == []
+    assert [name for name, key in asked if key == f"{queue.PREFIX}pending"] == ["ZRANGE"]
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_leased_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_same_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run.push(HEAD_A)
+    run.tick(1000)
+    run.tick(1100)
+    pending = run.engine.queue.pending
+
+    def leased_meanwhile() -> list[str]:
+        order = pending()
+        assert len(run.lease(ttl_ms=DAY_MS)) == 1
+        return order
+
+    monkeypatch.setattr(run.engine.queue, "pending", leased_meanwhile)
+    assert f"posted lint in_progress on {HEAD_A}" in run.tick(1200)
+    assert _started(run, HEAD_A) == 1
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_it(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
