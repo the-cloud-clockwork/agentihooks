@@ -640,7 +640,7 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
     # Liveness is checked before the port, deliberately. An open port is not proof
     # that OUR child is serving it — a daemon we failed to stop, or another
     # process, answers identically. Our own pid dying is unambiguous.
-    for _ in range(200):  # up to ~4s
+    for _ in range(200):
         if not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(
