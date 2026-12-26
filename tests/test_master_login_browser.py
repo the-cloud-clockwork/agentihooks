@@ -126,7 +126,9 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     registered.mkdir(parents=True)
     entry = {"command": "npx", "args": ["--extension"], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
     (registered / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry, "another": entry}}))
-    (root / "login-browsers.json").write_text(json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"}))
+    (root / "profiles" / "one" / "login-browsers.json").write_text(
+        json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"})
+    )
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(root)}})
     return {"PATH": path, TOKEN: "value-of-the-token"}
 

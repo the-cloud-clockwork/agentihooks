@@ -26,8 +26,7 @@ from scripts.headless import claude, tiers
 from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
 
-TABLE = "login-browsers.json"
-SERVERS = "profiles/*/.claude/.mcp.json"
+TABLES = "profiles/*/login-browsers.json"
 NAVIGATE, CLICK = "browser_navigate", "browser_click"
 TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")
 AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
@@ -110,21 +109,21 @@ def _name(account: str) -> str:
         return ""
 
 
-def _registered(root: Path, email: str, name: str) -> Browser | None:
-    for path in sorted(root.glob(SERVERS)):
-        entry = json.loads(path.read_text()).get("mcpServers", {}).get(name)
-        if entry:
-            return Browser(email, name, entry["command"], tuple(entry["args"]), tuple(entry.get("env", {}).items()))
-    return None
+def _registered(profile: Path, email: str, name: str) -> Browser | None:
+    entry = json.loads((profile / ".claude" / ".mcp.json").read_text())["mcpServers"].get(name)
+    if not entry:
+        return None
+    return Browser(email, name, entry["command"], tuple(entry["args"]), tuple(entry.get("env", {}).items()))
 
 
 def _browser(account: str) -> Browser | None:
-    for _, root in profile_chain.bundle_roots(profile_chain.read_state()):
-        table = root / TABLE
-        rows: dict[str, str] = json.loads(table.read_text()) if table.is_file() else {}
-        for email, name in rows.items():
-            if _name(email) == _name(account):
-                return _registered(root, email, name)
+    state = cast("dict[str, Any]", cast("Any", profile_chain).read_state())
+    for _, root in profile_chain.bundle_roots(state):
+        for table in sorted(root.glob(TABLES)):
+            rows: dict[str, str] = json.loads(table.read_text())
+            for email, name in rows.items():
+                if _name(email) == _name(account):
+                    return _registered(table.parent, email, name)
     return None
 
 
@@ -170,7 +169,8 @@ def _seen(stream: str) -> Seen:
     called: dict[str, str] = {}
     worked: set[str] = set()
     for event in _events(stream):
-        content = (event.get("message") or {}).get("content")
+        message = cast("dict[str, Any]", event.get("message") or {})
+        content: object = message.get("content")
         for block in cast("list[dict[str, Any]]", content if isinstance(content, list) else []):
             if block.get("type") == "tool_use":
                 called[block["id"]] = block["name"].rpartition("__")[2]

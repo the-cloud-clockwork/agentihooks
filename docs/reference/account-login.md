@@ -206,14 +206,14 @@ in no argument:
 python -m scripts.master_login_browser operator@example.com < link-file
 ```
 
-The table `login-browsers.json` at the root of a bundle names the browser server of
+The table `login-browsers.json` in a bundle profile names the browser server of
 each account:
 
 ```json
 {"operator@example.com": "playwright-ext-operator"}
 ```
 
-The server itself is read from the `.mcp.json` of the bundle's profiles, and every
+The server itself is read from the `.mcp.json` of the same profile, and every
 `${NAME}` it refers to must be set where the command runs.
 
 One short Claude session on a pool token gets that one server and five of its
