@@ -84,6 +84,14 @@ async def test_a_long_wait_looks_at_the_scheduler_every_thirty_seconds(
     assert ensure.call_count == 3
 
 
+@pytest.mark.feature("mcp-server-lean-start")
+async def test_an_async_wait_sleeps_before_it_looks_at_the_scheduler(clock: SimpleNamespace, ensure: Mock) -> None:
+    slept: list[int] = []
+    ensure.side_effect = lambda: slept.append(len(clock.naps))
+    await process_timer.async_wait(40)
+    assert slept == [1, 2]
+
+
 @pytest.mark.feature("process-timer-normal-deadline")
 @pytest.mark.parametrize(
     ("delay", "timeout", "slept"), [(2, None, [2]), (2, 1, [1]), (2, 3, [2]), (2, -1, []), (0, None, [])]

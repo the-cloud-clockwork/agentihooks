@@ -7,6 +7,7 @@ a machine holding state under both backends must be fully torn down.
 
 import json
 import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -613,6 +614,49 @@ def test_module_does_not_import_hooks():
     source = (Path(__file__).parent.parent / "scripts" / "mcp_daemon.py").read_text(encoding="utf-8")
     assert "import hooks" not in source
     assert "from hooks" not in source
+
+
+@pytest.mark.feature("mcp-server-lean-start")
+def test_the_module_starts_the_server_without_loading_the_installer(state_dir: Path) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = os.environ | {
+        "AGENTIHOOKS_HOME": str(state_dir),
+        "AGENTIHOOKS_MCP_SUPERVISOR": "none",
+        "MCP_HOST": "127.0.0.1",
+        "MCP_PORT": str(port),
+    }
+    ran = subprocess.run(
+        [sys.executable, "-X", "importtime", "-m", "scripts.mcp_daemon"],
+        cwd=mcp_daemon.ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert ran.returncode == 1
+    assert "supervised elsewhere, not started" in ran.stderr
+    assert "scripts.tool_deps" in ran.stderr
+    assert "scripts.install" not in ran.stderr
+
+
+@pytest.mark.feature("mcp-server-lean-start")
+def test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds(
+    state_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    naps: list[float] = []
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
+    monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
+    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *_: 777)
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(mcp_daemon, "port_open", lambda *_, **__: False)
+    monkeypatch.setattr(mcp_daemon.time, "sleep", naps.append)
+    state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
+    assert "not answering yet" in state.detail
+    assert max(naps) <= 0.02
+    assert sum(naps) == pytest.approx(4.0)
 
 
 def test_pidfile_lives_where_clean_state_sweeps_it(state_dir):
