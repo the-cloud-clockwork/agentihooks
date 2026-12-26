@@ -1,0 +1,20 @@
+{
+  "id": "lab-build-behind",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3171",
+  "behaviour": "The CI lab scheduler names the image it runs in its capacity document, read once from its own pod. The swarm tick compares it with the published digest of the tag that image names, or of dev when it is pinned by digest alone, at most once in five minutes. The ledger holds one lab build behind finding while the running build stopped being the published one more than one hour ago; it clears when the two are level or the lab runs another build. A registry that does not answer neither raises nor clears it.",
+  "seam": "scripts.ci_lab.capacity.document, scripts.swarm.lab_capacity.capture and scripts.swarm.status.findings",
+  "tests": [
+    "tests/ci_lab/test_own_image.py::test_the_own_image_carries_the_declared_digest_else_the_running_one_and_is_read_once",
+    "tests/ci_lab/test_own_image.py::test_an_unread_own_image_is_empty_and_read_again",
+    "tests/ci_lab/test_own_image.py::test_no_pod_is_read_without_a_pod_name",
+    "tests/ci_lab/test_own_image.py::test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknown",
+    "tests/ci_lab/test_own_image.py::test_build_reads_the_image_of_the_pod_its_host_name_names",
+    "tests/swarm/health/test_lab_build.py::test_a_build_overtaken_more_than_an_hour_ago_is_one_finding_that_clears_when_level",
+    "tests/swarm/health/test_lab_build.py::test_a_roll_to_another_build_starts_the_hour_anew",
+    "tests/swarm/health/test_lab_build.py::test_a_silent_registry_neither_raises_nor_clears",
+    "tests/swarm/health/test_lab_build.py::test_a_lab_reading_older_than_ten_minutes_raises_nothing",
+    "tests/swarm/health/test_lab_build.py::test_a_lab_that_names_no_image_is_compared_with_nothing",
+    "tests/swarm/health/test_lab_build.py::test_the_registry_is_asked_once_in_five_minutes_and_at_once_for_another_build"
+  ]
+}
