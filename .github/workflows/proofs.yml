@@ -2170,6 +2170,25 @@ jobs:
           path: .mutation-stats/killers
           key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
+        id: download-merged-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-planned-mutation-test-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-merged-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-merged-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-planned-mutation-test-selection
+
       - name: Merge the shard reports
         if: needs.mutation-plan.outputs.forwarded != 'true'
         env:

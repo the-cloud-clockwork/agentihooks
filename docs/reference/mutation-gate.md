@@ -48,7 +48,7 @@ The `lint-actions` job of a full gate proves the mutation gate on a small sample
 
 `gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
 
-`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. The Tests workflow holds no copy of the eight jobs. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
+`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. When the last run was cut, left files for the next gate, lost a shard or has no readable report, the next one starts from the base of that run, so its files stay in range until a run grades them; survivors alone do not hold the base. `graded_all` in `scripts/ci_gate_dispatch.py` reads that from the `mutation-report` artifact. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. The Tests workflow holds no copy of the eight jobs. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
 
 On a branch start it by hand, with a full commit or `origin/dev` as the base:
 
@@ -1995,6 +1995,8 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests and 
 | The kept count falls to zero | Something every key holds changed: the grading code, a dependency file, the root conftest or a helper it imports |
 | Two gates grade the same batch | The first one kept nothing. Read its merge job: a red statistics part or a plan over budget ends a gate before the merge, and the kept count then does not grow |
 | `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades these files again |
+| `not graded, no report from mutation shards 4` | The runner of that shard was lost and the file had rows on it, or no shard reported at all; the next run takes the file again |
+| Each mutation run starts at the same old base | The last run did not grade all it planned. A plan or statistics part that fails every time holds the range: repair the cause its log names |
 
 ## Planner tests that check behaviour
 
