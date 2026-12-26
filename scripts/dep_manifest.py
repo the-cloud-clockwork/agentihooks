@@ -37,6 +37,7 @@ TESTS = f"{WORKFLOWS}test.yml"
 SESSION = ".github/coverage/coverage.ini"
 EXAMPLES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
 UNIT_JOBS = ("unit", "unit-rerun", "unit-selected", "split", "collect")
+DECIDING_JOBS = {"admission", "queue-order", "lab-authority", "reuse"}
 NAMED = re.compile(r"\.github/[\w.-][\w./-]*")
 WHOLE = re.compile(r'(?<!== ")\.github/?(?![\w./-])')
 SHELL = re.compile(r"(?<![\w./-])(?:\./)?(\w[\w./-]*\.sh)\b")
@@ -355,7 +356,8 @@ def _show(repo: Path, revision: str, path: str) -> str | None:
 
 
 def producers(*workflows: dict[str, Any]) -> set[str]:
-    """Return the jobs the unit tests run in or need, over the jobs of each workflow given."""
+    """Return the jobs the unit tests run in or need, over the jobs of each workflow given, without those that only
+    decide whether tests start."""
     pending, found = list[str](UNIT_JOBS), set[str]()
     while pending:
         name = pending.pop()
@@ -365,7 +367,7 @@ def producers(*workflows: dict[str, Any]) -> set[str]:
         for jobs in workflows:
             needs = jobs.get(name, {}).get("needs", [])
             pending.extend([needs] if isinstance(needs, str) else needs)
-    return found
+    return found - DECIDING_JOBS
 
 
 def _judged_jobs(workflow: dict[str, Any]) -> dict[str, Any]:

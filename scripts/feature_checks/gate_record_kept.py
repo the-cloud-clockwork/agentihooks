@@ -1,5 +1,8 @@
 """Live check that a changed CODEOWNERS file reruns its reader alone, while a file the unit jobs install from still
-voids the whole record of the last gate."""
+voids the whole record of the last gate, and that of the jobs of the Tests workflow only one that prepares or runs
+tests voids it."""
+
+import json
 
 from scripts import dep_manifest
 
@@ -20,3 +23,18 @@ def _judged(path: str) -> tuple[set[str], str | None]:
 
 def kept() -> bool:
     return _judged(OWNERS) == ({READER}, None) and _judged(LOCK) == ({READER, OTHER}, LOCK)
+
+
+def _voids(changed: str) -> bool:
+    jobs: dict[str, dict[str, object]] = {
+        "unit": {"needs": ["split", "select", "admission"]},
+        "split": {},
+        "select": {},
+        "admission": {},
+    }
+    moved = {**jobs, changed: {**jobs[changed], "steps": [{"run": "changed"}]}}
+    return dep_manifest.workflow_execution_changed(json.dumps({"jobs": jobs}), json.dumps({"jobs": moved}))
+
+
+def kept_past_deciding_jobs() -> bool:
+    return not _voids("admission") and all(map(_voids, ("unit", "split", "select")))
