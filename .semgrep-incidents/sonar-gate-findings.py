@@ -1,4 +1,3 @@
-import asyncio
 import io
 import os
 import signal
@@ -6,37 +5,6 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
-
-
-async def blocks_the_loop(path: str) -> None:
-    # ruleid: sonar-blocking-file-call-in-async
-    with tempfile.TemporaryFile() as file:
-        file.write(b"")
-    # ruleid: sonar-blocking-file-call-in-async
-    with open(path) as text:
-        text.read()
-    # ok: sonar-blocking-file-call-in-async
-    with open(path) as text:  # NOSONAR
-        text.read()
-
-
-async def leaves_the_loop_free() -> None:
-    # ok: sonar-blocking-file-call-in-async
-    with await asyncio.to_thread(tempfile.TemporaryFile) as file:
-        file.write(b"")
-
-    def write() -> None:
-        # ok: sonar-blocking-file-call-in-async
-        with tempfile.TemporaryFile() as inner:
-            inner.write(b"")
-
-    await asyncio.to_thread(write)
-
-
-def opens_outside_a_loop(path: str) -> str:
-    # ok: sonar-blocking-file-call-in-async
-    with open(path) as text:
-        return text.read()
 
 
 def signals(process: "subprocess.Popen[bytes]") -> None:

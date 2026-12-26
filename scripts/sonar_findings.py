@@ -13,6 +13,7 @@ from typing import Any
 
 SLOW = "sonar-slow-pattern"
 EMPTY = "sonar-repeat-matches-nothing"
+BLOCKING = "sonar-blocking-file-call-in-async"
 TEXTS = {
     SLOW: (
         "Sonar refuses this slow pattern (S5852): on a long text that does not match it reads the same characters again "
@@ -20,7 +21,27 @@ TEXTS = {
         "match from starting inside a run with a negative lookbehind and a possessive repeat."
     ),
     EMPTY: "Sonar refuses a repeated or optional part that can match nothing (S5842). Drop it or let it take a character.",
+    BLOCKING: (
+        "Sonar refuses a file opened with a blocking call in an async function (S7493). Open it off the loop: "
+        "await asyncio.to_thread(tempfile.TemporaryFile)."
+    ),
 }
+BLOCKING_CALLS = frozenset(
+    {
+        "bz2.open",
+        "codecs.open",
+        "gzip.open",
+        "lzma.open",
+        "open",
+        "os.fdopen",
+        "os.open",
+        "os.popen",
+        "pathlib.Path.open",
+        "tempfile.NamedTemporaryFile",
+        "tempfile.SpooledTemporaryFile",
+        "tempfile.TemporaryFile",
+    }
+)
 FULL = frozenset({"fullmatch"})
 PARTIAL = frozenset({"findall", "search", "split", "sub", "subn"})
 FLAG_POSITION = {
@@ -220,9 +241,43 @@ def _regex_call(node: ast.AST) -> tuple[ast.Call, str] | None:
     return None
 
 
+def _imported(tree: ast.Module) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update({alias.asname: alias.name for alias in node.names if alias.asname})
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.update({alias.asname or alias.name: f"{node.module}.{alias.name}" for alias in node.names})
+    return names
+
+
+def _called(node: ast.expr, imported: dict[str, str]) -> str:
+    if isinstance(node, ast.Name):
+        return imported.get(node.id, node.id)
+    if isinstance(node, ast.Attribute):
+        return f"{_called(node.value, imported)}.{node.attr}"
+    return _called(node.func, imported) if isinstance(node, ast.Call) else ""
+
+
+def _blocking(node: ast.AST, in_async: bool, imported: dict[str, str]) -> Iterator[ast.Call]:
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        in_async = isinstance(node, ast.AsyncFunctionDef)
+    if in_async and isinstance(node, ast.Call) and _called(node.func, imported) in BLOCKING_CALLS:
+        yield node
+    for child in ast.iter_child_nodes(node):
+        yield from _blocking(child, in_async, imported)
+
+
 def findings(source: str) -> Iterator[tuple[int, str, str]]:
     tree = ast.parse(source)
     lines = source.splitlines()
+    for call in _blocking(tree, False, _imported(tree)):
+        if "NOSONAR" not in lines[call.lineno - 1]:
+            yield call.lineno, BLOCKING, ast.unparse(call)
+    yield from _patterns(tree, lines)
+
+
+def _patterns(tree: ast.Module, lines: list[str]) -> Iterator[tuple[int, str, str]]:
     values: dict[str, list[ast.expr]] = {}
     names: dict[ast.AST, str] = {}
     used: dict[str, set[str]] = {}
