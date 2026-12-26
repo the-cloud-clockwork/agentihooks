@@ -1466,6 +1466,8 @@ A mutant that hangs counts as a `timeout`, which is an incomplete result and fai
 
 A timed out mutant whose function has a recorded killer runs once more without that test. It does not when the test that hung is another one, since the retry would meet it again. The limits live in `scripts/ci_mutation/timeouts.py`.
 
+On the 237 mutants of one module with 18 looping ones, the mutants took 988 seconds with the limits of the function alone ([before](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51932705413)) and 494 with the limit of the running test ([after](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51933721577)). Both runs graded every mutant alike.
+
 ### Combined grading
 
 A shard grades its unsplit mutants normally and records split results under `units` for the final `mutation` merge job. A successful unit or shard alone does not establish a successful gate.
