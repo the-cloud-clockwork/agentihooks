@@ -113,7 +113,7 @@ def test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again(store: 
 @pytest.mark.feature("master-drain-order")
 def test_a_master_a_hive_stop_already_ordered_off_gets_no_second_order(store: RedisStore) -> None:  # noqa: F811
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     text = handoff_order.ROLL.format(hive="home", slug="sw")
     InboxStore(store.redis).send(handoff_order.SENDER, front.name, text)
