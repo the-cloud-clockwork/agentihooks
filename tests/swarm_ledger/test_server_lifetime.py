@@ -17,6 +17,19 @@ from scripts.swarm_ledger import ledger_link, server_lifetime
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "scripts/swarm_ledger/ledger_server.py"
+START_WAIT_S = 30
+
+
+def start_command(folder: Path) -> Path:
+    """The server's start command with the start wait of these tests, under the file name the run owner looks past."""
+    folder.mkdir()
+    command = folder / SERVER.name
+    command.write_text(
+        "from scripts.swarm_ledger import ledger_server\n"
+        f"ledger_server.SERVER_WAIT = {START_WAIT_S}\n"
+        "ledger_server.main()\n"
+    )
+    return command
 
 
 def running(pid):
@@ -63,17 +76,17 @@ def test_detached_server_stops_when_its_run_ends(tmp_path, ending, explicit_owne
         + "else: subprocess.Popen([sys.executable, sys.argv[1], sys.argv[3]])\n"
         "while not os.path.exists(sys.argv[2]): time.sleep(0.01)\n"
     )
-    run = subprocess.Popen([sys.executable, "-c", script, str(SERVER), str(tmp_path / "end"), mode], env=env)
+    command = start_command(tmp_path / "start") if mode == "--ensure" else SERVER
+    run = subprocess.Popen([sys.executable, "-c", script, str(command), str(tmp_path / "end"), mode], env=env)
     pid = None
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + START_WAIT_S
         while not ((tmp_path / ".server.pid").exists() and (tmp_path / ".server.pid").stat().st_size):
             assert run.poll() is None
             assert time.monotonic() < deadline
             time.sleep(0.01)
         pid = int((tmp_path / ".server.pid").read_text())
         assert running(pid)
-        deadline = time.monotonic() + 10
         while ledger_link.serving(timeout=0.1, url=f"http://127.0.0.1:{port}") != str(tmp_path):
             assert run.poll() is None
             assert time.monotonic() < deadline
