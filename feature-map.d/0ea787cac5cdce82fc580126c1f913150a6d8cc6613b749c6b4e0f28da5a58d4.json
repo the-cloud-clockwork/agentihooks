@@ -25,6 +25,9 @@
     "tests/test_sonar_findings.py::test_a_blocking_file_call_in_an_async_function_is_named",
     "tests/test_sonar_findings.py::test_a_file_opened_off_the_loop_is_not_named",
     "tests/test_sonar_findings.py::test_only_a_pattern_new_against_the_base_is_named",
+    "tests/test_sonar_findings_check.py::test_the_registered_check_passes_on_the_reader_as_it_is",
+    "tests/test_sonar_findings_check.py::test_the_check_fails_once_a_blocking_file_call_is_passed_over",
+    "tests/test_sonar_findings_check.py::test_the_check_fails_once_a_slow_pattern_is_passed_over",
     "tests/test_ci_proofs_static_findings.py::test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing",
     "tests/test_ci_proofs_static_findings.py::test_each_line_rule_of_sonar_has_a_rule_of_ours_that_takes_its_mark"
