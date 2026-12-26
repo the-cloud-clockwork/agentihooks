@@ -10,7 +10,9 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_mutation import kept, killers, merge, plan, runner
+from scripts.ci_mutation import kept, killers, measured, merge, plan, probed, runner
+from scripts.ci_mutation.probe import probe_results
+from tests.test_ci_mutation_file_shards import early_plan
 from tests.test_ci_mutation_kept import ENTRY, REPOSITORY, Gate, Store, gate, packed, row, store, write
 
 pytestmark = pytest.mark.unit
@@ -139,6 +141,91 @@ def test_the_recorded_files_fill_the_same_room_with_more_files(
     assert sum(planned for _, planned, _ in RECORDED.values()) < price <= ROOM
 
 
+def by_file(plan_: dict[str, Any], budget: float) -> dict[str, Any]:
+    return {**measured.files_together(plan_, budget), "by_file": True, "keys": ["key"], "head": "revision"}
+
+
+def whole_plan(costs: dict[str, float], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    return by_file(measured.plan_shards(costs), plan.SHARD_BUDGET)
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_the_measured_plan_of_all_recorded_files_stays_inside_the_shard_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    costs = {each["name"]: each["planned"] for name in RECORDED for each in recorded_rows(name)}
+    found = whole_plan(costs, monkeypatch)
+    assert measured.budget_overrun(found, plan.SHARD_BUDGET) == ""
+    assert max(found["shard_worker_seconds"]) <= plan.shard_capacity(3, plan.SHARD_BUDGET)
+    assert found["shards"] <= plan.MAX_SHARD_CEILING
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_plan_over_budget_leaves_its_dearest_files_and_grades_the_rest(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prices = {"cheap": 50.0, "dear": 400.0, "dearest": 900.0}
+    costs = {f"scripts.{name}.x_f__mutmut_{index}": cost for name, cost in prices.items() for index in range(120)}
+    refined = whole_plan(costs, monkeypatch)
+    assert measured.budget_overrun(refined, plan.SHARD_BUDGET)
+    found = measured.within_budget(
+        refined, plan.SHARD_BUDGET, lambda left: measured.without_modules(refined, left, plan.SHARD_BUDGET)
+    )
+    assert found["left"] == ["scripts.dearest"]
+    assert "title=Mutation files left for the next gate::Over the shard budget: scripts.dearest\n" in (
+        capsys.readouterr().out
+    )
+    assert measured.budget_overrun(found, plan.SHARD_BUDGET) == ""
+    assert found["assignments"].keys() == costs.keys()
+    assert {name for name, held in found["assignments"].items() if held == []} == {
+        name for name in costs if name.startswith("scripts.dearest.")
+    }
+    assert (found["keys"], found["head"]) == (["key"], "revision")
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_file_with_a_mutant_no_shard_holds_is_left_and_the_other_files_stay(monkeypatch: pytest.MonkeyPatch) -> None:
+    costs = {"scripts.a.x_f__mutmut_1": 9000.0, "scripts.b.x_f__mutmut_1": 10.0, "scripts.c.x_f__mutmut_1": 20.0}
+    refined = whole_plan(costs, monkeypatch)
+    assert measured.too_dear(refined, plan.SHARD_BUDGET) == {"scripts.a"}
+    alone = whole_plan({"scripts.a.x_f__mutmut_1": 9000.0}, monkeypatch)
+    assert measured.too_dear(alone, plan.SHARD_BUDGET) == set()
+    spread = {**refined, "by_file": False}
+    for kept_whole in (alone, spread):
+        assert measured.within_budget(kept_whole, plan.SHARD_BUDGET, lambda left: pytest.fail("planned again")) == (
+            kept_whole
+        )
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_plan_the_early_stage_left_too_little_time_leaves_files_and_keeps_every_early_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    whole = {f"scripts.{name}.x_g__mutmut_{index}": 300.0 for name in "abc" for index in range(110)}
+    settled = ["scripts.a.x_f__mutmut_1", "scripts.c.x_f__mutmut_1"]
+    early = early_plan(whole, {"scripts.c.x_h__mutmut_1": [200.0, 100.0]}, settled, 360.0)
+    found = probed.fitted_plan(early, plan.SHARD_BUDGET)
+    assert found["left"] == ["scripts.c"]
+    assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0) == ""
+    assert found["assignments"].keys() == early["assignments"].keys()
+    assert found["assignments"]["scripts.c.x_f__mutmut_1"] == found["assignments"]["scripts.c.x_h__mutmut_1"] == []
+    assert probe_results(found) == (early["probe"]["results"], 360.0)
+
+
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
+def test_a_file_the_measured_plan_left_is_named_for_the_next_gate_and_keeps_no_result(gate: Gate) -> None:
+    (gate.root / "stats").mkdir()
+    names = [name for path in gate.changes for name in gate.names(path)]
+    held = {name: [] if name.startswith("scripts.b.") else 0 for name in names}
+    shard_plan = {"assignments": held, "costs": dict.fromkeys(names, 1.0), "left": ["scripts.b"], "splits": {}}
+    (gate.root / "stats/plan.json").write_text(json.dumps(shard_plan))
+    report = gate.run(shards=1)
+    assert report["not_mutated"] == [{"path": "scripts/b.py", "reason": kept.LEFT}]
+    assert sorted(entry["path"] for entry in report["files"]) == ["scripts/a.py", "scripts/c.py"]
+    record = json.loads((gate.root / "gate-1/kept.json").read_text())
+    assert sorted(entry["path"] for entry in record.values()) == ["scripts/a.py", "scripts/c.py"]
+
+
 @pytest.mark.parametrize(
     ("rows", "expected"),
     [
@@ -204,19 +291,18 @@ def test_a_shard_notes_the_seconds_of_this_run_and_what_its_plan_charged(tmp_pat
     assert memory.spent(begun) == {names[1]: 2.5, names[2]: 1.5}
     shard_plan = {
         "assignments": {names[0]: 0, names[1]: 0, names[2]: [1, 0], names[3]: 0},
-        "costs": dict.fromkeys(names, 9.0),
+        "costs": {**dict.fromkeys(names, 9.0), names[3]: 0.0},
         "unit_costs": {names[2]: [3.0, 4.0]},
-        "splits": {"m.x_f": {"costs": [3.0, 4.0]}},
+        "splits": {"m.x_f": {"costs": [3.0, 4.0], "head_seconds": 8.0}},
+        "probe": {"results": {names[2]: "survived", names[3]: "killed"}},
     }
     (tmp_path / "shard-plan.json").write_text(json.dumps(shard_plan))
-    rows = [row(name) for name in names]
-    rows[3]["reused_early_kill"] = True
-    found = runner.timed(tmp_path, {"m.py": rows}, 0, begun)["m.py"]
+    found = runner.timed(tmp_path, {"m.py": [row(name) for name in names]}, 0, begun)["m.py"]
     assert [(each.get("seconds"), each.get("planned")) for each in found] == [
         (None, 9.0),
         (2.5, 9.0),
-        (1.5, 4.0),
-        (None, None),
+        (1.5, 14.0),
+        (None, 10.0),
     ]
 
 

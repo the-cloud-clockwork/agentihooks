@@ -17,7 +17,7 @@ import tomlkit
 from scripts.ci_mutation import kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
+from scripts.ci_mutation.mutant_shards import function_name, holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
@@ -346,17 +346,26 @@ def seed_measured_shard(stats: SharedStats, key: str, work: Path) -> str:
 def timed(
     work: Path, results: dict[str, list[dict[str, Any]]], index: int, begun: float
 ) -> dict[str, list[dict[str, Any]]]:
-    """Note on each row the seconds this run measured for its mutant and the worker seconds the plan charged for it.
-    A row of the early stage has neither, because this shard did not run its mutant."""
+    """Note on each row the seconds this run measured for its mutant and the worker seconds the plan charged for it,
+    with the head the early stage ran."""
     path = work / "shard-plan.json"
     plan: dict[str, Any] = json.loads(path.read_text()) if path.is_file() else {"assignments": {}}
+    early = plan.get("probe", {}).get("results", {})
     spent = KillMemory(work / "killers").spent(begun)
-    for row in (row for rows in results.values() for row in rows if not row.get("reused_early_kill")):
-        if row["name"] in spent:
-            row["seconds"] = spent[row["name"]]
-        if row["name"] in plan["assignments"]:
-            row["planned"] = unit_cost(plan, row["name"], index)
+    for row in (row for rows in results.values() for row in rows):
+        name = row.get("name", "")
+        if name in spent:
+            row["seconds"] = spent[name]
+        if name in plan["assignments"]:
+            head = 1.25 * plan["splits"][function_name(name)].get("head_seconds", 0.0) if name in early else 0.0
+            row["planned"] = unit_cost(plan, name, index) + head
     return results
+
+
+def left_by_plan(stats: SharedStats | None) -> set[str]:
+    """Name the modules the measured plan had no room for and left for the next gate."""
+    path = stats.folder / "plan.json" if stats is not None and stats.part is None else None
+    return set(json.loads(path.read_text()).get("left", ())) if path is not None and path.is_file() else set()
 
 
 def mutate_files(
@@ -557,6 +566,8 @@ def run_gate(
             failing += failing_tests(work / "run.log") if reason.startswith("mutmut failed") else []
         else:
             rows.update(results)
+    unplaced = left_by_plan(stats)
+    reasons.update({path: kept.LEFT for path in selected if path not in reasons and kept.module(path) in unplaced})
     report.update({"failing_tests": list(dict.fromkeys(failing))} if failing else {})
     for path, lines in share.changes.items():
         if path in reasons:

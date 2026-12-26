@@ -4,7 +4,7 @@ import json
 import math
 import os
 import subprocess
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
     BATCH_RUNNERS,
+    GATE_SHARD_FILL,
     MAX_RUNNER_WAVES,
     MAX_SHARD_CEILING,
     MUTANT_SECONDS,
@@ -400,6 +401,44 @@ def budget_overrun(plan: dict[str, Any], budget: float) -> str:
     ) + untested_note(plan)
 
 
+def too_dear(plan: dict[str, Any], budget: float) -> set[str]:
+    """Name the modules a plan over budget has to do without: each with a mutant or unit no shard holds, else the
+    dearest ones until the shards hold the rest. The cheapest module always stays."""
+    units: dict[str, list[float]] = plan.get("unit_costs", {})
+    modules: dict[str, list[float]] = {}
+    for name, cost in plan["costs"].items():
+        modules.setdefault(name.rpartition(".")[0], []).extend(units.get(name, [cost]))
+    shard = shard_capacity(plan["workers"], budget)
+    _, *dearer = sorted(modules, key=lambda module: (sum(modules[module]), module))
+    if found := {module for module in dearer if max(modules[module]) > shard}:
+        return found
+    held = sum(map(sum, modules.values()))
+    while dearer and (not found or held > GATE_SHARD_FILL * MAX_SHARD_CEILING * shard):
+        found.add(dearest := dearer.pop())
+        held -= sum(modules[dearest])
+    return found
+
+
+def without_modules(plan: dict[str, Any], left: set[str], budget: float) -> dict[str, Any]:
+    """Place the whole mutants of a plan again without those of the given modules."""
+    costs = {name: cost for name, cost in plan["costs"].items() if name.rpartition(".")[0] not in left}
+    return {**files_together(plan_shards(costs, budget=budget), budget), "by_file": True}
+
+
+def within_budget(plan: dict[str, Any], budget: float, again: Callable[[set[str]], dict[str, Any]]) -> dict[str, Any]:
+    """Leave the dearest files of a gate's plan over budget for the next gate, so this one still grades the others."""
+    whole = plan
+    left: set[str] = set()
+    while plan.get("by_file") and budget_overrun(plan, budget) and (dear := too_dear(plan, budget)):
+        left |= dear
+        plan = again(left)
+    if not left:
+        return plan
+    print(f"::warning title=Mutation files left for the next gate::Over the shard budget: {', '.join(sorted(left))}")
+    dropped: dict[str, list[int]] = {name: [] for name in whole["assignments"] if name.rpartition(".")[0] in left}
+    return {**whole, **plan, "assignments": {**plan["assignments"], **dropped}, "left": sorted(left)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bases", required=True)
@@ -416,7 +455,12 @@ def main() -> int:
         if (tests := selection[path] if selection is not None else select_tests(root, Path(path)))
     }
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    plan: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
+    refined: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
+    plan = (
+        refined
+        if refined["splits"]
+        else within_budget(refined, args.budget, lambda left: without_modules(refined, left, args.budget))
+    )
     (args.stats / "plan.json").write_text(json.dumps(plan))
     print(f"Measured mutation worker seconds: {plan['estimated_worker_seconds']:.1f}")
     print(f"Measured mutation shards: {plan['shards']}; assigned mutants: {len(plan['assignments'])}")
