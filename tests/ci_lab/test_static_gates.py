@@ -456,7 +456,6 @@ def test_the_real_static_jobs_leave_only_their_setup_and_record_fetch_steps_with
             "Install dependencies",
             "Use the test environment",
             "Check out the base revision",
-            "Fetch the base suite count recorded on dev",
             "Install what only the base still needs",
         ],
     }
