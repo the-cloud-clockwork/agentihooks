@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_branch_reuse_workflow.py::test_the_deselect_and_its_upload_run_when_either_plan_reuses_a_test[3-0-True]": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}
