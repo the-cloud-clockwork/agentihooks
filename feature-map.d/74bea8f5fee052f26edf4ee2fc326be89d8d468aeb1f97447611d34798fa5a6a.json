@@ -1,0 +1,18 @@
+{
+  "id": "close-survives-silent-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-survives-silent-store",
+  "behaviour": "Once swarm done has saved the task, a step after it that meets a gone or silent message server is tried again until one short deadline all steps share: closing the wait notices, freeing the claim and seat, settling the open inbox items and sending the doc item report. Every step is tried at least once. When the server stays silent the command still ends well and its one line names the steps left, which the next pass of the swarm settles. The same holds for a landing that waits for its fresh session check. A failure before the save stays an error and settles nothing, any other error after it still ends the command, and a second close repeats nothing.",
+  "seam": "agentihooks swarm SLUG done over the store double, scripts.swarm.after_save.run and fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_close_silent_check.py::test_the_check_fails_once_a_missed_answer_ends_the_close_or_a_silent_step_goes_unnamed",
+    "tests/swarm/test_close_silent_store.py::test_a_close_whose_task_is_not_saved_is_an_error_and_settles_nothing",
+    "tests/swarm/test_close_silent_store.py::test_a_retire_outside_the_close_still_raises_once_its_seat_is_free",
+    "tests/swarm/test_close_silent_store.py::test_a_second_close_finishes_what_a_silent_server_left",
+    "tests/swarm/test_close_silent_store.py::test_a_second_close_repeats_nothing",
+    "tests/swarm/test_close_silent_store.py::test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left",
+    "tests/swarm/test_close_silent_store.py::test_a_step_the_server_never_answered_is_named_and_the_other_steps_still_run",
+    "tests/swarm/test_close_silent_store.py::test_all_steps_share_one_deadline_and_each_is_tried_at_least_once",
+    "tests/swarm/test_close_silent_store.py::test_any_other_error_after_the_save_still_ends_the_close"
+  ]
+}
