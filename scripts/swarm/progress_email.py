@@ -182,8 +182,8 @@ def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
     return None if entry is None else json.loads(entry.value)
 
 
-def answered(store: RedisStore) -> bool:
-    """Whether this session may be told to send: a session outside a swarm, or the agent in the seat that acts as front
+def may_send(store: RedisStore) -> bool:
+    """Whether this session may send the email: a session outside a swarm, or the agent in the seat that acts as front
     door or in its slave seat. An agent that holds no seat may not."""
     from scripts.seat_brief import sources
     from scripts.swarm_v2 import slave_seats, stand_in
@@ -210,11 +210,11 @@ def main(argv: list[str]) -> int:
     def act(record: Record) -> tuple[int, str]:
         match args.action:
             case "due":
-                return 0, "yes" if answered(store) and due(record, now) else "no"
+                return 0, "yes" if may_send(store) and due(record, now) else "no"
             case "lock":
-                return (0, "locked") if answered(store) and lock(record, by, now) else (1, "refused")
+                return (0, "locked") if may_send(store) and lock(record, by, now) else (1, "refused")
             case "renew":
-                return (0, "locked") if answered(store) and renew(record, by, now) else (1, "refused")
+                return (0, "locked") if may_send(store) and renew(record, by, now) else (1, "refused")
             case "unlock":
                 unlock(record, by)
                 return 0, "unlocked"

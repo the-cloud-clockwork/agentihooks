@@ -1535,7 +1535,7 @@ scheduler of any computer that serves the swarm's seat crons reads the same one,
 [`agentihooks progress-email`](../reference/cli-commands.md#agentihooks-progress-email).
 
 Only the master seat that acts as front door and its slave seat are told to send. While another master stands in, the
-old pair gets no and refused, also between its lock and its send, so one email goes out over the change.
+old pair gets no and refused, also between its lock and its send, so the email still goes out once.
 
 The next email is due one cadence after the check that sent the last one, so the minutes a send takes never move the
 email to a later check.

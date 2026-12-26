@@ -2,7 +2,7 @@
   "id": "stand-in-status-mail",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-status-mail",
-  "behaviour": "The progress email command answers only the master pair that acts as front door: the acting seat of the stand in record and its slave, which are master@ and slave@ while no record is open. To any other swarm agent, one without a seat included, due says no and lock and renew say refused, so a sender that lost the duties during its work does not send. Its lock keeps its 15 minutes, and a mail that left as the duties moved is still recorded, so the mail goes out once over the change. A session outside a swarm is answered as before. The live check of the shared record plays its computers outside a swarm.",
+  "behaviour": "The progress email command answers only the master pair that acts as front door: the acting seat of the stand in record and its slave, which are master@ and slave@ while no record is open. To any other swarm agent, one without a seat included, due says no and lock and renew say refused, so a sender that lost the duties during its work does not send. Its lock keeps its 15 minutes, and a mail that left as the duties moved is still recorded, so the mail still goes out once. A session outside a swarm is answered as before. The live check of the shared record also passes in the session of a swarm agent.",
   "seam": "agentihooks progress-email due|lock|renew|sent <repo> with a record opened by scripts.swarm_v2.stand_in, and the fresh session check progress-email-shared-record",
   "tests": [
     "tests/swarm/test_progress_email.py::test_only_the_acting_pair_is_told_to_send",
