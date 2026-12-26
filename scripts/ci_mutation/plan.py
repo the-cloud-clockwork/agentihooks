@@ -58,7 +58,8 @@ COLLECTING_JOBS = {
     TEST_WORKFLOW: ("unit", "unit-selected"),
     ".github/workflows/proofs.yml": ("gate-mutation-stats",),
 }
-SHARED_BY_EVERY_TEST = {"tests/conftest.py", "tests/__init__.py"}
+ROOT_CONFTEST = (Path("tests") / "conftest.py").as_posix()
+SHARED_BY_EVERY_TEST = {ROOT_CONFTEST, (Path("tests") / "__init__.py").as_posix()}
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
 
@@ -172,7 +173,7 @@ def recorded_tests(root: Path, manifest: dict, path: str, lines: set[int]) -> se
     return {name for name in files if Path(name).name.startswith("test_") and (root / name).is_file()}
 
 
-def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[str]] | None:
+def record_drift(root: Path, manifest: dict[str, Any]) -> tuple[set[str], set[int], set[str]] | None:
     """Return the test files, units and paths that changed since the record, or nothing when it cannot narrow.
 
     A record with the lines of each test narrows past a changed shared input; an older one does not.
@@ -180,7 +181,9 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
     if manifest.get("commit") is None:
         return None
     by_line = "lines" in manifest
-    tests, units, paths = set(), set(), set()
+    tests: set[str] = set()
+    units: set[int] = set()
+    paths: set[str] = set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
         if path.startswith("tests/") and path.endswith(".py"):
             reached = helper_tests(root, path, by_line)
@@ -255,7 +258,7 @@ def helper_tests(root: Path, path: str, by_line: bool) -> set[str] | None:
             keys.update((Path(current).stem, Path(current).name))
             found = set()
         found.update(name for key in keys for name in importers.get(key, ()))
-        if by_line and "tests/conftest.py" in found:
+        if by_line and ROOT_CONFTEST in found:
             found = {name for name in found if Path(name).name.startswith("test_")}
         reached.extend(sorted(found.difference(reached)))
     if not by_line and any(not found.startswith("tests/") for found in reached):
