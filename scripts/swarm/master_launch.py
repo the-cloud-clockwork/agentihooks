@@ -414,7 +414,7 @@ def up(
     if choice == NEW:
         return _fresh(store, slug, runtime, at, live, replace_live, forced)
     why = _bring_back(store, slug, runtime, at)
-    if isinstance(why, Launched):
+    if not isinstance(why, str):
         return why
     if not asked:
         raise SwarmError(f"the last master cannot be resumed: {why}; run master up --new for a new master")
