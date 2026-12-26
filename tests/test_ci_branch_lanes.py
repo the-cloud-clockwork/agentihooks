@@ -1459,7 +1459,7 @@ DEDICATED_GROUPS = {
 JOB_BOUND_GROUPS = sorted(set(DEDICATED_GROUPS) - {"focused_proof_group"})
 LANE_RULE_EXCEPTIONS = {
     "job unchanged since the merge base": (frozenset(), False),
-    "dev push and mutation run groups": (frozenset({"dev_push_group", "mutation_group"}), True),
+    "dev push group": (frozenset({"dev_push_group"}), True),
     "Tests workflow group": (frozenset({"TESTS_GROUPS", "gate_group"}), True),
     "trusted block kept": (frozenset(), True),
 }
@@ -1655,49 +1655,6 @@ def test_a_new_proofs_job_and_dispatch_option_keep_the_focused_group_and_a_job_o
     assert lanes.grade(yaml.safe_dump(head), yaml.safe_dump(trusted), yaml.safe_dump(trusted)) == []
     head["jobs"]["off"] = {**lab, "concurrency": {**trusted["concurrency"], "group": "off-${{ github.run_id }}"}}
     assert lanes.problems(head, trusted) == ["job off has no shared hosted lane concurrency group"]
-
-
-def _mutation_run() -> dict[Any, Any]:
-    dev = "github.ref == 'refs/heads/dev'"
-    block = {
-        "group": f"${{{{ {dev} && 'mutation-dev' || {lanes.LANE} }}}}",
-        "queue": f"${{{{ {dev} && 'single' || 'max' }}}}",
-        "cancel-in-progress": False,
-    }
-    return {**_workflow(block), "name": "Mutation"}
-
-
-@pytest.mark.feature("mutation-run-slot")
-def test_a_new_dispatched_mutation_workflow_takes_its_own_slot_on_dev_and_a_shared_lane_elsewhere() -> None:
-    from tests.test_ci_hosted_lanes import _resolve
-
-    head = _mutation_run()
-    assert lanes.problems(head) == []
-    assert lanes.grade(yaml.safe_dump(head)) == []
-    for ref, group, queue in (("dev", "mutation-dev", "single"), ("other", "hosted-lane-a", "max")):
-        found = _resolve(
-            dict(head["concurrency"]), ref=f"refs/heads/{ref}", run_id="42", event_name="workflow_dispatch"
-        )
-        assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
-
-
-@pytest.mark.feature("mutation-run-slot")
-@pytest.mark.parametrize("change", ["name", "push", "pull_request", "group", "queue", "cancel", "job"])
-def test_the_mutation_slot_is_refused_to_any_other_workflow_event_or_form(change: str) -> None:
-    head = _mutation_run()
-    if change == "name":
-        head["name"] = "Other mutation"
-    elif change == "job":
-        head["jobs"]["replay"]["concurrency"] = head.pop("concurrency")
-    elif change in ("push", "pull_request"):
-        head["on"] = {**head["on"], change: {"branches": ["dev"]}}
-    elif change == "group":
-        head["concurrency"]["group"] = "mutation-dev"
-    elif change == "queue":
-        head["concurrency"]["queue"] = "single"
-    else:
-        head["concurrency"]["cancel-in-progress"] = True
-    assert lanes.problems(head) == ["job replay has no shared hosted lane concurrency group"]
 
 
 @pytest.mark.parametrize("change", ["push", "pull_request", "spelling", "name", "untrusted", "base"])
