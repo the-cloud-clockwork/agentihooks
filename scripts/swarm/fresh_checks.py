@@ -1737,7 +1737,7 @@ def scheduled_run_failure_told() -> bool:
     store = MagicMock()
     store.redis.get.return_value = None
     with (
-        patch.object(watch, "_read", side_effect=[[], rows]),
+        patch.object(watch, "_read", side_effect=[[], rows, []]),
         patch.object(watch, "Mail", return_value=mail),
         patch.object(watch.release_wait, "repository", return_value=watch.REPO),
     ):
