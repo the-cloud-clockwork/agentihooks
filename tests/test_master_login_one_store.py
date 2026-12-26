@@ -305,18 +305,89 @@ def test_the_renewer_lets_claude_code_renew_a_login_about_to_end_and_publishes_i
 
 
 @pytest.mark.feature("master-login-one-store")
-@pytest.mark.parametrize(("renewer", "used", "current"), [("other-machine", True, 1), ("workstation", False, 2)])
-def test_a_machine_that_is_not_the_renewer_and_an_idle_slot_send_no_renewal(
-    monkeypatch: pytest.MonkeyPatch, renewer: str, used: bool, current: int
-) -> None:
-    store = Store(monkeypatch, _record(NEW, renewer=renewer))
-    _slot(NEW if renewer == "workstation" else SHORT)
+@pytest.mark.parametrize("used", [True, False])
+def test_a_machine_that_is_not_the_renewer_sends_no_renewal(monkeypatch: pytest.MonkeyPatch, used: bool) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    _slot(SHORT)
     asked = _native(monkeypatch, RENEWED)
     _used(monkeypatch, used)
-    login.keep_current({"slot": current, "account": "masteratexample_com"})
     assert login.tend({}, 1, now=DUE) == "current"
     assert asked == []
     assert store.claims == 0
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_renewer_renews_an_idle_slot_about_to_end_and_publishes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    login.keep_current({"slot": 2, "account": "masteratexample_com"})
+    assert login.tend({}, 1, now=DUE) == "publish"
+    assert asked == [str(target)]
+    assert store.grant() == RENEWED
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize(("renewer", "local"), [("other-machine", SHORT), ("", NEW)])
+def test_a_machine_takes_the_renewal_of_an_idle_slot_no_machine_renewed_and_renews_it(
+    monkeypatch: pytest.MonkeyPatch, renewer: str, local: dict[str, object]
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer=renewer))
+    target = _slot(local)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    assert login.tend({}, 1, now=ENDED) == "publish"
+    assert asked == [str(target)]
+    assert store.record["renewer"] == "workstation"
+    assert store.claims == 1
+    assert store.grant() == RENEWED
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_refused_renewal_of_an_idle_slot_takes_the_stored_login_again_and_is_not_sent_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(NEW)
+    asked = _native(monkeypatch, None)
+    _used(monkeypatch, False)
+    assert login.tend({}, 1, now=ENDED) == "take"
+    assert _held(target) == NEW
+    assert login.tend({}, 1, now=ENDED) == "current"
+    assert len(asked) == 1
+    assert store.grant() == NEW
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_machine_that_takes_the_renewal_of_an_idle_slot_sends_the_whole_stored_login(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(SHORT)
+    sent: list[dict[str, object]] = []
+
+    def rejected(environ: Mapping[str, str], account: str) -> bool:
+        sent.append(_held(target))
+        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: RENEWED}))
+        return False
+
+    monkeypatch.setattr(native_login, "rejected", rejected)
+    _used(monkeypatch, False)
+    assert login.tend({}, 1, now=ENDED) == "publish"
+    assert sent == [NEW]
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_renewer_sends_no_renewal_of_a_login_the_record_does_not_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    twin: dict[str, object] = {**NEW, "accessToken": "twin-access", "refreshToken": "twin-renewal"}
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(twin)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, True)
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == []
+    assert store.grant() == NEW
 
 
 @pytest.mark.feature("master-login-one-store")
