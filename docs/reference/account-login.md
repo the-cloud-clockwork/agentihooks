@@ -297,18 +297,29 @@ is off hands the renewal to the other machine, one holder at a time; when the
 first machine is back it takes the login without the renewal key and renews
 nothing.
 
-The record carries two more fields beside the renewer. `asked` is the time its
-renewer last sent the renewal key: every request starts with one check-and-set
-write that sets it, and for 90 seconds after it nobody takes the renewal or
-sends the key again, not the renewer either. Two machines that want one slot in
-the same second send its key once. `refused` is the digest of a login whose
-renewal key the service refused: no machine sends that key or takes its renewal
-again, and a new sign in, which is another login, clears the mark by itself.
+The record carries two more fields beside the renewer. `asked` says when the
+renewal was last taken and by which pass: its time, then the process and a
+random part. Every request starts with one check-and-set write that sets it,
+only while the record still holds the login the pass read, and the pass goes on
+only when the record then holds exactly its own value. For 90 seconds after it
+nobody takes the renewal or sends the key again, not the renewer either, so two
+machines that want one slot in the same second, and two passes of one machine,
+send its key once. A launch that takes the renewal sets the field too, though it
+sends nothing: the session it starts may. `refused` is the digest of a login
+whose renewal key the service refused: no machine sends that key or takes its
+renewal again, every machine holds that login without its renewal key, and a
+new sign in, which is another login, clears the mark by itself. The keeper keeps
+the mark beside the slot as well, in `renewal-refused.json`, where the hourly
+clock reads it, so the clock signs such a slot in again on whichever machine
+holds its browser.
 
-A hive in a cluster pod, told by `KUBERNETES_SERVICE_HOST`, never takes the
-renewal and holds every login without its renewal key, though a login file lies
-there. Only a machine outside the cluster renews: the workstation and a member
-machine.
+A hive in a cluster pod never takes the renewal, never names itself the renewer
+when it publishes a newer login, and holds every login without its renewal key,
+though a login file lies there. Only a machine outside the cluster renews: the
+workstation and a member machine. The hive service of a pod is told by
+`KUBERNETES_SERVICE_HOST`; the sessions of the pod never see that variable, so
+the start script of the pod hands them `AGENTIHOOKS_HIVE_CLUSTER_POD` with the
+other container settings.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
 a login file on the machine, whether a session reads the slot or not:
@@ -330,7 +341,8 @@ a login file on the machine, whether a session reads the slot or not:
 5. A hive that is no member tells the front door seat of every running swarm of
    a marked login: one inbox item a swarm, under an id fixed by swarm, slot and
    login, so two machines and many passes leave one item. It names the slot, the
-   account, the digest and the command that signs the slot in again.
+   account, the digest and the command that signs the slot in again. While no
+   swarm runs, nothing is sent and the login is told later.
 
 A launch on a slot nobody on the machine holds takes the renewal first when no
 machine holds it, so a slot that lay idle past the end of its access starts on a
