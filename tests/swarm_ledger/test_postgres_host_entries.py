@@ -84,6 +84,41 @@ def test_a_slow_host_copy_observes_a_committed_postgres_transaction(
     assert stored[1].state == STATE
 
 
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+@pytest.mark.parametrize("read", ["current", "export_since"])
+def test_a_whole_postgres_read_is_idle_at_its_wait_and_its_build_and_saves_the_host_copy(
+    connected: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    repository, _, raw = connected
+    seen: list[tuple[str, int]] = []
+    loaded, locked, document = sqlite.load, sqlite.request_metrics.locked, sqlite.document
+
+    def load(connection: Any, slug: str) -> Any:
+        seen.append(("load", raw.status))
+        return loaded(connection, slug)
+
+    def waited(lock: Any) -> Any:
+        seen.append(("wait", raw.status))
+        return locked(lock)
+
+    def built(*args: Any) -> Any:
+        seen.append(("build", raw.status))
+        return document(*args)
+
+    monkeypatch.setattr(sqlite, "load", load)
+    monkeypatch.setattr(sqlite.request_metrics, "locked", waited)
+    monkeypatch.setattr(sqlite, "document", built)
+    if read == "current":
+        assert repository.current("copy").state == STATE
+    else:
+        assert repository.export_since("copy", 0, lambda fragments, parts: b"whole", Mock()) == (100, b"whole")
+    assert seen == [("wait", 0), ("load", 2), ("build", 0)]
+    monkeypatch.undo()
+    stored = host_entries.read(host_entries.path(repository.copies.held, ("database", "copy")), 100)
+    assert stored is not None
+    assert stored[1].state == STATE
+
+
 @pytest.mark.feature("ledger-copy-after-commit")
 def test_a_rolled_back_entry_is_never_written_to_the_host(connected: tuple[Any, Any, Any]) -> None:
     repository, connection, raw = connected

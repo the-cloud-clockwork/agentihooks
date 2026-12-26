@@ -15,6 +15,7 @@
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_held_export_leaves_no_transaction_open_and_a_row_beside_it_is_read",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_every_whole_read_waits_and_builds_outside_its_transaction",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_write_landing_while_an_export_waits_leaves_the_export_whole",
-    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_whole_read_of_a_ledger_not_stored_is_refused_as_missing"
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_whole_read_of_a_ledger_not_stored_is_refused_as_missing",
+    "tests/swarm_ledger/test_postgres_host_entries.py::test_a_whole_postgres_read_is_idle_at_its_wait_and_its_build_and_saves_the_host_copy"
   ]
 }
