@@ -2,7 +2,7 @@
   "id": "lab-start-gives-memory-back",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3223",
-  "behaviour": "A pass of the lab scheduler that started, retired, refused or dropped a head gives the memory those heads freed back to the system once, after the last of them. A pass that did none of it, or only held a head for its manifest, asks for nothing.",
+  "behaviour": "A pass of the lab scheduler that started, retired or refused a waiting head gives the memory those heads freed back to the system once, after the last of them. A pass that did none of it, or only held a head for its manifest, asks for nothing.",
   "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a fake Redis and expander, counting scripts.swarm_ledger.repository.heap.TRIM",
   "tests": [
     "tests/ci_lab/test_scheduler_memory.py::test_a_pass_gives_freed_memory_back_once_after_the_heads_it_started_and_never_without_one",

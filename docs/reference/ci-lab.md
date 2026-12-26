@@ -2761,7 +2761,7 @@ of the error it raised.
    that stores the grade and makes it live, and a start the store fails keeps it. A head cut short this way five times
    in a row (`CUT_SHORT_STARTS`) is refused on the sixth pass instead of started again, with a failed
    `lab-shadow/required` check run naming the count, so a head whose expansion keeps killing the
-   process cannot hold the scheduler in a crash loop. A pass that started, retired, refused or dropped a
+   process cannot hold the scheduler in a crash loop. A pass that started, retired or refused a waiting
    head gives the memory it freed back to the system once, after the last of them, since the C library keeps
    hundreds of MiB of what an expansion freed until it is asked.
 3. Expansion reads the grader's test workflow and input key registry and the head and base trees
