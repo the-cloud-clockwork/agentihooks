@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 import hooks.context.inbox_delivery as inbox_delivery
@@ -304,6 +306,19 @@ def test_two_writes_reach_the_agent_as_two_items(swarm, as_eng):
     relay(swarm, write(5, "tasks/t1", text="first"), write(6, "tasks/t1", text="second"))
     shown = inbox_delivery.pending_context("s1")
     assert shown.count("=== INBOX") == 2 and "first" in shown and "second" in shown
+
+
+def test_writes_are_shown_when_the_store_of_their_seen_marks_is_gone(
+    swarm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.storage.errors import StoreGone
+
+    def gone(*_: object, **__: object) -> None:
+        raise StoreGone("the store does not answer")
+
+    events, marks = [write(5, "tasks/t1"), write(6, "tasks/t1")], SeenMarks(swarm[1].redis)
+    monkeypatch.setattr(marks.redis, "pipeline", gone)
+    assert first_showing(marks, ENG.name, SLUG, events) == events
 
 
 def test_seen_marks_fail_open_without_a_store():

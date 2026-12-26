@@ -4,7 +4,7 @@ import contextlib
 import json
 import os
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched, compress
@@ -70,7 +70,6 @@ for index = values + 1, #KEYS do
 end
 return {out, members}
 """
-DUMP_BATCH = 1000
 DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
@@ -1165,43 +1164,21 @@ def write_back(pipe: Any, key: str, entry: dict[str, Any]) -> None:
 def _dump(
     redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
-    """Every key's type, value and time to live and which candidates each set holds, read in scripts of at most
-    DUMP_BATCH keys; a group's keys and set checks share one atomic script so no write lands between two of its reads.
-    On NATS records each group is a step of its own, because a step starts over when anything it read changes."""
+    """Every key's type, value and time to live and which candidates each set holds, read in one step a group,
+    so no write lands between two of its reads. No step holds two groups, because one starts over when anything it read
+    changes."""
     from concurrent.futures import ThreadPoolExecutor
     from functools import partial
 
     dumped: dict[str, dict[str, Any]] = {}
     members: dict[str, list[str]] = {}
-    read: list[tuple[dict[str, dict[str, Any]], dict[str, list[str]]]] = []
-    if getattr(redis, "on_records", bool)():
-        with ThreadPoolExecutor(DUMP_READERS) as pool:
-            read += pool.map(partial(_dump_batch, redis), *zip(*groups))
-    else:
-        for keys, sets in _batches(groups):
-            read.append(_dump_batch(redis, keys, sets))
+    with ThreadPoolExecutor(DUMP_READERS) as pool:
+        read = [*pool.map(partial(_dump_batch, redis), *zip(*groups))]
     for rows, found in read:
         dumped.update(rows)
         for key, held in found.items():
             members.setdefault(key, []).extend(held)
     return dumped, members
-
-
-def _batches(
-    groups: list[tuple[list[str], dict[str, list[str]]]],
-) -> Iterator[tuple[list[str], dict[str, list[str]]]]:
-    """The groups packed in order into batches of at most DUMP_BATCH keys; a group larger than a batch runs alone."""
-    keys: list[str] = []
-    sets: dict[str, list[str]] = {}
-    for group_keys, group_sets in groups:
-        if keys and len(keys) + len(group_keys) > DUMP_BATCH:
-            yield keys, sets
-            keys, sets = [], {}
-        keys.extend(group_keys)
-        for key, candidates in group_sets.items():
-            sets.setdefault(key, []).extend(candidates)
-    if keys:
-        yield keys, sets
 
 
 def _raw(commands: "Commands", kind: str, key: str) -> Any:

@@ -19,6 +19,7 @@
     "tests/inbox/test_closed_life.py::test_a_reply_that_meets_the_end_of_its_message_leaves_no_broken_record",
     "tests/inbox/test_closed_life.py::test_the_one_time_command_counts_then_gives_only_old_closed_items_a_life",
     "tests/inbox/test_closed_life.py::test_the_one_time_command_takes_the_life_off_again",
+    "tests/inbox/test_closed_life.py::test_the_one_time_command_without_options_counts_and_writes_nothing",
     "tests/swarm/test_doc_report.py::test_a_report_whose_message_ended_in_a_long_pause_gets_a_new_window_before_a_priority",
     "tests/inbox/test_closed_life.py::test_the_messages_given_seven_days_then_end_in_ten_minutes_and_no_other",
     "tests/inbox/test_closed_life.py::test_an_open_or_recently_closed_message_never_ends_sooner",

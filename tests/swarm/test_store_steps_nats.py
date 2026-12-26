@@ -27,8 +27,7 @@ EXTENDS_THE_FAKE = """
 test_snapshot.py::test_export_reads_no_key_of_another_swarm
 test_snapshot.py::test_a_delivery_closing_during_export_never_pairs_an_old_item_with_a_newer_journal
 test_snapshot.py::test_a_delivery_closing_during_export_never_leaves_its_address_waiting_without_pending_mail
-test_snapshot.py::test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole
-test_snapshot.py::test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone
+test_snapshot.py::test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one
 """
 LEFT_OUT = [f"tests/swarm/{name}" for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE).split()]
 

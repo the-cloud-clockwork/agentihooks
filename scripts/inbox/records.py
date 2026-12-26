@@ -287,8 +287,6 @@ class Records:
         """Each of keys as the stream's leader holds it, and whether all are of one moment. One key comes from the
         leader, more of them in one answer of a server that holds everything the leader held when this began. No write
         lands within one such answer, not even a part of a step."""
-        if not keys:
-            return {}, True
         found, one = self._run(self._last_all(keys, TOGETHER))
         return {key: _record(last) for key, last in zip(keys, found)}, one
 

@@ -1,3 +1,4 @@
+import json
 from typing import Any
 from unittest.mock import Mock
 
@@ -291,6 +292,19 @@ def _all(redis: Any) -> dict[str, tuple[str, Any, int]]:
         if kind != "none":
             found[key] = (kind, _KIND_READ[kind](redis, key), max(redis.pexpiretime(key), 0))
     return found
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_without_options_counts_and_writes_nothing(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _old(store, close(store))
+    before = _all(store.redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: store.redis)
+    assert closed_life.main([]) == 0
+    counted = json.loads(capsys.readouterr().out)
+    assert counted == {closed_life.OLD: 1, closed_life.RECENT: 0, closed_life.ENDS: 0, closed_life.OPEN: 0}
+    assert _all(store.redis) == before
 
 
 @pytest.mark.feature("inbox-closed-life")

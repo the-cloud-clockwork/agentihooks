@@ -285,56 +285,23 @@ def close_mid_export(
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every live client now answers on_records, so _dump always reads one script per group and DUMP_BATCH no longer
-    splits a group; what still holds is that an address's own keys never land split across two scripts."""
-    from scripts.swarm import store as store_module
-
+def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one() -> None:
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
     store = RedisStore(dump_reads(calls))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     inbox = InboxStore(store.redis)
     item = inbox.send("operator", eng, "read me with my address")
-    for index in range(40):
-        store.redis.set(store.key("sw", f"filler-{index}"), str(index))
+    fillers = {store.key("sw", f"filler-{index}") for index in range(40)}
+    store.redis.mset(dict.fromkeys(fillers, "held"))
     for shared in ("waiting", "indexed", "open-indexed"):
         store.redis.sadd(inbox.key(shared), *(agent.name for agent in store.agents("sw")))
-    whole = store.export("sw")
-    calls.clear()
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 8)
-    batched = store.export("sw")
+    exported = store.export("sw")
     held = {inbox.key("item", item.id), inbox.key("history", item.id), inbox.key("pending", eng)}
     assert any(held <= set(keys) and eng in sets.get(inbox.key("waiting"), []) for keys, sets in calls)
-    assert all(not (held & set(keys)) or held <= set(keys) for keys, sets in calls)
-    assert {key: (row["type"], row["value"]) for key, row in batched["keys"].items()} == {
-        key: (row["type"], row["value"]) for key, row in whole["keys"].items()
-    }
-    assert batched["members"] == whole["members"]
-
-
-@pytest.mark.feature("swarm-snapshot-batched-read")
-def test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """_batches is the packing a redis-backed client without on_records would still take in _dump; every live client
-    now has on_records, so _dump itself always takes the threaded path and this tests the packer directly."""
-    from scripts.swarm import store as store_module
-
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 3)
-    groups: list[tuple[list[str], dict[str, list[str]]]] = [
-        (["a", "b", "c", "d"], {"shared": ["x", "z"]}),
-        (["e"], {}),
-        (["f"], {}),
-        (["g"], {}),
-        (["h", "i"], {"shared": ["y"]}),
-        (["j"], {}),
-    ]
-    batches = list(store_module._batches(groups))
-    assert [keys for keys, _ in batches] == [["a", "b", "c", "d"], ["e", "f", "g"], ["h", "i", "j"]]
-    assert [sets for _, sets in batches] == [{"shared": ["x", "z"]}, {}, {"shared": ["y"]}]
+    assert all(not (held & set(keys)) or held <= set(keys) for keys, _ in calls)
+    assert sorted(len(keys) for keys, _ in calls if fillers & set(keys)) == [1] * 40
+    assert fillers | held <= set(exported["keys"])
 
 
 def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:
