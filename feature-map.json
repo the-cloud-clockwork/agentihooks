@@ -13235,6 +13235,7 @@
         "tests/swarm/test_readiness.py::test_normal_offers_younger_than_the_dedupe_window_are_taken_after_a_later_urgent_offer",
         "tests/swarm/test_readiness.py::test_a_young_offer_a_hive_holds_stays_with_it_when_an_urgent_offer_arrives",
         "tests/swarm/test_readiness.py::test_a_better_offer_the_bus_refuses_inside_the_dedupe_window_moves_no_waiting_offer",
+        "tests/swarm/test_readiness.py::test_the_registered_check_sees_the_better_task_first_and_fails_once_young_offers_stay",
         "tests/swarm/test_readiness.py::test_behind_moves_an_offer_past_a_better_one_placed_before_it_only_once_a_window_old",
         "tests/hub/test_requeue_line.py::test_a_better_task_goes_ahead_of_offers_placed_inside_the_dedupe_window_and_each_is_taken_once",
         "tests/hub/test_requeue_line.py::test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_second_hive",
