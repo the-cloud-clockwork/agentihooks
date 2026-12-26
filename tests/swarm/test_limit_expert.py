@@ -13,7 +13,7 @@ from scripts.swarm.store import RedisStore
 from tests.swarm.expert_fixture import MASTER, acting, mission_file, run, store
 from tests.swarm.test_expert_mission import GOOD
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("order-time-limits")]
+pytestmark = pytest.mark.unit
 _fixtures = mission_file, store
 ORDER = "Finish the whole gdoc in the next 12 hours.\nFor tomorrow 9 am CET everything is merged to dev"
 QUOTED = '"Why is it so difficult to keep a batch being built", 21 November, master pane.'
@@ -46,6 +46,7 @@ def names() -> list[tuple[str, str]]:
     return [(limit.who, limit.expert) for limit in limits.opened("sw")]
 
 
+@pytest.mark.feature("order-time-limits")
 @pytest.mark.parametrize("at", [EARLY, LATE])
 def test_an_expert_started_on_his_order_is_named_on_its_limit_early_or_late(
     monkeypatch: pytest.MonkeyPatch, mission_file: Path, at: datetime
@@ -60,6 +61,7 @@ def test_an_expert_started_on_his_order_is_named_on_its_limit_early_or_late(
     assert (kept.id, kept.words, kept.set_at, kept.due) == (held.id, held.words, held.set_at, held.due)
 
 
+@pytest.mark.feature("order-time-limits")
 @pytest.mark.parametrize("words", ["", HELD])
 def test_only_a_mission_that_quotes_his_words_or_names_the_limit_is_on_it(
     monkeypatch: pytest.MonkeyPatch, mission_file: Path, words: str
@@ -70,6 +72,7 @@ def test_only_a_mission_that_quotes_his_words_or_names_the_limit_is_on_it(
     assert bool(limits.refusal("sw", LATE)) is not bool(words)
 
 
+@pytest.mark.feature("order-time-limits")
 def test_an_expert_started_before_he_gave_the_order_is_not_on_it(
     monkeypatch: pytest.MonkeyPatch, mission_file: Path
 ) -> None:
@@ -78,6 +81,7 @@ def test_an_expert_started_before_he_gave_the_order_is_not_on_it(
     assert names() == [("", "")]
 
 
+@pytest.mark.feature("order-time-limits")
 def test_a_stopped_expert_leaves_the_limit_and_the_next_one_takes_it(
     monkeypatch: pytest.MonkeyPatch, mission_file: Path
 ) -> None:
@@ -92,6 +96,7 @@ def test_a_stopped_expert_leaves_the_limit_and_the_next_one_takes_it(
     assert names()[0][0] == "expert-3"
 
 
+@pytest.mark.feature("order-time-limits")
 def test_the_status_names_the_running_expert_on_a_limit_marked_before_limits_kept_a_name(
     monkeypatch: pytest.MonkeyPatch, store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -109,6 +114,7 @@ def test_the_status_names_the_running_expert_on_a_limit_marked_before_limits_kep
     assert names() == [("expert-2", marked.isoformat(timespec="seconds"))]
 
 
+@pytest.mark.feature("order-time-limits")
 def test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_the_deadline() -> None:
     now = datetime.now(UTC)
     limits.hold("sw", ORDER, now + timedelta(hours=1), now - timedelta(hours=1))
@@ -123,6 +129,7 @@ def test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_th
     assert names()[0][0] == "doc-expert" and names()[0][1]
 
 
+@pytest.mark.feature("order-time-limits")
 def test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline() -> None:
     now = datetime.now(UTC)
     limits.hold("sw", ORDER, now + timedelta(hours=1), now - timedelta(hours=1))
@@ -132,6 +139,7 @@ def test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before
     assert who == "" and since
 
 
+@pytest.mark.feature("order-time-limits")
 def test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts() -> None:
     check = fresh_proof.CHECKS["limit-names-its-expert"]
     assert check()

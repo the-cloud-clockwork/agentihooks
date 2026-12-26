@@ -23,7 +23,7 @@ STATUS = (
     f'{COMMAND} close ID --commit SHA --seen "<one line on what was seen live>", the commit on dev; '
     f'drop a wrong catch with {COMMAND} drop ID "<reason>":'
 )
-STILL = f" Skip this when {COMMAND} no longer lists it."
+STILL = f" Skip this when {COMMAND} no longer lists it or shows an expert on it."
 HALF = "HALF THE TIME of an operator time limit is gone. "
 PASSED = "An operator time limit has PASSED and is not closed. Start an expert on that order now. "
 REFUSAL = (
@@ -44,7 +44,8 @@ CLOSING = (
 
 @dataclass(frozen=True)
 class Kept:
-    """One limit: his words, when he set it, when it is due, and how it ended."""
+    """One limit: his words, when he set it, when it is due, since when an expert is on it and which one, and how it
+    ended."""
 
     id: str
     words: str
@@ -55,6 +56,7 @@ class Kept:
     expert: str = ""
     commit: str = ""
     note: str = ""
+    who: str = ""
 
 
 def quick(slug: str) -> bool:
@@ -107,7 +109,8 @@ def line(limit: Kept, now: datetime) -> str:
     left = (due - now).total_seconds()
     when = f"{span(left)} left" if left > 0 else f"{span(left)} LATE"
     if limit.expert:
-        when += f", an expert is on it since {datetime.fromisoformat(limit.expert).astimezone(UTC):%Y-%m-%d %H:%M} UTC"
+        since = datetime.fromisoformat(limit.expert).astimezone(UTC)
+        when += f", {limit.who or 'an expert'} is on it since {since:%Y-%m-%d %H:%M} UTC"
     return f'{limit.id}: due {due:%Y-%m-%d %H:%M} UTC, {when}. His words: "{limit.words}"'
 
 
@@ -162,6 +165,32 @@ def assign(slug: str, words: str, now: datetime) -> None:
     for limit in late(slug, now):
         if limit.id in re.findall(r"[\w-]+", words):
             save(slug, replace(limit, expert=now.isoformat(timespec="seconds")))
+
+
+def quotes(text: str, limit: Kept) -> bool:
+    """Whether the text names the limit's id or repeats all his words in order, whatever its line breaks, quote marks
+    and punctuation."""
+    said, told = (
+        " ".join(order_limits.plain(word) for word in part.split() if any(char.isalnum() for char in word))
+        for part in (limit.words, text)
+    )
+    return limit.id in re.findall(r"[\w-]+", text) or (bool(said) and f" {said} " in f" {told} ")
+
+
+def staff(slug: str, text: str, who: str, started: datetime) -> None:
+    """Name the expert on each open limit that its order text quotes, before the deadline or after it. A limit that has
+    a name keeps it, and an expert that started before he set the limit is not on it."""
+    for limit in opened(slug):
+        if not limit.who and started >= datetime.fromisoformat(limit.set_at) and quotes(text, limit):
+            since = limit.expert or started.isoformat(timespec="seconds")
+            save(slug, replace(limit, expert=since, who=who))
+
+
+def leave(slug: str, who: str) -> None:
+    """Take a stopped expert off its open limits: past the deadline they refuse the builders again."""
+    for limit in opened(slug):
+        if limit.who == who:
+            save(slug, replace(limit, expert="", who=""))
 
 
 def catch(slug: str, words: str, now: datetime) -> Kept | None:
