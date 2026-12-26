@@ -5,8 +5,11 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox import receive as inbox_wait
 from scripts.inbox.store import InboxError, InboxStore, Item
 from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
+
+RECEIVE = inbox_wait.receive
 
 
 @pytest.fixture
@@ -305,3 +308,28 @@ def test_any_other_error_of_a_step_reaches_the_caller_at_once_also_after_a_misse
         receive(store, "master", 60)
     assert clock.slept == [1.0]
     assert not any(subscription.subscribed for subscription in opened)
+
+
+def ends_at_the_first_miss(store: InboxStore, me: str, timeout: float) -> list[Item]:
+    return RECEIVE(store, me, 0)
+
+
+def reads_a_silent_store_as_no_mail(store: InboxStore, me: str, timeout: float) -> list[Item]:
+    try:
+        return RECEIVE(store, me, timeout)
+    except (StoreGone, StoreSilent):
+        return []
+
+
+@pytest.mark.feature("inbox-wait-tries-again")
+@pytest.mark.parametrize("broken", [ends_at_the_first_miss, reads_a_silent_store_as_no_mail])
+def test_the_check_fails_once_a_missed_answer_ends_the_wait_or_reads_as_no_mail(
+    monkeypatch: pytest.MonkeyPatch, broken: Callable[[InboxStore, str, float], list[Item]]
+) -> None:
+    from scripts.feature_checks import inbox_wait_retry
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["inbox-wait-tries-again"] is inbox_wait_retry.goes_on
+    assert inbox_wait_retry.goes_on() is True
+    monkeypatch.setattr(inbox_wait, "receive", broken)
+    assert inbox_wait_retry.goes_on() is False
