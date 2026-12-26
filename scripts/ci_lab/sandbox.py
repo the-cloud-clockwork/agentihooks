@@ -7,7 +7,6 @@ read only trees, such as the grader and base trees, which bubblewrap binds read 
 import contextlib
 import hashlib
 import json
-import resource
 import shutil
 import tempfile
 import threading
@@ -55,19 +54,29 @@ def take_peak() -> int:
     return peak
 
 
+def _highest(status: Path) -> int:
+    """Return the most resident bytes a live process ever held, 0 for one that ended."""
+    with contextlib.suppress(OSError):
+        for line in status.read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    return 0
+
+
 def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
-    """Return the resident bytes of the processes that descend from root or share its session, root included, shared
-    pages counted once per process; a process that ends during the read counts nothing."""
-    rows: dict[int, tuple[int, int, int]] = {}
+    """Return the sum of the most resident bytes each live process ever held, over those that descend from root or
+    share its session, root included. A peak between two readings still counts and shared pages count once per process,
+    so the figure is never below what they held together at a reading."""
+    rows: dict[int, tuple[int, int]] = {}
     for folder in proc.iterdir():
         if folder.name.isdigit():
             with contextlib.suppress(OSError):
                 fields = (folder / "stat").read_text().rpartition(")")[2].split()
-                rows[int(folder.name)] = int(fields[1]), int(fields[3]), int(fields[21])
-    members = {pid for pid, (_, session, _) in rows.items() if root in (pid, session)}
-    while found := {pid for pid, (parent, _, _) in rows.items() if parent in members} - members:
+                rows[int(folder.name)] = int(fields[1]), int(fields[3])
+    members = {pid for pid, (_, session) in rows.items() if root in (pid, session)}
+    while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
         members |= found
-    return sum(rows[pid][2] for pid in members) * resource.getpagesize()
+    return sum(_highest(proc / str(pid) / "status") for pid in members)
 
 
 def _watch(root: int) -> None:
