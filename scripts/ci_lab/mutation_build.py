@@ -4,8 +4,8 @@ One agent branch's units took about 70 seconds on the only pass thread, and rele
 `Builds` prepares them on a thread of its own, one head at a time, while the pass holds the head. The work itself runs in
 child processes, one after the other: `python -m scripts.ci_lab.mutation_build changed ROOT SINCE HEAD` tells whether
 there is anything to mutate, before any manifest is searched, `... mutants ROOT` parses the packed dependency manifest
-and names the mutant units, and `... stats ROOT WALKS` computes the stats keys, the last two asked in JSON on standard input.
-So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
+and names the mutant units, and `... stats ROOT WALKS` computes the stats keys, the last two asked in JSON on standard
+input. So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
 """
 
 import io
@@ -232,8 +232,8 @@ class Builds:
     with `beside`, one head at a time on one thread, the most urgent class first and the first asked first within a
     class. A head's build is then begun once, with the merge its request named, and its units answer every call until
     the head drops them. The builds keep their walks over every module in `walks` when it names a folder, so the next
-    build parses only the files that changed. A build no pass asked for in `kept_s`, as after a newer head took the lane, is forgotten: one
-    not begun never runs."""
+    build parses only the files that changed. A build no pass asked for in `kept_s`, as after a newer head took the
+    lane, is forgotten: one not begun never runs."""
 
     def __init__(
         self,
@@ -321,7 +321,8 @@ def main(argv: Sequence[str], given: BinaryIO) -> int:
         return 0
     if work == STATS:
         listed = json.load(given)
-        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"], *map(Path, argv[2:])))))
+        walks = Path(argv[2]) if len(argv) > 2 else None
+        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"], walks))))
         return 0
     wanted = json.loads(Path(argv[2]).read_text())
     manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
