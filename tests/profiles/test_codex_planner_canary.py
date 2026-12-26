@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import planner_canary_shell
 from scripts.profiles import binding
 from scripts.swarm import runtime
 
@@ -81,7 +82,8 @@ def test_the_planner_shell_check_fails_once_the_shell_decides_the_role_or_any_th
 
     from scripts.swarm import fresh_proof
 
-    check = fresh_proof.CHECKS["planner-canary-shell"]
+    check = planner_canary_shell.proven
+    assert fresh_proof.CHECKS["planner-canary-shell"] is check
     sandboxed = binding._sandbox_process
 
     def by_shell() -> tuple[int, str, dict[str, str], str]:
