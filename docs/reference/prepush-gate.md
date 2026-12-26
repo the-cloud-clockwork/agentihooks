@@ -446,10 +446,11 @@ untested modules: 1 errors in 1 added files
 ::error::scripts/lost.py: not mutated, no matching or importing test modules; add a test module named after it or importing it
 ```
 
-It compares names and imports and runs no test. It splits into words only the files under
-`tests` that hold the last part of the module's name, follows test helpers through the whole `tests` folder only when a helper is among them and no test module
-reaches the module itself, and compares only the added files with their old form. A file without functions, a changed or renamed old module and a file
-outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
+It compares names and imports and runs no test. It splits into words only the files under `tests` that hold the last
+part of the module's name, follows test helpers through the whole `tests` folder only when a helper is among them and no
+test module reaches the module itself, and compares only the added files with their old form. A file without functions,
+a changed or renamed old module and a file outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is
+left out of a push that adds no Python file.
 
 The stage is a hold with a number: the red `Dev push` runs per landing on `dev` must fall. Only landings whose run was
 not cancelled count, and a window with none of them is a missing measurement. A run can be red for any cause, not only an
