@@ -325,6 +325,10 @@ async def page_from(
     the sequence the next page begins at, 0 after the last one. begin is 1 or more. A page that takes PAGE_S ends early,
     since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them.
 
+    The last page ends with what the leader held when it began: one stored later is counted too, and may expire before
+    it is sent. The server moves a begin that is no longer held on to the first message it holds, and a heartbeat that
+    comes before that message names the place, not the end.
+
     A server behind the leader has no last page before it holds what the leader held when the page began, and one that
     stays behind fails the page."""
     found: dict[str, Last] = {}
@@ -332,19 +336,22 @@ async def page_from(
         ends, number = time.monotonic() + PAGE_S, 0
         held, leader = await newest(js, stream)
         sub, info = await _consumer(js, stream, [subject], True, True, begin)
-        needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
+        behind = info.get("cluster", {}).get("leader", leader) != leader
         total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
+        known = max(info["delivered"].get("stream_seq", 0), held - 1 if behind else 0)
         try:
-            while number < size and (number < total or after < needed) and not (number and time.monotonic() > ends):
+            while (more := after < held and (behind or number < total)) and number < size:
+                if number and time.monotonic() > ends:
+                    break
                 number += 1
-                if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
+                if (msg := await _numbered(js, sub, number, max(after, known))) is None:
                     return found, 0
                 found.pop(msg.subject, None)
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
         finally:
             await _end(js, stream, sub, info)
-    return found, after + 1 if number < total or after < needed else 0
+    return found, after + 1 if more else 0
 
 
 def may_stream(js: JetStreamContext, stream: str) -> bool:

@@ -65,6 +65,18 @@ def leave_parts(records: Answering, *keys: str) -> None:
         store.transact([("delete", (key,), {})])
 
 
+def sweep_from_the_start(records: Answering) -> None:
+    """One whole round. A round that goes on where an earlier call stopped does not look at what lies before that place,
+    so it is ended first."""
+    sweeper = Sweeper(records)
+    for _ in range(2):
+        more = True
+        while more:
+            found = sweeper.sweep()
+            assert found is not None and not sweeper.failed
+            more = found.more
+
+
 @pytest.mark.parametrize("side", [ON_REDIS, MOVING_BACK, f"held {ON_REDIS} a-move"])
 @pytest.mark.feature("swarm-record-sweep")
 def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, side: str) -> None:
@@ -127,10 +139,7 @@ def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering)
         finally:
             done.set()
     assert swept.result() > 1200
-    sweeper, more = Sweeper(records), True
-    while more:
-        found = sweeper.sweep()
-        more = found is not None and found.more
+    sweep_from_the_start(records)
     assert client.hgetall("big") == value
     assert len(records.under(PARTS)) == 1200
 
@@ -351,10 +360,7 @@ def test_two_sweeps_at_once_remove_the_unused_parts_and_no_other(
     finally:
         for bus in buses:
             bus.close()
-    sweeper, more = Sweeper(records), True
-    while more:
-        found = sweeper.sweep()
-        more = found is not None and found.more
+    sweep_from_the_start(records)
     assert client.hgetall("kept") == value
     assert {name.split(".")[1] for name in records.under(PARTS)} == {"kept"} and len(records.under(PARTS)) == 1200
 
