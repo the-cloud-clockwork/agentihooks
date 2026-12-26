@@ -25,7 +25,7 @@ def run_again() -> bool:
     from scripts.ci_mutation.runner import run_selection
     from scripts.ci_mutation.stats import SharedStats
 
-    ends = []
+    ends: list[tuple[int | None, bool]] = []
     for script in (DIES_ONCE, FAILS_A_TEST):
         with TemporaryDirectory() as name, redirect_stdout(StringIO()):
             work = Path(name)
