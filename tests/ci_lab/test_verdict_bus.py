@@ -78,6 +78,9 @@ class Bucket:
         self.held[key] = StateEntry(key=key, value=value, revision=revision + 1)
         return revision + 1
 
+    def delete(self, key: str, revision: int) -> int:
+        raise NotImplementedError
+
     def watch(self, key: str, from_revision: int = 0) -> Iterator[StateEntry]:
         raise AssertionError("the verdict index watches nothing")
 
