@@ -520,7 +520,7 @@ def test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part(
     build = _step("unit", "Build this shard's part of the test dependency manifest")
     upload = _step("unit", "Upload this shard's part of the test dependency manifest")
     gate = "matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'"
-    ran = "failure() && steps.tests.outcome == 'failure' && hashFiles('.coverage') != ''"
+    ran = "(failure() && steps.tests.outputs.status == '1')"
     assert build["if"] == upload["if"] == f"{gate} && (success() || {ran})"
     assert _step("unit", "Run tests")["id"] == "tests"
     assert "continue-on-error" not in build and "continue-on-error" not in upload
@@ -724,8 +724,9 @@ def test_the_merge_command_refuses_parts_that_make_no_whole_record(
         ("failure", 13, 0, False),
         ("cancelled", 0, 0, False),
         ("success", 19, 1, False),
+        ("skipped", 0, 1, False),
     ],
-    ids=["green", "red-for-a-test", "lost-runners", "no-part", "green-without-a-part"],
+    ids=["green", "red-for-a-test", "lost-runners", "no-part", "green-without-a-part", "skipped"],
 )
 def test_a_gate_stores_its_record_only_when_every_shard_gave_its_part(
     tmp_path: Path, unit: str, count: int, code: int, stored: bool
