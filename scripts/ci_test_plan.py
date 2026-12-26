@@ -149,7 +149,11 @@ def _record(actions: str, artifact: int) -> bytes:
 
 
 def _usable(
-    pool: ThreadPoolExecutor, actions: str, runs: list[dict[str, Any]], tally: Counter[str]
+    pool: ThreadPoolExecutor,
+    actions: str,
+    runs: list[dict[str, Any]],
+    tally: Counter[str],
+    changed: Callable[[str], str | None],
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
     listings = [pool.submit(_artifacts, f"{actions}/runs/{run['id']}/artifacts") for run in runs]
     for run, listing in zip(runs, listings):
@@ -163,13 +167,16 @@ def _usable(
                 print(f"Dev run {run['id']} fills the {ARTIFACT_PAGES} artifact pages the planner reads")
             tally["unavailable"] += 1
             continue
+        cause = changed(graded_head(run))
         jobs = pool.submit(read_jobs, f"{actions}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", JOB_PAGE)
-        download = pool.submit(_record, actions, kept[0]["id"])
-        tally["requests"] += 2
+        download = None if cause else pool.submit(_record, actions, kept[0]["id"])
+        tally["requests"] += 1 if cause else 2
         passed = {job["name"] for job in jobs.result() if job["conclusion"] == "success"}
         if not (UNIT_JOBS <= passed or COPY_JOB in passed):
             tally["failed"] += 1
             continue
+        if download is None:
+            return run, {"commit": graded_head(run), "global": cause}
         try:
             data = download.result()
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -188,7 +195,10 @@ def _usable(
     return None
 
 
-def find_record(repository: str, before: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+def find_record(
+    repository: str, before: str, changed: Callable[[str], str | None] = lambda commit: None
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The newest usable dev run with its record, or with only the global input ``changed`` names since its commit."""
     actions = f"repos/{repository}/actions"
     tally, seen = cast(Counter[str], Counter()), cast(set[int], set())
     reason = "request budget exhausted"
@@ -206,7 +216,7 @@ def find_record(repository: str, before: str) -> tuple[dict[str, Any], dict[str,
                 if run["id"] not in seen and _recorded(run, repository) and run["updated_at"] <= before
             ]
             seen.update(run["id"] for run in listed)
-            if found := _usable(pool, actions, runs, tally):
+            if found := _usable(pool, actions, runs, tally, changed):
                 return found
             if len(listed) < CANDIDATES:
                 reason = "no older dev push runs"
@@ -229,7 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     found = None
     try:
-        found = find_record(args.repository, args.before)
+        found = find_record(
+            args.repository, args.before, lambda commit: dep_manifest.global_change(args.repo, commit, args.head)
+        )
     except UnusableRecord as error:
         print(f"::warning title=Unusable test record::{error}; every test runs.")
     else:
@@ -241,20 +253,23 @@ def main(argv: list[str] | None = None) -> int:
     run_id = commit = ""
     if found is not None:
         run, manifest = found
-        chosen = cast(
-            dict[str, Any],
-            cast("Callable[..., Any]", dep_manifest.plan)(
-                manifest, dep_manifest.changes(args.repo, manifest["commit"], args.head), str(run["id"])
-            ),
-        )
-        args.out.write_text(json.dumps(chosen))
-        reused = len(chosen["tests"])
         run_id, commit = str(run["id"]), manifest["commit"]
-        cause = f" by {chosen['global']}" if chosen["global"] else ""
-        print(
-            f"Dev run {run['id']} on {manifest['commit']}: {chosen['invalidated']} of {len(manifest['tests'])}"
-            f" tests invalidated{cause}, {reused} reused"
-        )
+        if "global" in manifest:
+            print(f"Dev run {run_id} on {commit}: every test invalidated by {manifest['global']}, 0 reused")
+        else:
+            chosen = cast(
+                dict[str, Any],
+                cast("Callable[..., Any]", dep_manifest.plan)(
+                    manifest, dep_manifest.changes(args.repo, commit, args.head), run_id
+                ),
+            )
+            args.out.write_text(json.dumps(chosen))
+            reused = len(chosen["tests"])
+            cause = f" by {chosen['global']}" if chosen["global"] else ""
+            print(
+                f"Dev run {run_id} on {commit}: {chosen['invalidated']} of {len(manifest['tests'])}"
+                f" tests invalidated{cause}, {reused} reused"
+            )
     if destination := os.environ.get("GITHUB_OUTPUT"):
         with Path(destination).open("a") as output:
             output.write(f"reused={reused}\nrun={run_id}\ncommit={commit}\n")

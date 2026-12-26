@@ -265,6 +265,15 @@ def _global(path: str) -> bool:
     return path.endswith(".py") and not path.startswith(MEASURED + ("tests/",))
 
 
+def global_change(repo: Path, base: str, head: str) -> str | None:
+    """The first changed path that is global by its name alone, or None when names cannot tell."""
+    try:
+        paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
+    except subprocess.SubprocessError:
+        return None
+    return next((path for path in paths if _global(path) and global_input(path, None, None, 2)), None)
+
+
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:
     try:
         before, after = (yaml.safe_load(text) for text in (old, new))  # pyright: ignore[reportArgumentType]
