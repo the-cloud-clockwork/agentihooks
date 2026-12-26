@@ -21,10 +21,15 @@ agentihooks progress-email due "$1"
 """
 
 
-def with_due_check(state: dict[str, Any], script: str = SCRIPT) -> dict[str, Any]:
-    """Give the made up bundle of the state an email skill whose due check is the script."""
-    folder = "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
-    (Path(state["bundle"]["path"]) / folder / "due_check.sh").write_text(script)
+PROMPT = next(cron.prompt for cron in seat_crons.CRONS if cron.name == "progress-email")
+
+
+def with_due_check(state: dict[str, Any], script: str = SCRIPT, prompt: str = PROMPT) -> dict[str, Any]:
+    """Give the made up bundle of the state an email skill whose due check is the script and whose activation gives the
+    timer the prompt."""
+    folder = Path(state["bundle"]["path"]) / "profiles/master/.claude/skills/swarm-progress-notification-email/scripts"
+    (folder / "due_check.sh").write_text(script)
+    (folder / "activate.py").write_text(f"PROMPT = {prompt!r}\n")
     return state
 
 
@@ -48,10 +53,19 @@ def test_the_check_passes_only_when_the_loaded_due_check_answers(
 def test_the_check_fails_once_the_timer_runs_another_file_or_no_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    state = with_due_check(progress_email_bundle(tmp_path / "bundle"))
+    state = with_due_check(progress_email_bundle(tmp_path / "bundle"), prompt=text)
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     crons = [replace(cron, prompt=text) if cron.name == "progress-email" else cron for cron in seat_crons.CRONS]
     monkeypatch.setattr(seat_crons, "CRONS", tuple(crons))
+    assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("progress-email-check-any-machine")
+def test_the_check_fails_once_the_skill_gives_the_timer_another_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = with_due_check(progress_email_bundle(tmp_path / "bundle"), prompt=PROMPT + " ")
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     assert not fresh_proof.CHECKS[CHECK]()
 
 
