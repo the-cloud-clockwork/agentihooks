@@ -187,7 +187,7 @@ def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
         herdr_host._cli(["workspace", "list"], dict(os.environ))
     assert herdr_host.server_running(dict(os.environ)) is False
     inherited = sorted(n for n in os.environ if n.startswith("AGENTIHOOKS_"))
-    assert inherited == ["AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_REDIS_URL"]
+    assert inherited == ["AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_STORE_CREATE"]
     assert os.environ["AGENTIHOOKS_MCP_SUPERVISOR"] == "none"
 
 

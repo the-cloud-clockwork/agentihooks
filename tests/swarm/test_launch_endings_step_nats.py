@@ -1,4 +1,4 @@
-"""A refused launch is recorded the same on Redis, by the script, and on NATS records, by the step."""
+"""A refused launch is recorded the same in memory, by the double, and on NATS records, by the step."""
 
 import json
 from collections.abc import Iterator
@@ -12,12 +12,12 @@ from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def store(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[RedisStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        yield RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    if request.param == "memory":
+        yield RedisStore(StoreDouble())
         return
     with running(tmp_path / "nats") as url, opened(url, "endings") as records:
         yield RedisStore(records)

@@ -6,7 +6,7 @@ import re
 import subprocess
 import zipfile
 import zlib
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from itertools import takewhile
 from pathlib import Path
@@ -14,7 +14,7 @@ from time import monotonic, sleep
 from typing import Any, cast
 from urllib.parse import urlencode
 
-from scripts import ci_jobs, dep_manifest
+from scripts import ci_jobs, dep_manifest, dep_names
 from scripts.ci_budget import rate_limit
 from scripts.ci_test_plan import UnusableRecord, _api, _strings, _valid_test
 
@@ -25,6 +25,7 @@ PAGE_SIZE = 100
 PAGES = 5
 REQUESTS = 100
 POLL_SECONDS = 15
+TREE = "HEAD tree"
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 LEG = re.compile(r"\d+", re.ASCII)
 LEG_JOB = re.compile(rf"(?:unit|unit-selected) \(3\.12, ({LEG.pattern})\)", re.ASCII)
@@ -169,11 +170,13 @@ def _blocked(record: dict[str, Any]) -> set[str]:
     return _nodes(record["failed"]) | _nodes(record["flaky"])
 
 
-def _outcomes(record: dict[str, Any], changed: list[tuple[str, str | None, str | None]]) -> tuple[set[str], set[str]]:
-    hit, _ = cast(
-        "Callable[[dict[str, Any], list[tuple[str, str | None, str | None]]], tuple[set[str], str | None]]",
-        dep_manifest.invalidated,
-    )(record["manifest"], changed)
+def _outcomes(
+    record: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str], root: Path
+) -> tuple[set[str], set[str]]:
+    hit, cause = dep_manifest.invalidated(record["manifest"], changed)
+    if cause is None:
+        hit |= dep_names.readers(record["manifest"], changed, tree)
+        hit |= dep_manifest.relisted(record["manifest"], root, "HEAD")
     known = _nodes(record["manifest"]["tests"])
     valid = known - _nodes(hit)
     blocked = _blocked(record)
@@ -195,7 +198,9 @@ def _evaluate(
             unfetched |= _blocked(record)
         else:
             summary = {key: record[key] for key in ("run", "attempt", "commit", "head")}
-            usable.append((summary, *_outcomes(record, changed)))
+            if TREE not in cache:
+                cache[TREE] = dep_names.sources(Path(root), "HEAD")
+            usable.append((summary, *_outcomes(record, changed, cache[TREE], Path(root))))
     if missing:
         raise Barrier(f"commit {missing[0]} could not be fetched", unfetched.union(*(v for _, _, v in usable)))
     return usable

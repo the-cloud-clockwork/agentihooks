@@ -17,6 +17,17 @@ def log(*measures: dict) -> str:
     return "\n".join(["ledger load-gate: 1000 tasks", *(json.dumps(measure) for measure in measures), "done"])
 
 
+def bus_beside(checkout: Path, binary: Path) -> None:
+    """The scripts of this checkout, and a nats-server that only says where it would listen."""
+    server = binary / "nats-server"
+    server.write_text(
+        '#!/usr/bin/env bash\nwhile [[ "$1" != --ports_file_dir ]]; do shift; done\n'
+        'printf \'{"nats":["nats://127.0.0.1:1"]}\' > "$2/nats-server_$$.ports"\nexec sleep 60\n'
+    )
+    server.chmod(0o755)
+    (checkout / ".github").symlink_to(ROOT / ".github")
+
+
 def test_one_noisy_pair_cannot_turn_the_order_balanced_pair_ratio_red():
     pairs = [
         (BASE, {**BASE, "write_p50_s": 1.4, "busiest_cores": 0.7}),
@@ -156,6 +167,7 @@ def test_a_load_side_that_imports_the_other_checkout_fails_the_pair(tmp_path: Pa
     python = binary / "python"
     python.write_text('#!/usr/bin/env bash\n[[ "$1" != -c ]] || exec "$REAL_PYTHON" "$@"\necho "${PWD##*/} gate ran"\n')
     python.chmod(0o755)
+    bus_beside(workspace / "head", binary)
     env = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
     if other:
         env["PYTHONPATH"] = str(workspace / other)
@@ -321,11 +333,13 @@ def test_compare_runs_both_windows_together_and_fails_when_either_side_fails(tmp
         '[[ "$FAIL_SIDE" != "$side" ]]\n'
     )
     python.chmod(0o755)
+    bus_beside(workspace, binary)
     result = subprocess.run(
         ["bash", "-e", "-c", command],
         cwd=workspace,
         env={
             **os.environ,
+            "PATH": f"{binary}:{os.environ['PATH']}",
             "HOME": str(tmp_path),
             "GITHUB_WORKSPACE": str(workspace),
             "FAIL_SIDE": failed_side,
@@ -441,20 +455,21 @@ def test_the_load_job_runs_one_pair_together_and_only_the_head_gate_fails_it(tmp
         "  sleep 0.01\n"
         "done\n"
         '[[ -f "$GITHUB_WORKSPACE/load-evidence/base.started" && -f "$GITHUB_WORKSPACE/load-evidence/head.started" ]] || exit 21\n'
-        'echo "$side window ran $REDIS_URL"\n'
+        'echo "$side window ran $AGENTIHOOKS_HOME ${REDIS_URL-on no Redis}"\n'
         '[[ "$FAIL_SIDE" != "$side" ]]\n'
     )
     python.chmod(0o755)
+    bus_beside(workspace, binary)
+    settings = {"HOME": str(tmp_path), "GITHUB_WORKSPACE": str(workspace), "FAIL_SIDE": failed_side}
     result = subprocess.run(
         ["bash", "-e", "-c", command],
         cwd=workspace,
-        env={**os.environ, "HOME": str(tmp_path), "GITHUB_WORKSPACE": str(workspace), "FAIL_SIDE": failed_side},
+        env={**os.environ, **settings, "PATH": f"{binary}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,
         timeout=15,
     )
     assert (result.returncode == 0) is (failed_side != "head"), result.stdout + result.stderr
-    for database, side in enumerate(paired.SIDES, 1):
-        assert (workspace / f"load-evidence/{side}.log").read_text() == (
-            f"{side} window ran redis://127.0.0.1:6379/{database}\n"
-        )
+    for side in paired.SIDES:
+        home = workspace / "load-home" / side
+        assert (workspace / f"load-evidence/{side}.log").read_text() == f"{side} window ran {home} on no Redis\n"

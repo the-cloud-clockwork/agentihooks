@@ -2,9 +2,11 @@
   "id": "hives-table-lists-agents-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
-  "behaviour": "One read of the hives table lists the agents of each swarm once and gives the same rows; the next read lists them afresh.",
+  "behaviour": "One read of the hives table lists the agents of each swarm once and gives the same rows; the next read lists them afresh. The swarms and the pending admission count of each hive are asked for side by side, and the small records of all hives in one request, so one more hive costs at most one more store request.",
   "seam": "scripts.swarm_ledger.api.hives.view",
   "tests": [
-    "tests/swarm_ledger/test_hives_api.py::test_one_read_of_the_hives_table_lists_each_swarms_agents_once"
+    "tests/swarm_ledger/test_hives_api.py::test_one_read_of_the_hives_table_lists_each_swarms_agents_once",
+    "tests/swarm_ledger/test_hives_api.py::test_one_more_hive_costs_the_hives_table_at_most_one_more_store_request",
+    "tests/swarm_ledger/test_hives_api.py::test_the_hives_table_lists_the_swarms_side_by_side"
   ]
 }

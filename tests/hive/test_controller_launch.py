@@ -455,7 +455,7 @@ def test_a_local_machine_swarm_with_hive_placement_sends_eng_to_a_joined_hive_an
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    write_hive(setup, id="workstation", ui="yes", excluded=[])
+    write_hive(setup, id="workstation", ui="yes", excluded=[], master_login={"claude": "login"})
     config = setup.store.update(setup.config.slug, hive_placement=True)
     deployment = controller.deployment_for(config, {"AGENTIHOOKS_DEPLOYMENT": "local"})
     routed = RoutedRuntime(setup.herdr, RuntimeRouter([]))
@@ -477,7 +477,7 @@ def test_a_master_pinned_to_a_hive_is_placed_there_through_the_hive_runtime(setu
 
     setup.herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     for hive in ("first", "second"):
-        write_hive(setup, id=hive, ui="yes", excluded=[])
+        write_hive(setup, id=hive, ui="yes", excluded=[], master_login={"claude": "login"})
     pinned = {"id": "master", "hive": "second"}
     assert setup.launcher.select(setup.config, "master", {"id": "master"}).hive == "first"
     assert setup.launcher.select(setup.config, "master", pinned).hive == "second"
@@ -2378,9 +2378,8 @@ def test_wait_pruning_keeps_active_tasks_and_drops_removed_tasks(setup, state):
 
 
 def test_wait_record_retries_a_conflicting_writer(setup, monkeypatch):
-    from redis.exceptions import WatchError
-
     from scripts.hive import placement, placement_waits
+    from scripts.storage.errors import Changed
 
     pipeline = setup.store.redis.pipeline()
     execute = pipeline.execute
@@ -2390,7 +2389,7 @@ def test_wait_record_retries_a_conflicting_writer(setup, monkeypatch):
         attempts.append(True)
         if len(attempts) == 1:
             pipeline.reset()
-            raise WatchError()
+            raise Changed()
         return execute()
 
     monkeypatch.setattr(pipeline, "execute", conflict_once)
@@ -2460,7 +2459,7 @@ def test_controller_records_the_remote_control_a_joined_hive_acknowledged(setup)
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
-    off = {"state": "off", "detail": "subscription token fallback"}
+    off = {"state": "off", "detail": "gateway"}
     metadata = {"pane_id": "pane", "profile_decision": {"pid": 12}, "remote_control": off}
     setup.launcher.orders.finish(order, Ack("live", target, "", metadata))
     result = setup.launcher.wait(order)

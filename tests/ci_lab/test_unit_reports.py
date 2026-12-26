@@ -15,6 +15,7 @@ import pytest
 from scripts.ci_lab import checks, metrics, outcomes, scheduler, unit_reports
 from scripts.ci_lab.objects import unit_path, upload_path
 from scripts.ci_lab.retry import Policy
+from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
 from tests.ci_lab.test_scheduler import HEAD_A, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
@@ -113,6 +114,35 @@ def test_a_green_check_counts_its_units_and_lists_none(lab: Callable[..., Run]) 
 
 
 @pytest.mark.feature("lab-check-lists-failed-units")
+def test_a_green_check_names_each_unit_that_passed_only_on_its_retry_and_links_its_report(
+    lab: Callable[..., Run],
+) -> None:
+    retried, clean, known = unit(1, "test"), unit(2, "test"), unit(3, "test")
+    run = opened(lab, retried, clean, known)
+    run.store.put(Verdict(known.kind, known.key, True, True, 1.0), {"flaky": True}, b"")
+    with served(run):
+        run.tick(1000)
+        reports = {
+            scheduler.job_id(HEAD_A, retried): {"seconds": 1.0, "flaky": True, "planted": "retry"},
+            scheduler.job_id(HEAD_A, clean): {"seconds": 1.0, "flaky": False},
+        }
+        while grants := run.lease():
+            run.finish(grants[0], outcomes.PASSED, reports[grants[0].job])
+        run.tick(1100)
+
+        for gate in ("lint", scheduler.REQUIRED):
+            shown = summary(run, gate)
+            assert "Units: 0 failed, 0 lost, 3 passed\n" in shown
+            assert shown.count("- passed only on its retry test `") == 2
+            assert f"- passed only on its retry test `{retried.key}`: [report](" in shown
+            assert f"- passed only on its retry test `{known.key}`: [report](" in shown
+            assert clean.key not in shown
+            first, _ = (json.loads(answered(url)) for url in LINK.findall(shown))
+            assert first["report"]["planted"] == "retry"
+    assert run.grade(HEAD_A).conclusion == "success"
+
+
+@pytest.mark.feature("lab-check-lists-failed-units")
 @pytest.mark.parametrize("budget", [checks.CHECK_RUN_BUDGET, checks.DISPATCH_BUDGET])
 def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_unit(
     lab: Callable[..., Run], budget: checks.Budget
@@ -127,7 +157,7 @@ def test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_un
         shown = checks.render(output, budget)["summary"]
         assert budget.size(shown) <= budget.summary
         assert shown.count("- failed static ") == shown.count("/report.json)\n") > 10
-        page = answered(re.findall(r"All 500 failed and lost units: (\S+)", shown)[0])
+        page = answered(re.findall(r"All 500 failed, lost and retried units: (\S+)", shown)[0])
     assert all(f"`{item.key}`" in page for item in units)
     assert "Units: 500 failed, 0 lost, 0 passed\n" in page
 

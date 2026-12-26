@@ -32,6 +32,7 @@ LIVE = {
     "AGENTIHOOKS_BUS_SCOPED": "1",
     "AGENTIHOOKS_BUS_SWARMS": NORMAL,
     "AGENTIHOOKS_BUS_REPLICAS": "3",
+    "AGENTIHOOKS_BUS_COPIED_STORES": "inbox",
     "AGENTIHOOKS_SWARM_STORE_CREATE": "1",
     "AGENTIHOOKS_STATE_BACKEND": "bus",
     "AGENTIHOOKS_STATE_BUS_BUCKETS": "names",
@@ -112,15 +113,16 @@ def test_a_proof_that_names_no_credentials_gets_none_of_the_live_ones(tmp_path: 
 
 
 @pytest.mark.feature("proof-session-own-store")
-def test_a_proof_on_its_own_redis_is_not_moved_to_the_live_records(tmp_path: Path) -> None:
-    from scripts.events.config import on_records
-    from scripts.swarm.store import redis_url
-
-    live = {**LIVE, "AGENTIHOOKS_DEPLOYMENT": "hub", "AGENTIHOOKS_HIVE_REDIS_URL": "redis://live:6379/0"}
-    seen = _shown(_home(tmp_path, live), {"AGENTIHOOKS_SWARM_REDIS_URL": OWN_REDIS}, PROOF)
-    assert not on_records(seen)
-    assert redis_url(seen) == OWN_REDIS
-    assert (seen["AGENTIHOOKS_BUS_URL"], seen["REDIS_URL"], seen["AGENTIHOOKS_STATE_BACKEND"]) == ("", "", "")
+def test_a_proof_on_records_carries_no_redis_address(tmp_path: Path) -> None:
+    named = {
+        "AGENTIHOOKS_SWARM_STORE": "records",
+        "AGENTIHOOKS_BUS": "nats",
+        "AGENTIHOOKS_BUS_URL": OWN_NATS,
+        "AGENTIHOOKS_SWARM_REDIS_URL": OWN_REDIS,
+    }
+    seen = _shown(_home(tmp_path, LIVE), named, PROOF)
+    assert (seen["AGENTIHOOKS_SWARM_STORE"], seen["AGENTIHOOKS_BUS_URL"]) == ("records", OWN_NATS)
+    assert (seen["AGENTIHOOKS_SWARM_REDIS_URL"], seen["REDIS_URL"]) == ("", "")
 
 
 @pytest.mark.feature("proof-session-own-store")
@@ -141,7 +143,8 @@ def test_a_normal_swarm_session_takes_the_env_files_as_before(tmp_path: Path) ->
         ({}, "AGENTIHOOKS_BUS_URL"),
         ({"AGENTIHOOKS_BUS": "nats"}, "AGENTIHOOKS_BUS_URL"),
         ({"AGENTIHOOKS_BUS_URL": OWN_NATS}, "AGENTIHOOKS_BUS"),
-        ({"AGENTIHOOKS_SWARM_STORE": "redis", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": OWN_NATS}, "REDIS_URL"),
+        ({"AGENTIHOOKS_SWARM_STORE": "redis", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": OWN_NATS}, "2.17.1581"),
+        ({"AGENTIHOOKS_SWARM_REDIS_URL": OWN_REDIS}, "2.17.1581"),
         (
             {
                 "AGENTIHOOKS_BUS": "nats",

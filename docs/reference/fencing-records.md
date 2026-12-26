@@ -212,8 +212,6 @@ pull request's changelog fragment, `changelog.d/engineer-323133-4900.md`.
   section, so its batch grows with the section.
 - Archive rows are revision checked only when `fencing.replace` writes them.
 - Reads of a migrated swarm still load the old document entry to find `moved_to`.
-- `python -m scripts.swarm.redis_commands` does not list the `fence:` keys; see the
-  [Redis command map](redis-command-map.md).
 
 ## Tests
 

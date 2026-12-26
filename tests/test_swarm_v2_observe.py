@@ -416,11 +416,11 @@ class Contended:
         return getattr(self.pipe, name)
 
     def execute(self) -> list[object]:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         if self.pipe.watching and self.failures:
             self.failures.pop()
-            raise WatchError("changed")
+            raise Changed("changed")
         return self.pipe.execute()
 
 

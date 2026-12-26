@@ -33,7 +33,7 @@ RELAY = "*/20 * * * *"
 YEARLY = "10 0 2 12 *"
 BY_HAND = {YEARLY: "America/New_York", RELAY: "UTC"}
 CLASSES = sorted([*BY_HAND, *(cron.expression for cron in seat_crons.CRONS)])
-HOMED = {seat_crons.EMAIL_CHECK}
+REWORDED = {seat_crons.EMAIL_CHECK}
 Row = dict[str, Any]
 Step = Callable[[int, Callable[[], None]], None]
 
@@ -327,13 +327,16 @@ def test_a_master_that_joins_from_another_home_keeps_the_slots_whose_texts_it_re
     world.sleep_past_every_due()
     if left != "overdue":
         _kill(world, monkeypatch, 3, accepted=left == "accepted")
+    for expression in REWORDED:
+        world.swarm.update(world.rows()[expression]["id"], lambda row: row.update(payload="an older text"))
     old, claimed = world.rows(), world.claimed()
 
     world.ensure(tmp_path / "other")
 
     new = world.rows()
-    assert {expression for expression in CLASSES if new[expression]["payload"] != old[expression]["payload"]} == HOMED
-    assert {expression for expression in CLASSES if new[expression]["id"] != old[expression]["id"]} == HOMED
+    changed = {expression for expression in CLASSES if new[expression]["payload"] != old[expression]["payload"]}
+    assert changed == REWORDED
+    assert {expression for expression in CLASSES if new[expression]["id"] != old[expression]["id"]} == REWORDED
     assert {key: (row["state"], row["due"]) for key, row in new.items() if row["state"] == "active"} == {
         key: (row["state"], row["due"]) for key, row in old.items() if row["state"] == "active"
     }

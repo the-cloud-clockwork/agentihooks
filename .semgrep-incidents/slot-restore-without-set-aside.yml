@@ -1,0 +1,22 @@
+rules:
+  - id: slot-restore-without-set-aside
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A start that restores a stored login into a slot without asking who runs inside it and without setting an older
+      copy aside leaves a copied profile in the slot, as found on the workstation on 26 December, or writes under a
+      running session. Under the slot lock return while login._inside finds somebody, then call login._aside before
+      login.restore.
+    paths:
+      include:
+        - /scripts/routing/claude_ai.py
+        - slot-restore-without-set-aside.py
+    patterns:
+      - pattern: $LOGIN.restore(...)
+      - pattern-not-inside: |
+          with $LOCK as $FOLDER:
+              if $LOGIN._inside(...):
+                  return
+              ...
+              $LOGIN._aside(...)
+              ...

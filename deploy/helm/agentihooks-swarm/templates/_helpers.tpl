@@ -95,20 +95,65 @@ true
 {{- end -}}
 {{- end -}}
 
-{{- define "swarm.recordsEnv" -}}
-{{- $old := printf "%s-redis" (include "swarm.fullname" .) -}}
-{{- if lookup "apps/v1" "StatefulSet" .Release.Namespace $old }}
+{{- define "swarm.storeEnv" -}}
+{{- $values := .root.Values -}}
+{{- $named := include "swarm.store" .root -}}
+{{- $old := printf "%s-redis" (include "swarm.fullname" .root) -}}
+{{- if and (not $named) (lookup "apps/v1" "StatefulSet" .root.Release.Namespace $old) }}
 {{- fail (printf "this release keeps its keys in Redis: move them with release 2.17.1581, the last one that carries python -m scripts.inbox.records_move, as docs/getting-started/kubernetes-quick-start.md says, delete the StatefulSet %s, then upgrade" $old) }}
 {{- end }}
-{{- $own := splitList "," (include "swarm.ownNames" (append (.sets | default list) .Values.secretEnv)) -}}
-{{- $url := (.Values.controller.env | default dict).AGENTIHOOKS_BUS_URL | default (include "swarm.busUrl" .) -}}
-{{- $url = required "with no store named the swarm keeps its keys in NATS: enable nats, or set hub.bus.url to one" $url -}}
-{{- $defaults := dict "AGENTIHOOKS_SWARM_STORE" "records" "AGENTIHOOKS_SWARM_STORE_CREATE" "1" -}}
-{{- $defaults = merge $defaults (dict "AGENTIHOOKS_BUS" "nats" "AGENTIHOOKS_BUS_URL" $url) -}}
-{{- range $name, $value := $defaults }}
+{{- if or (contains "@" (toString $values.hub.bus.url)) (regexMatch "\"AGENTIHOOKS_BUS_(URL\":\"[^\"]*@|CREDENTIALS\":\"-----BEGIN )" (toJson $values)) }}
+{{- fail "a NATS login typed into the values would stand in every pod: keep it in a Secret and name that in controller.secretEnv, as AGENTIHOOKS_BUS_URL or AGENTIHOOKS_BUS_CREDENTIALS" }}
+{{- end }}
+{{- $plain := .plain -}}
+{{- $address := "AGENTIHOOKS_BUS_URL" -}}
+{{- $login := "AGENTIHOOKS_BUS_CREDENTIALS" -}}
+{{- $env := $values.controller.env | default dict -}}
+{{- $rows := dict -}}
+{{- if not $named }}{{ $_ := set $rows "AGENTIHOOKS_SWARM_STORE_CREATE" "1" }}{{ end -}}
+{{- if or (not $named) (not $values.envFromSecrets) -}}
+{{- $_ := set $rows "AGENTIHOOKS_BUS" "nats" -}}
+{{- with include "swarm.busUrl" .root }}{{ $_ := set $rows $address . }}{{ end -}}
+{{- end -}}
+{{- $held := dict -}}
+{{- range concat ($values.secretEnv | default list) ($values.controller.secretEnv | default list) -}}
+{{- if and (hasPrefix "AGENTIHOOKS_BUS" .name) (not (hasKey $env .name)) -}}
+{{- $_ := set $held .name . -}}
+{{- $_ := unset $rows .name -}}
+{{- end -}}
+{{- end -}}
+{{- range $name, $value := $env -}}
+{{- if or (eq $name $address) (and (hasPrefix "AGENTIHOOKS_BUS" $name) (not $plain)) }}{{ $_ := set $rows $name $value }}{{ end -}}
+{{- end -}}
+{{- $sets := .sets | default list -}}
+{{- $own := splitList "," (include "swarm.ownNames" $sets) -}}
+{{- if has $address $own -}}
+{{- $mine := "" -}}
+{{- range $sets }}{{ if kindIs "map" . }}{{ $mine = get . $address | default $mine }}{{ end }}{{ end -}}
+{{- if or (not $mine) (ne (toString $mine) (toString (get $rows $address))) -}}
+{{- $_ := unset $rows $login -}}
+{{- $_ := unset $held $login -}}
+{{- end -}}
+{{- end -}}
+{{- if not .bare }}{{ $own = concat $own (splitList "," (include "swarm.ownNames" (list $values.secretEnv))) }}{{ end -}}
+{{- if not (or $named (hasKey $rows $address) (hasKey $held $address) (has $address $own)) }}
+{{- fail "with no store named the swarm keeps its keys in NATS: enable nats, or set hub.bus.url to one" }}
+{{- end }}
+{{- if not (and $plain $named) }}
+{{- if not (has "AGENTIHOOKS_SWARM_STORE" $own) }}
+- name: AGENTIHOOKS_SWARM_STORE
+  value: {{ $named | default "records" | quote }}
+{{- end }}
+{{- range $name, $value := $rows }}
 {{- if not (has $name $own) }}
 - name: {{ $name }}
   value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- range $name, $entry := $held }}
+{{- if not (or $plain (has $name $own)) }}
+{{- include "swarm.secretKeyEnv" (list $entry) }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end -}}
@@ -129,24 +174,6 @@ true
 
 {{- define "swarm.store" -}}
 {{- get (.Values.controller.env | default dict) "AGENTIHOOKS_SWARM_STORE" -}}
-{{- end -}}
-
-{{- define "swarm.controllerStoreEnv" -}}
-{{- with include "swarm.store" . }}
-- name: AGENTIHOOKS_SWARM_STORE
-  value: {{ . | quote }}
-{{- range $name, $value := $.Values.controller.env }}
-{{- if hasPrefix "AGENTIHOOKS_BUS" $name }}
-- name: {{ $name }}
-  value: {{ $value | quote }}
-{{- end }}
-{{- end }}
-{{- range $.Values.controller.secretEnv }}
-{{- if hasPrefix "AGENTIHOOKS_BUS" .name }}
-{{- include "swarm.secretKeyEnv" (list .) }}
-{{- end }}
-{{- end }}
-{{- end }}
 {{- end -}}
 
 {{- define "swarm.stateBusBuckets" -}}
@@ -183,6 +210,7 @@ true
 
 {{- define "swarm.env" -}}
 {{- $sets := .sets -}}
+{{- $plain := .plain -}}
 {{- with .root -}}
 - name: AGENTIHOOKS_DEPLOYMENT
   value: {{ .Values.deployment | quote }}
@@ -201,9 +229,7 @@ true
 - name: AGENTIHOOKS_HIVE_WRITE_LEAD
   value: {{ . | quote }}
 {{- end }}
-{{- if include "swarm.onDefaultStore" . }}
-{{- include "swarm.recordsEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "sets" $sets) }}
-{{- end }}
+{{- include "swarm.storeEnv" (dict "root" . "sets" $sets "plain" $plain) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}
   valueFrom:

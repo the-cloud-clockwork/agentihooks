@@ -3,10 +3,10 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from redis.exceptions import WatchError
 
 import scripts.swarm_v2.registry as registry
 from hooks.proc import Process
+from scripts.storage.errors import Changed
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2.auth_context import GrantRefused
 from scripts.swarm_v2.registry import CLOSED, LIVE, SUSPECT, FleetRegistry, Scope, Session
@@ -56,7 +56,7 @@ class Flaky:
         def execute():
             if self.failures:
                 self.failures -= 1
-                raise WatchError
+                raise Changed
             return real()
 
         pipe.execute = execute

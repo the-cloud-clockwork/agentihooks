@@ -36,7 +36,7 @@ spec:
           {{- include "swarm.containerSecurity" . | nindent 10 }}
           command: [python, -m, scripts.auth, serve, --host, 0.0.0.0, --port, {{ $auth.port | quote }}]
           env:
-            {{- include "swarm.env" (dict "root" . "sets" (list $auth.env $auth.secretEnv)) | nindent 12 }}
+            {{- include "swarm.env" (dict "root" . "sets" (list $auth.env $auth.secretEnv) "plain" true) | nindent 12 }}
             - name: AGENTIHOOKS_AUTH_LEGACY
               value: {{ $auth.legacy | quote }}
             {{- include "swarm.extraEnv" $auth.env | nindent 12 }}

@@ -172,11 +172,11 @@ def test_the_drill_retires_the_front_door_master_and_records_a_login_successor_f
 
 
 @pytest.mark.feature("master-drill")
-def test_a_successor_on_the_token_fallback_is_recorded_without_a_recovery(rig: SimpleNamespace) -> None:
-    rig.runtime.placement = "fallback"
+def test_a_successor_off_the_login_is_recorded_without_a_recovery(rig: SimpleNamespace) -> None:
+    rig.runtime.route = "subscription"
     record = master_drill.run(drill(rig))
     assert (record["seated_minute"], record["successor"]) == (10, successor(rig).name)
-    assert (record["route"], record["recovered"]) == ("token fallback", False)
+    assert (record["route"], record["recovered"]) == ("", False)
 
 
 @pytest.mark.feature("master-drill")

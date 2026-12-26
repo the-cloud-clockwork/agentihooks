@@ -15,8 +15,7 @@ from scripts.swarm.store import PREFIX
 from scripts.tick.deadline import Deadline
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.tick.ports.contracts import SourceControl
     from scripts.tick.ports.source_control import WorkflowRun
@@ -34,7 +33,7 @@ def key(slug: str) -> str:
     return ":".join((PREFIX, slug, "ci-speed"))
 
 
-def get(redis: Redis, slug: str) -> dict | None:
+def get(redis: StoreClient, slug: str) -> dict | None:
     raw = redis.get(key(slug))
     return json.loads(raw) if raw else None
 

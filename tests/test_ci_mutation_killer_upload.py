@@ -13,19 +13,18 @@ import pytest
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import seed_measured_shard
 from scripts.ci_mutation.stats import SharedStats
-from tests.helpers.workflow_yaml import load_yaml
+from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parents[1]
 RESTORE = "Restore the tests that killed this branch's earlier mutants"
 MUTATE = "Mutate dispatched Python files"
 STORE = ".mutation-stats/killers"
 
 
 def steps(job: str) -> list[dict[str, Any]]:
-    """Return the steps of a job of the Tests workflow from the restore of the store on."""
-    found = cast("list[dict[str, Any]]", load_yaml(ROOT / ".github/workflows/test.yml")["jobs"][job]["steps"])
+    """Return the steps of a job of the mutation run from the restore of the store on."""
+    found = cast("list[dict[str, Any]]", mutation_run.jobs()[job]["steps"])
     return found[[step.get("name") for step in found].index(RESTORE) :]
 
 

@@ -218,17 +218,16 @@ def failing_store(error: Exception, after_s: float = 0.0) -> Any:
 
 
 def slow_store(message: str) -> Any:
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent as RedisTimeout
 
     return failing_store(RedisTimeout(message), after_s=0.02)
 
 
 @pytest.mark.feature("join-check-small-read")
-@pytest.mark.parametrize("error", ["TimeoutError", "ConnectionError", "NoPermissionError"])
+@pytest.mark.parametrize("error", ["StoreSilent", "StoreGone", "NotPermitted"])
 def test_a_store_that_does_not_answer_and_a_login_that_may_not_read_fail_the_status_check(error: str) -> None:
-    from redis import exceptions
-
     from scripts.hive import join_checks
+    from scripts.storage import errors as exceptions
 
     checks = join_checks.redis_checks(failing_store(getattr(exceptions, error)("refused")), "sw", "execution")
 
@@ -260,7 +259,7 @@ def test_a_store_read_that_times_out_names_the_timeout_and_its_duration(monkeypa
     reason = checks["errors"]["redis_status"]
     assert reason["duration_ms"] >= 20
     assert {**reason, "duration_ms": 0} == {
-        "error": "TimeoutError",
+        "error": "StoreSilent",
         "status": None,
         "message": "Timeout reading from socket [REDACTED:AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL]",
         "duration_ms": 0,
@@ -286,5 +285,5 @@ def test_startup_keeps_store_and_ledger_errors_together(monkeypatch: pytest.Monk
     checks = join_checks.startup(slow_store("Timeout reading from socket"), report)
 
     assert set(checks["errors"]) == {"redis_status", "ledger_write"}
-    assert checks["errors"]["redis_status"]["error"] == "TimeoutError"
+    assert checks["errors"]["redis_status"]["error"] == "StoreSilent"
     assert checks["errors"]["ledger_write"] == refused

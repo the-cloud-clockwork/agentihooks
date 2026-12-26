@@ -26,8 +26,14 @@ PLACE = "https://swarm-brain-mcp.example.test/mcp"
 DIRECT = {"type": "http", "url": "https://brain.example.test/mcp", "headers": {"X-API-Key": "${BRAIN_TEST_KEY}"}}
 CONNECTOR = """
 import os
+import sys
 
 from fastmcp import FastMCP
+
+from hooks.mcp import _current
+
+sys.modules["scripts.fake_brain"] = sys.modules[__name__]
+_current.STARTED = float("inf")
 
 
 class Brain:
@@ -58,6 +64,7 @@ class Mounted(Brain):
 def connector():
     return Brain() if os.environ["FAKE_BRAIN"] == "off" else Mounted()
 """
+LOG = "asked.log"
 Serve = Callable[[str], None]
 
 
@@ -68,6 +75,7 @@ def _free_port() -> int:
 
 
 def _start(folder: Path, mode: str) -> tuple[subprocess.Popen[bytes], int]:
+    """A shared server that never restarts on changed code: its connector ends that watch for every mode."""
     package, state, port = folder / "package", folder / f"state-{mode}", _free_port()
     state.mkdir()
     dropped = ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_SWARM_BRAIN")
@@ -82,6 +90,7 @@ def _start(folder: Path, mode: str) -> tuple[subprocess.Popen[bytes], int]:
         "MCP_PORT": str(port),
         "FAKE_BRAIN": mode,
         "FAKE_BRAIN_PLACE": PLACE,
+        "CLAUDE_HOOK_LOG_FILE": str(folder / LOG),
     }
     log = folder / f"{mode}.log"
     with log.open("wb") as out:
@@ -96,9 +105,14 @@ def _start(folder: Path, mode: str) -> tuple[subprocess.Popen[bytes], int]:
 
 
 @pytest.fixture(scope="module")
-def ports(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[str], int]]:
+def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """What the shared servers of this module run from, and the one log they and the renders write."""
+    return tmp_path_factory.mktemp("shared-server")
+
+
+@pytest.fixture(scope="module")
+def ports(folder: Path) -> Iterator[Callable[[str], int]]:
     """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away."""
-    folder = tmp_path_factory.mktemp("shared-server")
     _write(folder / "package" / "fake_brain.py", CONNECTOR)
     info = folder / "package" / "fake_brain-1.0.dist-info"
     _write(info / "METADATA", "Metadata-Version: 2.1\nName: fake-brain\nVersion: 1.0\n")
@@ -117,8 +131,9 @@ def ports(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[str], 
 
 
 @pytest.fixture
-def serve(ports: Callable[[str], int], monkeypatch: pytest.MonkeyPatch) -> Serve:
+def serve(ports: Callable[[str], int], folder: Path, monkeypatch: pytest.MonkeyPatch) -> Serve:
     """Point the renders at the shared server of this mode; "down" is a port nobody listens on."""
+    monkeypatch.setattr("hooks.common.LOG_FILE", str(folder / LOG))
     monkeypatch.setenv("MCP_HOST", "127.0.0.1")
     monkeypatch.setenv("BRAIN_TEST_KEY", "k-test")
 
@@ -157,6 +172,16 @@ def _servers(target: str, home: Path | None = None) -> dict[str, Any]:
         return tomllib.loads((out / "config.toml").read_text())["mcp_servers"]
     file = {"claude": ".claude.json", "copilot": "mcp-config.json"}[target]
     return json.loads((out / file).read_text())["mcpServers"]
+
+
+def _without_direct_brain(target: str, home: Path | None = None) -> dict[str, Any]:
+    """The servers of a home the proxy serves; one that kept the direct brain fails with what was logged last."""
+    from hooks import common
+
+    servers, log = _servers(target, home), Path(common.LOG_FILE)
+    said = log.read_text().splitlines()[-10:] if log.is_file() else ["nothing was logged"]
+    assert "agentibrain" not in servers, "\n".join(["the direct brain stayed:", *said])
+    return servers
 
 
 def _bind(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], mcp: str) -> None:
@@ -228,15 +253,22 @@ def test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to(
         assert _servers(target)["agentibrain"]["url"] == "https://other-brain.example.test/mcp"
 
     _bind(monkeypatch, world, PLACE)
-    claude = _servers("claude")
-    assert "agentibrain" not in claude
-    assert set(claude["agentihooks"]) == {"type", "url", "headers"}
-    codex = _servers("codex")
-    assert "agentibrain" not in codex
-    assert codex["agentihooks"]["tools"] == {
+    assert set(_without_direct_brain("claude")["agentihooks"]) == {"type", "url", "headers"}
+    assert _without_direct_brain("codex")["agentihooks"]["tools"] == {
         "brain_brain_ingest": {"approval_mode": "approve"},
         "brain_kb_search": {"approval_mode": "approve"},
     }
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_bound_launch_is_answered_after_another_test_linked_a_file_the_server_loaded(
+    brain: dict[str, Path], world: dict[str, Any], serve: Serve, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve("on")
+    os.link(folder / "package" / "fake_brain.py", folder / "linked.py")
+    _bind(monkeypatch, world, PLACE)
+
+    _without_direct_brain("claude")
 
 
 @pytest.mark.feature("brain-server-once-per-home")

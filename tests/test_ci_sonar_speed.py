@@ -721,7 +721,6 @@ def test_setup_and_evidence_upload_overlap_existing_waits() -> None:
         "Hold the Delivery L2 conditions",
     ]
     assert [names.index(name) for name in order] == sorted(names.index(name) for name in order)
-    assert "Check dev still points at this commit" not in names
     wait = _step("Wait for the coverage merge")
     assert wait["if"] == "always() && needs.select.outputs.scope != 'none'"
     assert wait["timeout-minutes"] == 5

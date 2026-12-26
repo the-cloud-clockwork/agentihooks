@@ -1,0 +1,33 @@
+{
+  "id": "slave-on-master-login",
+  "origin": "operator",
+  "operator_words": "Now every master every fucking master will ways have an slave agent running with it. Master 1 will have its slave 1 master 2 its slave 2 and so own mandatory running in the same quota where their masters run.",
+  "ordered_at": "2026-12-10",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat",
+  "behaviour": "A Claude slave is placed, started and resumed only on the stored claude ai login its live master runs on, with that login slot named and no claim on it, whatever the worker line of that account says. When that login is not stored on the hive, rejected, at the master floor or its master names no account, the slave waits with the reason and takes no other account and no token. The early placement check asks for the same login. A dead slave does not reopen on an account its master left. A slave launch counts as a master seat in the account admission. A Codex slave keeps its token slot, and a running slave is never restarted for this.",
+  "seam": "HiveLaunch.select for the slave lane, HerdrRuntime.spawn and resume through swarm.slave_login, swarm.resume.blocker and launch_admission",
+  "tests": [
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_is_placed_on_the_login_of_its_master_while_workers_are_refused_there",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_waits_with_the_reason_and_takes_no_other_account",
+    "tests/hive/test_slave_on_master_login.py::test_a_codex_slave_keeps_its_token_slot",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_starts_on_the_slot_of_its_masters_login",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_is_refused_where_its_masters_login_is_missing_or_drained",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_resumes_on_the_slot_of_its_masters_login",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_reopens_only_while_its_login_is_stored_and_open",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_does_not_reopen_on_an_account_its_master_left",
+    "tests/hive/test_slave_on_master_login.py::test_the_early_check_asks_for_the_login_of_the_live_master",
+    "tests/hive/test_slave_on_master_login.py::test_the_live_check_names_a_slave_off_the_login_of_its_master",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_with_no_assignment_waits_and_says_it_has_no_account",
+    "tests/hive/test_slave_on_master_login.py::test_the_live_check_command_prints_what_it_found_and_fails_on_it",
+    "tests/hive/test_slave_on_master_login.py::test_a_placed_slave_carries_the_login_its_profile_and_the_checkout_of_its_hive",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_whose_assignment_names_no_harness_leaves_it_undecided",
+    "tests/hive/test_slave_on_master_login.py::test_a_restore_keeps_a_slave_closed_whose_master_moved",
+    "tests/hive/test_slave_on_master_login.py::test_an_outage_never_resumes_a_slave_whose_master_moved"
+  ],
+  "semgrep_rule": "feature-slave-on-master-login",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.slave_login"
+  ]
+}

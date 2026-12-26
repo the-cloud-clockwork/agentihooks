@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.claude_login import _parser as claude_login_parser
 from scripts.forge.cli import parse as forge_parse
 from scripts.inbox.cli import build_parser as msg_parser
 from scripts.review.cli import parser as review_parser
@@ -53,6 +54,7 @@ PARSERS["ledger"] = PARSERS["api"] = lambda argv: ledger_parser().parse_args(arg
 PARSERS["seat"] = lambda argv: seat_parser().parse_args(argv)
 PARSERS["forge"] = lambda argv: forge_parse(argv)
 PARSERS["review"] = lambda argv: review_parser().parse_args(argv)
+PARSERS["claude"] = lambda argv: claude_login_parser().parse_args(argv[argv.index("login") + 1 :])
 
 
 def _skill(role: str) -> Path:

@@ -1,4 +1,4 @@
-"""An exit returns its claim the same on Redis, by the script, and on NATS records, by the step."""
+"""An exit returns its claim the same in memory, by the double, and on NATS records, by the step."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,12 +19,12 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def client(request: pytest.FixtureRequest) -> Iterator[Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        yield fakeredis.FakeRedis(decode_responses=True)
+    if request.param == "memory":
+        yield StoreDouble()
         return
     with opened(request.getfixturevalue("url"), "exits") as records:
         yield records

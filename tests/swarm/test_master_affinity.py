@@ -313,7 +313,9 @@ def test_a_handoff_successor_launches_on_the_desired_harness_with_the_original_p
     assert argv[argv.index("--agent") + 1] == new and placed.harness == new
     assert (placed.route_kind, placed.choice) == (kind, choice)
     assert argv[argv.index("--profile") + 1] == "master-overlay"
-    assert argv[-len(FRONTIER[new]) :] == FRONTIER[new]
+    passed = argv[argv.index("--") + 1 :]
+    assert passed[-len(FRONTIER[new]) :] == FRONTIER[new]
+    assert passed[:2] == (["--route", "claude-ai"] if new == "claude" else FRONTIER[new][:2])
 
 
 def test_quota_share_routing_never_moves_a_master_off_its_affinity(tmp_path, monkeypatch):

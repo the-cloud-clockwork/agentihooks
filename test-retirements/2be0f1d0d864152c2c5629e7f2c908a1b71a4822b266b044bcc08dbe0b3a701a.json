@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_budget.py::test_a_collected_mutation_plan_inside_its_budget_reports_ok_and_a_slow_one_over[05:31-over]": {
+    "reader": "Standards reader",
+    "reason": "The collected mutation-plan budget path was removed with the Tests mutation jobs."
+  }
+}

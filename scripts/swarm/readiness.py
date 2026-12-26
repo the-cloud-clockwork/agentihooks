@@ -5,7 +5,7 @@ An offer's id carries the task's claim generation, so the bus drops a repeat onl
 
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
@@ -30,7 +30,6 @@ UNFIT_NAK_MS = 5_000
 ORDERED = claim_order.ORDERED
 REST = claim_order.REST
 FOLLOWUP = claim_order.FOLLOWUP
-LAST: tuple[int, ...] = (FOLLOWUP + 1,)
 
 
 Classes = claim_order.Priority
@@ -254,28 +253,56 @@ def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     return [offer(task, view, now_ms) for _, task in focus_budget.ordered(ready, focus, band, unfocused)]
 
 
-def publish(bus: Bus, view: Snapshot, now_ms: int, policy: QueuePolicy = QueuePolicy()) -> list[str]:
+def publish(
+    bus: Bus,
+    view: Snapshot,
+    now_ms: int,
+    policy: QueuePolicy = QueuePolicy(),
+    clock: Callable[[], int] | None = None,
+) -> list[str]:
     """Opens every lane queue first, so a hive polling a lane with no offer yet finds its stream provisioned, and
     withdraws the stale offers there before the fresh ones join them; an offer still queued is not offered again, so
     one that waits past the dedupe window stays a single copy, unless it waits ``behind`` an offer the hub would offer
-    before it, when it is withdrawn and offered again after it."""
+    before it, when it is taken off the line and offered again after it. An offer carries the time ``clock`` reads as
+    it is placed, since its age counts from there and a slow pass places it long after ``now_ms``."""
     events = offers(view, now_ms)
-    offered = {event.id for event in events}
     lanes = dict.fromkeys([*LANES, *(event.data["lane"] for event in events)])
     queues = {lane: bus.queue(queue_name(view.slug, lane), policy) for lane in lanes}
-    queued: set[str] = set()
+    placed: set[str] = set()
     for lane, queue in queues.items():
-        kept = _sweep(queue, view)
-        ids = {event.id for event in kept}
-        fresh = [event for event in events if event.data["lane"] == lane and event.id not in ids]
-        if moving := behind(kept, fresh, view, now_ms) & offered:
-            queue.withdraw(lambda event: event.id in moving)
-        queued |= ids - moving
-    placed = []
-    for event in events:
-        if event.id not in queued and queues[event.data["lane"]].offer(event):
-            placed.append(event.id)
-    return placed
+        placed |= _line_up(queue, [event for event in events if event.data["lane"] == lane], view, now_ms, clock)
+    return [event.id for event in events if event.id in placed]
+
+
+def _line_up(
+    queue: WorkQueue, rest: list[Envelope], view: Snapshot, now_ms: int, clock: Callable[[], int] | None
+) -> set[str]:
+    """Places one lane's offers, given in the order the hub offers them, and returns the ids placed. The fresh offers
+    ahead of the first one to move go out before anything moves, so one the bus refuses moves nothing. A young offer a
+    hive holds stays, so no second hive gets it."""
+    kept = _sweep(queue, view)
+    waiting = {event.id for event in kept}
+    placed: list[Envelope] = []
+
+    def place(event: Envelope, copy: str = "") -> bool:
+        stamped = replace(event, time=clock()) if clock else event
+        if taken := queue.offer(stamped, copy):
+            placed.append(stamped)
+        return taken
+
+    moving = behind(kept, placed, view, now_ms)
+    while rest and rest[0].id not in moving:
+        event, *rest = rest
+        if event.id not in waiting and place(event):
+            moving = behind(kept, placed, view, now_ms)
+    if rest:
+        fresh = [event for event in rest if event.id not in waiting]
+        moving = behind(kept, [*placed, *fresh], view, now_ms) & {event.id for event in rest}
+        copies = queue.recall(lambda event, held: event.id in moving and not (held and _young(event, now_ms)))
+        for event in rest:
+            if event.id in copies or event.id not in waiting:
+                place(event, copies.get(event.id, ""))
+    return {event.id for event in placed}
 
 
 def _sweep(queue: WorkQueue, view: Snapshot) -> list[Envelope]:
@@ -289,32 +316,36 @@ def _sweep(queue: WorkQueue, view: Snapshot) -> list[Envelope]:
         return False
 
     queue.withdraw(swept)
-    return kept
+    return kept[::-1]
 
 
 def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: int) -> set[str]:
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
-    about to be offered, and are at least one dedupe window old, so offering one again behind it is never dropped by
-    the bus dedupe and moves it at most once per window. An offer is graded by the key it is offered by, short of the
-    focus record order: first whether no focus covers it, then one urgent or focused by its ledger rank, one under an
-    operator order by its order time then its rank, one of the rest by its rank, and a follow up no operator lifts
-    behind all of them by its rank. So a focused offer raised to urgent passes the focused offers of a lower rank
-    queued before it, and offers apart only by focus record order never move behind each other."""
+    about to be offered. A better offer placed before the one ahead of it was handed back by a hive that cannot take
+    it, which puts it last again every few seconds, so only an offer at least one dedupe window old moves behind it.
+    An offer is graded by the key it is offered by, short of the focus record order: first whether no focus covers it,
+    then one urgent or focused by its ledger rank, one under an operator order by its order time then its rank, one of
+    the rest by its rank, and a follow up no operator lifts behind all of them by its rank. So a focused offer raised
+    to urgent passes the focused offers of a lower rank queued before it, and offers apart only by focus record order
+    never move behind each other."""
     classes = view.classes
 
     def grade(event: Envelope) -> tuple[bool, tuple[int, ...]]:
         unfocused, found, _ = classes.key(view.rows[event.key])
         return unfocused, found
 
-    window = BusConfig().dedupe_window_ms
-    best = min(map(grade, fresh), default=(True, LAST))
+    after = [(grade(event), event.time) for event in fresh]
     moving: set[str] = set()
     for event in reversed(kept):
-        own = grade(event)
-        if own > best and now_ms - event.time >= window:
+        own, old = grade(event), not _young(event, now_ms)
+        if any(own > better and (old or event.time <= placed) for better, placed in after):
             moving.add(event.id)
-        best = min(best, own)
+        after.append((own, event.time))
     return moving
+
+
+def _young(event: Envelope, now_ms: int) -> bool:
+    return now_ms - event.time < BusConfig().dedupe_window_ms
 
 
 def stale(event: Envelope, view: Snapshot) -> bool:

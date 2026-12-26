@@ -57,26 +57,30 @@ naming its path. With no login to use or adopt, the launch refuses without
 building an empty home. Recovery copies under
 `secret/agentihooks/master-claude/<slug>` are no longer read.
 
-The Claude front door master of every swarm, seat
-`master@<slug>` (or a master with no seat, which predates seats), launches
-and resumes on route `master-login` from one private home,
-`$AGENTIHOOKS_HOME/master-login/claude`, copied from its rendered master
-profile without the shared credential link. Pool master seats
-(`master-2@<slug>` and up) keep their routed quota tokens. A front door
-launched from an order on an explicit subscription or API route takes the
-login too, so every swarm's front door, the Doctor's included, registers
-Remote Control as `master 1 · <slug>`. `CLAUDE_CONFIG_DIR` and
-`CLAUDE_SECURESTORAGE_CONFIG_DIR` both point at that home, the session gets
+Every Claude master of every swarm, the front door `master@<slug>` and the
+backend seats `master-2@<slug>` and up, launches and resumes with
+`--route claude-ai` on the login kept in the private folder of its slot,
+`$AGENTIHOOKS_HOME/master-login/claude` for slot 1. That folder holds the login file and
+the account file and nothing of the profile. The session runs in a folder of
+its own, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, whose entries are links
+to its rendered master profile, as a standalone session on a stored login
+does. What an older version copied into the login folder is set aside beside
+it as `copy-<time>`, never deleted, and not while another holder may still be
+running inside it. A master launched from an order on an explicit subscription
+or API route takes the login too. The front door alone registers Remote Control,
+as `master 1 · <slug>`, the Doctor's included. `CLAUDE_CONFIG_DIR` points at the
+session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
+the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
 OAuth tokens, API keys, custom endpoints and provider selectors. Settings that
 bring back a credential, an `apiKeyHelper` or another login method refuse the
-launch. A login account
-that is also a worker quota token launches as the declared Claude master account
-(`agentihooks balance master-account`), and declares itself when none is
-declared; its live master then holds workers on that account at the reserved
-share of the week. Another account already declared master refuses the launch,
-naming both. The master gets `--remote-control`.
-Engineers, CI agents, planners, pool masters and Codex masters never take this route.
+launch. The launch declares its login account as the master account of that slot
+(`agentihooks balance master-account`) and replaces another account declared
+there. While the master runs, workers stop on that account at 70% of the week
+left; see
+[the worker line](../pillars/load-balancing.md#the-worker-line).
+A Claude slave runs on the slot of its master, or waits. Engineers, CI agents,
+planners and Codex masters never take this route.
 
 `agentihooks claude login --master` takes no slug and runs `claude auth login`
 in the first empty slot; `--slot N` logs slot N in again. Up to
@@ -147,8 +151,8 @@ transport `email` and the agent name; a refused send is recorded there with
 transport `refused` and its `reason`. Neither holds credentials.
 
 At 98% of the week the quota policy hands the master's seat off, and the successor
-runs the same chain on the next slot with room. The policy also still has a line at
-99% of five hours; no Claude account reports that window any more.
+runs the same chain on the next slot with room. The five hour window never moves a
+seat.
 
 Each claim takes an epoch above the one stored in OpenBao. With `--openbao`, and
 at each master launch and Stop where `OPENBAO_URL` and `OPENBAO_TOKEN` are set,
@@ -218,13 +222,13 @@ Codex rotation.
   and a value outside 1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` with
   `master login slot N is outside 1 to <cap>`. The flag never reaches Claude.
   `agentihooks claude login --master --list` shows which account each slot
-  holds. A front door master ignores it.
+  holds. A Claude master ignores it.
 - **Master slots stay free.** The session never writes the slot's claim, so a
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
   the agent name as an account slug (`s-251025` becomes `s_251025`, and
-  `pid_<pid>` with no agent name). That folder holds only the slot's account and
-  login files and a real `plans` folder; every other entry is a link to its rendered profile, or to
+  `pid_<pid>` with no agent name). That folder holds only the slot's account
+  file, never a login file, and a real `plans` folder; every other entry is a link to its rendered profile, or to
   `~/.claude` without one, so a change there shows in the slot at once. A launch
   from inside a slot or master login folder links to `~/.claude`, never to that
   folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
@@ -276,12 +280,11 @@ A routed launch prints one line, then starts Claude:
 with `claude auth status --text`, which prints
 `Login method: Claude account` for a claude ai login.
 
-### Front door masters
+### Master launches
 
-A launch whose profile is `master` and whose `--name` is
-`master 1 · <slug>` is a swarm's front door. `init-agent` rewrites any route
-it was given to `--route claude-ai` for it, and
-the route then takes the master path instead. It claims a stored slot through master login placement (see
+A Claude launch whose profile is `master` is a master, whatever its number, unless
+its `--name` is a slave's. Any route it was given is rewritten to
+`--route claude-ai`, and the route then takes the master path instead. It claims a stored slot through master login placement (see
 [Master claude ai login](#master-claude-ai-login)): the primary reserve
 applies, the 10% drain floor does not. It then runs the
 `claude auth status --text` check and a live probe. When that login is
@@ -291,8 +294,11 @@ prefix, or one of these, and exits 3:
 
 - `no master claude ai login: run agentihooks claude login --master`
 - `every stored master claude ai login is held by a live master (...)`, listing
-  each slot as `<account> by <holder>` or `<account> reserved at <n>% of the
-  week left`
+  each slot as `<account> by <holder>`, `<account> drained` or
+  `<account> reserved at <n>% of the week left`
+
+After a failed browser sign in the reason ends with
+`; the browser login ended in <outcome>`.
 
 Every other launch follows the rules above.
 
@@ -335,6 +341,13 @@ are in the main folder; the login stays in its slot. Inside such a session
 the one of the main folder, or of the launch's profile render, and exits 1; the
 fresh session check `login-folder-current` reads the same.
 
+A master session runs in such a folder too, so the command reads it the same
+way. In a master that an older version started inside its login folder, a copy
+of its profile render, the command compares that copy with the current render
+of the profile: it names each entry whose text or name differs, or says that
+the render is gone. The login, the account file, session state, skills the
+account synced and `modelSettings` are not compared.
+
 ```bash
 ./scripts/claude_slot_smoke.sh                    # live, real sessions in a throwaway home
 ./scripts/claude_slot_smoke.sh --code ~/checkout  # the same against another checkout
@@ -343,8 +356,10 @@ fresh session check `login-folder-current` reads the same.
 The smoke test needs one stored login, two for the account step, and takes about
 twenty seconds of the smallest model. It checks that a slot session reads the
 main folder, that a restart from inside the slot and a quick engineer of a slot
-master do too, that settings saved in a slot land in the main folder, and that an
-old copied folder is set aside with its conversation resumable. It reaches the
+master do too, that settings saved in a slot land in the main folder, that an
+old copied folder is set aside with its conversation resumable, and that a
+master launch reads the main folder through a folder of its own and leaves its
+login folder as it found it. It reaches the
 login through a link and never writes to `~/.claude`. Exit 0 is green, 1 red, 2
 could not run.
 

@@ -124,7 +124,7 @@ def test_order_ack_and_live_execution(setup):
 def test_a_hive_ack_carries_the_remote_control_its_launch_recorded(setup):
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
-    off = {"state": "off", "detail": "subscription token fallback"}
+    off = {"state": "off", "detail": "gateway"}
     placed = replace(setup.runtime.spawn.return_value.value, remote_control=off)
     setup.runtime.spawn.return_value = Outcome("spawn", Status.OK, "local", placed)
     setup.consumer.begin(setup.order)
@@ -683,12 +683,11 @@ def test_a_joined_hive_applies_a_launch_order_writing_only_its_own_keys(setup):
 
 
 def test_a_joined_hive_acknowledges_an_unknown_execution_when_redis_denies_the_conflict_count(setup, monkeypatch):
-    from redis.exceptions import NoPermissionError
-
     from scripts.hive.orders import Ack
+    from scripts.storage.errors import NotPermitted
 
     def denied(*args, **kwargs):
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     order = replace(setup.order, execution_id="unknown")
     monkeypatch.setattr(setup.redis, "incr", denied)

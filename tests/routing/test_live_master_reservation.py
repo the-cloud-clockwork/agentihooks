@@ -101,9 +101,9 @@ def test_an_empty_live_census_keeps_every_declared_login_held(
 def test_an_unreadable_live_census_keeps_every_declared_login_held(
     fleet: tuple[Mock, dict[str, list[AgentRecord]]], error: str
 ) -> None:
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
-    errors = {"os": OSError, "connection": ConnectionError, "unreachable": Unreachable}
+    errors = {"os": OSError, "connection": StoreGone, "unreachable": Unreachable}
     store, _ = fleet
     store.agents.side_effect = errors[error]("unavailable")
     assert reservation.slot_gate("claude", {}).accounts == frozenset({"first", "second", "third"})

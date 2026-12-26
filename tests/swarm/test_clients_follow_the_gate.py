@@ -1,4 +1,4 @@
-"""Every place that opens a Redis client is known, so none reads the swarm's keys past the gate that moves them to NATS."""
+"""Every place that opens the swarm's records is known, so none reads the swarm's keys past the gate that opens them."""
 
 import ast
 from pathlib import Path
@@ -6,53 +6,38 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-FOLLOWS = {
-    "scripts/feature_checks/swarm_without_redis.py": "wrapped by StoreClient, over an address where no Redis is",
-    "scripts/swarm/hook_redis.py": "wrapped by hook_records.follow",
-    "scripts/swarm/redis_budget.py": "copies a plain client only and hands one that follows the gate back as it is",
-    "scripts/swarm/store.py": "wrapped by store.following",
-    "scripts/swarm_v2/herdr/publications.py": "wrapped by store.following",
+CLIENTS = {
+    "scripts/ci_lab/lab_records.py": "the lab's keys, which are in a bucket of their own",
+    "scripts/feature_checks/agent_list_changes.py": "records held in memory for a live check",
+    "scripts/feature_checks/swarm_without_redis.py": "the live check that the keys are read from NATS",
+    "scripts/hive/daemon.py": "a hive's two clients, opened the way its source opens",
+    "scripts/inbox/hook_records.py": "a hook's client",
+    "scripts/swarm/fresh_proof.py": "records held in memory for a proof",
+    "scripts/swarm/store.py": "the client of every other process",
 }
-OTHER_DATA = {
-    "hooks/_redis.py": "the client shared_client takes at REDIS_URL while the records are off",
-    "scripts/swarm/fresh_checks.py": "fails a call on purpose at an address where no Redis is, and reads no key",
-    "scripts/swarm_v2/api/readiness.py": "asks whether the Redis server answers, and reads no key",
-}
-
-HOOKS_CLIENT = {
-    "scripts/feature_checks/removed_hook_text.py": "puts none in its place in the process it starts, so it opens none",
-    "scripts/status_checker.py": "shows whether the Redis at REDIS_URL answers",
-    "scripts/swarm/fresh_checks.py": "puts a mock in its place and fails when a hook asks for it, so it opens none",
-    "scripts/swarm/store.py": "shared_client, which takes it only while the records are switched off",
+RECORDS = {
+    "scripts/ci_lab/lab_records.py": "the lab's bucket",
+    "scripts/inbox/hook_records.py": "what a hook's client stands on",
+    "scripts/inbox/record_client.py": "what every other client stands on",
+    "scripts/inbox/record_store.py": "the bucket of logins beside the records themselves",
+    "scripts/inbox/record_sweep.py": "the sweep of ended keys in the lab's bucket",
 }
 
 
-def opens_redis(path: Path) -> bool:
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Attribute) and node.attr == "from_url":
-            return True
-        if isinstance(node, ast.Call):
-            called = node.func
-            name = called.id if isinstance(called, ast.Name) else getattr(called, "attr", "")
-            if name in ("Redis", "StrictRedis"):
-                return True
-    return False
+def calls(path: Path, name: str) -> bool:
+    return any(
+        isinstance(node, ast.Call) and name in (getattr(node.func, "id", ""), getattr(node.func, "attr", ""))
+        for node in ast.walk(ast.parse(path.read_text()))
+    )
 
 
 @pytest.mark.feature("redis-clients-follow-the-gate")
-def test_every_place_that_opens_redis_follows_the_gate_or_holds_other_data() -> None:
+@pytest.mark.parametrize(("name", "known"), [("StoreClient", CLIENTS), ("Answering", RECORDS)])
+def test_only_known_places_open_the_records(name: str, known: dict[str, str]) -> None:
     found = {
         str(path.relative_to(ROOT))
         for folder in ("hooks", "scripts")
         for path in (ROOT / folder).rglob("*.py")
-        if "Redis" in path.read_text() and opens_redis(path)
+        if name in path.read_text() and calls(path, name)
     }
-    assert found == {*FOLLOWS, *OTHER_DATA}
-
-
-@pytest.mark.feature("redis-clients-follow-the-gate")
-def test_only_known_places_outside_the_hooks_take_the_hooks_own_client() -> None:
-    found = {
-        str(path.relative_to(ROOT)) for path in (ROOT / "scripts").rglob("*.py") if "get_redis" in path.read_text()
-    }
-    assert found == {*HOOKS_CLIENT}
+    assert found == {*known}

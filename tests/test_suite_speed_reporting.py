@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -11,28 +12,30 @@ def test_import_failure_reports_module_and_captured_output(tmp_path, monkeypatch
     tests.mkdir()
     (tests / "__init__.py").write_text("")
     (tests / "test_broken.py").write_text(
-        'import sys\ndependency = "fakeredis"\n'
+        'import sys\ndependency = "store_double"\n'
         f'print("captured import detail", file=sys.{stream})\n'
         'raise RuntimeError("planted import exception")\n'
     )
     monkeypatch.setattr(contracts, "_ROOT", tmp_path)
     with pytest.raises((subprocess.CalledProcessError, pytest.fail.Exception)) as failure:
-        contracts.fakeredis_modules.__wrapped__()
+        contracts.double_modules.__wrapped__()
     report = str(failure.value)
     assert "tests.test_broken" in report
     assert "RuntimeError: planted import exception" in report
     assert "captured import detail" in report
 
 
-def test_eager_import_failure_reports_responsible_module(tmp_path, monkeypatch):
+def test_a_module_on_the_store_double_kept_to_one_worker_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "__init__.py").write_text("")
-    (tests / "test_eager.py").write_text(
-        'import sys\nfrom types import ModuleType\nsys.modules["fakeredis"] = ModuleType("fakeredis")\n'
+    (tests / "test_kept.py").write_text(
+        'import pytest\ndependency = "store_double"\npytestmark = pytest.mark.xdist_group("one")\n'
     )
     monkeypatch.setattr(contracts, "_ROOT", tmp_path)
-    probe = contracts.fakeredis_modules.__wrapped__()
+    probe = contracts.double_modules.__wrapped__()
     with pytest.raises(AssertionError) as failure:
-        contracts.test_fakeredis_test_modules_import_without_loading_redis(probe)
-    assert "tests.test_eager" in str(failure.value)
+        contracts.test_modules_on_the_store_double_run_on_every_worker(probe)
+    assert "tests.test_kept" in str(failure.value)

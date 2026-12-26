@@ -1,27 +1,31 @@
 """The mutation units of a hotfix or pull request head, prepared beside the lab scheduler's pass.
 
 One agent branch's units took about 70 seconds on the only pass thread, and release gates waited behind them.
-`Builds` prepares them on a thread of its own, one head at a time, while the pass holds the head. The stats keys,
-most of that time, come from a child process: `python -m scripts.ci_lab.mutation_build ROOT`, which reads the test files
-and options as JSON on standard input and prints the units as JSON, so the pass keeps the interpreter to itself and the
-memory of the walk is given back when the child ends.
+`Builds` prepares them on a thread of its own, one head at a time, while the pass holds the head. The work itself runs in
+two child processes, one after the other: `python -m scripts.ci_lab.mutation_build mutants ROOT` parses the packed
+dependency manifest and names the mutant units, and `... stats ROOT` computes the stats keys, both asked in JSON on
+standard input. So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
 """
 
+import io
 import itertools
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, BinaryIO
 
+from scripts import dep_manifest
 from scripts.ci_lab import expand_tests
 from scripts.ci_lab.intake import GradeRequest
-from scripts.ci_lab.manifests import FetchPending
+from scripts.ci_lab.manifest_cache import Note, merged, shared_values
+from scripts.ci_lab.manifests import FetchPending, load
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -31,13 +35,18 @@ __all__ = [
     "Preparing",
     "Stats",
     "apart",
+    "contents",
     "in_place",
     "kept",
+    "mutants",
     "placeless",
+    "spent",
     "units",
+    "units_apart",
 ]
 
 KEPT_S = 300.0
+STATS, MUTANTS = "stats", "mutants"
 
 Gates = dict[str, list[Unit]]
 Stats = Callable[[Path, Sequence[str], Sequence[str]], tuple[Unit, ...]]
@@ -65,6 +74,12 @@ def placeless(error: Exception) -> bool:
     return isinstance(error, Preparing) and not error.begun
 
 
+def spent(error: Exception, began: float) -> str:
+    """Return what the pass spent on a head held for its mutation units since began, a monotonic time, for its log
+    line; nothing for a head held for another reason."""
+    return f", {time.monotonic() - began:.1f} s of this pass" if isinstance(error, Preparing) else ""
+
+
 def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
     """Return the stats units of the test files, computed in this process."""
     from scripts.ci_lab import expand_mutation
@@ -72,16 +87,69 @@ def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[
     return expand_mutation.stats_units(root, files, options)
 
 
-def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
-    """Return the same stats units, computed in a child process; a child that fails raises CalledProcessError."""
+def _child(argv: Sequence[str], given: bytes) -> Any:
+    """Return what this module prints for argv in a child process given those bytes on standard input."""
     done = subprocess.run(
-        [sys.executable, "-m", "scripts.ci_lab.mutation_build", str(root)],
-        input=json.dumps({"files": list(files), "options": list(options)}),
+        [sys.executable, "-m", "scripts.ci_lab.mutation_build", *argv],
+        input=given,
         stdout=subprocess.PIPE,
-        text=True,
         check=True,
     )
-    return tuple(Unit(kind, key, tuple(members)) for kind, key, members in json.loads(done.stdout))
+    return json.loads(done.stdout)
+
+
+def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
+    """Return the same stats units, computed in a child process; a child that fails raises CalledProcessError."""
+    rows = _child([STATS, str(root)], json.dumps({"files": list(files), "options": list(options)}).encode())
+    return tuple(Unit(kind, key, tuple(members)) for kind, key, members in rows)
+
+
+def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
+    """Return each file's bytes by path, read in one git cat-file batch keyed by the object ids it prints."""
+    blobs = list(dict.fromkeys(files.values()))
+    listing = "".join(f"{blob}\n" for blob in blobs).encode()
+    stream = io.BytesIO(subprocess.check_output(["git", "-C", str(store), "cat-file", "--batch"], input=listing))
+    found: dict[str, bytes] = {}
+    for _ in blobs:
+        name, _kind, size = stream.readline().split()
+        found[name.decode()] = stream.read(int(size))
+        stream.read(1)
+    return {path: found[blob] for path, blob in files.items()}
+
+
+def mutants(
+    root: Path, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str, reading: str
+) -> tuple[list[str], list[Unit]]:
+    """Return the test files the mutant units of the commit checked out at root trace and those units, one per
+    function it changes against since; neither when it changes no function of a measured Python file."""
+    from scripts.ci_lab import executors, expand_mutation
+    from scripts.ci_mutation import scope
+
+    changes = scope.changes_since(root, since, reading)
+    if not changes:
+        return [], []
+    covering = expand_mutation.covering(root, manifest, expand_tests.fingerprints(manifest, contents), changes)
+    changed = expand_mutation.changed_tests(root, since, reading)
+    keyed = expand_tests.unlisted_test_hashes(manifest, contents)
+    keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
+    named = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
+    if not named:
+        return [], []
+    owners = {executors.function_of(unit.members[0]) for unit in named}
+    tests = {test.partition("::")[0] for name in owners for test in covering.get(name, {})}
+    tests.update(expand_tests.unlisted_modules(manifest, contents))
+    tests.update(changed)
+    return sorted(path for path in tests if (root / path).is_file()), list(named)
+
+
+def _both(root: Path, files: list[str], named: list[Unit], stats: Stats) -> tuple[Sequence[Unit], Sequence[Unit]]:
+    """Return the stats units of the traced files and the mutant units naming those files; neither without a mutant."""
+    from scripts.ci_lab import executors
+
+    if not named:
+        return (), ()
+    traced = json.dumps(files)
+    return stats(root, files, executors.OPTIONS), [replace(unit, manifest=traced) for unit in named]
 
 
 def units(
@@ -90,26 +158,28 @@ def units(
     """Return the stats and the mutant units of the commit checked out at root against since: one mutant unit per
     function it changes and one stats unit, from stats, per test file those trace; neither when it changes no function
     of a measured Python file."""
-    from scripts.ci_lab import executors, expand_mutation
-    from scripts.ci_mutation import scope
+    return _both(root, *mutants(root, manifest, contents, since, reading), stats)
 
-    changes = scope.changes_since(root, since, reading)
-    if not changes:
-        return (), ()
-    covering = expand_mutation.covering(root, manifest, expand_tests.fingerprints(manifest, contents), changes)
-    changed = expand_mutation.changed_tests(root, since, reading)
-    keyed = expand_tests.unlisted_test_hashes(manifest, contents)
-    keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
-    mutants = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
-    if not mutants:
-        return (), ()
-    owners = {executors.function_of(unit.members[0]) for unit in mutants}
-    tests = {test.partition("::")[0] for name in owners for test in covering.get(name, {})}
-    tests.update(expand_tests.unlisted_modules(manifest, contents))
-    tests.update(changed)
-    files = sorted(path for path in tests if (root / path).is_file())
-    traced = json.dumps(files)
-    return stats(root, files, executors.OPTIONS), [replace(unit, manifest=traced) for unit in mutants]
+
+def units_apart(
+    root: Path,
+    store: Path,
+    files: Mapping[str, str],
+    held: tuple[bytes, list[Note]],
+    since: str,
+    reading: str,
+    stats: Stats,
+) -> tuple[Sequence[Unit], Sequence[Unit]]:
+    """Return the same units from the packed manifest file and its notes, which a child process parses, with the file
+    contents it reads from the store by blob id, so this process neither parses the manifest nor holds it. That child
+    ended before the stats are asked for, so the memory of the two never adds up."""
+    packed, notes = held
+    head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
+    with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
+        json.dump(head, asked)
+        asked.flush()
+        traced, rows = _child([MUTANTS, str(root), asked.name], packed)
+    return _both(root, traced, [Unit(kind, key, tuple(members)) for kind, key, members in rows], stats)
 
 
 @dataclass
@@ -197,13 +267,26 @@ class Builds:
             chosen.future.set_exception(error)
 
 
-def main(argv: Sequence[str], asked: str) -> int:
-    """Print the stats units of the asked test files under the root argv names, as JSON rows of kind, key and members."""
-    wanted = json.loads(asked)
-    found = in_place(Path(argv[0]), wanted["files"], wanted["options"])
-    print(json.dumps([[unit.kind, unit.key, unit.members] for unit in found]))
+def _rows(found: Sequence[Unit]) -> list[Any]:
+    return [[unit.kind, unit.key, unit.members] for unit in found]
+
+
+def main(argv: Sequence[str], given: BinaryIO) -> int:
+    """Print as JSON what the work argv names finds under the root it names: the stats units of the test files given
+    as JSON, as rows of kind, key and members, or, for the packed manifest given and the question in the file argv
+    names, the traced test files and the rows of the mutant units."""
+    work, root = argv[0], Path(argv[1])
+    if work == STATS:
+        listed = json.load(given)
+        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"]))))
+        return 0
+    wanted = json.loads(Path(argv[2]).read_text())
+    manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
+    found = contents(Path(wanted["store"]), wanted["files"])
+    files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
+    print(json.dumps([files, _rows(named)]))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:], sys.stdin.read()))
+    raise SystemExit(main(sys.argv[1:], sys.stdin.buffer))

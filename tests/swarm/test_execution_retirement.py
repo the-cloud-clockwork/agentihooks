@@ -158,8 +158,7 @@ def test_drop_retries_a_changed_projection_without_partial_history(store: RedisS
 
 
 def test_drop_refuses_persistent_contention_without_partial_changes(store: RedisStore) -> None:
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm.store import SwarmError
 
     agent = started(store)
@@ -172,7 +171,7 @@ def test_drop_refuses_persistent_contention_without_partial_changes(store: Redis
     def commit(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         if any(command[0][0] == "HDEL" for command in pipe.command_stack):
             calls.append("watched")
-            raise WatchError
+            raise Changed
         return execute(pipe, *args, **kwargs)
 
     def changed(name: str, *args: Any) -> None:
@@ -195,8 +194,7 @@ def test_drop_refuses_persistent_contention_without_partial_changes(store: Redis
 
 
 def test_a_drop_with_a_before_write_never_commits_through_the_row_fallback(store: RedisStore) -> None:
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm.store import SwarmError
 
     agent = started(store)
@@ -208,7 +206,7 @@ def test_a_drop_with_a_before_write_never_commits_through_the_row_fallback(store
 
     def commit(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         if any(command[0][0] == "HDEL" for command in pipe.command_stack):
-            raise WatchError
+            raise Changed
         return execute(pipe, *args, **kwargs)
 
     with patch.object(pipe_type, "execute", commit), patch.object(store.redis.server, "on_command") as sent:
@@ -221,7 +219,7 @@ def test_a_drop_with_a_before_write_never_commits_through_the_row_fallback(store
 
 def _abort_watched_drops(store: RedisStore, limit: int, after: Callable[[int], None] = lambda count: None) -> Any:
     """Patches pipeline execute so the first `limit` watched drops abort, calling `after` with each abort count."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     pipe_type = type(store.redis.pipeline())
     execute = pipe_type.execute
@@ -232,7 +230,7 @@ def _abort_watched_drops(store: RedisStore, limit: int, after: Callable[[int], N
             return execute(pipe, *args, **kwargs)
         aborted.append(True)
         after(len(aborted))
-        raise WatchError
+        raise Changed
 
     return patch.object(pipe_type, "execute", commit)
 
@@ -600,8 +598,7 @@ def test_orphan_ending_ends_a_starting_execution_only_past_its_startup_window(st
 def test_retirement_keeps_only_the_newest_history_rows(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, contended: bool
 ) -> None:
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm import store as store_module
 
     monkeypatch.setattr(store_module, "HISTORY_KEPT", 3)
@@ -610,7 +607,7 @@ def test_retirement_keeps_only_the_newest_history_rows(
 
     def commit(pipe: Any, *args: Any, **kwargs: Any) -> Any:
         if contended and any(command[0][0] == "HDEL" for command in pipe.command_stack):
-            raise WatchError
+            raise Changed
         return execute(pipe, *args, **kwargs)
 
     names = [

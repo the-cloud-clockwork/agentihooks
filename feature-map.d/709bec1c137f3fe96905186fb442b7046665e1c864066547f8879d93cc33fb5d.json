@@ -1,0 +1,11 @@
+{
+  "id": "relay-leaves-seat-mail",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
+  "behaviour": "Mail handed back to a seat that moves with its occupant, a lane, expert, slave or dispatcher seat, stays pending below the hive member that ran the old occupant when the mail relay passes, though that member does not run its sender, and the exits sweep moves it to the host of the next occupant, another hive or the controller. Mail an agent of the member sent is still passed on, and a sender the member does not run is still refused at any other address. On 26 December 2026 the relay cancelled the twelve open messages of seat expert-12 four minutes after its handoff, before its next occupant started on another hive.",
+  "seam": "scripts.inbox.relay.relay over a member's keys holding mail exits.settle handed back to a seat, then scripts.inbox.exits.sweep read through InboxStore.pending_mail of the next occupant",
+  "semgrep_rule": "feature-relay-leaves-seat-mail",
+  "tests": [
+    "tests/inbox/test_member_mail.py::test_seat_mail_handed_back_outlives_a_relay_pass_and_reaches_the_next_occupant"
+  ]
+}

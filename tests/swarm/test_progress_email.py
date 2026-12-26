@@ -242,3 +242,34 @@ def test_the_address_is_shown_only_when_asked_for(move: Callable[[str], Path], e
     for action in ("read", "due", "lock", "sent", "unlock", "settings"):
         assert ADDRESS not in email(action, given=given.get(action))[1]
     assert json.loads(email("read", "--address")[1])["state"]["recipient"] == ADDRESS
+
+
+@pytest.mark.feature("progress-email-doc-copy")
+def test_a_copy_saved_on_one_computer_is_the_one_another_reads(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = at("25T08:28")
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    move("workstation")
+    assert email("doc") == (0, "null")
+    assert email("save-doc", given={"title": "first words"}) == (0, "saved")
+    now += 60
+    assert email("save-doc", given={"title": "second words"}) == (0, "saved")
+    move("hive")
+    code, printed = email("doc")
+    assert code == 0
+    assert json.loads(printed) == {
+        "saved_at": now,
+        "by": "slave-on-workstation",
+        "document": {"title": "second words"},
+    }
+    assert json.loads(email("read")[1]) == {"state": {}, "history": {}}
+
+
+@pytest.mark.feature("progress-email-doc-copy")
+@pytest.mark.parametrize("given", [None, {}, [], "words"])
+def test_what_is_no_document_never_replaces_the_copy(move: Callable[[str], Path], email: Command, given: Any) -> None:
+    move("workstation")
+    email("save-doc", given={"title": "kept"})
+    assert email("save-doc", given=given) == (1, "refused")
+    assert json.loads(email("doc")[1])["document"] == {"title": "kept"}

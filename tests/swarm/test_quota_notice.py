@@ -48,8 +48,8 @@ def messages(store, row):
     return InboxStore(store.redis).inbox(row.name)
 
 
-@pytest.mark.parametrize("five,week", [(15, 90), (90, 15), (14.9, 90), (90, 14.9)])
-def test_hurry_at_either_window_threshold(store, five, week):
+@pytest.mark.parametrize("five,week", [(90, 15), (90, 14.9), (0, 15)])
+def test_hurry_at_the_week_threshold(store, five, week):
     row = agent(store)
     actions = quota_notice.apply("sw", store, decision(five, week))
     assert actions == [f"sent {row.name} the quota hurry"]
@@ -61,8 +61,8 @@ def test_hurry_at_either_window_threshold(store, five, week):
     assert not items[0].fyi
 
 
-@pytest.mark.parametrize("five,week", [(5, 90), (90, 2), (4.9, 90), (90, 1.9), (0, 0)])
-def test_handoff_at_either_window_threshold_takes_precedence(store, five, week):
+@pytest.mark.parametrize("five,week", [(90, 2), (90, 1.9), (0, 0)])
+def test_handoff_at_the_week_threshold_takes_precedence(store, five, week):
     row = agent(store)
     assert quota_notice.apply("sw", store, decision(five, week)) == [f"sent {row.name} the quota handoff"]
     items = messages(store, row)
@@ -74,35 +74,35 @@ def test_handoff_at_either_window_threshold_takes_precedence(store, five, week):
     )
 
 
-@pytest.mark.parametrize("five,week", [(15.01, 90), (90, 15.01), (None, None), (None, 90), (90, None)])
+@pytest.mark.parametrize("five,week", [(1, 50), (0, 15.01), (None, None), (None, 90), (0, None)])
 def test_healthy_and_missing_readings_send_nothing(store, five, week):
     row = agent(store)
     assert quota_notice.apply("sw", store, decision(five, week)) == []
     assert messages(store, row) == []
 
 
-@pytest.mark.parametrize("five,week", [(5.01, 90), (90, 2.01)])
+@pytest.mark.parametrize("five,week", [(0, 2.01), (90, 2.01)])
 def test_just_above_handoff_threshold_still_only_hurries(store, five, week):
     row = agent(store)
     quota_notice.apply("sw", store, decision(five, week))
     assert [item.text for item in messages(store, row)] == [HURRY]
 
 
-def test_hurry_is_once_per_life_even_after_a_window_switch(store):
+def test_hurry_is_once_per_life(store):
     row = agent(store)
-    quota_notice.apply("sw", store, decision(15, 90))
+    quota_notice.apply("sw", store, decision(90, 15))
     inbox = InboxStore(store.redis)
     inbox.close(messages(store, row)[0].id, row.name, "done", "pushed")
-    for reading in (decision(15, 90), decision(90, 15)):
+    for reading in (decision(90, 15), decision(90, 14)):
         assert quota_notice.apply("sw", store, reading) == []
     assert len(messages(store, row)) == 1
     next_life = agent(store, started_at=200)
-    assert quota_notice.apply("sw", store, decision(15, 90)) == [f"sent {next_life.name} the quota hurry"]
+    assert quota_notice.apply("sw", store, decision(90, 15)) == [f"sent {next_life.name} the quota hurry"]
     assert len(messages(store, row)) == 2
 
 
 @pytest.mark.feature("quota-warning-rearms-after-refresh")
-@pytest.mark.parametrize("five,week,kind", [(15, 90, "hurry"), (5, 90, "handoff")])
+@pytest.mark.parametrize("five,week,kind", [(90, 15, "hurry"), (90, 2, "handoff")])
 def test_a_known_healthy_reading_clears_the_mark_so_the_same_life_is_told_again(store, five, week, kind):
     row = agent(store)
     life = f"{row.name}:{row.started_at}"
@@ -120,20 +120,21 @@ def test_an_unknown_reading_in_between_clears_no_mark(store):
     row = agent(store)
     life = f"{row.name}:{row.started_at}"
     key = store.key("sw", "quota-notices")
-    quota_notice.apply("sw", store, decision(15, 90))
+    quota_notice.apply("sw", store, decision(90, 15))
     assert quota_notice.apply("sw", store, decision(0, 0, state="UNKNOWN")) == []
     assert store.redis.hget(key, life) == "hurry"
-    assert quota_notice.apply("sw", store, decision(15, 90)) == []
+    assert quota_notice.apply("sw", store, decision(90, 15)) == []
     assert len(messages(store, row)) == 1
 
 
 @pytest.mark.feature("quota-warning-rearms-after-refresh")
-def test_a_reading_with_no_window_values_clears_no_mark(store):
+@pytest.mark.parametrize("five", [None, 90])
+def test_a_reading_with_no_window_values_clears_no_mark(store, five):
     row = agent(store)
     life = f"{row.name}:{row.started_at}"
     key = store.key("sw", "quota-notices")
-    quota_notice.apply("sw", store, decision(15, 90))
-    assert quota_notice.apply("sw", store, decision(None, None)) == []
+    quota_notice.apply("sw", store, decision(90, 15))
+    assert quota_notice.apply("sw", store, decision(five, None)) == []
     assert store.redis.hget(key, life) == "hurry"
 
 
@@ -200,7 +201,7 @@ def test_two_notices_with_the_same_numbers_both_arrive(store: RedisStore) -> Non
     ("five", "week", "harness", "windows"),
     [
         (90, 14, "claude", {"seven_day": (86, 85)}),
-        (4, 2, "claude", {"five_hour": (96, 95), "seven_day": (98, 98)}),
+        (4, 2, "claude", {"seven_day": (98, 98)}),
         (4, 10, "codex", {"seven_day": (90, 85)}),
     ],
 )
@@ -214,9 +215,9 @@ def test_a_notice_carries_the_windows_it_is_about(
 
 def test_hurry_can_escalate_once_to_handoff_and_never_hurry_after_it(store):
     row = agent(store)
-    quota_notice.apply("sw", store, decision(15, 90))
-    quota_notice.apply("sw", store, decision(5, 90))
-    for reading in (decision(5, 90), decision(90, 2), decision(15, 90)):
+    quota_notice.apply("sw", store, decision(90, 15))
+    quota_notice.apply("sw", store, decision(90, 2))
+    for reading in (decision(90, 2), decision(90, 15)):
         assert quota_notice.apply("sw", store, reading) == []
     assert len(messages(store, row)) == 2
 
@@ -273,9 +274,9 @@ def test_failed_send_can_retry_on_next_pass(store, monkeypatch):
     with monkeypatch.context() as context:
         context.setattr(InboxStore, "send", refused)
         with pytest.raises(RuntimeError, match="offline"):
-            quota_notice.apply("sw", store, decision(15, 90))
+            quota_notice.apply("sw", store, decision(90, 15))
     assert InboxStore.send is original
-    quota_notice.apply("sw", store, decision(15, 90))
+    quota_notice.apply("sw", store, decision(90, 15))
     assert len(messages(store, row)) == 1
 
 
@@ -289,7 +290,7 @@ def test_tick_sends_notices_from_the_just_refreshed_accounts(store, monkeypatch)
     runtime = FakeRuntime()
     runtime.live.add(row.name)
     ledger = FakeLedger([{"id": "t1", "state": "claimed", "claimed_by": row.name, "difficulty": "M"}])
-    readings = iter([decision(15, 90), decision(90, 2), decision(90, 2)])
+    readings = iter([decision(90, 15), decision(90, 2), decision(90, 2)])
 
     def refresh(slug, config, target, source, host, now_ms):
         assert (slug, target, source, host) == ("sw", store, ledger, runtime)
@@ -335,7 +336,7 @@ def test_no_observation_and_an_unregistered_interactive_session_receive_nothing(
 def test_hurry_is_tracked_separately_for_agents_sharing_an_account(store):
     first = agent(store)
     second = agent(store, name="engineer@a1b2c3-0002", task="t2", lane="ci")
-    actions = quota_notice.apply("sw", store, decision(15, 90))
+    actions = quota_notice.apply("sw", store, decision(90, 15))
     assert set(actions) == {f"sent {first.name} the quota hurry", f"sent {second.name} the quota hurry"}
     assert quota_notice.apply("sw", RedisStore(store.redis), decision(90, 15)) == []
     assert [item.text for item in messages(store, first)] == [HURRY]
@@ -344,10 +345,10 @@ def test_hurry_is_tracked_separately_for_agents_sharing_an_account(store):
 
 def test_notice_state_survives_a_later_pass_in_its_swarm(store):
     row = agent(store)
-    quota_notice.apply("sw", store, decision(15, 90))
+    quota_notice.apply("sw", store, decision(90, 15))
     life = f"{row.name}:{row.started_at}"
     assert store.redis.hget(store.key("sw", "quota-notices"), life) == "hurry"
-    quota_notice.apply("sw", store, decision(5, 90))
+    quota_notice.apply("sw", store, decision(90, 2))
     assert store.redis.hget(store.key("sw", "quota-notices"), life) == "handoff"
 
 
@@ -355,7 +356,7 @@ def test_notice_state_survives_a_later_pass_in_its_swarm(store):
 def test_skipped_agent_does_not_prevent_the_next_agent_notice(store, monkeypatch, skip):
     first = agent(store, account="skip", name="skip-agent")
     last = agent(store, name="last-agent")
-    reading = decision(15, 90)
+    reading = decision(90, 15)
     if skip == "master":
         first = replace(first, lane="master")
     elif skip != "missing":
@@ -363,8 +364,8 @@ def test_skipped_agent_does_not_prevent_the_next_agent_notice(store, monkeypatch
             "harness": "claude",
             "name": "skip",
             "state": "UNKNOWN" if skip == "unknown" else "OPEN",
-            "five_left": 90 if skip == "healthy" else 15,
-            "week_left": 90,
+            "five_left": 90,
+            "week_left": 90 if skip == "healthy" else 15,
         }
         reading["accounts"].append(skipped)
     if skip in ("hurry", "handoff"):

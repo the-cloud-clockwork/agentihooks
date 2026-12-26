@@ -26,8 +26,7 @@ def _args() -> argparse.Namespace:
 
 
 def _world(monkeypatch: pytest.MonkeyPatch, refusals: int) -> tuple[list[float], _Server]:
-    import redis
-
+    from scripts.storage import errors
     from scripts.swarm import redis_grace
 
     monkeypatch.delenv(redis_grace.GRACE_ENV, raising=False)
@@ -40,7 +39,7 @@ def _world(monkeypatch: pytest.MonkeyPatch, refusals: int) -> tuple[list[float],
     def client() -> Any:
         asked[0] += 1
         if asked[0] <= refusals:
-            raise redis.ConnectionError(REFUSED)
+            raise errors.StoreGone(REFUSED)
         return "redis"
 
     monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
@@ -64,12 +63,11 @@ def test_hive_serve_rides_out_redis_refusing_its_start_inside_the_grace_window(
 
 @pytest.mark.feature("controller-lead-rides-out-redis-restart")
 def test_hive_serve_ends_as_before_once_redis_refuses_past_the_grace_window(monkeypatch: pytest.MonkeyPatch) -> None:
-    import redis
-
+    from scripts.storage import errors
     from scripts.swarm import redis_grace
 
     slept, made = _world(monkeypatch, refusals=1_000)
-    with pytest.raises(redis.ConnectionError, match=REFUSED):
+    with pytest.raises(errors.StoreGone, match=REFUSED):
         cli._serve(_args())
     assert max(slept) == cli.START_PAUSE_CAP_S
     assert sum(slept) - slept[-1] < redis_grace.DEFAULT_GRACE_S <= sum(slept)

@@ -2,8 +2,10 @@ import json
 import os
 import time
 
+import pytest
+
 from hooks.lifecycle.config import _entries, load_roots
-from hooks.lifecycle.files import classify_files
+from hooks.lifecycle.files import classify_files, classify_traces
 from hooks.lifecycle.model import Finding, Root
 from hooks.lifecycle.state import confirm
 
@@ -88,6 +90,30 @@ def test_roots_merge_by_id_and_drop_disabled_or_invalid(tmp_path, monkeypatch):
     assert "chat-state" not in roots and "bad" not in roots
     assert roots["extra"].kind == "ttl"
     assert roots["worktrees"].path == str(tmp_path / "dev" / "worktrees")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_refusal_traces_root_is_declared_in_the_base_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    roots = {root.id: root for root in load_roots([])}
+    assert roots["refusal-traces"].kind == "traces"
+    assert roots["refusal-traces"].idle_days == roots["injection-traces"].idle_days
+    assert roots["refusal-traces"].path == str(tmp_path / ".agentihooks" / "refusals")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_refusal_traces_root_is_pruned_through_the_real_lifecycle_sweep(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    root = {root.id: root for root in load_roots([])}["refusal-traces"]
+    folder = tmp_path / ".agentihooks" / "refusals"
+    folder.mkdir(parents=True)
+    ended, live = folder / "ended-old.jsonl", folder / "live-old.jsonl"
+    ended.write_text("{}\n")
+    live.write_text("{}\n")
+    old(ended, 20)
+    old(live, 20)
+    found = classify_traces(root, snap(sessions={42: "live-old"}))
+    assert [os.path.basename(f.path) for f in found] == ["ended-old.jsonl"]
 
 
 def test_entries_skip_a_missing_file_a_directory_or_invalid_json(tmp_path):

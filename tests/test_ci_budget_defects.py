@@ -17,7 +17,7 @@ NOW_MS = 1_791_540_000_000
 URL = "https://github.com/o/r/actions/runs/{}/job/9"
 TEXT = (
     "A pull request Tests run took 16 minutes 8 seconds from push to Gate Required, over the 15 minute budget."
-    " Its slowest stage mutation-shard took 14 minutes 4 seconds against 3 minutes 30 seconds."
+    " Its slowest stage unit took 14 minutes 4 seconds against 5 minutes."
 )
 
 
@@ -45,7 +45,7 @@ def _job(name, created, completed, run_id=1):
 
 def _jobs(run_id, gate_end):
     return [
-        _job("mutation-shard", "00:05", "14:09", run_id),
+        _job("unit", "00:05", "14:09", run_id),
         _job("split", "00:05", "00:20", run_id),
         _job("Gate — Required", "14:10", gate_end, run_id),
     ]
@@ -122,7 +122,7 @@ def test_a_run_over_fifteen_minutes_updates_one_standing_ci_overrun_finding_in_p
         "threshold": 15.0,
         "unit": "minutes from push to Gate Required",
         "detail": TEXT,
-        "evidence": ["mutation-shard: 1 run over budget; worst 14 minutes 4 seconds."],
+        "evidence": ["unit: 1 run over budget; worst 14 minutes 4 seconds."],
         "links": [{"label": "Slow run 1", "url": URL.format(1)}],
         "fired": 1,
         "episodes": ["1"],
@@ -165,7 +165,7 @@ def test_standing_finding_groups_each_slow_stage_with_count_worst_time_and_run_l
         JOBS,
         6,
         [
-            _job("mutation-shard (1)", "01:00", "15:00", 6),
+            _job("unit (1)", "01:00", "15:00", 6),
             _job("lint", "00:00", "05:00", 6),
             _job("Gate — Required", "17:30", "17:30", 6),
         ],
@@ -174,7 +174,7 @@ def test_standing_finding_groups_each_slow_stage_with_count_worst_time_and_run_l
         JOBS,
         7,
         [
-            _job("mutation-shard (1)", "01:00", "16:00", 7),
+            _job("unit (1)", "01:00", "16:00", 7),
             _job("Gate — Required", "18:00", "18:00", 7),
         ],
     )
@@ -182,7 +182,7 @@ def test_standing_finding_groups_each_slow_stage_with_count_worst_time_and_run_l
     defects.refresh("sw", config, store, NOW_MS, run=_gh([], runs))
     found = standing.findings(store.redis, "sw", NOW_MS)
     assert len(found) == 1
-    assert "mutation-shard: 2 runs over budget; worst 15 minutes." in found[0].evidence
+    assert "unit: 2 runs over budget; worst 15 minutes." in found[0].evidence
     assert "lint: 1 run over budget; worst 5 minutes." in found[0].evidence
     assert found[0].as_dict()["links"] == [
         {"label": "Slow run 6", "url": URL.format(6)},
@@ -210,7 +210,7 @@ def test_a_slow_run_sample_keeps_only_stages_strictly_over_a_budget_and_the_run_
         JOBS,
         8,
         [
-            _job("mutation-shard (1)", "01:00", "04:30", 8),
+            _job("unit (1)", "01:00", "06:00", 8),
             _job("unbudgeted", "00:00", "16:40", 8),
             _job("lint", "00:00", "05:00", 8),
             _job("Gate — Required", "17:00", "17:00", 8),
@@ -222,67 +222,6 @@ def test_a_slow_run_sample_keeps_only_stages_strictly_over_a_budget_and_the_run_
     gate_ms = round(datetime(2026, 10, 9, 7, 17, tzinfo=UTC).timestamp() * 1000)
     assert sample == {"at": gate_ms, "stages": {"lint": 300}, "url": run_url}
     assert _found(store)["links"] == [{"label": "Slow run 8", "url": run_url}]
-
-
-@pytest.mark.feature("ci-readers-collected-stage-budget")
-@pytest.mark.parametrize(
-    ("conclusion", "expected"),
-    [
-        ("success", "5 minutes 30 seconds"),
-        ("failure", "5 minutes 30 seconds"),
-        ("skipped", "1 minutes"),
-        (None, "1 minutes"),
-    ],
-)
-def test_overrun_description_resolves_the_collected_budget_and_stored_fallback(
-    conclusion: str | None, expected: str
-) -> None:
-    job = {
-        **_job("mutation-plan", "00:00", "03:00"),
-        "steps": []
-        if conclusion is None
-        else [{"name": "Take the local actions from the workflow revision for the stats", "conclusion": conclusion}],
-    }
-    jobs = [job, _job("Gate — Required", "16:00", "17:00")]
-    text = defects.defect(_run(8, "00:00", "17:00"), jobs)
-    assert text == (
-        "A pull request Tests run took 17 minutes from push to Gate Required, over the 15 minute budget."
-        f" Its slowest stage mutation-plan took 3 minutes against {expected}."
-    )
-
-
-@pytest.mark.feature("ci-readers-collected-stage-budget")
-@pytest.mark.parametrize(
-    ("conclusion", "completed", "expected"),
-    [
-        ("success", "03:00", {}),
-        ("failure", "03:00", {}),
-        ("success", "05:30", {}),
-        ("success", "05:31", {"mutation-plan": 331}),
-        ("skipped", "01:00", {}),
-        ("skipped", "01:01", {"mutation-plan": 61}),
-        ("skipped", "03:00", {"mutation-plan": 180}),
-        (None, "03:00", {"mutation-plan": 180}),
-    ],
-)
-def test_overrun_evidence_resolves_the_collected_budget_and_stored_fallback(
-    swarm: tuple[SimpleNamespace, SimpleNamespace], conclusion: str | None, completed: str, expected: dict[str, int]
-) -> None:
-    store, _ = swarm
-    job = {
-        **_job("mutation-plan", "00:00", completed, 8),
-        "steps": []
-        if conclusion is None
-        else [{"name": "Take the local actions from the workflow revision for the stats", "conclusion": conclusion}],
-    }
-    jobs = [job, _job("unbudgeted", "00:00", "16:00", 8), _job("Gate — Required", "16:00", "17:00", 8)]
-    evidence, links = defects._stage_evidence(store.redis, "sw", _run(8, "00:00", "17:00"), jobs, NOW_MS)
-    sample = json.loads(store.redis.hget(defects.key("sw", "stages"), "8"))
-    assert sample["stages"] == expected
-    assert evidence == tuple(
-        f"mutation-plan: 1 run over budget; worst {defects._spoken(spent)}." for spent in expected.values()
-    )
-    assert links == ({"label": "Slow run 8", "url": URL.format(8)},)
 
 
 def test_github_is_read_from_the_repository_over_the_window(swarm, listing):

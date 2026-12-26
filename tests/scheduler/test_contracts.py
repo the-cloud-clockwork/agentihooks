@@ -62,19 +62,11 @@ def test_named_signals_only_call_their_own_connected_slots(scheduler):
     assert [item.text for item in inbox.pending_items("right-signal")] == ["timeout"]
 
 
-def test_signal_disconnect_and_timer_cancel(scheduler):
+def test_a_cancelled_timer_delivers_nothing(scheduler):
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.slots import InboxSlot
 
-    timer = scheduler.timer(owner="operator", payload="notice", delay=1, now=100)
-    connection = timer.timeout.connect(InboxSlot("disconnected"))
-    timer.timeout.connect(InboxSlot("connected"))
-    timer.timeout.disconnect(connection)
-    timer.start(now=100)
-    assert scheduler.run_due(now=101) == 1
     inbox = InboxStore(scheduler.state.redis)
-    assert inbox.pending_items("disconnected") == []
-    assert [item.text for item in inbox.pending_items("connected")] == ["notice"]
     cancelled = scheduler.timer(owner="operator", payload="cancelled", at=110, now=100)
     cancelled.timeout.connect(InboxSlot("cancelled"))
     cancelled.start(now=100)

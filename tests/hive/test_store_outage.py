@@ -9,10 +9,10 @@ from unittest.mock import Mock
 import pytest
 from nats import errors
 from nats.js.errors import BadRequestError, NoStreamResponseError, ServiceUnavailableError
-from redis import exceptions
 
 from scripts.events import state
 from scripts.hive import daemon, daemon_failures, hive_state, registry
+from scripts.storage import errors as exceptions
 from scripts.swarm import name_state
 
 pytestmark = pytest.mark.unit
@@ -109,7 +109,7 @@ def test_the_daemon_goes_on_after_an_unanswered_step(
 def test_the_daemon_goes_on_after_an_unanswered_failure_report(
     monkeypatch: pytest.MonkeyPatch, lost: list[Exception], error: Exception
 ) -> None:
-    refused = exceptions.ResponseError("refused")
+    refused = exceptions.StoreRefused("refused")
     report = Mock(side_effect=[error, {}])
     monkeypatch.setattr(registry, "beat", report)
     monkeypatch.setattr(daemon, "beat", Mock(side_effect=[refused, refused, KeyboardInterrupt]))
@@ -163,7 +163,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], list[object
     [
         pytest.param(errors.ConnectionClosedError(), True, id="closed"),
         pytest.param(ServiceUnavailableError(code=503), False, id="unavailable"),
-        pytest.param(exceptions.ConnectionError("lost"), False, id="redis"),
+        pytest.param(exceptions.StoreGone("lost"), False, id="redis"),
     ],
 )
 def test_only_a_client_closed_for_good_is_opened_anew(
@@ -213,7 +213,7 @@ def test_the_readiness_marker_is_refreshed_again_after_an_unanswered_headroom_wr
 def test_a_hive_without_the_message_server_client_still_reconnects_to_redis(
     monkeypatch: pytest.MonkeyPatch, lost: list[Exception]
 ) -> None:
-    error = exceptions.ConnectionError("lost")
+    error = exceptions.StoreGone("lost")
     monkeypatch.setitem(sys.modules, "nats", None)
     monkeypatch.setattr(daemon, "beat", Mock(side_effect=[error, KeyboardInterrupt]))
     with pytest.raises(KeyboardInterrupt):

@@ -43,13 +43,12 @@ class _Store:
 
 @pytest.fixture
 def scans(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    from hooks import _redis
     from scripts.routing import reservation
 
     counted = Mock(side_effect=lambda redis, now: _records())
     monkeypatch.setattr(aggregate, "_scan", counted)
     monkeypatch.setattr(balancer, "cached_observations", lambda **kw: [])
-    monkeypatch.setattr(_redis, "get_redis", lambda: object())
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: object())
     monkeypatch.setattr(reservation.master_account, "load_logins", lambda environ: ())
     return counted
 

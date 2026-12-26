@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from tests import mutation_run
 from tests.helpers.workflow_yaml import load_yaml
 
 pytestmark = pytest.mark.unit
@@ -13,12 +14,19 @@ _ROOT = Path(__file__).parent.parent
 _ORDER_EDGE_REASONS = {
     ("*", "admission"): "A full Tests dispatch runs only once admission sees gate plant intent.",
     ("*", "queue-order"): "Queue runners start after the previous group allocated its shards.",
+    ("select", "reuse"): "The protected grader pins the needs of the durations provenance job.",
     ("sonar", "unit"): "Sonar reads each leg's coverage artifact through coverage/arrivals.py.",
     ("sonar", "unit-selected"): "Sonar reads each leg's coverage artifact through coverage/arrivals.py.",
     ("sonar-after-unit", "unit"): "Beside the legs it held a runner they queued for (run 45890810721).",
     ("queue-fail-fast", "shard-check"): "The queue verifier reads the shard-check result via the jobs API.",
     ("coverage-baseline", "coverage-ratchet"): "A baseline is published only from a passed ratchet.",
+    ("mutation-start", "gate-required"): "Only a green grade starts the mutation run.",
+    ("mutation-start", "promote"): "The mutation run takes no runner before the promotion ended.",
 }
+
+
+def _gate_and_mutation_jobs() -> dict:
+    return {**load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"], **mutation_run.jobs()}
 
 
 def _job_steps(job: dict) -> list[dict]:
@@ -89,7 +97,7 @@ def _blocking_order_edges(jobs: dict) -> set[tuple[str, str]]:
 
 @pytest.mark.feature("test-jobs-start-together")
 def test_no_test_job_waits_on_a_job_whose_data_it_does_not_read() -> None:
-    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
+    jobs = _gate_and_mutation_jobs()
     assert _blocking_order_edges(jobs) == set()
     jobs["lint"]["needs"].append("unit")
     jobs["refresh-durations"]["needs"].append("shard-check")
@@ -98,7 +106,7 @@ def test_no_test_job_waits_on_a_job_whose_data_it_does_not_read() -> None:
 
 _PINNED_EDGES = {
     ("queue-fail-fast", "select"): "The protected grader pins the queue verifier's exact needs list.",
-    ("mutation", "mutation-probe"): "The protected grader admits mutation-probe only while mutation needs it.",
+    ("mutation", "mutation-probe"): "The closing job of the mutation run names every stage it closes.",
 }
 
 
@@ -114,7 +122,7 @@ def _redundant_edges(jobs: dict) -> set[tuple[str, str]]:
 
 @pytest.mark.feature("test-jobs-list-only-needs-they-read")
 def test_no_test_job_lists_a_need_it_neither_reads_nor_first_reaches() -> None:
-    jobs = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]
+    jobs = _gate_and_mutation_jobs()
     assert _redundant_edges(jobs) == set(_PINNED_EDGES), (
         "A Tests job lists a need it never reads and already reaches through another need: "
         "drop it, or add it to _PINNED_EDGES with its reason."

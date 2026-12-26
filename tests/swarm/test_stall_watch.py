@@ -1,4 +1,5 @@
 import copy
+import http.client
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -495,11 +496,15 @@ def test_ntfy_signs_in_with_the_access_audit_credentials_and_reports_a_refusal()
     env = {"NTFY_USER": "alerts", "NTFY_PASS": "pw"}
     assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", env, opener) == ""
     request, timeout = sent[0]
-    assert request.headers == {"Title": "Stall", "Authorization": "Basic YWxlcnRzOnB3"}
+    assert request.headers == {
+        "Title": "Stall",
+        "User-agent": "agentihooks",
+        "Authorization": "Basic YWxlcnRzOnB3",
+    }
     assert request.get_method() == "POST" and request.data == b"body" and timeout == 10
     for partial in ({}, {"NTFY_USER": "alerts"}, {"NTFY_PASS": "pw"}):
         assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", partial, opener) == ""
-        assert sent[-1][0].headers == {"Title": "Stall"}
+        assert sent[-1][0].headers == {"Title": "Stall", "User-agent": "agentihooks"}
 
     def refused(request, timeout):
         raise OSError("HTTP Error 401: Unauthorized")
@@ -1168,6 +1173,200 @@ def test_an_escalation_names_the_stall_in_priorities_and_ntfy() -> None:
 def _row(tid: str, item: str, **extra: Any) -> str:
     row = {"task": tid, "case": "green", "pr": URL, "owner": OWNER, "minutes": 10, "action": ALERTED}
     return json.dumps({**row, "limit": 10, "at": START, "item": item, **extra})
+
+
+REFUSED = "ntfy failed: HTTP Error 503: Service Unavailable"
+ACCEPTED = "sw: stall alert on task t1 accepted\n"
+REFUSED_AGAIN = ["stall alert on task t1 refused again, sent once more on the next pass"]
+
+
+def _refused_escalation() -> Swarm:
+    swarm = Swarm(GREEN)
+    swarm.refusal = REFUSED
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    swarm.tick(START + 30 * MINUTE)
+    assert len(swarm.posted) == 1 and len(swarm.ledger.priorities) == 1
+    return swarm
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_an_accepted_stall_alert_leaves_one_line_and_is_never_sent_again(capsys: pytest.CaptureFixture[str]) -> None:
+    """The line names the swarm and the task only, never the address or the credentials of the alert."""
+    swarm = Swarm(GREEN, environ={stall_watch.NTFY_USER: "alerts", stall_watch.NTFY_PASS: "pw"})
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    assert capsys.readouterr().out == ""
+    swarm.tick(START + 30 * MINUTE)
+    assert capsys.readouterr().out == ACCEPTED
+    assert [swarm.tick(START + minutes * MINUTE) for minutes in (31, 32, 60)] == [[], [], []]
+    assert capsys.readouterr().out == "" and len(swarm.posted) == 1
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_a_refused_stall_alert_is_sent_again_until_it_is_accepted(capsys: pytest.CaptureFixture[str]) -> None:
+    """Each pass sends a refused alert again; Priorities get it once and no send follows an accepted one."""
+    swarm = _refused_escalation()
+    assert swarm.tick(START + 31 * MINUTE) == REFUSED_AGAIN
+    assert capsys.readouterr().out == "" and len(swarm.posted) == 2
+    swarm.refusal = ""
+    assert swarm.tick(START + 32 * MINUTE) == []
+    assert capsys.readouterr().out == ACCEPTED and len(swarm.posted) == 3
+    assert swarm.tick(START + 33 * MINUTE) == []
+    assert capsys.readouterr().out == "" and len(swarm.posted) == 3
+    assert len(set(swarm.posted)) == 1 and len(swarm.ledger.priorities) == 1
+
+
+def _answer(swarm: Swarm) -> None:
+    InboxStore(swarm.store.redis).close(swarm.inbox()[0].id, "master@sw", "done", "handled")
+
+
+ENDS: dict[str, Callable[[Swarm], object]] = {
+    "moving": lambda swarm: swarm.pulls.update({URL: RUNNING}),
+    "another case": lambda swarm: swarm.pulls.update({URL: replace(RED, red_at=START + 30 * MINUTE)}),
+    "merged": lambda swarm: swarm.pulls.update({URL: replace(GREEN, state="MERGED")}),
+    "done": lambda swarm: swarm.ledger.rows["t1"].update(state="done"),
+    "no pull request": lambda swarm: swarm.ledger.rows["t1"].update(pr_url=""),
+    "gone": lambda swarm: swarm.ledger.rows.pop("t1"),
+    "answered": _answer,
+}
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+@pytest.mark.parametrize("end", ENDS)
+def test_a_refused_stall_alert_is_not_sent_again_once_the_stall_ended(end: str) -> None:
+    swarm = _refused_escalation()
+    ENDS[end](swarm)
+    swarm.refusal = ""
+    assert swarm.tick(START + 31 * MINUTE) == []
+    assert len(swarm.posted) == 1
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_a_refused_stall_alert_is_sent_again_while_its_pull_request_cannot_be_read() -> None:
+    swarm = _refused_escalation()
+    swarm.pulls.clear()
+    swarm.tick(START + 31 * MINUTE)
+    assert len(swarm.posted) == 2
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_a_refused_lane_alert_is_sent_again_until_the_task_is_taken() -> None:
+    swarm = Swarm(RUNNING)
+    swarm.refusal = REFUSED
+    _full_lane(swarm)
+    swarm.tick(START)
+    swarm.tick(START + 15 * MINUTE)
+    swarm.tick(START + 45 * MINUTE)
+    assert swarm.tick(START + 46 * MINUTE) == REFUSED_AGAIN
+    assert len(swarm.posted) == 2
+    swarm.ledger.rows["t1"].update(state="claimed", claimed_by=OWNER)
+    swarm.ready["eng"] = []
+    assert swarm.tick(START + 47 * MINUTE) == []
+    assert len(swarm.posted) == 2
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_one_refusal_ends_the_sends_of_a_pass(capsys: pytest.CaptureFixture[str]) -> None:
+    """A receiver that is down costs a pass one send, and every alert still goes out once it answers."""
+    swarm = Swarm(GREEN)
+    other = "https://github.com/o/r/pull/8"
+    swarm.ledger.rows["t2"] = {"id": "t2", "state": "pr", "pr_url": other, "claimed_by": OWNER}
+    swarm.pulls[other] = GREEN
+    swarm.refusal = REFUSED
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    raised = sorted(line.partition("; ")[2] for line in swarm.tick(START + 30 * MINUTE))
+    assert raised == [REFUSED, "sent on the next pass, since another alert of this pass was refused"]
+    assert len(swarm.posted) == 1 and len(swarm.ledger.priorities) == 2
+    swarm.refusal = ""
+    assert swarm.tick(START + 31 * MINUTE) == []
+    assert len(swarm.posted) == 3 and len(swarm.ledger.priorities) == 2
+    lines = sorted(capsys.readouterr().out.splitlines())
+    assert lines == [f"sw: stall alert on task {tid} accepted" for tid in ("t1", "t2")]
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_a_pass_that_dies_after_an_accepted_alert_never_sends_it_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    swarm = _refused_escalation()
+    swarm.refusal = ""
+
+    def dies(*_: object) -> None:
+        raise RuntimeError("the pass ended")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(stall_watch.timing, "emit", dies)
+        with pytest.raises(RuntimeError):
+            swarm.tick(START + 31 * MINUTE)
+    assert len(swarm.posted) == 2
+    assert swarm.tick(START + 32 * MINUTE) == [] and len(swarm.posted) == 2
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_an_answer_that_is_not_http_counts_as_a_refusal() -> None:
+    def garbled(*_: object, **__: object) -> None:
+        raise http.client.BadStatusLine("garbled")
+
+    assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", {}, garbled) == "ntfy failed: garbled"
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_an_alert_raised_before_retries_were_kept_is_not_sent_again() -> None:
+    swarm = Swarm(GREEN)
+    item = InboxStore(swarm.store.redis).send("swarm", "master@sw", "old").id
+    swarm.store.redis.hset(swarm.store.key(SLUG, "stall-alerts"), "t1", _row("t1", item, escalated=START))
+    assert swarm.tick(START + 30 * MINUTE) == [] and swarm.posted == []
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_the_fresh_session_check_reads_the_retry_of_the_installed_watchdog(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import stall_alert_retry
+
+    assert stall_alert_retry.kept()
+    monkeypatch.setattr(stall_watch, "_lasting", lambda *_: False)
+    assert not stall_alert_retry.kept()
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_new_kind_of_stall_replaces_the_open_alert_of_its_pull_request() -> None:
+    swarm = Swarm(GREEN)
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    [first] = swarm.inbox()
+    swarm.pulls[URL] = replace(RED, red_at=START + 11 * MINUTE)
+    assert swarm.tick(START + 25 * MINUTE) == []
+    [action] = swarm.tick(START + 26 * MINUTE)
+    assert action.startswith("stall: task t1 red with no push for 15 minutes")
+    inbox = InboxStore(swarm.store.redis)
+    closed = inbox.get(first.id)
+    assert (closed.state, closed.reason) == ("done", "done: the stall is now red with no push")
+    [second] = [item for item in swarm.inbox() if item.id != first.id]
+    assert second.state != "done" and second.ref == f"sw:stall:t1:red:{START + 11 * MINUTE}:alert"
+    assert swarm.tick(START + 27 * MINUTE) == [] and len(swarm.inbox()) == 2
+    assert [finding.summary for finding in stall_watch.findings(swarm.store, SLUG)] == [
+        "red with no push for 15 minutes"
+    ]
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_replaced_alert_that_was_refused_is_never_sent_and_the_new_one_escalates_once() -> None:
+    swarm = _refused_escalation()
+    swarm.refusal = ""
+    swarm.pulls[URL] = replace(RED, red_at=START + 30 * MINUTE)
+    swarm.tick(START + 45 * MINUTE)
+    assert swarm.tick(START + 74 * MINUTE) == [] and len(swarm.posted) == 1
+    assert swarm.tick(START + 75 * MINUTE) == ["stall on task t1 unanswered, raised to the operator"]
+    assert swarm.tick(START + 76 * MINUTE) == [] and len(swarm.posted) == 2
+    assert "red with no push" in swarm.posted[1][2]
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_second_stall_of_the_same_kind_stays_quiet_while_the_first_alert_is_open() -> None:
+    swarm = Swarm(GREEN)
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    swarm.pulls[URL] = replace(GREEN, pushed_at=START + 11 * MINUTE)
+    assert swarm.tick(START + 25 * MINUTE) == [] and len(swarm.inbox()) == 1
 
 
 def test_an_alert_whose_item_is_gone_is_dropped():

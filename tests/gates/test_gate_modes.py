@@ -70,10 +70,10 @@ class TestSwarmGates:
 
     @pytest.mark.parametrize("slug", ["demo", "gone"])
     def test_an_unreadable_config_falls_back_to_the_environment(self, store, monkeypatch, slug):
-        import redis
+        from scripts.storage import errors
 
         def unreachable(environ=None):
-            raise redis.ConnectionError("redis down")
+            raise errors.StoreGone("redis down")
 
         monkeypatch.setattr(
             "scripts.swarm.store.redis_client", unreachable if slug == "demo" else lambda e=None: store.redis

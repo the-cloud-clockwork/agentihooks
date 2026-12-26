@@ -521,7 +521,7 @@ def test_claim_returns_an_item_to_pending_when_its_seen_mark_keeps_changing(stor
 
 
 def test_a_seen_mark_retries_when_the_owner_changes_meanwhile(store, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     marks = SeenMarks(store.redis)
     calls = []
@@ -531,7 +531,7 @@ def test_a_seen_mark_retries_when_the_owner_changes_meanwhile(store, monkeypatch
         pipe = real(*args, **kwargs)
         calls.append(1)
         if len(calls) == 1:
-            pipe.execute = lambda: (_ for _ in ()).throw(WatchError("changed"))
+            pipe.execute = lambda: (_ for _ in ()).throw(Changed("changed"))
         return pipe
 
     monkeypatch.setattr(store.redis, "pipeline", pipeline)
@@ -540,15 +540,14 @@ def test_a_seen_mark_retries_when_the_owner_changes_meanwhile(store, monkeypatch
 
 
 def test_a_seen_mark_that_keeps_changing_is_refused(store, monkeypatch):
-    from redis.exceptions import WatchError
-
     from scripts.inbox.store import InboxError
+    from scripts.storage.errors import Changed
 
     real = store.redis.pipeline
 
     def pipeline(*args, **kwargs):
         pipe = real(*args, **kwargs)
-        pipe.execute = lambda: (_ for _ in ()).throw(WatchError("changed"))
+        pipe.execute = lambda: (_ for _ in ()).throw(Changed("changed"))
         return pipe
 
     monkeypatch.setattr(store.redis, "pipeline", pipeline)
@@ -834,7 +833,7 @@ def test_reserve_skips_an_item_that_left_pending(store, dispatcher, monkeypatch)
 
 
 def test_a_concurrent_change_retries_the_transaction(store, dispatcher, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     item = store.send("alice", "bob", "hi")
     calls = []
@@ -843,7 +842,7 @@ def test_a_concurrent_change_retries_the_transaction(store, dispatcher, monkeypa
     def flaky(pipe, *args):
         calls.append(1)
         if len(calls) == 1:
-            raise WatchError("changed")
+            raise Changed("changed")
         return real(pipe, *args)
 
     monkeypatch.setattr(dispatcher, "_reserve", flaky)
@@ -852,12 +851,12 @@ def test_a_concurrent_change_retries_the_transaction(store, dispatcher, monkeypa
 
 
 def test_a_transaction_that_keeps_changing_is_refused(store, dispatcher, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     store.send("alice", "bob", "hi")
 
     def always(*_):
-        raise WatchError("changed")
+        raise Changed("changed")
 
     monkeypatch.setattr(dispatcher, "_reserve", always)
     with pytest.raises(DispatchError) as refused:

@@ -92,26 +92,25 @@ def test_the_master_route_names_only_a_working_claude_front_door_masters_route(
 
 @pytest.mark.feature("master-route-placement-fallback")
 @pytest.mark.parametrize("route_kind", ["master-login", "interactive"])
-@pytest.mark.parametrize(
-    ("placement", "route"), [("fallback", "token fallback"), ("forced", "claude ai login"), ("", "claude ai login")]
-)
-def test_a_login_route_that_landed_on_a_token_reads_token_fallback(route_kind: str, placement: str, route: str) -> None:
-    assert front_door.master_route("sw", replace(DOOR, route_kind=route_kind, placement=placement), []) == route
+@pytest.mark.parametrize("placement", ["fallback", "forced", ""])
+def test_a_login_route_reads_the_login_whatever_placement_it_recorded(route_kind: str, placement: str) -> None:
+    assert (
+        front_door.master_route("sw", replace(DOOR, route_kind=route_kind, placement=placement), [])
+        == "claude ai login"
+    )
 
 
 @pytest.mark.feature("master-route-fallback-only-from-login")
 @pytest.mark.parametrize(
     ("change", "route"),
     [
-        ({"route_kind": "subscription", "desired_route_kind": "interactive"}, "token fallback"),
+        ({"route_kind": "subscription", "desired_route_kind": "interactive"}, ""),
         ({"route_kind": "subscription"}, ""),
         ({"route_kind": "subscription", "placement": "fallback"}, ""),
         ({"route_kind": "api", "desired_route_kind": "interactive"}, ""),
     ],
 )
-def test_the_master_route_says_fallback_only_when_the_claude_ai_login_was_wanted(
-    change: dict[str, str], route: str
-) -> None:
+def test_the_master_route_says_nothing_for_any_route_but_the_login(change: dict[str, str], route: str) -> None:
     assert front_door.master_route("sw", replace(DOOR, **change), []) == route
 
 
@@ -145,8 +144,7 @@ def test_the_master_routes_name_every_swarms_front_door_route_by_its_account() -
                 name="master@d4e5f6-0001",
                 seat="master@other",
                 account="beta",
-                route_kind="subscription",
-                desired_route_kind="interactive",
+                route_kind="interactive",
             )
         ],
     }
@@ -154,7 +152,7 @@ def test_the_master_routes_name_every_swarms_front_door_route_by_its_account() -
 
     assert front_door.master_routes(cast(front_door.Swarms, store), lambda found: found) == {
         "home": "claude ai login",
-        "beta": "token fallback",
+        "beta": "claude ai login",
     }
 
 
@@ -193,7 +191,7 @@ def test_the_master_routes_name_the_lead_seat_when_no_master_seat_is_held() -> N
     [
         ({}, "home"),
         ({"route_kind": "interactive", "placement": "forced"}, "home"),
-        ({"placement": "fallback"}, "API"),
+        ({"placement": "fallback"}, "home"),
         ({"route_kind": "subscription"}, "API"),
         ({"route_kind": "api"}, "API"),
         ({"route_kind": "subscription", "desired_route_kind": "interactive"}, "API"),

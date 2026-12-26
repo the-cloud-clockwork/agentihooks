@@ -1,0 +1,13 @@
+{
+  "id": "seat-github-wait-logged",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts",
+  "behaviour": "A swarm expert or slave seat, or a sub agent of one, that runs gh run watch, gh pr checks --watch or a shell loop over GitHub check status in a Bash or Monitor command leaves one observe row in the gate log of its swarm, gate seat-github-wait, with the text engineers are refused with, which names agentihooks swarm <slug> wait --on checks. The command still runs. A single read, a pass that reads each run once, a log read, a loop over anything else, master seats and sessions outside a swarm leave no row, and a gate log that cannot be written leaves one line on stderr.",
+  "seam": "hooks.context.swarm_wait_nudge.check_github_watch",
+  "tests": [
+    "tests/context/test_swarm_wait_nudge.py::test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_and_keep_it",
+    "tests/context/test_swarm_wait_nudge.py::test_an_expert_or_slave_leaves_no_row_for_a_single_read_or_another_loop",
+    "tests/context/test_swarm_wait_nudge.py::test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_github_wait",
+    "tests/context/test_swarm_wait_nudge.py::test_a_gate_log_that_cannot_be_written_never_stops_the_wait_of_an_expert"
+  ]
+}

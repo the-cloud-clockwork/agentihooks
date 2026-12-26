@@ -23,11 +23,12 @@ MUTATION = "scripts/ci_mutation/regrade.py"
 MUTATION_CHECKOUT = "Check out the protected mutation grader"
 REFUSES = 'print("the promoted copy refuses")\nraise SystemExit(1)\n'
 PASSES = 'print("the head copy passes itself")\nraise SystemExit(0)\n'
+SHARD_GRADE = "Grade the shard report from the protected grader"
 GRADES = [
-    ("lint", (BASE_CHECKOUT, GRADER_CHECKOUT), FOR_LOOP),
-    ("mutation-plan", (MUTATION_CHECKOUT,), "Hold the planned mutation bases to the protected grader"),
-    ("mutation-stats", (MUTATION_CHECKOUT,), "Grade the shard report from the protected grader"),
-    ("mutation-shard", (MUTATION_CHECKOUT,), "Grade the shard report from the protected grader"),
+    ("test.yml", "lint", (BASE_CHECKOUT, GRADER_CHECKOUT), FOR_LOOP),
+    ("proofs.yml", "mutation-plan", (MUTATION_CHECKOUT,), "Hold the planned mutation bases to the protected grader"),
+    ("proofs.yml", "gate-mutation-stats", (MUTATION_CHECKOUT,), SHARD_GRADE),
+    ("proofs.yml", "mutation-shard", (MUTATION_CHECKOUT,), SHARD_GRADE),
 ]
 
 
@@ -60,12 +61,14 @@ def _dispatch(base: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("gate-run-graders-come-from-the-promoted-revision")
-@pytest.mark.parametrize("job,checkouts,grade", GRADES, ids=[job for job, _, _ in GRADES])
+@pytest.mark.parametrize(
+    "workflow,job,checkouts,grade", GRADES, ids=[job.removeprefix("gate-") for _, job, _, _ in GRADES]
+)
 def test_a_gate_head_whose_grader_passes_itself_is_refused_by_the_promoted_copy(
-    tmp_path: Path, job: str, checkouts: tuple[str, ...], grade: str
+    tmp_path: Path, workflow: str, job: str, checkouts: tuple[str, ...], grade: str
 ) -> None:
     repo, promoted, head = _gate_head(tmp_path)
-    steps = _steps("test.yml", job)
+    steps = _steps(workflow, job)
     results: dict[str, tuple[int, str]] = {}
     for base in (promoted, head):
         runner = tmp_path / f"runner-{base}"

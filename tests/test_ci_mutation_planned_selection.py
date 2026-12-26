@@ -1162,8 +1162,6 @@ UNIT_JOBS = {"unit": {"needs": "split", "steps": [{"run": "pytest"}]}, "unit-sel
         ({"jobs": {**UNIT_JOBS, "unit": {**UNIT_JOBS["unit"], "outputs": {"a": "b"}}}}, False),
         ({"jobs": {**UNIT_JOBS, "unit": {**UNIT_JOBS["unit"], "runs-on": "other"}}}, True),
         ({"jobs": {**UNIT_JOBS, "unit-selected": {"steps": []}}}, True),
-        ({"jobs": {**UNIT_JOBS, "mutation-stats": {"steps": [{"run": "collect"}]}}}, True),
-        ({"jobs": {**UNIT_JOBS, "mutation-stats": {"needs": "mutation-plan"}}}, False),
         ({"jobs": {"unit": UNIT_JOBS["unit"]}}, True),
         ({"jobs": {**UNIT_JOBS, "unit": "pytest"}}, True),
         ({"jobs": {"unit-selected": UNIT_JOBS["unit-selected"]}}, True),
@@ -1185,7 +1183,33 @@ def test_only_the_jobs_running_recorded_tests_decide_a_collection_change(edit, e
         plan.collection_changed(unit_only, yaml.safe_dump({"jobs": {"unit": UNIT_JOBS["unit"], "lint": {}}}), jobs)
         is False
     )
-    assert list(plan.COLLECTING_JOBS) == [plan.TEST_WORKFLOW]
+
+
+@pytest.mark.feature("one-mutation-run")
+@pytest.mark.parametrize(
+    "edit,expected",
+    [
+        ({"steps": [{"run": "collect"}]}, True),
+        ({"runs-on": "other"}, True),
+        ({"if": "always()"}, False),
+        ({"timeout-minutes": 30}, False),
+    ],
+)
+def test_the_statistics_job_of_the_mutation_run_decides_a_collection_change(
+    edit: dict[str, object], expected: bool
+) -> None:
+    import yaml
+
+    proofs = ".github/workflows/proofs.yml"
+    assert set(plan.COLLECTING_JOBS) == {plan.TEST_WORKFLOW, proofs}
+    job, jobs = "gate-mutation-stats", plan.COLLECTING_JOBS[proofs]
+    assert jobs == (job,)
+    assert job in yaml.safe_load((Path(__file__).resolve().parents[1] / proofs).read_text())["jobs"]
+    held: dict[str, dict[str, object]] = {job: {"steps": [{"run": "pytest"}]}, "tests": {"runs-on": "x"}}
+    old = yaml.safe_dump({"jobs": held})
+    edited, beside = {**held, job: {**held[job], **edit}}, {**held, "tests": {"runs-on": "y"}}
+    assert plan.collection_changed(old, yaml.safe_dump({"jobs": edited}), jobs) is expected
+    assert plan.collection_changed(old, yaml.safe_dump({"jobs": beside}), jobs) is False
 
 
 @pytest.mark.parametrize(

@@ -821,9 +821,8 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
 ) -> None:
     from types import SimpleNamespace
 
-    from redis.exceptions import NoPermissionError
-
     from scripts.hive import headroom, registry
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm import cli
 
     store = _store()
@@ -833,7 +832,7 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
 
     def refused(*command: Any) -> None:
         if any(str(part) == headroom.key("other") for part in command[1:]):
-            raise NoPermissionError("No permissions to access a key")
+            raise NotPermitted("No permissions to access a key")
 
     store.redis.server.on_command = refused
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
@@ -849,28 +848,21 @@ def test_status_names_each_hive_admission_count_a_restricted_redis_user_may_not_
     import time
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.hive import admission, registry
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm import cli
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser("hive-near", enabled=True, nopass=True, categories=["+@all"], keys=[f"~{admission.key('near')}"])
-    member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-near")
-    member.auth("", username="hive-near")
-    assert member.acl_whoami() == "hive-near"
+    server = StoreServer()
+    admin = StoreDouble(server)
 
-    class Counted(fakeredis.FakeRedis):
-        """The status login: hive admission counts run under the hive member's restricted Redis user, and every other
-        key reads as the member's read only grant on the swarm keyspace would, which fakeredis does not model."""
+    def refuse_other_admission(*command: Any) -> None:
+        other = command[0] == "ZCOUNT" and str(command[1]).startswith(admission.key(""))
+        if other and command[1] != admission.key("near"):
+            raise NotPermitted("No permissions to access a key")
 
-        def zcount(self, name: Any, min: Any, max: Any) -> Any:
-            if str(name).startswith(admission.key("")):
-                return member.zcount(name, min, max)
-            return super().zcount(name, min, max)
-
-    store = RedisStore(Counted(server=server, decode_responses=True))
+    server.on_command = refuse_other_admission
+    store = RedisStore(StoreDouble(server))
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     now = int(time.time() * 1000)
     for hive in ("near", "far"):
@@ -1027,8 +1019,8 @@ def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypat
     task = {"id": "master", "title": "Master", "seat": "master-2@sw"}
     placed = runtime.spawn(config, "master", "master@a1b2c3-0001", task)
     assert placed.harness == "claude"
-    assert placed.account == "open"
-    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "open")]
+    assert placed.account == "claude-ai"
+    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "claude-ai")]
 
 
 @pytest.mark.parametrize("harness", ["claude", "auto"])
@@ -2840,7 +2832,7 @@ def test_a_master_snapshot_never_reads_for_an_undeclared_or_token_account(monkey
 
 @pytest.mark.parametrize("error", ["redis", "os"])
 def test_an_unreachable_settings_store_reads_no_master_snapshot(monkeypatch, tmp_path, error):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     _interactive_master(monkeypatch, tmp_path, {"main": 1})
 

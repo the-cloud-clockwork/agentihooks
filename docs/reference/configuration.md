@@ -94,9 +94,8 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MEMORY_AUTO_SAVE` | `true` | Auto-save session digest to memory store on `Stop` event. |
-| `REDIS_URL` | -- | Redis address, read by swarm readers only while the swarm's records are switched off. Hooks do not read it: they keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
+| `REDIS_URL` | -- | Names a Redis of an older release. The swarm keeps its keys in NATS records only, so a process that sets this, `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` without `AGENTIHOOKS_SWARM_STORE=records` is refused. Release 2.17.1581 is the last one that moves the keys. Hooks keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
 | `REDIS_KEY_PREFIX` | `agenticore` | Prefix of the scheduler's keys and of the event relay's streams. |
-| `REDIS_SOCKET_TIMEOUT` | `5.0` | Socket timeout in seconds of the client at `REDIS_URL`. The hive endpoint does not read it. |
 
 ---
 
@@ -247,7 +246,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AH_ROUTE_API` | set by the router | Name-only marker on an api child; the process counts on account `api` and the quota policy skips it |
 | `AGENTIHOOKS_ROUTE_ACCOUNT` | set by the router | Account a Claude token launch was routed to (`api` for the api side); a login or bare launch removes an inherited one |
 | — | — | Api weights and caps are routing settings, not variables: `agentihooks balance set` (see [CLI Commands](cli-commands.md#agentihooks-balance)) |
-| — | — | An account has no live session cap while its week holds 5% or more, and takes no new session below 5% of the week; its five-hour window never bounds it. The next session goes to the eligible account with the fewest live sessions, ties to the soonest resetting week. |
+| — | — | An account has no live session cap while its week holds 5% or more, and takes no new session below 5% of the week; its five hour window never bounds it. The next session goes to the eligible account with the fewest live sessions, ties to the soonest resetting week. |
 | `AGENTIHOOKS_BUS_COUNTS` | unset | A file to which every program that opens the message servers, the hive service, the hub, the controller, a hook or a command, appends one JSON line every 15 seconds while it asks and one when it ends. A line has its process and program and, for each function that asked and each subject it asked about, the requests, the bytes received and the requests that were answered with an error or not at all. Unset counts nothing and leaves every connection as it is. The agents a hive starts count into its file too. |
 | `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` | `120` | Seconds without a successful heartbeat before the hive replaces both Redis clients and restarts its helpers. Also caps the delay between reconnect attempts. |
 | `AGENTIHOOKS_HIVE_POD_IDENTITY` | `false` | `true` lets a hive of more than one pod name the pod that acts for it, by its host name. The hub, the controller and every hive read it. While it is off none of them writes, sends or reads a pod name. The hive endpoint does not read it: it honours a pod name in any request. While it is on a starting pod also keeps a hive wide drain that a person or `hive remove` set. Turn it on only when every one of them runs a release that has it, since an older one refuses an agent record that names a pod |
@@ -255,10 +254,9 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat and hands it to the panes it opens |
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
 | `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
-| `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy |
-| `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the quota policy |
-| `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % (tighter of 5h and 7d) a handoff target needs |
-| `AGENTIHOOKS_WAIT_MIN_WEEK_LEFT` | `10` | 7-day left % that makes a spent 5-hour window wait for its reset instead of stopping |
+| `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy. A lower value also moves the line at which masters leave their login slot, 98% used at most |
+| `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Week left % a handoff target needs |
+| — | — | Every Claude master runs on a stored claude ai login, never on a pool token, and keeps the current slot until 98% of its week is used. Workers stop on the account of a live master at 70% of the week left. Neither rule has a variable (see [Master accounts and reserved headroom](../pillars/load-balancing.md#master-accounts-and-reserved-headroom)) |
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails. The first stored one is where a hive with no current slot starts, and the first entry is the primary login of the reserve; after that masters and `--route claude-ai` stay on the hive's current slot until 98% of its week is used and take the next number with room (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |
@@ -508,7 +506,7 @@ See [Grafana bottleneck alerts](grafana-bottleneck-alerts.md). The swarm tick re
 ## Instructions register engine
 
 The [instructions register engine](instruction-register-engine.md) reads gateway
-settings on each adapter call. Its command reads `REDIS_URL` at invocation time.
+settings on each adapter call.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

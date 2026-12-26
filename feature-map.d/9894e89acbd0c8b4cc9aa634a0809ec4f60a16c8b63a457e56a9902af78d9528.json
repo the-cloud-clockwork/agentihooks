@@ -1,0 +1,11 @@
+{
+  "id": "lab-semgrep-steps-without-network",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-rule-packs-in-image",
+  "behaviour": "The CI lab grades the guard rules step and the load test source guard step of the Semgrep workflow without network. The source guard step installs pytest only where it is missing, since the lab venv holds the pinned one and no pip, and the guard rules script passes the lab's CI_LAB_UNIT_SLOTS to its scan of the tree as the job limit, where GitHub sets none.",
+  "seam": "The run text of the source guard step in .github/workflows/semgrep.yml and scripts.ci_semgrep_floors.findings",
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_source_guard_step_installs_pytest_only_where_it_is_missing",
+    "tests/test_ci_semgrep_floors.py::test_the_scan_of_the_tree_keeps_to_the_slots_of_a_lab_unit"
+  ]
+}

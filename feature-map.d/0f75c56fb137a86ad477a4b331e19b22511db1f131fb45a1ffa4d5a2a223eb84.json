@@ -1,0 +1,14 @@
+{
+  "id": "lab-plant-retry-pair",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-flaky-plant-proof",
+  "behaviour": "A plant marked retry holds a test that fails its first lab attempt and passes the retry, which the lab grades green. Its pair is proven only when both grades pass with a verdict of the plant's gate, the plant's check of that gate names a unit that passed only on its retry and the twin's names none. A plant without the mark must still turn its gates red.",
+  "seam": "scripts.ci_lab.plant_proofs.prepare over git objects, scripts.ci_lab.plant_grade.prove over the check runs of a grade, and the registered check scripts.feature_checks.plant_test_pair.retry_proven",
+  "tests": [
+    "tests/ci_lab/test_plant_test_pair.py::test_a_retry_pair_is_proven_when_both_grades_pass_and_only_the_plants_names_a_retry",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_retry_pair_is_refused_on_any_other_answer",
+    "tests/ci_lab/test_plant_test_pair.py::test_a_plant_without_the_retry_key_still_has_to_turn_its_gates_red",
+    "tests/ci_lab/test_plant_test_pair.py::test_the_fail_once_plant_is_the_one_retry_plant_and_its_twin_runs_the_same_test_without_the_fault",
+    "tests/ci_lab/test_plant_test_pair.py::test_the_fresh_session_check_of_a_retry_pair_fails_once_the_verdict_is_wrong"
+  ]
+}

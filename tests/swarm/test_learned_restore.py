@@ -392,7 +392,7 @@ def test_a_gateway_that_fails_for_one_text_leaves_its_note_unjudged_and_the_run_
 def test_a_vector_store_that_fails_for_one_note_names_it_and_the_run_goes_on(
     swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     _capped(swarm, monkeypatch)
     before = swarm.memory.learned(SEAT)
@@ -424,7 +424,7 @@ def test_a_seat_write_that_fails_takes_the_vector_back(swarm: RedisStore, monkey
 def test_a_vector_that_redis_will_not_take_back_is_named_and_the_run_goes_on(
     swarm: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     real = RedisVectorStore(swarm.memory.redis)
     failing = Mock(wraps=real)

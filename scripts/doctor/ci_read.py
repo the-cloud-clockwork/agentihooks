@@ -14,7 +14,7 @@ from scripts.swarm import github_reads
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 TEST = re.compile(
     r"(?:(PASSED|FAILED|SKIPPED) (tests/\S+::.+?)(?<!\s)|(tests/\S+::.+?) (PASSED|FAILED|SKIPPED))(?:\s+\[\s*\d+%\])?\s*$"
@@ -127,7 +127,7 @@ def _effective_checks(checks: list[dict], runs: list[dict]) -> list[dict]:
 
 
 def pull_request(
-    repo: str, number: int, run: Callable = subprocess.run, cache: Redis | None = None, fresh: bool = False
+    repo: str, number: int, run: Callable = subprocess.run, cache: StoreClient | None = None, fresh: bool = False
 ) -> dict:
     root = f"repos/{repo}"
     shared = not fresh
@@ -160,7 +160,7 @@ def _states(pulls, run):
 
 
 def pull_requests(
-    pulls: list[tuple[str, int]], cache: Redis, run: Callable = subprocess.run, full_reads: int = FULL_READS
+    pulls: list[tuple[str, int]], cache: StoreClient, run: Callable = subprocess.run, full_reads: int = FULL_READS
 ) -> list[dict]:
     if not pulls:
         return []

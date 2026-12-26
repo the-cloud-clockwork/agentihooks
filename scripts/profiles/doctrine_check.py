@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
+from hooks import targets
 from hooks.context import profile_chain
 from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
@@ -82,13 +83,22 @@ def measured(home: Path) -> dict[str, int]:
     }
 
 
+def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:
+    """The chain the installer recorded for *home*, or nothing for a home it did not write."""
+    installed = cast(Mapping[str, object], state.get("targets") or {}).get("global")
+    for record in cast(Callable[[object], dict[str, dict[str, str]]], targets.split_global)(installed).values():
+        if (path := record.get("path")) and Path(path).resolve() == home.resolve():
+            return record.get("profile", "")
+    return ""
+
+
 def _layers(home: Path) -> list[Path]:
     state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
     bundle = cast(Slot, profile_chain.bundle_path)(state, os.environ)
     shared = cast(Slot, profile_chain.shared_bundle_path)(state, os.environ)
     user = cast(Slot, profile_chain.user_bundle_path)(state, os.environ)
     linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
-    chain = ",".join(profile_chain.rendered_chain(home))
+    chain = ",".join(profile_chain.rendered_chain(home)) or _installed_chain(home, state)
     dirs = profile_chain.profile_dirs(bundle, chain, linked, user, shared)
     roots = [root for root in (bundle, shared, user) if root is not None]
     layers = [sidecar.PACKAGE, *(profile_chain.layer_root(root) for root in roots)]

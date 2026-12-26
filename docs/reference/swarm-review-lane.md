@@ -471,7 +471,7 @@ takes precedence.
 | Hive lane spokes | `agentihooks hive run` on a worker hive, and `agentihooks swarm spoke` on a workstation with `AGENTIHOOKS_DEPLOYMENT=distributed`, run a review spoke for every `events` swarm beside the `eng`, `ci` and `plan` spokes. |
 | Ready queue | On the `events` engine the readiness reactor opens `swarm.<slug>.ready.review` with the other lane queues and offers each ready review task on it. |
 | Hive member grant | A member's NATS grant takes from and acknowledges the review queue stream, `QUEUE_review`, like every other lane queue. |
-| Hive orders | A hive order carries its task's lane and profile. A review task's order launches on the `review` lane with role `reviewer`, and its launch assignment keeps the `reviewer` profile. Placement maps the `reviewer` profile to the `review` role. |
+| Hive starts | A start placed on a hive carries its task's lane and profile. A review task's start launches on the `review` lane with role `reviewer`, and its launch assignment keeps the `reviewer` profile. Placement maps the `reviewer` profile to the `review` role. |
 | Seat spawn | Seat spawn accepts the review lane and launches a `reviewer` agent through the same runtime. |
 
 ### Keep reviewers off a hive

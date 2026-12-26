@@ -22,6 +22,7 @@ from scripts.swarm import store as swarm_store
 from scripts.swarm.store import RedisStore
 
 BUCKET = "progress-email"
+DOC_BUCKET = "progress-email-doc"
 FOLDER = ".swarm-progress-notification-email"
 LOCK_S = 15 * 60
 WRITE_TRIES = 16
@@ -148,16 +149,40 @@ def sent(record: Record, report: dict[str, Any], now: float) -> None:
     record["lock"] = None
 
 
+def save_copy(store: RedisStore, repo: str, copy: dict[str, Any]) -> None:
+    """Keep the operator's doc as a master with the Google sign in just read it, for a sender on any computer. It is the
+    repository's only copy; of two saves at the same time the later write stays."""
+    states = AtomicStateStore(store.redis, DOC_BUCKET)
+    value = json.dumps(copy).encode()
+    for _ in range(WRITE_TRIES):
+        entry = states.get(repo)
+        try:
+            if entry is None:
+                states.create(repo, value)
+            else:
+                states.update(repo, value, entry.revision)
+            return
+        except StateConflict:
+            continue
+    raise StateConflict(f"the doc copy of {repo} kept changing")
+
+
+def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
+    entry = AtomicStateStore(store.redis, DOC_BUCKET).get(repo)
+    return None if entry is None else json.loads(entry.value)
+
+
 def main(argv: list[str]) -> int:
-    """Run one action on a repository's record; settings and sent take their values as JSON on standard input. The
-    recipient's address is left out of what read prints unless --address asks for it."""
+    """Run one action on a repository's record or on its copy of the doc; settings, sent and save-doc take their values
+    as JSON on standard input. The recipient's address is left out of what read prints unless --address asks for it."""
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
-    parser.add_argument("action", choices=("read", "due", "lock", "renew", "unlock", "settings", "sent"))
+    actions = ("read", "due", "lock", "renew", "unlock", "settings", "sent", "save-doc", "doc")
+    parser.add_argument("action", choices=actions)
     parser.add_argument("repo")
     parser.add_argument("--address", action="store_true", help="let read show the recipient's address")
     args = parser.parse_args(argv)
     now, by = time.time(), os.environ.get("AGENTIHOOKS_AGENT_NAME") or socket.gethostname()
-    given: dict[str, Any] = json.load(sys.stdin) if args.action in ("settings", "sent") else {}
+    given: dict[str, Any] = json.load(sys.stdin) if args.action in ("settings", "sent", "save-doc") else {}
 
     def act(record: Record) -> tuple[int, str]:
         match args.action:
@@ -181,6 +206,15 @@ def main(argv: list[str]) -> int:
                 state = {key: value for key, value in record["state"].items() if key not in hidden}
                 return 0, json.dumps({"state": state, "history": record["history"]})
 
-    code, text = change(swarm_store.connect(), args.repo, Path.home(), act)  # pyright: ignore[reportUnknownMemberType]
+    store: RedisStore = swarm_store.connect()  # pyright: ignore[reportUnknownMemberType]
+    if args.action == "doc":
+        code, text = 0, json.dumps(newest_copy(store, args.repo))
+    elif args.action != "save-doc":
+        code, text = change(store, args.repo, Path.home(), act)
+    elif given and isinstance(given, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
+        save_copy(store, args.repo, {"saved_at": now, "by": by, "document": given})
+        code, text = 0, "saved"
+    else:
+        code, text = 1, "refused"
     print(text)
     return code

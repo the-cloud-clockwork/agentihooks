@@ -1,0 +1,11 @@
+{
+  "id": "check-https-address",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-check-address-refused-early",
+  "behaviour": "A fresh session check that carries a made up address with plain http is refused by our own Semgrep rule, which the type proof of a branch runs before its landing, and the message says to write https. An address on localhost, 127.x or the IPv6 loopback stays allowed, and so does a host filled in at run time, as for a server the check starts itself.",
+  "seam": ".semgrep/features/check-https-address.yml over scripts/feature_checks",
+  "tests": [
+    "tests/test_ci_semgrep.py::test_no_fresh_session_check_holds_an_invented_plain_http_address"
+  ],
+  "semgrep_rule": "feature-check-https-address"
+}

@@ -526,13 +526,12 @@ def test_spaced_header_beyond_quick_seat_does_not_mark(header: str) -> None:
 def test_only_a_delivered_store_outage_brief_clears_the_seat(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
-    from redis.exceptions import ConnectionError
-
     from scripts import seat_brief
+    from scripts.storage.errors import StoreGone
     from scripts.swarm.store import RedisStore, Unreachable
 
     def down() -> RedisStore:
-        raise (Unreachable if error == "unreachable" else ConnectionError)("store down")
+        raise (Unreachable if error == "unreachable" else StoreGone)("store down")
 
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-0001")
     monkeypatch.setattr(seat_brief.sources, "connect", down)

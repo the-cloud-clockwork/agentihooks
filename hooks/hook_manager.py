@@ -2883,9 +2883,10 @@ def main() -> None:
     """
     hook_process.active = True
     _blocked_event = "Unknown"
+    payload: dict[str, Any] = {}
     try:
         _raw_stdin = sys.stdin.read()
-        payload: dict[str, Any] = json.loads(_raw_stdin)
+        payload = json.loads(_raw_stdin)
 
         from hooks.targets.normalizer import normalize_payload
 
@@ -2924,7 +2925,9 @@ def main() -> None:
             if handler:
                 handler(payload)
                 for _call in payload.get("copilot_extra_tool_calls") or []:
-                    handler({**payload, **_call})
+                    _batch_payload = {**payload, **_call}
+                    refusal_trace.begin(_batch_payload)
+                    handler(_batch_payload)
             else:
                 log(f"Unknown event: {event_name}", payload)
 
@@ -2966,12 +2969,12 @@ def main() -> None:
             _raw_stdin[:512],
         ):
             log("Unparseable payload names a tool-permission event — denying", {"bytes": len(_raw_stdin)})
-            print(
+            _unparsed_reason = (
                 "BLOCKED: hook payload was not valid JSON but names a tool-permission "
-                "event — denying rather than silently allowing an unscanned tool call.",
-                file=sys.stderr,
-                flush=True,
+                "event — denying rather than silently allowing an unscanned tool call."
             )
+            refusal_trace.unparsed(_unparsed_reason, payload, _blocked_event)
+            print(_unparsed_reason, file=sys.stderr, flush=True)
             leave(2)
         log("Failed to parse JSON payload")
     except KeyboardInterrupt:

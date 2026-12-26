@@ -124,7 +124,8 @@ class Token(Protocol):
 
 @dataclass(frozen=True)
 class UnitReport:
-    """The units of a completed check: their counts, a line per failed or lost one and the page holding every line."""
+    """The units of a completed check: their counts, a line per failed, lost or retried one and the page holding every
+    line."""
 
     counts: str
     lines: tuple[str, ...]
@@ -235,7 +236,7 @@ def _reported(summary: str, report: UnitReport, room: int, size: Callable[[str],
     """Return the summary, the unit counts and the unit lines within the room: the summary is cut first, and past the
     room the lines that fit end with a link to the page holding every one."""
     counts = f"\n\n{report.counts}\n"
-    note = f"All {len(report.lines)} failed and lost units: {report.page}\n" if report.lines else ""
+    note = f"All {len(report.lines)} failed, lost and retried units: {report.page}\n" if report.lines else ""
     head = _fitting(list(summary), room - size(counts) - size(note), SUMMARY_CUT, size)[0] + counts
     return head + _fitting(list(report.lines), room - size(head), note, size)[0]
 

@@ -5,8 +5,7 @@ from scripts.inbox.record_step import Script, step
 from scripts.swarm.store import RedisStore
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.inbox.record_store import Commands
 
 ENDINGS = "launch-endings"
@@ -18,7 +17,7 @@ return redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(ending))
 """
 
 
-def _client(store: RedisStore) -> "Redis":
+def _client(store: RedisStore) -> "StoreClient":
     return store.redis  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
 

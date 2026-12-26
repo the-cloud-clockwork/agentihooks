@@ -54,7 +54,7 @@ def test_a_report_only_sweep_counts_objects_without_registering(repo, tmp_path):
 def test_lifecycle_setup_registers_every_managed_primary(repo, monkeypatch):
     repo.worktree("held")
     monkeypatch.setattr(maintenance, "load_roots", lambda: [repo.root()])
-    from redis.exceptions import ConnectionError as Refused
+    from scripts.storage.errors import StoreGone as Refused
 
     monkeypatch.setattr(timer, "_scheduler", Mock(side_effect=Refused("refused")))
     message = timer.install_timer("/venv/bin/python", "/opt/agentihooks")

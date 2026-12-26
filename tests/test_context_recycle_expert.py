@@ -216,7 +216,7 @@ def test_over_the_limit_a_workers_handoff_is_still_checked_against_handoff_v2(
 def test_an_expert_the_swarm_store_cannot_place_is_left_to_the_handoff_command(
     store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     stranger = {**EXPERT, "AGENTIHOOKS_AGENT_NAME": "expert@a1b2c3-0009"}
     assert recycle.gate("Bash", _handoff(tmp_path, V2), "s1", stranger) is None
@@ -254,7 +254,7 @@ def test_over_the_limit_an_expert_whose_saved_mission_or_lineage_is_gone_is_refu
 def test_a_store_lost_while_the_contract_is_read_leaves_the_check_to_the_handoff_command(
     store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     def down(*found: object) -> expert_lineage.Lineage:
         raise RedisDown("connection lost")

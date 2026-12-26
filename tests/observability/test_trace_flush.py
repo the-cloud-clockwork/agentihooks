@@ -1181,9 +1181,8 @@ def test_unanswered_scheduler_does_not_delay_source_acceptance(
 def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
     home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
-    from redis.exceptions import ConnectionError, TimeoutError
-
     from scripts.events.bus import StateConflict
+    from scripts.storage.errors import StoreGone, StoreSilent
 
     transcript = tmp_path / "transcript.jsonl"
     _grow(transcript)
@@ -1196,7 +1195,7 @@ def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
     def wait(delay: float, timeout: float) -> None:
         waits.append(delay)
         if len(waits) == 1:
-            error = {"timeout": TimeoutError, "connection": ConnectionError, "conflict": StateConflict}[failure]
+            error = {"timeout": StoreSilent, "connection": StoreGone, "conflict": StateConflict}[failure]
             raise error("scheduler did not answer")
         clock.sleep(delay)
 
@@ -1231,10 +1230,10 @@ def test_exporter_reconnects_a_lost_scheduler_and_drains_source_backlog(
 def test_scheduler_connection_failures_back_off_before_retrying(monkeypatch, failure):
     from unittest.mock import Mock, call
 
-    from redis.exceptions import ConnectionError, TimeoutError
+    from scripts.storage.errors import StoreGone, StoreSilent
 
     clock = Clock()
-    error = TimeoutError if failure == "timeout" else ConnectionError
+    error = StoreSilent if failure == "timeout" else StoreGone
     wait = Mock(side_effect=[error("offline"), error("offline"), None])
     monkeypatch.setattr(trace_flush, "timer_wait", wait)
     monkeypatch.setattr(trace_flush.time, "sleep", clock.sleep)

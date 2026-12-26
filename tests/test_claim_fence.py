@@ -13,6 +13,12 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
 
 
+@pytest.fixture(autouse=True)
+def worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0004")
+
+
 @pytest.mark.parametrize("changed", [False, True])
 def test_agent_hook_terminates_only_the_process_with_a_superseded_claim(monkeypatch, changed):
     from hooks.context import claim_fence
@@ -47,6 +53,31 @@ def test_unclaimed_agent_does_not_connect_to_the_bus(monkeypatch):
     monkeypatch.delenv("AGENTIHOOKS_CLAIM_FENCE", raising=False)
     with patch.object(claim_fence, "open_bus", side_effect=AssertionError("unclaimed")):
         assert claim_fence.check({"hook_event_name": "PreToolUse"}) is None
+
+
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AGENTIHOOKS_AGENT_NAME", "master@a1b2c3-0004"),
+        ("AGENTIHOOKS_AGENT_NAME", "slave@a1b2c3-0004"),
+        ("AGENTIHOOKS_SWARM", ""),
+    ],
+)
+def test_a_master_and_a_session_without_a_swarm_never_ask_for_a_claim(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    from hooks.context import claim_fence
+
+    monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 1}))
+    monkeypatch.setenv(name, value)
+    with (
+        patch.object(claim_fence, "open_bus", return_value=open_bus(BusConfig())) as connect,
+        patch.object(claim_fence, "terminate") as kill,
+    ):
+        assert claim_fence.check({"hook_event_name": "PreToolUse"}) is None
+    connect.assert_not_called()
+    kill.assert_not_called()
 
 
 def test_launcher_preserves_the_claim_fence_for_every_harness():
@@ -140,6 +171,7 @@ def test_a_failed_claim_state_read_is_retried_before_passing(monkeypatch: pytest
     from hooks.context import claim_fence
 
     bus = Mock()
+    bus.for_swarm.side_effect = {"rig": bus}.get
     owned = Mock(value=b'{"state":"launching"}', revision=5)
     failure = RuntimeError("read timeout")
     bus.state.return_value.get.side_effect = [failure, owned] if recovers else [failure, failure, failure]

@@ -1,7 +1,6 @@
 """Shared test fixtures for agentihooks."""
 
 import errno
-import importlib
 import json
 import os
 import re
@@ -62,6 +61,13 @@ def _store_client(environ: MutableMapping[str, str] | None = None) -> Any:
     from scripts.swarm import store
 
     return store.redis_client(environ)
+
+
+def forget_store_client() -> None:
+    """Drop the one store client a process keeps, which else leads the next test to the stopped server of this one."""
+    from scripts.swarm import store
+
+    store._pooled_client.cache_clear()  # pyright: ignore[reportPrivateUsage]
 
 
 def patch_swarm_store_connect(monkeypatch: pytest.MonkeyPatch, store: Any) -> None:
@@ -192,9 +198,6 @@ def _shard_files(config: Any) -> frozenset[str]:
 
 
 def pytest_configure(config):
-    # A cold import that a request thread interrupts drops redis.asyncio but keeps its submodules, breaking fakeredis.
-    importlib.import_module("redis.asyncio")
-    importlib.import_module("scripts.storage.redis_backend")
     _reused(config)
     config.args.sort(key=lambda arg: (Path(arg.split("::", 1)[0]).parent.parts, arg))
     workers = getattr(config.option, "numprocesses", None)
@@ -340,25 +343,17 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(fake_home / ".agentibrain"))
     for _adopted in ("KB_ROUTER_TOKEN", "BRAIN_URL", "BRAIN_HTTP_TOKEN"):
         monkeypatch.delenv(_adopted, raising=False)
-    # Every PreToolUse delivers the running session's inbox from the swarm Redis.
-    # A missing socket file fails at once; some hosts drop a connect to an unbound port until the timeout.
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"unix://{tmp_path / 'no-swarm-redis.sock'}")
-    # The workbench Redis on the default port holds live swarms and inboxes, and the shell's
-    # REDIS_URL names a remote one; a test that reaches either can wipe real state.
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE_CREATE", "1")
     monkeypatch.setattr(socket.socket, "connect", _refuse_redis_connect)
     monkeypatch.setattr(socket.socket, "connect_ex", _refuse_redis_connect_ex)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.setattr("hooks._redis._redis_client", None)
-    monkeypatch.setattr("hooks._redis._redis_checked", False)
     monkeypatch.setattr("hooks.context.operator_words._SHARED", [])
     monkeypatch.setattr("scripts.swarm.hook_redis.client", _store_client)
+    forget_store_client()
     monkeypatch.setattr("scripts.gates.modes.CACHE_S", 0)
     monkeypatch.setenv("REDIS_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
-    for _prefixed in (
-        "hooks._redis._KEY_PREFIX",
-        "hooks.observability.event_relay.STREAM_KEY_PREFIX",
-    ):
-        monkeypatch.setattr(_prefixed, swarm_v2_isolation.RUN_PREFIX)
+    monkeypatch.setattr("hooks._redis._KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
+    monkeypatch.setattr("hooks.observability.event_relay.STREAM_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
     # The workbench shell and ~/.agentihooks/*.env carry the live collector and
     # Langfuse settings; only real sessions may report to them.
     for _telemetry in (
@@ -378,7 +373,10 @@ def _isolate_real_user_paths(
         "LANGFUSE_HOST",
     ):
         monkeypatch.delenv(_telemetry, raising=False)
-    monkeypatch.setattr("hooks.config.OTEL_LANGFUSE_ENABLED", False)
+    from hooks import config as bound_config
+    from hooks.context import enforcement
+
+    monkeypatch.setattr(bound_config, "OTEL_LANGFUSE_ENABLED", False)
     for _bound in (
         "OTEL_LANGFUSE_ENDPOINT",
         "OTEL_LANGFUSE_HOST_HEADER",
@@ -387,7 +385,7 @@ def _isolate_real_user_paths(
         "BRAIN_URL",
         "BRAIN_HTTP_TOKEN",
     ):
-        monkeypatch.setattr(f"hooks.config.{_bound}", "")
+        monkeypatch.setattr(bound_config, _bound, "")
 
     # hooks.config binds AGENTIHOOKS_HOME at import, so these would otherwise run
     # the operator's real condition scripts and write the real cache and counters.
@@ -435,7 +433,7 @@ def _isolate_real_user_paths(
         ("_delivery_path", "enforcement_delivery_state.json"),
         ("_store_path", "enforcements.json"),
     ):
-        monkeypatch.setattr(f"hooks.context.enforcement.{_name}", lambda f=_file: fake_state_dir / f)
+        monkeypatch.setattr(enforcement, _name, lambda f=_file: fake_state_dir / f)
     from scripts import ttl
 
     monkeypatch.setattr("hooks.context.enforcement._now_ms", lambda: ttl.SHIPPED_AT_MS + ttl.DAY_MS)

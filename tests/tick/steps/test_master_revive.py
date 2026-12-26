@@ -686,18 +686,19 @@ def test_the_revive_command_revives_the_paired_master_and_prints_the_actions(
 
 
 @pytest.mark.feature("slave-revives-master")
-def test_the_revive_command_prints_that_nothing_ran_when_the_tick_lock_is_held(
+def test_the_revive_command_names_the_next_pass_when_the_tick_lock_is_held(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from types import SimpleNamespace
 
     from scripts.swarm import tick
+    from scripts.swarm_v2 import revive_requests
 
     monkeypatch.setattr(tick, "_under_tick_lock", lambda *args: [])
     monkeypatch.setattr(master_steps, "_master_tools", lambda *args: SimpleNamespace(coordination=None))
-    assert slave_seats.revive_command(swarm, SLUG, "sw-slave-1", None, START_MS, Runtime(set())) == [
-        slave_seats.REVIVE_NOT_RUN.format(master=FRONT)
-    ]
+    [answer] = slave_seats.revive_command(swarm, SLUG, "sw-slave-1", None, START_MS, Runtime(set()))
+    assert FRONT in answer and "next pass" in answer
+    assert revive_requests.take(swarm, SLUG, START_MS) == [FRONT]
 
 
 @pytest.mark.feature("slave-revives-master")

@@ -433,6 +433,18 @@ def test_a_usable_record_older_than_ten_cancelled_runs_is_found(monkeypatch):
     ]
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_skipped_first_attempts_before_the_record_spend_no_artifact_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = [_run(number, event="workflow_dispatch", conclusion="skipped") for number in range(25, 1, -1)]
+    _github(monkeypatch, [*held, _run(1, event="workflow_dispatch", run_attempt=1)], manifests={1: _manifest(1)})
+    requests = _counted(monkeypatch)
+    found = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert found is not None
+    assert found[0]["id"] == 1
+    listed = [endpoint.partition("?")[0] for endpoint in requests if "/artifacts?" in endpoint]
+    assert listed == [f"{ACTIONS}/runs/1/artifacts"]
+
+
 @pytest.mark.feature("dev-push-keeps-the-coverage-record")
 def test_a_record_an_earlier_job_left_is_not_downloaded_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("DEP_RECORDS", str(tmp_path / "records"))

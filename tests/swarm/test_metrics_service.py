@@ -155,12 +155,12 @@ def test_a_failing_service_reading_is_reported_and_the_pass_goes_on(store, quiet
 
 
 def test_a_refused_hive_index_is_reported(store, quiet_pass, monkeypatch):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     metrics, _ = quiet_pass
 
     def refused(redis):
-        raise NoPermissionError("no smembers")
+        raise NotPermitted("no smembers")
 
     monkeypatch.setattr(metrics_service.registry, "hives", refused)
     swarm = metrics.metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)

@@ -71,11 +71,11 @@ def test_spawn_preserves_explicit_interactive_route_kind(tmp_path, harness):
         {"id": "master", "title": "proof", "seat": "master-2@proof", "route_kind": "interactive"},
     )
     passed = _passed(seen[0])
-    assert passed[passed.index("--route") + 1] == "interactive"
+    assert passed[passed.index("--route") + 1] == ("claude-ai" if harness == "claude" else "interactive")
     assert placed.route_kind == "interactive"
 
 
-@pytest.mark.parametrize("account,kind", [("api", "api"), ("slug", "subscription")])
+@pytest.mark.parametrize("account,kind", [("api", "api"), ("slug", "interactive")])
 def test_spawn_records_the_api_route_kind_from_the_launch_report(tmp_path, account, kind):
     def run(argv, **kwargs):
         output = f"status=started\nroute_status=routed\naccount={account}\n"
@@ -119,80 +119,41 @@ def test_only_interactive_spawn_skips_subscription_quota(tmp_path, has_quota, ki
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={"master": {"agent": "claude"}},
+        lanes={"eng": {"agent": "claude"}},
         autonomy="delegate",
     )
-    task = {"id": "master", "title": "proof", "seat": "master-2@proof", "route_kind": kind}
+    task = {"id": "t1", "title": "proof", "seat": "eng-1@proof", "route_kind": kind}
     if kind != "interactive":
         from scripts.swarm.tick import SpawnError
 
         with pytest.raises(SpawnError):
-            runtime.spawn(config, "master", "agent", task)
+            runtime.spawn(config, "eng", "agent", task)
         assert not seen
         return
-    placed = runtime.spawn(config, "master", "agent", task)
+    placed = runtime.spawn(config, "eng", "agent", task)
     assert placed.route_kind == "interactive"
     assert _passed(seen[0])[:2] == ["--route", "interactive"]
 
 
-@pytest.mark.parametrize("handoff", [False, True])
-def test_a_master_successor_leaves_the_spent_reserved_account_for_an_open_one(tmp_path, monkeypatch, handoff):
-    from scripts.routing import master_account
-    from scripts.swarm.capacity import Account
-
-    seen = []
-
-    def run(argv, **kwargs):
-        seen.append(argv)
-        return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
-
-    declared = {"claude": master_account.MasterAccount("claude", "main")}
-    monkeypatch.setattr(master_account, "load", lambda environ: declared)
-    runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
-    runtime._quota_accounts = [
-        Account("claude", "main", "OPEN", 0, 90.0, 3.0, 6),
-        Account("claude", "open", "OPEN", 0, 90.0, 60.0, 6),
-    ]
-    config = SimpleNamespace(
-        slug="proof",
-        repo=str(tmp_path),
-        code="a1b2c3",
-        compact_limit=0,
-        lanes={"master": {"agent": "claude"}},
-        autonomy="delegate",
-    )
-    task = {"id": "master", "title": "proof", "seat": "master-2@proof"}
-    if handoff:
-        task["handoff"] = "Continue the master task after the quota handoff."
-        task["handoff_envelope"] = {
-            "reason": "quota",
-            "launch": {"profile": "master", "harness": "claude", "account": "main", "model": "opus", "effort": "high"},
-        }
-    placed = runtime.spawn(config, "master", "agent", task)
-    passed = _passed(seen[0])
-    assert passed[passed.index("--route") + 1] == "open"
-    assert placed.route_kind == "subscription"
-
-
-@pytest.mark.feature("local-master-native-login-without-front-gate")
+@pytest.mark.feature("every-master-claude-ai-route")
 @pytest.mark.parametrize(
     "lane,harness,task,kind",
     [
-        ("master", "claude", {"seat": "master-2@proof"}, "subscription"),
-        ("master", "claude", {"seat": "master-3@proof"}, "subscription"),
+        ("master", "claude", {"seat": "master-2@proof"}, "interactive"),
+        ("master", "claude", {"seat": "master-3@proof"}, "interactive"),
         ("master", "claude", {"seat": "master@proof"}, "interactive"),
         ("master", "claude", {}, "interactive"),
         ("master", "", {"seat": "master@proof"}, "subscription"),
         ("master", "codex", {"seat": "master@proof"}, "subscription"),
         ("eng", "claude", {}, "subscription"),
         ("master", "claude", {"seat": "master@proof", "route_kind": "subscription"}, "interactive"),
-        ("master", "claude", {"seat": "master-2@proof", "route_kind": "api"}, "api"),
-        ("master", "claude", {"seat": "master-2@proof", "route_kind": "interactive"}, "interactive"),
+        ("master", "claude", {"seat": "master-2@proof", "route_kind": "api"}, "interactive"),
+        ("master", "codex", {"seat": "master-2@proof", "route_kind": "api"}, "api"),
     ],
 )
-def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, lane, harness, task, kind):
+def test_every_claude_master_seat_takes_the_login_route(tmp_path, lane, harness, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
-    assert runtime._route_kind(lane, harness, task, "proof") == kind
+    assert runtime._route_kind(lane, harness, task) == kind
 
 
 @pytest.mark.feature("master-login-no-token")
@@ -229,24 +190,28 @@ def test_a_front_door_with_no_harness_set_takes_the_login_only_as_a_claude_maste
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
 @pytest.mark.parametrize(
-    "task,kind",
+    "harness,task,kind",
     [
-        ({"seat": "slave@proof"}, "subscription"),
-        ({"seat": "slave-2@proof"}, "subscription"),
-        ({"seat": "slave@proof", "route_kind": "interactive"}, "interactive"),
+        ("claude", {"seat": "slave@proof"}, "interactive"),
+        ("claude", {"seat": "slave-2@proof", "route_kind": "subscription"}, "interactive"),
+        ("codex", {"seat": "slave@proof"}, "subscription"),
     ],
 )
-def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, task, kind):
+def test_a_claude_slave_takes_the_login_route_and_a_codex_one_its_slot(tmp_path, harness, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
-    assert runtime._route_kind("slave", "claude", task, "proof") == kind
+    assert runtime._route_kind("slave", harness, task) == kind
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
 @pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
 @pytest.mark.parametrize(("assigned", "effort"), [("xhigh", "high"), ("high", "high"), ("medium", "medium")])
 def test_spawn_holds_the_slave_lane_to_its_own_effort_range(
-    tmp_path: Path, seat: str, assigned: str, effort: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seat: str, assigned: str, effort: str
 ) -> None:
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "acct_a"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
     seen = []
 
     def run(argv, **kwargs):
@@ -309,57 +274,3 @@ def test_a_front_door_master_successor_leaves_the_closed_reserved_login_account_
     passed = _passed(seen[0])
     assert passed[passed.index("--route") + 1] == "claude-ai"
     assert placed.route_kind == "interactive"
-
-
-@pytest.mark.parametrize(
-    "rows,spent",
-    [
-        (
-            [("main", 50.0, 6, "", None, "subscription", 90.0, "CLOSED"), ("open", 60.0, 6, "", None, "subscription")],
-            True,
-        ),
-        ([("main", 60.0, 6, "", None, "subscription", 4.0), ("open", 60.0, 6, "", None, "subscription")], True),
-        ([("main", 5.0, 6, "", None, "subscription"), ("open", 60.0, 6, "", None, "subscription")], True),
-        ([("main", 5.5, 6, "", None, "subscription"), ("open", 60.0, 6, "", None, "subscription")], True),
-        ([("main", 10.5, 6, "", None, "subscription"), ("open", 60.0, 6, "", None, "subscription")], False),
-        ([("main", 50.0, 6, "workers", 6, "subscription"), ("open", 60.0, 6, "", None, "subscription")], False),
-        ([("main", 3.0, 6, "", None, "subscription"), ("api", None, 4, "", None, "api")], False),
-        ([("main", 3.0, 6, "", None, "subscription"), ("open", 60.0, 0, "workers", 6, "subscription")], True),
-        ([("main", 3.0, 6, "", None, "subscription")], False),
-        ([("open", 60.0, 6, "", None, "subscription")], False),
-    ],
-)
-def test_the_declared_master_account_is_spent_at_the_handoff_warning_with_another_open_account(
-    tmp_path, monkeypatch, rows, spent
-):
-    from scripts.routing import master_account
-    from scripts.swarm.capacity import Account
-
-    monkeypatch.setattr(
-        master_account, "load", lambda environ: {"claude": master_account.MasterAccount("claude", "main")}
-    )
-    runtime = HerdrRuntime(home=tmp_path, run=lambda *a, **k: None, choose=lambda *_: ("claude", "requested"))
-    runtime._quota_accounts = [
-        Account("claude", name, state, 0, five, week, cap, kind=kind, reserved=reserved, unreserved_cap=unreserved)
-        for name, week, cap, reserved, unreserved, kind, five, state in (
-            row + (90.0, "OPEN")[len(row) - 6 :] for row in rows
-        )
-    ]
-    assert runtime._master_account_spent() is spent
-
-
-def test_an_unreadable_master_account_keeps_the_interactive_route(tmp_path, monkeypatch):
-    from scripts.routing import master_account
-    from scripts.storage.errors import StoreError
-    from scripts.swarm.capacity import Account
-
-    def load(environ):
-        raise StoreError("down")
-
-    monkeypatch.setattr(master_account, "load", load)
-    runtime = HerdrRuntime(home=tmp_path, run=lambda *a, **k: None, choose=lambda *_: ("claude", "requested"))
-    runtime._quota_accounts = [
-        Account("claude", "main", "OPEN", 0, 90.0, 3.0, 6),
-        Account("claude", "open", "OPEN", 0, 90.0, 60.0, 6),
-    ]
-    assert runtime._master_account_spent() is False

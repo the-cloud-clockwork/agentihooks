@@ -12,6 +12,8 @@ from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_doctrine_sidecar import SIDECAR, _render
+from tests.profiles.test_native_install import TARGETS, _install, _persona
+from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
 
@@ -246,6 +248,68 @@ def test_every_packaged_role_passes_with_no_bundle(
 def test_a_folder_that_is_no_profile_home_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert doctrine.main(["check", "--home", str(tmp_path)]) == 1
     assert f"{tmp_path} holds no rendered persona" in capsys.readouterr().err
+
+
+LINKED_FAULT = "FAULT: rule/linked-rule names the enforcement linked-reminder, which no layer has"
+
+
+@pytest.fixture
+def linked(machine: Any, doctrine_world: dict[str, Path], tmp_path: Path) -> Path:
+    """A linked profile whose sidecar names a reminder only this profile defines, beside a disclosed bundle chain."""
+    root = tmp_path / "kernel" / "profiles" / "dc-linked"
+    _write(root / "profile.yml", "name: dc-linked\n")
+    _write(root / ".claude" / "rules" / "linked-rule.md", "LINKED RULE MARKER\n")
+    _write(root / ".claude" / "conditions" / "pre-bash-linked_here_guard.py", "print('{}')\n")
+    _write(root / "doctrine.yaml", "version: 1\nsections:\n  rule/linked-rule:\n    enforcements: [linked-reminder]\n")
+    _write(root / "enforcements.json", json.dumps({"enforcements": [{"id": "linked-reminder"}]}))
+    state = machine._load_state()
+    state["linked_profiles"] = [{"name": "dc-linked", "path": str(root)}]
+    machine._save_state(state)
+    disclose(doctrine_world["profiles"])
+    return root
+
+
+def _installed(machine: Any, target: str, chain: str, capsys: pytest.CaptureFixture[str]) -> Path:
+    _install(machine, target, chain)
+    capsys.readouterr()
+    return _persona(target).parent
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("target", TARGETS)
+def test_an_installed_home_holds_what_the_linked_profile_of_its_chain_defines(
+    machine: Any, linked: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    code, out = _check(_installed(machine, target, "engineer,dc-linked", capsys), capsys)
+
+    assert (code, out.splitlines()[-1]) == (0, "0 faults")
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("target", TARGETS)
+def test_an_enforcement_no_layer_of_an_installed_home_defines_is_a_fault(
+    machine: Any, linked: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    home = _installed(machine, target, "engineer,dc-linked", capsys)
+    (linked / "enforcements.json").write_text(json.dumps({"enforcements": []}))
+
+    code, out = _check(home, capsys)
+
+    assert code == 1
+    assert [line for line in out.splitlines() if line.startswith("FAULT")] == [LINKED_FAULT]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_a_linked_profile_outside_the_installed_chain_defines_nothing(
+    machine: Any, doctrine_world: dict[str, Path], linked: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(doctrine_world["bundle"] / ".claude" / "rules" / "named.md", "`linked_here_guard` refuses it.\n")
+    _installed(machine, "codex", "engineer,dc-linked", capsys)
+
+    code, out = _check(_installed(machine, "claude", "engineer", capsys), capsys)
+
+    assert code == 1
+    assert "FAULT: rule/named names the guard linked_here_guard, which no layer has" in out
 
 
 @pytest.mark.feature("profile-doctrine-lookup")

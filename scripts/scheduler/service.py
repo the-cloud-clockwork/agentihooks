@@ -342,8 +342,7 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
 
     active = dict(os.environ if environ is None else environ)
     if backend(active) != "bus" and not (
-        config.names_redis(active)
-        or active.get(config.STORE_ENV) == "records"
+        active.get(config.STORE_ENV) == "records"
         or (config.on_records(active) and config.store_environ(active).get(config.BACKEND_ENV) == "nats")
     ):
         return False

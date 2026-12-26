@@ -1,5 +1,4 @@
 {
-  "changelog.yml/explain": "The address of the model refuses the country the home machines stand in.",
   "gate-protected.yml/grade": "pull_request_target starts it, also for a pull request from outside.",
   "gate-required.yml/report": "The end of a Tests run starts it, also the run of a pull request from outside.",
   "proofs.yml/planner-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not.",

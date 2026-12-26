@@ -1,7 +1,9 @@
 """The fresh session check of the installer answers no once a lock, the byte exact rewrite or the text above is lost."""
 
 import threading
-from contextlib import AbstractContextManager, nullcontext
+import time
+from collections.abc import Generator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +64,41 @@ def test_the_check_fails_once_an_update_takes_no_lock(monkeypatch: pytest.Monkey
         return nullcontext() if threading.current_thread() is command else lock(**options)
 
     monkeypatch.setattr(install, "_sync_lock", no_lock_for_the_command)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("install-record-lock")
+def test_each_command_writes_once_the_install_beside_it_was_refused_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    install: Any = _common._install_module()
+    lock, refused = install._sync_lock, list[bool]()
+
+    @contextmanager
+    def told_of_a_refusal(**options: bool) -> Generator[None]:
+        try:
+            with lock(**options):
+                yield
+        except BlockingIOError:
+            refused.append(threading.current_thread() is not threading.main_thread())
+            raise
+
+    monkeypatch.setattr(install, "_sync_lock", told_of_a_refusal)
+    assert install_record_lock.played(Path.home()) is True
+    assert refused == [True, True]
+
+
+@pytest.mark.feature("install-record-lock")
+def test_the_check_fails_on_an_uninstall_without_the_lock_beside_a_slow_install(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install: Any = _common._install_module()
+    project = install._install_project_inner
+
+    def slow(arguments: Any) -> None:
+        time.sleep(1)
+        project(arguments)
+
+    monkeypatch.setattr(install, "uninstall_global", install.uninstall_global.__wrapped__)
+    monkeypatch.setattr(install, "_install_project_inner", slow)
     assert install_record_lock.played(Path.home()) is False
 
 

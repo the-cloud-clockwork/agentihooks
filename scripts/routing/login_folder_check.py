@@ -6,24 +6,17 @@ from pathlib import Path
 
 from hooks import config as hooks_config
 from scripts import aicode_tokens
-from scripts.claude_config import NATIVE_FOLDER, ROUTE_FOLDER, claude_home
+from scripts import master_claude_login as login
+from scripts.claude_config import MASTER_FOLDER, NATIVE_FOLDER, ROUTE_FOLDER, claude_home
 from scripts.profiles import render
+from scripts.routing import slot_text
 
-SERVED = (
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    "settings.json",
-    "keybindings.json",
-    "rules",
-    "commands",
-    "agents",
-    "hooks",
-    "output-styles",
-    "workflows",
-    "themes",
-)
-SYNCED = "synced"
 FOREIGN = "the folder of {name}"
+GONE = "the render of the profile {name} is gone"
+
+
+def _main(environ: Mapping[str, str]) -> Path:
+    return claude_home({name: value for name, value in environ.items() if name != "CLAUDE_CONFIG_DIR"})
 
 
 def _source(home: Path, environ: Mapping[str, str]) -> Path:
@@ -31,7 +24,7 @@ def _source(home: Path, environ: Mapping[str, str]) -> Path:
     owner = render.owner(linked)
     if owner and not owner.startswith(NATIVE_FOLDER):
         return linked
-    return claude_home({name: value for name, value in environ.items() if name != "CLAUDE_CONFIG_DIR"})
+    return _main(environ)
 
 
 def _same(home: Path, source: Path, name: str) -> bool:
@@ -40,25 +33,28 @@ def _same(home: Path, source: Path, name: str) -> bool:
     return (home / name).resolve() == (source / name).resolve()
 
 
-def _names(folder: Path) -> set[str]:
-    return {path.name for path in folder.iterdir()} - {SYNCED} if folder.is_dir() else set()
+def _master(home: Path, environ: Mapping[str, str]) -> list[str]:
+    profile = login.slot_profile(home)
+    source = login.rendered_home(home) if profile else _main(environ)
+    if source is None or not source.is_dir():
+        return [GONE.format(name=profile)]
+    return slot_text.stale(home, source)
 
 
 def differences(environ: Mapping[str, str]) -> list[str]:
     """The entries the session's login folder serves that are not the ones of its source; none outside such a folder."""
-    home = claude_home(environ)
-    if not home.resolve().is_relative_to((Path(hooks_config.AGENTIHOOKS_HOME) / ROUTE_FOLDER).resolve()):
+    home, base = claude_home(environ), Path(hooks_config.AGENTIHOOKS_HOME).resolve()
+    slot = home.resolve().parent
+    if slot.parent == base and slot.name.startswith(MASTER_FOLDER):
+        return _master(home, environ)
+    if not home.resolve().is_relative_to((base / ROUTE_FOLDER).resolve()):
         return []
     agent = environ.get("AGENTIHOOKS_AGENT_NAME")
     if agent and home.parent.name != aicode_tokens.slug(agent):
         return [FOREIGN.format(name=home.parent.name)]
     source = _source(home, environ)
-    entries = [
-        f"{kind}/{name}"
-        for kind in ("skills", "plugins")
-        for name in sorted(_names(source / kind) | _names(home / kind))
-    ]
-    return [name for name in (*SERVED, *entries) if not _same(home, source, name)]
+    served = (*slot_text.SERVED, *slot_text.entries(home, source))
+    return [name for name in served if not _same(home, source, name)]
 
 
 def main() -> int:

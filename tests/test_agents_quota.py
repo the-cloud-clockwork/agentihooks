@@ -464,7 +464,7 @@ def test_balance_names_the_route_the_live_front_door_master_runs_on(
 
 
 @pytest.mark.feature("balance-master-route")
-def test_balance_names_a_token_fallback_on_another_account_in_either_spelling(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_balance_names_the_login_on_another_account_in_either_spelling(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.routing.master_account import MasterAccount
     from scripts.swarm.store import AgentRecord
 
@@ -475,15 +475,14 @@ def test_balance_names_a_token_fallback_on_another_account_in_either_spelling(mo
         harness="claude",
         account="team-two",
         seat="master@sw",
-        route_kind="subscription",
-        desired_route_kind="interactive",
+        route_kind="interactive",
     )
     _front_door_store(monkeypatch, [door])
     spare = ProbeResult("team_two", "allowed", "NORMAL", 60.0, QuotaWindow(30.0, 30_000), QuotaWindow(40.0, 90_000))
 
     cells = _balance_cells(monkeypatch, MasterAccount("claude", "home", "max", INTERACTIVE), [spare])
 
-    assert cells == {"team_two": "team_two MASTER (token fallback)", "home": "home MASTER max"}
+    assert cells == {"team_two": "team_two MASTER (claude ai login)", "home": "home MASTER max"}
 
 
 def _door(**fields: Any) -> "AgentRecord":
@@ -502,19 +501,17 @@ def _home_cell(monkeypatch: pytest.MonkeyPatch) -> str:
 
 @pytest.mark.feature("master-route-placement-fallback")
 @pytest.mark.parametrize("route_kind", ["master-login", "interactive"])
-def test_balance_names_a_login_launch_that_fell_back_to_a_token(
+def test_balance_names_the_login_whatever_placement_its_launch_recorded(
     monkeypatch: pytest.MonkeyPatch, route_kind: str
 ) -> None:
     _front_door_store(monkeypatch, [_door(route_kind=route_kind, placement="fallback")])
 
-    assert _home_cell(monkeypatch) == "home MASTER max (token fallback)"
+    assert _home_cell(monkeypatch) == "home MASTER max (claude ai login)"
 
 
 @pytest.mark.feature("master-route-fallback-only-from-login")
-@pytest.mark.parametrize(
-    ("desired", "cell"), [("interactive", "home MASTER max (token fallback)"), ("", "home MASTER max")]
-)
-def test_balance_says_token_fallback_only_when_the_claude_ai_login_was_wanted(
+@pytest.mark.parametrize(("desired", "cell"), [("interactive", "home MASTER max"), ("", "home MASTER max")])
+def test_balance_names_no_route_for_a_master_off_the_login(
     monkeypatch: pytest.MonkeyPatch, desired: str, cell: str
 ) -> None:
     _front_door_store(monkeypatch, [_door(route_kind="subscription", desired_route_kind=desired)])
@@ -543,9 +540,8 @@ def test_balance_names_the_route_of_a_second_master_seat_acting_as_the_front_doo
 def test_balance_shows_no_route_while_the_swarm_redis_is_unreachable(
     monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from scripts.routing.master_account import MasterAccount
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm import store
 
     def refused(environ: object = None) -> NoReturn:

@@ -570,8 +570,7 @@ def test_an_unexpected_error_settles_the_operation_and_releases_the_agent(store,
 
 
 def test_settling_reports_when_the_records_keep_changing(store, monkeypatch):
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm.store import SwarmError
 
     real = store.redis.pipeline
@@ -591,7 +590,7 @@ def test_settling_reports_when_the_records_keep_changing(store, monkeypatch):
             return getattr(self.pipe, name)
 
         def watch(self, *keys):
-            raise WatchError("busy")
+            raise Changed("busy")
 
     agent = kube(store)
     record = ask(store, agent, "drain")

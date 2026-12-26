@@ -13,9 +13,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def state():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    return RedisStateStore(StoreDouble(), "scheduler")
 
 
 class InlineThread:
@@ -169,21 +169,6 @@ def test_a_held_wait_retries_until_the_holder_releases(monkeypatch, state):
                 pass
 
 
-@pytest.mark.parametrize("decode", [False, True])
-def test_fenced_dispatch_accepts_both_redis_response_encodings(monkeypatch, decode):
-    import fakeredis
-
-    from scripts.scheduler import lease
-    from scripts.scheduler.core import Scheduler
-
-    monkeypatch.setattr(lease, "Thread", Mock())
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=decode), "scheduler"), machine="proof")
-    timer = scheduler.timer(owner="operator", payload="notice", delay=1, now=0)
-    timer.start(now=0)
-    assert scheduler.run_due(now=1) == 1
-    assert timer.state == "fired"
-
-
 def test_an_idle_pass_takes_no_dispatch_lease_and_writes_nothing(monkeypatch, state):
     from scripts.scheduler import lease
     from scripts.scheduler.core import Scheduler
@@ -311,13 +296,12 @@ def test_a_lease_written_before_holders_were_named_shows_no_machine(state: Redis
 
 @pytest.mark.feature("scheduler-lease-names-its-holder")
 def test_a_dispatch_names_the_scheduler_machine_and_its_seat(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.scheduler import lease
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(lease, "Thread", Mock())
-    store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    store = RedisStateStore(StoreDouble(), "scheduler")
     scheduler = Scheduler(store, machine="vm", seat="master@sw")
     scheduler.timer(owner="operator", payload="notice", delay=1, now=0).start(now=0)
     assert scheduler.run_due(now=1) == 1

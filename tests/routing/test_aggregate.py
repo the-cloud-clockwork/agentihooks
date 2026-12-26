@@ -110,7 +110,7 @@ def test_nonlocal_consumers_use_aggregate_without_credential_probes(redis, monke
     report(redis, "a", {"claude:one": 2, "codex:one": 1}, 90)
     report(redis, "b", {"claude:one": 1, "codex:one": 3}, 95)
     monkeypatch.setenv("AGENTIHOOKS_RUNTIME_BACKEND", "kubernetes")
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     monkeypatch.setattr("time.time", lambda: 100)
 
     def forbidden(*args, **kwargs):
@@ -154,7 +154,7 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
     monkeypatch.delenv("AGENTIHOOKS_RUNTIME_BACKEND", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.setenv("SWARM_HIVE_ID", "own")
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     monkeypatch.setattr(account_sessions, "handed_off_pids", set)
     monkeypatch.setattr(account_sessions, "live_sessions", lambda proc, skip, environ=None: {11: "one"})
@@ -179,12 +179,11 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
 
 @pytest.mark.parametrize("connected", [False, True])
 def test_hive_held_tolerates_swarm_redis_failure(monkeypatch, connected):
-    from redis.exceptions import ConnectionError
-
     from hooks.context.account_sessions import hive_held
+    from scripts.storage.errors import StoreGone
 
     def unavailable(*args):
-        raise ConnectionError("unavailable")
+        raise StoreGone("unavailable")
 
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: object())
     monkeypatch.setattr("scripts.routing.aggregate.elsewhere", unavailable)
@@ -295,7 +294,7 @@ def test_global_capacity_preserves_api_policy_and_future_reset_fields(
     quota = json.loads(redis.get(quota_key))
     quota["claude:one"]["seven_day"]["used"] = 70
     redis.set(quota_key, json.dumps(quota))
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     monkeypatch.setattr("time.time", lambda: 100)
     monkeypatch.setattr(capacity.place, "_client", lambda env: redis if env == environ else None)
     monkeypatch.setattr(
@@ -400,7 +399,7 @@ def test_dashed_and_underscore_spellings_of_one_account_read_as_one_quota_row(re
         )
         redis.set(f"{registry.key(hive)}:sessions", json.dumps({f"claude:{account}": sessions}), ex=45)
         redis.set(f"{registry.key(hive)}:quota", json.dumps(quotas), ex=45)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     monkeypatch.setattr("time.time", lambda: 100)
     rows = [
         row for row in capacity.accounts({"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}, 100) if row.harness == "claude"
@@ -413,7 +412,7 @@ def test_an_account_holding_a_colon_keeps_every_part_in_its_key_and_count(redis,
     from scripts.routing import reservation
 
     assert reservation.LaunchSlots(redis).reserve("codex:tenant_x:one_y", "pending", 1, 60_000)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     assert aggregate.name("codex:tenant_x:one_y") == "codex:tenant-x:one-y"
     assert list(aggregate.read(redis, 100)) == ["codex:tenant-x:one-y"]
     assert aggregate.counts("codex", 100) == {"tenant_x:one_y": 1}

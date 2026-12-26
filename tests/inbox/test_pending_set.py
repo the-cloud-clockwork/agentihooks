@@ -130,7 +130,7 @@ def test_back_fill_rebuilds_the_pending_set_from_existing_items(store, monkeypat
 
 @pytest.mark.parametrize(("conflicts", "attempts", "indexed"), [(1, 2, True), (3, 3, False)])
 def test_back_fill_returns_pending_mail_after_watch_conflicts(store, monkeypatch, conflicts, attempts, indexed):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     pending = store.send("alice", "bob", "waiting")
     closed = store.send("alice", "bob", "finished")
@@ -143,7 +143,7 @@ def test_back_fill_returns_pending_mail_after_watch_conflicts(store, monkeypatch
     def racing(pipe, *keys):
         calls.append(keys)
         if len(calls) <= conflicts:
-            raise WatchError()
+            raise Changed()
         return watch(pipe, *keys)
 
     monkeypatch.setattr(pipeline, "watch", racing)
@@ -216,7 +216,7 @@ def test_legacy_pending_items_without_sequence_stay_oldest_first(store, monkeypa
 
 
 def test_a_failed_transition_leaves_the_item_and_the_pending_set_consistent(store, monkeypatch):
-    import redis as redis_lib
+    from scripts.storage import errors as exceptions
 
     item = store.send("alice", "bob", "hi")
     real = store.redis.pipeline
@@ -225,13 +225,13 @@ def test_a_failed_transition_leaves_the_item_and_the_pending_set_consistent(stor
         pipe = real(*args, **kwargs)
 
         def boom(*a, **k):
-            raise redis_lib.exceptions.ConnectionError("lost the server")
+            raise exceptions.StoreGone("lost the server")
 
         pipe.execute = boom
         return pipe
 
     monkeypatch.setattr(store.redis, "pipeline", failing)
-    with pytest.raises(redis_lib.exceptions.ConnectionError):
+    with pytest.raises(exceptions.StoreGone):
         store.close(item.id, "bob", "done", "handled the request")
     monkeypatch.undo()
 
@@ -361,7 +361,7 @@ def test_back_fill_rebuilds_the_waiting_set_once(store):
 
 
 def test_waiting_set_rebuild_survives_exhausted_watch_retries(store, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     pending = store.send("alice", "bob", "waiting")
     store.pending_items("bob")
@@ -370,7 +370,7 @@ def test_waiting_set_rebuild_survives_exhausted_watch_retries(store, monkeypatch
 
     def conflicting_watch(_pipe, *keys):
         calls.append(keys)
-        raise WatchError()
+        raise Changed()
 
     monkeypatch.setattr(type(store.redis.pipeline()), "watch", conflicting_watch)
 

@@ -22,6 +22,19 @@
     "tests/context/test_refusal_trace.py::test_trace_refusals_keeps_only_the_last_hours",
     "tests/test_hook_manager.py::TestBlockActionIntegration::test_a_blocked_call_leaves_one_refusal_row_naming_its_guard",
     "tests/context/test_refusal_trace.py::test_a_record_that_breaks_in_any_way_leaves_the_refusal_as_it_was",
-    "tests/context/test_refusal_trace.py::test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none"
+    "tests/context/test_refusal_trace.py::test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none",
+    "tests/context/test_refusal_trace.py::test_a_deny_at_the_start_step_is_not_a_refusal",
+    "tests/context/test_refusal_trace.py::test_a_post_deny_the_target_can_rewrite_is_still_a_refusal",
+    "tests/context/test_refusal_trace.py::test_a_post_deny_the_target_cannot_rewrite_is_not_a_refusal",
+    "tests/context/test_refusal_trace.py::test_an_ask_a_target_cannot_honor_is_recorded_by_its_condition_file",
+    "tests/context/test_refusal_trace.py::test_an_ask_a_target_honors_is_not_a_refusal",
+    "tests/context/test_refusal_trace.py::test_a_refusal_outside_a_hook_process_is_not_recorded",
+    "tests/context/test_refusal_trace.py::test_trace_refusals_help_names_the_verb_and_that_hours_zero_keeps_every_row",
+    "tests/filters/test_check.py::test_a_matching_filter_denied_outside_a_hook_writes_no_refusal_row",
+    "tests/test_hook_manager.py::TestBlockActionIntegration::test_a_copilot_batchs_second_call_is_recorded_under_its_own_payload",
+    "tests/test_copilot_e2e.py::TestGarbledStdin::test_garbled_pretooluse_denial_leaves_a_refusal_row",
+    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_declared_in_the_base_config",
+    "tests/test_hook_manager.py::test_a_handler_json_decode_error_after_a_valid_payload_is_recorded_under_its_session",
+    "tests/lifecycle/test_files_state_config.py::test_refusal_traces_root_is_pruned_through_the_real_lifecycle_sweep"
   ]
 }

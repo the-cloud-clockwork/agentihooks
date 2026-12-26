@@ -64,23 +64,39 @@ def _commit(root: Path, head: str, tree: str, endpoint: str, request: Request) -
     _put(request, f"{endpoint}/commits", body, head)
 
 
+def branch(pair: Pair, head: str) -> str:
+    name = "clean-twin" if pair.clean and head == pair.green else pair.name
+    return f"{PLANT_PREFIX}{name}-{pair.base}"
+
+
+def _tip(request: Request, endpoint: str, ref: str) -> str:
+    rows = request("GET", f"{endpoint}/matching-refs/{ref.removeprefix('refs/')}", None)
+    return next((row["object"]["sha"] for row in rows if row["ref"] == ref), "")
+
+
+def _create(request: Request, endpoint: str, ref: str, head: str) -> Any:
+    try:
+        return request("POST", f"{endpoint}/refs", {"ref": ref, "sha": head})
+    except subprocess.CalledProcessError:
+        if _tip(request, endpoint, ref) != head:
+            raise
+        return {"object": {"sha": head}}
+
+
 def publish(root: Path, pair: Pair, head: str, repository: str, request: Request | None = None) -> None:
     request = request or _api
     endpoint = f"repos/{repository.removeprefix('https://github.com/')}/git"
-    branch = f"{PLANT_PREFIX}{pair.name}-{pair.base}"
-    rows = request("GET", f"{endpoint}/matching-refs/{branch.removeprefix('refs/')}", None)
-    matches = [row for row in rows if row["ref"] == branch]
-    if matches:
-        tip = matches[0]["object"]["sha"]
-        if tip in {head, pair.red}:
-            return
-        if tip != pair.green or head != pair.red:
-            raise ValueError(f"divergent plant ref {branch}")
+    ref = branch(pair, head)
+    tip = _tip(request, endpoint, ref)
+    if tip in {head, pair.red}:
+        return
+    if tip and (tip != pair.green or head != pair.red):
+        raise ValueError(f"divergent plant ref {ref}")
     tree = _tree(root, pair, head, endpoint, request)
     _commit(root, head, tree, endpoint, request)
-    if matches:
-        result = request("PATCH", f"{endpoint}/{branch}", {"sha": head, "force": False})
+    if tip:
+        result = request("PATCH", f"{endpoint}/{ref}", {"sha": head, "force": False})
     else:
-        result = request("POST", f"{endpoint}/refs", {"ref": branch, "sha": head})
+        result = _create(request, endpoint, ref, head)
     if result["object"]["sha"] != head:
-        raise ValueError(f"unexpected ref identity for {branch}")
+        raise ValueError(f"unexpected ref identity for {ref}")

@@ -6,9 +6,6 @@
  "hooks/_brain_http.py": {
   "BLE001": 2
  },
- "hooks/_redis.py": {
-  "BLE001": 1
- },
  "hooks/common.py": {
   "BLE001": 8,
   "S110": 5

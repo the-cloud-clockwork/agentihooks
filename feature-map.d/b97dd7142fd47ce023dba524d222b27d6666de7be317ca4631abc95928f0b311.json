@@ -13,6 +13,7 @@
     "tests/test_ci_execution_authority.py::test_the_profiles_are_the_finite_distinct_minimum_maps",
     "tests/test_ci_execution_authority.py::test_every_public_job_authority_is_a_minimum_profile_with_catalogued_secrets",
     "tests/test_ci_execution_authority.py::test_the_inventory_reads_each_public_job_profile_and_secrets",
+    "tests/test_ci_execution_authority.py::test_the_notification_login_belongs_to_the_access_audit_alone",
     "tests/test_ci_execution_authority.py::test_an_authority_names_a_profile_and_catalogued_secrets_only",
     "tests/test_ci_execution_authority.py::test_a_recipe_call_needs_the_caller_to_grant_its_profile",
     "tests/test_ci_execution_authority.py::test_the_authority_report_counts_the_live_workflows",

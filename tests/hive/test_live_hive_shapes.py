@@ -156,7 +156,9 @@ def test_a_hive_that_also_lists_the_swarm_path_is_selected_with_no_origin(live):
 
 
 def test_a_master_placed_by_origin_names_the_origin_to_launch_in(live):
-    write_hive(live, **{**root(repos=[ORIGIN]), "heartbeat_at": live.hive["heartbeat_at"]})
+    write_hive(
+        live, **{**root(repos=[ORIGIN], master_login={"claude": "login"}), "heartbeat_at": live.hive["heartbeat_at"]}
+    )
     selected = live.launcher.select(live.config, "master", {"id": "master"})
     assert (selected.hive, selected.origin) == ("root", ORIGIN)
 

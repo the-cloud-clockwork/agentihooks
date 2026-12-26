@@ -14,16 +14,14 @@ from scripts.scheduler.core import Scheduler
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture(params=[True, False])
-def owner(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[tuple[RedisStateStore, lease.Lease, str]]:
-    import fakeredis
+@pytest.fixture
+def owner(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[RedisStateStore, lease.Lease, str]]:
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
     monkeypatch.setattr(lease, "Thread", Mock())
-    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=request.param), "wake-adapter")
+    state = RedisStateStore(StoreDouble(), "wake-adapter")
     scheduler = Scheduler(state, machine="automation")
     with lease.dispatch_lock(state, scheduler.name("entries")) as held:
         yield state, held, scheduler.key("wake:")

@@ -75,10 +75,10 @@ def test_pulls_return_fetched_data_when_the_hive_cannot_write_the_cache(
 ) -> None:
     from unittest.mock import Mock
 
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     redis = fake_redis()
-    denied = Mock(side_effect=NoPermissionError("cache key is read only"))
+    denied = Mock(side_effect=NotPermitted("cache key is read only"))
     monkeypatch.setattr(redis, "set", denied)
     raw = {**RAW, "state": state}
     run = Run(raw)
@@ -92,11 +92,11 @@ def test_pulls_return_fetched_data_when_the_hive_cannot_write_the_cache(
 def test_pulls_do_not_hide_other_cache_failures(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import Mock
 
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     redis = fake_redis()
-    monkeypatch.setattr(redis, "set", Mock(side_effect=ConnectionError("offline")))
-    with pytest.raises(ConnectionError, match="offline"):
+    monkeypatch.setattr(redis, "set", Mock(side_effect=StoreGone("offline")))
+    with pytest.raises(StoreGone, match="offline"):
         rates_read.pulls(redis, "sw", [URL.format(1)], Run(RAW))
 
 

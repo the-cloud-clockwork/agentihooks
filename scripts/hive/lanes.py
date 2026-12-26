@@ -6,12 +6,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import replace
+from contextlib import AbstractContextManager, suppress
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
 
 from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
+from scripts.events.bus import calls_within
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
 from scripts.hive import (
@@ -360,43 +362,81 @@ def _wait_failed(exc: BaseException | None) -> None:
     print(f"hive lane spokes retry wait failed ({type(exc).__name__}: {exc}); sleeping instead", file=sys.stderr)
 
 
+@dataclass
+class _Beats:
+    """What the presence beats keep when their connection opens again: the swarms last read, and when the running beat
+    started."""
+
+    slugs: list[str] = field(default_factory=list[str])
+    started: float = 0.0
+
+    def limit(self) -> AbstractContextManager[None]:
+        return calls_within(self.started + presence.BEAT_LIMIT_S - time.monotonic())
+
+    def rest(self) -> float:
+        return max(0.0, self.started + presence.BEAT_SECONDS - time.monotonic())
+
+
 def _present(
     environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object] = time.sleep
 ) -> None:
     """Beats the hive's presence while ``serving``, apart from the lane loop, which one launch, poll or wait can hold
-    past the presence TTL. A hive that serves no lane beats nothing, since the reconciler reads a presence record as a
-    hive with spokes."""
+    past the presence TTL. The calls of one beat share one limit, so a silent store ends the beat and the next one starts
+    on its time over a new connection. A hive that serves no lane beats nothing, since the reconciler reads a presence
+    record as a hive with spokes."""
     if not lanes(environ.get(EXCLUDED_ENV)):
         return
+    beats = _Beats()
     while serving():
         try:
-            _keep_beating(environ, serving, wait)
+            _keep_beating(environ, serving, wait, beats)
+        except TimeoutError as exc:
+            reason = f"{type(exc).__name__}: {str(exc) or 'the store did not answer the connection'}"
+            print(f"hive presence beat ended ({reason}); the next beat opens a new connection", file=sys.stderr)
+            wait(beats.rest())
         except Exception as exc:
             print(f"hive presence beats stopped ({type(exc).__name__}: {exc}); starting again", file=sys.stderr)
             wait(IDLE_S)
 
 
-def _keep_beating(environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object]) -> None:
+def _keep_beating(
+    environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object], beats: _Beats
+) -> None:
     from scripts.events import factory
     from scripts.events.config import BusConfig
     from scripts.swarm import commands
     from scripts.swarm.store import SwarmError, connect, store_errors
 
     config = replace(BusConfig.from_environ(environ), provision=False)
-    bus = factory.open_bus(config)
+    beats.started = time.monotonic()
+    with beats.limit():
+        bus = factory.open_bus(config)
     try:
-        store, hive = scoped(connect(), config.credentials), commands.hive_id()
-        slugs: list[str] = []
         while serving():
-            try:
-                slugs = readiness.Source(store).slugs()
-            except (SwarmError, *store_errors()) as exc:
-                print(f"hive presence kept its last swarms; the store read failed ({exc})", file=sys.stderr)
-            for slug in slugs:
-                presence.beat(bus.for_swarm(slug), hive, presence.now_ms())
-            wait(presence.BEAT_SECONDS)
+            with beats.limit():
+                try:
+                    beats.slugs = readiness.Source(scoped(connect(), config.credentials)).slugs()
+                except (SwarmError, *store_errors()) as exc:
+                    print(f"hive presence kept its last swarms; the store read failed ({exc})", file=sys.stderr)
+                _beat_each(bus, commands.hive_id(), beats.slugs)
+            wait(beats.rest())
+            beats.started = time.monotonic()
     finally:
-        bus.close()
+        with suppress(TimeoutError), calls_within(presence.CLOSE_LIMIT_S):
+            bus.close()
+
+
+def _beat_each(bus: Any, hive: str, slugs: list[str]) -> None:
+    """Beats the hive once in every swarm, those after a silent one too while the beat's limit lasts, then raises for the
+    silent ones."""
+    silent: dict[str, TimeoutError] = {}
+    for slug in slugs:
+        try:
+            presence.beat(bus.for_swarm(slug), hive, presence.now_ms())
+        except TimeoutError as exc:
+            silent[slug] = exc
+    if silent:
+        raise TimeoutError(f"no answer for swarm {', '.join(silent)}") from next(iter(silent.values()))
 
 
 def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:

@@ -7,16 +7,18 @@ one still open two more limits later reaches the operator's Priorities and ntfy.
 
 import base64
 import functools
+import http.client
 import json
 import os
+import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from typing import Any, cast
 
 from scripts.hive import join_report
 from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
-from scripts.swarm import capacity, freeze, idle, outage, ready, waits
+from scripts.swarm import capacity, freeze, idle, outage, ready, timing, waits
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.ledger_events import Mail, PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -29,7 +31,8 @@ NTFY_USER, NTFY_PASS = "NTFY_USER", "NTFY_PASS"
 ANTON_ALERTS = "https://ntfy.homeofanton.com/anton-alerts"
 TITLE, AUTHORIZATION, TIMEOUT_S = "Title", "Authorization", 10
 QUEUED, SEEN, ALERTS, ALERTED_KEY = "stall-queued", "stall-seen", "stall-alerts", "stall-alerted"
-ANSWERED = "stall-answered"
+ANSWERED, UNSENT = "stall-answered", "unsent"
+NOT_TRIED = "sent on the next pass, since another alert of this pass was refused"
 LANES = ("eng", "ci", "review")
 FINISHED, STOPPED, DONE, UNCLAIMED = "finished", "stopped", "done", "unclaimed"
 ENV = {
@@ -74,9 +77,11 @@ def limits(environ=None):
     return Limits(**values)
 
 
-def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
+def ntfy(
+    url: str, title: str, text: str, environ: Mapping[str, str], opener: Callable[..., Any] = urllib.request.urlopen
+) -> str:
     """An empty answer when posted, else why not."""
-    headers = {TITLE: title}
+    headers = {TITLE: title, "User-Agent": "agentihooks"}
     user, password = environ.get(NTFY_USER), environ.get(NTFY_PASS)
     if user and password:
         headers[AUTHORIZATION] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
@@ -84,7 +89,7 @@ def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
     try:
         with opener(request, timeout=TIMEOUT_S):
             return ""
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         return f"ntfy failed: {exc}"
 
 
@@ -128,7 +133,7 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
     watch.store.redis.delete(_key(watch, SEEN))
     if seen:
         watch.store.redis.hset(_key(watch, SEEN), mapping=seen)
-    return actions + _escalate(watch, rows)
+    return actions + _escalate(watch, rows, marks)
 
 
 def _keep_alerted(watch: Watch, task: dict[str, Any], marks: dict[str, Any], seen: dict[str, int]) -> None:
@@ -282,8 +287,10 @@ def _alert(
     earlier = _earlier(inbox, raw)
     ref = f"{watch.slug}:stall:{tid}:{case}:{since}:{ACTION_REFS[action]}"
     last = json.loads(raw or watch.store.redis.hget(_key(watch, ANSWERED), tid) or "{}")
-    if action == ALERTED and (earlier or last.get("ref") == ref):
+    if action == ALERTED and ((earlier and last["case"] == case) or last.get("ref") == ref):
         return []
+    for item in earlier:
+        inbox.settle_everywhere(item, SENDER, DONE, f"the stall is now {CASES[case]}")
     minutes = _minutes(watch, since)
     row = {
         "task": tid,
@@ -376,8 +383,35 @@ def _unclaimed_moot(watch, rows, row, task, decision):
     return ""
 
 
-def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
-    inbox, key, actions = InboxStore(watch.store.redis), _key(watch, ALERTS), []
+def _lasting(watch: Watch, task: dict[str, Any], case: str, marks: dict[str, Any]) -> bool:
+    """Whether the stall of a refused alert still holds; a pull request that cannot be read ends nothing."""
+    if case == UNCLAIMED:
+        return True
+    if task.get("state") not in HELD or not task.get("pr_url"):
+        return False
+    pull: PullRequest | None = watch.view(task["pr_url"])
+    if pull is None:
+        return True
+    return pull.state == "OPEN" and _stall(watch, task, pull, marks, {}, _owner_record(watch, task))[0] == case
+
+
+def _send(watch: Watch, tid: str, row: dict[str, Any], text: str) -> str:
+    """Post one alert to the operator. Its row is saved as sent before the post and as unsent once refused, so a pass
+    that dies after an accepted post never sends it twice; the accepted line is printed at once for the same reason."""
+    key, env = _key(watch, ALERTS), os.environ if watch.environ is None else watch.environ
+    watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: False}))
+    refused = str(watch.post(env.get(NTFY) or ANTON_ALERTS, f"Swarm {watch.slug} stall", text, env))
+    if refused:
+        watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: True}))
+    else:
+        timing.emit(sys.stdout, f"{watch.slug}: stall alert on task {tid} accepted")
+    return refused
+
+
+def _escalate(watch: Watch, rows: dict[str, Any], marks: dict[str, Any]) -> list[str]:
+    """Raise each alert left unanswered to the operator once, and send a refused one again while its stall lasts. The
+    first refusal ends the sends of the pass, so a receiver that is down never costs it more than one timeout."""
+    inbox, key, actions, refused = InboxStore(watch.store.redis), _key(watch, ALERTS), [], ""
     decision = capacity.read(watch.store, watch.slug)
     for tid, raw in watch.store.redis.hgetall(key).items():
         row = json.loads(raw)
@@ -391,15 +425,24 @@ def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
             if row["case"] != UNCLAIMED:
                 watch.store.redis.hset(_key(watch, ANSWERED), tid, raw)
             continue
-        if row.get("escalated") or _minutes(watch, row["at"]) < 2 * row["limit"]:
+        again = bool(row.get(UNSENT))
+        if again and (refused or not _lasting(watch, task, row["case"], marks)):
+            continue
+        if not again and (row.get("escalated") or _minutes(watch, row["at"]) < 2 * row["limit"]):
             continue
         text = OPERATOR.format(**{**row, "case": CASES[row["case"]]})
-        watch.ledger.priority(watch.slug, f"tasks/{tid}", text)
-        env = os.environ if watch.environ is None else watch.environ
-        refused = watch.post(env.get(NTFY) or ANTON_ALERTS, f"Swarm {watch.slug} stall", text, env)
-        row["escalated"] = watch.now_ms
-        watch.store.redis.hset(key, tid, json.dumps(row))
-        actions.append(f"stall on task {tid} unanswered, raised to the operator" + (f"; {refused}" if refused else ""))
+        if not again:
+            watch.ledger.priority(watch.slug, f"tasks/{tid}", text)
+            row["escalated"] = watch.now_ms
+        if refused:
+            why = NOT_TRIED
+            watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: True}))
+        else:
+            why = refused = _send(watch, tid, row, text)
+        if not again:
+            actions.append(f"stall on task {tid} unanswered, raised to the operator" + (f"; {why}" if why else ""))
+        elif why:
+            actions.append(f"stall alert on task {tid} refused again, sent once more on the next pass")
     return actions
 
 

@@ -13,17 +13,17 @@ grader tree grades the head while its own code stays the grader's.
 import json
 import math
 import sys
-from collections.abc import Callable, Mapping, MutableMapping, Sequence, Set
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence, Set
 from dataclasses import asdict, dataclass
 from functools import partial
 from gc import freeze
-from os import _exit, chdir, environ, fork, getcwd, wait, waitpid, waitstatus_to_exitcode
+from os import _exit, chdir, close, environ, fork, getcwd, pipe, wait, waitpid, waitstatus_to_exitcode
 from pathlib import Path
-from tempfile import TemporaryFile
+from tempfile import TemporaryDirectory
 from time import monotonic, process_time
 from traceback import print_exc
 from types import ModuleType, SimpleNamespace
-from typing import Any, NoReturn
+from typing import IO, Any, NoReturn
 
 import pytest
 from mutmut.utils.format_utils import get_mutant_name
@@ -31,7 +31,11 @@ from mutmut.utils.format_utils import get_mutant_name
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.selection import LIGHT_MAIN, plain_copies
-from scripts.ci_mutation.stats_cache import collect_cached_stats  # pyright: ignore[reportUnknownVariableType]
+from scripts.ci_mutation.stats_cache import (
+    Batches,
+    collect_cached_stats,  # pyright: ignore[reportUnknownVariableType]
+    failed,
+)
 from scripts.ci_mutation.stats_dependencies import digest  # pyright: ignore[reportUnknownVariableType]
 
 __all__ = ["Recorder", "Row", "WarmLoop", "install", "main", "mutants", "run", "stats", "trampoline"]
@@ -50,6 +54,8 @@ NOTHING_COLLECTED = int(pytest.ExitCode.NO_TESTS_COLLECTED)
 HITS: set[str] = set()
 PACKAGE = "scripts"
 BATCH = 8
+LANES = 4
+Trace = Callable[[list[str]], list[dict[str, Any]]]
 
 
 @dataclass(frozen=True)
@@ -253,42 +259,76 @@ def collect(tree: Path, options: Sequence[str], chosen: list[str]) -> list[dict[
     return [{"status": collected_status(int(status)), "tests": tests, "durations": recorder.durations, "cpu": cpu}]
 
 
-def apart(trace: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Return what trace answers in a forked child, so a batch meets no module an earlier batch imported; a child that
-    ends with no answer ends the runner with its exit code, as a trace in this process would."""
+def trace_lanes(trace: Trace, batches: list[list[str]], folder: Path, ended: IO[str]) -> int:
+    """Trace each batch in a forked child of its own, at most LANES at a time, which writes its records to folder under
+    the batch's index. Tell ended the index of each batch that ends, with the exit code of a child that left no
+    records, and at last null. After a red batch or a lost child no other starts, and the ones beside it still end."""
+    freeze()
+    waiting = list(enumerate(batches))
+    running: dict[int, int] = {}
+
+    def answered(index: int, paths: list[str]) -> int:
+        """Write what trace answers for a batch."""
+        ended.close()
+        (folder / str(index)).write_text(json.dumps(trace(paths)))
+        return 0
+
+    while waiting or running:
+        while waiting and len(running) < LANES:
+            index, paths = waiting.pop(0)
+            pid = fork()
+            if not pid:
+                leave(partial(answered, index, paths))
+            running[pid] = index
+        pid, status = wait()
+        if pid not in running:
+            continue
+        index = running.pop(pid)
+        lost = status != 0 or not (folder / str(index)).exists()
+        if lost or failed(json.loads((folder / str(index)).read_text())):
+            waiting.clear()
+        print(json.dumps([index, waitstatus_to_exitcode(status) if lost else None]), file=ended, flush=True)
+    print(json.dumps(None), file=ended, flush=True)
+    return 0
+
+
+def side_by_side(trace: Trace, batches: list[list[str]]) -> Iterator[tuple[int, list[dict[str, Any]]]]:
+    """Give the index and the records of each batch when it ends, traced by trace_lanes in a child forked at once, so
+    the lanes neither wait while this process stores records nor inherit the memory that takes. A lost child ends the
+    runner with its exit code once the batches beside it ended, as a trace in this process would."""
     sys.stdout.flush()
     sys.stderr.flush()
-    with TemporaryFile("w+") as answer:
-
-        def answered() -> int:
-            """Write what trace answers for the parent."""
-            json.dump(trace(), answer)
-            answer.flush()
-            return 0
-
+    lost: list[int] = []
+    with TemporaryDirectory() as name:
+        folder = Path(name)
+        source, sink = pipe()
         pid = fork()
         if not pid:
-            leave(answered)
-        status = waitpid(pid, 0)[1]
-        answer.seek(0)
-        text = answer.read()
-    if status or not text:
-        raise SystemExit(waitstatus_to_exitcode(status))
-    return json.loads(text)
+            leave(partial(trace_lanes, trace, batches, folder, open(sink, "w")))
+        close(sink)
+        with open(source) as ended:
+            for line in ended:
+                if (batch := json.loads(line)) is None:
+                    break
+                index, code = batch
+                if code is None:
+                    yield index, json.loads((folder / str(index)).read_text())
+                else:
+                    lost.append(code)
+        status = waitstatus_to_exitcode(waitpid(pid, 0)[1])
+    if lost or status:
+        raise SystemExit((lost or [status])[0])
 
 
 def stats(
     root: Path, cache: Path, file_batch: Sequence[str], options: Sequence[str], tree: Path
 ) -> list[dict[str, Any]]:
     """Return the stats records of file_batch from the cache keyed by root's content, collecting misses in tree, each
-    BATCH of them in a child of its own and stored before the next."""
-
-    def collected(chosen: list[str]) -> list[dict[str, Any]]:
-        """Trace one batch in its own child."""
-        return apart(partial(collect, tree, options, chosen))
-
+    BATCH of them in a child of its own, LANES children at a time, and stored by this process when it ends, for as
+    long as the unit runs, since the lanes go on meanwhile."""
+    batches = Batches(BATCH, side_by_side, math.inf)
     records: list[dict[str, Any]] = collect_cached_stats(  # pyright: ignore[reportUnknownVariableType]
-        root, cache, {}, list(file_batch), list(options), collected, BATCH
+        root, cache, {}, list(file_batch), list(options), partial(collect, tree, options), batches
     )
     return records
 

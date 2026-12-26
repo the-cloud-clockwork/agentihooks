@@ -1,4 +1,3 @@
-import json
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -132,12 +131,11 @@ def test_a_scheduler_that_cannot_start_shortens_no_wait(clock: SimpleNamespace, 
 def test_member_timer_writes_only_its_writable_subtree(monkeypatch: pytest.MonkeyPatch, deployment: str) -> None:
     from fnmatch import fnmatchcase
 
-    import fakeredis
-
     from scripts.hive.auth import writable_keys
     from scripts.scheduler.core import bucket
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", deployment)
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
     assert bucket() == ("scheduler-member" if deployment != "local" else "scheduler")
@@ -186,33 +184,3 @@ def test_member_identity_does_not_change_host_keys_in_local_or_default_mode(monk
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
     assert Scheduler(None, machine="worker").key("entries") == redis_key("scheduler", "worker:entries")
     assert bucket() == "scheduler"
-
-
-def test_member_schedules_while_shared_writes_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-    from redis.exceptions import NoPermissionError
-
-    from scripts.scheduler.core import bucket
-    from tests.hive import member_login
-
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser(
-        "hive-member",
-        enabled=True,
-        nopass=True,
-        categories=member_login.CATEGORIES,
-        keys=member_login.keys("member"),
-        channels=member_login.CHANNELS,
-    )
-    member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-member")
-    member.auth("", username="hive-member")
-    assert member.acl_whoami() == "hive-member"
-    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
-    entry = Scheduler(RedisStateStore(member, bucket())).timer(owner="member", payload="due", delay=0)
-    entry.start()
-    assert Scheduler(RedisStateStore(admin, bucket())).run_due(now=entry.record["due"]) == 1
-    assert entry.state == "fired"
-    with pytest.raises(NoPermissionError):
-        member.hset(RedisStateStore(admin, "scheduler")._current, "forbidden", json.dumps({"revision": 1, "value": ""}))

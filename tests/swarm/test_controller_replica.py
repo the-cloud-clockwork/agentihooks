@@ -152,7 +152,7 @@ def test_the_beat_reports_a_lost_lock_once_and_ends() -> None:
 def test_the_beat_rides_out_a_renewal_error_only_while_the_lock_cannot_have_expired(
     since_take: float, renewals: int, failure: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     now = [0.0]
     lock = replica.ReplicaLock(_redis(), HIVE, "pod-a", clock=lambda: now[0])
@@ -613,9 +613,9 @@ REFUSED = "Error 111 connecting to agentihooks-swarm-redis:6379. Connection refu
 
 
 def _refused() -> Exception:
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    return redis.ConnectionError(REFUSED)
+    return StoreGone(REFUSED)
 
 
 class _Refusing:
@@ -933,8 +933,7 @@ def _beating(
 def test_the_lead_rides_out_a_redis_restart_and_starts_no_pass_until_it_holds_its_lock_again(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import redis
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import controller
 
     base, now = _redis(), [0.0]
@@ -959,9 +958,9 @@ def test_the_lead_rides_out_a_redis_restart_and_starts_no_pass_until_it_holds_it
     for at in (10.0, 20.0, 30.0):
         now[0] = at
         assert renew() is True
-        with pytest.raises(redis.ConnectionError):
+        with pytest.raises(StoreGone):
             controller._finishing("store", None, None, lead)  # type: ignore[arg-type]
-        with pytest.raises(redis.ConnectionError):
+        with pytest.raises(StoreGone):
             standby.lead(_no_wait)
     assert (passes, lost, stepped) == ([], [], [])
     assert capsys.readouterr().err.count(f"controller: renewing the replica lock failed: {REFUSED}\n") == 3

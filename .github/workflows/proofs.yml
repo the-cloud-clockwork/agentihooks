@@ -1,4 +1,5 @@
 name: Proofs
+run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
 
 on:
   workflow_dispatch:
@@ -8,9 +9,9 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox]
+        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
       base:
-        description: Base revision for mutation or Semgrep scope, or the dev commit the lab plants are cut from
+        description: Base revision for mutation, mutation gate or Semgrep scope, or the dev commit the lab plants are cut from
         required: true
         default: origin/dev
       tests:
@@ -42,8 +43,8 @@ on:
         type: boolean
         required: false
         default: false
-      recipe_commit:
-        description: Admitted source commit for the native recipe proof
+      head:
+        description: Commit of dev the mutation gate grades; empty grades the commit the run starts on
         type: string
         required: false
         default: ''
@@ -110,9 +111,6 @@ jobs:
   lab-plants:
     if: inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'
     needs: lab-plants-plan
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.lab-plants-plan.outputs.matrix) }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 58
     permissions:
@@ -138,15 +136,16 @@ jobs:
           permission-contents: write
           permission-workflows: write
           permission-checks: read
-      - name: Grade the clean twin, then the plant, on the deployed lab
+      - name: Grade the clean twin, then every plant, on the deployed lab
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PLANT: ${{ matrix.plant }}
+          PLANTS: ${{ needs.lab-plants-plan.outputs.matrix }}
           LAB_BASE: ${{ inputs.base }}
           LAB_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: |
           printf '| Plant | Gate | Named reason | Green | Red |\n|---|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
-          python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY" --timeout 1500
+          read -ra plants <<< "$PLANTS"
+          python -m scripts.ci_lab grade --plant "${plants[@]}" --base "$LAB_BASE" --repository "$LAB_REPOSITORY" --timeout 3000
 
   queue-evidence:
     if: inputs.proof == 'queue-evidence'
@@ -192,7 +191,7 @@ jobs:
           Path('step-clock.json').write_text(json.dumps({'started': deadline - 660, 'deadline': deadline}))
           PYCODE
           sleep 70
-          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p tests.ci_leg_evidence --cpu-path cpu.json
+          python -m pytest -c /dev/null test_slow.py -v -n 2 -p tests.cpu_record -p tests.ci_leg_evidence --cpu-path cpu.jsonl
       - name: Upload the killed leg evidence
         if: always()
         uses: ./.github/actions/retry-upload
@@ -241,7 +240,7 @@ jobs:
     if: inputs.proof == 'executor-recipes'
     uses: ./.github/workflows/executor-recipes-proof.yml
     with:
-      commit: ${{ inputs.recipe_commit || github.sha }}
+      commit: ${{ github.sha }}
       base: ${{ inputs.base }}
 
   github-access:
@@ -401,22 +400,30 @@ jobs:
         continue-on-error: true
         run: python -m pip install --constraint .github/ci-tools/lint-tools.lock vulture==2.14
       - name: Name new dead code in hooks and scripts
+        id: static
         continue-on-error: true
         timeout-minutes: 3
         run: |
           code=0
           report="$RUNNER_TEMP/dead-code.log"
           (cd "$RUNNER_TEMP/grader" && python -m scripts.dead_code --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$report" || code=$?
-          sed -E -e 's/^::error::([^ :]+):([0-9]+): (.*)$/::warning file=\1,line=\2,title=dead-code::\1:\2: \3/' -e 's/^::error::/::warning title=dead-code::/' "$report"
           {
             echo "### Dead code"
             if [[ "$code" == 0 ]]; then
               echo "No new unused name."
-            elif ! sed -n 's/^::error::/- dead-code: /p' "$report" | grep .; then
+            elif grep -Eq '^[0-9]+ files hold dead code' "$report"; then
+              sed -n 's/^::error::/- dead-code: /p' "$report"
+              echo "held=true" >> "$GITHUB_OUTPUT"
+            else
               echo "The check did not grade this head."
               echo "::warning title=dead-code::The dead code check did not grade this head" >&2
+              sed -i 's/^::error::/::warning title=dead-code::/' "$report"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          sed -E -e 's/^::error::([^ :]+):([0-9]+): (.*)$/::error file=\1,line=\2,title=dead-code::\1:\2: dead-code: \3/' -e 's/^::error::([^ ]+) (.*)$/::error file=\1,title=dead-code::dead-code: \1 \2/' "$report"
+      - name: Hold the landing on a new finding
+        if: steps.static.outputs.held == 'true'
+        run: exit 1
 
   branch-own-rules:
     if: inputs.proof == 'type-gate'
@@ -457,26 +464,42 @@ jobs:
           fi
           test "$(semgrep --version)" = "$SEMGREP_VERSION"
       - name: Name new findings of our own rules
+        id: static
         continue-on-error: true
         timeout-minutes: 3
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml
           TIMEOUT: "30"
         run: |
           code=0
-          BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)" bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
+          export BASE
+          bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          tests=()
+          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')" || code=$?
+          [[ -z "$changed" ]] || mapfile -t tests <<< "$changed"
+          if ((${#tests[@]})); then
+            args=()
+            for rule in $TEST_RULES; do
+              if [[ -e "$rule" ]]; then args+=(--config "$rule"); fi
+              if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
+            done
+            semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}" || code=$?
+          fi
           found="$RUNNER_TEMP/own-rules.jsonl"
-          for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json"; do
+          for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json" "$RUNNER_TEMP/semgrep-tests.json"; do
             if [[ -s "$report" ]]; then
               jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
           done | sort -u > "$found"
-          jq -r '"::warning file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
+          jq -r '"::error file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
           {
             echo "### Our own Semgrep rules"
             if [[ -s "$found" ]]; then
               jq -r '"- \(.path):\(.line): \(.rule): \(.text)"' "$found"
+              echo "held=true" >> "$GITHUB_OUTPUT"
             elif [[ "$code" == 0 ]]; then
               echo "No new finding."
             else
@@ -484,6 +507,9 @@ jobs:
               echo "::warning title=own-rules::The scan of our own rules did not grade this head" >&2
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Hold the landing on a new finding
+        if: steps.static.outputs.held == 'true'
+        run: exit 1
 
   worker-image:
     if: inputs.proof == 'worker-image'
@@ -561,3 +587,1641 @@ jobs:
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  mutation-stats-seed:
+    if: ${{ inputs.proof == 'mutation-gate' && github.ref == 'refs/heads/dev' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          ref: ${{ github.event.inputs.head || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Restore the dev test stats
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-test-stats-v2-${{ runner.os }}-
+
+      - name: Mint the token that reads the merged pull requests' test stats
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+          permission-pull-requests: read
+
+      - name: Add the merged pull requests' test stats
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BEFORE: ${{ inputs.base }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
+        run: python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GRADED" --before "$BEFORE"
+
+      - name: Save the dev test stats
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-seed
+
+  mutation-plan:
+    if: ${{ !cancelled() && inputs.proof == 'mutation-gate' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    outputs:
+      shards: ${{ steps.refine.outputs.shards || steps.plan.outputs.shards }}
+      stats_parts: ${{ steps.plan.outputs.stats_parts }}
+      bases: ${{ steps.plan.outputs.bases }}
+      browser: ${{ steps.plan.outputs.browser }}
+      docker: ${{ steps.plan.outputs.docker }}
+      forwarded: ${{ steps.plan.outputs.changed == '0' && 'true' || 'false' }}
+      selection: ${{ steps.contract.outputs.selection || 'false' }}
+      durations: ${{ steps.durations.outputs.cache-matched-key }}
+      collected: ${{ steps.collect.outputs.collected || 'false' }}
+      probe: ${{ steps.refine.outputs.probe }}
+      probe_shards: ${{ steps.refine.outputs.probe_shards }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: &low-speed
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with: &mutation-plan-checkout
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-plan-checkout
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git update-ref refs/remotes/origin/dev HEAD
+
+      - name: Take the upload action from the workflow revision
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - name: Mint the tcc main ci App token
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Check out the protected grader
+        if: github.event_name == 'pull_request'
+        env:
+          GRADER: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags origin "$GRADER"
+          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+
+      - name: Take the helper scripts from the workflow revision
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - &mutation-planning-install
+        name: Install dependencies
+        run: bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$RUNNER_TEMP/workflow/.github/test-requirements.lock" "mutmut==3.6.0" "pytest==9.1.1" "pyyaml==6.0.3" "tomlkit==0.15.2"
+
+      - name: Restore latest dev durations
+        id: durations
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dev-durations
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.inputs.head || github.sha }}
+          restore-keys: durations-merged-
+
+      - name: Adopt latest dev durations
+        env:
+          PYTHON_VERSION: "3.12"
+        run: |
+          [[ -f ~/dev-durations/.test_durations ]] || { echo "Using committed durations"; exit 0; }
+          python -c 'import json, sys; from pathlib import Path; from tests.dev_durations import adopt; Path(".test_durations").write_text(json.dumps(adopt(Path(sys.argv[1]), sys.argv[2]), indent=4, sort_keys=True) + "\n")' ~/dev-durations "$PYTHON_VERSION"
+
+      - name: Restore measured statistics timings
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutation-test-stats-v2-${{ runner.os }}-
+            mutation-test-stats-v1-${{ runner.os }}-
+
+      - name: Restore the last coverage record
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dep-records
+          key: dep-records-${{ github.event.inputs.head || github.sha }}
+          restore-keys: dep-records-
+
+      - name: Size mutation shards from stored timings
+        id: plan
+        env:
+          BASE: ${{ inputs.base || 'origin/dev' }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          MUTATION_KEPT: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
+          MUTATION_SHARD_CPU_QUOTA: "3"
+          PYTHONUNBUFFERED: "1"
+        run: DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
+
+      - name: Upload the mutation-plan step peak memory
+        if: always() && github.event_name == 'pull_request'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: peak-memory-mutation-plan
+          path: ${{ runner.temp }}/peak-memory/mutation-plan.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Check out the protected mutation grader
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GRADER: ${{ inputs.base == 'origin/dev' && 'dev' || inputs.base }}
+        run: |
+          git fetch --no-tags origin "$GRADER"
+          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+
+      # The protected copy holds the planned bases, so a pull request cannot narrow the lines it is graded on.
+      - name: Hold the planned mutation bases to the protected grader
+        env:
+          BASE: ${{ inputs.base || 'origin/dev' }}
+          BASES: ${{ steps.plan.outputs.bases }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          grader="$RUNNER_TEMP/grader"
+          [[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }
+          [[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"
+          PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade bases . "$BASE" "$BASES"
+
+      # The workflow comes from the merge ref, so a head whose planner predates the selection writes none.
+      - name: Check the planned selection contract
+        id: contract
+        run: |
+          if [[ ! -e .mutation-selection.json ]]; then
+            echo "This head's planner predates the planned test selection, so mutation selects matching and importing test modules as before." >> "$GITHUB_STEP_SUMMARY"
+            echo "selection=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python -c 'import json, sys; s = json.load(open(".mutation-selection.json")); sys.exit(not (isinstance(s, dict) and all(isinstance(v, list) and all(isinstance(t, str) for t in v) for v in s.values())))' \
+            || { echo "::error::.mutation-selection.json is malformed."; exit 1; }
+          echo "selection=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload planned mutation test selection
+        if: steps.contract.outputs.selection == 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-selection
+          path: |
+            .mutation-selection.json
+            .mutation-direct.json
+            .mutation-kept.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Collect the mutation stats in this job when four parts or fewer cover them
+        id: collect
+        if: steps.plan.outputs.changed != '0'
+        env:
+          PARTS: ${{ steps.plan.outputs.stats_parts }}
+        run: |
+          if (( $(jq length <<< "$PARTS") <= 4 )); then
+            echo "collected=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The plan sized $(jq length <<< "$PARTS") stats parts, so the mutation stats matrix collects them."
+          fi
+
+      - name: Take the local actions from the workflow revision for the stats
+        if: steps.collect.outputs.collected == 'true'
+        run: git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Install the stats dependencies
+        if: steps.collect.outputs.collected == 'true'
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          locked=.
+          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
+          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+
+      - name: Install the pinned nats server for the bus backend tests
+        if: steps.collect.outputs.collected == 'true'
+        timeout-minutes: 3
+        uses: ./.workflow-revision/.github/actions/nats-server
+
+      - name: Install the browser that page tests drive
+        id: browser
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.browser == 'true'
+        timeout-minutes: 6
+        uses: ./.workflow-revision/.github/actions/browser-cache
+
+      - name: Report browser setup failure
+        if: failure() && steps.browser.outcome == 'failure'
+        run: |
+          echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
+          exit 1
+
+      - name: Fetch the old file contents the test workspaces read
+        if: steps.collect.outputs.collected == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git fetch --no-tags --refetch --no-filter origin "$(git rev-parse HEAD)"
+
+      - name: Collect every stats part as a parallel process
+        id: stats
+        if: steps.collect.outputs.collected == 'true'
+        env:
+          BASES: ${{ steps.plan.outputs.bases }}
+          MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
+          PARTS: ${{ steps.plan.outputs.stats_parts }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          total=$(jq length <<< "$PARTS")
+          mkdir -p .mutation-stats
+          for (( part = 0; part < total; part++ )); do touch ".mutation-stats/collected-$part"; done
+          pids=()
+          for (( part = 0; part < total; part++ )); do
+            python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --output ".mutation-gate-stats/$part" --stats .mutation-stats --stats-part "$part" --stats-parts "$total" > "$RUNNER_TEMP/stats-$part.log" 2>&1 &
+            pids+=("$!")
+          done
+          failed=0
+          for part in "${!pids[@]}"; do
+            wait "${pids[$part]}" || { failed=1; echo "::error::Mutation stats part $part failed."; }
+            echo "::group::Mutation stats part $part"
+            cat "$RUNNER_TEMP/stats-$part.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - name: Keep only the test stats the parts wrote
+        id: fresh-stats
+        if: steps.collect.outputs.collected == 'true'
+        shell: bash
+        timeout-minutes: 1
+        run: |
+          mkdir -p .mutation-stats-cache .mutation-stats-fresh
+          find .mutation-stats-cache -maxdepth 1 -type f -newer .mutation-stats/collected-0 -exec cp -p {} .mutation-stats-fresh/ \;
+          if [[ -n "$(find .mutation-stats-fresh -type f -print -quit)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save the merged test stats
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts == '[0]' && steps.fresh-stats.outputs.found == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload the mutation stats parts
+        if: steps.collect.outputs.collected == 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-stats-0
+          path: .mutation-stats/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Prepare stats evidence
+        if: failure() && steps.stats.outcome == 'failure'
+        run: python -m scripts.ci_mutation.evidence . .mutation-gate-stats .mutation-stats-evidence
+
+      - name: Upload stats evidence
+        if: failure() && steps.stats.outcome == 'failure'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-evidence-stats-0
+          path: .mutation-stats-evidence/
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the parts' test stats cache
+        if: steps.collect.outputs.collected == 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-test-stats-cache-0
+          path: .mutation-stats-fresh/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        if: steps.collect.outputs.collected == 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Mutate the only shard in the plan job
+        id: mutate
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.shards == '[0]' && steps.plan.outputs.stats_parts == '[0]'
+        env:
+          BASES: ${{ steps.plan.outputs.bases }}
+          MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
+          PYTHONUNBUFFERED: "1"
+        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard 0 --shards 1 --stats .mutation-stats
+
+      - name: Grade the shard report from the protected grader
+        if: always() && steps.mutate.outcome != 'skipped'
+        env:
+          BASES: ${{ steps.plan.outputs.bases }}
+        run: |
+          grader="$RUNNER_TEMP/grader"
+          [[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }
+          [[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"
+          PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade report .mutation-gate/report.json . "$BASES"
+
+      - name: Upload complete inline mutation evidence
+        if: always() && steps.mutate.outcome != 'skipped'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-report-0
+          path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Keep the files the only shard graded for the next gate
+        if: always() && steps.mutate.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: |
+          mkdir -p .mutation-shards/mutation-report-0
+          cp .mutation-gate/report.json .mutation-shards/mutation-report-0/
+          python -m scripts.ci_mutation.merge .mutation-shards --shards 1 --output .mutation-merged
+
+      - name: Upload the graded files for the next gate
+        if: always() && steps.mutate.outcome != 'skipped' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-kept
+          path: .mutation-merged/kept.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Retain the native timeout hook mutation source
+        if: always() && steps.mutate.outcome != 'skipped' && hashFiles('.mutation-gate/*/mutants/scripts/ci_leg_evidence.py') != ''
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: native-timeout-mutation-source
+          path: .mutation-gate/*/mutants/scripts/ci_leg_evidence.py
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Refine mutation shards from measured statistics
+        id: refine
+        if: steps.collect.outputs.collected == 'true' && steps.plan.outputs.stats_parts != '[0]'
+        timeout-minutes: 5
+        env:
+          BASES: ${{ steps.plan.outputs.bases }}
+          MUTATION_SHARD_CPU_QUOTA: "3"
+          PYTHONUNBUFFERED: "1"
+        run: python -m scripts.ci_mutation.measured --bases "$BASES" --stats .mutation-stats
+
+      - name: Upload the measured mutation plan
+        if: steps.refine.outcome == 'success'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-measured-plan
+          path: .mutation-stats/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Grade the empty change set
+        if: steps.plan.outputs.changed == '0'
+        env:
+          BASES: ${{ steps.plan.outputs.bases }}
+        run: |
+          python -m scripts.ci_mutation --bases "$BASES" --budget 1080
+          grader="$RUNNER_TEMP/grader"
+          [[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }
+          [[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"
+          PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade report .mutation-gate/report.json . "$BASES"
+
+      - name: Forward the empty mutation report
+        if: always() && steps.plan.outputs.changed == '0'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-report-0
+          path: .mutation-gate/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  gate-mutation-stats:
+    needs: [mutation-plan]
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.collected != 'true' && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch') || 'ubuntu-latest' }}
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        part: ${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      MUTATION_STATS_CACHE: ${{ github.workspace }}/.mutation-stats-cache
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &mutation-stats-checkout
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-stats-checkout
+
+      - uses: actions/setup-python@v5
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
+
+      - name: Take the helper scripts from the workflow revision
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - name: Take the local actions from the workflow revision
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - name: Install dependencies
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          locked=.
+          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
+          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
+        id: download-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-stats-download-planned-mutation-test-selection
+          name: mutation-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-stats-download-planned-mutation-test-selection
+
+      - name: Install the pinned nats server for the bus backend tests
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        timeout-minutes: 3
+        uses: ./.workflow-revision/.github/actions/nats-server
+
+      - name: Install the browser that page tests drive
+        id: browser
+        if: needs.mutation-plan.outputs.browser == 'true'
+        timeout-minutes: 6
+        uses: ./.workflow-revision/.github/actions/browser-cache
+
+      - name: Report browser setup failure
+        if: failure() && steps.browser.outcome == 'failure'
+        run: |
+          echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
+          exit 1
+
+      - name: Restore latest dev durations
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.durations != ''
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dev-durations
+          key: ${{ needs.mutation-plan.outputs.durations }}
+          fail-on-cache-miss: true
+
+      - name: Adopt latest dev durations
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          PYTHON_VERSION: "3.12"
+        run: |
+          [[ -f ~/dev-durations/.test_durations ]] || { echo "Using committed durations"; exit 0; }
+          python -c 'import json, sys; from pathlib import Path; from tests.dev_durations import adopt; Path(".test_durations").write_text(json.dumps(adopt(Path(sys.argv[1]), sys.argv[2]), indent=4, sort_keys=True) + "\n")' ~/dev-durations "$PYTHON_VERSION"
+
+      - name: Restore compatible test stats
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-test-stats-v2-${{ runner.os }}-
+
+      - name: Collect one stats part for every mutation shard
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          PYTHONUNBUFFERED: "1"
+          PART: ${{ matrix.part }}
+          PARTS: ${{ strategy.job-total }}
+        run: mkdir -p .mutation-stats && touch ".mutation-stats/collected-$PART" && python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --stats .mutation-stats --stats-part "$PART" --stats-parts "$PARTS"
+
+      - name: Save the merged test stats
+        if: strategy.job-total == 1 && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload mutation stats part
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-stats-${{ matrix.part }}
+          path: .mutation-stats/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Prepare stats evidence
+        if: failure()
+        run: python -m scripts.ci_mutation.evidence . .mutation-gate .mutation-stats-evidence
+
+      - name: Upload stats evidence
+        if: failure()
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-evidence-stats-${{ matrix.part }}
+          path: .mutation-stats-evidence/
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Keep only the test stats this part wrote
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          PART: ${{ matrix.part }}
+        run: mkdir -p .mutation-stats-cache .mutation-stats-fresh && find .mutation-stats-cache -maxdepth 1 -type f -newer ".mutation-stats/collected-$PART" -exec cp -p {} .mutation-stats-fresh/ \;
+
+      - name: Upload this part's test stats cache
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-test-stats-cache-${{ matrix.part }}
+          path: .mutation-stats-fresh/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # The protected copy grades the shard's rows, so a pull request cannot loosen how its own survivors grade.
+      - name: Check out the protected mutation grader
+        if: needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          GRADER: ${{ github.event.pull_request.base.sha || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
+        run: |
+          git fetch --no-tags origin "$GRADER"
+          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        if: needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Mutate the only shard in the statistics job
+        id: mutate
+        if: needs.mutation-plan.outputs.shards == '[0]' && needs.mutation-plan.outputs.stats_parts == '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard 0 --shards 1 --stats .mutation-stats
+
+      # Clearance files come from the pull request, since each survivor's clearance lands with its change.
+      # Until dev carries the regrader, the head's copy grades.
+      - name: Grade the shard report from the protected grader
+        if: always() && steps.mutate.outcome != 'skipped'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+        run: |
+          grader="$RUNNER_TEMP/grader"
+          [[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }
+          [[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"
+          PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade report .mutation-gate/report.json . "$BASES"
+
+      - name: Upload complete inline mutation evidence
+        if: always() && steps.mutate.outcome != 'skipped'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-report-0
+          path: ${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}
+          include-hidden-files: true
+          retention-days: 7
+
+  mutation-refine:
+    needs: [mutation-plan, gate-mutation-stats]
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && needs.gate-mutation-stats.result == 'success' && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.collected != 'true' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.refine.outputs.shards }}
+      probe: ${{ steps.refine.outputs.probe }}
+      probe_shards: ${{ steps.refine.outputs.probe_shards }}
+    steps:
+      - name: Check out the head history without file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &refine-checkout
+          fetch-depth: 2147483647
+          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history without file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *refine-checkout
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Take the helper scripts from the workflow revision
+        run: |
+          git fetch --no-tags --negotiation-tip=HEAD origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - name: Take the upload and download actions from the workflow revision
+        run: |
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload .github/actions/pattern-download | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - *mutation-planning-install
+
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.selection == 'true'
+        id: download-refine-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-refine-download-planned-mutation-test-selection
+          name: mutation-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-refine-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-refine-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-refine-download-planned-mutation-test-selection
+
+      - name: Download the shared mutation stats
+        timeout-minutes: 1
+        id: download-refine-shared-mutation-stats
+        continue-on-error: true
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: &mutation-refine-download-the-shared-mutation-stats
+          pattern: mutation-stats-*
+          path: .mutation-stats
+
+      - name: Download the shared mutation stats, wait before attempt 2
+        if: steps.download-refine-shared-mutation-stats.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the shared mutation stats failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the shared mutation stats, attempt 2
+        timeout-minutes: 1
+        if: steps.download-refine-shared-mutation-stats.outcome == 'failure'
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: *mutation-refine-download-the-shared-mutation-stats
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Refine mutation shards from measured statistics
+        id: refine
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          MUTATION_SHARD_CPU_QUOTA: "3"
+          PYTHONUNBUFFERED: "1"
+        run: python -m scripts.ci_mutation.measured --bases "$BASES" --stats .mutation-stats
+
+      - name: Upload the measured mutation plan
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-measured-plan
+          path: .mutation-stats/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  mutation-probe:
+    needs: [mutation-plan, mutation-refine]
+    if: ${{ !cancelled() && (needs.mutation-refine.result == 'success' || (needs.mutation-plan.result == 'success' && needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-refine.outputs.probe || needs.mutation-plan.outputs.probe) == 'true' && (needs.mutation-refine.outputs.probe_shards || needs.mutation-plan.outputs.probe_shards) != '' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.mutation-refine.outputs.probe_shards || needs.mutation-plan.outputs.probe_shards) }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git update-ref refs/remotes/origin/dev HEAD
+
+      - name: Take the helper scripts from the workflow revision
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - name: Take the local actions from the workflow revision
+        run: |
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          locked=.
+          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
+          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.selection == 'true'
+        id: download-probe-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-probe-download-planned-mutation-test-selection
+          name: mutation-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-probe-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-probe-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-probe-download-planned-mutation-test-selection
+
+      - name: Install the pinned nats server for the bus backend tests
+        timeout-minutes: 3
+        uses: ./.workflow-revision/.github/actions/nats-server
+
+      - name: Install the browser that page tests drive
+        id: browser
+        if: needs.mutation-plan.outputs.browser == 'true'
+        timeout-minutes: 6
+        uses: ./.workflow-revision/.github/actions/browser-cache
+
+      - name: Report browser setup failure
+        if: failure() && steps.browser.outcome == 'failure'
+        run: |
+          echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
+          exit 1
+
+      - name: Download the shared mutation stats
+        timeout-minutes: 1
+        id: download-probe-shared-mutation-stats
+        continue-on-error: true
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: &mutation-probe-download-the-shared-mutation-stats
+          pattern: mutation-stats-*
+          path: .mutation-stats
+
+      - name: Download the shared mutation stats, wait before attempt 2
+        if: steps.download-probe-shared-mutation-stats.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the shared mutation stats failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the shared mutation stats, attempt 2
+        timeout-minutes: 1
+        if: steps.download-probe-shared-mutation-stats.outcome == 'failure'
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: *mutation-probe-download-the-shared-mutation-stats
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Download the measured mutation plan
+        id: download-probe-measured-mutation-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-probe-download-the-measured-mutation-plan
+          name: mutation-measured-plan
+          path: .mutation-stats
+
+      - name: Download the measured mutation plan, wait before attempt 2
+        if: steps.download-probe-measured-mutation-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the measured mutation plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the measured mutation plan, attempt 2
+        if: steps.download-probe-measured-mutation-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-probe-download-the-measured-mutation-plan
+
+      - name: Run each mutant's early tests once for every shard
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          PYTHONUNBUFFERED: "1"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: python -m scripts.ci_mutation.probe --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
+
+      - name: Upload the early mutation results
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-probe-${{ matrix.shard }}
+          path: .mutation-stats/probe-${{ matrix.shard }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  mutation-replan:
+    needs: [mutation-refine, mutation-probe]
+    if: ${{ !cancelled() && needs.mutation-probe.result == 'success' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.replan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Take the helper scripts from the workflow revision
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - name: Take the upload action from the workflow revision
+        run: |
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/setup-uv .github/actions/retry-upload | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - *mutation-planning-install
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Download the measured mutation plan
+        id: download-replan-measured-mutation-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-replan-download-the-measured-mutation-plan
+          name: mutation-measured-plan
+          path: .mutation-stats
+
+      - name: Download the measured mutation plan, wait before attempt 2
+        if: steps.download-replan-measured-mutation-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the measured mutation plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the measured mutation plan, attempt 2
+        if: steps.download-replan-measured-mutation-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-replan-download-the-measured-mutation-plan
+
+      - name: Download the early mutation results
+        id: download-replan-early-mutation-results
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-replan-download-the-early-mutation-results
+          pattern: mutation-probe-*
+          path: .mutation-stats
+          merge-multiple: true
+
+      - name: Download the early mutation results, wait before attempt 2
+        if: steps.download-replan-early-mutation-results.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the early mutation results failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the early mutation results, attempt 2
+        if: steps.download-replan-early-mutation-results.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-replan-download-the-early-mutation-results
+
+      - name: Size the shards from the mutants the early tests left
+        id: replan
+        env:
+          MUTATION_SHARD_CPU_QUOTA: "3"
+        run: python -m scripts.ci_mutation.probed --stats .mutation-stats --budget 1080
+
+      - name: Upload the probed mutation plan
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          name: mutation-plan-probed
+          path: .mutation-stats/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  mutation-shard:
+    needs: [mutation-plan, gate-mutation-stats, mutation-refine, mutation-probe, mutation-replan]
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.gate-mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 26
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON(needs.mutation-replan.outputs.shards || needs.mutation-refine.outputs.shards || needs.mutation-plan.outputs.shards) }}
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: maintenance.auto
+      GIT_CONFIG_VALUE_0: "false"
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Restore compatible test stats
+        if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-test-stats-v2-${{ runner.os }}-
+
+      - name: Download every part's test stats cache
+        if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        id: download-every-parts-test-stats-cache
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-every-parts-test-stats-cache
+          pattern: mutation-test-stats-cache-*
+          path: .mutation-stats-cache
+          merge-multiple: true
+
+      - name: Download every part's test stats cache, wait before attempt 2
+        if: steps.download-every-parts-test-stats-cache.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download every part's test stats cache failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download every part's test stats cache, attempt 2
+        if: steps.download-every-parts-test-stats-cache.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-every-parts-test-stats-cache
+
+      - uses: actions/setup-python@v5
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Cap the merged test stats
+        if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: python -c 'import sys; from pathlib import Path; from scripts.ci_mutation.stats_dependencies import cap; print(f"Mutation stats cache dropped {cap(Path(sys.argv[1]))} records past the cap")' .mutation-stats-cache
+
+      - name: Check for merged test stats
+        id: merged-stats
+        if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        shell: bash
+        timeout-minutes: 1
+        run: if [[ -n "$(find .mutation-stats-cache -type f -print -quit 2>/dev/null)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save the merged test stats
+        if: strategy.job-index == 0 && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true' && steps.merged-stats.outputs.found == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
+
+      - name: Take the helper scripts from the workflow revision
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/workflow"
+          git archive "$GITHUB_SHA" .github/scripts .github/test-requirements.lock | tar -x -C "$RUNNER_TEMP/workflow"
+
+      - name: Take the local actions from the workflow revision
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions | tar -x -C .workflow-revision
+
+      - name: Set up uv
+        uses: ./.workflow-revision/.github/actions/setup-uv
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          version: "0.12.23"
+          checksum: "9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6"
+          enable-cache: false
+
+      - name: Install dependencies
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: |
+          locked=.
+          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
+          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
+        id: download-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-planned-mutation-test-selection
+          name: mutation-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-planned-mutation-test-selection
+
+      - name: Install the pinned nats server for the bus backend tests
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        timeout-minutes: 3
+        uses: ./.workflow-revision/.github/actions/nats-server
+
+      - name: Install the browser that page tests drive
+        id: browser
+        if: needs.mutation-plan.outputs.browser == 'true'
+        timeout-minutes: 6
+        uses: ./.workflow-revision/.github/actions/browser-cache
+
+      - name: Report browser setup failure
+        if: failure() && steps.browser.outcome == 'failure'
+        run: |
+          echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
+          exit 1
+
+      - name: Restore latest dev durations
+        if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dev-durations
+          key: durations-merged-${{ github.event.pull_request.base.sha || github.event.inputs.head || github.sha }}
+          restore-keys: durations-merged-
+
+      - name: Adopt latest dev durations
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          PYTHON_VERSION: "3.12"
+        run: |
+          [[ -f ~/dev-durations/.test_durations ]] || { echo "Using committed durations"; exit 0; }
+          python -c 'import json, sys; from pathlib import Path; from tests.dev_durations import adopt; Path(".test_durations").write_text(json.dumps(adopt(Path(sys.argv[1]), sys.argv[2]), indent=4, sort_keys=True) + "\n")' ~/dev-durations "$PYTHON_VERSION"
+
+      - name: Download the shared mutation stats
+        timeout-minutes: 1
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        id: download-the-shared-mutation-stats
+        continue-on-error: true
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: &mutation-download-the-shared-mutation-stats
+          pattern: mutation-stats-*
+          path: .mutation-stats
+
+      - name: Download the shared mutation stats, wait before attempt 2
+        if: steps.download-the-shared-mutation-stats.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the shared mutation stats failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the shared mutation stats, attempt 2
+        timeout-minutes: 1
+        if: steps.download-the-shared-mutation-stats.outcome == 'failure'
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: *mutation-download-the-shared-mutation-stats
+
+      - name: Check every mutation stats producer's part arrived
+        id: stats-arrival
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
+        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS"
+
+      - name: Download the missing mutation stats parts
+        timeout-minutes: 1
+        if: steps.stats-arrival.outputs.missing != ''
+        id: download-the-missing-mutation-stats-parts
+        continue-on-error: true
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: *mutation-download-the-shared-mutation-stats
+
+      - name: Download the missing mutation stats parts, wait before attempt 2
+        if: steps.download-the-missing-mutation-stats-parts.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the missing mutation stats parts failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the missing mutation stats parts, attempt 2
+        timeout-minutes: 1
+        if: steps.download-the-missing-mutation-stats-parts.outcome == 'failure'
+        uses: ./.workflow-revision/.github/actions/pattern-download
+        with: *mutation-download-the-shared-mutation-stats
+
+      - name: Fail on a mutation stats producer whose part never arrived
+        if: steps.stats-arrival.outputs.missing != ''
+        env:
+          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
+        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --required
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Mark the restored killers as older than this shard's own
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: touch "$RUNNER_TEMP/killers-restored"
+
+      - name: Download the measured mutation plan
+        if: needs.mutation-refine.result == 'success' || (needs.mutation-plan.outputs.collected == 'true' && needs.mutation-plan.outputs.stats_parts != '[0]')
+        id: download-the-measured-mutation-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-the-measured-mutation-plan
+          name: mutation-measured-plan
+          path: .mutation-stats
+
+      - name: Download the measured mutation plan, wait before attempt 2
+        if: steps.download-the-measured-mutation-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the measured mutation plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the measured mutation plan, attempt 2
+        if: steps.download-the-measured-mutation-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-the-measured-mutation-plan
+
+      - name: Download the probed mutation plan
+        if: needs.mutation-replan.result == 'success'
+        id: download-the-probed-mutation-plan
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-the-probed-mutation-plan
+          name: mutation-plan-probed
+          path: .mutation-stats
+
+      - name: Download the probed mutation plan, wait before attempt 2
+        if: steps.download-the-probed-mutation-plan.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the probed mutation plan failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the probed mutation plan, attempt 2
+        if: steps.download-the-probed-mutation-plan.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-the-probed-mutation-plan
+
+      # The protected copy grades the shard's rows, so a pull request cannot loosen how its own survivors grade.
+      - name: Check out the protected mutation grader
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          GRADER: ${{ github.event.pull_request.base.sha || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
+        run: |
+          git fetch --no-tags origin "$GRADER"
+          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
+
+      - name: Mutate changed Python files
+        if: github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          PYTHONUNBUFFERED: "1"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
+
+      - name: Mutate dispatched Python files
+        if: github.event_name == 'workflow_dispatch' && needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+          PYTHONUNBUFFERED: "1"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
+
+      # Clearance files come from the pull request, since each survivor's clearance lands with its change.
+      # Until dev carries the regrader, the head's copy grades.
+      - name: Grade the shard report from the protected grader
+        if: always() && needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          BASES: ${{ needs.mutation-plan.outputs.bases }}
+        run: |
+          grader="$RUNNER_TEMP/grader"
+          [[ -d "$grader" ]] || { echo "::error::The protected mutation grader is not checked out."; exit 1; }
+          [[ -f "$grader/scripts/ci_mutation/regrade.py" ]] || grader="$GITHUB_WORKSPACE"
+          PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade report .mutation-gate/report.json . "$BASES"
+
+      - name: Upload complete mutation evidence
+        if: always() && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-report-${{ matrix.shard }}
+          path: .mutation-gate/report.json
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the logs of a failed mutation shard
+        if: failure() || cancelled()
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-log-${{ matrix.shard }}
+          path: .mutation-gate/*/run.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Collect the tests that killed mutants
+        if: always() && needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          mkdir -p .mutation-killers
+          [[ ! -d .mutation-gate ]] || find .mutation-gate -path '*/killers/*' -type f -newer "$RUNNER_TEMP/killers-restored" -exec cp {} .mutation-killers/ \;
+          echo "Functions with a recorded killing test: $(find .mutation-killers -type f | wc -l)"
+
+      - name: Upload the tests that killed mutants
+        if: always() && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-killers-${{ matrix.shard }}
+          path: .mutation-killers/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 1
+
+  gate-mutation:
+    needs: [mutation-plan, gate-mutation-stats, mutation-refine, mutation-probe, mutation-replan, mutation-shard]
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - uses: actions/setup-python@v5
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
+
+      - name: Take the upload action from the workflow revision
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          git fetch --no-tags origin "$GITHUB_SHA"
+          mkdir -p .workflow-revision
+          git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
+
+      - name: Restore compatible test stats
+        if: needs.mutation-shard.result == 'skipped' && needs.gate-mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-test-stats-v2-${{ runner.os }}-
+
+      - name: Download every part's test stats cache
+        if: needs.mutation-shard.result == 'skipped' && needs.gate-mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        id: download-skipped-shards-test-stats-cache
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-every-parts-test-stats-cache
+
+      - name: Download every part's test stats cache, wait before attempt 2
+        if: steps.download-skipped-shards-test-stats-cache.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download every part's test stats cache failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download every part's test stats cache, attempt 2
+        if: steps.download-skipped-shards-test-stats-cache.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-every-parts-test-stats-cache
+
+      - name: Cap the test stats of a gate whose shards were skipped
+        id: merged-stats
+        if: needs.mutation-shard.result == 'skipped' && needs.gate-mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: |
+          echo "::notice::No mutation shard ran, since a check this gate needs had failed or an earlier mutation stage did not finish. The measured test stats are kept for the next gate."
+          mkdir -p .mutation-stats-cache
+          python -c 'import sys; from pathlib import Path; from scripts.ci_mutation.stats_dependencies import cap; print(f"Mutation stats cache dropped {cap(Path(sys.argv[1]))} records past the cap")' .mutation-stats-cache
+          if [[ -n "$(find .mutation-stats-cache -type f -print -quit)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
+
+      - name: Save the test stats of a gate whose shards were skipped
+        if: needs.mutation-shard.result == 'skipped' && needs.gate-mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true' && steps.merged-stats.outputs.found == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats-cache
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Download every mutation shard report
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        id: download-every-mutation-shard-report
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-every-mutation-shard-report
+          pattern: mutation-report-*
+          path: ${{ (needs.mutation-replan.outputs.shards || needs.mutation-refine.outputs.shards || needs.mutation-plan.outputs.shards) == '[0]' && '.mutation-shards/mutation-report-0' || '.mutation-shards' }}
+
+      - name: Download every mutation shard report, wait before attempt 2
+        if: steps.download-every-mutation-shard-report.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download every mutation shard report failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+          rm -rf .mutation-shards
+
+      - name: Download every mutation shard report, attempt 2
+        if: steps.download-every-mutation-shard-report.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-every-mutation-shard-report
+
+      - name: Restore the tests that killed this branch's earlier mutants
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-
+
+      - name: Download the tests that killed mutants
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        id: download-the-tests-that-killed-mutants
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &mutation-download-the-tests-that-killed-mutants
+          pattern: mutation-killers-*
+          path: .mutation-stats/killers
+          merge-multiple: true
+
+      - name: Download the tests that killed mutants, wait before attempt 2
+        if: steps.download-the-tests-that-killed-mutants.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the tests that killed mutants failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the tests that killed mutants, attempt 2
+        if: steps.download-the-tests-that-killed-mutants.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-the-tests-that-killed-mutants
+
+      - name: Keep the tests that killed mutants for this branch's next plan
+        if: ${{ !cancelled() && needs.mutation-plan.outputs.forwarded != 'true' && hashFiles('.mutation-stats/killers/*') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .mutation-stats/killers
+          key: mutation-killers-v1-${{ runner.os }}-${{ github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Download planned mutation test selection
+        if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
+        id: download-merged-planned-mutation-test-selection
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-planned-mutation-test-selection
+
+      - name: Download planned mutation test selection, wait before attempt 2
+        if: steps.download-merged-planned-mutation-test-selection.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download planned mutation test selection failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download planned mutation test selection, attempt 2
+        if: steps.download-merged-planned-mutation-test-selection.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *mutation-download-planned-mutation-test-selection
+
+      - name: Merge the shard reports
+        if: needs.mutation-plan.outputs.forwarded != 'true'
+        env:
+          SHARDS: ${{ needs.mutation-replan.outputs.shards || needs.mutation-refine.outputs.shards || needs.mutation-plan.outputs.shards }}
+        run: python -m scripts.ci_mutation.merge .mutation-shards --prefix mutation-report- --shards "$(jq length <<< "$SHARDS")" --output .mutation-gate
+
+      - name: Upload the merged mutation report
+        if: always() && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-report
+          path: .mutation-gate/
+          include-hidden-files: true
+          retention-days: 7
+
+      - name: Upload the graded files for the next gate
+        if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        uses: ./.workflow-revision/.github/actions/retry-upload
+        with:
+          after-cancel: true
+          name: mutation-kept
+          path: .mutation-gate/kept.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail when a shard did not finish
+        if: ${{ !cancelled() && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-shard.result != 'success' }}
+        env:
+          STATS: ${{ needs.gate-mutation-stats.result }}
+          REFINE: ${{ needs.mutation-refine.result }}
+          RESULT: ${{ needs.mutation-shard.result }}
+        run: |
+          echo "::error::Not graded: the mutation statistics ended $STATS, refinement $REFINE and the mutation shards $RESULT; the merged report is incomplete."
+          exit 1

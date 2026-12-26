@@ -185,7 +185,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The hook dispatch with its swarm and its background steps replaced."""
     from hooks import config, hook_manager
 
-    monkeypatch.setattr("hooks._redis.get_redis", Mock(return_value=None))
+    monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
     for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     for step in (

@@ -210,7 +210,7 @@ def test_follow_keeps_an_agent_without_a_pid_and_reports_a_rebind(monkeypatch: p
 
 @pytest.mark.feature("swarm-tick-common-helpers")
 def test_skip_refused_turns_a_refusal_or_redis_timeout_into_a_skip_line(capsys: pytest.CaptureFixture[str]) -> None:
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent as RedisTimeoutError
 
     def refused() -> None:
         raise tick.LedgerRefused("no")
@@ -230,7 +230,7 @@ def test_skip_refused_turns_a_refusal_or_redis_timeout_into_a_skip_line(capsys: 
 
 @pytest.mark.feature("swarm-tick-common-helpers")
 def test_skip_dropped_retries_once_then_skips(capsys: pytest.CaptureFixture[str]) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     calls: list[tuple[str, ...]] = []
 

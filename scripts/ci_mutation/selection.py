@@ -42,8 +42,6 @@ if TYPE_CHECKING:
     from mutmut.mutation.pragma_handling import IgnoredCode
 
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
-# This group only loads fakeredis once per xdist worker; it guards no shared resource.
-IMPORT_GROUPS = {"fakeredis"}
 TEST_FUNCTION = re.compile(r"^\s*(?:async )?def test_", re.MULTILINE)
 SPLIT_SECONDS = 30.0
 STARTED = monotonic()
@@ -431,7 +429,7 @@ def stats_shards(root: Path, files: list[str], count: int, seconds: dict[str, fl
     for number, path in enumerate(files):
         name = test_file(path)
         if name not in groups:
-            groups[name] = set(GROUP.findall((root / name).read_text())) - IMPORT_GROUPS
+            groups[name] = set(GROUP.findall((root / name).read_text()))
         keys = {f"group {group}" for group in groups[name]} or {name}
         members = [path]
         for unit in sorted({owners[key] for key in keys if key in owners}):

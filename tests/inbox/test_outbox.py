@@ -9,9 +9,9 @@ from scripts.inbox.store import Contended, DuplicateItem, InboxStore
 
 
 def lost(text):
-    import redis
+    from scripts.storage import errors
 
-    return redis.ConnectionError(text)
+    return errors.StoreGone(text)
 
 
 class Outage:
@@ -463,11 +463,11 @@ def test_store_replies_get_fresh_answers_and_refuse_a_replayed_answer(outage):
 
 
 def test_a_close_that_keeps_meeting_contention_raises_contended(outage, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     store = InboxStore(outage.redis)
     asked = store.send("alice", "bob", "can you review")
-    monkeypatch.setattr(InboxStore, "_try_move", lambda *args: (_ for _ in ()).throw(WatchError()))
+    monkeypatch.setattr(InboxStore, "_try_move", lambda *args: (_ for _ in ()).throw(Changed()))
     with pytest.raises(Contended, match=f"message {asked.id} changed meanwhile; run the command again"):
         store.close(asked.id, "bob", "done", "answered")
 

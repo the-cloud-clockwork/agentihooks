@@ -1,5 +1,6 @@
 """The fresh session check that no hook of the installed build speaks the text of the removed modules."""
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,30 @@ pytestmark = pytest.mark.unit
 def test_the_registered_check_passes_on_hooks_without_the_removed_text() -> None:
     assert fresh_proof.CHECKS["removed-hook-text"] is removed_hook_text.silent
     assert removed_hook_text.silent() is True
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_the_sessions_are_played_side_by_side(monkeypatch: pytest.MonkeyPatch) -> None:
+    both = threading.Barrier(len(removed_hook_text.TARGETS), timeout=5)
+
+    def told(home: Path, target: str) -> str:
+        both.wait()
+        return removed_hook_text.KEPT
+
+    monkeypatch.setattr(removed_hook_text, "told", told)
+    assert removed_hook_text.silent() is True
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("target", removed_hook_text.TARGETS)
+def test_the_registered_check_fails_once_one_session_alone_is_told_a_removed_text(
+    target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def told(home: Path, played: str) -> str:
+        return removed_hook_text.KEPT + (removed_hook_text.REMOVED[0] if played == target else "")
+
+    monkeypatch.setattr(removed_hook_text, "told", told)
+    assert removed_hook_text.silent() is False
 
 
 @pytest.mark.feature("hook-modules-marked")

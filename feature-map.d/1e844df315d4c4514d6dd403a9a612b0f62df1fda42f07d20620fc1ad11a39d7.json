@@ -6,7 +6,6 @@
   "tests": [
     "tests/swarm/test_fenced_step_nats.py::test_random_batches_answer_refuse_and_store_the_same",
     "tests/swarm/test_fenced_step_nats.py::test_a_refused_batch_on_a_pipeline_raises_from_execute_and_stores_nothing",
-    "tests/swarm/test_fenced_step_nats.py::test_a_fenced_batch_commits_on_plain_redis_where_nats_is_not_installed",
     "tests/swarm/test_fenced_step_nats.py::test_racing_batches_on_one_record_each_count_once",
     "tests/swarm/test_on_records.py::test_the_fencing_tests_hold_on_records"
   ]

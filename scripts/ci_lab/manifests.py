@@ -13,8 +13,9 @@ import io
 import json
 import time
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Lock
 from typing import Any, Protocol
 
 import requests
@@ -34,8 +35,10 @@ __all__ = [
     "Fetcher",
     "GitHub",
     "Packed",
+    "Search",
     "fetch",
     "load",
+    "nearest",
     "parsed",
 ]
 
@@ -52,7 +55,9 @@ GATE_RUNS_PATH = f"{DEV_RUNS_PATH}event=workflow_dispatch&per_page=100"
 ARTIFACT = "dep-manifest-packed"
 ARTIFACTS_BY_NAME_QUERY = f"artifacts?name={ARTIFACT}"
 PACKED = "packed.json"
+KEPT_PATH = f"actions/{ARTIFACTS_BY_NAME_QUERY}&per_page=100"
 WORKERS = 4
+SEARCH_WAIT_S = 180.0
 FRESH_S = 300.0
 ABSENT_S = 3600.0
 
@@ -197,6 +202,35 @@ def fetch(github: GitHub, commit: str) -> bytes | None:
     return None
 
 
+def _kept(github: GitHub) -> dict[str, list[str]]:
+    """Return the path of each live packed manifest archive among the newest GitHub lists, by the dev commit its run
+    graded: the one a gate run names in its title, else the one the run started on."""
+    titled = {run["id"]: graded_head(run) for run in github.json(GATE_RUNS_PATH)["workflow_runs"]}
+    found: dict[str, list[str]] = {}
+    for artifact in github.json(KEPT_PATH)["artifacts"]:
+        run = artifact["workflow_run"]
+        own = run["head_branch"] == "dev" and run["head_repository_id"] == run["repository_id"]
+        if own and not artifact["expired"]:
+            commit = titled.get(run["id"]) or run["head_sha"]
+            found.setdefault(commit, []).append(f"actions/artifacts/{artifact['id']}/zip")
+    return found
+
+
+def nearest(github: GitHub, commits: Sequence[str]) -> tuple[str, bytes] | None:
+    """Return the first of the commits whose packed manifest GitHub keeps, with its file, None when it keeps none. Two
+    listings answer for every commit, so the search costs the same however far back that commit lies."""
+    kept = _kept(github)
+    for commit in commits:
+        for path in kept.get(commit, ()):
+            data = github.archive(path)
+            if data is None:
+                continue
+            packed, recorded = _read_packed(data, path)
+            if recorded == commit:
+                return commit, packed
+    return None
+
+
 class Fetcher:
     """The manifest fetch of every repository the lab grades, through one reader per repository."""
 
@@ -206,9 +240,34 @@ class Fetcher:
 
     def __call__(self, slug: str, commit: str) -> bytes | None:
         """Return the packed manifest of a dev commit of the owner/name repository, or None."""
+        return fetch(self._reader(slug), commit)
+
+    def nearest(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        """Return the first of the commits whose packed manifest the owner/name repository keeps, with it, or None."""
+        return nearest(self._reader(slug), commits)
+
+    def _reader(self, slug: str) -> GitHub:
+        """Return the repository's one reader, made on its first use."""
         if slug not in self.readers:
             self.readers[slug] = self.reader(slug)
-        return fetch(self.readers[slug], commit)
+        return self.readers[slug]
+
+
+class Search:
+    """Searches for the nearest kept manifest, each waited for at most `SEARCH_WAIT_S`, so a GitHub that never answers
+    cannot hold the caller; the search then raises FetchPending."""
+
+    def __init__(self, nearest: Callable[[str, Sequence[str]], tuple[str, bytes] | None]) -> None:
+        self.nearest = nearest
+        self.pool = ThreadPoolExecutor(WORKERS)
+
+    def __call__(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        """Return the first of the commits that has a manifest, with it, None when none has, or raise its error."""
+        limit = SEARCH_WAIT_S
+        try:
+            return self.pool.submit(self.nearest, slug, commits).result(limit)
+        except TimeoutError as error:
+            raise FetchPending(f"{slug} manifest search still runs after {limit:g} s") from error
 
 
 class Background:
@@ -231,25 +290,27 @@ class Background:
         self.absent_s = absent_s
         self.clock = clock
         self.pool = ThreadPoolExecutor(workers)
+        self.lock = Lock()
         self.fetches: dict[tuple[str, str], tuple[float, Future[bytes | None]]] = {}
 
     def __call__(self, slug: str, commit: str) -> bytes | None:
         """Return the finished fetch of a dev commit of the owner/name repository, or raise FetchPending while it runs
         and its error once it failed."""
-        now = self.clock()
-        self.fetches = {
-            key: (started, future)
-            for key, (started, future) in self.fetches.items()
-            if not future.done() or now - started < self._kept_s(future)
-        }
-        key = (slug, commit)
-        if key not in self.fetches:
-            self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commit))
-        future = self.fetches[key][1]
-        if not future.done():
-            raise FetchPending(f"{slug} manifest of {commit} is still fetching")
-        if future.exception() is not None:
-            del self.fetches[key]
+        with self.lock:
+            now = self.clock()
+            self.fetches = {
+                key: (started, future)
+                for key, (started, future) in self.fetches.items()
+                if not future.done() or now - started < self._kept_s(future)
+            }
+            key = (slug, commit)
+            if key not in self.fetches:
+                self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commit))
+            future = self.fetches[key][1]
+            if not future.done():
+                raise FetchPending(f"{slug} manifest of {commit} is still fetching")
+            if future.exception() is not None:
+                del self.fetches[key]
         return future.result()
 
     def _kept_s(self, future: Future[bytes | None]) -> float:

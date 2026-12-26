@@ -269,12 +269,11 @@ def test_compare_required_grades_a_joined_member_against_the_join_keys(
 def test_compare_required_names_the_boundary_when_the_login_may_not_read_the_member_records(
     redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: str
 ) -> None:
-    from redis.exceptions import NoPermissionError
-
     from scripts.events.bus import StateRefused
     from scripts.hive import auth, cli
+    from scripts.storage.errors import NotPermitted
 
-    refusal = {"redis": NoPermissionError, "bus": StateRefused}[error]("no permission")
+    refusal = {"redis": NotPermitted, "bus": StateRefused}[error]("no permission")
 
     def refuse(client: object) -> None:
         raise refusal

@@ -11,7 +11,7 @@ def doctor(monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     store = RedisStore(redis)
     for slug, code, template in (("watched", "aa1111", ""), ("doctor", "bb2222", "doctor"), ("other", "cc3333", "")):
         store.names.adopt(slug, code, slug, "/repo")
@@ -75,7 +75,7 @@ def test_doctor_quote_sources_are_only_recorded_watched_masters(doctor):
 
 
 def test_quote_sources_remain_local_without_redis(monkeypatch):
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     assert ledger_relay.watched_masters("master@bb2222-0001") == []
 
 
@@ -87,12 +87,11 @@ def test_doctor_with_an_unregistered_peer_has_no_watched_master_sources(doctor):
 
 @pytest.mark.parametrize("failure", ["redis", "missing"])
 def test_watched_quote_lookup_fails_closed_when_its_registry_is_unavailable(doctor, monkeypatch, failure):
-    from redis.exceptions import TimeoutError
-
+    from scripts.storage.errors import StoreSilent
     from scripts.swarm.naming import NameRegistry
     from scripts.swarm.store import SwarmError
 
-    error = TimeoutError("Timeout reading from socket") if failure == "redis" else SwarmError("no swarm doctor")
+    error = StoreSilent("Timeout reading from socket") if failure == "redis" else SwarmError("no swarm doctor")
 
     def unavailable(self, name):
         raise error

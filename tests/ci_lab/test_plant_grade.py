@@ -1,7 +1,7 @@
 import json
 import subprocess
 import urllib.request
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -79,7 +79,7 @@ class Lab:
         self.pages: list[str] = []
 
     def published(self, head: str) -> bool:
-        tips = git(self.root, "ls-remote", "--heads", "origin", f"refs/heads/diffcheck/lab-plant-{self.name}-*")
+        tips = git(self.root, "ls-remote", "--heads", "origin", f"{PLANT_PREFIX}*")
         return any(
             subprocess.run(
                 ["git", "-C", str(self.root), "merge-base", "--is-ancestor", head, line.split()[0]],
@@ -143,7 +143,7 @@ class Lab:
         return self.now
 
     def push(self, root: Path, pair: plant_proofs.Pair, head: str, repository: str) -> None:
-        branch = f"{PLANT_PREFIX}{pair.name}-{pair.base}"
+        branch = plant_publish.branch(pair, head)
         remote = git(root, "ls-remote", "--heads", "origin", branch).split()
         if not remote or remote[0] not in {head, pair.red}:
             git(root, "push", "origin", f"{head}:{branch}")
@@ -192,7 +192,7 @@ def test_a_wrong_red_gate_or_a_green_plant_is_refused(repository: Path, failure:
         plant_grade.prove(repository, "lint", "HEAD", REPOSITORY, lab.ports())
 
 
-@pytest.mark.parametrize("timeout_s", [0.5, 2, 900])
+@pytest.mark.parametrize("timeout_s", [0.5, 2, 3000])
 @pytest.mark.feature("lab-static-plant-proofs")
 def test_an_incomplete_grade_expires_without_pushing_the_plant(repository: Path, timeout_s: float) -> None:
     lab = Lab(repository)
@@ -207,7 +207,7 @@ def test_an_incomplete_grade_expires_without_pushing_the_plant(repository: Path,
 
     ports = plant_grade.Ports(pending, lab.sleep, lab.clock, lab.push)
     with pytest.raises(TimeoutError, match=r"^grade .+ did not finish within .+ seconds$"):
-        if timeout_s == 900:
+        if timeout_s == 3000:
             plant_grade.prove(repository, "lint", "HEAD", REPOSITORY, ports)
         else:
             plant_grade.prove(repository, "lint", "HEAD", REPOSITORY, ports, timeout_s=timeout_s)
@@ -523,7 +523,8 @@ def test_the_command_uses_real_transport_adapters_and_normalizes_the_remote(
     assert len(lab.heads) == 2
     assert listed.count(lab.heads[1]) == 1
     assert lab.now == 10
-    assert any(method == "PATCH" for method, _, _ in api.calls)
+    created = [body["sha"] for method, path, body in api.calls if path.endswith("/refs") and body]
+    assert created == lab.heads
 
 
 @pytest.mark.feature("lab-static-plant-proofs")
@@ -584,8 +585,8 @@ def test_a_refused_command_prints_no_success_row_or_summary(
     )
     output = capsys.readouterr()
     assert output.out == ""
-    assert "plant" in output.err
-    assert not summary.exists()
+    assert output.err.startswith("lint: lint plant grade has the wrong verdict")
+    assert summary.read_text().startswith("| lint | not proven | lint plant grade has the wrong verdict")
 
 
 @pytest.mark.feature("lab-static-plant-proofs")
@@ -646,22 +647,22 @@ def test_the_command_defaults_and_remote_normalization(
     monkeypatch.chdir(repository)
     git(repository, "remote", "set-url", "origin", remote)
 
-    def proof(
+    def proofs(
         root: Path,
-        name: str,
+        names: list[str],
         base: str,
         normalized: str,
         ports: plant_grade.Ports,
         timeout_s: float,
-    ) -> dict[str, str]:
+    ) -> Iterator[tuple[str, dict[str, str]]]:
         assert root == repository
-        assert name == "lint"
+        assert names == ["lint"]
         assert base == "origin/dev"
         assert normalized == canonical
-        assert timeout_s == 900
-        return {"plant": name}
+        assert timeout_s == 3000
+        yield "lint", {"plant": "lint"}
 
-    monkeypatch.setattr(plant_grade, "prove", proof)
+    monkeypatch.setattr(plant_grade, "prove_all", proofs)
     assert plant_grade.main(["--plant", "lint"], {}) == 0
     assert json.loads(capsys.readouterr().out) == {"plant": "lint"}
 

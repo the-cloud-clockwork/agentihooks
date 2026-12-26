@@ -2,7 +2,7 @@
 
 import json
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from scripts import openbao_kv
@@ -37,12 +37,18 @@ def _linked(home: Path) -> str:
         return ""
 
 
-def write(environ: Mapping[str, str], path: str, entries: Mapping[str, str], opener: Callable | None = None) -> int:
+def write(
+    environ: Mapping[str, str],
+    path: str,
+    entries: Mapping[str, str],
+    opener: Callable | None = None,
+    stale: Iterable[str] = (),
+) -> int:
     bao = openbao_kv.from_env(environ, opener)
     if bao is None:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
     try:
-        return openbao_kv.merge(bao, path, entries)
+        return openbao_kv.merge(bao, path, entries, stale)
     except openbao_kv.OpenBaoError as exc:
         raise auth.HiveError(str(exc)) from None
 

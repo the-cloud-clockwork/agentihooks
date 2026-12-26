@@ -1,0 +1,22 @@
+{
+  "id": "mutation-gate-key-ignores-layout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-kept-verdict-key-ignores-blank",
+  "behaviour": "The key of a kept mutation result leaves out blank lines, comments and the order of consecutive imports, in every Python file it covers and in the changed lines. An added, removed or redirected import, a changed line of code, a pragma comment and a changed blank line inside an expression, a simple statement or a match still grade the file again. A kept survivor is compared with the changed lines at its place in the current file.",
+  "seam": "scripts.ci_mutation.kept.keys and two release gates in a row over a faked GitHub API",
+  "tests": [
+    "tests/test_ci_mutation_kept.py::test_a_change_of_layout_keeps_the_result",
+    "tests/test_ci_mutation_kept.py::test_a_change_of_code_grades_the_file_again",
+    "tests/test_ci_mutation_kept.py::test_the_order_of_two_imports_of_one_name_counts",
+    "tests/test_ci_mutation_kept.py::test_only_a_changed_line_a_mutant_can_meet_counts",
+    "tests/test_ci_mutation_kept.py::test_the_code_of_a_text_holds_no_layout_and_numbers_its_other_lines",
+    "tests/test_ci_mutation_kept.py::test_an_import_names_what_it_binds_and_where_that_points",
+    "tests/test_ci_mutation_kept.py::test_a_mutant_can_replace_a_whole_statement_expression_or_match_and_no_import_or_block",
+    "tests/test_ci_mutation_kept.py::test_stored_rows_hold_places_among_the_code_and_an_exact_key_holds_the_lines",
+    "tests/test_ci_mutation_kept.py::test_a_file_that_is_not_there_has_a_digest_of_its_own",
+    "tests/test_ci_mutation_kept.py::test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_its_new_line",
+    "tests/test_ci_mutation_kept.py::test_a_survivor_met_only_by_a_blank_line_of_its_call_stays_a_failure",
+    "tests/swarm/test_kept_result_layout_check.py::test_the_registered_check_sees_a_result_outlive_a_change_of_layout",
+    "tests/swarm/test_kept_result_layout_check.py::test_the_registered_check_fails_once_the_key_reads_the_text_otherwise"
+  ]
+}

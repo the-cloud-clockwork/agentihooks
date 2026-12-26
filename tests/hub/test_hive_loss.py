@@ -216,14 +216,13 @@ def test_a_swarm_missing_from_the_store_index_is_never_judged(rig):
 
 @pytest.mark.feature("hive-loss-events-engine-only")
 def test_a_failed_store_read_keeps_the_last_events_swarms_and_says_so(rig, monkeypatch, capsys):
-    import redis
-
     from scripts.hive import presence
     from scripts.hub import hive_loss
+    from scripts.storage import errors
 
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    monkeypatch.setattr(hive_loss, "event_slugs", Mock(side_effect=redis.ConnectionError("down")))
+    monkeypatch.setattr(hive_loss, "event_slugs", Mock(side_effect=errors.StoreGone("down")))
     rig.loss._emit = Mock()
     advance(rig, T0 + presence.TTL_MS)
     assert [call.args[1].key for call in rig.loss._emit.call_args_list] == ["execution-a"]
@@ -235,12 +234,11 @@ def test_a_failed_store_read_keeps_the_last_events_swarms_and_says_so(rig, monke
 
 @pytest.mark.feature("hive-loss-events-engine-only")
 def test_a_failed_first_store_read_judges_no_swarm(rig, monkeypatch):
-    import redis
-
     from scripts.hive import presence
     from scripts.hub import hive_loss
+    from scripts.storage import errors
 
-    monkeypatch.setattr(hive_loss, "event_slugs", Mock(side_effect=redis.ConnectionError("down")))
+    monkeypatch.setattr(hive_loss, "event_slugs", Mock(side_effect=errors.StoreGone("down")))
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
     rig.loss._emit = Mock()

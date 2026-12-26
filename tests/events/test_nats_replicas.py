@@ -2,18 +2,20 @@
 
 import asyncio
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, call
 
 import nats as nats_py
 import pytest
+from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.api import StreamConfig, StreamInfo, StreamsListIterator
 from nats.js.errors import APIError
 
-from scripts.events import nats, nats_replicas
+from scripts.events import nats, nats_replicas, state_copy
 from scripts.events.config import REPLICAS_ENV, SCOPED_STATE_BUCKETS, BusConfig, QueuePolicy
 from scripts.events.subjects import STOPS, stream_name
 
@@ -27,6 +29,11 @@ POLICY = QueuePolicy(max_deliver=2, ack_wait_ms=1000)
 SWARM = "replicas"
 ORPHAN = "ORPHAN"
 QUEUES = 2
+COPIED_STORES = "AGENTIHOOKS_BUS_COPIED_STORES"
+PLAIN = ("inbox-wake", "names", "operator-words", "hub-leases", "routing")
+INBOX = stream_name(SWARM, "STATE_inbox")
+ENTRIES = 20
+SETTLE_S = 30
 
 
 @pytest.fixture(scope="module")
@@ -152,6 +159,100 @@ def test_the_replica_count_defaults_to_one_and_comes_from_the_environment() -> N
     assert BusConfig.from_environ({REPLICAS: "3"}).replicas == COUNT
 
 
+def _stores(url: str, copied: str) -> nats.NatsBus:
+    """Return a scoped provisioning bus at one replica with the setting ``copied``, its inbox and plain stores open."""
+    environ = {"AGENTIHOOKS_BUS_URL": url, "AGENTIHOOKS_BUS_SCOPED": "1", COPIED_STORES: copied}
+    bus = nats.open_bus(BusConfig.from_environ(environ))
+    bus.for_swarm(SWARM).state("inbox")
+    for bucket in PLAIN:
+        bus.state(bucket)
+    return bus
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_listed_store_is_created_with_three_copies_and_every_other_stream_with_one(url: str) -> None:
+    _stores(url, " inbox, names,,").close()
+    held = asyncio.run(_read(url))
+    assert {name for name, (replicas, _) in held.items() if replicas == COUNT} == {INBOX, "KV_names"}
+    assert {replicas for name, (replicas, _) in held.items() if name not in {INBOX, "KV_names"}} == {1}
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_listed_store_that_exists_keeps_its_one_copy_and_its_messages(url: str) -> None:
+    before = _stores(url, "")
+    before.for_swarm(SWARM).state("inbox").create("kept", b"inbox")
+    before.state("names").create("kept", b"names")
+    before.close()
+    held = asyncio.run(_read(url))
+    assert {replicas for replicas, _ in held.values()} == {1}
+    after = _stores(url, ",".join(["inbox", *PLAIN]))
+    try:
+        entries = [after.for_swarm(SWARM).state("inbox").get("kept"), after.state("names").get("kept")]
+    finally:
+        after.close()
+    assert [entry and entry.value for entry in entries] == [b"inbox", b"names"]
+    assert asyncio.run(_read(url)) == held
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_copy_into_a_listed_store_that_is_missing_creates_it_with_three_copies(url: str) -> None:
+    target = state_copy.NatsTarget(BusConfig.from_environ({"AGENTIHOOKS_BUS_URL": url, COPIED_STORES: "names"}))
+    try:
+        target.write("names", "kept", b"one")
+        target.write("routing", "kept", b"one")
+    finally:
+        target.close()
+    held = asyncio.run(_read(url))
+    assert (held["KV_names"], held["KV_routing"]) == ((COUNT, 1), (1, 1))
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_new_inbox_goes_on_with_every_entry_when_the_server_that_led_it_stops(tmp_path: Path) -> None:
+    with nats_server.cluster(tmp_path / "cluster") as servers:
+        buses: dict[str, Any] = {url: _stores(url, "inbox") for url in servers}
+        try:
+            first = buses[servers[0]]
+            written = {
+                f"item-{number}": first.for_swarm(SWARM).state("inbox").create(f"item-{number}", b"sent")
+                for number in range(ENTRIES)
+            }
+            gone = first._loop.run(first._js.stream_info(INBOX)).cluster.leader
+            stopped = servers[int(gone.rpartition("-")[2])]
+            buses.pop(stopped).close()
+            inbox = buses[servers.stop(stopped)[0]].for_swarm(SWARM).state("inbox")
+            entries = _answered(lambda: [inbox.get(key) for key in written])
+            assert [(entry.key, entry.revision, entry.value) for entry in entries if entry] == [
+                (key, revision, b"sent") for key, revision in written.items()
+            ]
+            revision = inbox.update("item-0", b"read", written["item-0"])
+            assert inbox.create("item-after", b"sent") == revision + 1 == ENTRIES + 2
+        finally:
+            for bus in buses.values():
+                bus.close()
+
+
+def _answered[T](read: Callable[[], T]) -> T:
+    """Return what ``read`` returns once the servers that are left answer it, or raise its last error."""
+    stop = time.monotonic() + SETTLE_S
+    while True:
+        try:
+            return read()
+        except (NatsError, TimeoutError):
+            if time.monotonic() >= stop:
+                raise
+            time.sleep(0.2)
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_no_store_is_listed_by_default_and_a_higher_replica_count_holds_for_a_listed_one() -> None:
+    assert BusConfig.from_environ({}).new_replicas("inbox") == 1
+    listed = {COPIED_STORES: "inbox"}
+    assert BusConfig.from_environ(listed).new_replicas("inbox") == COUNT
+    assert BusConfig.from_environ({**listed, REPLICAS: "5"}).new_replicas("inbox") == 5
+    assert BusConfig.from_environ({**listed, REPLICAS: "2"}).new_replicas("names") == 2
+
+
 @pytest.mark.parametrize("count", [0, -3, True, 2.0, "3"])
 def test_a_replica_count_that_is_not_a_positive_whole_number_is_refused(count: object) -> None:
     with pytest.raises(ValueError, match="^bus replicas must be a positive integer$"):
@@ -267,7 +368,7 @@ def test_a_state_store_provisions_its_bucket_at_one_replica_unless_given_a_count
     js: Any = SimpleNamespace(add_stream=AsyncMock(), key_value=AsyncMock())
     loop: Any = SimpleNamespace(run=asyncio.run)
     nats.NatsStateStore(loop, js, "hub-github", True)
-    nats.NatsStateStore(loop, js, "hub-github", True, COUNT)
+    nats.NatsStateStore(loop, js, "hub-github", True, (COUNT, COUNT))
     assert [made.kwargs["num_replicas"] for made in js.add_stream.await_args_list] == [1, COUNT]
 
 

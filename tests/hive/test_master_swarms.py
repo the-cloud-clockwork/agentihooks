@@ -22,10 +22,10 @@ def headless(name="headless", **fields):
 
 
 def test_a_hive_admits_masters_only_for_the_swarms_it_names():
-    hives = [headless()]
+    hives = [headless(master_login={"claude": "login"})]
 
     assert placement.place_master("claude", "", REPO, placement.for_swarm(hives, SCRATCH), NOW) == (
-        placement.MasterPlacement("headless", "token", "subscription", False)
+        placement.MasterPlacement("headless", "login", "master-login", False)
     )
     assert placement.place_master("claude", "", REPO, placement.for_swarm(hives, LIVE), NOW) == placement.Wait(
         "no live hive takes master"
@@ -74,12 +74,12 @@ def test_hive_launch_places_a_master_of_a_named_swarm_on_a_headless_hive(setup):
     from scripts.swarm.profile_choice import ProfileDecision
 
     setup.herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
-    write_hive(setup, excluded=["master"], master_swarms=[setup.config.slug])
+    write_hive(setup, excluded=["master"], master_swarms=[setup.config.slug], master_login={"claude": "login"})
 
     selected = setup.launcher.select(setup.config, "master", {"id": "master"})
 
     assert isinstance(selected, Selection)
-    assert (selected.hive, selected.route_kind) == ("remote", "subscription")
+    assert (selected.hive, selected.route_kind) == ("remote", "master-login")
 
 
 @pytest.mark.feature("hive-launch-master-lane-unreserved")
@@ -94,7 +94,7 @@ def test_hive_launch_offers_the_reserved_account_to_the_master_lane_only(setup, 
     setup.herdr._quota_accounts = [
         Account("claude", "account", "CLOSED", 0, 80, 30, 0, reserved="reserved for 1 live master", unreserved_cap=6)
     ]
-    write_hive(setup, excluded=[], master_swarms=[setup.config.slug])
+    write_hive(setup, excluded=[], master_swarms=[setup.config.slug], master_login={"claude": "account"})
 
     selected = setup.launcher.select(setup.config, lane, {"id": lane})
 

@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_a_red_check_skips_the_mutation_work_a_dev_gate_has_not_started[mutation-probe]": {
+    "reader": "Standards reader",
+    "reason": "A red dev gate now starts no mutation run because mutation-start needs gate-required success, asserted by test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade, and the Tests mutation stages that skipped on a red check were removed."
+  }
+}

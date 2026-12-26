@@ -93,7 +93,6 @@ def test_only_the_verdict_readers_wait_for_the_lab_poll() -> None:
             "docs",
             "lint",
             "type-gate",
-            "mutation",
         },
         "lab-verdict": {"sonar-prepare", "stage-budget", "queue-fail-fast", "gate-required"},
     }

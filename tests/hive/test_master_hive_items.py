@@ -290,15 +290,14 @@ def test_a_lost_hive_tells_the_master_of_each_swarm_it_ran_once_and_keeps_the_hu
 def test_a_failed_master_send_logs_every_loss_and_still_sends_the_other_masters_items(
     store: RedisStore, hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import redis
-
     from scripts.hive import master_notice, presence
+    from scripts.storage import errors
 
     real = master_notice.lost
 
     def lost(client: Any, swarm: str, hive: str, exits: list[Any]) -> None:
         if swarm == "sw":
-            raise redis.ConnectionError("redis is down")
+            raise errors.StoreGone("redis is down")
         real(client, swarm, hive, exits)
 
     monkeypatch.setattr(master_notice, "lost", lost)

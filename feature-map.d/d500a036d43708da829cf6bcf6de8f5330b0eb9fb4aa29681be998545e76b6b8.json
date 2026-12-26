@@ -1,0 +1,14 @@
+{
+  "id": "slot-rule-docs",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-rule-docs",
+  "behaviour": "The load balancing, swarm and hives pages, the account login, configuration and command references, the project instructions, the master role, the swarm master skill and the toolbelt skill state one slot account rule: every Claude master runs on a stored claude ai login and never on a pool token, workers stop on the account of a live master at 70 percent of the week left, masters keep the current slot until 98 percent of its week is used, and the five hour window gates nothing. The values are read from the code, and no page names a master on a token, a login for the front door alone, a line that falls with the number of masters, a stored closure or a five hour gate.",
+  "seam": "the text of the ten files listed in tests/test_slot_rule_docs.py, read from disk",
+  "tests": [
+    "tests/test_slot_rule_docs.py::test_the_rule_reads_every_page_that_states_the_slot_rule",
+    "tests/test_slot_rule_docs.py::test_no_page_states_a_retired_slot_rule",
+    "tests/test_slot_rule_docs.py::test_every_page_states_the_slot_rule_with_the_values_of_the_code",
+    "tests/test_slot_rule_docs.py::test_the_account_page_quotes_the_refusal_a_worker_gets"
+  ],
+  "semgrep_rule": "feature-slot-rule-docs"
+}

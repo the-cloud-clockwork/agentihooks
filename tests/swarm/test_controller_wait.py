@@ -3,8 +3,8 @@ from unittest.mock import Mock, call
 import pytest
 from nats.errors import TimeoutError
 from nats.js.errors import ServiceUnavailableError
-from redis.exceptions import ConnectionError
 
+from scripts.storage.errors import StoreGone
 from scripts.swarm import controller, replica
 
 
@@ -52,7 +52,7 @@ def test_tick_wait_uses_the_scheduler_when_it_answers(monkeypatch: pytest.Monkey
 @pytest.mark.feature("controller-bus-wait-survives")
 def test_tick_wait_keeps_redis_fallback_with_a_bus_backend(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "bus")
-    timer = Mock(side_effect=ConnectionError("redis unavailable"))
+    timer = Mock(side_effect=StoreGone("redis unavailable"))
     local_wait = Mock()
     monkeypatch.setattr(controller, "scheduled_wait", timer)
     monkeypatch.setattr(controller, "sleep", local_wait)
@@ -82,7 +82,7 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
 @pytest.mark.parametrize(
     ("scheduler_backend", "state_backend", "failure", "falls_back"),
     [
-        pytest.param("redis", "bus", ConnectionError("redis unavailable"), True, id="redis-override-redis-error"),
+        pytest.param("redis", "bus", StoreGone("redis unavailable"), True, id="redis-override-redis-error"),
         pytest.param(
             "redis",
             "bus",
@@ -92,7 +92,7 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
         ),
         pytest.param("redis", "bus", TimeoutError(), True, id="redis-override-nats-timeout"),
         pytest.param("redis", "bus", RuntimeError("unexpected"), False, id="redis-override-runtime-error"),
-        pytest.param(None, "redis", ConnectionError("redis unavailable"), True, id="inherited-redis-redis-error"),
+        pytest.param(None, "redis", StoreGone("redis unavailable"), True, id="inherited-redis-redis-error"),
         pytest.param(
             None,
             "redis",
@@ -102,7 +102,7 @@ def test_tick_wait_propagates_other_failures(monkeypatch: pytest.MonkeyPatch, fa
         ),
         pytest.param(None, "redis", TimeoutError(), True, id="inherited-redis-nats-timeout"),
         pytest.param(None, "redis", RuntimeError("unexpected"), False, id="inherited-redis-runtime-error"),
-        pytest.param(None, "bus", ConnectionError("redis unavailable"), True, id="inherited-bus-redis-error"),
+        pytest.param(None, "bus", StoreGone("redis unavailable"), True, id="inherited-bus-redis-error"),
         pytest.param(
             None, "bus", ServiceUnavailableError(code=503, err_code=10008), True, id="inherited-bus-nats-unavailable"
         ),

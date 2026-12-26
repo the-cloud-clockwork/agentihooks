@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from scripts.doctor import priming
+from scripts.events.config import CREATE_ENV
 from scripts.swarm import cli, templates
 from scripts.swarm_ledger import ledger_creator
 from tests.swarm.test_cli import env as env
@@ -60,18 +61,23 @@ def test_a_waiting_automatic_phase_counts_toward_three_tasks(env, monkeypatch, l
     assert run("sw", "create", "--repo", "/repo") == 0 and "sw" in store.slugs()
 
 
-def test_a_proof_swarm_on_a_scratch_folder_needs_its_own_redis(env, monkeypatch, capsys, tmp_path):
+def test_a_proof_swarm_on_a_scratch_folder_needs_a_store_of_its_own(
+    env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
     store, _, _ = env
     as_lane(monkeypatch, "eng", tmp_path / "scratch")
-    monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL")
+    monkeypatch.delenv(CREATE_ENV)
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://the.live.swarm:4222")
     assert run("sw", "create", "--repo", "/repo") == 1
     assert refused(capsys, ledger_creator.REDIS) and "sw" not in store.slugs()
 
 
-def test_a_proof_swarm_on_a_scratch_folder_spare_port_and_own_redis_is_created(env, monkeypatch, tmp_path):
+def test_a_proof_swarm_on_a_scratch_folder_spare_port_and_own_store_is_created(
+    env: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     store, _, _ = env
     as_lane(monkeypatch, "eng", tmp_path / "scratch")
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://127.0.0.1:6390/0")
+    monkeypatch.setenv(CREATE_ENV, "1")
     assert run("sw", "create", "--repo", "/repo") == 0 and "sw" in store.slugs()
     assert store.config("sw").scratch is True
 
@@ -83,7 +89,7 @@ def test_no_swarm_session_makes_a_swarm_on_a_data_folder_with_the_shared_databas
 ) -> None:
     store, _, _ = env
     as_lane(monkeypatch, lane, tmp_path / "data")
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://127.0.0.1:6390/0")
+    monkeypatch.setenv(CREATE_ENV, "1")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_DATABASE_URL", "postgresql://ledger@live/ledger")
     assert run("sw", "create", "--repo", "/repo") == code
     assert ("sw" in store.slugs()) is (code == 0)

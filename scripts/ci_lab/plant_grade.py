@@ -4,7 +4,8 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,19 @@ from urllib.parse import urlsplit
 
 from scripts.ci_lab import plant_proofs, plant_publish
 from scripts.ci_lab.digests import GradeInputs, grade_key
+from scripts.ci_lab.outcomes import RETRIED
 from scripts.ci_lab.remote.checkout import at
 
 NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+CLEAN_TWIN = "clean twin"
+TIMEOUT_S = 3000.0
+READ_TRIES = 10
+READ_PAUSE_S = 5
+READ_PAUSE_EACH_S = 1.5
+PUSH_PAUSE_S = 3
+FAULTS = (ValueError, OSError, subprocess.SubprocessError)
+Pair = plant_proofs.Pair
+Answer = list[Mapping[str, Any]] | Exception
 
 
 @dataclass(frozen=True)
@@ -49,18 +60,53 @@ def _matching(repository: str, head: str, run: str, ports: Ports, deadline: floa
     raise ValueError(f"grade {run} check history exceeds one hundred pages")
 
 
-def _read(repository: str, head: str, base: str, ports: Ports, timeout_s: float) -> list[Mapping[str, Any]]:
-    run = grade_key(GradeInputs(repository, head, base, "pull_request", base))
-    deadline = ports.clock() + timeout_s
-    while ports.clock() < deadline:
-        rows = _matching(repository, head, run, ports, deadline)
-        required = [row for row in rows if row["name"].split("/", 1)[1] == "required"]
-        if len(required) > 1:
-            raise ValueError(f"grade {run} has ambiguous required checks")
-        if required and all(row["status"] == "completed" for row in rows):
-            return rows
-        ports.sleep(min(5, max(0, deadline - ports.clock())))
-    raise TimeoutError(f"grade {run} did not finish within {timeout_s} seconds")
+def _run(repository: str, head: str, base: str) -> str:
+    return grade_key(GradeInputs(repository, head, base, "pull_request", base))
+
+
+def _finished(repository: str, head: str, run: str, ports: Ports, deadline: float) -> list[Mapping[str, Any]]:
+    rows = _matching(repository, head, run, ports, deadline)
+    required = [row for row in rows if row["name"].split("/", 1)[1] == "required"]
+    if len(required) > 1:
+        raise ValueError(f"grade {run} has ambiguous required checks")
+    return rows if required and all(row["status"] == "completed" for row in rows) else []
+
+
+def _graded(
+    root: Path, repository: str, queue: deque[tuple[str, Pair]], ports: Ports, deadline: float, timeout_s: float
+) -> Iterator[tuple[str, Answer]]:
+    """Push the queued heads and give each its checks or the error that ended it, in the order they finish. The caller
+    may queue further heads between two answers."""
+    pending: dict[str, str] = {}
+    failed: Counter[str] = Counter()
+    while (queue or pending) and ports.clock() < deadline:
+        while queue and ports.clock() < deadline:
+            head, pair = queue.popleft()
+            try:
+                ports.push(root, pair, head, repository)
+                pending[head] = _run(repository, head, pair.base)
+            except FAULTS as error:
+                yield head, error
+            if queue:
+                ports.sleep(PUSH_PAUSE_S)
+        for head, run in list(pending.items()):
+            try:
+                answer: Answer = _finished(repository, head, run, ports, deadline)
+                failed[head] = 0
+            except subprocess.SubprocessError as error:
+                failed[head] += 1
+                answer = error if failed[head] == READ_TRIES else []
+            except (ValueError, OSError) as error:
+                answer = error
+            if answer:
+                del pending[head]
+                yield head, answer
+        if pending and not queue:
+            pause = max(READ_PAUSE_S, READ_PAUSE_EACH_S * len(pending))
+            ports.sleep(min(pause, max(0, deadline - ports.clock())))
+    pending |= {head: _run(repository, head, pair.base) for head, pair in queue}
+    for head, run in pending.items():
+        yield head, TimeoutError(f"grade {run} did not finish within {timeout_s} seconds")
 
 
 def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bool) -> str:
@@ -69,51 +115,125 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
         raise ValueError(f"{pair.name} grade has ambiguous gate checks")
     required = checks.pop("required")
     gate = pair.gate.partition("/")[0]
-    expected = "failure" if planted else "success"
+    named = {gate, *pair.also}
+    side = "plant" if planted else "twin"
+    red = planted and not pair.retry
+    expected = "failure" if red else "success"
     failed = {gate for gate, check in checks.items() if check["conclusion"] not in NOT_FAILED}
     if (
         required["conclusion"] != expected
-        or gate not in checks
-        or failed != ({gate} if planted else set())
-        or checks[gate]["conclusion"] != expected
+        or failed != (named if red else set())
+        or any(name not in checks or checks[name]["conclusion"] != expected for name in named)
     ):
-        raise ValueError(f"{pair.name} {'plant' if planted else 'twin'} grade has the wrong verdict: {failed}")
-    if planted:
+        raise ValueError(f"{pair.name} {side} grade has the wrong verdict: {failed}")
+    output: Mapping[str, Any] = checks[gate].get("output") or {}
+    if pair.retry and (f"- {RETRIED} " in (output.get("summary") or "")) != planted:
+        raise ValueError(f"{pair.name} {side} grade names {'no' if planted else 'a'} retry")
+    if red:
         diagnostic = pair.reason.partition(":")[0]
-        output: Mapping[str, Any] = checks[gate].get("output") or {}
         if not re.search(rf"\b{re.escape(diagnostic)}\b", output.get("text") or ""):
             raise ValueError(f"{pair.name} plant grade lacks the expected diagnostic: {diagnostic}")
     return str(required["html_url"])
 
 
-def prove(
+def _clean(answer: Answer) -> Exception | None:
+    if isinstance(answer, Exception):
+        return answer
+    red = sorted(row["name"].split("/", 1)[1] for row in answer if row["conclusion"] not in NOT_FAILED)
+    return ValueError(f"clean twin grade has the wrong verdict: {red}") if red else None
+
+
+def _judged(answer: Answer, pair: Pair, planted: bool) -> str | Exception:
+    if isinstance(answer, Exception):
+        return answer
+    try:
+        return _verdict(answer, pair, planted)
+    except ValueError as error:
+        return error
+
+
+def prove_all(
     root: Path,
-    name: str,
+    names: Sequence[str],
     base: str,
     repository: str,
     ports: Ports,
-    timeout_s: float = 900,
-) -> dict[str, str]:
+    timeout_s: float = TIMEOUT_S,
+) -> Iterator[tuple[str, dict[str, str] | Exception]]:
+    """Grade the named plants together and give each its proof or the error that refuses it, as it ends. A plant is
+    pushed once its twin is green. Plants without twin edits share the clean twin of the base; when that one is not
+    green it is the last result, under `CLEAN_TWIN`. `timeout_s` bounds the whole run."""
     if timeout_s <= 0:
         raise ValueError("the grade timeout must be positive")
-    pair = plant_proofs.prepare(root, name, base)
-    links: list[str] = []
-    runs: list[str] = []
-    for head, planted in ((pair.green, False), (pair.red, True)):
-        ports.push(root, pair, head, repository)
-        rows = _read(repository, head, pair.base, ports, timeout_s)
-        links.append(_verdict(rows, pair, planted))
-        runs.append(str(rows[0]["external_id"]))
-    return {
-        "plant": pair.name,
-        "gate": pair.gate,
-        "reason": pair.reason,
-        "base": pair.base,
-        "green": links[0],
-        "red": links[1],
-        "green_run": runs[0],
-        "red_run": runs[1],
-    }
+    deadline = ports.clock() + timeout_s
+    twins: dict[str, list[Pair]] = {}
+    for name in names:
+        try:
+            pair = plant_proofs.prepare(root, name, base)
+        except FAULTS as error:
+            yield name, error
+        else:
+            twins.setdefault(pair.green, []).append(pair)
+    greens: dict[str, str] = {}
+    plants: dict[str, Pair] = {}
+    queue = deque((green, group[0]) for green, group in twins.items())
+    for head, answer in _graded(root, repository, queue, ports, deadline, timeout_s):
+        for pair in twins.get(head, []):
+            if pair.clean and (stop := _clean(answer)):
+                yield CLEAN_TWIN, stop
+                return
+            link = _judged(answer, pair, False)
+            if isinstance(link, Exception):
+                yield pair.name, link
+            else:
+                greens[pair.name] = link
+                plants[pair.red] = pair
+                queue.append((pair.red, pair))
+        if head in twins:
+            continue
+        pair = plants[head]
+        link = _judged(answer, pair, True)
+        if isinstance(link, Exception):
+            yield pair.name, link
+            continue
+        yield (
+            pair.name,
+            {
+                "plant": pair.name,
+                "gate": pair.gate,
+                "reason": pair.reason,
+                "base": pair.base,
+                "green": greens[pair.name],
+                "red": link,
+                "green_run": _run(repository, pair.green, pair.base),
+                "red_run": _run(repository, pair.red, pair.base),
+            },
+        )
+
+
+def prove(
+    root: Path, name: str, base: str, repository: str, ports: Ports, timeout_s: float = TIMEOUT_S
+) -> dict[str, str]:
+    _, result = next(prove_all(root, [name], base, repository, ports, timeout_s))
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def _told(error: Exception) -> str:
+    refusal = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    return f"{error} {refusal or ''}".strip()
+
+
+def _row(name: str, result: dict[str, str] | Exception) -> str:
+    if isinstance(result, Exception):
+        reason = " ".join(_told(result).split()).replace("|", "\\|")
+        return f"| {name} | not proven | {reason} | | |\n"
+    return (
+        f"| {name} | {result['gate']} | {result['reason']} | "
+        f"[green]({result['green']}) ({result['green_run']}) | "
+        f"[red]({result['red']}) ({result['red_run']}) |\n"
+    )
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str], ports: Ports | None = None) -> int:
@@ -121,11 +241,12 @@ def main(argv: Sequence[str], environ: Mapping[str, str], ports: Ports | None = 
     parser.add_argument(
         "--plant",
         choices=sorted(path.stem for path in (Path.cwd() / plant_proofs.CATALOG).glob("*.json")),
+        nargs="+",
         required=True,
     )
     parser.add_argument("--base", default="origin/dev")
     parser.add_argument("--repository")
-    parser.add_argument("--timeout", type=float, default=900)
+    parser.add_argument("--timeout", type=float, default=TIMEOUT_S)
     arguments = parser.parse_args(argv)
     root = Path.cwd()
     try:
@@ -138,24 +259,18 @@ def main(argv: Sequence[str], environ: Mapping[str, str], ports: Ports | None = 
         if parsed.hostname != "github.com":
             raise ValueError("a GitHub repository URL is required")
         canonical = f"https://github.com{parsed.path.rstrip('/').removesuffix('.git')}".lower()
-        row = prove(
-            root,
-            arguments.plant,
-            arguments.base,
-            canonical,
-            ports or Ports(_fetch, time.sleep, time.monotonic, plant_publish.publish),
-            arguments.timeout,
-        )
-        if summary := environ.get("GITHUB_STEP_SUMMARY"):
-            with Path(summary).open("a") as output:
-                output.write(
-                    f"| {row['plant']} | {row['gate']} | {row['reason']} | "
-                    f"[green]({row['green']}) ({row['green_run']}) | "
-                    f"[red]({row['red']}) ({row['red_run']}) |\n"
-                )
-        print(json.dumps(row))
-        return 0
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        refusal = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
-        print(f"{error} {refusal or ''}".strip(), file=sys.stderr)
+        used = ports or Ports(_fetch, time.sleep, time.monotonic, plant_publish.publish)
+        failed = False
+        for name, result in prove_all(root, arguments.plant, arguments.base, canonical, used, arguments.timeout):
+            if summary := environ.get("GITHUB_STEP_SUMMARY"):
+                with Path(summary).open("a") as output:
+                    output.write(_row(name, result))
+            if isinstance(result, Exception):
+                failed = True
+                print(f"{name}: {_told(result)}", file=sys.stderr, flush=True)
+            else:
+                print(json.dumps(result), flush=True)
+        return int(failed)
+    except FAULTS as error:
+        print(_told(error), file=sys.stderr)
         return 1

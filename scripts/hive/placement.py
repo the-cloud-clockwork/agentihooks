@@ -13,6 +13,7 @@ from scripts.routing.slots import account_key
 from scripts.swarm.probe import ROOT
 
 MASTER = "master"
+CLAUDE = "claude"
 INTERACTIVE = "interactive"
 LOGIN_ROUTES = (MASTER_LOGIN, INTERACTIVE)
 YES = "yes"
@@ -27,9 +28,10 @@ MASTER_HIVE_WAIT = "no listed master hive "
 NO_MASTER_HIVE = MASTER_HIVE_WAIT + "is live: {hives}"
 OFF_MASTER_HIVE = MASTER_HIVE_WAIT + "is this host: {host} is not {hive}"
 NO_MASTER_LOGIN = (
-    "no open master hive offers a claude ai login with quota left for the front door; "
-    "sign one in on that hive with agentihooks claude login --master"
+    "no open hive offers a master a claude ai login slot with quota left; "
+    "sign one in on a hive with agentihooks claude login --master"
 )
+SLAVE_LOGIN_WAIT = "a slave waits for the claude ai login of its master"
 LOGIN_ONLY = "login_only"
 NEEDS_WORKSTATION = "the task needs the workstation, so no remote hive takes it"
 NEEDS_CAPABILITY = "the task needs a hive with {needs}, and no hive declares it"
@@ -223,16 +225,15 @@ def master_accounts(hive: dict[str, Any], harness: str) -> list[str]:
     return [account] if account else []
 
 
+def slave_wait(account: str) -> str:
+    return f"{SLAVE_LOGIN_WAIT}: {account or 'no account'} is closed or not stored on its hive"
+
+
 def hosts_login(hive: dict[str, Any]) -> bool:
-    """Whether an open hive has a claude ai login signed in."""
-    return hive.get("draining") != YES and bool(
-        master_accounts(hive, "claude") or (hive.get("interactive") or {}).get("claude")
-    )
-
-
-def on_login(placed: MasterPlacement | Wait) -> bool:
-    """Whether a master placement starts on a named claude ai login, not on a token or a hive with none signed in."""
-    return isinstance(placed, MasterPlacement) and bool(placed.account) and placed.route_kind in LOGIN_ROUTES
+    """Whether an open hive has a claude ai login a master can be placed on. The native login counts only on a hive too
+    old to report its stored ones."""
+    native = hive.get("master_login_enabled") != YES and (hive.get("interactive") or {}).get("claude")
+    return hive.get("draining") != YES and bool(master_accounts(hive, "claude") or native)
 
 
 def _checks(
@@ -355,20 +356,39 @@ def local_full(waited: Wait, local_agents: int, local_max: int, reserved: int) -
 
 
 def _private_master(hive: dict[str, Any], harness: str, front: bool) -> bool:
-    return front and (
-        bool(master_accounts(hive, harness)) or (harness == "claude" and hive.get("master_login_enabled") == YES)
-    )
+    """Whether a master on this hive takes only the logins the hive stored: every Claude master, and the front door of
+    another harness."""
+    if harness == CLAUDE:
+        return bool(master_accounts(hive, harness)) or hive.get("master_login_enabled") == YES
+    return front and bool(master_accounts(hive, harness))
 
 
-def _open_master_login(hive: dict[str, Any], harness: str, login: str, closed: frozenset[str]) -> str | None:
+def _open_master_login(
+    hive: dict[str, Any], harness: str, login: str, closed: frozenset[str], front: bool
+) -> str | None:
+    """The first open login the hive stored. On a hive that stored none the front door gets an unnamed one, whose launch
+    signs a login in."""
     return next(
         (
             account
-            for account in master_accounts(hive, harness) or [""]
+            for account in master_accounts(hive, harness) or ([""] if front else [])
             if login in ("", account) and account_key(account) not in closed
         ),
         None,
     )
+
+
+def _master_slots(hive: dict[str, Any], harness: str, closed: frozenset[str]) -> list[dict[str, Any]]:
+    """The hive's open token slots a master may take: none for Claude, whose masters run on a claude ai login only."""
+    if harness == CLAUDE:
+        return []
+    return [
+        slot
+        for slot in hive["slots"]
+        if slot["harness"] == harness
+        and slot["kind"] in ("subscription", "api")
+        and account_key(slot["account"]) not in closed
+    ]
 
 
 def place_master(
@@ -380,7 +400,8 @@ def place_master(
     front: bool = False,
     closed: frozenset[str] = frozenset(),
 ) -> MasterPlacement | Wait:
-    """Place a master on a hive, never on an account whose key is in ``closed``."""
+    """Place a master on a hive, never on an account whose key is in ``closed``, and a Claude one only on a claude ai
+    login."""
     hosting = [hive for hive in hives if live(hive, now) and hosts(MASTER, hive)]
     if not hosting:
         return Wait(f"no live hive takes {MASTER}")
@@ -389,41 +410,22 @@ def place_master(
         return Wait(f"no {HIVE} for {MASTER} lists the repo {repo}")
     candidates = []
     for hive in listing:
-        headless = hive["ui"] != YES
-        forced = _private_master(hive, harness, front)
-        if forced:
-            account = _open_master_login(hive, harness, login, closed)
+        headless, order = hive["ui"] != YES, _order(MASTER)(hive)
+        if _private_master(hive, harness, front):
+            account = _open_master_login(hive, harness, login, closed, front)
             if account is not None:
                 placed = MasterPlacement(hive["id"], account, MASTER_LOGIN, False)
-                candidates.append((headless, not bool(account), _order(MASTER)(hive), account, placed))
+                candidates.append((headless, not account, order, account, placed))
             continue
         native = hive["interactive"].get(harness)
         if front and native and login in ("", native) and account_key(native) not in closed:
-            candidates.append(
-                (
-                    headless,
-                    False,
-                    _order(MASTER)(hive),
-                    native,
-                    MasterPlacement(hive["id"], native, INTERACTIVE, False),
-                )
-            )
-        for slot in hive["slots"]:
-            if slot["harness"] != harness or slot["kind"] not in ("subscription", "api"):
-                continue
-            if account_key(slot["account"]) in closed:
-                continue
-            candidates.append(
-                (
-                    headless,
-                    True,
-                    _order(MASTER)(hive),
-                    slot["account"],
-                    MasterPlacement(hive["id"], slot["account"], slot["kind"], False),
-                )
-            )
-    if not candidates and login:
+            placed = MasterPlacement(hive["id"], native, INTERACTIVE, False)
+            candidates.append((headless, False, order, native, placed))
+        for slot in _master_slots(hive, harness, closed):
+            placed = MasterPlacement(hive["id"], slot["account"], slot["kind"], False)
+            candidates.append((headless, True, order, slot["account"], placed))
+    if candidates:
+        return min(candidates, key=lambda candidate: candidate[:4])[4]
+    if login:
         return Wait(f"no {HIVE} for {MASTER} holds the {harness} login for {login}")
-    if not candidates:
-        return Wait(f"no {HIVE} for {MASTER} advertises a {harness} slot")
-    return min(candidates, key=lambda candidate: candidate[:4])[4]
+    return Wait(NO_MASTER_LOGIN if harness == CLAUDE else f"no {HIVE} for {MASTER} advertises a {harness} slot")

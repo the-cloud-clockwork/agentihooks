@@ -315,14 +315,7 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     assert collected_rest == steps[1:]
 
     assert workflow["jobs"]["gate-required"]["runs-on"] in gate_protected.runners(policy)
-    reuse = workflow["jobs"]["reuse"]
-    pair = ci_reuse.reuse_job()["steps"][:2]
-    released = {key: value for key, value in pair[0]["with"].items() if key != "filter"}
-    if reuse["steps"][0] == {"uses": "actions/checkout@v4", "with": released}:
-        reuse["steps"][:1] = pair
-    if reuse["timeout-minutes"] == 5:
-        reuse["timeout-minutes"] = ci_reuse.reuse_job()["timeout-minutes"]
-    assert reuse in gate_protected.reuse_jobs(policy)
+    assert workflow["jobs"]["reuse"] in gate_protected.reuse_jobs(policy)
 
 
 @pytest.mark.feature("ci-reuse-templates-install-pinned-tools")

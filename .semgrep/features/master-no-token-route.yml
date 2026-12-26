@@ -1,0 +1,43 @@
+rules:
+  - id: feature-master-no-token-route
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, every Claude master, front door or backend, takes the claude ai login route. The route code never answers a token route for a master, for its seat, its spent account or a login error; a login that cannot be used refuses the launch.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _route_kind(...):
+                ...
+          - pattern-not: |
+              def _route_kind(...):
+                if forced or master_claude_login.enabled(...):
+                  return "interactive"
+                ...
+      - patterns:
+          - pattern-inside: |
+              def _route_kind(...):
+                ...
+          - pattern-either:
+              - pattern: $DOOR.holds(...)
+              - pattern: $CHECK._master_account_spent(...)
+              - pattern: '"subscription" if $SPENT else "interactive"'
+              - pattern: '"interactive" if $OPEN else "subscription"'
+      - pattern: |
+          def _master_account_spent(...):
+            ...
+      - patterns:
+          - pattern-inside: |
+              def check(...):
+                ...
+          - pattern: re.$MATCH(...)
+      - pattern: TOKEN_FALLBACK = ...
+      - pattern: '"token fallback"'
+      - pattern: '"subscription token fallback"'
+      - pattern: '"fallback auth"'
+    paths:
+      include:
+        - /scripts/front_door_route.py
+        - /scripts/swarm/runtime.py
+        - /scripts/swarm/remote_control.py
+        - /scripts/swarm_v2/front_door.py
+        - '*.test.py'

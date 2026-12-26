@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import loads, outcomes, scheduler, worktrees
-from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, pull_plan, ref, unit
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, Run, pull_plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as _runs
 from tests.ci_lab.test_unbuilt_head import PACKAGES, crashed, summaries
 
@@ -70,7 +70,7 @@ def test_a_refused_head_is_graded_again_once_every_node_holds_its_packages(runs:
     run = start(runs, source)
     first = run.grade(HEAD_A).run
     miss(run, 1001)
-    assert source.asked == [(HEAD_A, "", [HEAD_A])]
+    assert source.asked == [(HEAD_A, "", [HEAD_A]), (HEAD_A, "", [BASE])]
     assert "asked its node cache to load them, try 1 of 2" in summaries(run, HEAD_A)["lint"]
 
     assert wanted(run, "node-1", 1002) == [{"load": f"{HEAD_A}-1", "digest": DIGEST, **TEXTS}]
@@ -107,6 +107,28 @@ def test_a_head_that_is_not_the_repositorys_own_loads_nothing(runs: Callable[...
     assert run.lease(slots=9) == []
 
 
+@pytest.mark.feature("lab-count-base-only-packages")
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_refused_head_loads_the_lock_of_its_base_too_and_its_own_alone_when_the_base_cannot_be_read(
+    runs: Callable[..., Run], readable: bool
+) -> None:
+    other = "e" * 64
+
+    def source(repo: str, head: str, ref: str, commits: Sequence[str]) -> loads.Caches:
+        if commits == [BASE]:
+            return {other: TEXTS} if readable else {}
+        return {DIGEST: TEXTS}
+
+    run = runs({HEAD_A: pull_plan({"lint": UNITS})})
+    run.engine.ports = replace(run.engine.ports, packages=source)
+    run.push(HEAD_A, event="pull_request", action="synchronize")
+    run.tick(1000)
+    miss(run, 1001)
+
+    digests = {load["digest"] for load in wanted(run, "node-1", 1002)}
+    assert digests == ({DIGEST, other} if readable else {DIGEST})
+
+
 @pytest.mark.feature("lab-head-packages-loaded")
 def test_a_failed_load_is_tried_twice_and_then_the_refusal_stands(runs: Callable[..., Run]) -> None:
     source = Source()
@@ -124,7 +146,7 @@ def test_a_failed_load_is_tried_twice_and_then_the_refusal_stands(runs: Callable
     run.push(HEAD_A, event="check_run", action="rerequested")
     run.tick(2000)
     miss(run, 2001)
-    assert len(source.asked) == 1
+    assert len(source.asked) == 2
     assert wanted(run, "node-1", 2002) == []
 
 
@@ -138,7 +160,7 @@ def test_a_head_still_missing_packages_after_its_loads_is_not_loaded_a_third_tim
         run.tick(at + 2)
     actions = miss(run, 1021)
     assert any(action.startswith("refused ") for action in actions)
-    assert len(source.asked) == loads.TRIES
+    assert len(source.asked) == 2 * loads.TRIES
     assert wanted(run, "node-1", 1022) == []
     run.tick(1023)
     assert run.lease(slots=9) == []

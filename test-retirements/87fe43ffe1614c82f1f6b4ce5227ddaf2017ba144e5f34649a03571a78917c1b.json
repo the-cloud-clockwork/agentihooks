@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_budget.py::test_a_mutation_plan_takes_the_collected_budget_only_when_it_took_the_collected_path[success-330]": {
+    "reader": "Standards reader",
+    "reason": "The collected mutation-plan budget path was removed with the Tests mutation jobs."
+  }
+}

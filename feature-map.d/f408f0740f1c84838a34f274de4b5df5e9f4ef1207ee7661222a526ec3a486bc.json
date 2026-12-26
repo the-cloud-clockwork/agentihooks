@@ -1,0 +1,13 @@
+{
+  "id": "ledger-start-from-bytecode",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-command-start-lighter",
+  "behaviour": "The worker base image compiles the standard library when it is built, as the controller image does, so a ledger command on a hive compiles no module from source before its first request. The live check names the modules a start compiles, fails when there is one, and cannot tell on a machine that runs no worker image.",
+  "seam": "docker/swarm-node/Dockerfile stage worker and scripts.feature_checks.ledger_bytecode.kept, registered as ledger-start-from-bytecode in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/deployment/test_worker_hive_image.py::test_the_worker_base_compiles_the_standard_library_as_the_controller_image_does",
+    "tests/test_ledger_bytecode.py::test_a_command_whose_bytecode_is_kept_compiles_no_module",
+    "tests/test_ledger_bytecode.py::test_a_command_without_bytecode_fails_the_check_and_names_the_modules",
+    "tests/test_ledger_bytecode.py::test_a_machine_that_runs_no_worker_image_cannot_tell"
+  ]
+}

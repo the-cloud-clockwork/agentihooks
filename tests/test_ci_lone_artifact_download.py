@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GITHUB = ROOT / ".github"
 SHARDS = re.compile(r"\bneeds\.[\w-]+\.outputs\.shards\b")
 GREEN = {"files": [], "not_mutated": [], "failed": False}
-MUTATION = ("workflows/test.yml", "mutation", "mutation-report-*")
+MUTATION = ("workflows/proofs.yml", "gate-mutation", "mutation-report-*")
 LONE_FOLDER = {MUTATION}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
 REUSED_PLAN = ("workflows/test.yml", "sonar-prepare", "{reused-branch,reused}-3.12")
@@ -37,6 +37,7 @@ UNAFFECTED = {
     ("workflows/test.yml", "dep-manifest", "coverage-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "executed-lines-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "coverage-3.12-*"),
+    ("workflows/test.yml", "coverage-ratchet", "{durations,red-executed-lines}-3.12-*"),
     ("workflows/test.yml", "refresh-durations", "durations-3.*"),
     ("workflows/test.yml", "flake-budget", "flakes-3.*"),
     ("workflows/test.yml", "coverage-baseline", "executed-lines-3.12-*"),

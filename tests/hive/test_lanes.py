@@ -711,6 +711,13 @@ def passes(count: int) -> Any:
     return iter([True] * count + [False] * 3).__next__
 
 
+def held_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The monotonic clock, which moves only when the test adds to the one value of the list."""
+    clock = [1000.0]
+    monkeypatch.setattr(lanes.time, "monotonic", lambda: clock[0])
+    return clock
+
+
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 def test_a_held_lane_loop_leaves_every_events_swarm_presence_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     import threading
@@ -769,6 +776,7 @@ def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     monkeypatch.setattr(presence, "now_ms", lambda: 7)
     beaten: list[tuple[object, str, int]] = []
     monkeypatch.setattr(presence, "beat", lambda *args: beaten.append(args))
+    held_clock(monkeypatch)
     waits: list[float] = []
 
     lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(5), waits.append)
@@ -815,6 +823,7 @@ def test_a_failed_beat_reopens_the_bus_and_beats_again(
             raise error
 
     monkeypatch.setattr(presence, "beat", beat)
+    held_clock(monkeypatch)
     waits: list[float] = []
 
     lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(4), waits.append)
@@ -823,6 +832,43 @@ def test_a_failed_beat_reopens_the_bus_and_beats_again(
     assert waits == [lanes.IDLE_S, presence.BEAT_SECONDS]
     assert [bus.close.call_count for bus in opened] == [1, 1]
     assert capsys.readouterr().err == "hive presence beats stopped (RuntimeError: nats down); starting again\n"
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_silent_beat_reaches_the_other_swarms_and_the_known_swarms_outlive_the_reopened_bus(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+    from scripts.swarm import store as swarm_store
+    from scripts.swarm.store import Unreachable
+
+    known = configs({"a": "events", "b": "events"})
+    opened = present(monkeypatch, known)
+    beaten: list[tuple[int, object]] = []
+
+    def connect() -> object:
+        if beaten:
+            raise Unreachable("no answer")
+        return known
+
+    def beat(bus: object, hive: str, at_ms: int) -> None:
+        beaten.append((len(opened), bus))
+        if len(beaten) == 3:
+            clock[0] += 5
+            raise TimeoutError
+
+    clock = held_clock(monkeypatch)
+    monkeypatch.setattr(swarm_store, "connect", connect)
+    monkeypatch.setattr(presence, "beat", beat)
+    waits: list[float] = []
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, lambda: len(waits) < 3, waits.append)
+
+    assert beaten == [(1, "a"), (1, "b"), (1, "a"), (1, "b"), (2, "a"), (2, "b")]
+    assert waits == [presence.BEAT_SECONDS, presence.BEAT_SECONDS - 5, presence.BEAT_SECONDS]
+    assert [bus.close.call_count for bus in opened] == [1, 1]
+    [ended] = [line for line in capsys.readouterr().err.splitlines() if line.startswith("hive presence beat ended")]
+    assert "no answer for swarm a" in ended
 
 
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")

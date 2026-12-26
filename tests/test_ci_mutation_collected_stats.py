@@ -5,15 +5,12 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from scripts.ci_mutation.arrival import missing_producers
-
-_ROOT = Path(__file__).resolve().parents[1]
+from tests import mutation_run
 
 
 def _plan_steps() -> list[dict[str, Any]]:
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]["steps"]
+    return mutation_run.jobs()["mutation-plan"]["steps"]
 
 
 def test_the_plan_job_marks_every_collected_stats_part_for_the_shard_arrival_check(tmp_path: Path) -> None:
@@ -36,7 +33,7 @@ def test_the_plan_job_takes_every_local_action_before_the_stats_setup_uses_one()
 
 
 def test_the_plan_job_uses_only_its_local_actions_and_takes_shards_from_refine_first() -> None:
-    plan = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]
+    plan = mutation_run.jobs()["mutation-plan"]
     local = {step["uses"] for step in plan["steps"] if str(step.get("uses", "")).startswith("./.")}
     assert local == {
         "./.workflow-revision/.github/actions/nats-server",

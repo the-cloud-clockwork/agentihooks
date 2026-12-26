@@ -1,8 +1,8 @@
 import pytest
 
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxStore, now_ms
 from scripts.swarm import cli as swarm_cli
-from scripts.swarm import phase_state
+from scripts.swarm import phase_state, phases
 from scripts.swarm.store import RedisStore
 from tests.doctor.test_doctor_cli import FileLedger, core, new_ledger, state
 from tests.swarm.test_delivery import FakeHerdr
@@ -44,6 +44,12 @@ def run(store, ledger):
     return swarm_cli.run_tick(store, SLUG, ledger, FakeRuntime(), FakeHerdr({}))
 
 
+def run_past_the_window(store, ledger, monkeypatch):
+    """Run a pass once the ten minutes that collect closed phases are over."""
+    monkeypatch.setattr(phases, "now_ms", lambda: now_ms() + 10 * 60_000)
+    return run(store, ledger)
+
+
 def phase(pid):
     return next(p for p in state(SLUG)["phases"] if p["id"] == pid)
 
@@ -57,10 +63,11 @@ def finish(ledger, *task_ids):
         ledger.update_task(SLUG, task, {"state": "done"})
 
 
-def test_a_phase_whose_tasks_are_all_done_is_ticked_with_a_status_and_the_master_told(env):
+def test_a_phase_whose_tasks_are_all_done_is_ticked_with_a_status_and_the_master_told(env, monkeypatch):
     store, ledger = env
     finish(ledger, "t1", "t2")
     actions = run(store, ledger)
+    run_past_the_window(store, ledger, monkeypatch)
     p1 = phase("p1")
     assert p1["done"] is True
     assert [c["by"] for c in p1["comments"]] == ["swarm"]
@@ -87,10 +94,11 @@ def test_a_phase_without_tasks_is_left_as_it_is(env):
     assert not any("Empty" in t for t in master_texts(store))
 
 
-def test_a_new_open_task_reopens_a_done_phase_with_a_status_and_the_master_told(env):
+def test_a_new_open_task_reopens_a_done_phase_with_a_status_and_the_master_told(env, monkeypatch):
     store, ledger = env
     finish(ledger, "t1", "t2")
     run(store, ledger)
+    run_past_the_window(store, ledger, monkeypatch)
     ledger.add_task(SLUG, {"task": "t3", "title": "Task three", "lane": "eng", "phase": "p1"}, "sw-master-1")
     run(store, ledger)
     p1 = phase("p1")
@@ -99,18 +107,20 @@ def test_a_new_open_task_reopens_a_done_phase_with_a_status_and_the_master_told(
     assert sum("Build" in t for t in master_texts(store)) == 2
 
 
-def test_a_ticked_phase_is_not_ticked_again_on_the_next_tick(env):
+def test_a_ticked_phase_is_not_ticked_again_on_the_next_tick(env, monkeypatch):
     store, ledger = env
     finish(ledger, "t1", "t2")
     run(store, ledger)
+    run_past_the_window(store, ledger, monkeypatch)
     run(store, ledger)
     assert sum("Build" in t for t in master_texts(store)) == 1
 
 
-def test_phase_notices_to_the_master_are_informational(env):
+def test_phase_notices_to_the_master_are_informational(env, monkeypatch):
     store, ledger = env
     finish(ledger, "t1", "t2")
     run(store, ledger)
+    run_past_the_window(store, ledger, monkeypatch)
     ledger.update_task(SLUG, "t2", {"state": "claimed"})
     run(store, ledger)
     assert [i.fyi for i in InboxStore(store.redis).inbox(MASTER_SEAT) if "phase p1" in i.text] == [True, True]

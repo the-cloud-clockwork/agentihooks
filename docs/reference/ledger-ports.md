@@ -39,7 +39,7 @@ keeps the call shape it used before: `ports.swarm().store.connect(environ)` in p
 |---|---|---|
 | `Swarm` | `naming`, `store`, `commands`, `lifecycle`, `freeze`, `effort_range`, `idle`, `lease`, `model_catalog`, `default_models`, `quota_refresh`, `operator_mail`, `overlays`, `verdicts`, `phase_state`, `affinity`, `templates`, `stack_env`, `stack_init`, `front_door`, `ledger_writer`, `master_fence`, `masters`, `task_specs`, `authority` | Modules under `scripts.swarm` and `scripts.swarm_v2` |
 | `Hive` | `auth`, `registry`, `launch`, `reports`, `headroom`, `herdr_stats` | `scripts.hive.<member>` |
-| `Hooks` | `account_sessions`, `config`, `conditions`, `filters`, `operator_words`, `classifier`, `profile_chain`, and the method `redis()` | `hooks.context`, `hooks.config`, `hooks.filters.check`, `hooks.classifier` with its `code_rules` and `runner`, and `hooks._redis.get_redis()` |
+| `Hooks` | `account_sessions`, `config`, `conditions`, `filters`, `operator_words`, `classifier`, and `profile_chain` | `hooks.context`, `hooks.config`, `hooks.filters.check`, and `hooks.classifier` with its `code_rules` and `runner` |
 
 The swarm adapter also hands out `context_view`, which the brain context route reads; the `Swarm` protocol does not
 list it, so a fake swarm bound in a test needs it only when the test reaches that route.

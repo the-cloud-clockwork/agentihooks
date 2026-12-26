@@ -104,10 +104,10 @@ def test_hive_set_records_whether_the_hive_is_pinned(redis: object, pinned: str)
 
 
 def test_hive_set_refused_the_index_write_still_settles_the_record(redis, monkeypatch):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     def refuse(key, *members):
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     monkeypatch.setattr(redis, "sadd", refuse)
 

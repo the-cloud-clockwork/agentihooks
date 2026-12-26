@@ -130,3 +130,43 @@ def test_the_email_state_is_read_once_a_minute(
     for second in range(120):
         seat_crons.serve(host, now=start + second)
     assert reads == [start, start + 60]
+
+
+@pytest.mark.feature("progress-email-doc-copy")
+def test_the_front_door_master_is_asked_for_a_copy_fifteen_minutes_before_the_email_goes_out(
+    redis: Any, host: Scheduler, tmp_path: Path
+) -> None:
+    email(tmp_path)
+    for clock in ("24T22:58", "24T23:12", "24T23:27"):
+        seat_crons.serve(host, now=at(clock))
+    assert alarms(redis) == []
+
+    for clock in ("24T23:28", "24T23:29", "24T23:42"):
+        seat_crons.serve(host, now=at(clock))
+
+    [text] = alarms(redis)
+    assert "23:43 UTC" in text and "collect.py with --save" in text and "repo" in text
+    assert alarms(redis, SLAVE) == []
+
+
+@pytest.mark.feature("progress-email-doc-copy")
+def test_each_email_asks_for_its_own_copy_once(redis: Any, host: Scheduler, tmp_path: Path) -> None:
+    email(tmp_path)
+    for clock in ("24T23:28", "24T23:58"):
+        seat_crons.serve(host, now=at(clock))
+    email(tmp_path, "2026-12-24T23:59:00Z")
+    for clock in ("25T03:57", "25T03:58"):
+        seat_crons.serve(host, now=at(clock))
+    assert ["04:13 UTC" in text for text in alarms(redis)] == [False, True]
+
+
+@pytest.mark.feature("progress-email-doc-copy")
+def test_an_email_that_is_off_or_of_a_stopped_swarm_asks_for_no_copy(
+    redis: Any, host: Scheduler, tmp_path: Path
+) -> None:
+    email(tmp_path, enabled=False)
+    seat_crons.serve(host, now=at("24T23:28"))
+    email(tmp_path)
+    RedisStore(redis).update(SLUG, state="stopped")
+    seat_crons.serve(host, now=at("24T23:30"))
+    assert alarms(redis) == []

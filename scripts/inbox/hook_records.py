@@ -155,5 +155,5 @@ def open_briefly() -> Brief:
     return _opened(url, login, os.getpid())
 
 
-def follow(client: Any) -> StoreClient:
-    return StoreClient(client, open_briefly, held_s=0.0)
+def follow() -> StoreClient:
+    return StoreClient(open_briefly)

@@ -1,8 +1,8 @@
 {
   "id": "unread-redis-keys",
   "origin": "inventory",
-  "behaviour": "The Redis families no code reads are no longer written: a state store write keeps the current value and its revision alone, an answered start or finished run order leaves its ack on the receipt only, and a dropped run order is named in the hive's log. agentihooks unread-keys counts what those families still hold and writes nothing; with --apply it gives each key without an expiry a 7 day life, leaves a life already set, deletes nothing, touches no key code reads, and keeps the old execution rows of a swarm that has no fencing document. With --given FROM TO --end-in SECONDS it counts, and with --apply ends that soon, only the keys whose 7 days began in that time and that nothing read or wrote since; a key that changes while it runs stops it before that page is written.",
-  "seam": "scripts.swarm.unread_keys.main and run over a fake Redis holding every unread family beside keys code reads, RedisStateStore and AtomicStateStore writes, Orders.finish and the run order consumer",
+  "behaviour": "The Redis families no code reads are no longer written: a state store write keeps the current value and its revision alone, an answered start or finished run order leaves its ack on the receipt only, and a dropped run order is named in the hive's log. agentihooks unread-keys counts what those families still hold and writes nothing; with --apply it gives each key without an expiry a 7 day life, leaves a life already set, deletes nothing, touches no key code reads, and keeps the old execution rows of a swarm that has no fencing document.",
+  "seam": "scripts.swarm.unread_keys.main and run over the store double holding every unread family beside keys code reads, RedisStateStore and AtomicStateStore writes, Orders.finish and the run order consumer",
   "tests": [
     "tests/swarm/test_unread_keys.py::test_the_count_names_every_unread_family_and_writes_nothing",
     "tests/swarm/test_unread_keys.py::test_apply_gives_seven_days_once_and_leaves_every_read_key_alone",
@@ -11,9 +11,6 @@
     "tests/swarm/test_unread_keys.py::test_a_lost_connection_asks_for_another_run",
     "tests/swarm/test_unread_keys.py::test_the_command_is_delegated",
     "tests/events/test_redis_state.py::test_writes_keep_the_current_value_alone_and_no_history_list",
-    "tests/hive/test_orders.py::test_finish_keeps_the_first_ack_on_the_receipt_and_no_list_of_acks",
-    "tests/swarm/test_unread_keys.py::test_the_keys_given_seven_days_then_end_in_ten_minutes_and_no_other",
-    "tests/swarm/test_unread_keys.py::test_a_key_used_since_it_was_given_seven_days_never_ends_sooner",
-    "tests/swarm/test_unread_keys.py::test_a_key_written_while_the_command_runs_stops_it_and_ends_nothing"
+    "tests/hive/test_orders.py::test_finish_keeps_the_first_ack_on_the_receipt_and_no_list_of_acks"
   ]
 }

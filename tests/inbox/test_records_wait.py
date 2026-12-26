@@ -1,4 +1,5 @@
-"""How often and how long a read of several records waits for a server that is behind the stream's leader."""
+"""How often and how long a read of several records waits for a server that is behind the stream's leader, and how many
+records one request names."""
 
 import asyncio
 import json
@@ -36,7 +37,8 @@ class Clock:
 class Connection:
     """A stream whose leader holds NEWEST. Each batch request is answered at the next of the given times by a server
     that holds the sequence given with it, and only one that holds NEWEST sends the records. Every answer names left
-    as the count it had no room for."""
+    as the count it had no room for. named holds the subjects of each batch request, and the leader lists held as the
+    subjects below any name."""
 
     max_payload = 4096
     subject = "_INBOX.proof"
@@ -46,6 +48,8 @@ class Connection:
         self._nc = self
         self.clock, self.answers, self.left, self.asked = clock, answers, left, 0
         self.messages: Iterator[SimpleNamespace] = iter(())
+        self.named: list[list[str]] = []
+        self.held: list[str] = []
 
     def new_inbox(self) -> str:
         return self.subject
@@ -59,7 +63,8 @@ class Connection:
     async def publish(self, subject: str, data: bytes, reply: str) -> None:
         self.clock.now, upto = self.answers[self.asked]
         self.asked += 1
-        names = json.loads(data)["multi_last"][:-1]
+        self.named.append(json.loads(data)["multi_last"])
+        names = self.named[-1][:-1]
         rows = [
             {"Nats-Last-Sequence": str(before), "Nats-Sequence": str(before + 1), "Nats-Subject": name}
             for before, name in enumerate(names if upto == NEWEST else [])
@@ -72,7 +77,8 @@ class Connection:
         return next(self.messages)
 
     async def request(self, subject: str, data: bytes, timeout: float) -> SimpleNamespace:
-        info = {"cluster": {"leader": "n1"}, "state": {"last_seq": NEWEST}}
+        state = {"last_seq": NEWEST, "subjects": dict.fromkeys(self.held, 1)}
+        info = {"cluster": {"leader": "n1"}, "state": state, "total": len(self.held)}
         return SimpleNamespace(data=json.dumps(info).encode())
 
     async def get_msg(self, stream: str, subject: str) -> SimpleNamespace:
@@ -87,10 +93,14 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
     return found
 
 
-def read(connection: Connection, keys: list[str]) -> tuple[dict[str, Record], bool]:
+def client(connection: Connection) -> Records:
     config = SimpleNamespace(credentials=None)
     bus: Any = SimpleNamespace(_config=config, _nc=connection, _js=connection)
-    return Records(bus, "proof", asyncio.run).at_once(keys)
+    return Records(bus, "proof", asyncio.run)
+
+
+def read(connection: Connection, keys: list[str]) -> tuple[dict[str, Record], bool]:
+    return client(connection).at_once(keys)
 
 
 @pytest.mark.feature("swarm-record-store")
@@ -125,3 +135,42 @@ def test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then
     keys = [f"r{number}" for number in range(count)]
     assert read(connection, keys) == (dict.fromkeys(keys, Record(b"leader", NEWEST)), False)
     assert (clock.pauses, connection.asked) == (pauses, len(pauses) + 1)
+
+
+@pytest.mark.feature("record-read-names-few-records")
+def test_a_plain_read_names_at_most_eight_records_beside_the_gate_in_one_request(clock: Clock) -> None:
+    keys = [f"r{number}" for number in range(30)]
+    connection = Connection(clock, [(0.0, NEWEST)] * len(keys))
+    found = client(connection).many(keys)
+    assert found == {key: Record(b"batch", number % 8 + 1) for number, key in enumerate(keys)}
+    assert [len(names) for names in connection.named] == [9, 9, 9, 7]
+    assert [name for names in connection.named for name in names[:-1]] == [f"$KV.proof.{key}" for key in keys]
+    assert {names[-1] for names in connection.named} == {f"$KV.proof.{records.GATE}"}
+
+
+@pytest.mark.feature("record-read-names-few-records")
+def test_a_read_of_one_moment_names_all_its_records_in_one_request(clock: Clock) -> None:
+    keys = [f"r{number}" for number in range(30)]
+    connection = Connection(clock, [(0.0, NEWEST)])
+    found, one = read(connection, keys)
+    assert one and found == {key: Record(b"batch", number + 1) for number, key in enumerate(keys)}
+    assert [len(names) for names in connection.named] == [31]
+
+
+@pytest.mark.feature("record-read-names-few-records")
+def test_a_read_below_a_name_sends_no_wildcard_and_names_at_most_eight_records_beside_the_gate(clock: Clock) -> None:
+    keys = [f"list.r{number}" for number in range(10)]
+    connection = Connection(clock, [(0.0, NEWEST)] * len(keys))
+    connection.held = [f"$KV.proof.{key}" for key in keys]
+    found = client(connection).below("list")
+    assert found == {key: Record(b"batch", number % 8 + 1) for number, key in enumerate(keys)}
+    assert [len(names) for names in connection.named] == [9, 3]
+    assert not [name for names in connection.named for name in names if {"*", ">"} & set(name.split("."))]
+
+
+@pytest.mark.feature("record-read-names-few-records")
+def test_a_read_below_a_name_leaves_out_the_record_beside_it_and_takes_no_page_of_a_server_behind(clock: Clock) -> None:
+    connection = Connection(clock, [(0.0, BEHIND), (0.0, NEWEST)])
+    connection.held = ["$KV.proof.list.r0", "$KV.proof.list.head"]
+    assert client(connection).below("list", "list.head", NEWEST) == {"list.r0": Record(b"batch", 1)}
+    assert (clock.pauses, connection.asked) == ([0.01], 2)

@@ -1,0 +1,10 @@
+{
+  "id": "gate-reuses-the-short-runs-docs-and-tick-pattern",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-short-checks-once",
+  "behaviour": "The gate skips the docs build and the whole tree tick pattern when the short run passed them on the same commit, because both runs put that commit in the key.",
+  "seam": "the docs and tick-pattern-tree jobs of dev-short.yml and test.yml",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_gate_reuses_a_docs_build_and_a_tick_pattern_pass_only_of_its_own_commit"
+  ]
+}

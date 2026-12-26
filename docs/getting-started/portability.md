@@ -118,7 +118,7 @@ GRAFANA_URL=http://your-grafana-host:3000
 GITHUB_PERSONAL_ACCESS_TOKEN=ghp_...
 ```
 
-The file is seeded from `.env.example` on first `agentihooks init` and is **never overwritten** on subsequent runs.
+The file is seeded from `.env.example` on first `agentihooks init` and is **never overwritten** on subsequent runs. One thing leaves it: a setting listed in `profiles/_base/env.retired.json`, which no code reads any more. `init` and `update` take such a line out, print its name and keep every other line.
 
 **To move to a new machine:** copy `~/.agentihooks/.env` alongside the repo clone.
 

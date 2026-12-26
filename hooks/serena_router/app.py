@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -21,6 +22,7 @@ from hooks.serena_router.server import build_server
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 EVICT_EVERY_SECONDS = 60
+logger = logging.getLogger(__name__)
 
 
 class _MCPEndpoint:
@@ -42,8 +44,15 @@ class _MCPEndpoint:
 
 async def _evict_forever(pool: Pool) -> None:
     while True:
-        await scheduled_wait(EVICT_EVERY_SECONDS)
-        await pool.evict_idle()
+        try:
+            await scheduled_wait(EVICT_EVERY_SECONDS)
+        except Exception:
+            logger.exception("the wait of the Serena idle loop failed")
+            await asyncio.sleep(EVICT_EVERY_SECONDS)
+        try:
+            await pool.evict_idle()
+        except Exception:
+            logger.exception("the eviction of idle Serena backends failed")
 
 
 def _status_html(rows: list[dict]) -> str:

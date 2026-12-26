@@ -1,0 +1,6 @@
+{
+  "tests/contracts/ci_tiers/test_workflow.py::test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow holds no mutation job, so the check that its Proofs twins equal removed Tests jobs has no subject; its needs pins and shard max-parallel 8 are asserted by test_the_stages_of_the_mutation_run_wait_only_on_each_other_and_leave_runners_free."
+  }
+}

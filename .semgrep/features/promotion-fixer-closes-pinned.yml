@@ -1,0 +1,67 @@
+rules:
+  - id: promotion-fixer-closes-pinned
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-25, a green dev run closes a promotion fixer only when a test pins the failure. Ask Pins.judge for the fixer and leave it open with continue when it does not close, before the write that marks it done.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $LEDGER.update_task($SLUG, $TASK["id"], dict(done_gate.DONE), ...)
+              - pattern: $LEDGER.update_task($SLUG, $TASK["id"], done_gate.DONE, ...)
+              - pattern: '$LEDGER.update_task($SLUG, $TASK["id"], {..., "state": "done", ...}, ...)'
+          - pattern-not-inside: |
+              $VERDICT = $PINS.judge($TASK)
+              ...
+              if not $VERDICT.closes:
+                  ...
+                  continue
+              ...
+      - patterns:
+          - pattern-either:
+              - pattern: $LEDGER.update_task($SLUG, $ID, dict(done_gate.DONE), ...)
+              - pattern: $LEDGER.update_task($SLUG, $ID, done_gate.DONE, ...)
+              - pattern: '$LEDGER.update_task($SLUG, $ID, {..., "state": "done", ...}, ...)'
+          - pattern-not: $LEDGER.update_task($SLUG, $TASK["id"], ...)
+    paths:
+      include: [/scripts/swarm/promotion_watch.py, '*.test.py']
+  - id: promotion-batch-closes-pinned
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-25, a green dev run closes a promotion fixer only when a test pins the failure. Start the batch as an empty annotated dict, ask Pins.judge for each fixer, leave it out with continue when it does not close, and add it under its own id.
+    pattern-either:
+      - patterns:
+          - pattern: $LEDGER.finish_tasks($SLUG, $TEXTS, ...)
+          - pattern-not-inside: |
+              $TEXTS: $TYPE = {}
+              ...
+      - patterns:
+          - pattern-inside: |
+              def $CLOSE(...):
+                  ...
+                  <... $LEDGER.finish_tasks($SLUG, $TEXTS, ...) ...>
+                  ...
+          - pattern-either:
+              - patterns:
+                  - pattern: $TEXTS[$TASK["id"]] = $TEXT
+                  - pattern-not-inside: |
+                      $VERDICT = $PINS.judge($TASK)
+                      ...
+                      if not $VERDICT.closes:
+                          ...
+                          continue
+                      ...
+              - patterns:
+                  - pattern: $TEXTS[$ID] = $TEXT
+                  - pattern-not: $TEXTS[$TASK["id"]] = $TEXT
+              - pattern: $TEXTS.update(...)
+    paths:
+      include: [/scripts/swarm/promotion_watch.py, '*.test.py']
+  - id: promotion-fixer-carries-contract
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-25, every fixer the promotion watch files carries the regression contract. Give the task its contract from fixer_pin.CONTRACT.
+    patterns:
+      - pattern: '{..., "kind": "ci", ...}'
+      - pattern-not: '{..., "contract": dict(fixer_pin.CONTRACT), ...}'
+    paths:
+      include: [/scripts/swarm/promotion_watch.py, '*.test.py']

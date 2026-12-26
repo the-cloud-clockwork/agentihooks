@@ -19,7 +19,7 @@ from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2.auth_context import Registration
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 FLAG = "AGENTIHOOKS_FLEET_QUOTA"
 HARNESSES = frozenset({"claude", "codex"})
@@ -96,7 +96,7 @@ def wait_key(account: str, harness: str) -> str:
     return f"{ROOT}:quota-waits:{harness}:{account}"
 
 
-def latest_all(redis: "Redis", harness: str) -> dict[str, Observation]:
+def latest_all(redis: "StoreClient", harness: str) -> dict[str, Observation]:
     found = {}
     for account, raw in redis.hgetall(latest_key(harness)).items():
         try:
@@ -149,10 +149,10 @@ def _hive_reading(account: str, harness: str, reading: Any, now_ms: int) -> Obse
     return replace(observed, provider_status=EXPIRED) if reading.get("expired") else observed
 
 
-HiveReadings = Callable[["Redis", int], list[dict[str, Any]]]
+HiveReadings = Callable[["StoreClient", int], list[dict[str, Any]]]
 
 
-def hive_readings(redis: "Redis", now_ms: int) -> list[dict[str, Any]]:
+def hive_readings(redis: "StoreClient", now_ms: int) -> list[dict[str, Any]]:
     """The quota readings each live hive published, by harness and account."""
     from scripts.hive import registry
 
@@ -170,7 +170,7 @@ def hive_readings(redis: "Redis", now_ms: int) -> list[dict[str, Any]]:
 
 
 def hive_observation(
-    redis: "Redis", account: str, harness: str, now_ms: int, read: HiveReadings = hive_readings
+    redis: "StoreClient", account: str, harness: str, now_ms: int, read: HiveReadings = hive_readings
 ) -> Observation | None:
     """The newest valid reading a live hive published for the account, matched whatever its name separators."""
     from scripts.routing.slots import account_key

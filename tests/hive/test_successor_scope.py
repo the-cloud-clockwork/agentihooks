@@ -52,7 +52,7 @@ def test_quick_environment_carries_only_the_selected_seat_scope(position: int, s
 
 @pytest.mark.feature("successor-launch-holds-agent-caps")
 @pytest.mark.parametrize("prior_hive", ["host", "foreign"])
-@pytest.mark.parametrize("lane", ["master", "eng"])
+@pytest.mark.parametrize("lane", ["master", "slave", "eng"])
 def test_account_identity_credits_only_the_original_execution_on_its_host(
     monkeypatch: pytest.MonkeyPatch, prior_hive: str, lane: str
 ) -> None:
@@ -65,7 +65,7 @@ def test_account_identity_credits_only_the_original_execution_on_its_host(
     assert env[account_slots.PREVIOUS_ENV] == ("reserved-old" if prior_hive == "host" else "pid:host:17")
     assert UUID(env[account_slots.EXECUTION_ENV]).hex == env[account_slots.EXECUTION_ENV]
     assert env[guard.MARK] == "1"
-    assert env[guard.MASTER] == ("1" if lane == "master" else "0")
+    assert env[guard.MASTER] == ("0" if lane == "eng" else "1")
     read.assert_called_once_with(17, (account_slots.ADMITTED_HIVE, account_slots.ADMITTED_EXECUTION))
 
 

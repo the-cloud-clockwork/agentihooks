@@ -38,7 +38,7 @@ def live():
     host = f"127.0.0.1:{httpd.server_address[1]}"
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.gates.talk.Budget._marks", return_value=None),
         patch.object(api_service, "relay_to_inbox", return_value=None),
         patch.object(api_service, "doctor_phrase", return_value=None),

@@ -18,6 +18,8 @@ import shlex
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from hooks.connectors import brain
+
 _ALTERNATIVE = re.compile(r"^[a-z0-9_.\-]+$")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _REDIRECT_OP = re.compile(r"^\d*[<>]+&?$")
@@ -44,15 +46,16 @@ class Matcher:
 
     def matches(self, tool_name: str, tool_input: dict | None = None) -> bool:
         name = (tool_name or "").lower()
+        names = {name, brain.direct_name(name)}
         heads: frozenset[str] | None = None
         for alt in self.alternatives:
             if alt.kind == "any":
                 return True
-            if alt.kind == "tool" and name == alt.value:
+            if alt.kind == "tool" and alt.value in names:
                 return True
             if alt.kind == "mcp" and name.startswith("mcp__"):
                 return True
-            if alt.kind == "mcp_server" and name.startswith(alt.value + "__"):
+            if alt.kind == "mcp_server" and any(one.startswith(alt.value + "__") for one in names):
                 return True
             if alt.kind == "cli" and name == "bash":
                 if heads is None:

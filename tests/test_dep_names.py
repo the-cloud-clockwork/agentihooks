@@ -1,0 +1,181 @@
+"""A changed module level name runs the tests that can see it, though they ran no line of its file."""
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts import ci_test_plan, dep_manifest, dep_names
+
+LIMITS = "LIMIT = 3\nOTHER = 4\n\n\ndef compute():\n    return 5\n\n\ndef quiet():\n    return 6\n"
+TREE = {
+    "scripts/limits.py": LIMITS,
+    "scripts/derived.py": "from scripts.limits import LIMIT\n\nDOUBLE = LIMIT * 2\nPLAIN = 1\n",
+    "scripts/loaded.py": "from scripts import limits\n\nRESULT = limits.compute()\n",
+    "scripts/user.py": "from scripts.derived import DOUBLE\n\n\ndef used():\n    return DOUBLE\n",
+    "scripts/table.py": "ROWS = []\nREADY = True\n",
+    "scripts/fills.py": "from scripts import limits, table\n\ntable.ROWS.append(limits.LIMIT)\n",
+    "tests/conftest.py": "import pytest\n",
+    "tests/test_direct.py": "from scripts.limits import LIMIT\n\n\ndef test_direct():\n    assert LIMIT == 3\n",
+    "tests/test_far.py": "from scripts import user\n\n\ndef test_far():\n    assert user.used() == 6\n",
+    "tests/test_loaded.py": "from scripts.loaded import RESULT\n\n\ndef test_loaded():\n    assert RESULT == 5\n",
+    "tests/test_table.py": "from scripts.table import ROWS\n\n\ndef test_table():\n    assert ROWS is not None\n",
+    "tests/test_every.py": "from scripts import limits\n\n\ndef test_every():\n    assert vars(limits)\n",
+    "tests/test_plain.py": "from scripts.derived import PLAIN\n\n\ndef test_plain():\n    assert PLAIN\n",
+}
+UNITS = ["scripts/limits.py::compute", "scripts/limits.py::quiet", "scripts/user.py::used"]
+TESTS = {name: f"tests/test_{name}.py::test_{name}" for name in ("direct", "far", "loaded", "table", "every", "plain")}
+
+
+def _manifest(**extra: Any) -> dict[str, Any]:
+    ran = {"far": [2]}
+    tests = {test: {"units": ran.get(name, []), "files": [], "escapes": False} for name, test in TESTS.items()}
+    return {"version": 2, "commit": "base", "units": UNITS, "loading": UNITS[:1], "tests": tests, **extra}
+
+
+def _run(changed: list[tuple[str, str | None, str | None]], manifest: dict[str, Any] | None = None) -> set[str]:
+    tree = {**TREE, **{path: new for path, _, new in changed if new is not None}}
+    found = dep_names.readers(manifest or _manifest(), changed, tree)
+    return {name for name, test in TESTS.items() if test in found}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_constant_runs_its_direct_and_derived_readers_and_reuses_the_rest() -> None:
+    """The bare call that fills the table can touch every name of the modules it names, limits and table."""
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert dep_manifest.invalidated(_manifest(), [change]) == (set(), None)
+    assert _run([change]) == {"direct", "far", "table", "every", "loaded"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_constant_nobody_names_runs_only_the_code_that_can_read_every_name() -> None:
+    assert _run([("scripts/limits.py", LIMITS, LIMITS.replace("OTHER = 4", "OTHER = 40"))]) == {"every"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_function_counts_for_its_readers_only_when_it_runs_while_modules_load() -> None:
+    assert "loaded" in _run([("scripts/limits.py", LIMITS, LIMITS.replace("return 5", "return 50"))])
+    assert _run([("scripts/limits.py", LIMITS, LIMITS.replace("return 6", "return 60"))]) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_record_without_the_functions_run_while_loading_counts_every_function() -> None:
+    manifest = _manifest()
+    del manifest["loading"]
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("return 5", "return 50"))
+    assert "loaded" in _run([change], manifest)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_added_name_and_a_new_file_reach_no_test() -> None:
+    assert _run([("scripts/limits.py", LIMITS, LIMITS + "\n\nADDED = 1\n")]) == set()
+    assert _run([("scripts/new.py", None, "LIMIT = 1\n")]) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_removed_name_reaches_its_readers() -> None:
+    assert {"direct", "far"} <= _run([("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3\n", ""))])
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_bare_call_touches_every_name_of_the_module_it_names() -> None:
+    old = TREE["scripts/fills.py"]
+    assert "table" in _run([("scripts/fills.py", old, old.replace("limits.LIMIT", "7"))])
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_docstring_a_comment_and_a_main_block_change_no_name() -> None:
+    old = '"""One."""\n\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT)\n'
+    new = '"""Two."""\n\n# why\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT, LIMIT)\n'
+    assert _run([("scripts/limits.py", old, new)]) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_class_body_change_reaches_the_readers_of_the_class() -> None:
+    old = "class Box:\n    size = 1\n\n    def grow(self):\n        return 2\n"
+    tree = {
+        "scripts/box.py": old,
+        "tests/test_direct.py": "from scripts.box import Box\n\n\ndef test_direct():\n    Box\n",
+    }
+    found = dep_names.readers(_manifest(), [("scripts/box.py", old, old.replace("size = 1", "size = 2"))], tree)
+    assert found == {TESTS["direct"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it() -> None:
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("OTHER = 4", "OTHER = 40"))
+    tree = {**TREE, "tests/conftest.py": "from scripts.limits import OTHER\n"}
+    assert dep_names.readers(_manifest(), [change], tree) == set(TESTS.values())
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("broken", ["scripts/limits.py", "scripts/derived.py"])
+def test_a_file_that_does_not_parse_runs_every_test(broken: str) -> None:
+    new = "LIMIT = (\n" if broken == "scripts/limits.py" else LIMITS.replace("LIMIT = 3", "LIMIT = 30")
+    tree = {**TREE, "scripts/derived.py": "from scripts.limits import LIMIT\nLIMIT = (\n"}
+    assert dep_names.readers(_manifest(), [("scripts/limits.py", LIMITS, new)], tree) == set(TESTS.values())
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_change_without_code_to_follow_reads_no_tree(tmp_path: Path) -> None:
+    changed: list[tuple[str, str | None, str | None]] = [("docs/a.md", None, None), ("tests/test_a.py", "A = 1", "")]
+    assert dep_names.readers_at(_manifest(), changed, tmp_path, "HEAD") == set()
+
+
+def _git(root: Path, *args: str) -> str:
+    identity = ["-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false"]
+    return subprocess.run(
+        ["git", *identity, *args], cwd=root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_listed_folder_reruns_its_test_only_when_it_holds_other_names(tmp_path: Path) -> None:
+    for path in ("README.md", "pages/one.md", "pages/deep/two.md"):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("x")
+    _git(tmp_path, "init", "-q")
+
+    def commit() -> str:
+        _git(tmp_path, "add", "-A")
+        _git(tmp_path, "commit", "-qm", "step")
+        return _git(tmp_path, "rev-parse", "HEAD")
+
+    listed = {"root": "./", "pages": "pages/", "deep": "pages/deep/", "gone": "absent/"}
+    tests = {name: {"units": [], "files": [folder], "escapes": False} for name, folder in listed.items()}
+    manifest: dict[str, Any] = {"commit": commit(), "units": [], "tests": tests}
+    (tmp_path / "pages/one.md").write_text("changed")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == set()
+    (tmp_path / "pages/deep/three.md").write_text("x")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep"}
+    (tmp_path / "pages/new").mkdir()
+    (tmp_path / "pages/new/four.md").write_text("x")
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep", "pages"}
+    (tmp_path / "README.md").unlink()
+    assert dep_manifest.relisted(manifest, tmp_path, commit()) == {"deep", "pages", "root"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for path, text in TREE.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "base")
+    base = _git(tmp_path, "rev-parse", "HEAD")
+    (tmp_path / "scripts/limits.py").write_text(LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    _git(tmp_path, "commit", "-qam", "head")
+    assert dep_names.sources(tmp_path, base) == TREE
+    monkeypatch.setattr(ci_test_plan, "find_record", lambda *_: ({"id": 7}, _manifest(commit=base)))
+    monkeypatch.setattr(ci_test_plan.rate_limit, "report", lambda *_: None)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    out = tmp_path / "reused.json"
+    arguments = ["--repository", "o/r", "--head", "HEAD", "--repo", str(tmp_path), "--out", str(out), "--before", "z"]
+    assert ci_test_plan.main(arguments) == 0
+    assert json.loads(out.read_text())["tests"] == [TESTS["plain"]]
+    assert "5 of 6 tests invalidated, 1 reused" in capsys.readouterr().out

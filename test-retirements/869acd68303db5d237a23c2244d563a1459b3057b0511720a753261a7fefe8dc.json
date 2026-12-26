@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_admission.py::test_selection_takes_ruff_from_the_runner_image_when_it_carries_the_pin": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

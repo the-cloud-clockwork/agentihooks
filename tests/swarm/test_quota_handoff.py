@@ -29,33 +29,24 @@ def account(name="spent", harness="claude", five=50, week=90, state="OPEN", sess
     return capacity.Account(harness, name, state, sessions, 100 - five, 100 - week, cap)
 
 
-@pytest.mark.parametrize(
-    "five,week,expected",
-    [(94.99, 89.99, ""), (95, 89, "five hour"), (94, 90, "week"), (100, 100, "week")],
-)
-def test_warning_thresholds(five, week, expected):
-    assert quota_handoff.trigger(account(five=five, week=week), quota_handoff.Thresholds()) == expected
+@pytest.mark.parametrize("week,expected", [(89.99, ""), (90, "week"), (100, "week")])
+def test_warning_thresholds(week, expected):
+    assert quota_handoff.trigger(account(week=week), quota_handoff.Thresholds()) == expected
 
 
 def test_warning_thresholds_are_configurable():
-    thresholds = quota_handoff.Thresholds.from_env(
-        {"AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT": "80", "AGENTIHOOKS_HANDOFF_WARN_5H_PCT": "85"}
-    )
-    assert thresholds == quota_handoff.Thresholds(80, 85)
-    assert quota_handoff.trigger(account(five=84, week=79), thresholds) == ""
-    assert quota_handoff.trigger(account(five=85, week=79), thresholds) == "five hour"
-    assert quota_handoff.trigger(account(five=84, week=80), thresholds) == "week"
+    thresholds = quota_handoff.Thresholds.from_env({"AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT": "80"})
+    assert thresholds == quota_handoff.Thresholds(80)
+    assert quota_handoff.trigger(account(week=79), thresholds) == ""
+    assert quota_handoff.trigger(account(week=80), thresholds) == "week"
 
 
 @pytest.mark.parametrize(
     "environ",
     [
         {"AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT": "98"},
-        {"AGENTIHOOKS_HANDOFF_WARN_5H_PCT": "99"},
         {"AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT": "0"},
-        {"AGENTIHOOKS_HANDOFF_WARN_5H_PCT": "-1"},
         {"AGENTIHOOKS_HANDOFF_WEEK_PCT": "89"},
-        {"AGENTIHOOKS_HANDOFF_5H_PCT": "94"},
     ],
 )
 def test_warning_must_precede_hard_handoff(environ):
@@ -123,15 +114,14 @@ def test_a_refresh_withdraws_the_early_warning_and_its_health_proof() -> None:
 
     assert pass_with(96, 91)
     item = inbox.pending_items("same")[0]
-    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90), "five_hour": (96, 95)}
+    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90)}
     pass_with(0, 0, "UNKNOWN")
-    pass_with(96, 8)
     assert inbox.get(item.id).state == "pending"
     inbox.deliver(item.id, "same")
-    pass_with(1, 8)
+    pass_with(99, 8)
     assert (inbox.get(item.id).state, storage.redis.hget(lives, "same")) == ("delivered", "1")
     inbox.confirm(item.id, "same")
-    pass_with(1, 8)
+    pass_with(99, 8)
     assert inbox.get(item.id).state == "cancelled"
     assert storage.redis.hget(lives, "same") is None and storage.redis.hget(warned, "same") is None
 
@@ -186,19 +176,17 @@ def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
 
 @pytest.mark.feature("hive-front-door-master-floor")
 @pytest.mark.parametrize(
-    ("lane", "seat", "five", "week", "warned"),
+    ("lane", "seat", "week", "warned"),
     [
-        ("master", "master", 10, 93, False),
-        ("master", "master", 97, 50, False),
-        ("master", "", 10, 93, False),
-        ("master", "master", 10, 98, True),
-        ("master", "master", 100, 50, False),
-        ("master", "master-2", 10, 93, True),
-        ("eng", "", 10, 93, True),
+        ("master", "master", 93, False),
+        ("master", "", 93, False),
+        ("master", "master", 98, True),
+        ("master", "master-2", 93, True),
+        ("eng", "", 93, True),
     ],
 )
 def test_a_front_door_master_is_warned_only_at_its_master_floor(
-    monkeypatch: pytest.MonkeyPatch, lane: str, seat: str, five: int, week: int, warned: bool
+    monkeypatch: pytest.MonkeyPatch, lane: str, seat: str, week: int, warned: bool
 ) -> None:
     from scripts.inbox.seats import seat_address
     from scripts.routing.reservation import PRIMARY_RESERVE_ENV
@@ -208,78 +196,38 @@ def test_a_front_door_master_is_warned_only_at_its_master_floor(
     storage = RedisStore(StoreDouble())
     held = seat_address("sw", seat) if seat else ""
     storage.put_agent("sw", AgentRecord("agent", lane, "task", harness="claude", account="login", seat=held))
-    rows = [account("login", five=five, week=week).__dict__]
+    rows = [account("login", week=week).__dict__]
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": rows}))
     expected = ["early quota handoff warning sent to agent"] if warned else []
     assert quota_handoff.warn("sw", storage, {}) == expected
 
 
-@pytest.mark.parametrize(
-    "window,used,field",
-    [("week", {"week": 91}, "week_resets_at"), ("five hour", {"five": 96, "week": 10}, "five_resets_at")],
-)
-def test_the_warning_names_quota_left_and_reset_and_a_new_reset_rearms_it(window, used, field):
+def test_the_warning_names_quota_left_and_reset_and_a_new_reset_rearms_it():
     import time
     from datetime import datetime
 
     from tests.store_double import StoreDouble
 
     storage = RedisStore(StoreDouble())
-    harness = "codex" if window == "week" else "claude"
-    storage.put_agent("sw", AgentRecord("cx", "eng", "e", harness=harness, account="spent", started_at=1))
+    storage.put_agent("sw", AgentRecord("cx", "eng", "e", harness="codex", account="spent", started_at=1))
     key = storage.key("sw", "quota-capacity")
 
     def observe(reset, **quota):
-        row = replace(account(harness=harness, **quota), **{field: reset})
+        row = replace(account(harness="codex", **quota), week_resets_at=reset)
         storage.redis.set(key, json.dumps({"accounts": [row.__dict__]}))
         return quota_handoff.warn("sw", storage, {})
 
     first, second = int(time.time()) + 3600, int(time.time()) + 7200
-    assert observe(first, **used) == ["early quota handoff warning sent to cx"]
-    assert observe(first, **used) == []
-    assert observe(second, **used) == ["early quota handoff warning sent to cx"]
-    assert observe(second, **used) == []
+    assert observe(first, week=91) == ["early quota handoff warning sent to cx"]
+    assert observe(first, week=91) == []
+    assert observe(second, week=91) == ["early quota handoff warning sent to cx"]
+    assert observe(second, week=91) == []
     texts = [item.text for item in InboxStore(storage.redis).pending_items("cx")]
-    left = 100 - max(used.values()) if window == "week" else 4
+    left = 100 - 91
     assert len(texts) == 2
     for text, reset in zip(texts, (first, second), strict=True):
-        assert (
-            f"{harness} account spent has used {100 - left}% of its {window} window, {left}% left; it resets " in text
-        )
+        assert f"codex account spent has used {100 - left}% of its week window, {left}% left; it resets " in text
         assert datetime.fromtimestamp(reset).astimezone().strftime("%a %H:%M %Z") in text
-
-
-def test_each_window_warns_once_per_reset_while_the_other_stays_crossed():
-    from tests.store_double import StoreDouble
-
-    storage = RedisStore(StoreDouble())
-    storage.put_agent("sw", AgentRecord("cx", "eng", "e", harness="claude", account="spent", started_at=1))
-    key = storage.key("sw", "quota-capacity")
-
-    def observe(five_reset, five, week):
-        row = replace(account(harness="claude", five=five, week=week), week_resets_at=9_000, five_resets_at=five_reset)
-        storage.redis.set(key, json.dumps({"accounts": [row.__dict__]}))
-        return len(quota_handoff.warn("sw", storage, {}))
-
-    assert [observe(100, 50, 91), observe(100, 96, 91), observe(100, 97, 92)] == [1, 1, 0]
-    assert [observe(200, 20, 92), observe(200, 96, 92), observe(200, 96, 93)] == [0, 1, 0]
-    items = InboxStore(storage.redis).pending_items("cx")
-    assert storage.redis.hget(storage.key("sw", "quota-warnings"), "cx") == items[0].id
-    periods = storage.redis.hgetall(storage.key("sw", "quota-warning-periods"))
-    assert periods == {"cx:week": "1:9000", "cx:five hour": "1:200"}
-    assert [item.text.split(" window,")[0].rsplit(" ", 2)[-2:] for item in items] == [
-        ["its", "week"],
-        ["five", "hour"],
-        ["five", "hour"],
-    ]
-    storage.put_agent("sw", AgentRecord("both", "eng", "f", harness="claude", account="spent", started_at=2))
-    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to both"]
-    assert quota_handoff.warn("sw", storage, {}) == []
-    (both,) = InboxStore(storage.redis).pending_items("both")
-    assert "has used 93% of its week window, 7% left; it resets " in both.text
-    assert ". It has used 96% of its five hour window, 4% left; it resets " in both.text
-    assert both.text.count("Submit it with") == 1
-    assert storage.redis.hget(storage.key("sw", "quota-warning-lives"), "both") == "2"
 
 
 def test_an_old_warning_does_not_suppress_a_new_lifes_quota_notice():
@@ -292,16 +240,13 @@ def test_an_old_warning_does_not_suppress_a_new_lifes_quota_notice():
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
     assert quota_notice.apply("sw", storage, {"accounts": [account().__dict__]}) == []
     storage.put_agent("sw", replace(row, started_at=2))
-    observation = account(five=85, week=50).__dict__
+    observation = account(week=85).__dict__
     assert quota_notice.apply("sw", storage, {"accounts": [observation]}) == ["sent same the quota hurry"]
 
 
-@pytest.mark.parametrize(
-    "five_left,week_left,expected",
-    [(None, 10, "week"), (5, None, "five hour"), (None, None, ""), (None, 50, ""), (50, None, "")],
-)
-def test_unknown_quota_does_not_hide_an_observed_warning_window(five_left, week_left, expected):
-    row = replace(account(), five_left=five_left, week_left=week_left)
+@pytest.mark.parametrize("week_left,expected", [(10, "week"), (None, ""), (50, "")])
+def test_unknown_quota_does_not_hide_an_observed_warning_window(week_left, expected):
+    row = replace(account(), week_left=week_left)
     assert quota_handoff.trigger(row, quota_handoff.Thresholds()) == expected
 
 
@@ -477,7 +422,7 @@ def test_successor_falls_back_to_codex_and_respects_profile_and_floor():
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
-@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "master"])
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.parametrize("cached", [False, True])
 @pytest.mark.parametrize("custom_reader", [False, True])
 def test_quota_transfer_routes_to_best_account_and_preserves_profile(
@@ -532,7 +477,7 @@ def _no_binary(argv: list[str], **kwargs: Any) -> NoReturn:
     raise FileNotFoundError(argv[0])
 
 
-@pytest.mark.parametrize("lane", ["eng", "master"])
+@pytest.mark.parametrize("lane", ["eng", "plan"])
 def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch, lane):
     rt = runtime.HerdrRuntime(home=tmp_path, run=_no_binary)
     monkeypatch.setattr(capacity, "accounts", lambda *_args, **_kwargs: [])
@@ -580,14 +525,14 @@ def test_a_master_quota_transfer_to_codex_starts_its_saved_effort_inside_the_ran
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
     rt._quota_accounts = [account("old", state="DRAIN"), account("best", "codex", five=10, week=20)]
     seen = []
-    monkeypatch.setattr(rt, "_master_account_spent", lambda: True)
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
     monkeypatch.setattr(
         rt,
         "_launch",
         lambda cfg, lane, task, name, argv, **kw: seen.append(argv) or runtime.Placed("pane", "codex", "best"),
     )
-    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="high")
+    lanes = {"master": {"agent": "codex"}}
+    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="high", lanes=lanes)
     task = {
         "id": "master",
         "title": "Continue task",

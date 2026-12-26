@@ -89,17 +89,16 @@ def test_a_distributed_install_cancels_a_minute_tick_registered_before_and_a_sec
 
 
 def test_a_distributed_install_without_redis_still_enables_the_spoke(tmp_path, distributed, monkeypatch, capsys):
-    from redis.exceptions import ConnectionError
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
 
     def refused():
-        raise ConnectionError("refused")
+        raise StoreGone("refused")
 
     monkeypatch.setattr(store, "redis_client", refused)
 
     assert timer.ensure(BINARY, tmp_path, run=systemctl([]))
-    assert "the scheduled swarm tick could not be cancelled: ConnectionError: refused" in capsys.readouterr().err
+    assert "the scheduled swarm tick could not be cancelled: StoreGone: refused" in capsys.readouterr().err
 
 
 def test_retiring_an_engine_unit_beside_a_current_spoke_still_reloads(tmp_path, distributed):

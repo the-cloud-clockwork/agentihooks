@@ -2,15 +2,10 @@
   "id": "red-gate-skips-unstarted-mutation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-gate-frees-slot",
-  "behaviour": "On a dev gate the mutation probes and shards are skipped once a required check that ends before them has failed. A cancelled check does not count, since the lost runner repair may rerun it. The gate still ends red, the other checks finish, and the mutation job saves the test statistics the gate measured.",
-  "seam": "The needs and conditions of mutation-probe and mutation-shard and the stats cache steps of mutation in the Tests workflow",
+  "behaviour": "A mutation run whose shards were skipped still ends red, never green, and its closing job saves the test statistics the run measured. The shards start after a replan that passed or after skipped probes, not after a failed replan.",
+  "seam": "The condition of mutation-shard and the conditions and stats cache steps of gate-mutation in the Proofs workflow",
   "tests": [
-    "tests/test_ci_red_gate_mutation.py::test_a_red_check_skips_the_mutation_work_a_dev_gate_has_not_started",
-    "tests/test_ci_red_gate_mutation.py::test_the_shards_also_read_the_checks_that_end_while_the_probes_run",
-    "tests/test_ci_red_gate_mutation.py::test_a_check_the_lost_runner_repair_may_still_turn_green_is_not_red",
-    "tests/test_ci_red_gate_mutation.py::test_a_pull_request_and_a_branch_gate_mutate_beside_a_red_check",
-    "tests/test_ci_red_gate_mutation.py::test_no_mutation_stage_waits_for_a_check_that_ends_after_it_could_start",
-    "tests/test_ci_red_gate_mutation.py::test_the_shards_stay_skipped_when_the_probes_were",
+    "tests/test_ci_red_gate_mutation.py::test_the_shards_wait_for_a_replan_that_ran_and_not_for_skipped_probes",
     "tests/test_ci_red_gate_mutation.py::test_a_gate_whose_shards_were_skipped_ends_red",
     "tests/test_ci_red_gate_mutation.py::test_the_measured_test_stats_are_saved_once_whether_or_not_a_shard_ran"
   ]

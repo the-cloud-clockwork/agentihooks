@@ -3,6 +3,7 @@ reported per write with the median and max of every figure."""
 
 import json
 import sys
+import sysconfig
 from pathlib import Path
 from typing import Any
 
@@ -48,13 +49,14 @@ def reported(capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
 
 
 @pytest.mark.feature("ledger-write-timing-baseline-command")
-def test_each_write_is_a_fresh_agent_comment_process_with_its_own_timing_file(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_each_write_is_a_fresh_process_of_the_installed_command_with_its_own_timing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(sysconfig, "get_path", {"scripts": str(tmp_path)}.__getitem__)
     children = Children([(0, [line(1.0, {})]), (0, [line(1.0, {})])])
     monkeypatch.setattr(write_timing, "spawned", children)
     write_timing.main([*AGENT, "--count", "2", "t1"])
-    agent = [sys.executable, "-m", "scripts.entry", "api", *AGENT, "comment", "tasks/t1", write_timing.TEXT]
+    agent = [str(tmp_path / "agentihooks"), "api", *AGENT, "comment", "tasks/t1", write_timing.TEXT]
     assert [argv for argv, _ in children.calls] == [agent, agent]
     assert len({timing for _, timing in children.calls}) == 2
     assert reported(capsys)["count"] == 2

@@ -542,7 +542,7 @@ def test_requeue_stamps_its_time_and_puts_the_address_back_on_the_waiting_set(st
 
 
 def test_requeue_retries_a_watch_conflict_and_then_names_the_message(store, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     item = delivered(store)
     real, calls = store._try_requeue, []
@@ -550,7 +550,7 @@ def test_requeue_retries_a_watch_conflict_and_then_names_the_message(store, monk
     def flaky(*args):
         calls.append(args)
         if len(calls) == 1:
-            raise WatchError
+            raise Changed
         return real(*args)
 
     monkeypatch.setattr(store, "_try_requeue", flaky)
@@ -558,7 +558,7 @@ def test_requeue_retries_a_watch_conflict_and_then_names_the_message(store, monk
     assert len(calls) == 2
 
     def conflict(*args):
-        raise WatchError
+        raise Changed
 
     monkeypatch.setattr(store, "_try_requeue", conflict)
     with pytest.raises(InboxError) as raised:

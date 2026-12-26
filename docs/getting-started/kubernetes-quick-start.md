@@ -62,7 +62,7 @@ nats:
   enabled: false
 ```
 
-The server needs JetStream enabled with file storage: it holds the hub's durable consumers and the swarm's keys. The first process creates the two record buckets, so its login must be allowed to. A server that signs its users takes the hub's credential from a Secret through `hub.secretEnv`, as `AGENTIHOOKS_BUS_CREDENTIALS`.
+The server needs JetStream enabled with file storage: it holds the hub's durable consumers and the swarm's keys. The first process creates the two record buckets, so its login must be allowed to. A server that signs its users takes its credential from a Secret: name it once in `controller.secretEnv` as `AGENTIHOOKS_BUS_CREDENTIALS`, and the controller, hub, ledger, API and join service all get it by reference, except a part that names an address of its own and a join service with `hive.join.natsSigner`, which signs its own. An address with a login in it goes into a Secret the same way, as `AGENTIHOOKS_BUS_URL`; typed into the values it is refused, since every pod spec would show it. A part that needs a login of its own names it in its own `secretEnv`, such as `hub.secretEnv`.
 
 ### Move a release off its Redis
 

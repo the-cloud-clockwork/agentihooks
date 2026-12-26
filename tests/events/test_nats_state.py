@@ -1,11 +1,15 @@
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from nats.js.api import StreamConfig
 from nats.js.errors import APIError, NotFoundError
 
 from scripts.events.bus import StateConflict, StateEntry
+from scripts.events.config import BusConfig
+from scripts.events.nats_replicas import NAME_IN_USE
 from scripts.events.nats_state import IMPORT_PENDING, LAST_SUBJECT_SEQUENCE, REVISION, REVISION_BASE, ScopedStateStore
 from scripts.events.subjects import stream_name
 
@@ -31,7 +35,7 @@ def root(metadata=None, provision=False):
         get_msg=AsyncMock(side_effect=NotFoundError()),
     )
     return SimpleNamespace(
-        _config=SimpleNamespace(provision=provision, replicas=1),
+        _config=BusConfig(provision=provision),
         _loop=SimpleNamespace(run=asyncio.run),
         _js=js,
         _nc=client,
@@ -142,12 +146,27 @@ def test_new_state_stream_records_history_and_import_barrier(importing):
     ScopedStateStore(backend, "rig", "work", importing=importing)
     assert backend._js.stream_info.await_args_list[3].args == ("KV_work",)
     backend._js.add_stream.assert_awaited_once_with(
+        StreamConfig(
+            subjects=["swarm.rig.state.work.>"],
+            max_msgs_per_subject=64,
+            metadata={IMPORT_PENDING: "true"} if importing else None,
+        ),
         name=stream_name("rig", "STATE_work"),
-        subjects=["swarm.rig.state.work.>"],
-        max_msgs_per_subject=64,
-        metadata={IMPORT_PENDING: "true"} if importing else None,
         num_replicas=1,
     )
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_listed_inbox_another_process_made_with_one_copy_meanwhile_is_opened_as_it_is() -> None:
+    backend: Any = root(provision=True)
+    backend._config = BusConfig(copied=frozenset({"work"}))
+    made = SimpleNamespace(config=SimpleNamespace(metadata={}, num_replicas=1), state=SimpleNamespace(messages=0))
+    backend._js.stream_info.side_effect = [*[NotFoundError()] * 4, made, made]
+    backend._js.add_stream.side_effect = [APIError(err_code=NAME_IN_USE), made]
+    backend._js.update_stream = AsyncMock()
+    ScopedStateStore(backend, "rig", "work")
+    assert [asked.kwargs["num_replicas"] for asked in backend._js.add_stream.await_args_list] == [3, 1]
+    backend._js.update_stream.assert_not_awaited()
 
 
 @pytest.mark.feature("hub-fan-in-unowned-state")

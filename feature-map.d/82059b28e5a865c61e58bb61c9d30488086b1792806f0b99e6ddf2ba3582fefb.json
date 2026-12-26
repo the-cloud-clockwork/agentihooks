@@ -1,0 +1,21 @@
+{
+  "id": "lab-count-base-only-packages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-count-installs-dropped-package",
+  "behaviour": "The lab's test count unit installs the packages the base's lock names and the head's lock dropped, offline from the node cache and with the script the GitHub job runs, where a process that starts in the base tree finds them and no other does. A base that imports such a package is counted, a head that lost a test or imports what it dropped is refused, and a package the cache lacks refuses the unit by name. A head refused this way loads the lock of its base beside its own.",
+  "seam": "scripts.ci_lab.executors.static over real trees, the real count step and the real script, with a stand in uv and bubblewrap; scripts.ci_lab.venvs.lend_base; the lab image",
+  "tests": [
+    "tests/ci_lab/test_base_packages.py::test_a_base_that_imports_a_package_the_head_dropped_is_counted",
+    "tests/ci_lab/test_base_packages.py::test_a_head_that_dropped_the_package_and_lost_a_test_is_refused",
+    "tests/ci_lab/test_base_packages.py::test_a_head_that_still_imports_the_package_it_dropped_is_refused",
+    "tests/ci_lab/test_base_packages.py::test_a_package_the_node_cache_lacks_refuses_the_unit_by_name",
+    "tests/ci_lab/test_base_packages.py::test_nothing_is_installed_for_a_base_with_the_same_lock_or_for_another_job",
+    "tests/ci_lab/test_base_packages.py::test_the_install_reads_the_cache_the_node_loaded_for_the_lock_of_the_base",
+    "tests/ci_lab/test_base_packages.py::test_the_packages_answer_only_a_process_that_starts_in_the_base",
+    "tests/ci_lab/test_base_packages.py::test_a_head_that_only_moved_a_pin_gets_no_folder_and_no_hook",
+    "tests/test_ci_lab_image.py::test_the_image_carries_the_script_that_picks_what_only_the_base_needs",
+    "tests/ci_lab/test_loads.py::test_a_refused_head_loads_the_lock_of_its_base_too_and_its_own_alone_when_the_base_cannot_be_read",
+    "tests/ci_lab/test_base_packages.py::test_the_registered_check_sees_the_base_alone_get_the_package",
+    "tests/ci_lab/test_base_packages.py::test_the_registered_check_fails_once_the_package_reaches_no_side_or_both"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "id": "record-read-names-few-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-record-backup-slow-run",
+  "behaviour": "A plain read of the records client names at most eight records beside the gate in one request, twelve such requests under way at once on a connection, and a read of everything below a name lists the names at the leader and reads them by name the same way, with no wildcard request. A message server answers one request for many records inside one hold of the stream and loads the block of each record it names in that hold, so every other reader and writer of the stream waits as long as those blocks take to load. A read that must be of one moment stays one request, and a hook, which asks the leader once, still reads what lies below a name in one answer.",
+  "seam": "scripts.inbox.records.Records.many, below and at_once on a connection that notes the subjects of each request",
+  "semgrep_rule": "feature-record-read-names-few-records",
+  "tests": [
+    "tests/inbox/test_records_wait.py::test_a_plain_read_names_at_most_eight_records_beside_the_gate_in_one_request",
+    "tests/inbox/test_records_wait.py::test_a_read_of_one_moment_names_all_its_records_in_one_request",
+    "tests/inbox/test_records_wait.py::test_a_read_below_a_name_sends_no_wildcard_and_names_at_most_eight_records_beside_the_gate",
+    "tests/inbox/test_records_wait.py::test_a_read_below_a_name_leaves_out_the_record_beside_it_and_takes_no_page_of_a_server_behind",
+    "tests/test_record_read_names_check.py::test_the_live_check_passes_on_the_client_as_it_is",
+    "tests/test_record_read_names_check.py::test_the_live_check_fails_once_a_plain_read_names_all_its_records_in_one_request"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.record_read_names"
+  ]
+}

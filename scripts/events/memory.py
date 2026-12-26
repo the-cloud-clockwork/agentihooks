@@ -98,24 +98,41 @@ class _Pending:
         source: Callable[[], Iterable[Envelope]],
         dead: EventLog | None,
         identity: str,
-    ):
+    ) -> None:
         self._runtime = runtime
         self._policy = policy
         self._source = source
         self._dead = dead
         self._identity = identity
         self._messages: list[_Message] = []
+        self._copied = itertools.count()
 
     def add(self, event: Envelope) -> None:
         self._messages.append(_Message(event))
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
         with self._runtime.cond:
-            removed = [message for message in self._messages if not message.settled and stale(message.event)]
+            removed = [message for message in self._messages[::-1] if not message.settled and stale(message.event)]
             for message in removed:
                 message.settled = True
             self._messages = [message for message in self._messages if not message.settled]
             return len(removed)
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        with self._runtime.cond:
+            copies: dict[str, str] = {}
+
+            def leaves(message: _Message) -> bool:
+                taken = message.attempt > 0
+                if not moving(message.event, taken):
+                    return False
+                copies[message.event.id] = "" if taken else f"release:{next(self._copied)}"
+                return True
+
+            for message in self._messages[::-1]:
+                message.settled = message.settled or leaves(message)
+            self._messages = [message for message in self._messages if not message.settled]
+            return copies
 
     def take(self, batch: int, timeout_ms: int) -> list[MemoryDelivery]:
         with self._runtime.cond:
@@ -231,10 +248,10 @@ class MemoryWorkQueue:
         self._dedupe = _Dedupe(dedupe_window_ms, runtime.clock)
         self._pending = _Pending(runtime, policy, lambda: (), dead, f"queue.{name}")
 
-    def offer(self, event: Envelope) -> bool:
+    def offer(self, event: Envelope, copy: str = "") -> bool:
         with self._runtime.cond:
             self._runtime.require_open()
-            if not self._dedupe.first(event.id):
+            if not self._dedupe.first(copy or event.id):
                 return False
             self._pending.add(event)
             self._runtime.cond.notify_all()
@@ -246,6 +263,9 @@ class MemoryWorkQueue:
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
         return self._pending.withdraw(stale)
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        return self._pending.recall(moving)
 
     def release(self, delivery: Delivery, delay_ms: int) -> None:
         cast(MemoryDelivery, delivery).release(delay_ms)

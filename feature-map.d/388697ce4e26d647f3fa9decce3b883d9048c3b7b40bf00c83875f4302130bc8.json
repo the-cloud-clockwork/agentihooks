@@ -1,0 +1,12 @@
+{
+  "id": "stall-alert-new-kind-replaces-open-one",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-alert-logged-retried",
+  "behaviour": "When a stalled pull request changes its kind of stall while its alert is still open, the alert of the new kind closes the open one once it passes its own limit and escalates on its own, so a pull request never holds two open alerts. A second stall of the same kind stays quiet while the first alert is open.",
+  "seam": "scripts.swarm.stall_watch.stall_pass over a pull request whose stall changes kind while its alert is open",
+  "tests": [
+    "tests/swarm/test_stall_watch.py::test_a_new_kind_of_stall_replaces_the_open_alert_of_its_pull_request",
+    "tests/swarm/test_stall_watch.py::test_a_replaced_alert_that_was_refused_is_never_sent_and_the_new_one_escalates_once",
+    "tests/swarm/test_stall_watch.py::test_a_second_stall_of_the_same_kind_stays_quiet_while_the_first_alert_is_open"
+  ]
+}

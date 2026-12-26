@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.hive.placement import Choice, Wait, choose, place
+from scripts.hive.placement import NO_MASTER_LOGIN, Choice, Wait, choose, place
 from tests.hive.test_controller_launch import publish_room, write_hive
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_placement import NOW, REPO, hive
@@ -13,7 +13,7 @@ def two_hosts(setup, anton_agents=0):
 
     setup.store.redis.delete(registry.key("remote"))
     setup.store.redis.srem(registry.INDEX, "remote")
-    write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=10)
+    write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=10, master_login={"claude": "login"})
     write_hive(setup, id="anton", ui="no", excluded=["master", "qa", "frontend"], max_agents=2)
     publish_room(setup.store, "anton", 2 - anton_agents)
 
@@ -117,13 +117,14 @@ MASTER_WAIT = "no hive for master lists the repo agentihooks"
 
 
 @pytest.mark.parametrize(
-    ("lacks", "missing"),
-    [({"repos": []}, "lists the repo agentihooks"), ({"slots": []}, "advertises a claude slot")],
-    ids=["repo", "slot"],
+    ("lacks", "wait"),
+    [
+        ({"repos": []}, "no hive for master lists the repo agentihooks"),
+        ({"master_login": {"claude": ""}}, NO_MASTER_LOGIN),
+    ],
+    ids=["repo", "login"],
 )
-def test_a_master_with_no_fitting_ui_hive_is_left_to_the_workstation_when_headless_hives_exclude_it(
-    setup, lacks, missing
-):
+def test_a_master_with_no_fitting_ui_hive_is_left_to_the_workstation_when_headless_hives_exclude_it(setup, lacks, wait):
     from scripts.hive.placement import Wait
     from scripts.swarm import controller
     from scripts.swarm.profile_choice import ProfileDecision
@@ -134,7 +135,6 @@ def test_a_master_with_no_fitting_ui_hive_is_left_to_the_workstation_when_headle
     write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=10, **lacks)
     write_hive(setup, id="anton", ui="no", excluded=["master"], max_agents=2)
     setup.herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
-    wait = f"no hive for master {missing}"
     assert setup.launcher.select(setup.config, "master", {"id": "master"}) == Wait(wait)
     routed = RoutedRuntime(setup.herdr, RuntimeRouter([]))
     fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, routed, "compose")

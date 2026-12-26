@@ -2,8 +2,11 @@
 
 import asyncio
 import os
+import shutil
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -152,6 +155,39 @@ def test_a_call_after_a_pull_says_the_server_restarts_and_the_next_ones_run_the_
     assert "the server restarts" in first
     assert len(first.splitlines()) == 1
     assert later
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_another_process_writes_the_copy_and_removes_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shutil, "copytree", None)
+    with mcp_changed_code.copied() as home:
+        for file in (mcp_changed_code.LOADED_AT_START, mcp_changed_code.LOADED_BY_THE_CALL):
+            assert (home / "project" / file).read_bytes() == (mcp_changed_code.ROOT / file).read_bytes()
+            assert not (home / "project" / file).is_symlink()
+        assert not list(home.rglob("__pycache__"))
+    assert not home.exists()
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_a_copy_that_cannot_be_made_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mcp_changed_code, "PACKAGES", ("absent",))
+    with pytest.raises(RuntimeError, match="copy"), mcp_changed_code.copied():
+        pass
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_the_registered_check_fails_on_a_server_that_sees_no_change(monkeypatch: pytest.MonkeyPatch) -> None:
+    copied = mcp_changed_code.copied
+
+    @contextmanager
+    def blind() -> Generator[Path]:
+        with copied() as home:
+            with (home / "project/hooks/mcp/_current.py").open("a") as file:
+                file.write("\n\ndef changed_modules() -> list[str]:\n    return []\n")
+            yield home
+
+    monkeypatch.setattr(mcp_changed_code, "copied", blind)
+    assert mcp_changed_code.one_state() is False
 
 
 @pytest.mark.feature("mcp-server-one-code-state")

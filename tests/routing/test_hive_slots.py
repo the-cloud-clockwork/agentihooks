@@ -10,7 +10,7 @@ from scripts.hive import account_slots
 @pytest.mark.parametrize("route", ["subscription", "interactive", "master-login", "codex"])
 def test_hive_admission_happens_after_the_route_resolves_and_before_exec(tmp_path, monkeypatch, route):
     from scripts import codex_router, install, master_claude_login
-    from scripts.routing import interactive
+    from scripts.routing import claude_ai, interactive
 
     calls = []
 
@@ -24,7 +24,7 @@ def test_hive_admission_happens_after_the_route_resolves_and_before_exec(tmp_pat
     monkeypatch.setattr(install.os, "execvpe", lambda *args: calls.append("exec"))
     monkeypatch.setattr(install, "_claude_command", lambda binary, args: [binary, *args])
     monkeypatch.setattr(master_claude_login, "prepare_launch", lambda *args: (tmp_path, "resolved"))
-    monkeypatch.setattr(master_claude_login, "child", lambda *args: {})
+    monkeypatch.setattr(claude_ai, "session", lambda *args: {"CLAUDE_CONFIG_DIR": str(tmp_path)})
     monkeypatch.setattr(interactive, "account", lambda *args: SimpleNamespace(slug="resolved"))
     if route == "master-login":
         master_claude_login.launch_claude("claude", [], {}, "")
@@ -109,7 +109,7 @@ def test_the_custom_launch_command_wins_on_every_launch_path_under_hive_admissio
     monkeypatch.setattr(install.os, "execvpe", execvpe)
     monkeypatch.setattr(install, "_claude_command", lambda binary, args: [binary, *args])
     monkeypatch.setattr(master_claude_login, "prepare_launch", lambda *args: (tmp_path, "resolved"))
-    monkeypatch.setattr(master_claude_login, "child", lambda environ, *rest: dict(environ))
+    monkeypatch.setattr(claude_ai, "session", lambda environ, *rest: {**environ, "CLAUDE_CONFIG_DIR": str(tmp_path)})
     monkeypatch.setattr(interactive, "account", lambda *args: SimpleNamespace(slug="resolved"))
     monkeypatch.setattr(claude_ai, "prepare", lambda environ, cwd: (dict(environ), "resolved", 1))
     if route == "master-login":

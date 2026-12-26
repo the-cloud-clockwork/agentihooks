@@ -187,9 +187,8 @@ def test_one_remaining_ledger_failure_is_retried(monkeypatch, failure):
 def test_ledger_retry_yields_to_a_transaction_conflict(monkeypatch, conflict_on):
     from unittest.mock import Mock
 
-    from redis.exceptions import WatchError
-
     from scripts.hive import join_checks, join_report
+    from scripts.storage.errors import Changed
 
     redis, agent, before = retry_report()
     original = redis.pipeline
@@ -199,7 +198,7 @@ def test_ledger_retry_yields_to_a_transaction_conflict(monkeypatch, conflict_on)
         pipe = original()
         calls.append(pipe)
         if len(calls) == conflict_on:
-            monkeypatch.setattr(pipe, "execute", Mock(side_effect=WatchError))
+            monkeypatch.setattr(pipe, "execute", Mock(side_effect=Changed))
         return pipe
 
     probe = Mock(return_value={"ledger_join": True, "ledger_write": True})

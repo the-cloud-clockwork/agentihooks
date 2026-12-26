@@ -186,10 +186,7 @@ The fencing state lives in one Redis state bucket shared by every swarm, under `
   publishes a fresh copy. A stale copy is never returned; a gap costs only the whole document read.
 - **Writers with no copy.** A `RedisStateStore` opened without a projection, such as the hive credentials and hive
   registry stores, touches `projected` and `published` only when its bucket already has a `published` key. There it
-  deletes its own key's copy, or every copy when the bucket already had a gap, and sets `published`. For the hive
-  credentials and hive registry stores, `python -m scripts.swarm.redis_commands` lists both keys and the `GET`, `SET`,
-  `DEL` and `HDEL` commands; it does not map the fencing bucket. See the
-  [Redis command map](../reference/redis-command-map.md).
+  deletes its own key's copy, or every copy when the bucket already had a gap, and sets `published`.
 
 A swarm moved onto per record keys no longer writes this document or its copy; its fencing state and the reads that
 follow it are described in [Fencing records](../reference/fencing-records.md).

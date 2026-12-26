@@ -56,12 +56,21 @@ MOVED = {
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
+    ("changelog.yml", "explain"): LIGHT,
     ("chaos.yml", "chaos"): STANDARD,
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
     ("proofs.yml", "mutation"): BATCH,
     ("proofs.yml", "mutation-stats"): BATCH,
+    ("proofs.yml", "gate-mutation"): LIGHT,
+    ("proofs.yml", "gate-mutation-stats"): DOCKER_ROUTED,
+    ("proofs.yml", "mutation-plan"): QUEUED,
+    ("proofs.yml", "mutation-probe"): BATCH,
+    ("proofs.yml", "mutation-refine"): LIGHT,
+    ("proofs.yml", "mutation-replan"): LIGHT,
+    ("proofs.yml", "mutation-shard"): BATCH,
+    ("proofs.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "docs"): QUEUED,
     ("access-audit.yml", "audit"): LIGHT,
     ("branch-lanes.yml", "grade"): LIGHT,
@@ -100,6 +109,7 @@ MOVED = {
     ("dev-push.yml", "hive-worker-contracts"): LIGHT,
     ("dev-push.yml", "hive-worker-image"): STANDARD,
     ("dev-short.yml", "lint"): LIGHT,
+    ("dev-short.yml", "private-words"): LIGHT,
     ("dev-short.yml", "select"): STANDARD,
     ("dev-push.yml", "swarm-image"): STANDARD,
     ("dev-short.yml", "tests"): STANDARD,
@@ -133,14 +143,7 @@ MOVED = {
     ("test.yml", "kind-due"): QUEUED,
     ("test.yml", "lint"): QUEUED,
     ("test.yml", "lint-actions"): QUEUED,
-    ("test.yml", "mutation"): LIGHT,
-    ("test.yml", "mutation-plan"): QUEUED,
-    ("test.yml", "mutation-refine"): LIGHT,
-    ("test.yml", "mutation-probe"): BATCH,
-    ("test.yml", "mutation-replan"): LIGHT,
-    ("test.yml", "mutation-shard"): BATCH,
-    ("test.yml", "mutation-stats"): DOCKER_ROUTED,
-    ("test.yml", "mutation-stats-seed"): LIGHT,
+    ("test.yml", "mutation-start"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
     ("count-record.yml" if (WORKFLOWS / "count-record.yml").exists() else "test.yml", "count-record"): STANDARD,
@@ -193,7 +196,6 @@ TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("qu
 CLASSED = {
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
-    ("changelog.yml", "explain"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),
     ("protected-execution-fixture.yml", "execute_toolchain"),
@@ -415,12 +417,12 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
     assert set(jobs) | behind | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
 
 
-@pytest.mark.feature("release-changelog-model-call-hosted")
-def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
+@pytest.mark.feature("release-changelog-model-call-at-home")
+def test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sister_jobs_home_runner() -> None:
     jobs = workflows()["changelog.yml"]["jobs"]
     carriers = sorted(job for job, spec in jobs.items() if "CHANGELOG_LITELLM_KEY" in json.dumps(spec))
     assert carriers == ["explain"]
-    assert jobs["explain"]["runs-on"] == "ubuntu-latest"
+    assert jobs["explain"]["runs-on"] == jobs["changelog"]["runs-on"] == pool(LIGHT)
     assert jobs["changelog"]["needs"] == "explain"
 
 

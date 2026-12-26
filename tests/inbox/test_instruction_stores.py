@@ -391,7 +391,7 @@ def test_source_watch_retries_before_preserving_a_concurrent_change(
 @pytest.mark.parametrize("kind", ["note", "culture"])
 @pytest.mark.feature("swarm-instruction-register-stores")
 def test_source_watch_conflicts_are_bounded(client: Any, kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     source, old, _ = _removal_case(client, kind)
     original = client.pipeline
@@ -403,7 +403,7 @@ def test_source_watch_conflicts_are_bounded(client: Any, kind: str, monkeypatch:
         def refuse() -> None:
             nonlocal attempts
             attempts += 1
-            raise WatchError("changed")
+            raise Changed("changed")
 
         monkeypatch.setattr(pipe, "execute", refuse)
         return pipe
@@ -468,9 +468,8 @@ def test_culture_append_reports_the_exact_invalid_line_error(client: Any, text: 
 def test_culture_append_retries_and_registers_only_a_committed_line(
     client: Any, monkeypatch: pytest.MonkeyPatch, conflicts: int
 ) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.instruction_register import swarm
+    from scripts.storage.errors import Changed
 
     culture = SwarmCulture(client)
     client.set(culture.key("probe"), "- retained\n")
@@ -490,7 +489,7 @@ def test_culture_append_retries_and_registers_only_a_committed_line(
             nonlocal attempts
             attempts += 1
             if attempts <= conflicts:
-                raise WatchError("changed")
+                raise Changed("changed")
             return execute()
 
         monkeypatch.setattr(pipe, "execute", interleave)

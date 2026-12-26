@@ -149,7 +149,7 @@ def test_claim_repair_and_ready_cleanup_leave_a_task_under_scoped_authority_alon
 
 
 def _raced_pipelines(store, monkeypatch, times):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     original, raced = store.redis.pipeline, []
 
@@ -160,7 +160,7 @@ def _raced_pipelines(store, monkeypatch, times):
         def run(*args, **kwargs):
             if len(raced) < times:
                 raced.append(True)
-                raise WatchError("raced")
+                raise Changed("raced")
             return execute(*args, **kwargs)
 
         pipe.execute = run
@@ -219,15 +219,14 @@ def test_listed_names_every_projected_agent(store):
 
 
 def test_a_projection_that_never_settles_retries_every_attempt_and_names_its_contention(store):
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm.store import PROJECTION_ATTEMPTS
 
     attempts = []
 
     def contended(pipe):
         attempts.append(pipe)
-        raise WatchError("moved")
+        raise Changed("moved")
 
     with pytest.raises(SwarmError) as refused:
         store._projection("smoke", contended, "the agent list kept moving")

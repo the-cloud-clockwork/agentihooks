@@ -1,0 +1,16 @@
+{
+  "id": "lab-stats-batches-side-by-side",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-stats-batches-parallel",
+  "behaviour": "A CI lab mutation unit traces several batches of its missing test files side by side, each in its own child, and stores the same records in the same order as batches traced one after another. The parent alone stores, whichever batch ends first. A red or crashed batch starts no further one, the batches beside it still end and are stored when green, and no child is left behind. The fresh session check lab-stats-side-by-side plays this with the installed runner.",
+  "seam": "executors.mutation over one lease API and one HTTP object store with the real mutation runner at one and at two lanes, run_mutation.side_by_side, and stats_cache.collect_cached_stats with batches that end out of order",
+  "tests": [
+    "tests/ci_lab/test_shared_stats.py::test_batches_side_by_side_store_the_records_of_batches_in_turn",
+    "tests/ci_lab/test_run_mutation.py::test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other",
+    "tests/ci_lab/test_run_mutation.py::test_no_more_batches_than_lanes_run_at_once",
+    "tests/ci_lab/test_run_mutation.py::test_the_lanes_go_on_while_the_records_of_a_batch_are_stored",
+    "tests/test_ci_mutation_stats_cache.py::test_batches_that_end_in_another_order_are_stored_and_answered_in_file_order",
+    "tests/ci_lab/test_shared_stats.py::test_the_registered_check_fails_once_batches_run_in_turn_or_lose_a_record",
+    "tests/ci_lab/test_shared_stats.py::test_the_registered_check_passes_where_no_test_package_is_installed"
+  ]
+}

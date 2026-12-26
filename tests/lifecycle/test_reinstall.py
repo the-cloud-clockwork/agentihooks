@@ -148,12 +148,11 @@ def test_reconcile_units_installs_when_enabled_else_removes(scheduler):
 
 @pytest.mark.feature("fleet-reinstall-sweep")
 def test_unreachable_redis_reports_and_starts_no_runner(monkeypatch):
-    from redis.exceptions import ConnectionError
-
     from hooks.lifecycle import reinstall
+    from scripts.storage.errors import StoreGone
 
     def refused():
-        raise ConnectionError("refused")
+        raise StoreGone("refused")
 
     running = Mock()
     monkeypatch.setattr(reinstall, "_scheduler", refused)

@@ -14,14 +14,14 @@ from scripts.instruction_register.redis_store import HashClient, RedisVectorStor
 from scripts.swarm.keyspace import ROOT
 
 
-@pytest.fixture(params=["memory", "redis-text", "redis-bytes"])
+@pytest.fixture(params=["memory", "redis"])
 def store(request: pytest.FixtureRequest) -> Iterator[VectorStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     if request.param == "memory":
         yield MemoryVectorStore()
     else:
-        client = fakeredis.FakeRedis(decode_responses=request.param == "redis-text")
+        client = StoreDouble()
         yield RedisVectorStore(cast(HashClient, client))
         client.close()
 
@@ -138,11 +138,10 @@ def test_checkpoints_keep_selection_completion_and_namespace_separate_from_vecto
 
 
 @pytest.mark.feature("instruction-register-engine")
-@pytest.mark.parametrize("decode", [False, True])
-def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
-    import fakeredis
+def test_redis_checkpoint_survives_adapter_reconstruction() -> None:
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=decode)
+    client = StoreDouble()
     checkpoint = Registration(
         Instruction("ref", "new"),
         (0.5, 0.5),
@@ -161,9 +160,9 @@ def test_redis_checkpoint_survives_adapter_reconstruction(decode: bool) -> None:
 
 @pytest.mark.feature("instruction-register-engine")
 def test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_superseded_entries() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     legacy = {"text": "new", "vector": [0.5, 0.5], "refs": ["old"], "completed": False, "reason": "kept"}
     client.hset(f"{ROOT}:instruction-register:seat:registrations", "ref", json.dumps(legacy))
 
@@ -176,9 +175,9 @@ def test_redis_checkpoint_in_the_earlier_refs_shape_reads_as_completed_without_s
 @pytest.mark.feature("instruction-stage-boundaries")
 @pytest.mark.parametrize("legacy_refs", [False, True])
 def test_legacy_checkpoint_error_text_does_not_define_stages(legacy_refs: bool) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     legacy = {
         "text": "new",
         "vector": [0.5, 0.5],
@@ -202,9 +201,9 @@ def test_legacy_checkpoint_error_text_does_not_define_stages(legacy_refs: bool) 
 @pytest.mark.feature("instruction-register-engine")
 @pytest.mark.parametrize("value", [float("nan"), float("inf")])
 def test_redis_store_rejects_non_finite_vectors_before_writing(value: float) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis()
+    client = StoreDouble()
     store = RedisVectorStore(cast(HashClient, client))
 
     with pytest.raises(ValueError, match="not JSON compliant"):
@@ -218,9 +217,9 @@ def test_redis_store_rejects_non_finite_vectors_before_writing(value: float) -> 
 
 @pytest.mark.feature("instruction-register-engine")
 def test_redis_keys_quote_every_namespace_character() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store = RedisVectorStore(cast(HashClient, client))
 
     store.put("team/seat:a", Instruction("ref", "text"), (1.0, 0.0))

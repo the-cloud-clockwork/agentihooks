@@ -218,15 +218,14 @@ def test_swarm_reindex_over_a_silent_gateway_sends_one_request_and_lists_every_l
 def test_instructions_reindex_over_a_silent_gateway_sends_one_request(
     silent: SilentGateway, client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis import Redis
+    from scripts.swarm import store
 
     entries = [Instruction(f"rule-{number}", f"rule {number}") for number in range(LINES)]
     source = MemorySource({"rules": entries})
     module = ModuleType("bounded_instruction_source")
     monkeypatch.setattr(module, "make", lambda: source, raising=False)
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    monkeypatch.setattr(Redis, "from_url", lambda url, **options: client)
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/9")
+    monkeypatch.setattr(store, "redis_client", lambda: client)
     assert cli.main(["reindex", "--namespace", "rules", "--source", "bounded_instruction_source:make"]) == 1
     assert len(silent.held) <= 1
     outcomes = json.loads(capsys.readouterr().out)

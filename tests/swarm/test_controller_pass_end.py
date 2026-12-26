@@ -7,9 +7,9 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
-import redis
 
 from scripts.gates import intent
+from scripts.storage import errors
 from scripts.swarm import commands, controller, ledger_client, redis_grace
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV
 from scripts.swarm.ledger_client import LedgerClient, LedgerOffline, LedgerUnreachable
@@ -62,7 +62,7 @@ def test_each_pass_writes_one_end_line_naming_its_number_and_outcome(
     calls = run_passes(
         monkeypatch,
         tmp_path,
-        [None, LedgerUnreachable("ledger timed out"), redis.ConnectionError("refused"), None, StopLoop()],
+        [None, LedgerUnreachable("ledger timed out"), errors.StoreGone("refused"), None, StopLoop()],
     )
 
     with pytest.raises(StopLoop):
@@ -90,7 +90,7 @@ def test_a_single_pass_writes_its_end_line_before_returning(
 @pytest.mark.feature("controller-pass-end-line")
 @pytest.mark.parametrize(
     ("error", "outcome"),
-    [(LedgerUnreachable("ledger timed out"), "ledger_unreachable"), (redis.ConnectionError("refused"), "redis_grace")],
+    [(LedgerUnreachable("ledger timed out"), "ledger_unreachable"), (errors.StoreGone("refused"), "redis_grace")],
 )
 def test_a_single_failed_pass_names_its_failure_in_the_end_line(
     monkeypatch: pytest.MonkeyPatch,

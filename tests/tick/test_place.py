@@ -2,6 +2,7 @@
 
 import runpy
 from contextlib import nullcontext
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import ANY
@@ -10,13 +11,14 @@ import pytest
 
 import scripts.swarm.cli  # noqa: F401
 from scripts.swarm import bottleneck_remedy, panic
-from scripts.tick import engine, registry
+from scripts.tick import engine, pool, registry
 from scripts.tick.adapters.fakes import fake_tools
 from scripts.tick.deadline import Deadline
-from scripts.tick.step import Context, Domain
+from scripts.tick.step import Context, Domain, Result
 from scripts.tick.steps import (
     PASS,
     CallStep,
+    PassBox,
     actions,
     actions_of,
     budgets,
@@ -24,6 +26,7 @@ from scripts.tick.steps import (
     place,
     tasks,
 )
+from tests.tick.test_pool import Step
 
 BOXED = ("config", "rows", "doc", "sleeping")
 
@@ -145,6 +148,7 @@ def test_the_placement_steps_sit_at_their_sites_in_legacy_order() -> None:
         for step in place.STEPS
     }
     assert declared["rank pass"] == (frozenset({"drained resume"}), frozenset(), frozenset({tasks.RANK}))
+    assert declared["time left"][0] == frozenset({"ledger state"})
     assert {name: value[1:] for name, value in declared.items() if name != "rank pass"} == {
         name: (frozenset(), frozenset())
         for name in (
@@ -170,6 +174,53 @@ def test_placement_requires_the_report_steps_its_spawn_step_needs(monkeypatch: p
     runpy.run_module("scripts.tick.steps.place")
     assert required == ["scripts.tick.steps.report"]
     assert {"overrun pass", "quiet pass"} <= budgets.SPAWN_NEEDS
+
+
+@pytest.mark.feature("tick-time-left-survives-a-lost-drained-resume")
+def test_a_lost_drained_resume_never_drops_the_time_left_step() -> None:
+    from scripts.tick import sites
+
+    edged = registry.site_edges(registry.steps(), sites.TICK_SITES, sites.TICK_HOOK_KEYS, sites.TICK_SHUT_KEYS)
+    step = next(step for step in edged if step.name == "time left")
+    assert engine._gone((step,), frozenset({"drained resume"})) == frozenset()
+    assert engine._gone((step,), frozenset({"ledger state"})) == {"time left"}
+
+
+@pytest.mark.feature("tick-time-left-survives-a-lost-drained-resume")
+def test_the_time_left_write_goes_out_through_the_site_gate_while_drained_resume_hangs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import time_left
+    from scripts.tick import sites
+
+    sent: list[tuple[Any, ...]] = []
+    release = Event()
+    fake = SimpleNamespace(skip_refused=lambda *args: sent.append(args) or [], PLACING=nullcontext())
+    monkeypatch.setattr("scripts.tick.steps.import_module", lambda name: fake)
+    box: dict[str, Any] = PassBox({"config": "config", "doc": "doc", "rows": ROWS})
+    values = {"slug": "sw", "store": "store", "ledger": "ledger", "runtime": "runtime", "box": box, **box}
+
+    def hang(ctx: Context) -> Result:
+        release.wait(30.0)
+        return Result()
+
+    config = pass_domains("config")
+    steps = (
+        Step("ledger state", lambda ctx: Result(), group="observe", writes=pass_domains("doc", "rows")),
+        Step("drained resume", hang, group=tasks.DRAINED, budget_s=0.02, reads=config, writes=config),
+        next(step for step in place.STEPS if step.name == "time left"),
+    )
+    ticks = sites.TickSites(values, box, {}, lambda: 7)
+    hooks = {site: hook for site, hook in ticks.hooks().items() if site != sites.START}
+    gate = engine.SiteGate(hooks, ticks.shut, sites=sites.TICK_SITES)
+    edged = registry.site_edges(steps, sites.TICK_SITES, sites.TICK_HOOK_KEYS, sites.TICK_SHUT_KEYS)
+    try:
+        with pool.running(workers=3, critical_s=5.0, slow_s=5.0):
+            records = engine.run_graph(edged, Context(_State(values), Deadline.after(5.0)), gate=gate)
+        assert [record.name for record in records if record.abandoned] == ["drained resume"]
+        assert sent == [(time_left.refresh, "sw", "store", "ledger", "runtime", "doc")]
+    finally:
+        release.set()
 
 
 def test_the_placement_notices_run_their_calls_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,7 +252,7 @@ def test_the_placement_notices_run_their_calls_with_the_pass_state(monkeypatch: 
     assert calls == [
         (quota_notice.refresh, "sw", "config", "store", "ledger", "runtime", 7, ANY),
         (lost_runner.sweep, "sw", "config", "store", 7),
-        (time_left.refresh, "sw", "store", "ledger", "runtime", "config", "doc"),
+        (time_left.refresh, "sw", "store", "ledger", "runtime", "doc"),
     ]
     assert isinstance(calls[0][-1], Deadline)
 

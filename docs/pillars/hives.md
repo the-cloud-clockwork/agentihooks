@@ -1656,7 +1656,7 @@ either harness.
 The threshold is fixed in code; there is no setting for it. An observed row also closes when its latest reading
 is `rejected` by the provider, when it is the primary Claude login (rank zero of `AGENTIHOOKS_MASTER_LOGIN_ORDER`)
 with its week at or under `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` left (default 2), or when it is the Claude account
-a live master holds and its week has reached the workers' ceiling (see [reserved
+a live master runs on and 70% of its week or less is left (see [reserved
 rows](load-balancing.md#reserved-rows-in-agentihooks-balance)). Any other observed row takes its quota band alone; the
 controller's launch cap does not bound it. A row whose reading is missing, older than fifteen minutes, reported as a
 provider error or without a week value counts as unobserved: it stays `OPEN` at the launch cap with no quota left
@@ -1786,16 +1786,20 @@ as one with room. The front door reads the list from its first entry, every othe
 first entry last. With no listed hive live, the master waits.
 
 An opted-in headless hive still comes after every UI hive that fits: placement sorts UI hives before headless ones,
-then within each kind uses two tiers, each tried in `prefer` order:
+then within each kind takes hives in `prefer` order:
 
-1. A hive that holds the native interactive login for the master's harness. Only the front door seat,
-   `master@<id>` or a master with no seat, considers this tier; see [Backend master seats](#backend-master-seats).
-2. A hive with a subscription or api slot for that harness whose account has a free seat and is not closed. A forced
-   start may take any Claude account's slot when no account has a free seat.
+- **Claude master.** A hive with an open claude ai login it has stored, the current slot first. A subscription or api
+  slot is never offered, forced start or not. Only the front door also takes a hive that has no login stored, after
+  every hive that has one, because that start signs one in.
+- **Codex master.** The front door first takes a hive that holds the native Codex login. Then any seat takes a hive with
+  a Codex subscription or api slot whose account has a free seat and is not closed. A forced start may take any Codex
+  account's slot when no account has a free seat.
+
+A Kubernetes pod carries only an account token, so it takes no Claude master.
 
 A hive names a subscription slot by its `AH_CC_TOKEN_<slug>` slug; a hosted controller names the same account by
 its Secret key. The two may differ only in `_` against `-`, and master placement treats them as one account. A
-master on a hive is held to the session cap that hive reports for the account, not the hosted controller's cloud
+Codex master on a hive is held to the session cap that hive reports for the account, not the hosted controller's cloud
 worker cap. The hive computes that cap from its own quota reading of the account, with the bands in
 [Claude account load balancing](load-balancing.md), and reports 0 while it has no fresh reading. When the
 reservations on the account already reach the cap, the launch is not started and reports "account reservation is
@@ -1803,73 +1807,67 @@ full".
 
 #### Backend master seats
 
-A hive's native interactive login is the account a person signed in with `claude` on that machine. The hive reports
-it as the `unrouted` account, with a slot of kind `interactive`. It carries no routed quota token, a master placed
-on it reserves it with a cap of 1, and the front door master holds it. Backend master seats, `master-2@<id>` and up,
-never take it: master placement offers them only the hive's subscription and api slots, so they route on
-`AH_CC_TOKEN_<slug>` accounts like workers. The same seat rule already kept backend seats off a hive's [master
-claude ai login](../reference/account-login.md#master-claude-ai-login).
+Every Claude master seat, `master@<id>` as well as `master-2@<id>` and up, runs on a [master claude ai
+login](../reference/account-login.md#master-claude-ai-login) the hive has stored. Several masters share the hive's
+current slot, so such a start takes no session reservation. They keep the slot until 98% of its week is used and then
+take the next numbered one with room. While a master runs on the account, workers stop on it at 70% of the week left;
+see [the worker line](load-balancing.md#the-worker-line).
 
-The controller decides the front door from the launch task's seat alone. A master whose seat is `master@<id>`, or
-that has no seat, is the front door; every other master seat is a backend seat, whatever its hive or route.
+The seat still decides two things. The front door, `master@<id>` or a master with no seat, gets Remote Control, and it
+alone may start on a hive with no login stored, to sign one in. Every other master seat is a backend seat, whatever its
+hive or route.
 
-For example, the workstation `desk` is a UI hive where the operator ran `claude` once and also gave the daemon one
-`AH_CC_TOKEN_ops` token. An excerpt of `agentihooks hive show desk`:
+For example, the workstation `desk` is a UI hive with two stored logins and one worker token, `AH_CC_TOKEN_ops`. An
+excerpt of `agentihooks hive show desk`:
 
 ```json
 {
   "id": "desk",
   "ui": "yes",
-  "interactive": {"claude": "unrouted", "codex": ""},
-  "slots": [
-    {"harness": "claude", "account": "ops", "kind": "subscription", "cap": 4},
-    {"harness": "claude", "account": "unrouted", "kind": "interactive", "cap": 6}
+  "master_login_enabled": "yes",
+  "master_login_current": {"slot": 1, "account": "home"},
+  "master_logins": [
+    {"harness": "claude", "account": "home", "slot": 1, "week_left": 64.0},
+    {"harness": "claude", "account": "spare", "slot": 2, "week_left": 91.0}
   ],
-  "sessions": {"claude:ops": 1, "claude:unrouted": 0}
+  "slots": [
+    {"harness": "claude", "account": "ops", "kind": "subscription", "cap": 4}
+  ]
 }
 ```
 
-With `masters-step` asking for three masters (see [Several master seats](swarm.md#several-master-seats)), the
-seats place as:
+With `masters-step` asking for three masters (see [Several master seats](swarm.md#several-master-seats)), every seat
+goes to the current slot, though `spare` has more room:
 
 | Seat | Hive | Account | Route |
 |---|---|---|---|
-| `master@<id>` | `desk` | `unrouted` | `interactive` |
-| `master-2@<id>` | `desk` | `ops` | `subscription` |
-| `master-3@<id>` | `desk` | `ops` | `subscription` |
+| `master@<id>` | `desk` | `home` | `master-login` |
+| `master-2@<id>` | `desk` | `home` | `master-login` |
+| `master-3@<id>` | `desk` | `home` | `master-login` |
 
-`master-2` and `master-3` each reserve one of the four `ops` sessions, beside the worker already on that account.
-When the front door's own launch is refused because the native login's single reservation is still held, it moves to
-the next account with a free seat and never retries the refused login in that launch; see [Retry after a full account
-reservation](#retry-after-a-full-account-reservation).
-
-Releases without pull request 11407 offer the native login to every master seat and rank it above the slots. There,
-each backend seat chooses the login the front door already holds, hive admission refuses it on every tick, and a
-swarm that scales to three masters keeps one. The tick's actions read, on every pass:
+With no open login on any hive the master waits, and the reason names each login at the master floor:
 
 ```text
-master spawn failed in seat master-2@rig-grade-swarm: account reservation is full: account=claude:unrouted sessions=1 cap=1 five_left=None week_left=None
+no open hive offers a master a claude ai login slot with quota left; sign one in on a hive with agentihooks claude login --master; home is at the master floor with 2% of its week left
 ```
 
-The regression tests `test_a_secondary_master_ignores_a_hive_interactive_login` and
-`test_a_secondary_master_on_a_native_login_hive_is_ordered_on_a_subscription_slot` hold the rule, under the feature
-map entry `master-interactive-login-without-front-gate`. The Semgrep incident rule of the same name flags a native
-login candidate in `place_master` that does not check `front`.
+The tests in `tests/hive/test_master_no_token_seat.py` hold the rule, under the feature map entry
+`hive-master-no-token-seat`. The Semgrep rule `feature-hive-master-no-token-seat` flags a placement that offers a Claude
+master a token slot.
 
 This rule covers placement on hives. A master the controller leaves to the workstation's own herdr server follows
-[Auth fallback and move back](swarm.md#auth-fallback-and-move-back) instead.
+[Which login a master starts on](swarm.md#which-login-a-master-starts-on).
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Every tick pass reports `master spawn failed in seat master-2@<id>: account reservation is full: account=claude:<login> sessions=1 cap=1 ...` in its actions, and `swarm status` shows one master while `masters-step` wants more | The controller runs a release from before the front door rule, so backend seats pick the native login the front door holds. | Roll the controller onto a release that carries pull request 11407. |
-| A backend seat waits with `no hive for master advertises a claude slot` while the front door runs | No live hive that takes `master` and lists the repo has a Claude subscription or api slot whose account has a free seat and is not closed. The native login does not count for a backend seat. | Give a UI hive an `AH_CC_TOKEN_<slug>` with quota left, then read `slots` and each `cap` in `agentihooks hive show <hive>`. |
+| A master waits with `no open hive offers a master a claude ai login slot with quota left` | No live hive that takes `master` and lists the repo has an open stored login. A worker token does not count. | Run `agentihooks claude login --master` on a UI hive, then read `master_logins` in `agentihooks hive show <hive>`. |
+| Every tick pass reports `master spawn failed in seat master-2@<id>: account reservation is full` for a Claude account | The controller runs a release from before every Claude master took a stored login. | Roll the controller onto the current release. |
 
 #### The harness of the master lane
 
 A master start on a hive takes only an account of the harness the master lane is set to with
 `agentihooks swarm <id> set master-agent=claude|codex`. This holds for the front door and every other master, for a
-forced start, for the successor of a master that ran on the other harness, and for a front door moved off a claude ai
-login. A swarm set to `codex` never takes a claude ai login or a Claude token. A lane with no setting, or set to `auto`,
+forced start and for the successor of a master that ran on the other harness. A swarm set to `codex` never takes a claude ai login or a Claude token. A lane with no setting, or set to `auto`,
 places its master on Claude.
 
 With no open Codex account on a live hive the master waits, and the reason names the setting:
@@ -1883,8 +1881,10 @@ plays the choice with and without an open Codex account and with no setting.
 
 #### Retry after a full account reservation
 
-Before the controller places a master's start on a hive, `HiveLaunch.start` reserves one session on the chosen
-account. The native login reserves with a cap of 1; a subscription or api slot uses the cap the hive reports
+This covers Codex masters and workers. A Claude master on a stored login takes no reservation.
+
+Before the controller places such a start on a hive, `HiveLaunch.start` reserves one session on the chosen
+account. The native Codex login reserves with a cap of 1; a subscription or api slot uses the cap the hive reports
 for the account, or the account's own cap when the hive reports none. When the reservations already reach the cap, no
 start is placed. The new execution record is ended, its reason is written to the swarm's `launch-endings` hash, and the
 launch is refused with:
@@ -1896,7 +1896,7 @@ account reservation is full: account=<harness>:<account> sessions=<count> cap=<c
 `HiveLaunch._placed` then retries inside the same launch:
 
 1. It releases the hive room the refused try held and adds the account's `harness:account` key, such as
-   `claude:unrouted`, to the launch's refused set.
+   `codex:default`, to the launch's refused set.
 2. It selects again with that set. Selection drops the refused accounts' quota rows, and `_master_selection` adds
    each refused key to the closed accounts it passes to `placement.place_master`. A closed account is offered neither
    as the native interactive login nor as a subscription or api slot.
@@ -1912,13 +1912,13 @@ accounts, and every try adds one execution record to the seat. A forced start is
 retries. The same retry runs for a worker launch on a hive; only the master lane passes the refused set into
 `_master_selection`, and a worker lane drops the refused accounts' quota rows alone.
 
-With the `desk` hive above, suppose the front door relaunches while the previous lead's reservation on the native
-login has not yet been released:
+For example, a swarm runs its masters on Codex, and the hive `desk` holds the native Codex login `default` and the token
+account `team`. The front door relaunches while the previous lead's reservation on the native login still stands:
 
 | Try | Refused set | Placement | Result |
 |---|---|---|---|
-| 1 | empty | `desk`, `unrouted`, `interactive` | `account reservation is full: account=claude:unrouted sessions=1 cap=1 five_left=None week_left=None`; the record ends |
-| 2 | `claude:unrouted` | `desk`, `ops`, `subscription` | The order is sent; the record is `launching` |
+| 1 | empty | `desk`, `default`, `interactive` | `account reservation is full: account=codex:default sessions=1 cap=1 five_left=None week_left=None`; the record ends |
+| 2 | `codex:default` | `desk`, `team`, `subscription` | The start is placed for the hive to claim; the record is `launching` |
 
 Read the reasons of the ended tries from the endings hash, keyed by execution id:
 
@@ -1927,7 +1927,7 @@ redis-cli HGETALL agentihooks:swarm:<slug>:launch-endings
 ```
 
 ```json
-{"reason": "account reservation is full: account=claude:unrouted sessions=1 cap=1 five_left=None week_left=None", "generation": 41}
+{"reason": "account reservation is full: account=codex:default sessions=1 cap=1 five_left=None week_left=None", "generation": 41}
 ```
 
 Releases without pull request 10731 left the refused set out of `_master_selection`. Dropping the quota row kept a
@@ -1942,8 +1942,8 @@ newest 400 all ended with the same `claude:unrouted` refusal, and 30 of 30 `mast
 ended with that `SwarmError`. In three passes of the 10 November scale proof
 ([#10553](https://github.com/the-cloud-clockwork/agentihooks/issues/10553)), `master scale` held the placement lock 37
 to 48 seconds while its failing launch used 27 to 35 seconds of CPU, and `spawn` ran past the 33 second budget it had
-then, which the issue records. That loop predates the [front door rule](#backend-master-seats), which now keeps
-backend seats off the native login; the retry rule covers the front door and any account whose reservation is full.
+then, which the issue records. That loop predates the [stored login of every Claude master](#backend-master-seats),
+which takes no reservation; the retry rule covers any account whose reservation is full.
 
 Measured over the `tick:steps` stream (`own_cpu_s` of `master scale`) and the `spawn` records ended `abandoned`,
 before and after the fix:
@@ -1958,9 +1958,9 @@ The before window was read at 14:35 UTC and the after window runs from 15:20 to 
 its start, so not every drop in the master scale runs comes from the retry fix alone.
 
 The cause was found with the [tick step profiler](../reference/tick-engine-steps.md#profile-a-step). The regression
-test `test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription_slot` fails when a launch calls
+test `test_a_front_door_master_retry_leaves_a_full_native_login_for_a_stored_login` fails when a launch calls
 `_reselect` more than twice, or when its one retry does not end the native try with the full reservation reason
-and order the subscription slot, under the feature map entry `hive-master-refused-account-retry`. The Semgrep incident
+and order the stored login, under the feature map entry `hive-master-refused-account-retry`. The Semgrep incident
 rule `master-retry-drops-refused-accounts` flags a `_master_selection` call inside `_select` that does not pass the
 refused accounts.
 
@@ -2064,6 +2064,11 @@ A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds. 
 connection of their own beside the lane spokes, so a spoke held in a launch, a poll or a wait never makes a running
 hive look lost.
 
+All message store calls of one beat share a limit of 12 seconds. When the store goes silent, the beat ends, the hive
+logs `hive presence beat ended` with the reason, and the next beat starts 15 seconds after the last one started, over a
+new connection and for the swarms the hive already knew. A beat is not repeated inside its 15 seconds. A hive whose
+store stays silent past the 45 seconds still counts as lost.
+
 ### Offer order
 
 On each readiness pass the hub reads one snapshot of every `events` swarm and offers each task a lane may claim to
@@ -2161,10 +2166,22 @@ The bus also drops a published offer whose id it saw within its dedupe window, t
 (`dedupe_window_ms` of the bus config). An offer withdrawn and published again under the same id inside that window is
 not queued; a pass after the window queues it.
 
+An offer queued on an earlier pass does not keep its place ahead of a better one. The pass takes every waiting offer
+that sits ahead of a better one off the line and queues a copy of it after that one, however young it is, so a new
+urgent task, or one whose rank was raised, goes out next. The copy goes out under a message id of its own
+(`release:<sequence>`), so the dedupe window does not drop it. Two offers keep their place until they are one window
+old:
+
+- One a hive has already taken, so no second hive gets it.
+- One placed after the better offer. The better one was handed back by a hive that cannot take it, and is last in line
+  again.
+
+A better offer the bus refuses inside the window moves nothing, since it is not in the line.
+
 Two things follow:
 
-- An offer queued on an earlier pass stays ahead of the offers a later pass adds. Raising the rank of a task, or
-  focusing it, does not move an offer already queued; the new order applies to offers published after the change.
+- Raising the rank of a task, or focusing it, takes effect on the next pass. Focus record order alone moves no queued
+  offer.
 - An offer a spoke hands back waits out a delay before any spoke can take it again, so offers queued after it can go
   out first: five seconds for one whose hive pin or needs the hive cannot meet, and `ack_wait_ms` for an unanswered,
   held or busy one (see [Launch failure limits](#launch-failure-limits)).
@@ -2228,7 +2245,7 @@ and its detector with it. `legacy-spawn-events-coverage` is now a retired id in 
 
 | Symptom | Check |
 |---|---|
-| An `urgent` task waits while `normal` tasks of the same lane start | Its offer is queued behind offers from earlier passes, or it was handed back. Read the hub `readiness` line: `placed=0` with `offers` above zero means every offer was already queued, or the bus dropped a repeat inside its dedupe window. |
+| An `urgent` task waits while `normal` tasks of the same lane start | It was handed back by a hive that cannot take it, or the hub has made no pass since its rank changed. Read the hub `readiness` line: `placed=0` with `offers` above zero means every offer was already queued, or the bus dropped a repeat inside its dedupe window. |
 | A focused task starts after a task of a later focus record | The later task has a better rank band; the band decides before the focus position. |
 | A task on the critical chain does not start first at `delegate` or `full` autonomy | Offers ignore the chain guard band. Raise the task's rank, or focus it, before its next offer. |
 | A task outside the focus is offered while the focus has open work | It is a Doctor fix phase task, or a focused task waits on it. Read its `phase`, and the `depends_on` and `parked_on` of the focused tasks. |
@@ -3819,8 +3836,8 @@ has no invite and gets them from `agentihooks hive root-bus`; see
 
 ## Workstation fallback
 
-When no UI hive fits, because none is live, or the live ones lack the repo, or lack both a slot and the interactive
-login for the master's harness (a slot alone for a [backend seat](#backend-master-seats)), the hive controller
+When no UI hive fits, because none is live, or the live ones lack the repo, or have no open stored login for a Claude
+master (see [Backend master seats](#backend-master-seats)) or no Codex slot for a Codex one, the hive controller
 leaves the master to the workstation herdr server. It does the same when the hive runtime is disabled on the
 controller. When the controller's own herdr server answers, the controller spawns the master there. Otherwise it
 refuses the launch with "the workstation hive spawns master work" followed by the placement reason, and the tick
@@ -3832,7 +3849,8 @@ The refusal carries the master placement wait reason after the colon:
 |---|---|---|
 | `no live hive takes master` | No hive that takes `master` is live: the UI hive's heartbeat is over ninety seconds old, it is draining, or it excludes `master`, and every headless hive excludes it too. | Start or restart `agentihooks hive run` on the UI hive, end its drain, or remove `master` from its `excluded` list. |
 | `no hive for master lists the repo <repo>` | Hives take `master`, but none lists the swarm's repo, under any checkout path or the same remote origin. | Clone the repo on the UI hive; its next heartbeat lists it. See [Matching a repo across machines](#matching-a-repo-across-machines). |
-| `no hive for master advertises a claude slot` | A hive takes `master` and lists the repo, but holds neither the native Claude interactive login nor a Claude subscription or api slot whose account has a free seat and is not closed. For a backend seat (`master-2@<id>` and up) the native login does not count, so only such a slot fits. | Log the UI hive in with `claude` (front door only), or give it a `AH_CC_TOKEN_<slug>` with quota left; `agentihooks hive show <hive>` lists `interactive` and `slots`. |
+| `no open hive offers a master a claude ai login slot with quota left; sign one in on a hive with agentihooks claude login --master` | Hives take `master` and list the repo, but none has an open stored claude ai login. Each login at the master floor is named after it. A worker token does not count. | Run `agentihooks claude login --master` on the UI hive; `agentihooks hive show <hive>` lists `master_logins`. |
+| `no hive for master advertises a codex slot; the master lane is set to codex and takes no other account` | No such hive has a Codex slot whose account has a free seat and is not closed. | Give the UI hive a Codex account with quota left, or change the harness of the master lane. |
 
 For example, a swarm on the workstation `desk` and one Anton pod, where the operator cloned the repo only on the
 pod:
@@ -3860,7 +3878,7 @@ master waiting on the UI hive's reason, and the controller refuses it with the w
 the headless hive.
 
 The `master-headless` health finding marks a master record placed on a headless hive before this rule. The
-`master-fallback-auth` finding marks a master that wanted its interactive login and runs on another route, so phone
+`master-fallback-auth` finding marks a front door whose record names another route than its claude ai login, so phone
 access through Remote Control is lost.
 
 Placement runs at every master launch, so the successor after the next handoff goes back to the best UI hive that
@@ -5108,6 +5126,10 @@ It takes every key the agentihooks env files define (`.env` and each `*.env` in 
 the environment does not hold is skipped. It leaves out account tokens, which the accounts records carry,
 `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values that are host paths and values that name localhost, a
 loopback, unspecified or link local address, naming each with its reason. It adds the bundle origin as `hive bundle-origin` does and keeps the record's other keys.
+
+A name listed in `profiles/_base/env.retired.json` is a setting no code reads any more. Setup leaves it out with the
+reason retired and takes it out of the record, so no hive gets it back. `hive compare` accepts none of these names: a
+machine that still carries one shows as different until `agentihooks init` or `agentihooks update` has run there.
 
 It also takes the names in `HOME_SETTINGS` of `scripts/hive/setup.py` from the `.env` file of the home folder: the
 agent settings a hive reads that sit outside the agentihooks folder. The value comes from that file, never from the

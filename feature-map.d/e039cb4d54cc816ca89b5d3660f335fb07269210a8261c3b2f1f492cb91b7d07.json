@@ -2,7 +2,7 @@
   "id": "fleet-master-login-reservation",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-gate-workers",
-  "behaviour": "Fleet worker routes and capacity follow the live master account reservation at seventy percent weekly quota left, keeping the wider declared-login hold when live seats cannot be read. Masters retain their own route.",
+  "behaviour": "Fleet worker routes and capacity follow the live master account reservation at seventy percent weekly quota left, keeping the wider declared-login hold when live seats cannot be read. A Claude master takes no token seat of a pod at all.",
   "seam": "FleetAccounts and AccountRoute.seats",
   "rules": [
     "fleet-accounts-without-slot-gate"
@@ -11,7 +11,7 @@
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_rows_match_the_quota_hooks_reserved_ceiling",
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_worker_choice_falls_through_reserved_claude_to_codex_or_names_its_refusal",
     "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback",
-    "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane"
+    "tests/test_swarm_v2_approved_accounts.py::test_fleet_launch_picker_seats_neither_a_worker_nor_a_claude_master_on_the_reserved_account"
   ],
   "semgrep_rule": "feature-worker-master-slot-gate"
 }

@@ -19,7 +19,14 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
+    - name: Key the graded commit
+      id: key
+      uses: ./.github/actions/input-key
+      with:
+        job: docs
+        environment: commit=${{ github.sha }}
     - name: Select docs build
+      if: steps.key.outputs.hit != 'true'
       id: docs
       env:
         BASE: ${{ fromJSON(inputs.context).base }}
@@ -46,3 +53,8 @@ runs:
           --env INPUT_FUTURE --env INPUT_VERBOSE \
           --env INPUT_BUILD_REVISION --env INPUT_TOKEN \
           ghcr.io/actions/jekyll-build-pages:v1.0.13
+    - name: Save the passed input key
+      if: steps.key.outputs.hit == 'false' && steps.docs.outputs.build == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      uses: ./.github/actions/input-key/save
+      with:
+        key: ${{ steps.key.outputs.key }}

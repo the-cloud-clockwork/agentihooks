@@ -145,9 +145,13 @@ from `/proc` by `hooks/context/account_sessions.py`, among those with quota left
 (none under 5% of its week). A hive worker instead runs to
 `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
 only once its week is exhausted, read alike by the hub admission and the hive
-spawn. `hooks/context/quota_policy.py` is pure code
-deciding HANDOFF / WAIT / STOP / PUSH from the session's statusline quota and the
-router cache; STOP and WAIT are alerts injected at PreToolUse and never block a tool. `init-agent --handoff` runs
+spawn. Every Claude master runs on a stored claude ai login, never on a pool token
+(`scripts/front_door_route.py`), and keeps the current slot until 98% of its week is
+used. Workers stop on the account of a live master at 70% of the week left
+(`scripts/routing/reservation.py`). No five hour window gates anything.
+`hooks/context/quota_policy.py` is pure code
+deciding HANDOFF / STOP / PUSH from the session's statusline quota and the
+router cache; STOP is an alert injected at PreToolUse and never blocks a tool. `init-agent --handoff` runs
 the handoff and marks the old session `handed_off`. Register the real agent PID
 (`agent_pid()`), never `os.getppid()` — that is the hook's short-lived shell.
 `AGENTIHOOKS_QUOTA_POOL=false` skips this whole router for the harness's bare login or API key.

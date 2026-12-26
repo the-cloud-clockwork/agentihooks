@@ -10,6 +10,7 @@ import pytest
 
 from hooks.context import conditions, refusal_trace
 from hooks.hook_manager import BlockAction
+from scripts import trace_cli
 from scripts.trace_cli import main as trace
 
 pytestmark = [pytest.mark.unit]
@@ -20,7 +21,10 @@ GUARD = {"file": "pre-bash.guard.sh", "path": "/x/pre-bash.guard.sh"}
 
 
 @pytest.fixture(autouse=True)
-def event() -> None:
+def event(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import hook_process
+
+    monkeypatch.setattr(hook_process, "active", True)
     refusal_trace.begin(dict(PAYLOAD))
 
 
@@ -248,3 +252,70 @@ def test_trace_refusals_keeps_only_the_last_hours(capsys: pytest.CaptureFixture[
     assert trace(["refusals", "--hours", "1"]) == 0
     [line] = capsys.readouterr().out.splitlines()
     assert line.startswith("test_refusal_trace._guard_refuses\t1\t")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_deny_at_the_start_step_is_not_a_refusal() -> None:
+    payload = {"session_id": SID, "hook_event_name": "SessionStart"}
+    refused = conditions.merge("start", payload, [(GUARD, {"returncode": 2, "stderr": "no"})])
+    assert refused.decisions == ["deny"]
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_post_deny_the_target_can_rewrite_is_still_a_refusal() -> None:
+    refused = conditions.merge("post", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    assert refused.decisions == ["deny"]
+    [row] = _rows()
+    assert (row["guard"], row["step"]) == ("condition pre-bash.guard.sh", "post")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_post_deny_the_target_cannot_rewrite_is_not_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    refused = conditions.merge("post", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    assert refused.decisions == ["deny"]
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_an_ask_a_target_cannot_honor_is_recorded_by_its_condition_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    answer = json.dumps({"decision": "ask", "reason": "confirm with the operator"})
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 0, "stdout": answer})])
+    assert refused.decision == "ask"
+    [row] = _rows()
+    assert (row["guard"], row["text"]) == ("condition pre-bash.guard.sh", "confirm with the operator")
+    refusal_trace.block("PreToolUse", _blocked())
+    assert [r["guard"] for r in _rows()] == ["condition pre-bash.guard.sh"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_an_ask_a_target_honors_is_not_a_refusal() -> None:
+    answer = json.dumps({"decision": "ask", "reason": "confirm with the operator"})
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 0, "stdout": answer})])
+    assert refused.decision == "ask"
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_refusal_outside_a_hook_process_is_not_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import hook_process
+
+    monkeypatch.setattr(hook_process, "active", False)
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    assert refused.decisions == ["deny"]
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_trace_refusals_help_names_the_verb_and_that_hours_zero_keeps_every_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert "refusals" in trace_cli.VERBS
+    with pytest.raises(SystemExit):
+        trace(["refusals", "--help"])
+    out = capsys.readouterr().out
+    assert "each guard that refused" in out.lower()
+    assert "every row still kept" in out
+    assert "14 days" in out

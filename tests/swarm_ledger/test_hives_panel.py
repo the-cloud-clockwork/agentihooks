@@ -167,6 +167,37 @@ def test_a_failed_read_says_the_hives_could_not_be_read(browser):
         page.context.close()
 
 
+class LateHivesPage(HivesPage):
+    """A page whose first ``held`` reads of the hives are never answered."""
+
+    def __init__(self, browser: Any, held: int) -> None:
+        self.held, self.asked = held, 0
+        super().__init__(browser, status(), 1920)
+
+    def route(self, route: Any, html: str) -> Any:
+        if "/api/v1/hives" in route.request.url:
+            self.asked += 1
+            if self.asked <= self.held:
+                return None
+        return super().route(route, html)
+
+
+@pytest.mark.feature("hives-read-ends")
+@pytest.mark.parametrize(("held", "asked"), [(0, 1), (1, 2)])
+@pytest.mark.browser
+def test_the_hives_are_asked_for_once_more_only_when_the_first_answer_is_late(
+    browser: Any, held: int, asked: int
+) -> None:
+    page = LateHivesPage(browser, held)
+    try:
+        page.tab.locator("#swarm-hives tr#hive-desk").wait_for(timeout=3000)
+        page.tab.wait_for_timeout(1500)
+        assert page.asked == asked
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
 @pytest.mark.browser
 def test_the_quota_header_has_only_its_title_and_refresh_control(hives_page):
     page = hives_page()

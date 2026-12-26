@@ -20,7 +20,7 @@ from scripts.swarm import stale_nudge
 from scripts.swarm.delivery import envelope as delivery_envelope
 
 if TYPE_CHECKING:
-    from redis.client import Pipeline
+    from scripts.inbox.record_client import StorePipeline
 
 STOPPED = "stopped"
 REFUSED = "refused"
@@ -141,7 +141,7 @@ class Transport:
 
         transact(self.bindings.redis, update)
 
-    def require(self, pipe: Pipeline | None = None) -> TransportRecord:
+    def require(self, pipe: StorePipeline | None = None) -> TransportRecord:
         from scripts.codex_session.binding import EXITED, FAILED, STOOD_DOWN
 
         store = self.bindings.store

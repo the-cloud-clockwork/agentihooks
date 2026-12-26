@@ -14,7 +14,7 @@
     "tests/tick/steps/test_master_revive.py::test_the_revive_target_is_the_callers_paired_master_or_any_seat_for_the_operator",
     "tests/tick/steps/test_master_revive.py::test_the_revive_command_refuses_a_caller_that_is_not_a_slave_or_the_operator",
     "tests/tick/steps/test_master_revive.py::test_the_revive_command_revives_the_paired_master_and_prints_the_actions",
-    "tests/tick/steps/test_master_revive.py::test_the_revive_command_prints_that_nothing_ran_when_the_tick_lock_is_held",
+    "tests/tick/steps/test_master_revive.py::test_the_revive_command_names_the_next_pass_when_the_tick_lock_is_held",
     "tests/tick/steps/test_master_revive.py::test_revive_master_takes_the_budget_and_respawns_the_seat_under_the_tick_lock",
     "tests/tick/steps/test_master_revive.py::test_respawn_seat_fills_an_empty_numbered_seat_and_leaves_a_taken_one",
     "tests/tick/steps/test_master_revive.py::test_respawn_seat_drops_the_gone_front_door_master_and_forces_its_launch",
@@ -22,6 +22,6 @@
     "tests/tick/steps/test_master_revive.py::test_a_refused_alert_is_raised_on_the_next_pass_and_a_refused_close_is_retried",
     "tests/tick/steps/test_master_revive.py::test_a_pass_with_no_ledger_client_keeps_the_raise_and_the_close_pending",
     "tests/tick/steps/test_master_revive.py::test_a_revive_outside_the_tick_pass_keeps_every_saved_phase_owner",
-    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_on_the_leading_host_respawns_at_once_and_blames_the_lock_only_when_it_is_held"
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_revive_on_the_leading_host_respawns_at_once"
   ]
 }

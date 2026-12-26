@@ -23,7 +23,7 @@ def client(url: str) -> Any:
         atexit.register(bus.close)
         return Answering(bus, BUCKET, LOGIN_BUCKET)
 
-    return StoreClient(None, records)
+    return StoreClient(records)
 
 
 @contextmanager
@@ -39,7 +39,7 @@ def served(folder: Path) -> Iterator[tuple[Any, str]]:
             records = Answering(bus, BUCKET, LOGIN_BUCKET)
             records.provision()
             records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-            yield StoreClient(None, lambda: records), url
+            yield StoreClient(lambda: records), url
         finally:
             bus.close()
 

@@ -1,0 +1,14 @@
+{
+  "id": "progress-email-check-any-machine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-progress-mail-check-any-machine",
+  "behaviour": "The timer of the operator's progress email names no folder of one computer. Its text runs the due check of the email skill in the session's own home with the repository's name, so every computer writes the same text, and an older text, or a timer made by hand on that schedule, is replaced by one. A fresh session check, progress-email-check-any-machine, runs the installed text against the loaded skill in a home folder of another name and needs its yes and its no, and the skill to give the timer that same text.",
+  "seam": "scripts.swarm.seat_crons.ensure, the payload of the progress email cron",
+  "tests": [
+    "tests/swarm/test_seat_crons.py::test_every_computer_writes_one_email_check_and_replaces_one_that_names_a_folder",
+    "tests/swarm/test_progress_email_any_machine_check.py::test_the_check_passes_only_when_the_loaded_due_check_answers",
+    "tests/swarm/test_progress_email_any_machine_check.py::test_the_check_fails_once_the_timer_runs_another_file_or_no_command",
+    "tests/swarm/test_progress_email_any_machine_check.py::test_the_check_fails_once_the_skill_gives_the_timer_another_text",
+    "tests/swarm/test_progress_email_any_machine_check.py::test_the_check_fails_without_a_bundle"
+  ]
+}

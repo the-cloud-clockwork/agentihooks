@@ -222,10 +222,10 @@ def test_a_step_at_one_cron_minute_never_rests(recording: Any) -> None:
 def test_a_step_end_storage_failure_is_reported(capsys: pytest.CaptureFixture[str]) -> None:
     from unittest.mock import patch
 
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     store = Store()
-    with patch.object(store.redis, "hset", side_effect=ConnectionError("private connection details")):
+    with patch.object(store.redis, "hset", side_effect=StoreGone("private connection details")):
         timing.step_ended(store, "sw", "wide", BASE_S)
     assert (
         capsys.readouterr().err

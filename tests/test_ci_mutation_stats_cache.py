@@ -1240,24 +1240,66 @@ def test_each_batch_is_stored_before_the_next_one_is_collected(
     cache = tmp_path / "cache"
     broken = True
     with pytest.raises(SystemExit, match="1"):
-        stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+        stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, stats_cache.Batches(2))
     assert calls == [files[:2], files[2:4], files[4:]]
     assert len(list(cache.glob("*.index"))) == 4
 
     broken = False
     calls.clear()
-    records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+    records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, stats_cache.Batches(2))
     assert calls == [files[4:]]
     assert {test for record in records for test in record["tests"]["m.x_first"]} == {f"{p}::test_sample" for p in files}
 
     monkeypatch.setattr(stats_cache, "SAVE_SECONDS", -1.0)
     capsys.readouterr()
     calls.clear()
-    assert len(stats_cache.collect_cached_stats(root, tmp_path / "late", {}, files, [], collect, 2)) == 3
+    assert (
+        len(stats_cache.collect_cached_stats(root, tmp_path / "late", {}, files, [], collect, stats_cache.Batches(2)))
+        == 3
+    )
     out = capsys.readouterr().out
     assert len(calls) == 3
     assert not list((tmp_path / "late").glob("*.index"))
     assert (out.count("save stopped at"), out.count("phase: test run"), out.count("phase: cache save")) == (1, 1, 1)
+
+    unbound = stats_cache.Batches(2, seconds=float("inf"))
+    stats_cache.collect_cached_stats(root, tmp_path / "unbound", {}, files, [], collect, unbound)
+    assert "save stopped at" not in capsys.readouterr().out
+    assert len(list((tmp_path / "unbound").glob("*.index"))) == len(files)
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+@pytest.mark.parametrize("red", [False, True])
+def test_batches_that_end_in_another_order_are_stored_and_answered_in_file_order(tmp_path: Path, red: bool) -> None:
+    import json
+
+    from scripts.ci_mutation import stats_cache
+
+    root = tmp_path / "repo"
+    files = [f"tests/test_{name}.py" for name in "abcde"]
+    _repository(root, {path: "def test_sample():\n    pass\n" for path in files})
+
+    def collect(chosen: list[str]) -> list[dict[str, Any]]:
+        ids = [f"{path}::test_sample" for path in chosen]
+        status = int(red and files[2] in chosen)
+        return [{"status": status, "tests": {"m.x_first": ids}, "durations": dict.fromkeys(ids, 1.0), "cpu": 2.0}]
+
+    def backwards(collect: Any, batches: list[list[str]]) -> Any:
+        assert batches == [files[:2], files[2:4], files[4:]]
+        return ((index, collect(batches[index])) for index in (2, 1, 0))
+
+    cache = tmp_path / "cache"
+    batches = stats_cache.Batches(2, backwards)
+    if red:
+        with pytest.raises(SystemExit, match="1"):
+            stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, batches)
+    else:
+        records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, batches)
+        assert [test for record in records for test in record["durations"]] == [
+            f"{path}::test_sample" for path in files
+        ]
+    stored = {test for path in cache.glob("*.json") for test in json.loads(path.read_text())["durations"]}
+    assert stored == {f"{path}::test_sample" for path in files if not red or path not in files[2:4]}
 
 
 def test_a_selected_test_id_keeps_its_own_tests_and_recollects_when_its_file_changes(tmp_path):
@@ -2346,9 +2388,9 @@ def test_collected_stats_are_capped_before_the_cache_is_saved(tmp_path, monkeypa
 def test_merged_stats_presence_check_handles_missing_empty_and_nested_caches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import yaml
+    from tests import mutation_run
 
-    workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
+    workflow = mutation_run.workflow()
     check = next(
         step["run"]
         for step in workflow["jobs"]["mutation-shard"]["steps"]

@@ -43,7 +43,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     )
     monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
     monkeypatch.setattr(RedisStore, "config", lambda self, slug: SimpleNamespace(claude_model="sonnet"))
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: SimpleNamespace())
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: SimpleNamespace())
     monkeypatch.setattr("scripts.swarm.store.connect", lambda env: RedisStore(SimpleNamespace()))
     monkeypatch.setattr(default_models, "model", lambda config, harness: "sonnet")
     monkeypatch.setattr(account_slots, "execute", lambda harness, found, env, invoke, **kw: invoke(dict(env)))
@@ -54,6 +54,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(claude_ai, "_front", lambda *args: (dict(environment), account, 1))
     monkeypatch.setattr(claude_ai.front_door_route, "check", lambda *args: False)
     monkeypatch.setattr(login, "prepare_launch", lambda *args: (tmp_path, account))
+    monkeypatch.setattr(claude_ai, "session", login.child)
     monkeypatch.setattr(login, "trust_launch_folder", lambda *args: None)
     monkeypatch.setattr(login, "_token_lock", lambda *args: nullcontext())
     decision = quota.RouteDecision(quota.Credential("AH_CC_TOKEN_fixture", "fixture-value"), result, "cached")
@@ -300,8 +301,7 @@ def test_unnamed_subagents_keep_parent_model_inheritance(
 def test_swarm_fallback_survives_separate_and_unavailable_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], settings: str, expected: str
 ) -> None:
-    from redis.exceptions import ConnectionError
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
     from tests.store_double import StoreDouble
 
@@ -318,7 +318,7 @@ def test_swarm_fallback_survives_separate_and_unavailable_settings(
         quota.QuotaWindow(100, int(time.time() + 3600)),
     )
     monkeypatch.setattr(quota, "cached_observations", lambda **kwargs: [(time.time(), result)])
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: general)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: general)
     monkeypatch.setattr(store, "redis_client", lambda env: swarm)
     swarm.hset(
         RedisStore(swarm).key("fixture", "config"),
@@ -334,10 +334,10 @@ def test_swarm_fallback_survives_separate_and_unavailable_settings(
     if settings == "unavailable":
 
         def unavailable(*args: Any) -> Any:
-            raise ConnectionError("store unavailable")
+            raise StoreGone("store unavailable")
 
         monkeypatch.setattr(store, "redis_client", unavailable)
-        monkeypatch.setattr("hooks._redis.get_redis", unavailable)
+        monkeypatch.setattr("scripts.swarm.store.shared_client", unavailable)
     elif settings == "missing":
         swarm.flushall()
     elif settings == "no-answer":
@@ -371,7 +371,7 @@ def test_eligible_fable_never_needs_swarm_settings(monkeypatch: pytest.MonkeyPat
         raise AssertionError("eligible launch read settings")
 
     monkeypatch.setattr(store, "redis_client", unavailable)
-    monkeypatch.setattr("hooks._redis.get_redis", unavailable)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", unavailable)
     args = ["--model", "fable", "--resume"]
     assert (
         quota.model_launch_args(args, "fixture", {"CLAUDE_CONFIG_DIR": str(tmp_path), "AGENTIHOOKS_SWARM": "fixture"})

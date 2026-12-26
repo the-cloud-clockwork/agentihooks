@@ -1,4 +1,6 @@
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -7,7 +9,19 @@ from .config import QueuePolicy
 from .envelope import Envelope
 
 SERVE_WAITED_MS: ContextVar[int] = ContextVar("serve_waited_ms", default=0)
+CALLS_UNTIL: ContextVar[float] = ContextVar("calls_until", default=float("inf"))
 NO_RESPONDERS = "no responders for"
+
+
+@contextmanager
+def calls_within(seconds: float) -> Generator[None, None, None]:
+    """Gives all bus calls this thread makes inside one deadline to share, never later than the one around it; a call
+    past it is refused unsent."""
+    token = CALLS_UNTIL.set(min(CALLS_UNTIL.get(), time.monotonic() + seconds))
+    try:
+        yield
+    finally:
+        CALLS_UNTIL.reset(token)
 
 
 class StateConflict(Exception):
@@ -72,13 +86,22 @@ class EventLog(Protocol):
 
 @runtime_checkable
 class WorkQueue(Protocol):
-    def offer(self, event: Envelope) -> bool: ...
+    def offer(self, event: Envelope, copy: str = "") -> bool:
+        """Queues ``event`` unless its message id came inside the dedupe window; that id is ``copy``, as ``recall``
+        named it, or the event's own."""
+        ...
 
     def take(self, timeout_ms: int) -> Delivery | None: ...
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
-        """Removes every offer still on the queue, taken but unsettled or not, that ``stale`` names and returns how
-        many it removed."""
+        """Removes every offer still on the queue, taken but unsettled or not, that ``stale`` names, asked last offer
+        first, and returns how many it removed."""
+        ...
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        """Removes every offer ``moving`` names, asked last offer first with whether a consumer has taken the offer,
+        to be offered again. Returns by the id of each removed offer the message id its copy goes out under, which the
+        dedupe window has not seen, or an empty one when a consumer had taken it, so the window still guards it."""
         ...
 
     def release(self, delivery: Delivery, delay_ms: int) -> None:

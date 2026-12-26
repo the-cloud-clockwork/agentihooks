@@ -1,3 +1,4 @@
+import json
 from typing import Any
 from unittest.mock import Mock
 
@@ -133,7 +134,7 @@ def test_a_sweep_that_took_a_full_page_goes_on_in_the_next_pass(
 def test_a_sweep_that_failed_is_tried_again_in_the_next_pass(
     store: InboxStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     ended(store, close(store))
     at = after_life()
@@ -273,10 +274,37 @@ def _given(first: int, last: int) -> Sooner:
     return Sooner(first, last, 600)
 
 
-def _all(redis: Any) -> dict[str, Any]:
-    from scripts.inbox.records_move import read_page
+_KIND_READ: dict[str, Any] = {
+    "string": lambda redis, key: redis.get(key),
+    "hash": lambda redis, key: redis.hgetall(key),
+    "list": lambda redis, key: redis.lrange(key, 0, -1),
+    "set": lambda redis, key: sorted(redis.smembers(key)),
+    "zset": lambda redis, key: redis.zrange(key, 0, -1, withscores=True),
+    "stream": lambda redis, key: redis.xrange(key),
+}
 
-    return read_page(redis, redis.keys("*"))
+
+def _all(redis: Any) -> dict[str, tuple[str, Any, int]]:
+    """Every key's type, value and expiry, for before and after comparisons that must see a TTL move as a change."""
+    found: dict[str, tuple[str, Any, int]] = {}
+    for key in redis.keys("*"):
+        kind = redis.type(key)
+        if kind != "none":
+            found[key] = (kind, _KIND_READ[kind](redis, key), max(redis.pexpiretime(key), 0))
+    return found
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_without_options_counts_and_writes_nothing(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _old(store, close(store))
+    before = _all(store.redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: store.redis)
+    assert closed_life.main([]) == 0
+    counted = json.loads(capsys.readouterr().out)
+    assert counted == {closed_life.OLD: 1, closed_life.RECENT: 0, closed_life.ENDS: 0, closed_life.OPEN: 0}
+    assert _all(store.redis) == before
 
 
 @pytest.mark.feature("inbox-closed-life")

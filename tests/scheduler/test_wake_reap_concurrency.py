@@ -17,14 +17,14 @@ from scripts.scheduler.wake_reap import WakeReaper, live_keys
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture(params=[True, False])
-def owner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, Any]:
-    import fakeredis
+@pytest.fixture
+def owner(monkeypatch: pytest.MonkeyPatch) -> tuple[Scheduler, Any]:
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "cloud")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "member")
     monkeypatch.setattr(lease, "Thread", Mock())
-    client = fakeredis.FakeRedis(decode_responses=request.param)
+    client = StoreDouble()
     return Scheduler(RedisStateStore(client, "scheduler-member"), machine="automation"), client
 
 
@@ -128,10 +128,9 @@ def test_idle_wakes_referenced_by_live_timers_write_no_lease(owner: tuple[Schedu
 async def test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs(
     owner: tuple[Scheduler, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: str
 ) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.events.redis_state import WRITE_TRIES
     from scripts.scheduler import service
+    from scripts.storage.errors import Changed
 
     scheduler, client = owner
     key = scheduler.key("wake:orphan")
@@ -149,7 +148,7 @@ async def test_busy_or_conflicted_idle_cleanup_still_collects_completed_runs(
         deleting = any(command[0] in ("EVAL", b"EVAL", "UNLINK", b"UNLINK") for command, _ in pipe.command_stack)
         if blocked and failure == "conflict" and deleting:
             attempts.append(1)
-            raise WatchError("scheduler state changed")
+            raise Changed("scheduler state changed")
         return execute(pipe, *args, **kwargs)
 
     def once() -> int:

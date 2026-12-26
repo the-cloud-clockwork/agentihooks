@@ -262,11 +262,15 @@ def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
 
 
 def late_read_forms(grader: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """Return today's workflows, the same with the late read before the summing step, and that job's steps."""
+    """Return the workflows with no late read, the same with it before the summing step, and that job's steps."""
     base = ci_wiring.load(ROOT)
+    job = base["test.yml"]["jobs"]["gate-required"]
+    [aggregate] = [step for step in job["steps"] if step.get("name") == "Require every gate to succeed"]
+    aggregate["env"]["NEEDS"] = "${{ toJSON(needs) }}"
+    job["steps"] = [aggregate]
     head = copy.deepcopy(base)
     job = head["test.yml"]["jobs"]["gate-required"]
-    [aggregate] = [step for step in job["steps"] if step.get("name") == "Require every gate to succeed"]
+    [aggregate] = job["steps"]
     aggregate["env"]["NEEDS"] = "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
     job["steps"] = [*grader["_lab_refresh_steps"](), aggregate]
     return base, head, job["steps"]
@@ -277,6 +281,14 @@ def protected_problems(grader: dict[str, Any], base: dict[str, Any], head: dict[
     config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
     return grader["grade"](base, config, head, config, actors)
+
+
+@pytest.mark.feature("lab-gate-reads-late-grades")
+def test_the_gate_reads_the_lab_grades_again_before_it_sums_up() -> None:
+    [*late, aggregate] = ci_wiring.load(ROOT)["test.yml"]["jobs"]["gate-required"]["steps"]
+    assert late == announced_grader()["_lab_refresh_steps"]()
+    assert aggregate["name"] == "Require every gate to succeed"
+    assert aggregate["env"]["NEEDS"] == "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
 
 
 @pytest.mark.feature("lab-gate-reads-late-grades")
@@ -304,10 +316,12 @@ def test_the_announced_grader_admits_the_late_read_on_a_gate_run() -> None:
         (5, "env", {"NEEDS": "${{ toJSON(needs) }}"}),
     ],
 )
-def test_the_announced_grader_refuses_an_altered_late_read(step: int, field: str, value: object) -> None:
+def test_the_announced_grader_refuses_an_altered_late_read(
+    step: int, field: str, value: str | dict[str, object]
+) -> None:
     grader = announced_grader()
     base, head, steps = late_read_forms(grader)
-    steps[step][field] = value
+    steps[step][field] = value if isinstance(value, str) else {**steps[step][field], **value}
     assert protected_problems(grader, base, head)
 
 

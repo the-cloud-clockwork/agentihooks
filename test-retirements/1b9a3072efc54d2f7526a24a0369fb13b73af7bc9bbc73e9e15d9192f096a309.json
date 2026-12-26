@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_cheap_fail_fast.py::test_selection_cancels_with_a_write_token_minted_only_after_its_check_fails": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

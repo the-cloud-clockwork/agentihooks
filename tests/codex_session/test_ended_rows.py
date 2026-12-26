@@ -40,17 +40,17 @@ DAY_MS = 86_400_000
 IDLE = Mock(live_names=Mock(return_value=set[str]()))
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def bindings(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Iterator[BindingStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     def made(client: Any) -> BindingStore:
         saved = RedisStore(client)
         saved.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
         return BindingStore(saved)
 
-    if request.param == "redis":
-        yield made(fakeredis.FakeRedis(decode_responses=True))
+    if request.param == "memory":
+        yield made(StoreDouble())
         return
     with running(tmp_path_factory.mktemp("rows") / "nats") as url, opened(url, "rows") as records:
         yield made(records)
@@ -105,7 +105,7 @@ def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: 
 def test_a_drop_stands_when_its_row_cannot_be_deleted_and_the_tick_deletes_it(
     bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     raised = {"ConnectionError": RedisConnectionError, "InboxContention": InboxContention}[error]
     agent = listed(bindings, "eng-1")

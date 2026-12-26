@@ -144,8 +144,9 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - The tick tells the master what agents do, through inbox items on the
   wake ladder: each agent follow-up, question, blocked task and done task; a
   follow-up still undecided after 15 minutes (the operator's Priorities at 30);
-  each new health finding; each phase it ticks because all its tasks are done,
-  or reopens for a task that is not. It tells an engineer when its task sits in
+  each new health finding; the phases it ticks because all their tasks are done,
+  in one item ten minutes after the first closed; each phase it reopens for a
+  task that is not. It tells an engineer when its task sits in
   pr 10 minutes after the merge (the master at 20), or its pull request closed
   unmerged or sat red with no push for 20 minutes. A follow-up or question
   item already decided on the ledger closes itself before a wake; a task item
@@ -332,6 +333,10 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
   to the eligible account with the fewest live sessions.
   When no account is eligible, no session starts. `--route <slug>` forces one
   account.
+- **Masters:** Every Claude master runs on a stored claude ai login, never on a
+  token, and keeps the current slot until 98% of its week is used.
+- **Workers:** they stop on the account of a live master at 70% of the week left;
+  a forced `--route` there is refused too.
 - **Status:** `agentihooks balance` shows `SESSIONS` per account from a
   live process scan; `agentihooks balance --current` names this session's
   account.
@@ -345,21 +350,16 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
 
 | Directive | Fires when | Do |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98%, or 5h used ≥ 99% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
-| `QUOTA WAIT` | 5h used ≥ 99%, the week has ≥ 10% left, and no other account qualifies | In a swarm, run the given `agentihooks swarm <slug> wait <minutes> --reason "quota reset at <time>"`, at most 60 minutes, repeating until reset. Outside a swarm, run the given `agentihooks timer add --at <time> --session <session id> <prompt>`. Both keep the two minute reset buffer. Tell the operator when work resumes, stop |
-| `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing" |
+| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
+| `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` |
 | `QUOTA PUSH` | The operator said "keep pushing" | Continue on this account until 100% |
 
-A handoff target needs ≥ 20% routing left, measured on both windows, so an
-account with a fresh 5h window but a spent week does not qualify. With no such
-target, the least-used account (≥ 5% left) still takes a weekly handoff; on a
-5-hour limit it does so only when this account's week has under 10% left,
-otherwise the session waits for the reset. At least 2 accounts are needed for
-any handoff. `QUOTA STOP`
-and `QUOTA WAIT` are alerts and never block a tool; a session that handed
-off is blocked from further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
-`AGENTIHOOKS_HANDOFF_5H_PCT`, `AGENTIHOOKS_HANDOFF_MIN_LEFT`,
-`AGENTIHOOKS_WAIT_MIN_WEEK_LEFT`; `QUOTA_POLICY_ENABLED=false` turns it off.
+The five hour window decides nothing. A handoff target needs ≥ 20% of its week
+left; with no such target, the least-used account (≥ 5% left) still takes the
+handoff. At least 2 accounts are needed for any handoff. `QUOTA STOP` is an
+alert and never blocks a tool; a session that handed off is blocked from
+further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
+`AGENTIHOOKS_HANDOFF_MIN_LEFT`; `QUOTA_POLICY_ENABLED=false` turns it off.
 
 ## Enforcements
 

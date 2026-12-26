@@ -481,6 +481,27 @@ def test_b_other_tools_record_no_search_observation(world, monkeypatch, tool):
     assert metrics.events(grant) == []
 
 
+@pytest.mark.feature("brain-proxy-session-parity")
+@pytest.mark.parametrize(
+    ("tool", "counted"),
+    [
+        ("kb_search", 1),
+        ("kb_brief", 1),
+        ("brain_search_arcs", 1),
+        ("brain_feed", 0),
+        ("status", 0),
+        ("refresh", 0),
+    ],
+)
+def test_a_brain_search_through_the_shared_server_is_counted_as_one_through_the_direct_server(
+    world: tuple, monkeypatch: pytest.MonkeyPatch, tool: str, counted: int
+) -> None:
+    metrics, grant, _, _, _, _ = world
+    name = f"mcp__agentihooks__brain_{tool}"
+    post_tool_use(monkeypatch, {"session_id": grant.principal, "tool_name": name, "tool_response": "result"})
+    assert [row["purpose"] for row in metrics.events(grant)] == ["search"] * counted
+
+
 def test_a_search_reads_tool_output_when_the_target_sends_no_tool_response(world, monkeypatch):
     metrics, grant, _, _, _, _ = world
     post_tool_use(

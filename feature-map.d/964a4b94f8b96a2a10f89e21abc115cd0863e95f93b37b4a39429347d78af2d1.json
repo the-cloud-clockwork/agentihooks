@@ -1,0 +1,14 @@
+{
+  "id": "ci-select-public-docs-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3110",
+  "behaviour": "A changed file the public docs name check scans selects that check on a pull request and on a push to dev, so a private name turns its own round red. The check is no reason to drop the whole suite or the fixed set a change would otherwise run.",
+  "seam": "scripts.ci_select.decide and scripts.ci_select.short_tests",
+  "tests": [
+    "tests/test_ci_select.py::test_a_short_run_of_a_changed_public_page_takes_the_name_check",
+    "tests/test_ci_select.py::test_a_changed_public_page_adds_only_the_name_check_to_a_selection",
+    "tests/test_ci_select.py::test_the_name_check_replaces_neither_the_whole_suite_nor_the_fixed_set",
+    "tests/test_ci_select.py::test_the_selector_knows_every_root_the_name_check_scans",
+    "tests/test_ci_select.py::test_the_registered_check_fails_once_a_page_selects_no_check_or_every_file_does"
+  ]
+}

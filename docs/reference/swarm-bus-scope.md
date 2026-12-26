@@ -117,6 +117,7 @@ edit its marker.
 | `AGENTIHOOKS_BUS_SCOPED=1` | `hive invite` and `hive join`, when the grant is scoped | Routes every queue, dead letter and event call to the swarm's own streams; state is reached through `for_swarm(<swarm>)`, and the root bus opens no state bucket |
 | `AGENTIHOOKS_BUS_BIND=1` | hive members | Binds existing streams and consumers instead of creating them; members hold no stream create grant |
 | `AGENTIHOOKS_BUS_REPLICAS` | the hub, on a NATS cluster | Creates every stream and bucket at this replica count (default 1) and raises existing streams below it in place at start, never lowering one |
+| `AGENTIHOOKS_BUS_COPIED_STORES` | the hub and every process that creates a state store, on a cluster of three servers or more | Creates the named state stores, such as `inbox,names`, with three replicas (default none); one that exists keeps its count, and queues, events, records and restores ignore the list |
 
 The hub reads the same variables. Set `AGENTIHOOKS_BUS_SCOPED=1` on the hub, without `AGENTIHOOKS_BUS_BIND`, once
 any member is scoped: it then creates each swarm's streams and reads the legacy ones beside them. Without it the hub
@@ -189,12 +190,18 @@ value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`.
 patterns. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
 Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
-buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.
+buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint
-on that of the login keys too, so the record client reads up to 500 keys in one request and lists records without a
-consumer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
+on that of the login keys too, so the record client reads keys in direct requests and lists records without a
+consumer. A plain read names at most eight records beside the gate in one request, and a read of everything below a
+name lists the names at the leader and reads them by name the same way: a server answers one request inside one hold
+of the stream and loads the block of each record it names there, so 64 records at 60 ms a block held every other
+reader and writer 3.9 seconds in one request and one second in requests of eight. Twelve such requests of a connection
+are under way at once, each answer ending at 1 MiB. Only a read that must be of one
+moment names up to 500 keys in one request, and a hook, which asks the leader once, still reads what lies below a
+name in one answer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
 until `agentihooks hive refresh` runs on that hive and its hive service restarts; it reads keys one by one and lists
 records through a consumer. With several filters such a consumer makes the server search the rest of the stream in one
 hold of its lock, once the bucket holds over a million names, and every other read of it waits meanwhile.

@@ -60,12 +60,14 @@ CONFTEST = "conftest.py"
 PYPROJECT = "pyproject.toml"
 # Only the full suite ran these checks, so a new or edited test module could pass its own tier and fail the queue.
 SUITE_SPEED = "tests/test_suite_speed.py"
-REDIS_DOUBLE_GATE = "tests/test_redis_double_gate.py"
-STORE_DOUBLES = ("fakeredis", "store_double")
+NO_REDIS_CLIENT = "tests/test_no_redis_client.py"
+STORE_DOUBLES = ("store_double",)
 # The manifest names its locked tests through a constant, so neither file name selects its agreement check.
 LOCKED_CHECK = f"{TESTS}/test_locked_tests.py"
 # Only the queue ran these whole tree checks, so a pull request adding, removing or moving a file passed its own tier.
 TREE_CHECKS = (f"{TESTS}/test_codeowners.py", f"{TESTS}/test_ci_pull_request_api.py")
+DOCS_CHECK = f"{TESTS}/test_docs_sanity.py"
+PUBLIC_DOCS = ("docs", "evidence", "changelog.d", "README.md")
 TICK_CATALOGUE = f"{TESTS}/test_docs_tick.py"
 TICK_STEPS = "scripts/tick/steps/"
 # Stored test seconds per leg up to the leg limit; a larger selection shares the legs and each runs longer.
@@ -234,8 +236,14 @@ def selected_tests(
     if tests and (root / TICK_CATALOGUE).is_file() and any(path.startswith(TICK_STEPS) for path in changed):
         tests.add(TICK_CATALOGUE)
     if tests and (any(is_test(path) for path in changed) or any(_names_a_double(root / path) for path in tests)):
-        tests |= {path for path in (SUITE_SPEED, REDIS_DOUBLE_GATE) if (root / path).is_file()}
+        tests |= {path for path in (SUITE_SPEED, NO_REDIS_CLIENT) if (root / path).is_file()}
     return tests
+
+
+def docs_check(root: Path, changed: list[str]) -> set[str]:
+    """The public docs name check when a changed file lies under a root it scans."""
+    scanned = any(path.partition("/")[0] in PUBLIC_DOCS for path in changed)
+    return {DOCS_CHECK} if scanned and (root / DOCS_CHECK).is_file() else set()
 
 
 def file_seconds(durations: dict[str, float], files: set[str]) -> dict[str, float]:
@@ -335,8 +343,11 @@ def decide(
     if needs_full_suite(changed, pyproject):
         return FULL, []
     tests = selected_tests(root, changed, tree_reshaped, manifest)
+    if not tests and not all(is_doc(path) for path in changed):
+        return FULL, []
+    tests |= docs_check(root, changed)
     if not tests:
-        return (NONE if all(is_doc(path) for path in changed) else FULL), []
+        return NONE, []
     return SELECTED, legs_for(root, tests, durations, limit)
 
 
@@ -347,7 +358,7 @@ def short_tests(
     tests = selected_tests(root, changed, tree_reshaped, manifest)
     if whole or not tests and not all(is_doc(path) for path in changed):
         tests.update(path for path in SHORT_TESTS if (root / path).is_file())
-    return tests
+    return tests | docs_check(root, changed)
 
 
 def main(argv: list[str] | None = None) -> int:

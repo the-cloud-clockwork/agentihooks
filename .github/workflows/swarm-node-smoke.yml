@@ -50,6 +50,18 @@ jobs:
           name: swarm-worker-image-${{ matrix.proof }}
           path: ${{ runner.temp }}/worker-image-evidence
           retention-days: 7
+      - name: Prove the remote terminal inside the worker image
+        if: ${{ !cancelled() && matrix.proof == 'startup' }}
+        env:
+          WORKER_IMAGE: ${{ env.WORKER_PROVEN_IMAGE }}
+        run: bash tests/integration/herdr_remote/run_in_worker_image.sh "$WORKER_IMAGE" "$RUNNER_TEMP/worker-terminal-evidence"
+      - uses: ./.github/actions/retry-upload
+        if: ${{ always() && matrix.proof == 'startup' }}
+        with:
+          after-cancel: true
+          name: swarm-worker-terminal-evidence
+          path: ${{ runner.temp }}/worker-terminal-evidence
+          retention-days: 7
       - name: Prove worker probes against isolated containers
         if: ${{ !cancelled() && matrix.proof == 'startup' }}
         env:

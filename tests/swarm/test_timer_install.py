@@ -623,13 +623,12 @@ def test_schedule_registers_the_tick_and_starts_the_scheduler_runner(monkeypatch
 
 
 def test_schedule_reports_a_redis_failure_and_starts_no_runner(monkeypatch, capsys):
-    from redis.exceptions import ConnectionError
-
     from scripts.scheduler import service
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import scheduled_tick, store
 
     def refuse(scheduler):
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     started = []
     monkeypatch.setattr(store, "redis_client", lambda: "redis")
@@ -638,8 +637,7 @@ def test_schedule_reports_a_redis_failure_and_starts_no_runner(monkeypatch, caps
     assert real_schedule("the proof") is False
     assert started == []
     assert (
-        capsys.readouterr().err
-        == "the scheduled swarm tick could not be registered for the proof: ConnectionError: down\n"
+        capsys.readouterr().err == "the scheduled swarm tick could not be registered for the proof: StoreGone: down\n"
     )
 
 
@@ -719,10 +717,10 @@ def test_ensure_restores_a_retired_tick_timer_while_delivery_fails(tmp_path, mon
 
 
 def test_an_unreadable_delivery_keeps_the_tick_timer(tmp_path, monkeypatch, capsys):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     def down():
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     monkeypatch.setattr(timer, "undelivered", down)
     (tmp_path / "agentihooks-swarm.timer").write_text(TICK_TIMER)
@@ -731,7 +729,7 @@ def test_an_unreadable_delivery_keeps_the_tick_timer(tmp_path, monkeypatch, caps
     assert (tmp_path / "agentihooks-swarm.timer").exists()
     assert not [argv for argv, _ in calls if "disable" in argv]
     assert capsys.readouterr().err == (
-        "the agentihooks-swarm timer stays: the swarm tick delivery could not be read: ConnectionError: down\n"
+        "the agentihooks-swarm timer stays: the swarm tick delivery could not be read: StoreGone: down\n"
     )
 
 
@@ -805,10 +803,10 @@ def test_guard_restores_the_tick_timer_once_delivery_goes_stale(tmp_path, monkey
 
 
 def test_guard_restores_the_tick_timer_when_delivery_cannot_be_read(tmp_path, monkeypatch):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     def down():
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     ensured = []
     monkeypatch.setattr(timer, "supervise", lambda: True)
@@ -830,10 +828,9 @@ def test_supervise_starts_the_scheduler_with_the_swarm_redis(monkeypatch):
 
 def _supervisor(monkeypatch, record, order, drained=True):
     from scripts.scheduler import service
-    from scripts.swarm.store import redis_url
 
     def swarm(environ):
-        assert environ["AGENTIHOOKS_SWARM_REDIS_URL"] == redis_url(os.environ)
+        assert environ == dict(os.environ)
         return environ
 
     monkeypatch.setattr(service, "holder", lambda environ: swarm(environ) and record)
@@ -995,12 +992,11 @@ def test_guard_keeps_the_timer_while_a_tick_runs_in_its_service(tmp_path, monkey
 
 
 def test_guard_keeps_the_timer_when_the_delivery_cannot_be_read(tmp_path, monkeypatch):
-    from redis.exceptions import ConnectionError
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
 
     def down():
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     _supervisor(monkeypatch, CURRENT, [])
     monkeypatch.setattr(store, "redis_client", down)

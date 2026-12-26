@@ -1,0 +1,14 @@
+{
+  "id": "semgrep-jobs-fetch-head-and-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rule-scan-checkout-lighter",
+  "behaviour": "The Semgrep scan, gates and charts jobs fetch the whole history of the head and, where that history does not hold it, the base, so their merge base stays the same without every other branch and tag; a base that cannot be read fails the job.",
+  "seam": "the checkout and base fetch steps of the jobs scan, gates and charts in .github/workflows/semgrep.yml, the fetch executed against a temporary origin",
+  "tests": [
+    "tests/test_ci_semgrep_base_fetch.py::test_each_job_that_reads_the_base_fetches_the_head_history_then_the_base",
+    "tests/test_ci_semgrep_base_fetch.py::test_a_base_in_the_history_of_the_head_needs_no_download",
+    "tests/test_ci_semgrep_base_fetch.py::test_a_base_outside_the_history_of_the_head_is_fetched_with_its_merge_base",
+    "tests/test_ci_semgrep_base_fetch.py::test_a_failed_download_of_the_base_is_tried_again",
+    "tests/test_ci_semgrep_base_fetch.py::test_a_base_nobody_can_read_fails_the_job"
+  ]
+}

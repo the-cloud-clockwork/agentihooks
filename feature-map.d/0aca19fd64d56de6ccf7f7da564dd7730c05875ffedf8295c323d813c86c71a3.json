@@ -6,7 +6,6 @@
   "tests": [
     "tests/swarm/health/test_night_watch_step_nats.py::test_the_state_is_swapped_only_while_it_still_reads_as_expected",
     "tests/swarm/health/test_night_watch_step_nats.py::test_only_one_of_several_racing_takes_gets_the_respawn",
-    "tests/swarm/health/test_night_watch_step_nats.py::test_a_respawn_is_taken_on_plain_redis_where_nats_is_not_installed",
     "tests/swarm/health/test_night_watch_step_nats.py::test_the_night_watch_tests_hold_on_records"
   ]
 }

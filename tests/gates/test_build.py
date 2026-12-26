@@ -573,7 +573,7 @@ class TestSerenaRepositoryAreas:
 class TestSerenaRepositoryWithoutRedis:
     @pytest.fixture(autouse=True)
     def no_redis(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+        monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
 
     @staticmethod
     def admits(tmp_path: Path, cwd: Path, path: str, session: str, agent: str = "") -> bool:

@@ -10,12 +10,14 @@ import ast
 import hashlib
 import io
 import json
+import posixpath
 import re
 import statistics
 import subprocess
 import sys
 import tokenize
-from pathlib import Path
+from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import yaml
@@ -29,6 +31,28 @@ GLOBAL_FILES = {
     ".github/test-constraints.txt",
 }
 GLOBAL_PREFIXES = (".github/", ".test_durations")
+WORKFLOWS = ".github/workflows/"
+TESTS = f"{WORKFLOWS}test.yml"
+SESSION = ".github/coverage/coverage.ini"
+EXAMPLES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
+UNIT_JOBS = ("unit", "unit-rerun", "unit-selected", "split", "collect")
+NAMED = re.compile(r"\.github/[\w.-][\w./-]*")
+WHOLE = re.compile(r'(?<!== ")\.github/?(?![\w./-])')
+SHELL = re.compile(r"(?<![\w./-])(?:\./)?(\w[\w./-]*\.sh)\b")
+SELF = r"(?:GITHUB_ACTION_PATH|action_path|dirname|BASH_SOURCE|__file__|\$0)"
+BESIDE = re.compile(SELF)
+COMPUTED = re.compile(rf"{SELF}[^\n]*/[\"']?[$*?{{\[]")
+CLIMBS = re.compile(rf"{SELF}[^\n]*(?:\.\.|parent)")
+
+Change = tuple[str, str | None, str | None]
+
+
+class Changes(list[Change]):
+    """The changed files of a diff, with the files under .github the unit test jobs use, None when unread."""
+
+    def __init__(self, items: Iterable[Change] = (), executed: frozenset[str] | None = None) -> None:
+        super().__init__(items)
+        self.executed = executed
 
 
 def _spans(tree: ast.AST) -> list[tuple[int, int, int, str]]:
@@ -129,13 +153,15 @@ def _test_id(context: str) -> str:
     return context.rsplit("|", 1)[0]
 
 
-def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, list[int]]]]:
+def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, list[int]]], set[str]]:
+    """Return the units and the lines each test ran, and the functions that ran outside any test, while modules loaded."""
     from coverage import CoverageData
 
     data = CoverageData(basename=str(coverage_file))
     data.read()
     executed: dict[str, set[str]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
+    loading: set[str] = set()
     for measured in sorted(data.measured_files()):
         path = Path(measured)
         relative = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
@@ -147,17 +173,21 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
             by_line = {}
         for line, contexts in data.contexts_by_lineno(measured).items():
             unit = f"{relative}::{by_line.get(line, MODULE)}"
+            if "" in contexts and line in by_line:
+                loading.add(unit)
             for context in filter(None, contexts):
                 test = _test_id(context)
                 executed.setdefault(test, set()).add(unit)
                 lines.setdefault(test, {}).setdefault(relative, []).append(line)
-    return executed, {
-        test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()
-    }
+    return (
+        executed,
+        {test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()},
+        loading,
+    )
 
 
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
-    executed, lines = _executed(coverage_file, root)
+    executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
     index = {name: number for number, name in enumerate(units)}
     tests: dict[str, dict[str, Any]] = {
@@ -180,6 +210,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "commit": commit,
         "environment": environment,
         "units": units,
+        "loading": sorted(loading),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -247,12 +278,111 @@ def _show(repo: Path, revision: str, path: str) -> str | None:
     return shown.stdout.decode("utf-8", "replace") if shown.returncode == 0 else None
 
 
-def changes(repo: Path, base: str, head: str) -> list[tuple[str, str | None, str | None]]:
+def producers(*workflows: dict[str, Any]) -> set[str]:
+    """Return the jobs the unit tests run in or need, over the jobs of each workflow given."""
+    pending, found = list[str](UNIT_JOBS), set[str]()
+    while pending:
+        name = pending.pop()
+        if name in found:
+            continue
+        found.add(name)
+        for jobs in workflows:
+            needs = jobs.get(name, {}).get("needs", [])
+            pending.extend([needs] if isinstance(needs, str) else needs)
+    return found
+
+
+def _judged_jobs(workflow: dict[str, Any]) -> dict[str, Any]:
+    jobs = workflow["jobs"]
+    if not isinstance(jobs, dict) or not all(isinstance(jobs[name], dict) for name in ("unit", "split")):
+        raise TypeError("the workflow has no unit and split job")
+    return cast(dict[str, Any], jobs)
+
+
+def _strings(value: object, key: str = "") -> Iterator[tuple[bool, str]]:
+    """Yield each text of a parsed workflow or action with whether a uses key holds it. Checked out paths are left
+    out, since a checkout runs nothing."""
+    if isinstance(value, dict):
+        for name, item in cast(dict[str, object], value).items():
+            if name != "sparse-checkout":
+                yield from _strings(item, name)
+    elif isinstance(value, list):
+        for item in cast(list[object], value):
+            yield from _strings(item, key)
+    elif isinstance(value, str):
+        yield key == "uses", value
+
+
+def _file_strings(path: str, text: str) -> list[tuple[bool, str]]:
+    if path.endswith((".yml", ".yaml")):
+        return list(_strings(yaml.safe_load(text)))
+    return [(False, "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#")))]
+
+
+def _named(text: str, uses: bool, tree: set[str]) -> set[str]:
+    """Return the files a text names: a script, a used action or workflow, and for a folder or a path that ends in a
+    variable or a pattern every file it can mean."""
+    found = tree.intersection(SHELL.findall(text))
+    for match in NAMED.finditer(text):
+        name = posixpath.normpath(match[0].rstrip("."))
+        if name.startswith(WORKFLOWS) and not uses:
+            continue
+        action = tree.intersection((f"{name}/action.yml", f"{name}/action.yaml")) if uses else set[str]()
+        if action:
+            found |= action
+        elif name in tree and text[match.end() : match.end() + 1] not in tuple("$*?[{"):
+            found.add(name)
+        else:
+            found.update(path for path in tree if path.startswith(name))
+    return found
+
+
+def _beside(source: str, text: str, tree: set[str]) -> set[str]:
+    """Return the files in the source's folder that its text names, or all of them when it reaches one by a name it
+    computes."""
+    folder = source[: source.rfind("/") + 1]
+    near = {path for path in tree if path.startswith(folder) and path != source}
+    named = {path for path in near if path.rsplit("/", 1)[-1] in text}
+    return near if COMPUTED.search(text) or BESIDE.search(text) and not named else named
+
+
+def _used(repo: Path, revision: str) -> frozenset[str] | None:
+    """Return the files the jobs the unit tests need use at a revision, None when that cannot be decided."""
+    try:
+        workflow = yaml.safe_load(_show(repo, revision, TESTS) or "")
+        jobs = _judged_jobs(workflow)
+        tree = set(_git(repo, "ls-tree", "-rz", "--name-only", "--full-tree", revision).split("\0")) - {""}
+        started = [workflow.get("env"), workflow.get("defaults"), *(jobs.get(name) for name in producers(jobs))]
+        pending = [("", *found) for found in _strings(started)]
+        used = set[str]()
+        while pending:
+            source, uses, text = pending.pop()
+            inside = source.startswith(".github/")
+            if WHOLE.search(text) or inside and CLIMBS.search(text):
+                return None
+            for path in (_named(text, uses, tree) | (_beside(source, text, tree) if inside else set[str]())) - used:
+                used.add(path)
+                pending.extend((path, *found) for found in _file_strings(path, cast(str, _show(repo, revision, path))))
+    except (TypeError, KeyError, AttributeError, yaml.YAMLError):
+        return None
+    return frozenset(used)
+
+
+def _executed_files(repo: Path, base: str, head: str, paths: list[str]) -> frozenset[str]:
+    """Return the files the unit test jobs use at either commit, every changed file under .github when undecided."""
+    changed = frozenset(path for path in paths if path.startswith(".github/"))
+    if not changed:
+        return changed
+    before, after = (_used(repo, revision) for revision in (base, head))
+    return changed if before is None or after is None else before | after
+
+
+def changes(repo: Path, base: str, head: str) -> Changes:
     paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
-    _git(repo, "diff", "--no-renames", "--numstat", base, head, "--", "*.py")
-    found: list[tuple[str, str | None, str | None]] = []
+    _git(repo, "diff", "--no-renames", "--numstat", base, head, "--", "*.py", ".github")
+    found = Changes(executed=_executed_files(repo, base, head, paths))
     for path in paths:
-        if path.endswith(".py"):
+        if path.endswith(".py") or path.startswith(".github/"):
             found.append((path, _show(repo, base, path), _show(repo, head, path)))
         else:
             found.append((path, None, None))
@@ -265,43 +395,89 @@ def _global(path: str) -> bool:
     return path.endswith(".py") and not path.startswith(MEASURED + ("tests/",))
 
 
+def global_change(repo: Path, base: str, head: str) -> str | None:
+    try:
+        paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
+        executed = _executed_files(repo, base, head, paths)
+    except subprocess.SubprocessError:
+        return None
+    for path in filter(_global, paths):
+        judged = path.startswith(WORKFLOWS)
+        old, new = (_show(repo, revision, path) if judged else None for revision in (base, head))
+        if global_input(path, old, new, 2, executed):
+            return path
+    return None
+
+
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:
     try:
         before, after = (yaml.safe_load(text) for text in (old, new))  # pyright: ignore[reportArgumentType]
-        for workflow in (before, after):
-            jobs = workflow["jobs"]
-            if not isinstance(jobs, dict) or not all(isinstance(jobs[name], dict) for name in ("unit", "split")):
-                return True
-        pending = ["unit", "unit-selected"]
-        producers: set[str] = set()
-        while pending:
-            name = pending.pop()
-            if name in producers:
-                continue
-            producers.add(name)
-            for workflow in (before, after):
-                job = workflow["jobs"].get(name, {})
-                needs = job.get("needs", [])
-                pending.extend([needs] if isinstance(needs, str) else needs)
+        jobs, moved = _judged_jobs(before), _judged_jobs(after)
         return any(before.get(key) != after.get(key) for key in ("env", "defaults")) or any(
-            before["jobs"].get(name) != after["jobs"].get(name) for name in producers
+            jobs.get(name) != moved.get(name) for name in producers(jobs, moved)
         )
     except (TypeError, KeyError, AttributeError, yaml.YAMLError):
         return True
 
 
-def global_input(path: str, old: str | None, new: str | None, version: int | None) -> bool:
-    if path.startswith(".github/workflows/") and not path.endswith(".py") and version == 2:
-        return path == ".github/workflows/test.yml" and workflow_execution_changed(old, new)
+def global_input(
+    path: str, old: str | None, new: str | None, version: int | None, executed: frozenset[str] | None = None
+) -> bool:
+    if version == 2 and path not in GLOBAL_FILES:
+        if path.startswith(EXAMPLES):
+            return False
+        if path.startswith(WORKFLOWS):
+            if not path.endswith(".py"):
+                return path in (executed or ()) or path == TESTS and workflow_execution_changed(old, new)
+        elif path.startswith(".github/") and executed is not None:
+            return path in executed
     return _global(path)
 
 
-def invalidated(
-    manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]]
-) -> tuple[set[str], str | None]:
+def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
+    """Return the test modules where a test read the path or, for one that appeared or went, any file like it. The
+    whole module counts, since a cached helper's read is recorded for its first caller only."""
+    like = ".github/" if path.startswith(".github/") else ".semgrep"
+    named: dict[int, bool] = {}
+    modules: set[str] = set()
+    for test, found in tests.items():
+        for files in (found["files"], found.get("outside", ())):
+            if id(files) not in named:
+                named[id(files)] = path in files or (
+                    moved and any(name.startswith(like) and name != SESSION for name in files)
+                )
+            if named[id(files)]:
+                modules.add(test.split("::", 1)[0])
+    return modules
+
+
+def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
+    """Return the names each folder of a revision holds, by the folder's name as a record writes it."""
+    held: dict[str, set[str]] = {}
+    for path in _git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", revision).split("\0"):
+        for entry in (PurePosixPath(path), *PurePosixPath(path).parents[:-1]) if path else ():
+            held.setdefault(f"{entry.parent}/", set()).add(entry.name)
+    return held
+
+
+def relisted(manifest: dict[str, Any], repo: Path, head: str) -> set[str]:
+    """Return the tests that listed a folder which holds other names at head than at the record's commit."""
+    tests: dict[str, dict[str, Any]] = manifest["tests"]
+    listed = {
+        name for files in {tuple(found["files"]) for found in tests.values()} for name in files if name[-1:] == "/"
+    }
+    if not listed:
+        return set()
+    before, after = _entries(repo, manifest["commit"]), _entries(repo, head)
+    moved = {folder for folder in listed if before.get(folder) != after.get(folder)}
+    return {test for test, found in tests.items() if not moved.isdisjoint(found["files"])}
+
+
+def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
     tests = manifest["tests"]
+    executed = changed.executed if isinstance(changed, Changes) else None
     for path, old, new in changed:
-        if global_input(path, old, new, manifest.get("version")):
+        if global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
     units = affected_units(manifest["units"], changed)
     hit: set[str] = set()
@@ -319,7 +495,10 @@ def invalidated(
             else:
                 hit.update(tests)
             continue
-        if path.startswith(("tests/", ".github/workflows/")):
+        if path.startswith((".github/", *EXAMPLES)):
+            modules = _reader_modules(tests, path, old is None or new is None)
+            hit.update(test for test in tests if test.split("::", 1)[0] in modules)
+        if path.startswith(("tests/", ".github/", *EXAMPLES)):
             source_changed = True
     for test, found in tests.items():
         if (source_changed and found["escapes"]) or units.intersection(found["units"]):
@@ -348,8 +527,17 @@ def node(test: str) -> str:
     return re.sub(r"@[^\[\]]*$", "", test)
 
 
-def plan(manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], run: str) -> dict[str, Any]:
+def plan(
+    manifest: dict[str, Any],
+    changed: list[tuple[str, str | None, str | None]],
+    run: str,
+    readers: Callable[[], set[str]] = set,
+) -> dict[str, Any]:
+    """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which is
+    asked only when no global file already invalidates every test."""
     hit, cause = invalidated(manifest, changed)
+    if cause is None:
+        hit |= readers()
     reused = sorted({node(test) for test in manifest["tests"] if test not in hit})
     return {"run": run, "commit": manifest["commit"], "global": cause, "invalidated": len(hit), "tests": reused}
 

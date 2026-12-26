@@ -59,7 +59,7 @@ def live():
     legacy_page.paths(SLUG, core)[0].write_text(page)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.gates.talk.Budget._marks", return_value=None),
         patch.object(api_service, "relay_to_inbox", return_value=None),
         patch.object(api_service, "doctor_phrase", return_value=None),
@@ -344,7 +344,7 @@ def test_an_operator_launched_name_is_refused_an_item_claim(launched):
 
 
 def test_the_claim_check_lets_the_claim_through_when_redis_is_down():
-    from redis import ConnectionError as Down
+    from scripts.storage.errors import StoreGone as Down
 
     def down():
         raise Down("no redis")

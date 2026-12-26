@@ -67,7 +67,6 @@ def test_live_capture_reads_nats_records_without_redis(
     output = tmp_path / "snapshot.json"
     with (
         without_redis(client, url, monkeypatch),
-        patch("redis.Redis.execute_command", side_effect=AssertionError("Redis contacted")),
         patch.object(JetStreamContext, "publish", side_effect=AssertionError("published")),
     ):
         assert work_ledger.main(["snapshot", "--swarm", "drill", "--out", str(output)]) == 0

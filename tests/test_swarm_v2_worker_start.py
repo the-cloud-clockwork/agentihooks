@@ -51,7 +51,7 @@ ANSWER = {
     "task_generation": 1,
     "controller_epoch": 2,
     "owner_identity": "engineer@fixture",
-    "lease_deadline_ms": int(time.time() * 1000) + 600_000,
+    "lease_deadline_ms": 0,
     "grant_id": AUTHORITY["grant_id"],
     "registered_at": "2026-10-11T00:00:00Z",
 }

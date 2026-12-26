@@ -1,0 +1,22 @@
+rules:
+  - id: feature-master-session-linked-folder
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A master login folder holds the login and nothing of the profile. A master's session reads a linked folder of
+      its own, built by claude_ai.session from the profile its launch reads. Copy nothing into the login folder, and
+      write its files through _write, which replaces a file whole so a session sharing the slot never reads half of one.
+    patterns:
+      - pattern-either:
+          - pattern: shutil.copytree(...)
+          - pattern: shutil.copyfile(...)
+          - pattern: shutil.copy(...)
+          - pattern: shutil.copy2(...)
+          - pattern: $PATH.write_text(json.dumps(...), ...)
+      - pattern-not-inside: |
+          def _write(...):
+              ...
+    paths:
+      include:
+        - /scripts/master_claude_login.py
+        - '*.test.py'

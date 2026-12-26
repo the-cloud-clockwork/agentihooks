@@ -4,11 +4,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from scripts.ci_mutation.evidence import main, stage
+from tests import mutation_run
 
-_ROOT = Path(__file__).resolve().parents[1]
 _INPUTS = (
     "hooks/subject.py",
     "scripts/tool.py",
@@ -133,7 +132,7 @@ def test_command_line_uses_the_statistics_failure_upload_selection(tmp_path: Pat
 @pytest.mark.parametrize("job", ["mutation-plan", "mutation-stats"])
 @pytest.mark.feature("mutation-stats-failure-upload-set")
 def test_both_statistics_failure_uploads_use_the_trimmed_evidence_set(job: str) -> None:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = mutation_run.workflow()
     steps = workflow["jobs"][job]["steps"]
     upload_index = next(index for index, step in enumerate(steps) if step.get("name") == "Upload stats evidence")
     prepare = steps[upload_index - 1]
@@ -150,7 +149,7 @@ def test_both_statistics_failure_uploads_use_the_trimmed_evidence_set(job: str) 
 
 @pytest.mark.feature("mutation-stats-failure-upload-set")
 def test_successful_statistics_and_shard_evidence_keep_their_existing_upload_sets() -> None:
-    workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
+    workflow = mutation_run.workflow()
     for job, name in (
         ("mutation-plan", "Upload the mutation stats parts"),
         ("mutation-stats", "Upload mutation stats part"),
@@ -170,7 +169,7 @@ def test_successful_statistics_and_shard_evidence_keep_their_existing_upload_set
 
 
 def _shard_uploads() -> tuple[dict[str, dict[str, Any]], str]:
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     uploads = {
         step["with"]["name"].replace("${{ matrix.shard }}", "0"): step
         for step in jobs["mutation-shard"]["steps"]

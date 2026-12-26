@@ -7,7 +7,7 @@ rules:
       Drain further batches until a short fetch or the intake deadline, then reach release and admission.
     paths:
       include:
-        - /scripts/ci_lab/scheduler.py
+        - /scripts/ci_lab/inbox.py
         - lab-intake-single-batch.py
     patterns:
       - pattern-inside: |

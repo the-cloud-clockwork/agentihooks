@@ -8,6 +8,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -16,6 +17,19 @@ from scripts.swarm_ledger import ledger_link, server_lifetime
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "scripts/swarm_ledger/ledger_server.py"
+START_WAIT_S = 30
+
+
+def start_command(folder: Path) -> Path:
+    """The server's start command with the start wait of these tests, under the file name the run owner looks past."""
+    folder.mkdir()
+    command = folder / SERVER.name
+    command.write_text(
+        "from scripts.swarm_ledger import ledger_server\n"
+        f"ledger_server.SERVER_WAIT = {START_WAIT_S}\n"
+        "ledger_server.main()\n"
+    )
+    return command
 
 
 def running(pid):
@@ -62,17 +76,17 @@ def test_detached_server_stops_when_its_run_ends(tmp_path, ending, explicit_owne
         + "else: subprocess.Popen([sys.executable, sys.argv[1], sys.argv[3]])\n"
         "while not os.path.exists(sys.argv[2]): time.sleep(0.01)\n"
     )
-    run = subprocess.Popen([sys.executable, "-c", script, str(SERVER), str(tmp_path / "end"), mode], env=env)
+    command = start_command(tmp_path / "start") if mode == "--ensure" else SERVER
+    run = subprocess.Popen([sys.executable, "-c", script, str(command), str(tmp_path / "end"), mode], env=env)
     pid = None
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + START_WAIT_S
         while not ((tmp_path / ".server.pid").exists() and (tmp_path / ".server.pid").stat().st_size):
             assert run.poll() is None
             assert time.monotonic() < deadline
             time.sleep(0.01)
         pid = int((tmp_path / ".server.pid").read_text())
         assert running(pid)
-        deadline = time.monotonic() + 10
         while ledger_link.serving(timeout=0.1, url=f"http://127.0.0.1:{port}") != str(tmp_path):
             assert run.poll() is None
             assert time.monotonic() < deadline
@@ -112,7 +126,7 @@ def test_detached_server_cleanup_accepts_a_process_reaped_after_the_running_chec
     kill.assert_called_once_with(42, signal.SIGTERM)
 
 
-def test_detached_server_stop_deadline_excludes_startup_after_pid_publication(tmp_path, monkeypatch, ledger_port):
+def pause_publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: int = 0, after: int = 0) -> None:
     startup = tmp_path / "startup"
     startup.mkdir()
     (startup / "sitecustomize.py").write_text(
@@ -120,21 +134,36 @@ def test_detached_server_stop_deadline_excludes_startup_after_pid_publication(tm
         "from pathlib import Path\n"
         "write_text = Path.write_text\n"
         "def publish(self, *args, **kwargs):\n"
+        "    published = self.name == '.server.pid'\n"
+        f"    time.sleep({before} if published else 0)\n"
         "    result = write_text(self, *args, **kwargs)\n"
-        "    if self.name == '.server.pid':\n"
+        "    if published:\n"
         "        write_text(self.parent / 'startup-paused', 'yes')\n"
-        "        time.sleep(4)\n"
+        f"        time.sleep({after})\n"
         "    return result\n"
         "Path.write_text = publish\n"
     )
     popen = subprocess.Popen
 
-    def start(*args, **kwargs):
+    def start(*args: Any, **kwargs: Any) -> Any:
         kwargs["env"]["PYTHONPATH"] = os.pathsep.join((str(startup), kwargs["env"]["PYTHONPATH"]))
         return popen(*args, **kwargs)
 
     monkeypatch.setattr(subprocess, "Popen", start)
+
+
+def test_detached_server_stop_deadline_excludes_startup_after_pid_publication(tmp_path, monkeypatch, ledger_port):
+    pause_publication(tmp_path, monkeypatch, after=4)
     test_detached_server_stops_when_its_run_ends(tmp_path, "kill", True, "--serve", ledger_port)
+    assert (tmp_path / "startup-paused").read_text() == "yes"
+
+
+@pytest.mark.parametrize("mode", ["--ensure", "--serve"])
+def test_detached_server_end_is_checked_after_a_start_slowed_by_a_loaded_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, ledger_port: int
+) -> None:
+    pause_publication(tmp_path, monkeypatch, before=11)
+    test_detached_server_stops_when_its_run_ends(tmp_path, "terminate", False, mode, ledger_port)
     assert (tmp_path / "startup-paused").read_text() == "yes"
 
 

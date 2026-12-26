@@ -9,6 +9,8 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
+from scripts import ci_jobs
+from scripts.ci_budget import GATE
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import FINISHED, WORKFLOW
 from scripts.swarm.store import PREFIX
@@ -17,13 +19,17 @@ if TYPE_CHECKING:
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.store import RedisStore, SwarmConfig
 
-ENDPOINT = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
+ENDPOINTS = tuple(
+    f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status={conclusion}&per_page=20"
+    for conclusion in sorted(FINISHED)
+)
 GRADED_JQ = (
     'head_sha: (((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)'
 )
 JQ = f".workflow_runs[] | {{id, conclusion, {GRADED_JQ}, html_url}} | @json"
 REOPENED = "Dev Tests passed again after the red run that blocked this task, so the swarm reopened it."
 BESIDE = (
+    "mutation-start",
     "mutation-stats-seed",
     "mutation-plan",
     "mutation-stats",
@@ -33,8 +39,13 @@ BESIDE = (
     "mutation-shard",
     "mutation",
 )
-RED_JOBS = "repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"
-RED_JQ = '.jobs[] | select(.conclusion | IN("success", "skipped", "neutral") | not) | .name'
+RED_JOBS = f"repos/{{{{owner}}}}/{{{{repo}}}}/actions/runs/{{run_id}}/jobs?per_page={ci_jobs.PAGE}"
+PROMOTE_JOB = "promote"
+PROMOTED = "its promote job passed"
+RED_JQ = (
+    '.jobs[] | if (.conclusion | IN("success", "skipped", "neutral") | not) then .name '
+    f'elif .conclusion == "success" and (.name | split(" / ")[0]) == "{PROMOTE_JOB}" then "{PROMOTED}" else empty end'
+)
 READ_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError)
 
 
@@ -42,18 +53,21 @@ def key(slug: str) -> str:
     return ":".join((PREFIX, slug, "dev-red"))
 
 
-def latest(repo_dir: str, run: Callable = subprocess.run) -> dict | None:
-    output = github_reads.rest(
-        "swarm.dev_red",
-        ["api", ENDPOINT, "--jq", JQ],
-        run,
-        **github_reads.location(repo_dir),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    ).stdout
-    runs = [json.loads(line) for line in output.splitlines()]
+def latest(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> dict[str, Any] | None:
+    """The newest finished gate, asked for by conclusion so that skipped and cancelled runs fill no page."""
+    runs: list[dict[str, Any]] = []
+    for endpoint in ENDPOINTS:
+        output = github_reads.rest(
+            "swarm.dev_red",
+            ["api", endpoint, "--jq", JQ],
+            run,
+            **github_reads.location(repo_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        runs += [json.loads(line) for line in output.splitlines()]
     return max((r for r in runs if r["conclusion"] in FINISHED), key=lambda r: r["id"], default=None)
 
 
@@ -66,6 +80,11 @@ def only_beside(red: Iterable[str]) -> bool:
     """Whether at least one job is red and each red one runs beside the release."""
     names = list(red)
     return bool(names) and all(map(beside, names))
+
+
+def released(red: Iterable[str], promoted: bool) -> bool:
+    """Whether the run released: its promote job passed and only the gate summary or jobs beside the release are red."""
+    return promoted and all(name == GATE or beside(name) for name in red)
 
 
 def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subprocess.run) -> bool:
@@ -82,7 +101,9 @@ def passed(repo_dir: str, last: dict[str, Any], run: Callable[..., Any] = subpro
         check=True,
         timeout=60,
     ).stdout
-    return only_beside(output.splitlines())
+    lines = output.splitlines()
+    red = [name for name in lines if name != PROMOTED]
+    return only_beside(red) or released(red, PROMOTED in lines)
 
 
 def failing_run(repo_dir: str, run: Callable = subprocess.run) -> int | None:

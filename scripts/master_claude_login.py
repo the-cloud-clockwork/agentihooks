@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
@@ -16,7 +17,7 @@ from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
-from scripts.profiles import binding
+from scripts.profiles import binding, homes
 from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
 
@@ -30,9 +31,9 @@ CONFIG = ".claude.json"
 ACCOUNT = "oauthAccount"
 GRANT = "claudeAiOauth"
 MANIFESTS = ("claude.sources.json", "claude.mounts.json")
-RUNTIME_SETTINGS = ("modelSettings",)
 RENDERS = "renders.json"
 OWNER = "owner.json"
+LINKED = "linked"
 FAILED = "failed.json"
 LOCK = "owner.lock"
 CREDS = "agentihooks/master-claude-login"
@@ -227,8 +228,15 @@ def _read(path: Path) -> dict:
 
 
 def _write(path: Path, doc: dict) -> None:
-    path.write_text(json.dumps(doc))
-    path.chmod(PRIVATE_FILE)
+    handle, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    os.close(handle)
+    staged = Path(name)
+    try:
+        staged.write_text(json.dumps(doc))
+        staged.chmod(PRIVATE_FILE)
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def _private(target: Path) -> Path | None:
@@ -236,91 +244,44 @@ def _private(target: Path) -> Path | None:
     return path if path.is_file() and not path.is_symlink() else None
 
 
-def build(rendered: Path, report: str | None = None) -> Path:
+def build(rendered: Path) -> Path:
     with _locked(root()) as folder:
-        target = _rebuild(folder, rendered)
-    if report:
-        binding.rehome(Path(report), target)
-    return target
+        return _rebuild(folder, rendered / CONFIG)
 
 
-def _rebuild(folder: Path, rendered: Path, config: Path | None = None) -> Path:
-    target, staging = folder / "claude", folder / "staging"
-    kept = _private(target)
-    grant = kept.read_bytes() if kept else None
+def _rebuild(folder: Path, config: Path) -> Path:
+    target = folder / "claude"
+    target.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
+    _aside(folder, target)
     account = _read(target / CONFIG).get(ACCOUNT)
-    shutil.rmtree(staging, ignore_errors=True)
-    shutil.copytree(
-        rendered,
-        staging,
-        symlinks=True,
-        ignore=lambda found, _: [CREDENTIALS] if Path(found) == rendered else [],
-    )
-    staging.chmod(PRIVATE_DIR)
-    if grant is not None:
-        (staging / CREDENTIALS).write_bytes(grant)
-        (staging / CREDENTIALS).chmod(PRIVATE_FILE)
-    kept_config = {key: value for key, value in _read(config or staging / CONFIG).items() if key != ACCOUNT}
-    _write(staging / CONFIG, {**kept_config, **({ACCOUNT: account} if account else {})})
-    evidence = _read(staging / binding.FILE)
-    (staging / binding.FILE).write_text(json.dumps({**evidence, "home": str(target.resolve())}) + "\n")
-    for name in MANIFESTS:
-        if (rendered.parent / name).is_file():
-            shutil.copyfile(rendered.parent / name, folder / name)
-    shutil.rmtree(target, ignore_errors=True)
-    staging.rename(target)
-    (folder / RENDERS).unlink(missing_ok=True)
+    shared = {key: value for key, value in _read(config).items() if key != ACCOUNT}
+    _write(target / CONFIG, {**shared, **({ACCOUNT: account} if account else {})})
     return target
 
 
-def _rendered_settings(target: Path) -> Path | None:
-    from scripts.profiles import render
+def _aside(folder: Path, target: Path) -> None:
+    own = (CREDENTIALS, CONFIG)
+    extra = [entry for entry in target.iterdir() if entry.is_symlink() or not entry.name.startswith(own)]
+    if extra:
+        aside = folder / f"copy-{time.time_ns()}"
+        aside.mkdir(mode=PRIVATE_DIR)
+        for entry in extra:
+            entry.rename(aside / entry.name)
+    (folder / RENDERS).unlink(missing_ok=True)
 
+
+def slot_profile(target: Path) -> str | None:
     profile = cast("dict[str, object]", _read(target / binding.FILE)).get("profile")
-    rendered = render.profile_dir(*render.split_key(profile)) if isinstance(profile, str) else None
-    return rendered / "claude" / "settings.json" if rendered else None
+    return profile if isinstance(profile, str) else None
 
 
-def refresh_settings() -> list[Path]:
-    """Rewrites each existing master login home's settings from its fresh profile render, keeping the runtime keys, and
-    adds the sub agents the render has and the home lacks."""
-    refreshed: list[Path] = []
-    for number in numbers():
-        path = home(number) / "settings.json"
-        if not path.is_file():
-            continue
-        with _locked(root(number)):
-            source = _rendered_settings(home(number))
-            rendered = cast("dict[str, object]", _read(source)) if source is not None else {}
-            if not path.is_file() or not rendered:
-                continue
-            current = cast("dict[str, object]", _read(path))
-            kept = {key: current[key] for key in RUNTIME_SETTINGS if key in current}
-            staged = path.with_name(".settings.json.staging")
-            staged.write_text(json.dumps({**kept, **rendered}, indent=2) + "\n")
-            staged.replace(path)
-            if source is not None:
-                _add_agents(source.parent / "agents", path.parent / "agents")
-            refreshed.append(path)
-    return refreshed
-
-
-def _add_agents(rendered: Path, held: Path) -> None:
-    held.mkdir(exist_ok=True)
-    for agent in rendered.glob("*.md"):
-        if not (held / agent.name).is_symlink() and not (held / agent.name).exists():
-            (held / agent.name).symlink_to(agent.resolve())
-
-
-def rerender(target: str) -> list[Path]:
-    """Re-renders the target's profile homes, then refreshes every master login home from the claude render."""
+def rendered_home(target: Path) -> Path | None:
+    """The current render of the profile ``target`` was built from, None when it names no profile or that is gone."""
     from scripts.profiles import render
 
-    render.rerender(target)
-    refreshed = refresh_settings() if target == "claude" else []
-    for path in refreshed:
-        print(f"[OK] Refreshed the master login settings in {path.parent}")
-    return refreshed
+    profile = slot_profile(target)
+    rendered = render.profile_dir(*render.split_key(profile)) if profile else None
+    return rendered / "claude" if rendered else None
 
 
 def _adopt() -> None:
@@ -426,8 +387,16 @@ def _drop(folder: Path, name: str, pid: int) -> None:
 
 
 def _claim(
-    folder: Path, name: str, pid: int, alive: Callable[[object], bool], floor: int, alone: bool = False
+    folder: Path,
+    name: str,
+    pid: int,
+    alive: Callable[[object], bool],
+    floor: int,
+    alone: bool = False,
+    linked: bool = False,
 ) -> tuple[int, bool]:
+    """Record ``name`` as a holder of the slot. ``linked`` says its session runs in a folder of its own and reads
+    only the login from the slot's folder; any other holder may be running inside that folder."""
     held = _read(folder / OWNER)
     holders = {owner: found for owner, found in (held.get("holders") or {}).items() if alive(found)}
     others = sorted(owner for owner, found in holders.items() if found != pid)
@@ -438,7 +407,9 @@ def _claim(
     if blocker:
         raise LoginRefused(HELD.format(owner=blocker))
     epoch = max(int(held.get("epoch", 0)), floor) + 1
-    _write(folder / OWNER, {"holders": {**holders, name: pid}, "epoch": epoch, **({"alone": name} if alone else {})})
+    apart = {owner for owner in _linked(held) if owner in holders and owner != name} | ({name} if linked else set())
+    marks = {**({LINKED: sorted(apart)} if apart else {}), **({"alone": name} if alone else {})}
+    _write(folder / OWNER, {"holders": {**holders, name: pid}, "epoch": epoch, **marks})
     return epoch, bool(others)
 
 
@@ -499,13 +470,14 @@ def recover(target: Path, environ: Mapping[str, str]) -> bool:
 
 
 def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
-    from scripts.routing import native_login
+    from scripts.routing import claude_ai, native_login
 
+    session = claude_ai.session(environ, target, found)
     try:
-        native_login.check(child(environ, target), found)
+        native_login.check(session, found)
     except native_login.LoginError:
         return False
-    return not native_login.rejected(child(environ, target), found)
+    return not native_login.rejected(session, found)
 
 
 def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
@@ -543,7 +515,7 @@ def keep(bao: openbao_kv.OpenBao | None, target: Path, epoch: int, number: int |
 
 
 def checkpoint(environ: Mapping[str, str]) -> bool:
-    number = next((found for found in numbers() if environ.get("CLAUDE_CONFIG_DIR") == str(home(found))), None)
+    number = next((found for found in numbers() if environ.get(SELECTORS[1]) == str(home(found))), None)
     if number is None:
         return False
     epoch = int(_read(root(number) / OWNER).get("epoch", 0))
@@ -575,9 +547,7 @@ def keep_current(found: Mapping[str, object]) -> None:
         return
     path = Path(hooks_config.AGENTIHOOKS_HOME) / CURRENT_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    staged = path.with_name(f".{CURRENT_FILE}.{os.getpid()}")
-    _write(staged, dict(found))
-    staged.replace(path)
+    _write(path, dict(found))
 
 
 def current(named: Mapping[int, str], held: Mapping[str, object]) -> int:
@@ -651,12 +621,37 @@ def _take(
             continue
         with _locked(root(number)) as folder:
             try:
-                epoch = _claim(folder, name, os.getpid(), _alive, int(offered[number].get("epoch", 0)))[0]
+                floor = int(offered[number].get("epoch", 0))
+                epoch = _claim(folder, name, os.getpid(), _alive, floor, linked=True)[0]
             except LoginRefused:
                 held.append(f"{named[number] or number} by {', '.join(sorted(holders(folder)))}")
                 continue
         return number, epoch, offered[number]
     raise LoginRefused(ALL_HELD.format(held="; ".join(held)))
+
+
+def _linked(held: Mapping[str, object]) -> list[str]:
+    return cast("list[str]", held.get(LINKED) or [])
+
+
+def _inside(folder: Path, name: str) -> bool:
+    """Whether somebody else may be running inside the slot's folder: a live holder not marked as running in a folder
+    of its own, so a session an older version started there or a login in progress, or, while the slot holds a login,
+    a live process with the slot folder as its config folder, though no record names it."""
+    apart = _linked(cast("dict[str, object]", _read(folder / OWNER)))
+    if any(owner != name and owner not in apart for owner in holders(folder)):
+        return True
+    target = folder / "claude"
+    return _private(target) is not None and target.resolve() in homes.live_homes(homes.PROC)
+
+
+def _unmark(target: Path, name: str) -> None:
+    """Take the linked mark from a holder that is about to log in inside the slot's folder."""
+    with _locked(target.parent) as folder:
+        held = cast("dict[str, object]", _read(folder / OWNER))
+        apart = [owner for owner in _linked(held) if owner != name]
+        rest = {key: value for key, value in held.items() if key != LINKED}
+        _write(folder / OWNER, {**rest, **({LINKED: apart} if apart else {})})
 
 
 def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozenset()) -> tuple[Path, str]:
@@ -670,24 +665,11 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
     number, epoch, copy = _take(name, bao, skip)
     with _locked(root(number)) as folder:
         target = home(number)
-        shared = any(owner != name for owner in holders(folder)) and (target / binding.FILE).is_file()
-        if not shared:
-            target = _rebuild(folder, rendered, config=claude_json(source))
-        renders = folder / f".{RENDERS}.tmp"
-        _write(
-            renders,
-            {
-                **_read(folder / RENDERS),
-                name: {
-                    "chain": profile_chain.rendered_chain(rendered),
-                    "overlays": profile_chain.rendered_overlays(rendered),
-                },
-            },
-        )
-        renders.replace(folder / RENDERS)
-        if environ.get(binding.REPORT):
-            binding.rehome(Path(environ[binding.REPORT]), target, shared=shared)
-        if not shared:
+        inside, joined = _inside(folder, name), any(owner != name for owner in holders(folder))
+        if not inside and joined and _private(target):
+            _aside(folder, target)
+        elif not inside:
+            target = _rebuild(folder, claude_json(source))
             restore(copy, target)
     found = account(target, environ, number=number)
     keep(bao, target, epoch, number)
@@ -777,7 +759,7 @@ def browser_home(environ: Mapping[str, str]) -> Path:
             if _private(home(number)) or holders(folder):
                 continue
             _claim(folder, environ["AGENTIHOOKS_AGENT_NAME"], os.getpid(), _alive, 0, True)
-            return _rebuild(folder, claude_home(source), config=claude_json(source))
+            return _rebuild(folder, claude_json(source))
     raise LoginRefused(FULL.format(cap=MAX_SLOTS))
 
 
@@ -820,8 +802,6 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str]:
             else:
                 number = _number(target)
                 found = account(target, environ, number=number)
-                if environ.get(binding.REPORT):
-                    binding.rehome(Path(environ[binding.REPORT]), target)
                 epoch = int(_read(target.parent / OWNER)["epoch"])
                 keep(openbao_kv.from_env(environ), target, epoch, number)
         except LoginRefused as exc:
@@ -845,6 +825,7 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str]:
             reported = "failure"
             return reported
         chain.notification(target, "current", "unavailable")
+        _unmark(target, environ["AGENTIHOOKS_AGENT_NAME"])
         reported = chain.authorize(environ, target)
         return reported
 
@@ -887,14 +868,15 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.claude_quota_balancer import RoutingError
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing import claude_ai
     from scripts.routing.model_route import settled
 
     try:
         target, found = prepare_launch(environ, Path.cwd())
     except LoginRefused as exc:
         raise RoutingError(str(exc)) from exc
-    trust_launch_folder(environ, target)
-    child_env = child(environ, target, found)
+    child_env = claude_ai.session(environ, target, found)
+    trust_launch_folder(environ, Path(child_env["CLAUDE_CONFIG_DIR"]))
     args, swap = settled([*SETTINGS, *args], found, child_env)
     _write_route_report(report, status="routed", account=found, placement="forced", **swap)
     print(f"[agenti] account={found} route={ROUTE}", flush=True)

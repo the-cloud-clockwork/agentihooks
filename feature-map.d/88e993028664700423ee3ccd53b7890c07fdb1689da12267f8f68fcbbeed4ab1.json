@@ -1,0 +1,19 @@
+{
+  "id": "stall-alert-logged-and-retried",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-alert-logged-retried",
+  "behaviour": "A stall alert the receiver accepts leaves one line of its own in the controller log, with no address or credential in it, and is never sent again. A refused one is sent again on each pass until it is accepted, answered or its stall has ended, while the operator's Priorities get it once. One refusal ends the sends of that pass.",
+  "seam": "scripts.swarm.stall_watch.stall_pass with a stand in receiver, over the posts, the Priorities rows, the returned actions and the printed lines",
+  "tests": [
+    "tests/swarm/test_stall_watch.py::test_an_accepted_stall_alert_leaves_one_line_and_is_never_sent_again",
+    "tests/swarm/test_stall_watch.py::test_a_refused_stall_alert_is_sent_again_until_it_is_accepted",
+    "tests/swarm/test_stall_watch.py::test_a_refused_stall_alert_is_not_sent_again_once_the_stall_ended",
+    "tests/swarm/test_stall_watch.py::test_a_refused_stall_alert_is_sent_again_while_its_pull_request_cannot_be_read",
+    "tests/swarm/test_stall_watch.py::test_a_refused_lane_alert_is_sent_again_until_the_task_is_taken",
+    "tests/swarm/test_stall_watch.py::test_one_refusal_ends_the_sends_of_a_pass",
+    "tests/swarm/test_stall_watch.py::test_a_pass_that_dies_after_an_accepted_alert_never_sends_it_twice",
+    "tests/swarm/test_stall_watch.py::test_an_answer_that_is_not_http_counts_as_a_refusal",
+    "tests/swarm/test_stall_watch.py::test_an_alert_raised_before_retries_were_kept_is_not_sent_again",
+    "tests/swarm/test_stall_watch.py::test_the_fresh_session_check_reads_the_retry_of_the_installed_watchdog"
+  ]
+}

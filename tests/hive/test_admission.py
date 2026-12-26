@@ -213,10 +213,10 @@ class _Granted:
         self.read = self.written + [pattern[3:] for pattern in patterns if pattern.startswith("%R~")]
 
     def _reach(self, key: str, patterns: list[str]) -> None:
-        from redis.exceptions import NoPermissionError
+        from scripts.storage.errors import NotPermitted
 
         if not any(fnmatchcase(key, pattern) for pattern in patterns):
-            raise NoPermissionError("No permissions to access a key")
+            raise NotPermitted("No permissions to access a key")
 
     def eval(self, script: str, numkeys: int, *keys_and_args: str) -> Any:
         for key in keys_and_args[:numkeys]:

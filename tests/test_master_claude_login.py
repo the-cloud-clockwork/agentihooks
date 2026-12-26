@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
-from scripts import openbao_kv
+from scripts.claude_config import ROUTE_FOLDER
 from scripts.profiles import binding
 from scripts.routing import master_account, reservation
 from scripts.routing.master_account import MasterAccount
@@ -16,6 +17,7 @@ OPERATOR_ACCOUNT = {"emailAddress": "operator@example.com"}
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
 SHIPPED_MANAGED = login.MANAGED
+STORE = login.SELECTORS[1]
 
 
 @pytest.fixture(autouse=True)
@@ -57,6 +59,10 @@ def _login(target, account=MASTER_ACCOUNT, grant=GRANT):
     (target / login.CONFIG).write_text(json.dumps({**config, login.ACCOUNT: account}))
 
 
+def _folder(ah: Path, name: str = "master@a-1") -> Path:
+    return ah / ROUTE_FOLDER / aicode_tokens.slug(name) / "claude"
+
+
 def _refused(environ: dict[str, str], cwd: Path) -> str:
     with pytest.raises(login.LoginRefused) as refused:
         login.prepare_launch(environ, cwd)
@@ -85,37 +91,25 @@ def test_the_private_home_lives_under_the_agentihooks_home(ah):
     assert login.home() == ah / "master-login" / "claude"
 
 
-def test_build_copies_the_rendered_master_home_without_the_shared_credential_link(ah, rendered):
-    login.root().mkdir(mode=0o700, parents=True)
-    (login.root() / "staging").mkdir()
-    (login.root() / "staging" / "left-over").write_text("old")
+def test_build_makes_a_folder_for_the_login_and_takes_nothing_of_the_profile(ah, rendered):
     target = login.build(rendered)
-    assert not (target / "left-over").exists()
     assert target == login.home()
-    assert not (target / login.CREDENTIALS).exists() and not (target / login.CREDENTIALS).is_symlink()
-    assert (target / "settings.json").read_bytes() == (rendered / "settings.json").read_bytes()
-    assert (target / "skills" / "one.md").read_text() == "skill"
-    assert (target / "projects").is_symlink() and (target / "projects").readlink() == (rendered / "projects").readlink()
+    assert [path.name for path in target.iterdir()] == [login.CONFIG]
     assert json.loads((target / login.CONFIG).read_text()) == {"mcpServers": {"a": {}}}
-    assert json.loads((target / binding.FILE).read_text()) == {"profile": "master", "home": str(target.resolve())}
-    assert (login.root() / "claude.sources.json").read_text() == "[]"
-    assert (login.root() / "claude.mounts.json").read_text() == "{}"
+    assert sorted(path.name for path in login.root().iterdir()) == ["claude", login.LOCK]
     assert target.stat().st_mode & 0o777 == login.root().stat().st_mode & 0o777 == 0o700
     assert (target / login.CONFIG).stat().st_mode & 0o777 == 0o600
-    assert not (login.root() / "staging").exists()
     assert (rendered / login.CREDENTIALS).is_symlink()
     assert (rendered / login.CREDENTIALS).read_text() == "operator login"
 
 
-def test_a_rebuild_keeps_the_master_login_and_takes_new_rendered_files(ah, rendered):
+def test_a_rebuild_keeps_the_master_login(ah, rendered):
     _login(login.build(rendered))
-    (rendered / "settings.json").write_text('{"hooks": {}}')
     target = login.build(rendered)
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
-    assert (target / login.CREDENTIALS).stat().st_mode & 0o777 == 0o600
     assert not (target / login.CREDENTIALS).is_symlink()
     assert json.loads((target / login.CONFIG).read_text())[login.ACCOUNT] == MASTER_ACCOUNT
-    assert (target / "settings.json").read_text() == '{"hooks": {}}'
+    assert not list(login.root().glob("copy-*"))
     assert (rendered.parent.parent.parent / "operator" / ".credentials.json").read_text() == "operator login"
 
 
@@ -125,20 +119,10 @@ def test_a_rebuild_never_keeps_a_symlinked_credential_file(ah, rendered, tmp_pat
     assert not (login.build(rendered) / login.CREDENTIALS).exists()
 
 
-def test_build_rehomes_the_launch_report_and_only_when_one_is_given(ah, rendered, monkeypatch):
-    seen = []
-    monkeypatch.setattr(binding, "rehome", lambda report, home: seen.append((report, home)))
-    login.build(rendered)
-    assert seen == []
-    target = login.build(rendered, "/run/report")
-    assert seen == [(Path("/run/report"), target)]
-
-
-def test_build_without_manifests_or_binding_still_builds(ah, tmp_path):
+def test_build_from_a_bare_folder_still_builds(ah, tmp_path):
     out = tmp_path / "bare" / "claude"
     out.mkdir(parents=True)
     target = login.build(out)
-    assert json.loads((target / binding.FILE).read_text()) == {"home": str(target.resolve())}
     assert json.loads((target / login.CONFIG).read_text()) == {}
     assert sorted(path.name for path in login.root().iterdir()) == ["claude", login.LOCK]
     assert login.root().stat().st_mode & 0o777 == 0o700
@@ -517,14 +501,22 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
 
 
-def test_checked_retries_the_native_check_against_the_recovered_target(tmp_path, monkeypatch):
+def _slot_home(grant=GRANT):
+    target = login.home()
+    target.mkdir(parents=True)
+    (target / login.CONFIG).write_text("{}")
+    _login(target, grant=grant)
+    return target
+
+
+def test_checked_retries_the_native_check_against_the_recovered_target(ah, monkeypatch):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     seen = []
 
     def check(environ, account):
-        seen.append((environ["CLAUDE_CONFIG_DIR"], account))
+        seen.append((environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"], account))
         if len(seen) == 1:
             raise native_login.LoginError(native_login.EXPIRED)
 
@@ -547,7 +539,7 @@ def test_recover_refuses_a_home_outside_every_slot(ah, tmp_path):
     assert login.recover(tmp_path / "elsewhere", {}) is False
 
 
-def test_checked_fails_when_the_recovered_login_is_still_refused(tmp_path, monkeypatch):
+def test_checked_fails_when_the_recovered_login_is_still_refused(ah, monkeypatch):
     from scripts.routing import native_login
 
     def check(environ, account):
@@ -555,19 +547,19 @@ def test_checked_fails_when_the_recovered_login_is_still_refused(tmp_path, monke
 
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(login, "recover", lambda found, environ: True)
-    assert login.checked(_home(tmp_path), {}, "masteratexample_com") is False
+    assert login.checked(_slot_home(), {}, "masteratexample_com") is False
 
 
 @pytest.mark.parametrize("recovered", [True, False])
-def test_checked_refuses_a_signed_in_login_the_provider_revoked(tmp_path, monkeypatch, recovered):
+def test_checked_refuses_a_signed_in_login_the_provider_revoked(ah, monkeypatch, recovered):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     probed = []
     monkeypatch.setattr(native_login, "check", lambda environ, account: dict(native_login.PROOF))
 
     def rejected(environ, account):
-        probed.append((environ["CLAUDE_CONFIG_DIR"], account))
+        probed.append((environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"], account))
         return True
 
     monkeypatch.setattr(native_login, "rejected", rejected)
@@ -576,10 +568,10 @@ def test_checked_refuses_a_signed_in_login_the_provider_revoked(tmp_path, monkey
     assert probed == [(str(target), "masteratexample_com")] * (2 if recovered else 1)
 
 
-def test_checked_passes_a_login_the_recovered_copy_restored(tmp_path, monkeypatch):
+def test_checked_passes_a_login_the_recovered_copy_restored(ah, monkeypatch):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     answers = iter([True, False])
     monkeypatch.setattr(native_login, "check", lambda environ, account: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", lambda environ, account: next(answers))
@@ -636,10 +628,10 @@ def test_a_checkpoint_publishes_only_from_the_master_login_home(ah, rendered, mo
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: kept.append((bao, target, epoch)) or True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao" if environ.get("OPENBAO_URL") else None)
     _seed(rendered)
-    master = {"OPENBAO_URL": "u", "CLAUDE_CONFIG_DIR": str(login.home())}
+    master = {"OPENBAO_URL": "u", STORE: str(login.home())}
     assert login.checkpoint(master) is True
     login.claim("master@a-1", 10, lambda pid: False)
-    assert login.checkpoint({"OPENBAO_URL": "u", "CLAUDE_CONFIG_DIR": str(rendered)}) is False
+    assert login.checkpoint({"OPENBAO_URL": "u", STORE: str(rendered)}) is False
     assert login.checkpoint({"OPENBAO_URL": "u"}) is False
     assert login.checkpoint(master) is True
     assert kept == [("bao", login.home(), 0), ("bao", login.home(), 1)]
@@ -666,12 +658,10 @@ def test_prepare_claims_above_the_stored_epoch_builds_restores_and_keeps(ah, ren
     monkeypatch.setattr(login, "stored", lambda bao, number=None: {"epoch": "5"} if bao == "bao" else {})
     monkeypatch.setattr(login, "restore", lambda copy, target: calls.append(("restore", copy, target)))
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: calls.append(("keep", bao, target, epoch)))
-    monkeypatch.setattr(binding, "rehome", lambda report, home, shared: calls.append(("rehome", report, home, shared)))
-    environ = _environ(rendered, OPENBAO_URL="u", AGENTIHOOKS_PROFILE_REPORT="/run/report")
+    environ = _environ(rendered, OPENBAO_URL="u")
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(), "masteratexample_com")
     assert calls == [
-        ("rehome", Path("/run/report"), target, False),
         ("restore", {"epoch": "5"}, target),
         ("keep", "bao", target, 6),
     ]
@@ -746,7 +736,8 @@ def test_launch_execs_native_claude_in_the_private_home_with_the_session_setting
     assert argv == install._claude_command(
         "/opt/claude", ["--settings", '{"forceLoginMethod":"claudeai"}', "--model", "opus"]
     )
-    assert env["CLAUDE_CONFIG_DIR"] == env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(login.home())
+    assert env["CLAUDE_CONFIG_DIR"] == str(_folder(ah))
+    assert env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(login.home())
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env and "AH_CC_TOKEN_workeratexample_com" not in env
     assert env["AH_ROUTE_INTERACTIVE_masteratexample_com"] == "1"
     assert report.read_text().splitlines() == ["status=routed", "account=masteratexample_com", "placement=forced"]
@@ -779,8 +770,9 @@ def test_a_master_launch_into_a_new_folder_trusts_it_in_a_shared_login_home(
     executed = []
     monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, env: executed.append(env))
     login.launch_claude("/opt/claude", [], _environ(rendered), "")
-    assert executed[0]["CLAUDE_CONFIG_DIR"] == str(login.home())
-    projects = json.loads((login.home() / login.CONFIG).read_text())["projects"]
+    linked = _folder(ah)
+    assert executed[0]["CLAUDE_CONFIG_DIR"] == str(linked)
+    projects = json.loads((linked / login.CONFIG).read_text())["projects"]
     assert projects[str(scratch.resolve())] == {"hasTrustDialogAccepted": True}
     assert capsys.readouterr().err == ""
 
@@ -962,7 +954,8 @@ def test_launch_preparation_checks_live_login_then_waits_for_browser(
     def check(environ, account):
         calls.append("current")
         assert account == "masteratexample_com"
-        assert environ["CLAUDE_CONFIG_DIR"] == str(login.home())
+        assert environ["CLAUDE_CONFIG_DIR"] == str(_folder(ah))
+        assert environ[STORE] == str(login.home())
         if not valid and calls.count("current") == 1:
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
@@ -1158,7 +1151,7 @@ def _spare_slot(rendered: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     _seed(rendered)
     with login._locked(login.root(2)) as folder:
-        _login(login._rebuild(folder, rendered), account={"emailAddress": "spare@example.com"})
+        _login(login._rebuild(folder, rendered / login.CONFIG), account={"emailAddress": "spare@example.com"})
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, 0.0))
     monkeypatch.setattr(reservation, "primary_reserved", lambda *_: False)
@@ -1251,7 +1244,7 @@ def test_launch_moves_to_the_next_stored_slot_when_the_taken_login_fails_its_che
 
     def check(environ: dict[str, str], account: str) -> dict[str, str]:
         checked.append(account)
-        if environ["CLAUDE_CONFIG_DIR"] == str(login.home(1)):
+        if environ[STORE] == str(login.home(1)):
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
 
@@ -1417,7 +1410,11 @@ def test_prepare_launch_refuses_without_touching_fully_held_logins(ah, rendered,
 
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     for number in login.numbers():
-        target = login.build(rendered) if number == login.slot() else login._rebuild(login.root(number), rendered)
+        target = (
+            login.build(rendered)
+            if number == login.slot()
+            else login._rebuild(login.root(number), rendered / login.CONFIG)
+        )
         _login(target)
         login._write(
             login.root(number) / login.OWNER, {"epoch": 3, "alone": "other", "holders": {"other": os.getppid()}}
@@ -1469,7 +1466,7 @@ def test_browser_success_rechecks_the_same_claimed_slot(ah, rendered, tmp_path, 
         return dict(native_login.PROOF)
 
     def browser(environ, target):
-        other = login._rebuild(login.root(2), rendered)
+        other = login._rebuild(login.root(2), rendered / login.CONFIG)
         _login(other)
         monkeypatch.setenv(login.SLOT_ENV, "2")
         return "success"
@@ -1477,7 +1474,7 @@ def test_browser_success_rechecks_the_same_claimed_slot(ah, rendered, tmp_path, 
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", browser)
     assert login.prepare_launch(_environ(rendered), tmp_path) == (login.home(1), "masteratexample_com")
-    assert checked == [str(login.home(1)), str(login.home(1))]
+    assert checked == [str(_folder(ah))] * 2
     assert login.holders(login.root(1)) == {"master@a-1": os.getpid()}
     assert login.holders(login.root(2)) == {}
 
@@ -1513,7 +1510,9 @@ def test_browser_renewal_keeps_the_slot_epoch_report_and_audit(ah, rendered, tmp
     monkeypatch.setenv(login.SLOT_ENV, "2")
     _seed(rendered)
     target = login.home(2)
+    linked = _folder(ah)
     report = tmp_path / "binding.json"
+    report.write_text(json.dumps({"state": "pending"}))
     env = _environ(rendered, **{binding.REPORT: str(report)})
     bao = object()
     from_env = Mock(return_value=bao)
@@ -1540,12 +1539,12 @@ def test_browser_renewal_keeps_the_slot_epoch_report_and_audit(ah, rendered, tmp
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", browser)
     assert login.prepare_launch(env, tmp_path) == (target, "masteratexample_com")
-    assert checks == [(str(target), "masteratexample_com")] * 2
+    assert checks == [(str(linked), "masteratexample_com")] * 2
     assert from_env.call_args_list == [call(env)] * 4
     assert login.failed(2) is True
     assert checked_account.call_args_list == [call(target, env, number=2)] * 2
     assert keep.call_args_list == [call(bao, target, 1, 2)] * 2
-    assert rehome.call_args_list == [call(report, target, shared=False), call(report, target)]
+    assert rehome.call_args_list == [call(report, linked)] * 2
     assert [json.loads(line) for line in (target.parent / "login-notifications.jsonl").read_text().splitlines()] == [
         {"step": "current", "outcome": "unavailable", "transport": "none"},
         {"step": "current", "outcome": "success", "transport": "none"},
@@ -1603,13 +1602,16 @@ def _plain_shell(tmp_path, monkeypatch):
 
 
 def test_prepare_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_path, monkeypatch):
+    from scripts.routing import claude_ai
+
     operator, environ = _plain_shell(tmp_path, monkeypatch)
     _login(login.build(operator / ".claude"))
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(login, "keep", lambda *_: True)
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(), "masteratexample_com")
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
+    linked = claude_ai.session(environ, target, found)
+    assert (Path(linked["CLAUDE_CONFIG_DIR"]) / "CLAUDE.md").read_text() == "operator persona"
     assert json.loads((target / login.CONFIG).read_text()) == {
         "hasCompletedOnboarding": True,
         login.ACCOUNT: MASTER_ACCOUNT,
@@ -1617,10 +1619,14 @@ def test_prepare_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_
 
 
 def test_browser_home_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_path, monkeypatch):
+    from scripts.routing import claude_ai
+
     _, environ = _plain_shell(tmp_path, monkeypatch)
     target = login.browser_home(environ)
     assert target == login.home()
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
+    assert [path.name for path in target.iterdir()] == [login.CONFIG]
+    linked = claude_ai._home(environ, 1)
+    assert (linked / "CLAUDE.md").read_text() == "operator persona"
     assert json.loads((target / login.CONFIG).read_text()) == {"hasCompletedOnboarding": True}
 
 
@@ -1686,6 +1692,8 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
 def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home(
     ah: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str, built: str
 ) -> None:
+    from scripts.routing import claude_ai
+
     operator, environ = _plain_shell(tmp_path, monkeypatch)
     held = ah / inside
     held.mkdir(parents=True)
@@ -1700,5 +1708,7 @@ def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home
         target, _ = login.prepare(environ, tmp_path)
     else:
         target = getattr(login, built)(environ)
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
     assert "stale" not in json.loads((target / login.CONFIG).read_text())
+    number = next(number for number in login.numbers() if login.home(number) == target)
+    linked = claude_ai._home(environ, number)
+    assert (linked / "CLAUDE.md").read_text() == "operator persona"

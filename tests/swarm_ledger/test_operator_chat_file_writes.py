@@ -11,7 +11,7 @@ from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 def stored(tmp_path, monkeypatch):
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     repo = SQLiteLedgerRepository(tmp_path / sqlite.DATABASE).bound(core)
     repo.create(
         "chat-proof",

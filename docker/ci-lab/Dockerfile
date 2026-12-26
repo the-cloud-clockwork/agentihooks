@@ -1,5 +1,7 @@
 FROM ghcr.io/the-cloud-clockwork/arc-runner:dev
 
+COPY .github/scripts/base-only-deps.sh /opt/ci-lab/base-only-deps.sh
+
 USER root
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bubblewrap tini \

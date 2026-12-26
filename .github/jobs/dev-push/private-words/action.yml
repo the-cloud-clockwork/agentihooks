@@ -1,0 +1,34 @@
+name: Carried job dev-push/private-words
+description: The steps of dev-push.yml/private-words that the protected executor runs from the admitted commit.
+inputs:
+  context:
+    required: true
+  DOCS_SANITY_KEYWORDS:
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 300
+        persist-credentials: false
+    - name: Reach the base
+      env:
+        BASE: ${{ fromJSON(inputs.context).base }}
+      shell: bash -e {0}
+      run: git merge-base --is-ancestor "$BASE" HEAD 2>/dev/null || git fetch --no-tags --unshallow origin "$GITHUB_SHA"
+    - name: Keep internal addresses, identifiers and private keywords out of the changed public docs
+      env:
+        BASE: ${{ fromJSON(inputs.context).base }}
+        DOCS_SANITY_KEYWORDS: ${{ inputs.DOCS_SANITY_KEYWORDS }}
+      shell: bash -e {0}
+      run: |
+        git diff -z --name-only --diff-filter=d "$BASE"...HEAD -- docs evidence changelog.d README.md > "$RUNNER_TEMP/public-changes"
+        mapfile -d '' -t changed < "$RUNNER_TEMP/public-changes"
+        if (( ${#changed[@]} == 0 )); then echo "No public page changed"; exit 0; fi
+        if [[ -z "$DOCS_SANITY_KEYWORDS" ]]; then echo "::warning::DOCS_SANITY_KEYWORDS is empty in this run, so only the built in rules check its public pages"; fi
+        git show "$BASE:scripts/docs_sanity.py" > "$RUNNER_TEMP/docs_sanity.py"
+        git show "$BASE:tests/DOCS_SANITY_BASELINE.json" > "$RUNNER_TEMP/docs-sanity-baseline.json"
+        python3 -I "$RUNNER_TEMP/docs_sanity.py" --keywords-env DOCS_SANITY_KEYWORDS --baseline "$RUNNER_TEMP/docs-sanity-baseline.json" -- "${changed[@]}"

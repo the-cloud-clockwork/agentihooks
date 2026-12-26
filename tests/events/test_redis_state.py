@@ -1,17 +1,16 @@
 import pytest
 
 from scripts.events.redis_state import AtomicStateStore, RedisStateStore
+from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_a_guarded_transaction_aborts_when_the_bucket_changes(store_type: type[RedisStateStore]) -> None:
-    import fakeredis
-
     from scripts.storage.errors import Changed
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     states = store_type(client, "probe", prefix="fixture")
     states.create("doc", b"1")
     with client.pipeline() as pipe:
@@ -32,11 +31,9 @@ def test_writes_keep_the_current_value_alone_and_no_history_list(store_type: typ
     import base64
     import json
 
-    import fakeredis
-
     from scripts.events.bus import StateConflict
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     states = store_type(client, "probe", prefix="fixture")
     revision = states.create("doc", b"first")
     revision = states.update("doc", b"second", revision)
@@ -62,9 +59,7 @@ def test_writes_keep_the_current_value_alone_and_no_history_list(store_type: typ
 @pytest.mark.feature("hive-credentials-prune")
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision(store_type: type[RedisStateStore]) -> None:
-    import fakeredis
-
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     states = store_type(client, "probe", prefix="fixture")
     revision = states.update("doc", b"second", states.create("doc", b"first"))
     states.create("other", b"kept")
@@ -88,11 +83,9 @@ def test_a_delete_removes_the_field_and_its_history_and_moves_the_revision(store
 def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
     store_type: type[RedisStateStore], stale: bool
 ) -> None:
-    import fakeredis
-
     from scripts.events.bus import StateConflict
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     states = store_type(client, "probe", prefix="fixture")
     first = states.create("doc", b"first")
     latest = states.update("doc", b"second", first)
@@ -107,13 +100,11 @@ def test_a_delete_at_a_stale_or_missing_revision_is_refused_and_changes_nothing(
 
 @pytest.mark.parametrize("deadline", [1.0, float("inf")])
 def test_a_write_that_keeps_losing_its_watch_stops_at_the_first_loss_once_a_deadline_is_set(deadline: float) -> None:
-    import fakeredis
-
     from scripts.events.bus import StateConflict
     from scripts.events.redis_state import WRITE_TRIES
     from scripts.events.state import WRITE_DEADLINE
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     races: list[bytes] = []
 
     def racing(value: bytes) -> bytes:

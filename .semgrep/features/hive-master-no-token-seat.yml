@@ -1,0 +1,59 @@
+rules:
+  - id: feature-hive-master-no-token-seat
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, every Claude master, front door or backend, is placed on a claude ai login a hive has stored and never on a token seat. Hive placement gives a Claude master no subscription or api slot, hive launch asks no front door question before it reads the logins and sends every Claude master through the master selection, and the approved pod accounts seat no Claude master.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _master_slots(...):
+                ...
+          - pattern-not: |
+              def _master_slots(...):
+                ...
+                if $HARNESS == CLAUDE:
+                  return []
+                ...
+      - patterns:
+          - pattern-inside: |
+              def place_master(...):
+                ...
+          - pattern: $HIVE["slots"]
+      - patterns:
+          - pattern-inside: |
+              def _private_master(...):
+                ...
+          - pattern: return $FRONT and (... or ...)
+      - patterns:
+          - pattern-inside: |
+              def _master_logins(...):
+                ...
+          - pattern: |
+              if not $FRONT:
+                return $HIVES
+      - patterns:
+          - pattern-inside: |
+              def _select(...):
+                ...
+          - pattern: |
+              if $LANE == "master" and not $TASK.get("route_kind"):
+                ...
+      - patterns:
+          - pattern-inside: |
+              class AccountRoute:
+                ...
+          - pattern: |
+              def seats(...):
+                ...
+          - pattern-not: |
+              def seats(...):
+                ...
+                if $LANE == MASTER and $SELF.harness == "claude":
+                  return []
+                ...
+    paths:
+      include:
+        - /scripts/hive/placement.py
+        - /scripts/hive/launch.py
+        - /scripts/swarm_v2/kubernetes/approved.py
+        - '*.test.py'

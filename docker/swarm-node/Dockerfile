@@ -20,6 +20,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     DISABLE_AUTOUPDATER=1 \
     HOME=/home/worker
+RUN python -m compileall -q -x /site-packages/ /usr/local/lib/python3.12
 WORKDIR /build
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py

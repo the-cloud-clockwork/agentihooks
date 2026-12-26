@@ -190,7 +190,7 @@ def test_each_top_transition_sends_one_master_item_and_repeats_send_none(store):
 
 @pytest.mark.parametrize("committed", [False, True])
 def test_interrupted_notification_commit_retries_without_duplicates(store, monkeypatch, committed):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     detect(store, ("ci_overrun", 3600.0, "rising"))
     pipeline_type = type(store.redis.pipeline())
@@ -199,11 +199,11 @@ def test_interrupted_notification_commit_retries_without_duplicates(store, monke
     def interrupted(pipe, *args, **kwargs):
         if committed:
             execute(pipe, *args, **kwargs)
-        raise ConnectionError("interrupted transaction")
+        raise StoreGone("interrupted transaction")
 
     with monkeypatch.context() as patch:
         patch.setattr(pipeline_type, "execute", interrupted)
-        with pytest.raises(ConnectionError):
+        with pytest.raises(StoreGone):
             bottleneck_status.refresh("sw", store, NOW)
     bottleneck_status.refresh("sw", store, NOW)
     assert len(InboxStore(store.redis).pending_mail("master@sw")) == 1

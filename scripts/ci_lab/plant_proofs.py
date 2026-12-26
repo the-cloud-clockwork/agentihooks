@@ -2,7 +2,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -26,6 +26,9 @@ class Pair:
     red: str
     gate: str
     reason: str
+    also: tuple[str, ...] = ()
+    retry: bool = False
+    clean: bool = False
 
 
 def _git(root: Path, *arguments: str, data: str | None = None, environ: Mapping[str, str] | None = None) -> str:
@@ -45,36 +48,45 @@ def _addable(root: Path, revision: str, path: str) -> bool:
     return module and not _git(root, "ls-tree", revision, "--", path)
 
 
+def _edited(root: Path, name: str, revision: str, edits: Sequence[Mapping[str, str]]) -> dict[str, tuple[str, str]]:
+    files: dict[str, tuple[str, str]] = {}
+    additions = sum(not edit["before"] for edit in edits)
+    for edit in edits:
+        path = edit["path"]
+        if not edit["before"] and (additions > 1 or not _addable(root, revision, path)):
+            raise ValueError(f"{name}: {path} has an edit with an empty old text")
+        if path not in files:
+            entry = _git(root, "ls-tree", revision, "--", path).split()
+            if not entry and edit["before"]:
+                raise ValueError(f"{name}: {path} is missing in the base")
+            files[path] = (entry[0], _git(root, "show", f"{revision}:{path}")) if entry else ("100644", "")
+        mode, source = files[path]
+        if source.count(edit["before"]) != 1:
+            raise ValueError(f"{name}: {path} must match its edit exactly once")
+        files[path] = (mode, source.replace(edit["before"], edit["after"]))
+    return files
+
+
+def _tree(root: Path, revision: str, files: Mapping[str, tuple[str, str]]) -> str:
+    directory = (root / _git(root, "rev-parse", "--git-path", "index").strip()).parent
+    with TemporaryDirectory(dir=directory) as temporary:
+        environ = {**os.environ, **IDENTITY, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
+        _git(root, "read-tree", revision, environ=environ)
+        for path, (mode, source) in files.items():
+            blob = _git(root, "hash-object", "-w", "--stdin", data=source).strip()
+            _git(root, "update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}", environ=environ)
+        return _git(root, "write-tree", environ=environ).strip()
+
+
 def prepare(root: Path, name: str, base: str) -> Pair:
     if re.fullmatch(r"[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*", name) is None:
         raise ValueError("a plant name contains lowercase words and hyphens")
     fixture = json.loads((root / CATALOG / f"{name}.json").read_text())
     revision = _git(root, "rev-parse", "--verify", f"{base}^{{commit}}").strip()
-    sources: dict[str, str] = {}
-    modes: dict[str, str] = {}
-    additions = sum(not edit["before"] for edit in fixture["edits"])
-    for edit in fixture["edits"]:
-        path = edit["path"]
-        if not edit["before"] and (additions > 1 or not _addable(root, revision, path)):
-            raise ValueError(f"{name}: {path} has an edit with an empty old text")
-        if path not in sources:
-            entry = _git(root, "ls-tree", revision, "--", path).split()
-            if not entry and edit["before"]:
-                raise ValueError(f"{name}: {path} is missing in the base")
-            modes[path] = entry[0] if entry else "100644"
-            sources[path] = _git(root, "show", f"{revision}:{path}") if entry else ""
-        if sources[path].count(edit["before"]) != 1:
-            raise ValueError(f"{name}: {path} must match its edit exactly once")
-        sources[path] = sources[path].replace(edit["before"], edit["after"])
-    directory = (root / _git(root, "rev-parse", "--git-path", "index").strip()).parent
-    with TemporaryDirectory(dir=directory) as temporary:
-        environ = {**os.environ, **IDENTITY, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
-        _git(root, "read-tree", revision, environ=environ)
-        for path, source in sources.items():
-            blob = _git(root, "hash-object", "-w", "--stdin", data=source).strip()
-            _git(root, "update-index", "--add", "--cacheinfo", f"{modes[path]},{blob},{path}", environ=environ)
-        tree = _git(root, "write-tree", environ=environ).strip()
-    original = _git(root, "rev-parse", f"{revision}^{{tree}}").strip()
-    green = _git(root, "commit-tree", original, "-p", revision, data=f"CI lab {name} twin\n", environ=IDENTITY).strip()
-    red = _git(root, "commit-tree", tree, "-p", green, data=f"CI lab {name} plant\n", environ=IDENTITY).strip()
-    return Pair(name, revision, green, red, fixture["gate"], fixture["reason"])
+    twin = fixture.get("twin", [])
+    trees = [_tree(root, revision, _edited(root, name, revision, edits)) for edits in (twin, twin + fixture["edits"])]
+    title = f"CI lab {name if twin else 'clean'} twin\n"
+    green = _git(root, "commit-tree", trees[0], "-p", revision, data=title, environ=IDENTITY).strip()
+    red = _git(root, "commit-tree", trees[1], "-p", green, data=f"CI lab {name} plant\n", environ=IDENTITY).strip()
+    also, retry = tuple(fixture.get("also", ())), fixture.get("retry", False)
+    return Pair(name, revision, green, red, fixture["gate"], fixture["reason"], also, retry, not twin)

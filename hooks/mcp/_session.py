@@ -87,6 +87,15 @@ def caller_value(name: str) -> str:
     return "" if value.startswith("${") else value
 
 
+def launched_with(name: str) -> Mapping[str, str]:
+    """One variable as the calling process was started with it, no claim of a header; empty when it cannot be read."""
+    if _ENV_FALLBACK_ALLOWED:
+        return os.environ
+    from hooks.mcp._peer import caller_pid, environment
+
+    return environment(caller_pid(), (name,))
+
+
 def caller_folder() -> str:
     """The folder the caller works in."""
     folder = os.getcwd() if _ENV_FALLBACK_ALLOWED else caller_environ().get("PWD", "")

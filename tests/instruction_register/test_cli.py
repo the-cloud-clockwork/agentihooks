@@ -128,12 +128,12 @@ def test_cli_names_a_source_module_the_interpreter_cannot_import(
 def test_cli_names_a_swarm_store_that_does_not_answer(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     module = ModuleType("instruction_source_without_store")
     monkeypatch.setattr(module, "make", lambda: MemorySource({}), raising=False)
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", Mock(side_effect=ConnectionError("private detail")))
+    monkeypatch.setattr("scripts.swarm.store.redis_client", Mock(side_effect=StoreGone("private detail")))
     assert getattr(cli, "main")(["reindex", "--namespace", "rules", "--source", f"{module.__name__}:make"]) == 1
     assert capsys.readouterr().err == "instructions: the swarm store does not answer\n"
 

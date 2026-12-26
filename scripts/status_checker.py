@@ -197,28 +197,11 @@ def _extract_hook_python() -> Optional[str]:
     return None
 
 
-def check_redis() -> dict[str, Any]:
-    try:
-        from hooks._redis import get_redis
+def check_store() -> dict[str, Any]:
+    from scripts.swarm.store import shared_client
 
-        r = get_redis()
-        if r is None:
-            return {"connected": False, "keys": {}, "ok": False}
-        r.ping()
-        # Categorize agenticore keys by type
-        counts: dict[str, int] = {}
-        cursor = 0
-        while True:
-            cursor, keys = r.scan(cursor, match="agenticore:*", count=500)
-            for k in keys:
-                prefix = k.split(":")[1] if ":" in k else "other"
-                counts[prefix] = counts.get(prefix, 0) + 1
-            if cursor == 0:
-                break
-        total = sum(counts.values())
-        return {"connected": True, "total_keys": total, "keys": counts, "ok": True}
-    except Exception:
-        return {"connected": False, "keys": {}, "ok": False}
+    connected = shared_client() is not None
+    return {"connected": connected, "ok": connected}
 
 
 def check_otel() -> dict[str, Any]:
@@ -561,7 +544,7 @@ def run_all_checks(session_id: Optional[str] = None) -> dict[str, Any]:
         "profile": check_profile(),
         "hooks": check_hooks(),
         "python": check_python(),
-        "redis": check_redis(),
+        "store": check_store(),
         "otel": check_otel(),
         "guardrails": check_guardrails(),
         "mcp": check_mcp(),
@@ -632,17 +615,10 @@ def format_cli(results: dict[str, Any]) -> str:
     version = f" ({py['version']})" if py.get("version") else ""
     lines.append(_cprint(f"{tag} Python: {py['path']}{version}"))
 
-    # Redis
-    r = results["redis"]
-    if r["connected"]:
-        total = r.get("total_keys", 0)
-        key_parts = []
-        for ktype, kcount in sorted(r.get("keys", {}).items(), key=lambda x: x[1], reverse=True):
-            key_parts.append(f"{ktype}: {kcount}")
-        detail = f"{total} keys" + (f" ({', '.join(key_parts)})" if key_parts else "")
-        lines.append(_cprint(f"[OK] Redis: connected — {detail}"))
+    if results["store"]["connected"]:
+        lines.append(_cprint("[OK] Swarm store: connected"))
     else:
-        lines.append(_cprint("[!!] Redis: not connected (in-memory fallback active)"))
+        lines.append(_cprint("[--] Swarm store: not connected, hooks go on without the swarm's keys"))
 
     # OTEL
     o = results["otel"]

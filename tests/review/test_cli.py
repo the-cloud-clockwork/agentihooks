@@ -81,12 +81,10 @@ def test_a_forge_without_a_usable_remote_or_token_prints_its_reason_and_returns_
 def test_a_redis_refusal_prints_its_reason_and_returns_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     _wired(monkeypatch)
-    monkeypatch.setattr(
-        cli.record, "post", Mock(side_effect=NoPermissionError("NOPERM no permissions to access a key"))
-    )
+    monkeypatch.setattr(cli.record, "post", Mock(side_effect=NotPermitted("NOPERM no permissions to access a key")))
     assert cli.main(["post", URL, "--slug", SLUG, "--finding", "First"]) == 1
     assert capsys.readouterr() == ("", "review: NOPERM no permissions to access a key\n")
 

@@ -2,17 +2,15 @@
   "id": "storage-own-errors",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-redis-own-errors",
-  "behaviour": "A failed call to the swarm's store raises our own error class from scripts.storage.errors on Redis and on NATS records alike. The error of a NATS record is no Redis client error, and no module in scripts or hooks outside the Redis backend names one. Our classes and the records' commands load no Redis client. Every module that makes a Redis client loads the backend that makes the client's errors ours.",
-  "seam": "scripts.storage.errors and scripts.storage.redis_backend.adopt, seen by a caller of a client on Redis and of StoreClient on NATS records, and the source of every module in scripts and hooks",
+  "behaviour": "A failed call to the swarm's store raises our own error class from scripts.storage.errors, in memory and on NATS records alike. Our classes and the records' commands load no Redis client, and no module in scripts or hooks names an error of that client or makes one.",
+  "seam": "scripts.storage.errors, seen by a caller of StoreClient in memory and on NATS records, and the source of every module in scripts and hooks",
   "tests": [
-    "tests/storage/test_errors.py::test_a_failed_call_raises_our_class_on_either_store_and_a_redis_one_only_on_redis",
-    "tests/storage/test_errors.py::test_a_store_that_is_gone_raises_our_class_on_either_store_and_a_redis_one_only_on_redis",
     "tests/storage/test_errors.py::test_a_refused_login_and_a_refused_command_stay_apart",
-    "tests/storage/test_errors.py::test_every_error_the_client_defines_is_one_of_ours_and_adopting_twice_changes_nothing",
     "tests/storage/test_errors.py::test_our_classes_load_no_redis_client",
     "tests/storage/test_errors.py::test_the_nats_records_raise_ours_in_a_process_that_loads_no_redis_client",
-    "tests/storage/test_errors.py::test_no_module_outside_the_redis_backend_names_a_redis_error",
-    "tests/storage/test_errors.py::test_every_module_that_makes_a_redis_client_loads_the_backend",
-    "tests/swarm/test_fresh_checks.py::test_the_storage_errors_check_fails_once_either_store_raises_another_class"
+    "tests/swarm/test_fresh_checks.py::test_the_storage_errors_check_fails_once_either_store_raises_another_class",
+    "tests/storage/test_errors.py::test_a_failed_call_raises_our_class_in_memory_and_on_a_nats_server",
+    "tests/storage/test_errors.py::test_a_store_that_is_gone_raises_our_class_in_memory_and_on_a_nats_server",
+    "tests/storage/test_errors.py::test_no_module_names_an_error_of_the_redis_client_or_makes_one"
   ]
 }

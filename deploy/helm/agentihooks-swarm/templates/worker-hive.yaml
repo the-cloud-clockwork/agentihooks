@@ -267,7 +267,7 @@ spec:
             - name: AGENTIHOOKS_DEPLOYMENT
               value: {{ $root.Values.deployment | quote }}
             {{- if and (not $root.Values.hiveOnly) (not $workers.envFromSecrets) (include "swarm.onDefaultStore" $root) }}
-            {{- include "swarm.recordsEnv" $root | nindent 12 }}
+            {{- include "swarm.storeEnv" (dict "root" $root "plain" true) | nindent 12 }}
             {{- end }}
             - name: HIVE_NAME
               value: {{ printf "%s%s" $root.Release.Name $suffix | quote }}

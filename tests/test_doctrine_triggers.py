@@ -59,6 +59,18 @@ def test_every_trigger_of_the_section_matches(tool: str, command: str) -> None:
     assert SECTION in _call(tool, command)
 
 
+@pytest.mark.feature("brain-proxy-session-parity")
+def test_the_trigger_of_the_direct_brain_is_told_on_a_brain_tool_of_the_shared_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(_home(tmp_path / "brain", ["mcp__agentibrain"])))
+    for other in ("brain_status", "brain_refresh", "recall_search"):
+        assert _call(f"mcp__agentihooks__{other}") == ""
+    assert SECTION in _call("mcp__agentihooks__brain_kb_search")
+    assert SECTION in _call("mcp__agentihooks__brain_brain_feed", session="s2")
+    assert SECTION in _call("mcp__agentibrain__kb_search", session="s3")
+
+
 @pytest.mark.feature("doctrine-trigger-digest")
 def test_a_compaction_tells_the_digest_once_more() -> None:
     from hooks import hook_manager

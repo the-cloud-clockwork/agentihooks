@@ -194,14 +194,13 @@ def test_resolve_keeps_the_name_when_the_bus_store_fails(bus, monkeypatch, caplo
 
 
 def test_a_registered_slug_raises_a_failed_store_read(client, on_redis, monkeypatch):
-    from hooks import _redis
 
     failure = OSError("store read timed out")
 
     def down(*_):
         raise failure
 
-    monkeypatch.setattr(_redis, "get_redis", lambda: client)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: client)
     monkeypatch.setattr(RedisStateStore, "get", down)
     monkeypatch.setattr(naming.NameRegistry, "slug_of", lambda self, name: pytest.fail("slug_of swallows the failure"))
     with pytest.raises(OSError) as raised:
@@ -210,11 +209,10 @@ def test_a_registered_slug_raises_a_failed_store_read(client, on_redis, monkeypa
 
 
 def test_a_registered_slug_asks_the_swarm_of_the_name_an_alias_points_at(client, agent, monkeypatch):
-    from hooks import _redis
 
     names, new = agent
     names.alias("sw-eng-1", new)
-    monkeypatch.setattr(_redis, "get_redis", lambda: client)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: client)
     monkeypatch.setattr(naming.NameRegistry, "slug_of", lambda self, name: f"{name} in demo")
     assert naming.registered_slug("sw-eng-1") == f"{new} in demo"
     assert naming.registered_slug("stranger") == "stranger in demo"

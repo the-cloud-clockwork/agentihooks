@@ -1,0 +1,17 @@
+{
+  "id": "progress-email-doc-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mail-reads-saved-doc",
+  "behaviour": "A master saves a copy of the operator's doc in the swarm store and the sender of the progress email, on any computer, reads the newest one with the time it was saved; what is no document never replaces it, and neither the save nor read prints a word of it. Fifteen minutes before the due check that sends an email the front door master gets one inbox item asking for a copy, once per email, and none while the email is off or the swarm stopped. A fresh session check, progress-email-doc-copy, plays a master that saves and a sender without the Google sign in.",
+  "seam": "agentihooks progress-email save-doc|doc <repo> and scripts.swarm.seat_crons.serve",
+  "tests": [
+    "tests/swarm/test_progress_email.py::test_a_copy_saved_on_one_computer_is_the_one_another_reads",
+    "tests/swarm/test_progress_email.py::test_what_is_no_document_never_replaces_the_copy",
+    "tests/swarm/test_email_overdue.py::test_the_front_door_master_is_asked_for_a_copy_fifteen_minutes_before_the_email_goes_out",
+    "tests/swarm/test_email_overdue.py::test_each_email_asks_for_its_own_copy_once",
+    "tests/swarm/test_email_overdue.py::test_an_email_that_is_off_or_of_a_stopped_swarm_asks_for_no_copy",
+    "tests/swarm/test_progress_email_doc_copy_check.py::test_the_check_passes_only_when_the_sender_reads_the_saved_copy",
+    "tests/swarm/test_progress_email_doc_copy_check.py::test_the_check_fails_once_the_command_keeps_no_copy",
+    "tests/swarm/test_progress_email_doc_copy_check.py::test_the_check_fails_without_a_bundle"
+  ]
+}

@@ -185,6 +185,9 @@ bytes as before.
 | `instructions` | 2,000 | The instructions text |
 | `opening` | 512 | The first paragraph of the instructions text |
 
+The layers of a home are the package, the bundles and the profiles of its chain, linked ones included. The chain is
+the one the home was rendered for, or the installed one for a home `agentihooks init` wrote.
+
 A size over budget is marked and does not fail the check. These faults do, with exit code 1:
 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the

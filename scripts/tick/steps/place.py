@@ -34,6 +34,7 @@ ACKS = "placement acks"
 PLACEMENT = "placement"
 RANK_PASS = "rank pass"
 RESUMED = frozenset({"drained resume"})
+LISTED = frozenset({"ledger state"})
 CONFIG_DOC = pass_domains("config", "doc")
 PLACED = frozenset({AGENTS, TASKS})
 
@@ -57,7 +58,7 @@ def _lost_runner(tick: Any, get: Get) -> Any:
 
 
 def _time_left(tick: Any, get: Get) -> Any:
-    keys = ("slug", "store", "ledger", "runtime", "config", "doc")
+    keys = ("slug", "store", "ledger", "runtime", "doc")
     return tick.skip_refused(time_left.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
 
 
@@ -215,7 +216,7 @@ STEPS = (
         feature="quota-compute-on-a-bounded-cpu-worker",
     ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
-    CallStep("time left", NOTICES, held(_time_left), RESUMED, CONFIG_DOC, lane=SLOW),
+    CallStep("time left", NOTICES, held(_time_left), LISTED, pass_domains("doc"), lane=SLOW),
     CallStep(
         "codex hook order",
         ACKS,
@@ -236,9 +237,7 @@ STEPS = (
         kept=True,
         feature="rank-compute-on-a-bounded-cpu-worker",
     ),
-    CallStep(
-        "bottleneck remedy", PLACEMENT, held(_bottleneck_remedy), frozenset({"ledger state"}), pass_domains("doc")
-    ),
+    CallStep("bottleneck remedy", PLACEMENT, held(_bottleneck_remedy), LISTED, pass_domains("doc")),
 )
 
 for _step in STEPS:

@@ -16,6 +16,7 @@ CONTEXT = "context.sha"
 SHARED = ".shared"
 # A restored cache of about 1 GB compressed held 3 GB of records and outran the planner's five minute job.
 CACHE_BYTES = 512 * 1024 * 1024
+READ_KINDS = frozenset({"importlib", "listing", "read.outside"})
 
 
 def records_within(folder: Path) -> tuple[list[Path], list[Path]]:
@@ -118,7 +119,7 @@ def read_failures(reasons: object, complete: bool, valid: bool) -> set[tuple[str
                 and isinstance(reason[0], str)
                 and isinstance(reason[1], str)
             ):
-                if reason[0] != "importlib":
+                if reason[0] not in READ_KINDS:
                     failures.add((reason[0], reason[1]))
             else:
                 failures.add(("invalid-reasons", ""))
@@ -147,7 +148,7 @@ def measured_resource_reads(
                 and all(
                     isinstance(reason, list)
                     and len(cast(list[Any], reason)) == 3
-                    and cast(list[Any], reason)[0] == "importlib"
+                    and cast(list[Any], reason)[0] in READ_KINDS
                     for reason in cast(list[Any], reasons)
                 )
             )

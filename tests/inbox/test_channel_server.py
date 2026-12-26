@@ -14,7 +14,6 @@ from typing import Any, NoReturn
 from unittest import mock
 
 import pytest
-from redis._parsers.encoders import Encoder
 
 from scripts import claude_trust
 from scripts.inbox import channel
@@ -58,7 +57,7 @@ class FakeStore:
         return self.subs[-1]
 
     def _publish(self, name, data):
-        Encoder("utf-8", "strict", False).encode(data)
+        _ = data if isinstance(data, bytes) else data.encode()
         for sub in self.subs:
             sub.publish(name, data)
 

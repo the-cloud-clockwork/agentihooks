@@ -126,6 +126,9 @@ api:
 
 # With no AGENTIHOOKS_SWARM_STORE in controller.env every swarm container keeps the swarm's keys in NATS records: the
 # bundled NATS, or the one hub.bus.url names. The chart starts no Redis and refuses values that name one.
+# AGENTIHOOKS_SWARM_STORE and AGENTIHOOKS_BUS* named in env or secretEnv here reach the hub, ledger, API and join too,
+# a Secret by reference; a join with natsSigner gets the store alone. A login, or an address with one in it, belongs
+# in secretEnv; one typed into the values is refused.
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
   replicas: 1

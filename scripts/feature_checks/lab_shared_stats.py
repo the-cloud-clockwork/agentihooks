@@ -120,6 +120,7 @@ def _resumed() -> bool:
     """Whether a trace that ends in its second batch keeps the first, so the next one traces only the second."""
     stats_cache: Any = importlib.import_module("scripts.ci_mutation.stats_cache")
     files = ["tests/test_one.py", "tests/test_two.py"]
+    batches = stats_cache.Batches(1)
     traced: list[list[str]] = []
 
     def trace(chosen: list[str]) -> list[dict[str, Any]]:
@@ -138,7 +139,7 @@ def _resumed() -> bool:
         subprocess.run(["git", "-C", str(root), "add", "."], check=True)
         for _ in range(2):
             with suppress(SystemExit):
-                stats_cache.collect_cached_stats(root, Path(folder) / "cache", {}, files, [], trace, 1)
+                stats_cache.collect_cached_stats(root, Path(folder) / "cache", {}, files, [], trace, batches)
     return traced == [files[:1], files[1:], files[1:]]
 
 

@@ -320,7 +320,7 @@ def command(rig, monkeypatch):
 
 def test_a_redis_error_after_the_fence_exits_one_and_says_it_stays_fenced(rig, command, capsys):
     def fail(*args):
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        from scripts.storage.errors import StoreGone as RedisConnectionError
 
         raise RedisConnectionError("Connection refused")
 
@@ -336,7 +336,7 @@ def test_a_redis_error_after_the_fence_exits_one_and_says_it_stays_fenced(rig, c
 
 def test_a_redis_error_in_the_fence_exits_one_and_says_it_is_not_fenced(rig, command, capsys):
     def fail(*args):
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        from scripts.storage.errors import StoreGone as RedisConnectionError
 
         raise RedisConnectionError("Connection refused")
 
@@ -351,7 +351,7 @@ def test_a_redis_error_in_the_fence_exits_one_and_says_it_is_not_fenced(rig, com
 
 def test_a_redis_error_before_the_plan_exits_one_and_says_nothing_is_fenced(rig, command, capsys):
     def fail(*args):
-        from redis.exceptions import ConnectionError as RedisConnectionError
+        from scripts.storage.errors import StoreGone as RedisConnectionError
 
         raise RedisConnectionError("Connection refused")
 

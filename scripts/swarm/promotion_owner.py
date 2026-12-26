@@ -13,7 +13,7 @@ from scripts.swarm import naming
 from scripts.swarm.store import PREFIX, RedisStore
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 
 def repository(repo: str, run: Callable = subprocess.run) -> str:
@@ -52,7 +52,7 @@ def select(slug: str, repo: str, store: RedisStore) -> str:
     return owner
 
 
-def history(repo: str, redis: Redis) -> set[str]:
+def history(repo: str, redis: StoreClient) -> set[str]:
     return {value for field, value in redis.hgetall(key(repo)).items() if field.startswith("swarm:")}
 
 

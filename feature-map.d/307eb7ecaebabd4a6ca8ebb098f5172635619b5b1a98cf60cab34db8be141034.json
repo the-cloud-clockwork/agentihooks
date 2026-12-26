@@ -11,6 +11,9 @@
     "tests/test_mcp_changed_code.py::test_the_server_restarts_once_and_only_after_the_calls_in_flight",
     "tests/test_mcp_changed_code.py::test_the_new_process_runs_the_same_command_without_the_values_read_from_files",
     "tests/test_mcp_changed_code.py::test_a_call_after_a_pull_says_the_server_restarts_and_the_next_ones_run_the_new_code",
-    "tests/test_mcp_changed_code.py::test_the_registered_check_needs_the_line_and_the_later_answer"
+    "tests/test_mcp_changed_code.py::test_the_registered_check_needs_the_line_and_the_later_answer",
+    "tests/test_mcp_changed_code.py::test_another_process_writes_the_copy_and_removes_it",
+    "tests/test_mcp_changed_code.py::test_a_copy_that_cannot_be_made_raises",
+    "tests/test_mcp_changed_code.py::test_the_registered_check_fails_on_a_server_that_sees_no_change"
   ]
 }

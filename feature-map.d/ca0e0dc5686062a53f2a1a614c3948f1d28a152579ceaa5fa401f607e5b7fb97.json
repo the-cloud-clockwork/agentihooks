@@ -9,7 +9,6 @@
     "tests/context/test_hook_state_without_redis.py::test_a_success_or_the_session_end_clears_the_kept_count",
     "tests/context/test_hook_state_without_redis.py::test_the_token_monitor_reads_the_last_count_and_warns_once_per_level",
     "tests/context/test_hook_state_without_redis.py::test_the_context_audit_adds_up_the_output_of_separate_hook_processes",
-    "tests/swarm/test_redis_free.py::test_only_the_named_hook_files_import_the_redis_client",
     "tests/context/test_state_file.py::test_a_change_adds_to_what_the_session_kept_and_leaves_others_alone",
     "tests/context/test_state_file.py::test_a_state_ends_its_lifetime_after_the_last_write",
     "tests/context/test_state_file.py::test_a_write_removes_the_states_that_ended",

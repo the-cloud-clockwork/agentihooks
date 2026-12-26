@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_changelog_fragments.py::test_a_failed_fragment_check_admits_no_test_leg[selected-legs1]": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start; the prepush gate grades the changelog fragment of a branch before it lands."
+  }
+}

@@ -50,7 +50,7 @@ def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo-swarm")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@323133-4958")
-    monkeypatch.setattr("hooks._redis.get_redis", Mock(return_value=None))
+    monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
     for flag in (
         "BRAIN_ENABLED",
         "BROADCAST_ENABLED",

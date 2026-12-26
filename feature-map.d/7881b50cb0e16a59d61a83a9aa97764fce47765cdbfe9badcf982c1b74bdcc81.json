@@ -1,0 +1,27 @@
+{
+  "id": "gate-follows-changed-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-escape-marks-precise",
+  "behaviour": "A gate reruns each test that can see a changed module level name, though the test ran no line of that file: the planner follows the name by its spelling through the statements and functions that use it, counts a changed function that ran while modules loaded as a changed name, and reruns every test when a file does not parse. A test that listed a repository folder reruns when that folder holds other names. The lab keys an unmarked test on all code that runs while modules load.",
+  "seam": "scripts.dep_names.readers, scripts.ci_test_plan.main and scripts.ci_lab.expand_tests.fingerprints",
+  "tests": [
+    "tests/test_dep_names.py::test_a_changed_constant_runs_its_direct_and_derived_readers_and_reuses_the_rest",
+    "tests/test_dep_names.py::test_a_changed_constant_nobody_names_runs_only_the_code_that_can_read_every_name",
+    "tests/test_dep_names.py::test_a_changed_function_counts_for_its_readers_only_when_it_runs_while_modules_load",
+    "tests/test_dep_names.py::test_a_record_without_the_functions_run_while_loading_counts_every_function",
+    "tests/test_dep_names.py::test_an_added_name_and_a_new_file_reach_no_test",
+    "tests/test_dep_names.py::test_a_removed_name_reaches_its_readers",
+    "tests/test_dep_names.py::test_a_changed_bare_call_touches_every_name_of_the_module_it_names",
+    "tests/test_dep_names.py::test_a_docstring_a_comment_and_a_main_block_change_no_name",
+    "tests/test_dep_names.py::test_a_class_body_change_reaches_the_readers_of_the_class",
+    "tests/test_dep_names.py::test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it",
+    "tests/test_dep_names.py::test_a_file_that_does_not_parse_runs_every_test",
+    "tests/test_dep_names.py::test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_rest",
+    "tests/test_dep_names.py::test_a_change_without_code_to_follow_reads_no_tree",
+    "tests/swarm/test_gate_reuse_marks_check.py::test_the_registered_check_sees_the_reader_of_a_changed_constant_rerun_alone",
+    "tests/swarm/test_gate_reuse_marks_check.py::test_the_registered_check_fails_once_the_reader_is_missed_or_every_test_reruns",
+    "tests/ci_lab/test_expand_tests.py::test_code_that_runs_while_modules_load_rekeys_every_test_of_a_record_that_names_it",
+    "tests/test_dep_names.py::test_a_listed_folder_reruns_its_test_only_when_it_holds_other_names",
+    "tests/ci_lab/test_expand_tests.py::test_a_folder_a_test_listed_rekeys_it_only_when_it_holds_other_names"
+  ]
+}

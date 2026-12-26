@@ -1,4 +1,4 @@
-"""Live check of the front door login feature: every swarm's live front door master runs on the preferred stored
+"""Live check of the master login feature: every live Claude master of every swarm runs on the preferred stored
 claude ai login, the same one for all, unless that login is spent. Read from the stored login slot owner records,
 so it prints account names only, never a credential."""
 
@@ -10,13 +10,12 @@ from typing import TYPE_CHECKING
 from scripts import master_claude_login as login
 from scripts import master_logins, terminate_agent
 from scripts.routing import reservation
-from scripts.swarm_v2 import front_door
 
 if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
-NO_LOGIN = "{slug} front door {name} runs on no stored claude ai login"
-SPREAD = "front doors sit on different logins, {logins}, while the preferred login {login} has room"
+NO_LOGIN = "{slug} master {name} runs on no stored claude ai login"
+SPREAD = "masters sit on different logins, {logins}, while the preferred login {login} has room"
 
 
 @dataclass(frozen=True)
@@ -40,11 +39,7 @@ def front_doors(store: "RedisStore") -> list[FrontDoor]:
         for slug in store.slugs()
         if store.config(slug).state != "stopped"
         for agent in store.agents(slug)
-        if agent.lane == login.LANE
-        and agent.state == "working"
-        and agent.harness == "claude"
-        and agent.name in live
-        and front_door.holds(slug, agent.seat)
+        if agent.lane == login.LANE and agent.state == "working" and agent.harness == "claude" and agent.name in live
     ]
 
 
@@ -65,7 +60,7 @@ def violations(doors: list[FrontDoor], logins: list[tuple[str, float]]) -> list[
 
 def _line(door: FrontDoor) -> str:
     route = f"the claude ai login {door.login}" if door.login else f"a quota token {door.account or 'unknown'}"
-    return f"{door.slug} front door {door.name} runs on {route}"
+    return f"{door.slug} master {door.name} runs on {route}"
 
 
 def main(store: "RedisStore | None" = None) -> int:

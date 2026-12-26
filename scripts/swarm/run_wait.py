@@ -18,6 +18,10 @@ JOB_FAILURES = ("failure", "timed_out", "cancelled")
 JOB_PAGE = 100
 PROOFS = ".github/workflows/proofs.yml"
 TYPE_GATE = "branch-type-gate"
+STATIC_JOBS = ("branch-dead-code", "branch-own-rules")
+HOLD_STEP = "Hold the landing on a new finding"
+STATIC_GRACE_S = 300
+FINDING_CHARS = 200
 SECONDARY_BACKOFF_S = 60
 READ_SECONDS = 20
 
@@ -27,6 +31,10 @@ class Unreachable(ValueError):
 
 
 class RateLimited(Unreachable):
+    pass
+
+
+class Unfinished(ValueError):
     pass
 
 
@@ -145,14 +153,75 @@ def _record(entry: dict[str, object]) -> None:
         pass
 
 
-def _type_gate(repo: str, number: str, caller: str) -> dict[str, Any] | None:
-    """The finished type gate job of a Proofs run, whose other jobs only inform, or None."""
+def _holds(job: dict[str, Any]) -> bool:
+    """Whether a static job of the type proof failed for a new finding, not for a lost runner or a failed download."""
+    steps: list[dict[str, Any]] = job.get("steps") or []
+    return any(step.get("name") == HOLD_STEP and step.get("conclusion") == "failure" for step in steps)
+
+
+def _ended(job: dict[str, Any]) -> float:
     try:
-        jobs = read(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller).get("jobs", [])
+        return datetime.fromisoformat(job["completed_at"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return 0
+
+
+def _proof_result(
+    repo: str, number: str, caller: str, run: dict[str, Any]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What a type proof ``run`` stands at with its static jobs a new finding holds: its finished type gate, a failure
+    when one is held, or still going while a static job is, at most STATIC_GRACE_S past the type gate. Any other run
+    stands at itself. A finished run is judged by its jobs as GitHub has them now, never by a cached read."""
+    fetch = _api if run.get("status") == "completed" else read
+    try:
+        listed: dict[str, Any] = fetch(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller)
     except Unreachable:
-        return None
-    finished = (job for job in jobs if job.get("name") == TYPE_GATE and job.get("status") == "completed")
-    return next((job for job in finished if job.get("conclusion") != "skipped"), None)
+        return run, []
+    jobs: list[dict[str, Any]] = listed.get("jobs", [])
+    finished = [job for job in jobs if job.get("name") == TYPE_GATE and job.get("status") == "completed"]
+    gate = next((job for job in finished if job.get("conclusion") != "skipped"), None)
+    if gate is None:
+        return run, []
+    static = [job for job in jobs if job.get("name") in STATIC_JOBS]
+    if any(job.get("status") != "completed" for job in static) and _now() - _ended(gate) < STATIC_GRACE_S:
+        return {"status": "in_progress"}, []
+    held = [job for job in static if _holds(job)]
+    return {**gate, "conclusion": "failure"} if held else gate, held
+
+
+def _findings(repo: str, held: list[dict[str, Any]], caller: str) -> list[tuple[str, str]]:
+    """The file and the text, which names file, line and rule, of each finding the ``held`` static jobs annotated."""
+    endpoints = [f"repos/{repo}/check-runs/{job['id']}/annotations?per_page={JOB_PAGE}" for job in held]
+    notes: list[dict[str, Any]] = [note for endpoint in endpoints for note in _api(endpoint, caller)]
+    named = [note for note in notes if note.get("annotation_level") == "failure" and note.get("title")]
+    return [(note["path"], note["message"][:FINDING_CHARS]) for note in named]
+
+
+def static_findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]]]:
+    """The commit the type proof ``target`` graded and the file and text of each new finding that holds it. Raises
+    Unfinished when none holds it yet and a static job still goes."""
+    if not (named := RUN_URL.fullmatch(target)):
+        return "", []
+    repo, number = named.groups()
+    endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
+    jobs: list[dict[str, Any]] = _api(endpoint, caller)["jobs"]
+    held = [job for job in jobs if _holds(job)]
+    if not held and any(job.get("name") in STATIC_JOBS and job.get("status") != "completed" for job in jobs):
+        raise Unfinished(target)
+    return (held[0]["head_sha"], _findings(repo, held, caller)) if held else ("", [])
+
+
+def _held_by(repo: str, held: list[dict[str, Any]], caller: str) -> str:
+    if not held:
+        return ""
+    texts: list[str] = []
+    try:
+        texts += [text for _, text in _findings(repo, held, caller)]
+    except RateLimited:
+        raise
+    except (Unreachable, KeyError, TypeError, AttributeError):
+        pass
+    return f"; new findings: {' | '.join(texts)}" if texts else "; its findings could not be read"
 
 
 def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str = "waits.checks") -> str:
@@ -166,8 +235,9 @@ def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str 
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
     if held is not None:
         _keep_suite(held, run)
+    static: list[dict[str, Any]] = []
     if run.get("conclusion") != "success" and str(run.get("path")).startswith(PROOFS):
-        run = _type_gate(repo, number, caller) or run
+        run, static = _proof_result(repo, number, caller, run)
     if run.get("status") != "completed":
         return ""
     conclusion = run.get("conclusion")
@@ -176,7 +246,8 @@ def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str 
     if conclusion == "cancelled":
         return f"{outcome}, cancelled; dispatch the run again and wait on the new one"
     try:
-        return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number, caller)}"
+        why = _failed_jobs(repo, number, caller) + _held_by(repo, static, caller)
+        return f"{outcome}, now red; the run concluded {conclusion}{why}"
     except RateLimited:
         return ""
 

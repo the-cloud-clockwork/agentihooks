@@ -12,13 +12,13 @@ Every Python module of `scripts/swarm`, `scripts/swarm_v2`, `scripts/swarm_ledge
 group carries one mark. A failing group is deleted, not repaired. Hooks and
 conditions are not part of this page.
 
-Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 866 modules, 165300 lines and 68 groups. The thin task check left on 24 December, and the slice check, its classifier screen and the plan review the same day: the operator cut the planning they served.
+Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 863 modules, 164555 lines and 68 groups. The thin task check left on 24 December, and the slice check, its classifier screen and the plan review the same day: the operator cut the planning they served.
 
 | Mark | Meaning | Groups | Modules |
 |---|---|---|---|
 | works | Live evidence dated 16 to 23 December 2026 | 39 | 676 |
 | fails | A failure that stops the feature, or proof that nothing calls it | 0 | 0 |
-| unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 190 |
+| unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 187 |
 
 ## How to read the marks
 
@@ -110,13 +110,13 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Operator doc items | Links a done task to the operator's doc items it closes | 2 | 260 | `scripts/tick/steps/report.py`, `scripts/swarm/cli.py`, `scripts/swarm/run_window.py` | `doc_report.report_pass` ran 19 times, but no reported item was seen | unknown |
 | Troubleshooting crew | Launches and steps the operator's troubleshooting crew | 1 | 572 | `profiles/package/skills/launch-troubleshooting-crew/scripts/crew.py` | None seen: only the crew skill starts it | unknown |
 | Workflow tasks | Advances a task that names a workflow | 3 | 202 | `scripts/tick/adapters/host.py`, `scripts/tick/steps/__init__.py` | The `workflow runner` step ran 69 times at 0.006 seconds, with no workflow task seen | unknown |
-| Redis command and key audits | Lists the Redis commands and keys the code reaches | 4 | 925 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs, and the deployment repository no longer runs the command audit on 23 December | unknown |
+| Unread key audit | Lists the swarm's keys no code reads | 1 | 180 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs | unknown |
 | Record moves called from live code | One time moves that a live module, check or workflow still imports | 5 | 642 | `scripts/events/nats.py`, `.github/workflows/writer-lock.yml`, `scripts/doctor/cli.py` and 5 more | None seen: each runs only when it meets old records | unknown |
-| Move commands run by hand | One time moves of records that a person starts | 7 | 1137 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The move of the swarm's keys to NATS needs `records_move` and `live_processes`, and the plan guard allows `storage_migration/shared` as a command | unknown |
+| Move commands run by hand | One time moves of records that a person starts | 5 | 636 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The plan guard allows `storage_migration/shared` as a command | unknown |
 | Coordination gates | Refuses a coordination failure at the call that would commit it | 31 | 5833 | `scripts/swarm/cli.py`, `scripts/swarm/status.py`, `hooks/hook_manager.py` and 104 more | On 23 December the first read, recon, build and claim stop gates each refused a call of this page's author; `quiet.quiet_pass` 85 runs | works |
 | Agent inbox | Durable messages between sessions, seats and the operator | 21 | 6179 | `scripts/swarm/cli.py`, `hooks/context/inbox_delivery.py`, `profiles/package/classifiers/trace-plan.corpus.yaml` and 137 more | Tick report: `exits.sweep` 87 runs, `wake.maintenance` 67, `InboxStore.send` 24. Prometheus, 7 days: 10637 deliveries to `hub-inbox-wake` | works |
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
-| Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/inbox/records_move.py`, `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
+| Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
 | Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 29 | 4658 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
 | Hub service | Runs the reactors, their leases, timers and the reconciler | 11 | 1490 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
@@ -166,7 +166,7 @@ An unknown group stays. The proof named here turns its mark to works.
 | Operator doc items | One item of the operator's doc reported by `doc_report.report_pass` |
 | Troubleshooting crew | One crew started by its skill and closed with a finding |
 | Workflow tasks | One workflow task claimed, run and closed by the `workflow runner` step |
-| Redis command and key audits | One audit report of the running system. The group loses its purpose when Redis is switched off |
+| Unread key audit | One audit report of the running system |
 | Record moves called from live code | One old record met and moved by a pass, with its new form read back |
 | Move commands run by hand | One run of each command on a copy of the live records, with equal counts before and after |
 | Master inbox pool | Two live master seats, and one item dealt to each |
@@ -270,7 +270,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Dev and promotion watch
 
-- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
+- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `fixer_pin`, `lost_runner`, `promotion_owner`, `promotion_watch`
 
 ### Weekly delivery report
 
@@ -289,6 +289,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Extra master seats and slave seats
 
+- `scripts/swarm`: `slave_login`
 - `scripts/swarm_v2`: `finished_seats`, `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
 
 ### Night watch and panic mode
@@ -340,9 +341,9 @@ An unknown group stays. The proof named here turns its mark to works.
 - `scripts/swarm`: `workflow_job`, `workflow_runner`
 - `scripts/tick/steps`: `workflows`
 
-### Redis command and key audits
+### Unread key audit
 
-- `scripts/swarm`: `code_reach`, `redis_commands`, `redis_wire`, `unread_keys`
+- `scripts/swarm`: `unread_keys`
 
 ### Record moves called from live code
 
@@ -352,7 +353,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Move commands run by hand
 
 - `scripts/events`: `migrate_ready`, `migrate_state`
-- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`, `redis_acl`, `write_stop`
+- `scripts/inbox`: `closed_life`
 - `scripts/swarm`: `records_migration`
 - `scripts/swarm_ledger/storage_migration`: `shared`
 
@@ -435,7 +436,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Ledger storage
 
 - `scripts/swarm_ledger`: `storage`
-- `scripts/swarm_ledger/repository`: `__init__`, `artifact_files`, `bin_storage`, `entry`, `events`, `folder`, `fragments`, `heap`, `hierarchy`, `host_entries`, `legacy`, `live_rows`, `media_files`, `mutation`, `outbox`, `postgres`, `refresh`, `rows`, `seeds`, `sqlite`, `stamp_retention`, `task_write`, `tracked`, `writer_copy`
+- `scripts/swarm_ledger/repository`: `__init__`, `artifact_files`, `bin_storage`, `entry`, `events`, `folder`, `fragments`, `heap`, `hierarchy`, `host_entries`, `legacy`, `live_rows`, `media_files`, `mutation`, `outbox`, `postgres`, `read_probe`, `refresh`, `rows`, `seeds`, `sqlite`, `stamp_retention`, `task_write`, `tracked`, `writer_copy`
 - `scripts/swarm_v2`: `ledger_writer`
 
 ### Ledger export and import

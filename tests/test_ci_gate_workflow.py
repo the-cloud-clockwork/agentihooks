@@ -63,7 +63,7 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
     [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
     assert "GITHUB_OUTPUT" not in unset["run"]
     assert "select.outputs.source" not in str(jobs)
-    assert "select" in jobs["split"]["needs"]
+    assert "select" in jobs["unit"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
     assert "UNIT_SOURCE" not in jobs["split"]["env"]
     assert any(
@@ -77,10 +77,12 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
 @pytest.mark.parametrize("shard_path", ["split", "unit-selected"])
 def test_each_shard_path_restores_selected_durations_red_on_a_cache_miss(shard_path):
     steps = _workflow()["jobs"][shard_path]["steps"]
-    restore = next(step for step in steps if step.get("name") == "Restore latest dev durations")
-    assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
-    assert restore["with"]["fail-on-cache-miss"] is True
-    assert "needs.select.outputs.key != ''" in restore["if"]
+    restores = [step for step in steps if step.get("name") == "Restore latest dev durations"]
+    assert len(restores) == (shard_path == "unit-selected")
+    for restore in restores:
+        assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
+        assert restore["with"]["fail-on-cache-miss"] is True
+        assert "needs.select.outputs.key != ''" in restore["if"]
     adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
     assert "tests.dev_durations" in adopt["run"]
 
@@ -161,11 +163,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
     )
     assert gate["if"] == "${{ always() }}"
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission"],
-        ["select", "reuse", "admission"],
-        ["test-count", "select", "reuse", "admission"],
-    )
+    assert jobs["split"]["needs"] == ["admission"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
     if "swarm-image" in gate["needs"]:
         assert jobs["swarm-image"]["uses"] == "./.github/workflows/swarm-smoke.yml"
@@ -527,73 +525,6 @@ def test_fetching_the_dev_count_record_never_fails_and_writes_only_a_dev_record(
         assert json.loads(record.read_text())["nodeids"] == ["t"]
 
 
-@pytest.mark.parametrize("answer", ["reviews", "fail"])
-@pytest.mark.feature("count-floor-retirement-needs-code-owner-approval")
-def test_the_collect_job_reads_the_pull_request_reviews_on_the_app_token_for_the_approval_hold(
-    tmp_path: Path, answer: str
-) -> None:
-    from tests.test_ci_hosted_lanes import _evaluate
-
-    jobs = _workflow()["jobs"]
-    collect = jobs["collect"]["steps"]
-    names = [step.get("name") for step in collect]
-    mint = collect[names.index("Mint the token that reads the dev count record")]
-    fetch = collect[names.index("Read the pull request reviews")]
-    hold = collect[names.index("Hold each new retirement to a code owner's approval")]
-    assert names.index(mint["name"]) < names.index(fetch["name"]) < names.index(hold["name"])
-    assert mint["with"]["permission-pull-requests"] == "read"
-    assert fetch["env"] == {
-        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
-        "PULL": "${{ github.event.pull_request.number }}",
-    }
-    condition = "${{ " + fetch["if"].replace("steps.app-token.outcome", "'success'") + " }}"
-    assert _evaluate(condition, event_name="pull_request") is True
-    assert _evaluate(condition, event_name="merge_group") is False
-    assert _evaluate(condition, event_name="workflow_dispatch") is False
-    assert hold["if"] == "github.event_name == 'pull_request'"
-    assert hold["env"] == {
-        "TEST_COUNT_REVIEWS": "${{ runner.temp }}/pull-reviews.jsonl",
-        "TEST_COUNT_REVIEWED_HEAD": "${{ github.event.pull_request.head.sha }}",
-    }
-    count = {step.get("name"): step for step in jobs["test-count"]["steps"]}
-    assert "Read the pull request reviews" not in count
-    assert (
-        not {"TEST_COUNT_REVIEWS", "TEST_COUNT_REVIEWED_HEAD"}
-        & count["Hold the base revision's test count"]["env"].keys()
-    )
-    runner = tmp_path / "runner"
-    runner.mkdir()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    calls = tmp_path / "calls"
-    review = '{"user":"owner","state":"APPROVED","commit_id":"c"}'
-    gh = bin_dir / "gh"
-    gh.write_text(
-        "#!/usr/bin/env bash\n"
-        f'printf "%s\\n" "$@" > "{calls}"\n'
-        f"echo '{review}'\n"
-        f'[[ "{answer}" == fail ]] && exit 1\n'
-        "exit 0\n"
-    )
-    gh.chmod(0o755)
-    env = dict(
-        os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", RUNNER_TEMP=str(runner), GITHUB_REPOSITORY="o/r", PULL="7"
-    )
-    result = subprocess.run(["bash", "-e", "-c", fetch["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert calls.read_text().splitlines() == [
-        "api",
-        "--paginate",
-        "repos/o/r/pulls/7/reviews?per_page=100",
-        "--jq",
-        ".[] | {user: .user.login, state, commit_id}",
-    ]
-    reviews = runner / "pull-reviews.jsonl"
-    assert reviews.is_file() == (answer == "reviews")
-    if answer == "reviews":
-        assert reviews.read_text() == review + "\n"
-
-
 def test_lint_and_test_count_grade_a_pull_request_that_merged_dev_from_the_current_merge_base(tmp_path):
     from tests.test_ci_hosted_lanes import _evaluate
 
@@ -676,6 +607,87 @@ def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_gra
     assert databases["if"] == "steps.grader.outputs.input == '--head-shards'"
     assert hold["env"]["HEAD_INPUT"] == "${{ steps.grader.outputs.input }}"
     assert '"$HEAD_INPUT" "$GITHUB_WORKSPACE/head-coverage"' in hold["run"]
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_the_released_grader_alone_can_pass_the_ratchet() -> None:
+    red = "github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'"
+    hold = _step("coverage-ratchet", "Hold every line the base ran")
+    beside = _step("coverage-ratchet", "Name the lost lines beside the red shards")
+    assert hold["if"] == "github.event_name != 'workflow_dispatch' || needs.unit.result == 'success'"
+    assert beside["if"] == f"${{{{ !cancelled() && {red} && steps.grader.outcome == 'success' }}}}"
+    assert "--beside-red" not in hold["run"]
+    assert '--beside-red "$GITHUB_WORKSPACE/red-shards"' in beside["run"]
+    reports = _step("coverage-ratchet", "Download the red shards' reports")
+    record = _step("coverage-ratchet", "Fetch the base's per test record")
+    find = _step("coverage-ratchet", "Find the run that published the base baseline")
+    assert reports["if"] == record["if"] == red
+    assert find["if"] == "steps.app-token.outcome == 'success' && github.event_name != 'workflow_dispatch'"
+    assert reports["with"]["pattern"] == "{durations,red-executed-lines}-3.12-*"
+    assert record["env"]["BASE"] == beside["env"]["BASE"] == "${{ steps.base.outputs.commit }}"
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("kept", "fetched"),
+    [
+        ({"41": ["dep-manifest-packed"], "42": ["coverage-baseline", "dep-manifest-packed"]}, "42"),
+        ({"41": ["dep-manifest-packed"], "42": ["coverage-baseline"]}, None),
+        ({"41": [], "42": []}, None),
+    ],
+    ids=["measured-run", "record-expired", "nothing-kept"],
+)
+def test_the_per_test_record_comes_only_from_a_run_of_the_base_that_measured_it(
+    tmp_path: Path, kept: dict[str, list[str]], fetched: str | None
+) -> None:
+    base = "a" * 40
+    runs = [
+        {"id": 40, "display_title": f"Tests of {'b' * 40} since {base}", "head_sha": base},
+        {"id": 41, "display_title": f"Tests of {base} since {'c' * 40}", "head_sha": "d" * 40},
+        {"id": 42, "display_title": f"Tests since {'c' * 40}", "head_sha": base},
+    ]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+    for run, names in {"40": ["coverage-baseline", "dep-manifest-packed"], **kept}.items():
+        for name in ("coverage-baseline", "dep-manifest-packed"):
+            listed = [{"id": f"{run}0", "name": name, "expired": name not in names}]
+            (tmp_path / f"{run}-{name}.json").write_text(json.dumps({"artifacts": listed}))
+        with zipfile.ZipFile(tmp_path / f"{run}0.zip", "w") as archive:
+            archive.writestr("packed.json", run)
+    (tmp_path / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'case "$2" in\n'
+        '  */workflows/test.yml/runs\\?*) body=$(cat "$FAKE/runs.json") ;;\n'
+        '  */artifacts/*/zip) id=${2%/zip}; cat "$FAKE/${id##*/}.zip"; exit 0 ;;\n'
+        '  */artifacts\\?name=*) run=${2#*/runs/}; body=$(cat "$FAKE/${run%%/*}-${2##*name=}.json") ;;\n'
+        '  *) echo "unexpected API endpoint: $2" >&2; exit 1 ;;\n'
+        "esac\n"
+        "while [[ $1 != --jq ]]; do shift; done\n"
+        'jq -r "$2" <<< "$body"\n'
+    )
+    (tmp_path / "gh").chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", FAKE=str(tmp_path), BASE=base)
+    env |= {"GITHUB_REPOSITORY": "o/r", "RUNNER_TEMP": str(tmp_path)}
+    step = _step("coverage-ratchet", "Fetch the base's per test record")
+    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    record = tmp_path / "base-record/packed.json"
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (record.read_text() if record.is_file() else None) == fetched
+    assert ("::warning::" in result.stdout) == (fetched is None)
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_red_shard_uploads_its_executed_lines_under_a_name_no_reader_of_a_passed_shard_matches() -> None:
+    summarize = _step("unit", "Summarize the executed lines")
+    passed = _step("unit", "Upload the executed lines summary")
+    red = _step("unit", "Upload a red shard's executed lines summary")
+    failed = "failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure'"
+    assert summarize["if"] == (
+        f"matrix.python-version == '3.12' && (success() || {failed} && hashFiles('.coverage') != '')"
+    )
+    assert passed["if"] == "matrix.python-version == '3.12'"
+    assert red["if"] == f"matrix.python-version == '3.12' && {failed} && hashFiles('executed-lines.json') != ''"
+    assert red["with"]["name"] == "red-executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}"
 
 
 def test_every_coverage_baseline_records_all_the_shards_the_unit_job_splits():
@@ -779,6 +791,7 @@ def test_coverage_ratchet_restores_a_missed_base_baseline_from_a_passed_run_of_t
     assert mint["if"] == (
         "steps.cached.outcome == 'success' && steps.cached.outputs.cache-hit != 'true'"
         " && steps.restored.outputs.commit == ''"
+        " || github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'"
     )
     assert download["with"]["run-id"] == "${{ steps.base-run.outputs.id }}"
     assert download["with"]["name"] == "coverage-baseline"
@@ -1053,6 +1066,9 @@ def test_coverage_ratchet_refuses_a_base_without_its_grader(tmp_path):
         for step in job.get("steps", [])
         if re.search(r"-m (tests\.(coverage_ratchet|count_floor)|scripts\.ci_dependency_audit)\b", step.get("run", ""))
     ]
+    beside_red = [run for run in graders if "--beside-red" in run]
+    assert len(beside_red) == 1 and beside_red[0].rstrip().endswith("\nexit 1")
+    graders = [run for run in graders if run not in beside_red]
     assert len(graders) >= 3
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "init", "-q"], check=True)
@@ -1109,7 +1125,7 @@ def test_required_gate_is_red_unless_mutation_passed_or_was_not_due(job, mutatio
     gate = jobs["gate-required"]
     step = gate["steps"][-1]
     assert job not in gate["needs"]
-    assert jobs[job]["if"].startswith("${{")
+    assert job not in jobs
     assert step["env"]["MUTATION"] == "false"
     needs = {name: {"result": "success"} for name in ("unit", "lint", "sonar")}
     needs[job] = {"result": mutation}
@@ -1247,28 +1263,8 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_mutation_runs_in_tests_beside_unit_and_lint():
-    workflow = _workflow()
-    job = workflow["jobs"]["mutation"]
-    assert job["needs"] == [
-        "mutation-plan",
-        "mutation-stats",
-        "mutation-refine",
-        "mutation-probe",
-        "mutation-replan",
-        "mutation-shard",
-        "admission",
-        "lab-authority",
-    ]
-    assert workflow["jobs"]["mutation-stats"]["needs"] in ("mutation-plan", ["mutation-plan", "admission"])
-    assert workflow["jobs"]["mutation-plan"].get("needs", []) in ([], ["admission"])
-    lab = " && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['mutation'] != true"
-    assert job["if"].replace(lab, "") in (
-        "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
-        "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
-    )
-    assert job["if"].endswith(" && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['mutation'] != true }}")
-    dispatch = workflow[True]["workflow_dispatch"]["inputs"]["base"]
+def test_a_dispatched_run_asks_for_the_base_it_grades() -> None:
+    dispatch = _workflow()[True]["workflow_dispatch"]["inputs"]["base"]
     assert dispatch["required"] is True
     assert dispatch["default"] == "origin/dev"
     assert not (_ROOT / ".github/workflows/mutation.yml").exists()

@@ -15,6 +15,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _KEY = "./.github/actions/input-key"
 _SAVE = "./.github/actions/input-key/save"
 _SKIP = "steps.key.outputs.hit != 'true'"
+_BUILT = "steps.docs.outputs.build == 'true'"
 pytestmark = pytest.mark.unit
 
 
@@ -193,6 +194,8 @@ def test_main_needs_the_job_and_an_explicit_base(repo, args):
 _RECIPES = {
     "tick-scale": ".github/actions/tick-scale",
     "type-gate-tree": ".github/jobs/dev-push/type-gate-tree",
+    "docs": ".github/jobs/dev-push/docs",
+    "tick-pattern-tree": ".github/jobs/dev-push/tick-pattern-tree",
 }
 
 
@@ -246,7 +249,8 @@ def test_the_lookup_only_checks_the_key_and_reports_a_hit_as_true_or_false():
 
 def _keyed() -> list[tuple[str, str]]:
     """Every keyed job with each workflow that runs it."""
-    homes = {"tick-scale": ["test.yml"], "type-gate-tree": ["dev-short.yml", "test.yml"]}
+    short = dict.fromkeys(("docs", "tick-pattern-tree", "type-gate-tree"), ["dev-short.yml", "test.yml"])
+    homes = {"tick-scale": ["test.yml"]} | short
     return [(job, home) for job in sorted(_registry()) for home in homes.get(job, [f"{job}.yml"])]
 
 
@@ -263,7 +267,13 @@ def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_th
     assert steps[index]["id"] == "key"
     assert steps[index]["with"]["job"] == job
     assert all(
-        step.get("if") in {None, "${{ !inputs.streams }}", "${{ !inputs.streams && !inputs.compare }}"}
+        step.get("if")
+        in {
+            None,
+            "${{ !inputs.streams }}",
+            "${{ !inputs.streams && !inputs.compare }}",
+            "steps.checkout.outcome == 'failure'",
+        }
         for step in steps[:index]
     )
     if "hit" in keyed.get("outputs", {}):
@@ -296,8 +306,10 @@ def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_th
         assert len(scenario["steps"]) > 1
         return
     [save] = [step for step in steps if step.get("uses") == _SAVE]
+    built = f"{_BUILT} && " if job == "docs" else ""
     assert save["if"] == (
-        "steps.key.outputs.hit == 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
+        f"steps.key.outputs.hit == 'false' && {built}"
+        "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
     )
     assert save["with"] == {"key": "${{ steps.key.outputs.key }}"}
     heavy = [step for step in steps[index + 1 :] if step is not save]
@@ -305,6 +317,8 @@ def test_a_keyed_job_runs_its_heavy_steps_only_on_a_miss_and_saves_only_after_th
     assert heavy
     for step in heavy:
         assert _SKIP in step.get("if", "") or step.get("if") in {
+            _BUILT,
+            f"${{{{ !cancelled() && {_BUILT} }}}}",
             "inputs.streams",
             "${{ always() && inputs.streams }}",
             "inputs.compare",

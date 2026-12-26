@@ -47,10 +47,10 @@ def test_the_slug_or_the_name_resolves_the_same_swarm(store):
 
 
 def test_agent_alias_timeout_preserves_the_name_and_logs_the_failure(store, monkeypatch, caplog):
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     def timeout(*args):
-        raise TimeoutError("Timeout reading from socket")
+        raise StoreSilent("Timeout reading from socket")
 
     monkeypatch.setattr(store.redis, "get", timeout)
     assert store.names.resolve("engineer") == "engineer"
@@ -61,12 +61,12 @@ def test_agent_alias_timeout_preserves_the_name_and_logs_the_failure(store, monk
 
 @pytest.mark.parametrize("lookup", ["swarm", "code_of"])
 def test_swarm_slug_preserves_the_reference_on_a_store_timeout(store, monkeypatch, caplog, lookup):
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     name = naming.swarm_name(store.config("sw").code)
 
     def timeout(*args):
-        raise TimeoutError("Timeout reading from socket")
+        raise StoreSilent("Timeout reading from socket")
 
     monkeypatch.setattr(store.names, lookup, timeout)
     assert store.names.swarm_slug(name) == name
@@ -76,13 +76,13 @@ def test_swarm_slug_preserves_the_reference_on_a_store_timeout(store, monkeypatc
 
 
 def test_settings_by_slug_survive_a_swarm_alias_timeout(env, monkeypatch, caplog):  # noqa: F811
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
 
     def timeout(*args):
-        raise TimeoutError("Timeout reading from socket")
+        raise StoreSilent("Timeout reading from socket")
 
     monkeypatch.setattr(store.names, "swarm", timeout)
     assert run("sw", "set", "max-eng-agents=4") == 0

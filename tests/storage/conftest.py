@@ -12,14 +12,14 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.fixture(params=["redis", "nats"])
+@pytest.fixture(params=["memory", "nats"])
 def store(request: pytest.FixtureRequest) -> Iterator[tuple[Any, Callable[[], None]]]:
-    """A client of either store, and what cuts it off from its server."""
-    if request.param == "redis":
-        import fakeredis
+    """A client of the store, in memory and on a NATS server, and what cuts it off."""
+    if request.param == "memory":
+        from tests.store_double import StoreDouble, StoreServer
 
-        server = fakeredis.FakeServer()
-        yield fakeredis.FakeRedis(server=server, decode_responses=True), lambda: setattr(server, "connected", False)
+        server = StoreServer()
+        yield StoreDouble(server), lambda: setattr(server, "connected", False)
         return
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
@@ -30,5 +30,5 @@ def store(request: pytest.FixtureRequest) -> Iterator[tuple[Any, Callable[[], No
     records = Answering(bus, f"swarm-{abs(hash(request.node.name))}")
     records.provision()
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
-    yield StoreClient(None, lambda: records), bus.close
+    yield StoreClient(lambda: records), bus.close
     bus.close()

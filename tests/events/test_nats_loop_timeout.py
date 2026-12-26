@@ -96,6 +96,29 @@ def test_a_never_completing_coroutine_times_out_and_is_cancelled(
 
 
 @pytest.mark.feature("nats-loop-timeout")
+@pytest.mark.wall_clock
+def test_calls_under_one_deadline_share_it_and_a_call_past_it_is_not_sent(
+    monkeypatch: pytest.MonkeyPatch, stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event]
+) -> None:
+    from scripts.events.bus import calls_within
+
+    loop, futures, cancelled = stalled_loop
+    monkeypatch.setattr(nats, "LOOP_RUN_S", 30)
+    started = time.monotonic()
+    with calls_within(1):
+        assert loop.run(asyncio.sleep(0, result="ready")) == "ready"
+        with pytest.raises(TimeoutError), calls_within(30):
+            loop.run(_never_finishes(cancelled))
+        late = _never_finishes(cancelled)
+        with pytest.raises(TimeoutError, match="deadline"):
+            loop.run(late)
+    assert time.monotonic() - started < 5
+    assert len(futures) == 2
+    assert late.cr_frame is None
+    assert loop.run(asyncio.sleep(0, result="unbounded again")) == "unbounded again"
+
+
+@pytest.mark.feature("nats-loop-timeout")
 def test_healthy_results_and_coroutine_errors_still_reach_the_caller() -> None:
     loop = nats._Loop()
 

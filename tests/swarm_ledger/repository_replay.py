@@ -1,5 +1,6 @@
 import argparse
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from contextlib import ExitStack
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -15,6 +17,7 @@ from unittest.mock import patch
 
 VERSION = re.compile(r'"page_version": "[0-9a-f]*"')
 SLUG = "replay"
+STORE_OPENINGS = ("hooks._redis.get_redis", "scripts.swarm.store.shared_client")
 
 
 def exchange(server, token, body=None, route=f"/api/{SLUG}", method=None):
@@ -47,6 +50,16 @@ def served() -> tuple[ModuleType, type]:
     return package, type("Replay", (writes.WriteHandler,), {"do_GET": package.Handler.do_GET})
 
 
+def opening(names: Sequence[str]) -> str:
+    """The first of the names the replayed tree has: a released tree keeps the one it was replayed with."""
+    for name in names:
+        module, _, function = name.rpartition(".")
+        if module in sys.modules or importlib.util.find_spec(module):
+            if hasattr(importlib.import_module(module), function):
+                return name
+    raise RuntimeError(f"the replayed tree opens its store through none of {', '.join(names)}")
+
+
 def record(root: Path, folder: Path) -> list:
     folder.mkdir(parents=True, exist_ok=True)
     os.environ["LEDGER_DIR"] = str(folder)
@@ -72,7 +85,7 @@ def record(root: Path, folder: Path) -> list:
         stack.enter_context(patch.object(core, "now_ms", lambda: clock[0]))
         stack.enter_context(patch.object(new_ledger.secrets, "token_hex", lambda n: "1" * (2 * n)))
         stack.enter_context(patch.object(new_ledger.secrets, "token_urlsafe", lambda n: "1" * 64))
-        stack.enter_context(patch("hooks._redis.get_redis", lambda: box.redis))
+        stack.enter_context(patch(opening(STORE_OPENINGS), lambda: box.redis))
         stack.enter_context(patch("scripts.inbox.store.connect", lambda environ=None: box))
         stack.enter_context(patch("scripts.inbox.store.now_ms", lambda: clock[0]))
         stack.enter_context(

@@ -26,6 +26,7 @@ jobs:
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+      DOCS_SANITY_KEYWORDS: ${{ secrets.DOCS_SANITY_KEYWORDS }}
 
   short-set:
     name: Short set

@@ -11,8 +11,9 @@ from scripts.events import memory
 from scripts.events.bus import Bus, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
+from scripts.feature_checks import better_offer_first
 from scripts.inbox.store import InboxStore
-from scripts.swarm import freeze, preempt, readiness
+from scripts.swarm import freeze, fresh_proof, preempt, readiness
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.repository import hierarchy
 
@@ -289,14 +290,51 @@ def test_a_queued_task_that_turned_urgent_is_taken_before_the_older_normal_offer
 
 
 @pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
-def test_a_normal_offer_younger_than_the_dedupe_window_keeps_its_place_ahead_of_a_later_urgent_offer(
+def test_normal_offers_younger_than_the_dedupe_window_are_taken_after_a_later_urgent_offer(
     bus: Bus, clock: Clock
 ) -> None:
-    readiness.publish(bus, snapshot(doc([task("n1")])), NOW)
-    clock.now += BusConfig().dedupe_window_ms - 1
-    view = snapshot(doc([task("n1"), task("u", rank="urgent")]))
-    assert readiness.publish(bus, view, clock.now) == ["ready:sw:u:0"]
-    assert queued(bus, "eng", view) == ["n1", "u"]
+    readiness.publish(bus, snapshot(doc([task("n1"), task("n2")])), NOW)
+    clock.now += 1
+    view = snapshot(doc([task("n1"), task("n2"), task("u", rank="urgent")]))
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:u:0", "ready:sw:n1:0", "ready:sw:n2:0"]
+    assert readiness.publish(bus, view, clock.now) == []
+    assert queued(bus, "eng", view) == ["u", "n1", "n2"]
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_a_young_offer_a_hive_holds_stays_with_it_when_an_urgent_offer_arrives(bus: Bus, clock: Clock) -> None:
+    readiness.publish(bus, snapshot(doc([task("n1"), task("n2")])), NOW)
+    queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+    held = queue.take(0)
+    assert held is not None and held.event.key == "n1"
+    clock.now += 1
+    view = snapshot(doc([task("n1"), task("n2"), task("u", rank="urgent")]))
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:u:0", "ready:sw:n2:0"]
+    held.ack()
+    assert queued(bus, "eng", view) == ["u", "n2"]
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_a_better_offer_the_bus_refuses_inside_the_dedupe_window_moves_no_waiting_offer(bus: Bus, clock: Clock) -> None:
+    urgent = task("u", rank="urgent")
+    readiness.publish(bus, snapshot(doc([urgent])), NOW)
+    clock.now += 1
+    held = task("u", rank="urgent", depends_on=["x"])
+    readiness.publish(bus, snapshot(doc([task("n1"), held, task("x", state="claimed")])), clock.now)
+    clock.now += 1
+    view = snapshot(doc([task("n1"), urgent]))
+    assert readiness.publish(bus, view, clock.now) == []
+    assert queued(bus, "eng", view) == ["n1"]
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_the_registered_check_sees_the_better_task_first_and_fails_once_young_offers_stay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert fresh_proof.CHECKS["better-offer-first"] is better_offer_first.taken_first
+    assert better_offer_first.taken_first()
+    monkeypatch.setattr(readiness, "behind", lambda *args: set())
+    assert not better_offer_first.taken_first()
 
 
 @pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
@@ -346,15 +384,25 @@ def test_behind_names_the_old_waiting_offers_ahead_of_an_urgent_or_focused_offer
     focus = [{"verb": "focus", "target": "tasks/f"}]
     view = snapshot(doc([task("n1"), task("n2"), task("u", rank="urgent"), task("f")], freezes=focus))
     n1, n2, u, f = (offer_aged(view, name) for name in ("n1", "n2", "u", "f"))
-    assert readiness.behind([n1, offer_aged(view, "n2", WINDOW - 1)], [offer_aged(view, "u", 0)], view, LATER) == {
-        n1.id
-    }
+    young = offer_aged(view, "n2", 1)
+    assert readiness.behind([n1, young], [offer_aged(view, "u", 0)], view, LATER) == {n1.id, young.id}
     assert readiness.behind([n1, u, n2], [], view, LATER) == {n1.id}
     assert readiness.behind([n1, n2], [offer_aged(view, "f", 0)], view, LATER) == {n1.id, n2.id}
     assert readiness.behind([u, n1], [offer_aged(view, "f", 0)], view, LATER) == {u.id, n1.id}
     assert readiness.behind([u, f, n1, n2], [], view, LATER) == {u.id}
     assert readiness.behind([n1, n2], [], view, LATER) == set()
     assert readiness.behind([], [offer_aged(view, "u", 0)], view, LATER) == set()
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_behind_moves_an_offer_past_a_better_one_placed_before_it_only_once_a_window_old() -> None:
+    view = snapshot(doc([task("n"), task("m"), task("u", rank="urgent", hive="other")]))
+    handed_back = offer_aged(view, "u", WINDOW)
+    same, after = offer_aged(view, "m", WINDOW), offer_aged(view, "n", WINDOW - 1)
+    assert readiness.behind([after, same, handed_back], [], view, LATER) == {same.id}
+    assert readiness.behind([after, same, handed_back], [], view, LATER + 1) == {same.id, after.id}
+    placed_together = offer_aged(view, "u", 5)
+    assert readiness.behind([offer_aged(view, "n", 5), placed_together], [], view, LATER) == {after.id}
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
@@ -562,16 +610,14 @@ def test_a_later_ordered_offer_is_taken_after_an_urgent_one_and_before_older_nor
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
-def test_an_old_normal_offer_moves_behind_a_later_ordered_offer_and_a_young_one_keeps_its_place(
-    bus: Bus, clock: Clock
-) -> None:
+def test_an_old_and_a_young_normal_offer_both_move_behind_a_later_ordered_offer(bus: Bus, clock: Clock) -> None:
     readiness.publish(bus, snapshot(doc([task("n1")])), NOW)
     clock.now += WINDOW - 1
     readiness.publish(bus, snapshot(doc([task("n1"), task("n2")])), clock.now)
     clock.now += 1
     view = snapshot(doc([task("n1"), task("n2"), task("o", ordered=ORDER)]))
-    assert readiness.publish(bus, view, clock.now) == ["ready:sw:o:0", "ready:sw:n1:0"]
-    assert queued(bus, "eng", view) == ["n2", "o", "n1"]
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:o:0", "ready:sw:n1:0", "ready:sw:n2:0"]
+    assert queued(bus, "eng", view) == ["o", "n1", "n2"]
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
@@ -590,17 +636,15 @@ def test_an_ordered_offer_moves_behind_a_later_urgent_offer_and_stays_ahead_of_a
 
 
 @pytest.mark.feature("ready-ordered-offer-first")
-def test_an_ordered_offer_younger_than_the_dedupe_window_keeps_its_place_ahead_of_an_urgent_one_until_it_ages(
-    bus: Bus, clock: Clock
-) -> None:
-    ordered = task("o", ordered=ORDER)
-    readiness.publish(bus, snapshot(doc([ordered])), NOW)
-    clock.now += WINDOW - 1
-    view = snapshot(doc([ordered, task("u", rank="urgent")]))
-    assert readiness.publish(bus, view, clock.now) == ["ready:sw:u:0"]
+def test_an_offer_moved_twice_inside_the_dedupe_window_is_taken_last_and_once(bus: Bus, clock: Clock) -> None:
+    normal, ordered = task("n"), task("o", ordered=ORDER)
+    readiness.publish(bus, snapshot(doc([normal])), NOW)
     clock.now += 1
-    assert readiness.publish(bus, view, clock.now) == ["ready:sw:o:0"]
-    assert queued(bus, "eng", view) == ["u", "o"]
+    assert readiness.publish(bus, snapshot(doc([normal, ordered])), clock.now) == ["ready:sw:o:0", "ready:sw:n:0"]
+    clock.now += 1
+    view = snapshot(doc([normal, ordered, task("u", rank="urgent")]))
+    assert readiness.publish(bus, view, clock.now) == ["ready:sw:u:0", "ready:sw:o:0", "ready:sw:n:0"]
+    assert queued(bus, "eng", view) == ["u", "o", "n"]
 
 
 def focused(target: str, outside: dict[str, str]) -> readiness.Snapshot:

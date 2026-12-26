@@ -9,16 +9,23 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+import yaml
 
 from scripts import ci_jobs
 from scripts.inbox.store import InboxStore
-from scripts.swarm import promotion_owner, promotion_watch, release_wait
+from scripts.swarm import fixer_pin, promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig
+from scripts.tick.steps import budgets
 
-RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
-NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=20"
+RUNS = (
+    "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=failure&per_page=20"
+)
+GREEN_RUNS = (
+    "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=success&per_page=20"
+)
+NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
 SHA = "c0ffee" + "0" * 34
 RED = {"id": 900, "conclusion": "failure", "head_sha": SHA, "html_url": "https://github.com/o/r/actions/runs/900"}
@@ -47,6 +54,7 @@ class Ledger:
     def __init__(self, tasks=(), alerts=()):
         self.tasks, self.alerts = [dict(t) for t in tasks], [dict(a) for a in alerts]
         self.added, self.updates, self.comments, self.raised, self.closed = [], [], [], [], []
+        self.writes = 0
 
     def doc(self):
         return {"tasks": self.tasks, "alerts": self.alerts}
@@ -56,6 +64,7 @@ class Ledger:
         self.tasks.append({"id": fields["task"], "title": fields["title"], "state": "open"})
 
     def update_task(self, slug, task_id, fields, by=None, if_state=()):
+        self.writes += 1
         self.updates.append((slug, task_id, fields, by, if_state))
         task = next(t for t in self.tasks if t["id"] == task_id)
         if task["state"] in if_state:
@@ -63,7 +72,24 @@ class Ledger:
         return dict(task)
 
     def comment(self, slug, task_id, text, by):
+        self.writes += 1
         self.comments.append((slug, task_id, text, by))
+
+    def finish_tasks(
+        self, slug: str, texts: dict[str, str], fields: dict[str, Any], by: str, if_state: tuple[str, ...]
+    ) -> set[str]:
+        writes = self.writes
+        rows = {task_id: self.update_task(slug, task_id, dict(fields), by, if_state) for task_id in texts}
+        done = {task_id for task_id, row in rows.items() if row["state"] == "done"}
+        self.writes = writes + 1
+        self.comment_tasks(slug, {task_id: text for task_id, text in texts.items() if task_id in done}, by)
+        return done
+
+    def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
+        writes = self.writes
+        for task_id, text in texts.items():
+            self.comment(slug, task_id, text, by)
+        self.writes = writes + bool(texts)
 
     def raise_alert(self, slug, source, text):
         assert len(text) <= MAX_ALERT
@@ -106,7 +132,7 @@ def filed(store):
     return store.redis.hgetall(promotion_watch.key(SLUG, "jobs"))
 
 
-SUPERSEDED = "Dev advanced before Sonar analysis; this unscanned revision cannot be promoted."
+GATE_FAILED = "Quality Gate has FAILED (ERROR)."
 
 
 def sonar_run(message, extra_jobs=(), extra_steps=()):
@@ -115,8 +141,8 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
         "conclusion": "failure",
         "check_run_url": "https://api.github.com/repos/o/r/check-runs/123",
         "steps": [
-            {"name": "Check dev still points at this commit", "conclusion": "failure"},
-            {"name": "SonarQube scan", "conclusion": "skipped"},
+            {"name": "SonarQube Scan", "conclusion": "success"},
+            {"name": "SonarQube Quality Gate", "conclusion": "failure"},
             *extra_steps,
         ],
     }
@@ -143,7 +169,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
             assert argv == [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -157,23 +183,20 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
     return run
 
 
-def test_a_superseded_sonar_run_is_reported_without_fixers_or_alerts(store):
-    ledger = Ledger()
-    actions = refresh(store, ledger, sonar_run(SUPERSEDED))
-    assert actions == ["dev gate run 900 was superseded before Sonar analysis"]
-    assert ledger.added == []
-    assert ledger.raised == []
-    assert ledger.updates == []
-    assert ledger.closed == []
-    assert filed(store) == {}
-    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
+def test_every_step_the_watch_names_is_a_step_of_the_tests_workflow() -> None:
+    workflow = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/test.yml").read_text())
+    listed = {step.get("name") for job in workflow["jobs"].values() for step in job.get("steps") or []}
+    named = {name: step for name, step in vars(promotion_watch).items() if name.endswith("_STEP")}
+    assert named.pop("SETUP_STEP") == "Set up job"
+    assert {"TEST_STEP", "QUALITY_GATE_STEP"} <= set(named)
+    assert {name: step for name, step in named.items() if step not in listed} == {}
 
 
 @pytest.mark.parametrize(
     "message",
-    ["fatal: unable to access origin", "", SUPERSEDED + " extra error", "Process completed with exit code 1."],
+    ["fatal: unable to access origin", "", GATE_FAILED, "Process completed with exit code 1."],
 )
-def test_a_real_sonar_failure_still_files_a_fixer(store, message):
+def test_a_real_sonar_failure_still_files_a_fixer(store: RedisStore, message: str) -> None:
     ledger = Ledger()
     actions = refresh(store, ledger, sonar_run(message))
     assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"]
@@ -182,12 +205,12 @@ def test_a_real_sonar_failure_still_files_a_fixer(store, message):
         "raised the promotion alert for dev gate run 900",
         "told the master about the new promotion causes of dev gate run 900",
     ]
-    assert filed(store)["promo-900-0"].startswith("sonar: Check dev still points at this commit")
+    assert filed(store)["promo-900-0"].startswith("sonar: SonarQube Quality Gate")
 
 
-def test_a_superseded_run_with_another_failed_job_still_files_real_fixers(store):
+def test_a_failed_sonar_job_files_its_fixer_beside_another_failed_job(store: RedisStore) -> None:
     ledger = Ledger()
-    refresh(store, ledger, sonar_run(SUPERSEDED, [{"name": "coverage-ratchet", "conclusion": "failure"}]))
+    refresh(store, ledger, sonar_run(GATE_FAILED, [{"name": "coverage-ratchet", "conclusion": "failure"}]))
     assert [fields["title"] for _, fields, _ in ledger.added] == [
         "Promotion red: coverage-ratchet",
         "Promotion red: sonar",
@@ -195,13 +218,13 @@ def test_a_superseded_run_with_another_failed_job_still_files_real_fixers(store)
     assert len(ledger.raised) == 1
 
 
-def test_another_failed_sonar_step_is_not_superseded(store):
+def test_a_sonar_job_with_two_failed_steps_files_one_fixer(store: RedisStore) -> None:
     ledger = Ledger()
     refresh(
         store,
         ledger,
         sonar_run(
-            SUPERSEDED,
+            GATE_FAILED,
             extra_steps=[
                 {"name": "Post checkout", "conclusion": "failure"},
             ],
@@ -232,7 +255,7 @@ def test_jobs_reads_every_job_of_the_run():
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -277,11 +300,12 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     assert calls == [
         (["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
+        (["gh", "api", GREEN_RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
         (
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -301,10 +325,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job helm-kind at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
         {
             "task": "promo-900-1",
@@ -314,10 +339,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job unit (3.11, 1) at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
     ]
     assert {by for _, _, by in ledger.added} == {"swarm"}
@@ -374,7 +400,7 @@ def test_an_older_red_run_files_nothing_for_checks_a_newer_run_containing_its_he
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     compare = f"repos/{{owner}}/{{repo}}/compare/{SHA}...{NEWER['head_sha']}"
     assert (["gh", "api", compare, "--jq", "{status} | @json"], kwargs) in calls
-    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=100"
+    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=50"
     assert (["gh", "api", jobs, "--paginate", "--jq", JOBS_JQ, "--include"], kwargs) in calls
     assert ledger.added == []
     assert ledger.raised == []
@@ -408,20 +434,26 @@ def test_older_newer_runs_are_not_read_once_every_failed_check_passed(store):
     assert not any("/runs/902/" in argv[2] for argv, _ in calls)
 
 
-@pytest.mark.parametrize(
-    "read",
-    [lambda: sonar_run(SUPERSEDED), lambda: gh([RED], [{"name": "lint", "conclusion": "cancelled"}])],
-    ids=["superseded", "no failed job"],
-)
-def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store, read):
-    calls, inner = [], read()
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_skipped_first_attempts_neither_hide_a_newer_gate_nor_are_read(store: RedisStore) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    ledger: Any = Ledger()
+    held = [{"id": 1000 + number, "conclusion": "skipped", "head_sha": f"{number:040x}"} for number in range(90, 0, -1)]
+    refresh(store, ledger, history([*held, NEWER], {900: JOBS, 902: PASSED}, calls=calls))
+    assert ledger.added == [] and ledger.raised == []
+    assert len([argv for argv, _ in calls if "/compare/" in argv[2]]) == 1
+    assert [argv[2].split("/runs/")[1].split("/")[0] for argv, _ in calls if "/jobs" in argv[2]] == ["900", "902"]
+
+
+def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store: RedisStore) -> None:
+    calls, inner = [], gh([RED], [{"name": "lint", "conclusion": "cancelled"}])
 
     def run(argv, **kwargs):
-        calls.append(argv[2])
+        calls.append(argv[argv.index("--jq") + 1])
         return inner(argv, **kwargs)
 
     refresh(store, Ledger(), run)
-    assert NEWER_RUNS not in calls
+    assert calls and promotion_watch.NEWER_JQ not in calls
 
 
 def test_an_older_red_run_still_files_the_checks_no_newer_run_passed(store):
@@ -645,7 +677,7 @@ def test_a_green_run_closes_open_and_blocked_promotion_tasks_and_the_alert(store
         (SLUG, "promo-900-0", {"state": "done", "awaiting": ""}, "swarm", ("open", "blocked")),
         (SLUG, "promo-900-1", {"state": "done", "awaiting": ""}, "swarm", ("open", "blocked")),
     ]
-    cleared = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
+    cleared = f"A later dev gate run of Tests passed, so the swarm closed this promotion task. {GREEN['html_url']}"
     assert ledger.comments == [(SLUG, "promo-900-0", cleared, "swarm"), (SLUG, "promo-900-1", cleared, "swarm")]
     assert ledger.closed == [(SLUG, "al-1", "Dev gate run 901 of Tests passed.")]
     assert ledger.added == [] and ledger.raised == []
@@ -672,6 +704,24 @@ def test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_c
     refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
     assert ledger.added == []
     assert (ledger.tasks[0]["state"] == "done") is closes
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(("other", "closes"), [("success", True), ("failure", False)])
+def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_closes_older_fixers(
+    store: Any, other: str, closes: bool
+) -> None:
+    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
+    jobs = [
+        {"name": "mutation-stats (2)", "conclusion": "failure"},
+        {"name": "Gate — Required", "conclusion": "failure"},
+        {"name": "lint", "conclusion": other},
+        *PROMOTED,
+    ]
+    refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
+    assert [fields["title"] for _, fields, _ in ledger.added] == ([] if closes else ["Promotion red: lint"])
+    assert (ledger.tasks[0]["state"] == "done") is closes
+    assert bool(ledger.raised) is not closes
 
 
 @pytest.mark.feature("mutation-beside-release")
@@ -717,6 +767,110 @@ def test_a_task_claimed_before_the_close_lands_is_not_reported_closed(store):
     ledger.update_task = lambda slug, task_id, fields, by="swarm", if_state=(): {"id": task_id, "state": "claimed"}
     assert refresh(store, ledger, gh([GREEN])) == []
     assert ledger.comments == []
+
+
+WRITE_S = 0.82
+
+
+def red_tasks(count: int, state: str = "open") -> list[dict[str, Any]]:
+    return [{"id": f"promo-800-{n}", "title": "Promotion red: helm-kind", "state": state} for n in range(count)]
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_green_run_over_a_hundred_open_red_tasks_ends_each_pass_in_the_step_budget(store: RedisStore) -> None:
+    ledger: Any = Ledger(red_tasks(120))
+    done: list[int] = []
+    for at in range(1, 4):
+        before = ledger.writes
+        refresh(store, ledger, gh([GREEN]), NOW * at)
+        assert (ledger.writes - before) * WRITE_S <= budgets.floor_of("promotion refresh")
+        done.append(sum(task["state"] == "done" for task in ledger.tasks))
+    assert done == [50, 100, 120]
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
+    names = [f"promo-800-{n}" for n in range(120)]
+    assert [task_id for _, task_id, *_ in ledger.updates] == names
+    text = f"A later dev gate run of Tests passed, so the swarm closed this promotion task. {GREEN['html_url']}"
+    assert ledger.comments == [(SLUG, name, text, "swarm") for name in names]
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_run_is_handled_only_once_no_red_task_waits_and_says_how_many_do(store: RedisStore) -> None:
+    ledger: Any = Ledger(red_tasks(51))
+    actions = refresh(store, ledger, gh([GREEN]))
+    assert actions[-1] == "1 promotion tasks wait for the next pass, dev gate run 901 passed"
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) is None
+    assert refresh(store, ledger, gh([GREEN]), NOW * 2) == ["closed promo-800-50, dev gate run 901 passed"]
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
+    assert store.redis.exists(promotion_watch.key(SLUG, "closing")) == 0
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_waiting_red_task_keeps_its_cause_held_until_it_closes(store: RedisStore) -> None:
+    causes = {f"promo-800-{n}": f"cause {n}" for n in range(51)}
+    store.redis.hset(promotion_watch.key(SLUG, "jobs"), mapping=causes)
+    ledger: Any = Ledger(red_tasks(51))
+    refresh(store, ledger, gh([GREEN]))
+    assert filed(store) == {"promo-800-50": "cause 50"}
+    refresh(store, ledger, gh([GREEN]), NOW * 2)
+    assert filed(store) == {}
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_tasks_the_ledger_keeps_blocked_never_hold_the_ones_behind_them(store: RedisStore) -> None:
+    ledger: Any = Ledger([*red_tasks(50, "blocked"), {"id": "promo-900-0", "title": "Red", "state": "open"}])
+    land = ledger.update_task
+
+    def kept(slug: str, task_id: str, fields: dict[str, Any], by: str, if_state: tuple[str, ...]) -> dict[str, Any]:
+        if task_id.startswith("promo-800-"):
+            return {"id": task_id, "state": "blocked"}
+        return land(slug, task_id, fields, by, if_state)
+
+    ledger.update_task = kept
+    for at in (1, 2):
+        refresh(store, ledger, gh([GREEN]), NOW * at)
+    assert ledger.tasks[-1]["state"] == "done"
+    assert [task_id for _, task_id, *_ in ledger.comments] == ["promo-900-0"]
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_the_room_of_a_pass_is_shared_with_the_ledger_of_a_former_owner(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger: Any = Ledger(red_tasks(30))
+    former = [{**task, "id": f"promo-700-{n}"} for n, task in enumerate(red_tasks(30))]
+    ledger.tasks += former
+    watch: Any = promotion_watch
+    monkeypatch.setattr(watch.promotion_owner, "history", lambda *_args: {SLUG, "former"})
+    monkeypatch.setattr(watch, "pass_state", lambda _ledger, _slug: {"tasks": ledger.tasks[30:]})
+    config = SimpleNamespace(repo="/repo", repo_origin="")
+    closed: list[int] = []
+    for at in (1, 2):
+        own = {"tasks": ledger.tasks[:30]}
+        watch.refresh(SLUG, config, store, ledger, own, NOW * at, gh([GREEN]))
+        closed.append(sum(task["state"] == "done" for task in ledger.tasks))
+    assert closed == [50, 60]
+    assert [slug for slug, *_ in ledger.updates] == [SLUG] * 30 + ["former"] * 30
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_pass_that_leaves_tasks_waiting_comments_an_unpinned_fixer_once_at_the_end(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unpinned = {"id": "promo-700-0", "title": "Promotion red: lint", "state": "open"}
+    ledger: Any = Ledger([unpinned, *red_tasks(51)])
+
+    def judge(_pins: Any, task: dict[str, Any]) -> fixer_pin.Verdict:
+        return fixer_pin.Verdict(task["id"] != "promo-700-0", "" if task["id"] != "promo-700-0" else "No test.")
+
+    monkeypatch.setattr(fixer_pin.Pins, "judge", judge)
+    first = refresh(store, ledger, gh([GREEN]))
+    assert "promo-700-0" not in [task_id for _, task_id, *_ in ledger.comments]
+    last = refresh(store, ledger, gh([GREEN]), NOW * 2)
+    assert [row for row in ledger.comments if row[1] == "promo-700-0"] == [(SLUG, "promo-700-0", "No test.", "swarm")]
+    left = "left promo-700-0 open, no test pins it"
+    assert left not in first and left in last
+    assert ledger.tasks[0]["state"] == "open"
 
 
 def test_a_green_run_releases_the_cause_of_a_fixer_the_ledger_kept_blocked(store):
@@ -915,7 +1069,8 @@ def test_a_second_red_run_with_a_new_cause_on_a_held_job_files_a_new_fixer_an_al
     assert ledger.added[1][1]["description"] == (
         f"The dev gate run 901 of Tests failed in the job swarm-image / smoke at commit {SHA}: "
         f"https://github.com/o/r/actions/runs/901. Its cause: {step}; swarm init refused a one task swarm. "
-        "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+        "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+        "task when a later dev gate run passes."
     )
     replaced = "Dev gate run 901 of Tests failed on a new cause, so the swarm raised a new promotion alert."
     assert ledger.closed == [(SLUG, "al-0", replaced)]
@@ -1835,6 +1990,44 @@ def test_both_failed_sonar_coverage_steps_fold_with_exit_annotations(store, sona
     )
 
 
+BESIDE_RED = [{"name": "Name the lost lines beside the red shards", "conclusion": "failure"}]
+UNPROVEN = "No lost line is proven beside the red shards 2 and 14 lines are not judged."
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_ratchet_that_proved_no_lost_line_folds_into_the_failed_test(store: RedisStore) -> None:
+    ledger = Ledger()
+    failure = recorded_test_failure(900, [("3.12", 2)], messages=[UNPROVEN], steps=BESIDE_RED, sonar="coverage-ratchet")
+    refresh(store, ledger, failure)
+    assert len(ledger.added) == 1
+    assert "; consequences: coverage-ratchet: " in ledger.added[0][1]["description"]
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("messages", "steps"),
+    [
+        (["1 lines the base ran are no longer run by any head test; see the coverage-ratchet report."], BESIDE_RED),
+        ([UNPROVEN.replace("shards 2", "shards 2, 7")], BESIDE_RED),
+        ([UNPROVEN], [*BESIDE_RED, {"name": "Install coverage", "conclusion": "failure"}]),
+    ],
+    ids=["named-line", "other-shard", "other-step"],
+)
+def test_a_ratchet_that_names_a_lost_line_beside_a_failed_test_files_its_own_fixer(
+    store: RedisStore, messages: list[str], steps: list[dict[str, str]]
+) -> None:
+    ledger = Ledger()
+    failure = recorded_test_failure(900, [("3.12", 2)], messages=messages, steps=steps, sonar="coverage-ratchet")
+    refresh(store, ledger, failure)
+    titles = [fields["title"] for _, fields, _ in ledger.added]
+    assert len(titles) == 2 and "Promotion red: coverage-ratchet" in titles
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_ratchet_that_proved_no_lost_line_joins_the_outage_of_its_lost_shard() -> None:
+    assert promotion_watch.starves(("coverage-ratchet", f"coverage-ratchet: {UNPROVEN}"), True)
+
+
 @pytest.mark.parametrize(
     "sonar,steps",
     [
@@ -1997,7 +2190,9 @@ def stamp(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def lane_run(run_id: int, status: str, conclusion: str | None, age_minutes: int) -> dict[str, Any]:
+def lane_run(
+    run_id: int, status: str, conclusion: str | None, age_minutes: int, started_minutes: int | None = None
+) -> dict[str, Any]:
     return {
         "id": run_id,
         "status": status,
@@ -2005,6 +2200,7 @@ def lane_run(run_id: int, status: str, conclusion: str | None, age_minutes: int)
         "head_sha": SHA,
         "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
         "created_at": stamp(NOW - age_minutes * MINUTE),
+        "run_started_at": stamp(NOW - (age_minutes if started_minutes is None else started_minutes) * MINUTE),
     }
 
 
@@ -2064,9 +2260,11 @@ def test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_namin
             "rank": "urgent",
             "description": (
                 f"The dev gate run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
-                "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+                "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+                "task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         }
     ]
     assert ledger.raised == [
@@ -2113,9 +2311,31 @@ def test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_
     ledger: Any = Ledger()
     assert refresh(store, ledger, lanes(runs, jobs, calls)) == []
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=50"
     ]
     assert ledger.added == [] and ledger.raised == []
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("started", "filed_tasks"), [(59, []), (60, ["promo-981-9101"])])
+def test_the_untaken_watch_counts_the_hour_from_the_start_of_the_gate_not_from_its_creation(
+    store: RedisStore, started: int, filed_tasks: list[str]
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(981, "in_progress", None, 300, started)]
+    jobs = {981: [lane_job(9101, "sonar", "queued", None, None, 300, None)]}
+    ledger: Any = Ledger()
+    refresh(store, ledger, lanes(runs, jobs, []))
+    assert [fields["task"] for _, fields, _ in ledger.added] == filed_tasks
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("query", "field"), [("UNTAKEN_RUNS_JQ", "run_started_at"), ("NEWER_JQ", "conclusion")])
+def test_the_gate_listings_carry_the_field_that_tells_a_skipped_first_attempt(query: str, field: str) -> None:
+    listed = json.dumps({"workflow_runs": [lane_run(982, "completed", "skipped", 300, 20)]})
+    argv = ["jq", "-r", getattr(promotion_watch, query)]
+    row = json.loads(subprocess.run(argv, input=listed, capture_output=True, text=True, check=True).stdout)
+    assert row[field] == lane_run(982, "completed", "skipped", 300, 20)[field]
 
 
 @pytest.mark.feature("promotion-untaken-job-files-fixer")
@@ -2126,7 +2346,7 @@ def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) 
     refresh(store, Ledger(), lanes(runs, {980: []}, calls))
     refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + UNTAKEN_CHECK_MS)
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=50"
     ]
     assert calls.count(UNTAKEN_RUNS) == 2
 
@@ -2162,7 +2382,7 @@ def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_
     )
     ledger: Any = Ledger()
     refresh(store, ledger, gh([RED], JOBS, fresh), NOW * 2)
-    assert ledger.added and all(argv[2] != UNTAKEN_RUNS for argv, _ in fresh)
+    assert ledger.added and all(promotion_watch.UNTAKEN_RUNS_JQ not in argv for argv, _ in fresh)
 
 
 @pytest.mark.feature("promotion-untaken-job-files-fixer")
@@ -2192,7 +2412,7 @@ def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_
     ledger: Any = Ledger()
     config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, run)
-    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=100"
+    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=50"
     assert [
         (argv[2], "--paginate" in argv, argv[argv.index("--jq") + 1], kwargs.get("env", {}).get("GH_REPO"))
         for argv, kwargs in seen

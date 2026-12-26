@@ -9,12 +9,12 @@ from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def client(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        yield fakeredis.FakeRedis(decode_responses=True)
+    if request.param == "memory":
+        yield StoreDouble()
         return
     with running(tmp_path / "nats") as url, opened(url, "unlinks") as records:
         yield records

@@ -132,7 +132,7 @@ def real_parent(store: RedisStore, tmp_path: Path, monkeypatch: pytest.MonkeyPat
     store.update("sw", lanes={"master": {"agent": "claude"}})
     ledger = FakeLedger([{"id": "t1", "state": "claimed", "claimed_by": row.name, "difficulty": "M"}])
     runtime = HerdrRuntime(home=tmp_path)
-    readings = [capacity.Account("claude", "a", "OPEN", 1, 15, 90, 3)]
+    readings = [capacity.Account("claude", "a", "OPEN", 1, 90, 15, 3)]
     declared = {"name": "absent"}
     runtime.quota_accounts = lambda *args, **kwargs: list(readings)
     monkeypatch.setattr(runtime, "host", lambda: None)

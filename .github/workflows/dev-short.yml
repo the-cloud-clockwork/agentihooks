@@ -7,6 +7,8 @@ on:
         required: true
       TCC_CI_APP_PRIVATE_KEY:
         required: true
+      DOCS_SANITY_KEYWORDS:
+        required: false
     outputs:
       scope:
         value: ${{ jobs.select.outputs.scope }}
@@ -99,6 +101,20 @@ jobs:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
+  private-words:
+    needs: base
+    permissions:
+      contents: read
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job_docs
+      command: '{"job": "dev-push/private-words", "minutes": 5, "base": ${{ toJSON(needs.base.outputs.base) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+      DOCS_SANITY_KEYWORDS: ${{ secrets.DOCS_SANITY_KEYWORDS }}
+
   select:
     permissions:
       actions: read
@@ -116,15 +132,19 @@ jobs:
   tests:
     name: tests leg ${{ matrix.leg }}
     needs: select
-    if: needs.select.outputs.scope == 'selected'
+    if: needs.select.outputs.scope == 'selected' && needs.select.outputs.authoritative == 'true'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(matrix.paths) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": false, "browser": true, "replay": false}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/jobs/proofs/focused-tests
+        with:
+          context: '{"paths": ${{ toJSON(matrix.paths) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": false, "browser": true, "replay": false}'

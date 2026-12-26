@@ -199,6 +199,27 @@ A load that fails prints `load <head>-<try> failed: <reason>` and leaves no fold
 `load <head>-<try> done: uv/heads/<digest>`. A package that has no wheel for the worker's Python cannot be loaded, so
 the head stays refused until dev carries it.
 
+## Semgrep rule packs
+
+`python -m scripts.ci_lab.rule_packs /cache/git` keeps the registry packs the
+[baseline scan](grader-gate-steps.md) names, `p/ci`, `p/secrets` and `p/python`, in `/cache/git/semgrep`. Every worker
+mounts `/cache/git` read only, so a scan reads them with no network. The packs' licence, the Semgrep Rules License,
+allows no distribution, so they go in no image.
+
+| Path under `/cache/git/semgrep` | Contents |
+|---|---|
+| `ci`, `secrets`, `python` | The sha256 of that pack's current file |
+| `<sha256>.yml` | One pack, whole |
+
+A pack is fetched again an hour after its last fetch. An answer without rules, or no answer, prints
+`rule pack <name> was not renewed: <reason>`, keeps the current pack and is tried again on the next pass. A replaced
+pack stays a day for the scans that still read it.
+
+A static step of the lab gets the folder as `CI_LAB_RULE_PACKS`. `.github/scripts/semgrep-parallel.sh` then reads each
+`p/` name of `CONFIGS` from it and prints its sha256. It fails with
+`The node cache holds no whole Semgrep rule pack p/<name>` when the pack is missing or has another sum. On GitHub the
+variable is unset and the scan reads the registry, so a verdict of the lab can trail a registry change by an hour.
+
 ## Verify every node
 
 After CI deploys the chart, compare the eligible node count with the DaemonSet and check

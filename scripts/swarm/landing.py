@@ -16,6 +16,7 @@ from typing import Any
 from hooks.context import blocker_window, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
 from scripts import ci_prepush
+from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
 from scripts.swarm import expert_commands, expert_launch, git_https, publish, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
@@ -69,13 +70,15 @@ def onto_dev(
 ) -> dict[str, Any]:
     """Rebase the worktree on dev, check it and push it, starting again at most attempts times while dev moves.
 
-    A retry checks again only what the commits dev gained can have changed. A conflict, a red check, a guard's refusal
-    or a push refused with dev unmoved raises the reason, and nothing lands.
+    A retry checks again only what the commits dev gained can have changed. A conflict, a red check, a finding of the
+    type proof that still stands, a guard's refusal or a push refused with dev unmoved raises the reason, and nothing
+    lands.
     """
     if publish.git(root, "status", "--porcelain", "--untracked-files=no"):
         raise SwarmError("commit or set aside the tracked changes first; land takes the committed HEAD")
     began, refused = time.monotonic(), ""
     steps: list[dict[str, float]] = []
+    asked = _asked(root)
     fetched = _fetch(root)
     for attempt in range(1, attempts + 1):
         took: dict[str, float] = {"attempt": attempt, "fetch": fetched}
@@ -87,6 +90,7 @@ def onto_dev(
             raise SwarmError("nothing to land: dev already holds every commit of this worktree")
         with _timed(took, "check"):
             _check(root, python, head)
+        _unheld(root, asked)
         (guard or judge)(root, slug)
         with _timed(took, "push"):
             pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
@@ -99,6 +103,26 @@ def onto_dev(
             raise SwarmError(f"the push to dev was refused and dev did not move: {refused}")
         print(f"land: dev moved during attempt {attempt} of {attempts}", file=sys.stderr, flush=True)
     raise SwarmError(f"dev moved during each of {attempts} attempts, so nothing landed; run land again. {refused}")
+
+
+def _asked(root: Path) -> type_proof.Asked | None:
+    """Ask GitHub for the type proof of HEAD, which the rebase of a landing replaces, or nothing off GitHub."""
+    repository = publish_queue.github(publish.git(root, "remote", "get-url", "origin"))
+    if repository is None:
+        return None
+    head, tree = publish.git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    branch = ci_prepush._fragment_branch(root, ci_prepush.BASE)  # pyright: ignore[reportPrivateUsage]
+    return type_proof.Asked(type_proof.Push(repository, head, tree, branch, True))
+
+
+def _unheld(root: Path, asked: type_proof.Asked | None) -> None:
+    """Raise the findings of the type proof that still stand in HEAD."""
+    if asked and (standing := asked.standing(root, type_proof.READ_S)):
+        named = "\n".join(standing)
+        raise SwarmError(
+            f"the type proof {asked.found[0][1]} holds this landing, nothing was pushed; repair each finding, or run "
+            f"the proof again when another file repaired it:\n{named}"
+        )
 
 
 def _landed(root: Path, head: str, began: float, steps: list[dict[str, float]]) -> dict[str, Any]:

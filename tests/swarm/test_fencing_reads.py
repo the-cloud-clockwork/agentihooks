@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 def test_routing_and_roster_reads_do_not_transfer_the_execution_archive(
     monkeypatch: pytest.MonkeyPatch, archive_size: int
 ) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("eng-a", "eng", "task", execution_id="active", generation=2, hive="hive-a")
     store.project_agent("sw", agent)
     ended = {**asdict(agent), "input_prompt": "ended execution history " * 1000}
@@ -25,37 +25,22 @@ def test_routing_and_roster_reads_do_not_transfer_the_execution_archive(
     fencing.write(store, "sw", lambda doc: doc.update(executions={"active": asdict(agent)}, archive=archive))
     monkeypatch.setattr(scope, "joined", lambda redis: ["hive-a"])
     monkeypatch.setattr(scope, "member", lambda: "")
-    connection_type = store.redis.connection_pool.connection_class
-    original = connection_type.read_response
-    transferred = []
-
-    def reply_bytes(value: Any) -> int:
-        if isinstance(value, (str, bytes)):
-            return len(value)
-        if isinstance(value, (list, tuple)):
-            return sum(reply_bytes(part) for part in value)
-        return 0
-
-    def traced(connection: Any, *args: Any, **kwargs: Any) -> Any:
-        result = original(connection, *args, **kwargs)
-        transferred.append(reply_bytes(result))
-        return result
-
-    monkeypatch.setattr(connection_type, "read_response", traced)
+    current_key = fencing._states(store)._current
+    touched: list[tuple[Any, ...]] = []
+    store.redis.server.on_command = lambda *command: touched.append(command)
     assert scope.readings(store.redis, "sw", agent.name).endswith(":hive:hive-a:swarm")
     assert store.agents("sw")[0].hive == "hive-a"
     assert store.execution_occupants("sw") == {"": agent}
-    assert max(transferred) < 10000
-    monkeypatch.setattr(connection_type, "read_response", original)
+    assert not any(current_key in command for command in touched)
+    store.redis.server.on_command = None
     assert fencing.read(store, "sw")["archive"] == archive
 
 
 def test_lease_renewal_does_not_transfer_the_execution_archive(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fakeredis import FakeRedis
-
     from scripts.swarm import lease
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("eng-a", "eng", "task", execution_id="active", generation=2, hive="hive-a")
     store.project_agent("sw", agent)
     ended = {**asdict(agent), "input_prompt": "ended execution history " * 1000}
@@ -64,27 +49,13 @@ def test_lease_renewal_does_not_transfer_the_execution_archive(monkeypatch: pyte
     monkeypatch.setattr(lease, "now_ms", lambda saved: 1000)
     held = lease.acquire(store, "sw", "home")
     assert held is not None
-    connection_type = store.redis.connection_pool.connection_class
-    original = connection_type.read_response
-    transferred = []
-
-    def reply_bytes(value: Any) -> int:
-        if isinstance(value, (str, bytes)):
-            return len(value)
-        if isinstance(value, (list, tuple)):
-            return sum(reply_bytes(part) for part in value)
-        return 0
-
-    def traced(connection: Any, *args: Any, **kwargs: Any) -> Any:
-        result = original(connection, *args, **kwargs)
-        transferred.append(reply_bytes(result))
-        return result
-
-    monkeypatch.setattr(connection_type, "read_response", traced)
+    current_key = fencing._states(store)._current
+    touched: list[tuple[Any, ...]] = []
+    store.redis.server.on_command = lambda *command: touched.append(command)
     monkeypatch.setattr(lease, "now_ms", lambda saved: 50000)
     assert lease.renew(store, "sw", held) == held
     assert lease.current(store, "sw") == held
-    assert max(transferred) < 10000
+    assert not any(current_key in command for command in touched)
 
 
 def test_the_lease_cache_never_changes_what_read_executions_returns() -> None:

@@ -85,6 +85,10 @@ def github(argv, **kwargs):
     if RED["conclusion"] == "success":
         jobs = [{"name": "promote / promote", "conclusion": "success"}]
     body = jobs if "/jobs" in argv[2] else [RED]
+    if "/commits?" in argv[2]:
+        body = [{"sha": "f" * 40, "message": "Pin it; task promo-900-0"}]
+    elif "/commits/" in argv[2]:
+        body = [{"filename": "tests/test_pin.py", "patch": ""}]
     return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(row) for row in body), "")
 
 

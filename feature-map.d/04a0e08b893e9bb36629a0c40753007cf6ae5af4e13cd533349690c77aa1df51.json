@@ -1,0 +1,11 @@
+{
+  "id": "dev-push-checks-private-words",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3139",
+  "behaviour": "A push to dev scans the files under docs, evidence and changelog.d and the root README.md that changed since the last green short run for the private words of the repository secret, with the scanner and the baseline of that base. A hit turns the round red and names the file and the line, never the word. Only this job of the round gets the secret, and only on an admitted machine.",
+  "seam": "the private-words job of dev-short.yml and .github/jobs/dev-push/private-words/action.yml",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_private_words_reach_one_job_of_a_dev_push_alone",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hidden"
+  ]
+}

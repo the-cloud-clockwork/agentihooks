@@ -80,7 +80,15 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.feature_checks import chart_refuses_redis, hive_image_claude, ledger_light_imports, pages_from_home
+    from scripts.feature_checks import (
+        chart_refuses_redis,
+        controller_herdr_copy,
+        hive_image_claude,
+        ledger_bytecode,
+        ledger_light_imports,
+        pages_from_home,
+        release_tag_newest,
+    )
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
@@ -96,6 +104,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         starvation_store,
     )
     from tests.swarm.test_lab_start_check import pod
+    from tests.swarm.test_progress_email_any_machine_check import with_due_check
+    from tests.swarm.test_progress_email_doc_copy_check import with_doc_copy
     from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
     from tests.test_bundle_digests import digested_home
@@ -103,12 +113,14 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_dev_push_at_home_check import HOME, github
     from tests.test_entry_light_imports import past_mutmut
     from tests.test_google_secret_skipped_check import SKIPS, bundle
+    from tests.test_ledger_bytecode import starting
     from tests.test_operator_words_check import with_operator_rules
     from tests.test_overlay_skills_check import with_worn_overlay
     from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
+    from tests.test_release_tag_newest_check import public as released
 
-    state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
+    state = with_due_check(with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle"))))
     loaded_bundle(tmp_path / "bundle")
     with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
@@ -138,12 +150,21 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
-    settings, jobs = runner_settings(), github([HOME])
-    monkeypatch.setattr(merge_queue, "rest", lambda path, run: (jobs if "/actions/" in path else settings)(path, run))
+    settings, jobs, changelog = runner_settings(), github([HOME]), github([HOME], workflow="changelog.yml")
+
+    def rest(path: str, run: Any) -> Any:
+        of_changelog = "/changelog.yml/" in path or "/runs/9/" in path
+        return (changelog if of_changelog else jobs if "/actions/" in path else settings)(path, run)
+
+    monkeypatch.setattr(merge_queue, "rest", rest)
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
+    monkeypatch.setattr(release_tag_newest, "opened", released())
+    dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
+    monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
+    monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):

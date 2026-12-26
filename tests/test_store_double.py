@@ -67,7 +67,7 @@ def clients(request: pytest.FixtureRequest, clock: Clock, monkeypatch: pytest.Mo
     monkeypatch.setattr(records, "boot_s", lambda: time.time())
     monkeypatch.setattr(records, "CLOCK_S", float("inf"))
     with opened(url, f"double-{abs(hash(request.node.name))}") as client:
-        yield client, StoreClient(None, lambda: client.store.records)
+        yield client, StoreClient(lambda: client.store.records)
 
 
 def _strings(one: Any, two: Any) -> list[Any]:
@@ -304,21 +304,13 @@ def test_every_command_raises_our_error_while_the_store_is_cut_off(double: Any) 
 
 
 @pytest.mark.feature("store-test-double")
-def test_a_question_about_logins_is_answered_as_where_no_redis_runs(double: Any) -> None:
-    assert double.acl_setuser("hive-m1", enabled=True) is True
-    assert double.acl_whoami() == "" and double.acl_getuser("hive-m1") is None and double.acl_deluser("hive-m1") is None
-    assert double.config_get("maxmemory") == {} and double.keys("*") == []
-    with pytest.raises(NotImplementedError, match="acl_users"):
-        double.acl_users()
-
-
-@pytest.mark.feature("store-test-double")
-def test_settings_of_connections_are_taken_and_a_count_of_them_is_refused(double: Any) -> None:
-    double.get_connection_kwargs()["socket_timeout"] = 1
-    double.set_retry(None)
-    double.connection_pool.reset()
-    with pytest.raises(AttributeError):
-        double.connection_pool.max_connections = 1
+@pytest.mark.parametrize("asked", ["acl_setuser", "acl_whoami", "config_get", "get_connection_kwargs", "set_retry"])
+def test_a_question_only_a_redis_server_could_answer_is_refused(clients: Clients, asked: str) -> None:
+    for client in clients:
+        with pytest.raises(NotImplementedError, match=f"where {asked} has no answer"):
+            getattr(client, asked)
+        with pytest.raises(NotImplementedError, match="where connection_pool has no answer"):
+            _ = client.connection_pool
 
 
 @pytest.mark.feature("store-test-double")

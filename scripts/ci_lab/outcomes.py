@@ -9,6 +9,7 @@ remote no longer serves: it fails its gate closed and the store keeps no verdict
 only when no ref GitHub serves reaches its head, and the queue never restarts a retired one. UNBUILT ends every open
 unit of a head whose environment the lab's package cache cannot build; the leases set it on the unit whose worker
 named the missing packages and the scheduler on the rest, so no worker completes with it, and no policy retries it.
+RETRIED is no outcome: it is how a completed check words a unit that failed, then passed on identical inputs.
 """
 
 from collections.abc import Sequence
@@ -26,6 +27,7 @@ __all__ = [
     "LOST",
     "MISSING_MANIFEST",
     "PASSED",
+    "RETRIED",
     "SURVIVED",
     "UNBUILT",
     "UNGRADED",
@@ -38,6 +40,7 @@ __all__ = [
 ]
 
 PASSED = "passed"
+RETRIED = "passed only on its retry"
 FAILED = "failed"
 GATE_FAILED = "gate_failed"
 SURVIVED = "survived"

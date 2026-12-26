@@ -562,7 +562,7 @@ def run(
         print("ci_prepush: deleted skills")
         sys.stdout.flush()
         execute(warning, cwd=root, env=env)
-    if not failed and asked and (line := asked.warning()):
+    for line in asked.warnings(root) if asked and not failed else []:
         print(f"{WARNED}{line}")
     _took("the gate", began)
     if failed:

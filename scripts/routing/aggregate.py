@@ -9,7 +9,7 @@ from scripts.routing.slots import account_key
 from scripts.swarm_v2.runtime.base import LOCAL, RuntimeRouter
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 _PASS_SCAN: list[tuple[object, dict[str, dict[str, Any]]]] = []
 _PASS_LOCK = threading.Lock()
@@ -25,7 +25,7 @@ def name(slot: str) -> str:
     return f"{harness}:{account_key(account)}"
 
 
-def _scan(redis: "Redis", now: float) -> dict[str, dict[str, Any]]:
+def _scan(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     from scripts.routing.reservation import LaunchSlots
 
     rows: dict[str, dict[str, Any]] = {}
@@ -59,7 +59,7 @@ def _scan(redis: "Redis", now: float) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def read(redis: "Redis", now: float) -> dict[str, dict[str, Any]]:
+def read(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     """Every account's row from the live hive reports, scanned once per tick pass and reused by every later read in
     that pass, whichever client asks, since a pass reads the one swarm Redis; outside a pass each call scans."""
     from scripts.tick import pool
@@ -73,7 +73,7 @@ def read(redis: "Redis", now: float) -> dict[str, dict[str, Any]]:
         return dict(_PASS_SCAN[0][1])
 
 
-def sessions(redis: "Redis", now: float) -> dict[str, int]:
+def sessions(redis: "StoreClient", now: float) -> dict[str, int]:
     """Sessions per account under its Secret key spelling, from live hive reports and unreported launches."""
     counted: dict[str, int] = {}
     rows: Any = read(redis, now)
@@ -99,7 +99,7 @@ def counts(harness: str, now: float) -> dict[str, int]:
     }
 
 
-def elsewhere(redis: "Redis", harness: str, now: float, own: str) -> dict[str, int]:
+def elsewhere(redis: "StoreClient", harness: str, now: float, own: str) -> dict[str, int]:
     """Per account, what the launch reservation counts beyond this host's own hive report, which is its /proc."""
     from scripts.routing.reservation import LaunchSlots
 

@@ -1,0 +1,13 @@
+{
+  "id": "release-changelog-model-call-at-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home",
+  "behaviour": "The release Changelog workflow asks the model from its explain job, the one job that holds the changelog model key, on the light home runner set its sister job has, and on a GitHub machine only for an event of somebody else; its class in the runner table is light and no hosted reason names it. The fresh session check changelog-jobs-at-home reads every job of the last green Changelog run from GitHub and passes only when at least one job ran and each job that ran did so on the operator's own machines; when GitHub does not answer or lists no green run, the check says it cannot tell.",
+  "seam": ".github/workflows/changelog.yml job explain and the registered fresh session check over the jobs of a Changelog run",
+  "tests": [
+    "tests/test_ci_anton_runners.py::test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sister_jobs_home_runner",
+    "tests/test_changelog_at_home_check.py::test_the_check_is_registered",
+    "tests/test_changelog_at_home_check.py::test_it_passes_only_when_every_job_of_the_last_green_changelog_run_was_at_home",
+    "tests/test_changelog_at_home_check.py::test_it_cannot_tell_without_an_answer_about_the_changelog_run"
+  ]
+}

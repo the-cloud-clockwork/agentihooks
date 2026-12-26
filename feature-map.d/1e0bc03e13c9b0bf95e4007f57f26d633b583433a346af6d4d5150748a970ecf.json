@@ -1,0 +1,10 @@
+{
+  "id": "mutation-plan-reads-the-kept-coverage-record",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-mutation-start-late",
+  "behaviour": "The mutation plan of a release gate on dev restores the newest coverage record that the pushes to dev keep and reads it from there, so it downloads a record only when the kept ones do not hold the one it chose. Other events restore nothing.",
+  "seam": "The mutation-plan job of the Tests workflow and the record folder named by DEP_RECORDS in scripts.ci_test_plan",
+  "tests": [
+    "tests/test_ci_mutation_checkout.py::test_the_plan_of_a_dev_gate_restores_the_coverage_record_the_dev_pushes_keep_and_names_its_folder"
+  ]
+}

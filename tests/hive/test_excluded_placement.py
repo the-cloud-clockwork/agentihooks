@@ -140,7 +140,8 @@ def test_a_master_does_not_land_on_a_default_headless_hive():
 
 
 def test_a_master_lands_on_a_headed_hive_beside_a_headless_one():
-    hives = [headless(heartbeat_at=NOW), headed(heartbeat_at=NOW)]
+    login = {"heartbeat_at": NOW, "master_login": {"claude": "login"}}
+    hives = [headless(**login), headed(**login)]
     assert placement.place("master", "claude", "acct", "subscription", REPO, hives, NOW) == "workstation"
     assert placement.place_master("claude", "", REPO, hives, NOW).hive == "workstation"
 

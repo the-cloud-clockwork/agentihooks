@@ -33,7 +33,7 @@ def journal(capsys: Capture) -> list[dict[str, Any]]:
 
 
 def conflicting(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     pipeline = store.redis.pipeline
 
@@ -41,7 +41,7 @@ def conflicting(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
         pipe = pipeline()
 
         def execute() -> None:
-            raise WatchError("conflict")
+            raise Changed("conflict")
 
         monkeypatch.setattr(pipe, "execute", execute)
         return pipe

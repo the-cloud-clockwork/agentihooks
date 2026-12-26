@@ -41,12 +41,15 @@ jobs:
         run: python -m scripts.ci_access_audit --repo "$GITHUB_REPOSITORY"
       - name: Notify the operator of unapproved or unreadable access
         if: ${{ always() }}
+        env:
+          NTFY_WRITER_PASSWORD: ${{ secrets.NTFY_WRITER_PASSWORD }}
         run: |
           if [[ ! -f access-alert.txt ]]; then
             printf '%s\n' "GitHub access audit could not complete for $GITHUB_REPOSITORY; inspect this run." > access-alert.txt
           fi
           if [[ -s access-alert.txt ]]; then
             curl --fail --silent --show-error \
+              --user "writer:$NTFY_WRITER_PASSWORD" \
               -H 'Title: GitHub runner access requires approval' \
               -H 'Priority: high' \
               --data-binary @access-alert.txt \

@@ -15,6 +15,28 @@ def master(setup):
     return {"id": "master"}
 
 
+def signed_in(setup: Any) -> dict[str, Any]:
+    """The master task beside a hive that stores one claude ai login."""
+    task = master(setup)
+    write_hive(setup, excluded=[], ui="yes", master_login={"claude": "account"})
+    return task
+
+
+CODEX_WAIT = "no hive for master advertises a codex slot; the master lane is set to codex and takes no other account"
+
+
+def codex_master(setup: Any, account: str = "account", **slot: Any) -> dict[str, Any]:
+    """The task of a master lane set to Codex, beside a hive with one Codex slot."""
+    from scripts.swarm.capacity import Account
+
+    task = master(setup)
+    setup.config = setup.store.update(setup.config.slug, lanes={"master": {"agent": "codex"}})
+    setup.herdr._quota_accounts = [Account("codex", account, "room", 0, 80, 80, 6)]
+    row = {"harness": "codex", "account": account, "kind": "subscription", **slot}
+    write_hive(setup, excluded=[], ui="yes", slots=[row])
+    return task
+
+
 def test_master_selects_an_interactive_hive_without_controller_credentials(setup):
     from scripts.hive.launch import Selection
     from scripts.swarm.capacity import Account
@@ -30,6 +52,7 @@ def test_master_selects_an_interactive_hive_without_controller_credentials(setup
 
 
 def test_successor_replaces_saved_fallback_auth_with_the_best_login(setup):
+    from scripts.hive import placement
     from scripts.swarm import tick
 
     master(setup)
@@ -41,17 +64,17 @@ def test_successor_replaces_saved_fallback_auth_with_the_best_login(setup):
     assert task["handoff_envelope"] == envelope
     assert "route_kind" not in task
     assert "hive" not in task
-    assert setup.launcher.select(setup.config, "master", task).route_kind == "subscription"
+    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(placement.NO_MASTER_LOGIN)
     write_hive(setup, id="login", excluded=[], ui="yes", interactive={"claude": "native"}, slots=[])
     selected = setup.launcher.select(setup.config, "master", task)
     assert (selected.hive, selected.account.name, selected.route_kind) == ("login", "native", "interactive")
 
 
-def test_master_admission_records_fallback_auth_and_ui_placement(setup):
+def test_master_admission_records_the_login_route_and_ui_placement(setup):
     from scripts.swarm.tick import MASTER
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
-    task = master(setup)
+    task = signed_in(setup)
     name = setup.store.next_name(setup.config.slug, MASTER)
     task.update(seat="master@fixture", controller_epoch=setup.held.epoch)
     request = SpawnRequest(setup.config, MASTER, name, task)
@@ -67,15 +90,14 @@ def test_master_admission_records_fallback_auth_and_ui_placement(setup):
 def order_on_a_slot(
     setup: Any, monkeypatch: pytest.MonkeyPatch, cap: int, held: int, forced: bool
 ) -> tuple[Any, list[Any]]:
-    """Place a front door master's start on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
+    """Place a Codex front door master's start on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
     from scripts.hive.launch import Selection
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
-    task = {**master(setup), "seat": "master@fixture", "forced": forced, "controller_epoch": setup.held.epoch}
-    slot = {"harness": "claude", "account": "account", "kind": "subscription", "cap": cap}
-    write_hive(setup, excluded=[], ui="yes", slots=[slot])
+    task = {**codex_master(setup, cap=cap), "seat": "master@fixture", "forced": forced}
+    task["controller_epoch"] = setup.held.epoch
     for index in range(held):
-        assert setup.launcher.slots.reserve("claude:account", f"held-{index}", 6, 300000)
+        assert setup.launcher.slots.reserve("codex:account", f"held-{index}", 6, 300000)
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
@@ -91,8 +113,8 @@ def test_a_forced_front_door_master_passes_a_refused_launch_slot_reservation(
 ) -> None:
     _, sent = order_on_a_slot(setup, monkeypatch, cap, held, True)
     assert [(order.slot, order.route_kind, order.hive) for order in sent] == [("account", "subscription", "remote")]
-    assert setup.launcher.slots.acknowledge(sent[0].execution_id, "claude:account") is True
-    assert setup.launcher.slots.counts() == {"claude:account": held + 1}
+    assert setup.launcher.slots.acknowledge(sent[0].execution_id, "codex:account") is True
+    assert setup.launcher.slots.counts() == {"codex:account": held + 1}
 
 
 @pytest.mark.feature("forced-master-slot-reservation")
@@ -104,7 +126,7 @@ def test_an_unforced_front_door_master_is_still_refused_at_a_full_launch_slot_re
     from scripts.swarm_v2.runtime.base import Status
 
     outcome, sent = order_on_a_slot(setup, monkeypatch, cap, held, False)
-    detail = f"{ACCOUNT_FULL}: account=claude:account sessions={held} cap={cap} five_left=80 week_left=80"
+    detail = f"{ACCOUNT_FULL}: account=codex:account sessions={held} cap={cap} five_left=80 week_left=80"
     assert (outcome.status, outcome.detail, sent) == (Status.UNAVAILABLE, detail, [])
 
 
@@ -157,7 +179,7 @@ def admit_after_starting_orphan(setup, offset, live=False):
     from scripts.swarm_v2.runtime.base import SpawnRequest
     from tests.swarm.test_execution_retirement import starting_master
 
-    task = master(setup)
+    task = signed_in(setup)
     orphan = starting_master(setup.store, setup.config.slug)
     runtime = SimpleNamespace(live_names=lambda: {orphan.name} if live else set(), reported=lambda agent: False)
     setup.store.execution_registry.reconcile(setup.config.slug, runtime, 1 + DEADLINE_MS + offset)
@@ -189,7 +211,7 @@ def test_controller_routes_an_unpinned_primary_master_through_hive_placement(set
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
     monkeypatch.setenv(controller.POD_NAME, "agentihooks-swarm-controller-0")
-    task = master(setup)
+    task = signed_in(setup)
     fenced = controller.FencedRuntime(
         setup.store, setup.config.slug, setup.held, RoutedRuntime(setup.herdr, RuntimeRouter([])), "compose"
     )
@@ -245,19 +267,20 @@ def test_a_controller_in_a_pod_places_the_login_front_door_on_a_hive(setup, monk
     assert controller._master_seats(setup.store, setup.config.slug) == frozenset({"master-2"})
 
 
-@pytest.mark.parametrize("route", ["interactive", "subscription", "api"])
-def test_master_order_preserves_placement_health_through_the_consumer(setup, route):
+@pytest.mark.parametrize(
+    ("harness", "route", "desired"),
+    [("claude", "interactive", "interactive"), ("codex", "subscription", ""), ("codex", "api", "")],
+)
+def test_master_order_preserves_placement_health_through_the_consumer(setup, harness, route, desired):
     from types import SimpleNamespace
 
     from scripts.hive import launch, orders
     from scripts.swarm import tick
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
-    task = master(setup)
+    task = codex_master(setup, kind=route) if harness == "codex" else master(setup)
     if route == "interactive":
         write_hive(setup, excluded=[], ui="yes", interactive={"claude": "account"})
-    elif route == "api":
-        write_hive(setup, excluded=[], ui="yes", slots=[{"harness": "claude", "account": "account", "kind": "api"}])
     name = setup.store.next_name(setup.config.slug, "master")
     task.update(seat="master@fixture", controller_epoch=setup.held.epoch)
     runtime = Mock()
@@ -265,7 +288,7 @@ def test_master_order_preserves_placement_health_through_the_consumer(setup, rou
         "spawn",
         Status.OK,
         "local",
-        tick.Placed("pane", "claude", "account", profile="master", profile_decision={"validation": {"pid": 12}}),
+        tick.Placed("pane", harness, "account", profile="master", profile_decision={"validation": {"pid": 12}}),
     )
     runtime.namespace.return_value = "namespace"
     runtime.table.return_value = {12: SimpleNamespace(start_time=34)}
@@ -279,10 +302,10 @@ def test_master_order_preserves_placement_health_through_the_consumer(setup, rou
     outcome = setup.launcher.spawn(SpawnRequest(setup.config, "master", name, task))
     assert outcome.ok
     assert outcome.value.route_kind == route
-    assert outcome.value.desired_route_kind == "interactive"
+    assert outcome.value.desired_route_kind == desired
     assert outcome.value.profile_decision["master_placement"] == {"hive": "remote", "headless": False}
     assert outcome.value.execution.profile_decision == outcome.value.profile_decision
-    assert outcome.value.execution.desired_route_kind == "interactive"
+    assert outcome.value.execution.desired_route_kind == desired
 
 
 @pytest.mark.parametrize("lane", ["master", "eng"])
@@ -304,7 +327,7 @@ def test_a_master_fallback_order_hands_its_route_to_the_runtime_unchanged(
     request = SpawnRequest(setup.store.config(setup.config.slug), lane, name, task)
     selected = setup.launcher.select(request.config, lane, task)
     admitted = setup.launcher.admit(request, selected)
-    assert admitted.desired_route_kind == ""
+    assert admitted.desired_route_kind == ("interactive" if lane == "master" else "")
     order = orders.Start(
         setup.config.slug,
         admitted.execution_id,
@@ -339,22 +362,22 @@ def test_a_master_fallback_order_hands_its_route_to_the_runtime_unchanged(
 
 
 @pytest.mark.parametrize("route", ["subscription", "api"])
-def test_an_explicit_master_route_keeps_its_account_when_a_native_login_is_available(setup, route):
+def test_an_explicit_token_route_never_keeps_a_claude_master_off_a_native_login(setup, route):
     task = master(setup)
     write_hive(setup, id="login", excluded=[], ui="yes", interactive={"claude": "native"}, slots=[])
     selected = setup.launcher.select(setup.config, "master", {**task, "route_kind": route})
-    assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "account", route)
-    assert selected.master_placement is None
+    assert (selected.hive, selected.account.name, selected.route_kind) == ("login", "native", "interactive")
+    assert selected.master_placement is not None
 
 
-@pytest.mark.parametrize("harness,state,sessions", [("claude", "full", 6), ("codex", "room", 0)])
+@pytest.mark.parametrize("harness,state,sessions", [("codex", "full", 6), ("claude", "room", 0)])
 def test_master_refuses_unavailable_or_foreign_accounts_and_records_its_wait_lane(setup, harness, state, sessions):
     from scripts.hive import placement, placement_waits
     from scripts.swarm.capacity import Account
 
-    task = master(setup)
+    task = codex_master(setup)
     setup.herdr._quota_accounts = [Account(harness, "account", state, sessions, 80, 80, 6)]
-    expected = placement.Wait("no hive for master advertises a claude slot")
+    expected = placement.Wait(CODEX_WAIT)
     assert setup.launcher.select(setup.config, "master", task) == expected
     found = placement_waits.read(setup.store, setup.config.slug)["master"]
     assert found["lane"] == "master"
@@ -366,7 +389,7 @@ def test_a_pinned_secondary_master_uses_hive_selection_before_its_original_route
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    master(setup)
+    signed_in(setup)
     fenced = controller.FencedRuntime(
         setup.store, setup.config.slug, setup.held, RoutedRuntime(setup.herdr, RuntimeRouter([])), "compose"
     )
@@ -376,31 +399,19 @@ def test_a_pinned_secondary_master_uses_hive_selection_before_its_original_route
 def test_master_matches_a_dashed_controller_key_to_the_hive_slot_it_names(setup):
     from scripts.swarm.capacity import Account
 
-    task = master(setup)
-    setup.herdr._quota_accounts = [Account("claude", "user-atmail-com", "OPEN", 0, 80, 80, 6)]
-    write_hive(
-        setup,
-        excluded=[],
-        ui="yes",
-        slots=[{"harness": "claude", "account": "user_atmail_com", "kind": "subscription", "cap": 6}],
-    )
+    task = codex_master(setup, "user_atmail_com", cap=6)
+    setup.herdr._quota_accounts = [Account("codex", "user-atmail-com", "OPEN", 0, 80, 80, 6)]
     selected = setup.launcher.select(setup.config, "master", task)
     assert (selected.hive, selected.route_kind) == ("remote", "subscription")
-    assert selected.account == Account("claude", "user_atmail_com", "OPEN", 0, 80, 80, 6)
+    assert selected.account == Account("codex", "user_atmail_com", "OPEN", 0, 80, 80, 6)
 
 
 @pytest.mark.parametrize(("slot", "cap"), [({"cap": 6}, 6), ({"cap": 0}, 0), ({}, 1)])
 def test_master_on_a_hive_reserves_against_the_cap_that_hive_reports(setup, slot, cap):
     from scripts.swarm.capacity import Account
 
-    task = master(setup)
-    setup.herdr._quota_accounts = [Account("claude", "user-atmail-com", "OPEN", 0, None, None, 1)]
-    write_hive(
-        setup,
-        excluded=[],
-        ui="yes",
-        slots=[{"harness": "claude", "account": "user_atmail_com", "kind": "subscription", **slot}],
-    )
+    task = codex_master(setup, "user_atmail_com", **slot)
+    setup.herdr._quota_accounts = [Account("codex", "user-atmail-com", "OPEN", 0, None, None, 1)]
     assert setup.launcher.select(setup.config, "master", task).account.cap == cap
 
 
@@ -428,10 +439,10 @@ def master_login_hive(setup):
     [
         ("master@fixture", ("login", "master-login", None)),
         (None, ("login", "master-login", None)),
-        ("master-2@fixture", ("account", "subscription", 6)),
+        ("master-2@fixture", ("login", "master-login", None)),
     ],
 )
-def test_the_front_door_master_is_ordered_on_the_hive_master_login_account(setup, seat, expected):
+def test_every_master_is_ordered_on_the_hive_master_login_account(setup, seat, expected):
     task = master(setup) if seat is None else {**master(setup), "seat": seat}
     master_login_hive(setup)
     selected = setup.launcher.select(setup.config, "master", task)
@@ -448,15 +459,16 @@ def test_master_placement_skips_a_private_login_rejected_by_the_probe(setup, mon
 
     task = {**master(setup), "seat": "master@fixture" if front else "master-2@fixture"}
     master_login_hive(setup)
-    write_hive(setup, id="fallback", master_login={}, excluded=[], ui="yes")
+    write_hive(setup, id="spill", master_login={"claude": "spare"}, excluded=[], ui="yes", prefer={"master": 9})
+    write_hive(setup, excluded=[], ui="yes", master_login={"claude": "login"}, prefer={"master": 1})
     result = replace(balancer.revoked_result("login", 100), provider_status=status)
     monkeypatch.setattr(balancer, "cached_observations", lambda **_: [(100, result)])
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, launch.Selection)
-    if front and status not in ("revoked", "rejected"):
+    if status not in ("revoked", "rejected"):
         assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "login", "master-login")
     else:
-        assert (selected.hive, selected.account.name, selected.route_kind) == ("fallback", "account", "subscription")
+        assert (selected.hive, selected.account.name, selected.route_kind) == ("spill", "spare", "master-login")
 
 
 def test_master_waits_when_its_only_private_login_probe_is_revoked(setup, monkeypatch):
@@ -468,7 +480,7 @@ def test_master_waits_when_its_only_private_login_probe_is_revoked(setup, monkey
     write_hive(setup, excluded=[], ui="yes", master_login={"claude": "work-login"})
     result = balancer.revoked_result("work_login", 100)
     monkeypatch.setattr(balancer, "cached_observations", lambda **_: [(100, result)])
-    assert setup.launcher.select(setup.config, "master", task) == placement.Wait("no live hive takes master")
+    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(placement.NO_MASTER_LOGIN)
 
 
 @pytest.mark.feature("hive-master-closed-account")
@@ -480,14 +492,15 @@ def test_the_front_door_master_skips_a_master_login_its_capacity_rows_mark_close
 
     task = {**master(setup), "seat": "master@fixture"}
     master_login_hive(setup)
-    write_hive(setup, id="fallback", master_login={}, excluded=[], ui="yes", prefer={"master": 9})
+    write_hive(setup, id="fallback", master_login={"claude": "spare"}, excluded=[], ui="yes", prefer={"master": 9})
+    write_hive(setup, excluded=[], ui="yes", master_login={"claude": "login"}, prefer={"master": 1})
     setup.herdr._quota_accounts = [
         Account("claude", "account", "room", 0, 80, 80, 6),
         Account("claude", "login", state, 0, 80, 1, 6 if state == "OPEN" else 0),
     ]
     selected = setup.launcher.select(setup.config, "master", task)
     assert selected.hive == expected
-    assert selected.account.name == ("account" if state == "CLOSED" else "login")
+    assert selected.account.name == ("spare" if state == "CLOSED" else "login")
 
 
 @pytest.mark.feature("hive-master-closed-account")
@@ -495,12 +508,13 @@ def test_the_front_door_master_skips_a_master_login_its_capacity_rows_mark_close
 def test_a_master_skips_a_native_login_whose_claude_account_is_closed(setup: Any, harness: str, chosen: str) -> None:
     from scripts.swarm.capacity import Account
 
-    task = master(setup)
+    task = signed_in(setup)
     setup.herdr._quota_accounts = [
         Account("claude", "account", "room", 0, 80, 80, 6),
         Account(harness, "native", "CLOSED", 0, 80, 1, 0),
     ]
-    write_hive(setup, id="login", excluded=[], ui="yes", interactive={"claude": "native"}, slots=[])
+    native = {"interactive": {"claude": "native"}, "slots": [], "prefer": {"master": 0}}
+    write_hive(setup, id="login", excluded=[], ui="yes", **native)
     assert setup.launcher.select(setup.config, "master", task).account.name == chosen
 
 
@@ -562,9 +576,9 @@ def test_a_forced_master_order_hands_forced_to_the_hive_runtime(setup: Any, monk
 )
 @pytest.mark.parametrize(
     ("forced", "expected"),
-    [(True, ("remote", "account", "subscription")), (False, "no hive for master advertises a claude slot")],
+    [(True, ("remote", "account", "subscription")), (False, CODEX_WAIT)],
 )
-def test_a_forced_front_door_master_takes_a_slot_without_a_free_seat_on_a_hive_without_a_login(
+def test_a_forced_codex_front_door_master_takes_a_slot_without_a_free_seat(
     setup: Any,
     monkeypatch: pytest.MonkeyPatch,
     row: tuple[str, int, float, float, int],
@@ -576,8 +590,8 @@ def test_a_forced_front_door_master_takes_a_slot_without_a_free_seat_on_a_hive_w
     from scripts.swarm.capacity import Account
 
     monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
-    task = {**master(setup), "seat": "master@fixture", "forced": forced}
-    setup.herdr._quota_accounts = [Account("claude", "account", *row)]
+    task = {**codex_master(setup), "seat": "master@fixture", "forced": forced}
+    setup.herdr._quota_accounts = [Account("codex", "account", *row)]
     selected = setup.launcher.select(setup.config, "master", task)
     placed = (
         selected.reason
@@ -591,27 +605,25 @@ def test_a_forced_front_door_master_takes_a_slot_without_a_free_seat_on_a_hive_w
 def test_a_forced_front_door_master_takes_an_account_with_a_free_seat_before_a_drained_one(setup: Any) -> None:
     from scripts.swarm.capacity import Account
 
-    task = {**master(setup), "seat": "master@fixture", "forced": True}
-    slots = [{"harness": "claude", "account": name, "kind": "subscription"} for name in ("account", "spare")]
+    task = {**codex_master(setup), "seat": "master@fixture", "forced": True}
+    slots = [{"harness": "codex", "account": name, "kind": "subscription"} for name in ("account", "spare")]
     write_hive(setup, excluded=[], ui="yes", slots=slots)
     setup.herdr._quota_accounts = [
-        Account("claude", "account", "CLOSED", 0, 80, 7, 0),
-        Account("claude", "spare", "OPEN", 0, 80, 80, 6),
+        Account("codex", "account", "CLOSED", 0, 80, 7, 0),
+        Account("codex", "spare", "OPEN", 0, 80, 80, 6),
     ]
     selected = setup.launcher.select(setup.config, "master", task)
     assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "spare", "subscription")
 
 
 @pytest.mark.feature("forced-master-drained-slots")
-def test_a_forced_front_door_master_never_takes_a_claude_slot_on_another_harness_row(setup: Any) -> None:
+def test_a_forced_front_door_master_never_takes_a_codex_slot_on_another_harness_row(setup: Any) -> None:
     from scripts.hive import placement
     from scripts.swarm.capacity import Account
 
-    task = {**master(setup), "seat": "master@fixture", "forced": True}
-    setup.herdr._quota_accounts = [Account("codex", "account", "CLOSED", 0, None, 7, 0)]
-    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(
-        "no hive for master advertises a claude slot"
-    )
+    task = {**codex_master(setup), "seat": "master@fixture", "forced": True}
+    setup.herdr._quota_accounts = [Account("claude", "account", "CLOSED", 0, None, 7, 0)]
+    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(CODEX_WAIT)
 
 
 @pytest.mark.feature("forced-master-drained-slots")
@@ -624,11 +636,9 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     from scripts.swarm.capacity import Account
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
-    task = {**master(setup), "seat": "master@fixture", "forced": True, "controller_epoch": setup.held.epoch}
-    advertised = session_bands.worker_cap(7, {})
-    slot = {"harness": "claude", "account": "account", "kind": "subscription", "cap": advertised}
-    write_hive(setup, excluded=[], ui="yes", slots=[slot])
-    setup.herdr._quota_accounts = [Account("claude", "account", "CLOSED", 0, 80, 7, 0)]
+    task = {**codex_master(setup, cap=session_bands.worker_cap(7, {})), "seat": "master@fixture", "forced": True}
+    task["controller_epoch"] = setup.held.epoch
+    setup.herdr._quota_accounts = [Account("codex", "account", "CLOSED", 0, 80, 7, 0)]
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
@@ -687,7 +697,7 @@ def test_the_front_door_master_is_refused_at_the_master_floor_with_that_reason(
         Account("codex", "login", "CLOSED", 0, None, 1, 0),
     ]
     assert setup.launcher.select(setup.config, "master", task) == placement.Wait(
-        f"no hive for master advertises a claude slot; login is at the master floor with {named} left"
+        f"{placement.NO_MASTER_LOGIN}; login is at the master floor with {named} left"
     )
 
 
@@ -728,7 +738,7 @@ def test_the_front_door_master_is_refused_at_the_master_floor_when_the_handoff_l
         Account("codex", "login", "CLOSED", 0, None, 1, 0),
     ]
     assert setup.launcher.select(setup.config, "master", task) == placement.Wait(
-        "no hive for master advertises a claude slot; login is at the master floor with 3% of its week left"
+        f"{placement.NO_MASTER_LOGIN}; login is at the master floor with 3% of its week left"
     )
 
 
@@ -736,30 +746,22 @@ def test_the_front_door_master_is_refused_at_the_master_floor_when_the_handoff_l
 def test_master_fill_checks_a_seat_two_master_against_its_own_seat_not_the_front_door(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.routing.reservation import PRIMARY_RESERVE_ENV
+    from scripts.hive import placement
     from scripts.swarm import controller
-    from scripts.swarm.capacity import Account
     from scripts.swarm_v2 import master_fill
     from scripts.swarm_v2.masters import MasterSeats
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
     monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: False)
     master(setup)
     MasterSeats(setup.store.redis).set_count(setup.config.slug, 2)
-    write_hive(
-        setup,
-        excluded=[],
-        ui="yes",
-        master_login={"claude": "login"},
-        slots=[{"harness": "claude", "account": "login", "kind": "subscription", "cap": 4}],
-    )
-    setup.herdr._quota_accounts = [Account("claude", "login", "CLOSED", 0, 80, 7, 0)]
+    write_hive(setup, excluded=[], ui="yes", master_login={"claude": ""}, master_login_enabled="yes")
     routed = RoutedRuntime(setup.herdr, RuntimeRouter([]))
     fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, routed, "compose")
     actions = master_fill.run(setup.config.slug, setup.config, setup.store, fenced, {}, 1)
-    assert actions == ["the workstation hive spawns master work: no hive for master advertises a claude slot"]
+    assert fenced.placement_refusal("master", {"id": "master", "seat": "master@fixture"}) == ""
+    assert actions == [f"the workstation hive spawns master work: {placement.NO_MASTER_LOGIN}"]
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
@@ -810,23 +812,15 @@ def test_the_front_door_master_keeps_a_login_closed_for_a_reason_the_drain_floor
         Account("claude", "account", "room", 0, 80, 80, 6),
         Account("claude", "login", "CLOSED", 0, 80, week, 0),
     ]
-    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(
-        "no hive for master advertises a claude slot"
-    )
+    assert setup.launcher.select(setup.config, "master", task) == placement.Wait(placement.NO_MASTER_LOGIN)
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(
-    ("spare", "expected"),
-    [
-        (True, ("remote", "account", "subscription")),
-        (False, "no hive for master advertises a claude slot"),
-    ],
-)
-def test_a_master_off_the_front_door_never_takes_a_slot_on_a_login_the_worker_drain_floor_closed(
-    setup: Any, monkeypatch: pytest.MonkeyPatch, spare: bool, expected: tuple[str, str, str] | str
+@pytest.mark.parametrize("spare", [True, False])
+def test_a_master_off_the_front_door_takes_a_login_only_the_worker_drain_floor_closed(
+    setup: Any, monkeypatch: pytest.MonkeyPatch, spare: bool
 ) -> None:
-    from scripts.hive import placement
+    from scripts.hive.launch import Selection
     from scripts.routing.reservation import PRIMARY_RESERVE_ENV
     from scripts.swarm.capacity import Account
 
@@ -836,12 +830,8 @@ def test_a_master_off_the_front_door_never_takes_a_slot_on_a_login_the_worker_dr
     drained = Account("claude", "login", "CLOSED", 0, 80, 7, 0)
     setup.herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 6), drained] if spare else [drained]
     selected = setup.launcher.select(setup.config, "master", task)
-    placed = (
-        selected.reason
-        if isinstance(selected, placement.Wait)
-        else (selected.hive, selected.account.name, selected.route_kind)
-    )
-    assert placed == expected
+    assert isinstance(selected, Selection)
+    assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "login", "master-login")
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
@@ -872,13 +862,13 @@ def test_a_rejected_account_does_not_remove_a_hive_without_a_private_login(setup
 
     task = {**master(setup), "seat": "master@fixture"}
     hives = setup.launcher.hives()
-    hives[0]["master_login"] = login
+    hives[0].update(master_login=login, master_login_enabled="yes")
     monkeypatch.setattr(setup.launcher, "hives", lambda: hives)
     result = balancer.revoked_result("XXXX", 100)
     monkeypatch.setattr(balancer, "cached_observations", lambda **_: [(100, result)])
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, launch.Selection)
-    assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "account", "subscription")
+    assert (selected.hive, selected.account.name, selected.route_kind) == ("remote", "", "master-login")
 
 
 def test_a_master_login_without_a_hive_slot_holds_no_account_cap(setup):
@@ -899,7 +889,7 @@ def test_a_master_login_without_a_hive_slot_holds_no_account_cap(setup):
 
 
 @pytest.mark.feature("master-interactive-login-without-front-gate")
-def test_a_secondary_master_on_a_native_login_hive_is_ordered_on_a_subscription_slot(setup: Any) -> None:
+def test_a_secondary_master_on_a_native_login_hive_is_ordered_on_the_stored_login(setup: Any) -> None:
     task = {**master(setup), "seat": "master-2@fixture"}
     master_login_hive(setup)
     write_hive(
@@ -911,7 +901,7 @@ def test_a_secondary_master_on_a_native_login_hive_is_ordered_on_a_subscription_
         slots=[{"harness": "claude", "account": "login", "kind": "subscription", "cap": 4}],
     )
     selected = setup.launcher.select(setup.config, "master", task)
-    assert (selected.account.name, selected.route_kind, selected.account.cap) == ("login", "subscription", 4)
+    assert (selected.account.name, selected.route_kind, selected.account.cap) == ("login", "master-login", None)
 
 
 def test_a_front_door_master_on_a_native_hive_reserves_one_launch_while_another_hive_has_a_master_login(setup):
@@ -1131,7 +1121,7 @@ def test_master_browser_wait_fits_the_launch_order_lifetime(setup, monkeypatch):
 
 
 @pytest.mark.feature("hive-master-refused-account-retry")
-def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription_slot(
+def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_stored_login(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import json
@@ -1140,13 +1130,8 @@ def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
     task = {**master(setup), "seat": "master@fixture", "controller_epoch": setup.held.epoch}
-    write_hive(
-        setup,
-        excluded=[],
-        ui="yes",
-        interactive={"claude": "native"},
-        slots=[{"harness": "claude", "account": "account", "kind": "subscription", "cap": 6}],
-    )
+    write_hive(setup, excluded=[], ui="yes", interactive={"claude": "native"}, prefer={"master": 1})
+    write_hive(setup, id="stored", excluded=[], ui="yes", master_login={"claude": "account"}, prefer={"master": 2})
     assert setup.launcher.slots.reserve("claude:native", "lead", 1, 300000)
     reselect = setup.launcher._reselect
     tries: list[frozenset[str]] = []
@@ -1163,7 +1148,7 @@ def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription
     assert setup.launcher.spawn(request) == "pending"
     assert tries == [frozenset({"claude:native"})]
     order = setup.launcher.start_for("master")
-    assert (order.slot, order.route_kind) == ("account", "subscription")
+    assert (order.hive, order.slot, order.route_kind) == ("stored", "account", "master-login")
     records = sorted(setup.store.execution_registry.records("fixture"), key=lambda record: record.generation)
     assert [(record.account, record.state) for record in records] == [("native", "ended"), ("account", "launching")]
     ending = setup.store.redis.hget(setup.store.key("fixture", launch.ENDINGS), records[0].execution_id)

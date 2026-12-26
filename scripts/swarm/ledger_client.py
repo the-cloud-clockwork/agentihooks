@@ -4,7 +4,7 @@ code over the shared database."""
 import sys
 import urllib.error
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -26,7 +26,9 @@ class LedgerGone(SwarmError):
 
 
 class LedgerRefused(SwarmError):
-    pass
+    """A write the ledger refused, with the task rows its answer held: the other operations of a batch landed."""
+
+    tasks: Sequence[dict[str, Any]] = ()
 
 
 class LedgerUnreachable(SwarmError):
@@ -52,6 +54,7 @@ OFFLINE_READ = "the pass runs from its last good view while the server is slow o
 SNAPSHOT_TIMEOUT_S = 3.0
 EXPORT_TIMEOUT_S = 30.0
 CLEAR_BATCH = 200
+OPS_LIMIT = 100
 
 
 def offline() -> bool:
@@ -203,7 +206,9 @@ class LedgerClient:
                 return _offline_write(ledger, slug, ops, service)
             raise error from exc
         if state.get("rejected"):
-            raise LedgerRefused(f"ledger {slug} refused: {_refusal_detail(slug, state)}")
+            refused = LedgerRefused(f"ledger {slug} refused: {_refusal_detail(slug, state)}")
+            refused.tasks = state.get("tasks", ())
+            raise refused
         if ops:
             from scripts.tick import view
 
@@ -357,6 +362,30 @@ class LedgerClient:
         state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
+    def finish_tasks(
+        self, slug: str, texts: dict[str, str], fields: dict[str, Any], by: str, if_state: tuple[str, ...]
+    ) -> set[str]:
+        """Write ``fields`` on every task of ``texts`` in one write, then comment and return those that are done.
+
+        A partly refused write still comments the tasks that landed before its refusal is raised.
+        """
+        if not texts:
+            return set()
+        ops = [
+            _op("task_update", by, item=f"tasks/{task_id}", fields=dict(fields), if_state=list(if_state))
+            for task_id in texts
+        ]
+        refused: LedgerRefused | None = None
+        try:
+            rows = self._call(slug, ops).get("tasks", [])
+        except LedgerRefused as exc:
+            refused, rows = exc, exc.tasks
+        done = {row["id"] for row in rows if row["id"] in texts and row.get("state") == "done"}
+        self.comment_tasks(slug, {task_id: text for task_id, text in texts.items() if task_id in done}, by)
+        if refused:
+            raise refused
+        return done
+
     def rename_agent(self, slug, old, new):
         self._call(slug, [_op("agent_rename", "swarm", old=old, new=new)])
 
@@ -381,6 +410,18 @@ class LedgerClient:
     def comment(self, slug, task_id, text, by):
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
 
+    def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
+        """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` a write, going on after a refused write."""
+        ops = [
+            _op("add", by, thread=f"tasks/{task_id}/comments", text=notice_text.plain(text))
+            for task_id, text in texts.items()
+        ]
+        for start in range(0, len(ops), OPS_LIMIT):
+            try:
+                self._call(slug, ops[start : start + OPS_LIMIT])
+            except LedgerRefused as exc:
+                print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
+
     def notice(self, slug, task_id, text):
         self._write(slug, _op("add", "swarm", thread=f"tasks/{task_id}/comments", text=text, notice=True))
 
@@ -392,13 +433,13 @@ class LedgerClient:
         slug: str,
         slots: int,
         ci_minutes: float | None,
-        fix_phase: str = "",
+        fix_phase: str | None = None,
         watched: list[str] | None = None,
         lab: dict[str, Any] | None = None,
     ) -> None:
         sent = (("fix_phase", fix_phase), ("watched", watched), ("lab", lab))
-        focus = {key: value for key, value in sent if value}
-        self._call(slug, [_op("time_left", "swarm", slots=slots, ci_minutes=ci_minutes, **focus)])
+        named = {key: value for key, value in sent if value is not None}
+        self._call(slug, [_op("time_left", "swarm", slots=slots, ci_minutes=ci_minutes, **named)])
 
     def ack_events(self, slug: str, revision: int) -> None:
         self._call(slug, [_op("events_ack", "swarm", rev=revision)])

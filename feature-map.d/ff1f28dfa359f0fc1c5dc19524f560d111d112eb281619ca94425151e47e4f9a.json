@@ -20,7 +20,6 @@
     "tests/inbox/test_hook_connections_nats.py::test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while",
     "tests/inbox/test_hook_connections_nats.py::test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats",
     "tests/inbox/test_hook_connections_nats.py::test_the_claim_fence_of_a_worker_opens_a_second_connection",
-    "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_at_a_held_gate",
     "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_without_a_package_nats_needs",
     "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_beside_a_silent_server",
     "tests/inbox/test_hook_connections_nats.py::test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first",
@@ -29,12 +28,13 @@
     "tests/inbox/test_hook_records_nats.py::test_a_hook_pipeline_refuses_a_held_gate_at_once",
     "tests/inbox/test_hook_records_nats.py::test_a_hook_transaction_refuses_a_held_gate_at_once",
     "tests/inbox/test_hook_records_nats.py::test_a_hook_lock_refuses_a_held_gate_at_once",
-    "tests/context/test_hook_redis_reuse.py::test_the_default_hook_client_keeps_the_raw_redis_identity",
     "tests/swarm_ledger/test_ledger_ports.py::test_the_hook_adapter_loads_each_module_once_after_protocol_inspection",
     "tests/inbox/test_hook_records.py::test_a_silent_server_is_left_alone_for_fifteen_seconds",
     "tests/inbox/test_hook_records.py::test_a_hook_opens_the_nats_bus_of_its_settings",
     "tests/inbox/test_hook_records.py::test_a_hook_reads_both_buckets_over_the_one_bus_it_opened",
     "tests/inbox/test_hook_records.py::test_a_failed_opening_leaves_the_server_or_only_the_login_alone",
-    "tests/inbox/test_hook_records.py::test_a_login_that_cannot_be_read_is_left_alone"
+    "tests/inbox/test_hook_records.py::test_a_login_that_cannot_be_read_is_left_alone",
+    "tests/inbox/test_hook_connections_nats.py::test_a_real_hook_goes_on_at_a_gate_that_does_not_say_records",
+    "tests/context/test_hook_redis_reuse.py::test_the_hook_client_is_the_one_the_process_opened"
   ]
 }

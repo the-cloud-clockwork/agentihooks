@@ -19,6 +19,7 @@ from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
 __all__ = [
     "BAKED",
+    "BASE_ONLY",
     "BUILDS",
     "EXCLUDES",
     "LOCKFILE",
@@ -27,6 +28,7 @@ __all__ = [
     "Build",
     "grade",
     "graded",
+    "lend_base",
     "venv_for",
     "view",
 ]
@@ -52,6 +54,15 @@ class GradedProject:
 
 
 sys.meta_path.append(GradedProject)
+"""
+BASE_ONLY = Path("/opt/ci-lab/base-only-deps.sh")
+LENT = "base-packages"
+LENDER = "_ci_lab_base_packages"
+LENDER_SOURCE = """import site
+from pathlib import Path
+
+if Path.cwd().is_relative_to({base!r}):
+    site.addsitedir({packages!r})
 """
 MISS = re.compile(
     r"(\S+) was not found in the cache|(\S+) needs to be downloaded from a registry|there is no version of ([^\s,]+)"
@@ -98,26 +109,22 @@ def _offline(root: Path, build: Build, digest: str) -> Generator[dict[str, str],
         }
 
 
-def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None:
-    """Build venv from tree in the sandbox with the whitelist and PATH: uv venv on the worker's Python, then uv pip
-    install of the project's dev and all extras constrained by tree's tracked test lock, less its excluded packages,
-    removing each step's run folder. A build with a node cache runs offline without network on a copy of it, any
-    other runs with network.
-
-    Raises CannotRun when uv is not installed, when the node cache cannot serve the build, or when a step ends with a
-    nonzero code or its time limit, keeping its log; the error names the packages the cache lacks as its missing.
-    """
+def _uv() -> str:
     uv = shutil.which("uv")
     if uv is None:
         raise CannotRun("uv is not installed, so a venv cannot be built")
+    return uv
+
+
+def _install(steps: Mapping[str, list[str]], tree: Path, root: Path, build: Build, digest: str) -> None:
+    """Run each uv step from tree in the sandbox with the whitelist and PATH, removing its run folder. A build with a
+    node cache runs offline without network on a copy of it, any other runs with network.
+
+    Raises CannotRun when the node cache cannot serve a step, or when a step ends with a nonzero code or its time
+    limit, keeping its log; the error names the packages the cache lacks as its missing.
+    """
     runs = root / BUILDS
-    runs.mkdir(exist_ok=True)
-    constraints = ["--constraint", str(tree / LOCKFILE), "--excludes", str(tree / EXCLUDES)]
-    project = ["-r", str(tree / "pyproject.toml"), "--extra", "dev", "--extra", "all"]
-    steps = {
-        "venv": [uv, "venv", "--clear", "--python", sys.executable, str(venv)],
-        "pip install": [uv, "pip", "install", "--python", str(venv / "bin" / "python"), *constraints, *project],
-    }
+    runs.mkdir(parents=True, exist_ok=True)
     networked = build.node_cache is None
     with _offline(root, build, digest) as offline:
         whitelist = {"PATH": os.defpath, **build.whitelist, **offline}
@@ -131,6 +138,20 @@ def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None
                     raise miss
                 raise CannotRun(f"uv {step} for {tree} ended with code {outcome.code}; its log is {outcome.log}")
             shutil.rmtree(outcome.log.parent)
+
+
+def _sync(tree: Path, venv: Path, root: Path, build: Build, digest: str) -> None:
+    """Build venv from tree: uv venv on the worker's Python, then uv pip install of the project's dev and all extras
+    constrained by tree's tracked test lock, less its excluded packages. Raises CannotRun when uv is not installed or
+    a step fails."""
+    uv = _uv()
+    constraints = ["--constraint", str(tree / LOCKFILE), "--excludes", str(tree / EXCLUDES)]
+    project = ["-r", str(tree / "pyproject.toml"), "--extra", "dev", "--extra", "all"]
+    steps = {
+        "venv": [uv, "venv", "--clear", "--python", sys.executable, str(venv)],
+        "pip install": [uv, "pip", "install", "--python", str(venv / "bin" / "python"), *constraints, *project],
+    }
+    _install(steps, tree, root, build, digest)
 
 
 def venv_for(lockfile_digest: str, tree: Path, root: Path, build: Build, baked: Path = BAKED) -> tuple[Path, bool]:
@@ -189,6 +210,26 @@ def grade(viewed: Path, venv: Path, tree: Path) -> None:
         script.unlink()
         script.write_bytes(text)
         script.chmod(mode)
+
+
+def lend_base(viewed: Path, base: Path, head: Path, digest: str, root: Path, build: Build) -> None:
+    """Install the packages the base's lock names and the head's lock dropped into a folder of a unit's view that only
+    a process started inside the base tree imports from, after every other package. BASE_ONLY picks them, the script
+    the GitHub jobs run; digest names the base's lock, whose loaded node cache serves them. Equal locks run nothing.
+
+    Raises CannotRun as a venv build does, naming the packages the cache lacks.
+    """
+    locks = [tree / LOCKFILE for tree in (base, head)]
+    if locks[0].read_bytes() == locks[1].read_bytes():
+        return
+    packages = viewed / LENT
+    install = [_uv(), "pip", "install", "--python", sys.executable, "--target", str(packages)]
+    _install({"pip install": ["bash", str(BASE_ONLY), *map(str, locks), *install]}, base, root, build, digest)
+    if not packages.is_dir():
+        return
+    for purelib in viewed.glob(VIEWED[1]):
+        (purelib / f"{LENDER}.py").write_text(LENDER_SOURCE.format(base=str(base.resolve()), packages=str(packages)))
+        (purelib / f"{LENDER}.pth").write_text(f"import {LENDER}\n")
 
 
 @contextmanager

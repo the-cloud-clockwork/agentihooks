@@ -25,6 +25,20 @@ from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
+COPIED = (
+    "profiles",
+    "docs",
+    ".github",
+    ".semgrep",
+    ".semgrep-incidents",
+    "feature-map.d",
+    "evidence",
+    "observability",
+    "docker/swarm-node",
+    ".agentihooks/conditions",
+    "deploy/helm/agentihooks-swarm/ci",
+    "deploy/worker",
+)
 
 
 def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int | None:
@@ -263,22 +277,7 @@ def prepare_git_inputs(root: Path, work: Path) -> list[str]:
 
 
 def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]) -> None:
-    for name in (
-        "hooks",
-        "scripts",
-        "tests",
-        "profiles",
-        "docs",
-        ".github",
-        ".semgrep",
-        ".semgrep-incidents",
-        "feature-map.d",
-        "evidence",
-        "observability",
-        "docker/swarm-node",
-        ".agentihooks/conditions",
-        "deploy/helm/agentihooks-swarm/ci",
-    ):
+    for name in ("hooks", "scripts", "tests", *COPIED):
         source = root / name
         if source.is_dir():
             shutil.copytree(
@@ -317,17 +316,7 @@ def prepare_workspace(root: Path, work: Path, paths: list[str], tests: list[str]
         ],
         "only_mutate": paths,
         "also_copy": [
-            "profiles/",
-            "docs/",
-            ".github/",
-            ".semgrep/",
-            ".semgrep-incidents/",
-            "feature-map.d/",
-            "evidence/",
-            "observability/",
-            "docker/swarm-node/",
-            ".agentihooks/conditions/",
-            "deploy/helm/agentihooks-swarm/ci/",
+            *(f"{name}/" for name in COPIED),
             *root_files,
             *git_files,
             *(f"{name}/" for name in sorted({Path(path).parts[0] for path in extra_files})),

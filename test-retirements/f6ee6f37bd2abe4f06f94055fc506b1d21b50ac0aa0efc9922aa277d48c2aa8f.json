@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_branch_reuse_workflow.py::test_the_branch_plan_is_published_only_when_it_reuses_a_test[pull_request--False]": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

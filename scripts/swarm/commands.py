@@ -17,6 +17,8 @@ TRANSFERS_PUBLISHED = 100
 PUBLISHED_KEPT = 4
 PUBLISHED: dict[str, tuple[Any, dict[str, Any]]] = {}
 PUBLISHED_LOCK = threading.Lock()
+PUBLISHED_READ = threading.Lock()
+PUBLISHED_WAIT_S = 5.0
 
 
 def hive_id() -> str:
@@ -249,10 +251,17 @@ def part(store: RedisStore, slug: str, name: str) -> dict[str, Any]:
 
 
 def shared_published(store: RedisStore, slug: str) -> dict[str, Any]:
-    """The published swarm value, parsed once per stored value and shared read only by every part read of it."""
+    """The published swarm value, parsed once per stored value and shared read only by every part read of it. Reads at
+    the same time go one after another, so one fetches the large value and the others find it kept; none waits longer
+    than PUBLISHED_WAIT_S for the one before."""
     source: Any = store
     key: str = store.key(slug, "published")
-    raw = source.redis.get(key) or "{}"
+    first = PUBLISHED_READ.acquire(timeout=PUBLISHED_WAIT_S)
+    try:
+        raw = source.redis.get(key) or "{}"
+    finally:
+        if first:
+            PUBLISHED_READ.release()
     with PUBLISHED_LOCK:
         held = PUBLISHED.pop(key, None)
         if held is None or held[0] != raw:

@@ -2,7 +2,7 @@
   "id": "dev-push-runs-the-short-set",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "A push to dev runs lint, the tree type gate, the tick pattern tree, docs and the tests its change selects, never the full suite. One such run tests at a time and only the newest push waits, whose run covers the pushes it overtook; images and the gate start wait for no other push. Its tests retry a failure twice, as the unit jobs of the gate do. Its jobs fetch the last 300 commits of the pushed head, and the rest of that history only when the base is older, never the other branches. The fresh session check dev-push-short-gate-promotes reads this from the workflows, and that only the full run dispatched on dev promotes.",
+  "behaviour": "A push to dev runs lint, the tree type gate, the tick pattern tree, docs, the private words check and the tests its change selects, never the full suite. One such run tests at a time and only the newest push waits, whose run covers the pushes it overtook; images and the gate start wait for no other push. Its tests retry a failure twice, as the unit jobs of the gate do. Its jobs fetch the last 300 commits of the pushed head, and the rest of that history only when the base is older, never the other branches. The fresh session check dev-push-short-gate-promotes reads this from the workflows, and that only the full run dispatched on dev promotes.",
   "seam": ".github/workflows/dev-push.yml, dev-short.yml and the events of test.yml",
   "tests": [
     "tests/contracts/ci_tiers/test_dev_push.py::test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite",

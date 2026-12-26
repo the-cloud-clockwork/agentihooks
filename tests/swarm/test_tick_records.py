@@ -238,19 +238,18 @@ def test_pass_records_exact_clocks_active_agents_and_cap() -> None:
 
 
 def test_record_storage_failure_is_reported_without_masking_the_tick(capsys: pytest.CaptureFixture[str]) -> None:
-    from redis.exceptions import ConnectionError
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())
-    with patch.object(store.redis, "xadd", side_effect=ConnectionError("private connection details")):
+    with patch.object(store.redis, "xadd", side_effect=StoreGone("private connection details")):
         timing.append_record(store, "sw", "tick:steps", {"value": 1})
     assert (
         capsys.readouterr().err
         == json.dumps({"event": "swarm_tick_record_failed", "slug": "sw", "stream": "tick:steps"}) + "\n"
     )
-    with patch.object(store, "agents", side_effect=ConnectionError("private connection details")):
+    with patch.object(store, "agents", side_effect=StoreGone("private connection details")):
         timing.finish_pass(store, "sw", {})
     assert (
         capsys.readouterr().err

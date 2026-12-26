@@ -71,7 +71,7 @@ def test_a_recovered_front_door_passes_a_listed_hive_without_a_login(setup: Any)
     vm_with_master_swarms(setup)
     config, task = listed(setup, "root", "vm"), front_door(setup)
     assert setup.launcher.select(config, "master", {**task, "login_only": True}).hive == "vm"
-    assert setup.launcher.select(config, "master", task).hive == "root"
+    assert setup.launcher.select(config, "master", task).hive == "vm"
 
 
 @pytest.mark.feature("master-hive-failover")

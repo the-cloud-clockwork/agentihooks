@@ -2,9 +2,10 @@
   "id": "controller-herdr-registry-copy",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-herdr-registry-copy",
-  "behaviour": "The controller image build reads herdr from the copy in the org registry by its locked checksum with no login, and falls back to the public address when the copy cannot serve it.",
-  "seam": "The install line of the herdr stage in the root Dockerfile, read through main() in scripts/swarm_v2/worker_image.py",
+  "behaviour": "The controller image build reads herdr from the copy in the org registry by its locked checksum with no login, and falls back to the public address when the copy cannot serve it. The fresh session check controller-herdr-registry-copy says yes only when the released Dockerfile names the copy.",
+  "seam": "The install line of the herdr stage in the root Dockerfile, read through main() in scripts/swarm_v2/worker_image.py, and scripts.feature_checks.controller_herdr_copy.released",
   "tests": [
-    "tests/test_swarm_node_tools_copy.py::test_the_controller_image_reads_herdr_from_the_registry_copy"
+    "tests/test_swarm_node_tools_copy.py::test_the_controller_image_reads_herdr_from_the_registry_copy",
+    "tests/test_controller_herdr_copy_check.py::test_the_check_needs_the_registry_copy_on_the_released_install_line"
   ]
 }

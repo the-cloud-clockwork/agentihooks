@@ -16,10 +16,7 @@ HURRY = "Your account has fifteen percent or less quota left. Finish the current
 HANDOFF_OPENING = "Your account is at the quota handoff threshold."
 WARNING_OPENING = "QUOTA HANDOFF WARNING:"
 STALE_S = 180
-LEFT: dict[str, dict[str, float]] = {
-    "handoff": {"five_hour": 5, "seven_day": 2},
-    "hurry": {"five_hour": 15, "seven_day": 15},
-}
+LEFT: dict[str, float] = {"handoff": 2, "hurry": 15}
 REFRESHED = "the quota of its account was refreshed"
 HANDOFF = HANDOFF_OPENING + (
     " Commit, push, write the Handoff v2 document, "
@@ -29,15 +26,11 @@ HANDOFF = HANDOFF_OPENING + (
 
 
 def crossings(account: dict[str, Any], kind: str) -> dict[str, tuple[float, float]]:
-    """The windows at or past the line of ``kind``: the percent used and that line."""
-    left = {
-        "five_hour": None if account["harness"] == "codex" else account["five_left"],
-        "seven_day": account["week_left"],
-    }
-    lines = LEFT[kind]
-    return {
-        name: (100 - now, 100 - lines[name]) for name, now in left.items() if now is not None and now <= lines[name]
-    }
+    """The week when it is at or past the line of ``kind``: the percent used and that line."""
+    left = account["week_left"]
+    if left is None or left > LEFT[kind]:
+        return {}
+    return {"seven_day": (100 - left, 100 - LEFT[kind])}
 
 
 def level(account: dict[str, Any]) -> str:
@@ -49,9 +42,8 @@ def is_notice(item: Item) -> bool:
 
 
 def known(row: dict) -> bool:
-    """Whether ``row`` carries an actual reading: not unknown, and at least one of its windows is not None."""
-    five = None if row["harness"] == "codex" else row["five_left"]
-    return row["state"] != "UNKNOWN" and (five is not None or row["week_left"] is not None)
+    """Whether ``row`` carries an actual reading of its week."""
+    return row["state"] != "UNKNOWN" and row["week_left"] is not None
 
 
 def marks(store: RedisStore, key: str, fields: list[str]) -> dict[str, str]:

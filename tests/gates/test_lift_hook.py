@@ -16,7 +16,7 @@ SWARM_ENV = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": "engineer@1-
 def swarm(monkeypatch):
     for key, value in SWARM_ENV.items():
         monkeypatch.setenv(key, value)
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         yield
 
 

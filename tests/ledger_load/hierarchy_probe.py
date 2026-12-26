@@ -11,15 +11,11 @@ import time
 import urllib.request
 from pathlib import Path
 
-import pytest
-
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import request_metrics
 from scripts.swarm_ledger.events import Hub
 from scripts.swarm_ledger.events.publishing import Publishing
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
-
-pytestmark = pytest.mark.xdist_group("fakeredis")
 
 SLUG = "hierarchy-cpu-proof"
 
@@ -91,7 +87,7 @@ def test_hierarchy_http_cpu_and_exact_responses(tmp_path, monkeypatch):
     recorded = json.loads(gzip.decompress(corpus.read_bytes()))
     core = server.core
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     monkeypatch.setattr(server.Handler, "log_message", lambda *args: None)
     repo = SQLiteLedgerRepository(tmp_path / "ledger.sqlite3", domain=core)
     monkeypatch.setattr(server, "HUB", Hub())

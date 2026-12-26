@@ -76,7 +76,7 @@ def indexed(client: Any, address: str) -> tuple[set[int], set[int]]:
 
 
 def conflicting(client: Any, monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     factory = client.pipeline
     attempts: list[int] = []
@@ -86,7 +86,7 @@ def conflicting(client: Any, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
         def execute(*values: Any, **options: Any) -> Any:
             attempts.append(1)
-            raise WatchError("forced conflict")
+            raise Changed("forced conflict")
 
         monkeypatch.setattr(pipe, "execute", execute)
         return pipe

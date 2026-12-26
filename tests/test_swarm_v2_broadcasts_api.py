@@ -217,12 +217,12 @@ def test_a_fleet_refusal_keeps_its_swarm_api_class(world, monkeypatch, raised, s
 
 
 def test_an_unreachable_store_is_a_dependency_failure(world, monkeypatch):
-    import redis
+    from scripts.storage import errors
 
     _, token = world.worker()
 
     def down(*args):
-        raise redis.ConnectionError("down")
+        raise errors.StoreGone("down")
 
     monkeypatch.setattr(world.grants, "registration", down)
     assert world.claim(token, {"channels": CHANNELS}) == (

@@ -489,7 +489,7 @@ def test_updates_preserve_status_timestamp_until_status_changes(store, agent, mo
 
 
 def _legacy_contention(store: RedisStore, monkeypatch: pytest.MonkeyPatch, attempts: list[bool], trips: int) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     original = store.redis.pipeline
 
@@ -502,7 +502,7 @@ def _legacy_contention(store: RedisStore, monkeypatch: pytest.MonkeyPatch, attem
                 return execute()
             attempts.append(True)
             if len(attempts) <= trips:
-                raise WatchError("synthetic competing controller")
+                raise Changed("synthetic competing controller")
             return execute()
 
         monkeypatch.setattr(pipe, "execute", contested)

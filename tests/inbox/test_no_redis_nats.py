@@ -18,14 +18,13 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
-from redis.exceptions import ConnectionError as Unreachable
 
 from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.feature_checks import swarm_without_redis
 from scripts.hive import nats_grant, nats_trust
-from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, ON_REDIS, StoreClient, open_records
+from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient, open_records
 from scripts.inbox.record_store import Answering
 from scripts.instruction_register import cli as instructions
 from scripts.instruction_register.fakes import MemorySource
@@ -78,17 +77,9 @@ raise SystemExit(controller.main(sys.argv[1:]))
 
 @pytest.fixture
 def asked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The connections to a Redis server this process tried to open; none is ever opened."""
-    from redis import connection
-
-    found: list[str] = []
-
-    def refuse(self: Any, *_: Any, **__: Any) -> None:
-        found.append(type(self).__name__)
-        raise Unreachable("there is no Redis")
-
-    monkeypatch.setattr(connection.AbstractConnection, "connect", refuse)
-    return found
+    """No call here may load the redis package; one that tried would fail at once, instead of reaching a server."""
+    monkeypatch.setitem(sys.modules, "redis", None)
+    return []
 
 
 @pytest.fixture
@@ -463,12 +454,12 @@ def test_the_live_check_reads_the_keys_with_no_redis(
     assert swarm_without_redis.main() == 0
     assert "read from NATS with no Redis" in capsys.readouterr().out
     records: Answering = open_records()
-    records.run(lambda step: step.put(GATE, ON_REDIS.encode()))
-    assert swarm_without_redis.main() == 0
-    assert "still needs one" in capsys.readouterr().out
+    records.run(lambda step: step.put(GATE, b"redis"))
+    assert swarm_without_redis.main() == 1
+    assert "whose gate says redis" in capsys.readouterr().out
     monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
-    with pytest.raises(StoreGone):
-        swarm_without_redis.main()
+    assert swarm_without_redis.main() == 1
+    assert "cannot be read from NATS" in capsys.readouterr().out
     assert asked == []
 
 

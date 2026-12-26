@@ -268,6 +268,57 @@ def test_two_slots_must_carry_their_own_accounts(
     assert asked == [([sys.executable, "-c", smoke.ACCOUNTS, "1", "3"], world.environ())]
 
 
+def _master_home(world: smoke.World, linked: bool = True, login: bool = False) -> Path:
+    home = world.slot("smoke_front")
+    home.mkdir(parents=True)
+    if linked:
+        (home / "CLAUDE.md").symlink_to(world.main / "CLAUDE.md")
+    else:
+        (home / "CLAUDE.md").write_text("a copy")
+    if login:
+        (home / ".credentials.json").write_text("{}")
+    return home
+
+
+@pytest.mark.feature("claude-ai-slot-live-smoke")
+def test_a_master_launch_is_started_on_held_slots_as_a_master_and_must_answer_the_new_words(
+    world: smoke.World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = answers(monkeypatch, lambda command, environ: (0, " ".join(NEW.values())))
+    _master_home(world)
+    assert smoke.master_apart(world, [1, 3], NEW, OLD) == ""
+    flags = smoke.session_flags("--name", smoke.MASTER_NAME)
+    command = [sys.executable, "-c", smoke.MASTER, "1,3", "agentihooks", "claude", *flags, smoke.ASK]
+    assert asked == [(command, {**world.environ("smoke_front"), "AGENTIHOOKS_PROFILE": "master"})]
+    assert 'login.holding("master@smoke-held", os.getpid(), alone=False, number=number)' in smoke.MASTER
+
+
+@pytest.mark.feature("claude-ai-slot-live-smoke")
+@pytest.mark.parametrize(
+    ("linked", "login", "aside", "printed", "wrong"),
+    [
+        (True, False, False, "wold1 wold2 wold3", "exit 0, missing ['ALPHA', 'BETA', 'GAMMA'], old words"),
+        (False, False, False, "wnew1 wnew2 wnew3", "the master did not run in a linked folder of its own"),
+        (True, True, False, "wnew1 wnew2 wnew3", "the master's own folder holds a login file"),
+        (True, False, True, "wnew1 wnew2 wnew3", "the master launch set entries of its login folder aside"),
+    ],
+)
+def test_a_master_launch_must_run_in_links_of_its_own_and_leave_its_login_folder_alone(
+    world: smoke.World,
+    monkeypatch: pytest.MonkeyPatch,
+    linked: bool,
+    login: bool,
+    aside: bool,
+    printed: str,
+    wrong: str,
+) -> None:
+    answers(monkeypatch, lambda command, environ: (0, printed))
+    _master_home(world, linked, login)
+    if aside:
+        (world.store / "master-login-3" / "copy-1").mkdir()
+    assert smoke.master_apart(world, [1, 3], NEW, OLD).startswith(wrong)
+
+
 @pytest.mark.feature("claude-ai-slot-live-smoke")
 @pytest.mark.parametrize(
     ("code", "printed", "linked", "aside", "wrong"),
@@ -369,7 +420,7 @@ def test_a_quick_engineer_must_not_inherit_the_login_of_its_master(
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
 @pytest.mark.parametrize(("chosen", "number"), [("[agenti] slot=3 ", 3), ("[agenti] slot=1 ", 1), ("", 3)])
-def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
+def test_a_run_plays_its_seven_steps_on_the_slot_the_first_session_got(
     world: smoke.World, monkeypatch: pytest.MonkeyPatch, chosen: str, number: int
 ) -> None:
     taken: dict[str, tuple[object, ...]] = {}
@@ -390,11 +441,12 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
     monkeypatch.setattr(smoke, "copy_replaced", noted("copy", ""))
     monkeypatch.setattr(smoke, "engineer_clean", noted("engineer", ""))
     monkeypatch.setattr(smoke, "settings_shared", noted("settings", ""))
+    monkeypatch.setattr(smoke, "master_apart", noted("master", ""))
     pools = Mock(wraps=smoke.ThreadPoolExecutor)
     monkeypatch.setattr(smoke, "ThreadPoolExecutor", pools)
     asked = answers(monkeypatch, read)
     steps = smoke.play(world, [3, 1])
-    assert [call.args for call in pools.call_args_list] == [(3,), (2,)]
+    assert [call.args for call in pools.call_args_list] == [(4,), (2,)]
 
     assert [(step.label, step.detail) for step in steps] == [
         ("1 a slot session gives the words of the main folder's CLAUDE.md, rule and skill", ""),
@@ -403,6 +455,7 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
         ("4 settings saved through the slot land in the main folder", ""),
         ("5 two slots keep their own account", "the same account"),
         ("6 an old copied folder is set aside and its conversation resumes", ""),
+        ("7 a master launch reads the main folder in a folder of its own and leaves its login folder alone", ""),
     ]
     slot = world.slot("smoke_master")
     login = world.store / ("master-login" if number == 1 else "master-login-3") / "claude"
@@ -419,6 +472,7 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
     assert taken["copy"][0] == world
     assert taken["engineer"] == (world, slot, login, NEW, OLD)
     assert taken["settings"] == (world, slot)
+    assert taken["master"] == (world, [3, 1], NEW, OLD)
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")

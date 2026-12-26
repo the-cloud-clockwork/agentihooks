@@ -1,0 +1,11 @@
+{
+  "id": "collect-dev-checkout-fetches-graded-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-collect-own-history",
+  "behaviour": "The collection job of a dev gate checks out the graded commit with its whole history and no other branch or tag. Every other start fetches all branches, since its base may be a branch name. A base that history does not hold fails the job.",
+  "seam": "The checkout and base steps of the collect job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_workflow_collect.py::test_the_collection_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit",
+    "tests/test_ci_workflow_collect.py::test_the_collection_reads_its_base_from_the_graded_history_alone_and_fails_on_a_missing_base"
+  ]
+}

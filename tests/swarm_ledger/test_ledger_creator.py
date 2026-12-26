@@ -139,7 +139,7 @@ def test_a_proof_ledger_runs_on_a_scratch_folder_and_a_spare_port(monkeypatch, t
     as_lane(monkeypatch, "eng")
     monkeypatch.setenv("LEDGER_PORT", "8883")
     if redis is None:
-        monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL")
+        monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL", raising=False)
     else:
         monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", redis)
     new(monkeypatch, tmp_path, tmp_path / "scratch", 1)
@@ -195,11 +195,9 @@ def test_the_creator_reads_the_server_folder_rule(monkeypatch, pinned):
     assert seen == [environ]
 
 
-@pytest.mark.parametrize("redis", [None, "", DEFAULT_URL])
-def test_a_proof_swarm_needs_its_own_redis(tmp_path, redis):
-    environ = {"LEDGER_DIR": str(tmp_path), "LEDGER_PORT": "8883"}
-    if redis is not None:
-        environ["AGENTIHOOKS_SWARM_REDIS_URL"] = redis
+@pytest.mark.parametrize("named", [{}, {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://127.0.0.1:4222"}])
+def test_a_proof_swarm_needs_its_own_store(tmp_path, named):
+    environ = {"LEDGER_DIR": str(tmp_path), "LEDGER_PORT": "8883", **named}
     assert ledger_creator.swarm_refusal(environ) == ledger_creator.REDIS
 
 
@@ -222,13 +220,16 @@ def test_a_stack_that_creates_its_own_store_takes_a_swarm_without_a_redis(named:
         ({"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_SWARM_LANE": "master"}, ""),
         (
             {"LEDGER_DIR": "/scratch", "LEDGER_PORT": "8765", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://x:1/0"},
-            "",
+            ledger_creator.REDIS,
         ),
         ({"LEDGER_DIR": "/scratch", "LEDGER_PORT": "8765"}, ledger_creator.REDIS),
-        ({"LEDGER_DIR": "/scratch", "LEDGER_PORT": "8883", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://x:1/0"}, ""),
+        (
+            {"LEDGER_DIR": "/scratch", "LEDGER_PORT": "8883", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://x:1/0"},
+            ledger_creator.REDIS,
+        ),
     ],
 )
-def test_a_swarm_takes_the_ledger_rules_before_its_own_redis(environ, refusal):
+def test_a_swarm_takes_the_ledger_rules_before_its_own_store(environ, refusal):
     assert ledger_creator.swarm_refusal(environ) == refusal
 
 

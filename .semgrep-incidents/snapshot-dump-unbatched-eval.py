@@ -1,13 +1,8 @@
-from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any
 
 DUMP_KEYS = "return {}"
-
-
-def _batches(
-    groups: list[tuple[list[str], dict[str, list[str]]]],
-) -> Iterator[tuple[list[str], dict[str, list[str]]]]:
-    yield from groups
 
 
 def Script(text: str, keys: tuple[str, ...], args: tuple[Any, ...]) -> Any:
@@ -24,18 +19,16 @@ def _dump_batch(redis: Any, keys: list[str], sets: dict[str, list[str]]) -> Any:
 
 
 def _dump(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]) -> list[Any]:
-    rows: list[Any] = []
-    for keys, sets in _batches(groups):
+    with ThreadPoolExecutor(16) as pool:
         # ok: snapshot-dump-unbatched-eval
+        return list(pool.map(partial(_dump_batch, redis), *zip(*groups)))
+
+
+def dump_in_a_loop(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]) -> list[Any]:
+    rows: list[Any] = []
+    for keys, sets in groups:
+        # ruleid: snapshot-dump-unbatched-eval
         rows.append(_dump_batch(redis, keys, sets))
-    return rows
-
-
-def _dump_each(redis: Any, groups: list[tuple[list[str], dict[str, list[str]]]]) -> list[Any]:
-    rows: list[Any] = []
-    for batch in _batches(groups):
-        # ok: snapshot-dump-unbatched-eval
-        rows.append(_dump_batch(redis, *batch))
     return rows
 
 

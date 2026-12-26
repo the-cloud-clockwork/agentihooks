@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Run from the workspace holding the base and head checkouts; the replays are this file's own checkout.
 replays=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+base_python=${BASE_PYTHON:-python}
 
 replay() {
   name=$1
@@ -52,7 +53,7 @@ declared() {
 }
 
 store() {
-  replay base python "$replays/repository_replay.py" "$PWD/base" "$RUNNER_TEMP/base-ledger" base.json &
+  replay base "$base_python" "$replays/repository_replay.py" "$PWD/base" "$RUNNER_TEMP/base-ledger" base.json &
   replay head python "$replays/repository_replay.py" "$PWD/head" "$RUNNER_TEMP/head-ledger" head.json &
   replay fault python "$replays/repository_replay.py" "$PWD/fault-store" "$RUNNER_TEMP/fault-ledger" fault.json &
   settle
@@ -78,7 +79,7 @@ page() {
     echo "::notice::The head declares page changes the base lacks;" \
       "the base page replay hides what it removes and the head and fault page replays hide what it adds."
   fi
-  replay base-page python -I "$replays/page_replay.py" "$PWD/base" "$RUNNER_TEMP/base-page" base-page.json \
+  replay base-page "$base_python" -I "$replays/page_replay.py" "$PWD/base" "$RUNNER_TEMP/base-page" base-page.json \
     "${remove[@]}" &
   replay head-page python -I "$replays/page_replay.py" "$PWD/head" "$RUNNER_TEMP/head-page" head-page.json \
     "${add[@]}" &

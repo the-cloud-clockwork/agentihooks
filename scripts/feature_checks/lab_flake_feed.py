@@ -48,7 +48,7 @@ def _budget(held: str) -> dict[str, Any]:
             patch.object(lab_control, "urlopen", ask),
             patch.dict(os.environ, {lab_control.TOKEN: held}),
         ):
-            config = SwarmConfig("probe", "/gone", 1, 0, lab_url="http://lab")
+            config = SwarmConfig("probe", "/gone", 1, 0, lab_url="https://lab")
             return cast(Any, budget).dev_budget(config, "dev", Mock())
 
 

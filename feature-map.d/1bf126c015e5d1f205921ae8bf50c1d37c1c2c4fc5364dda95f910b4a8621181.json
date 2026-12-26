@@ -14,6 +14,8 @@
     "tests/tick/steps/test_master_drain_order.py::test_a_hive_removal_reuses_the_drain_order_a_master_holds",
     "tests/tick/steps/test_master_drain_order.py::test_the_order_of_a_master_that_left_never_reaches_its_successor",
     "tests/tick/steps/test_master_drain_order.py::test_a_hive_order_ends_with_the_master_and_its_other_mail_stays",
-    "tests/tick/steps/test_master_drain_order.py::test_each_seat_kind_leaves_a_draining_hive_for_its_own_next_hive"
+    "tests/tick/steps/test_master_drain_order.py::test_each_seat_kind_leaves_a_draining_hive_for_its_own_next_hive",
+    "tests/hive/test_remove.py::test_a_stopping_hive_counts_the_drain_order_its_agent_already_holds_and_sends_no_second_one",
+    "tests/hive/test_remove.py::test_a_stopping_hive_still_orders_an_agent_whose_open_message_is_no_drain_order"
   ]
 }

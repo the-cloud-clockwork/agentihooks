@@ -60,9 +60,8 @@ def test_steps_outside_the_gate_are_ignored() -> None:
     assert gate.misses([*_all_kept(), _record("metrics record", 999.0, outcome="failed")]) == []
 
 
-@pytest.mark.parametrize("url", ["redis://redis.swarm.svc:6379/1", "redis://10.0.0.5:6379/0"])
 @pytest.mark.feature("tick-scale-gate-step-floors")
-def test_the_gate_refuses_a_redis_that_is_not_loopback_before_flushing_it(url: str) -> None:
+def test_the_gate_seeds_a_server_of_its_own_and_takes_no_address_of_another() -> None:
     with pytest.raises(SystemExit) as refused:
-        gate.main(["--redis", url, "--report", "report.json"])
+        gate.main(["--redis", "redis://10.0.0.5:6379/0", "--report", "report.json"])
     assert refused.value.code == 2

@@ -1,7 +1,3 @@
-import os
-import subprocess
-import sys
-import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -14,29 +10,15 @@ from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox import record_client, record_layout, record_sweep
 from scripts.inbox import records as records_module
-from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
+from scripts.inbox.record_client import GATE, ON_RECORDS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import BOOT_CLOCK, boot_s
 from scripts.storage.errors import Changed, LockFailed, LockLost, StoreError, StoreGone
-from scripts.swarm import store
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
 MANY = 1500
 ROOT = Path(__file__).resolve().parents[2]
-OPENED_WITHOUT_NATS = """
-import sys
-sys.modules["nats"] = None
-import redis
-from scripts.storage.errors import StoreGone
-from scripts.swarm import store
-try:
-    client = store._pooled_client(redis.Redis.from_url, "redis://127.0.0.1:1/0", 0)
-except StoreGone as error:
-    print(type(error).__name__)
-else:
-    print(type(client).__name__, "scripts.inbox.record_client" in sys.modules)
-"""
 
 
 @pytest.fixture(scope="module")
@@ -61,65 +43,7 @@ def gate(records: Answering, side: str) -> None:
 @pytest.fixture
 def client(records: Answering) -> StoreClient:
     gate(records, ON_RECORDS)
-    return StoreClient(None, lambda: records)
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.calls: list[tuple[Any, ...]] = []
-
-    def __getattr__(self, name: str) -> Any:
-        def command(*args: Any, **kwargs: Any) -> Any:
-            self.calls.append((name, *args))
-            return self if name == "pipeline" else []
-
-        return command
-
-
-class Plain(dict[str, str]):
-    def set(self, key: str, value: str) -> bool:
-        self[key] = value
-        return True
-
-
-@pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize(
-    ("setting", "answer"),
-    [(None, "Redis False"), ("redis", "Redis False"), ("records", "StoreGone")],
-)
-def test_the_client_is_plain_redis_while_the_setting_is_off(setting: str | None, answer: str) -> None:
-    environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
-    environ |= {"AGENTIHOOKS_SWARM_STORE": setting} if setting else {}
-    found = subprocess.run(
-        [sys.executable, "-c", OPENED_WITHOUT_NATS], cwd=ROOT, env=environ, capture_output=True, text=True, check=True
-    )
-    assert found.stdout.strip() == answer
-
-
-@pytest.mark.feature("swarm-record-store")
-def test_the_client_follows_the_gate_while_the_setting_is_records(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records")
-    redis = Recorder()
-    client = store._pooled_client(lambda url, **options: redis, "redis://follows-the-gate", 0)
-    assert isinstance(client, StoreClient) and client.base is redis
-
-
-@pytest.mark.feature("swarm-record-store")
-def test_a_client_that_waits_for_the_move_sends_redis_only_what_it_was_asked(records: Answering) -> None:
-    redis = Recorder()
-    waiting = StoreClient(redis, lambda: records)
-    waiting.incr("a")
-    with waiting.pipeline() as pipe:
-        pipe.watch("a")
-        pipe.multi()
-        pipe.set("a", 1)
-        pipe.execute()
-    step(waiting, lambda commands: commands.get("a"), Script("return 1", ("a",), (2,)))
-    sent = [call for call in redis.calls if call[0] != "reset"]
-    assert sent == [
-        ("incr", "a"), ("pipeline",), ("watch", "a"), ("multi",), ("set", "a", 1), ("execute",),
-        ("eval", "return 1", 1, "a", 2),
-    ]  # fmt: skip
+    return StoreClient(lambda: records)
 
 
 @pytest.mark.feature("swarm-record-store")
@@ -204,7 +128,7 @@ def test_the_sweep_drops_only_the_parts_no_key_uses(
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
     assert sweeper.sweep() == record_sweep.Swept(600, 600, False)
     assert sweeper.sweep() == record_sweep.Swept(0, 0, False)
-    unread = StoreClient(None, lambda: records)
+    unread = StoreClient(lambda: records)
     assert (unread.hgetall("a:kept"), unread.lrange("a:list", 0, -1)) == whole
     assert len(records.notes(record_layout.PARTS)) == 600 + 2 + 400
 
@@ -216,7 +140,7 @@ def test_every_racing_change_of_one_split_hash_is_kept(url: str, client: StoreCl
     buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(4)]
 
     def add(bus: Any) -> None:
-        mine = StoreClient(None, lambda: Answering(bus, bucket))
+        mine = StoreClient(lambda: Answering(bus, bucket))
         for number in range(25):
             mine.hincrby("counts", f"f{number % 5}")
 
@@ -288,58 +212,36 @@ def test_a_published_message_reaches_a_listener(client: StoreClient) -> None:
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
-    records: Answering, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    redis = Plain()
-    monkeypatch.setattr(record_client, "MEMO_S", 0.0)
-    moving = StoreClient(redis, lambda: records)
-    moving.set("where", "redis")
-    gate(records, HELD)
-    opened = threading.Timer(0.6, gate, (records, ON_RECORDS))
-    opened.start()
-    moving.set("where", "records")
-    assert redis.get("where") == "redis" and moving.get("where") == "records"
-    gate(records, HELD)
-    monkeypatch.setattr(record_client, "HELD_S", 0.3)
-    with pytest.raises(StoreGone, match="moving"):
-        moving.get("where")
-    gate(records, ON_REDIS)
-    assert moving.get("where") == "redis"
-    opened.join()
-
-
-@pytest.mark.feature("swarm-record-store")
-def test_a_missing_bucket_is_refused_and_one_without_a_gate_means_redis(url: str, records: Answering) -> None:
-    redis = Plain(where="redis")
-    assert StoreClient(redis, lambda: records).get("where") == "redis"
+@pytest.mark.parametrize("side", ["", "redis", "held redis a-move"])
+def test_a_missing_bucket_and_a_gate_that_is_not_open_are_refused(url: str, records: Answering, side: str) -> None:
+    if side:
+        gate(records, side)
+    with pytest.raises(StoreGone, match="release 2.17.1581"):
+        StoreClient(lambda: records).get("where")
     bus = open_bus(BusConfig(backend="nats", url=url))
     try:
-        lost = StoreClient(redis, lambda: Answering(bus, "swarm-never-made"))
-        with pytest.raises(StoreGone, match="stream not found"):
-            lost.get("where")
+        lost = StoreClient(lambda: Answering(bus, "swarm-never-made"))
         with pytest.raises(StoreGone, match="stream not found"):
             lost.set("where", "written")
     finally:
         bus.close()
-    assert redis == {"where": "redis"}
 
 
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("counted", [True, False], ids=["the boot clock counts sleep", "only the wall clock does"])
 def test_a_host_that_slept_through_the_move_asks_where_the_keys_are(
-    records: Answering, monkeypatch: pytest.MonkeyPatch, counted: bool
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, counted: bool
 ) -> None:
-    redis, slept, wall = Plain(), 0.0, time.time
+    slept, wall = 0.0, time.time
     monkeypatch.setattr(records_module, "boot_s", lambda: time.monotonic() + slept * counted)
     monkeypatch.setattr(time, "time", lambda: wall() + slept)
     monkeypatch.setattr(record_client, "MEMO_S", 20.0)
-    client = StoreClient(redis, lambda: records)
-    client.set("where", "redis")
-    gate(records, ON_RECORDS)
-    slept = 60.0
     client.set("where", "records")
-    assert redis.get("where") == "redis" and client.get("where") == "records"
+    gate(records, "redis")
+    assert client.get("where") == "records"
+    slept = 60.0
+    with pytest.raises(StoreGone, match="says redis"):
+        client.get("where")
 
 
 @pytest.mark.feature("swarm-record-store")

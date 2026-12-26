@@ -1,6 +1,5 @@
 import base64
 import json
-from typing import Any
 
 import pytest
 
@@ -25,9 +24,9 @@ def projected(states: RedisStateStore, key: str) -> StateEntry:
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_projection_and_document_commit_at_the_same_revision(store_type: type[RedisStateStore]) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    states = store_type(FakeRedis(decode_responses=True), "probe", projection=project)
+    states = store_type(StoreDouble(), "probe", projection=project)
     first = states.create("one", b"first")
     assert present(states.get("one")).value == b"first"
     assert projected(states, "one").value == b"view:first"
@@ -45,9 +44,9 @@ def test_projection_and_document_commit_at_the_same_revision(store_type: type[Re
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_an_unprojected_write_invalidates_only_its_own_projection(store_type: type[RedisStateStore]) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     states = store_type(redis, "probe", projection=project)
     first = states.create("one", b"first")
     states.create("two", b"other")
@@ -59,9 +58,9 @@ def test_an_unprojected_write_invalidates_only_its_own_projection(store_type: ty
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_an_older_writer_invalidates_views_until_a_new_writer_clears_them(store_type: type[RedisStateStore]) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     states = store_type(redis, "probe", projection=project)
     states.create("one", b"first")
     other = states.create("two", b"other")
@@ -78,27 +77,11 @@ def test_an_older_writer_invalidates_views_until_a_new_writer_clears_them(store_
     assert present(states.get("one")).value == b"old writer"
 
 
-class Counting:
-    def __init__(self, redis: Any) -> None:
-        self.redis = redis
-        self.pipelines = 0
-        self.direct: list[str] = []
-
-    def pipeline(self) -> Any:
-        self.pipelines += 1
-        return self.redis.pipeline()
-
-    def __getattr__(self, name: str) -> Any:
-        found = getattr(self.redis, name)
-        self.direct.append(name)
-        return found
-
-
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_a_lost_watch_keeps_every_other_projection_in_use(store_type: type[RedisStateStore]) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     rival = store_type(redis, "probe", projection=project)
     rival.create("two", b"other")
     third = rival.create("three", b"kept")
@@ -121,13 +104,17 @@ def test_a_lost_watch_keeps_every_other_projection_in_use(store_type: type[Redis
 
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_a_write_raises_its_revision_inside_its_one_transaction(store_type: type[RedisStateStore]) -> None:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble, StoreServer
 
-    redis = Counting(FakeRedis(decode_responses=True))
-    states = store_type(redis, "probe", projection=project)
+    server, sent, alone = StoreServer(), list[str](), list[str]()
+    server.on_command = lambda *command: sent.append(command[0])
+    server.on_alone = lambda *command: alone.append(command[0])
+    states = store_type(StoreDouble(server), "probe", projection=project)
     first = states.create("one", b"first")
     second = states.update("one", b"second", first)
     assert second == first + 1
-    assert redis.pipelines == (2 if store_type is RedisStateStore else 0)
-    assert redis.direct == ([] if store_type is RedisStateStore else ["eval", "eval"])
+    if store_type is RedisStateStore:
+        assert sent.count("EXEC") == 2 and {*alone} <= {"WATCH", "GET", "HGET"}
+    else:
+        assert sent == alone == ["EVAL", "EVAL"]
     assert projected(states, "one").revision == second

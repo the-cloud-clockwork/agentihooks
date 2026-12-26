@@ -32,6 +32,7 @@ from nats.js.kv import KeyValue
 
 from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
 from .bus import (
+    CALLS_UNTIL,
     NO_RESPONDERS,
     SERVE_WAITED_MS,
     Bus,
@@ -136,6 +137,10 @@ class Refusals:
         found = (text for at, text in reversed(self._seen) if at >= since and any(mark in text for mark in marks))
         return next(found, None)
 
+    def newest(self) -> str:
+        """The last violation the server reported, or empty text."""
+        return self._seen[-1][1] if self._seen else ""
+
 
 def publishes(credentials: str | None, subject: str) -> bool:
     """Whether the credential's own claims let it publish the subject; no credential means no claims restrict it."""
@@ -198,10 +203,14 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        left = CALLS_UNTIL.get() - time.monotonic()
+        if left <= 0:
+            coro.close()
+            raise TimeoutError("the deadline the calls share passed before this one")
         request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
-            return future.result(timeout=LOOP_RUN_S)
+            return future.result(timeout=min(LOOP_RUN_S, left))
         except TimeoutError:
             future.cancel()
             raise
@@ -359,6 +368,11 @@ class NatsConsumer:
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         return self._loop.run(self._fetch(batch, timeout_ms))
 
+    def delivered(self) -> int:
+        """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
+        info: api.ConsumerInfo = self._loop.run(self._subscription.consumer_info())
+        return info.delivered.stream_seq if info.delivered else 0
+
     async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
         timeout = _seconds(max(timeout_ms, MIN_FETCH_MS))
@@ -402,9 +416,10 @@ class NatsConsumer:
         return []
 
 
-async def _publish(js, subject: str, stream: str, event: Envelope) -> bool:
+async def _publish(js: Any, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
+    headers = {MSG_ID: copy or event.id}
     try:
-        ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers={MSG_ID: event.id})
+        ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers=headers)
     except NoStreamResponseError as error:
         raise NoStream(subject) from error
     return not ack.duplicate
@@ -595,11 +610,11 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
     return await js.key_value(bucket)
 
 
-async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) -> KeyValue:
+async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, new_replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
     try:
-        return await _create_sealed(js, bucket, replicas, limits)
+        return await _create_sealed(js, bucket, max(replicas, new_replicas), limits)
     except APIError as exc:
         if exc.err_code != nats_replicas.NAME_IN_USE:
             raise
@@ -648,23 +663,46 @@ class NatsWorkQueue:
         )
         self._consumer = NatsConsumer(loop, subscription, js, policy, f"queue.{name}", swarm, config.credentials)
 
-    def offer(self, event: Envelope) -> bool:
+    def offer(self, event: Envelope, copy: str = "") -> bool:
         if self._swarm is not None:
             require_owner(self._swarm, event)
-        return self._loop.run(_publish(self._js, self._subject, self._stream, event))
+        return self._loop.run(_publish(self._js, self._subject, self._stream, event, copy))
 
     def take(self, timeout_ms: int) -> NatsDelivery | None:
         deliveries = self._consumer.fetch(1, timeout_ms)
         return deliveries[0] if deliveries else None
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
-        """Reads each sequence the stream held when the sweep began once, so offers published during it wait for the
-        next sweep."""
+        """Reads each sequence the stream held when the sweep began once, last first, so a hive that takes during it
+        gets the head of the line and offers published during it wait for the next sweep."""
+        return sum(self._withdrawn(sequence, stale) for sequence in self._sequences())
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        """Reads what the consumer delivered again after each delete, since a hive may take the offer just before it.
+        A copy's id is the one a hand back of the original uses, so the two never make two copies."""
+        copies: dict[str, str] = {}
+        delivered = self._consumer.delivered()
+        for sequence in self._sequences():
+            offer_id = self._recalled(sequence, sequence <= delivered, moving)
+            if offer_id is not None:
+                delivered = self._consumer.delivered()
+                copies[offer_id] = "" if sequence <= delivered else f"release:{sequence}"
+        return copies
+
+    def _recalled(self, sequence: int, taken: bool, moving: Callable[[Envelope, bool], bool]) -> str | None:
+        read: list[str] = []
+
+        def leaves(event: Envelope) -> bool:
+            read.append(event.id)
+            return moving(event, taken)
+
+        return read[0] if self._withdrawn(sequence, leaves) else None
+
+    def _sequences(self) -> range:
+        """Every sequence the stream may hold now, last first."""
         info: api.StreamInfo = self._loop.run(self._js.stream_info(self._stream))
         state = info.state
-        if not state.messages:
-            return 0
-        return sum(self._withdrawn(sequence, stale) for sequence in range(state.first_seq, state.last_seq + 1))
+        return range(state.last_seq, state.first_seq - 1, -1) if state.messages else range(0)
 
     def _withdrawn(self, sequence: int, stale: Callable[[Envelope], bool]) -> bool:
         msg: api.RawStreamMsg | None = self._loop.run(self._get(sequence))
@@ -701,7 +739,7 @@ class NatsStateStore:
         js: JetStreamContext,
         bucket: str,
         provision: bool,
-        replicas: int = 1,
+        counts: tuple[int, int] = (1, 1),
         refusals: Refusals | None = None,
         chunked: bool = True,
     ) -> None:
@@ -710,7 +748,7 @@ class NatsStateStore:
         self._bucket = bucket
         self._refusals = refusals
         self._chunked = chunked
-        self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
+        self._kv = self._run(provision_state(js, bucket, *counts) if provision else js.key_value(bucket))
 
     def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         since = time.monotonic()
@@ -920,6 +958,10 @@ class NatsBus:
                 view = self._views[swarm] = NatsScopedBus(self, swarm)
             return view
 
+    def refused(self) -> str:
+        """What the server last refused this connection, or empty text."""
+        return self._refusals.newest()
+
     def _logs(self, kind: str) -> list[EventLog]:
         from .nats_scope import discover_swarms
         from .nats_state import LegacyStateUnowned
@@ -955,18 +997,15 @@ class NatsBus:
         with self._lock:
             store = self._buckets.get(bucket)
             if store is None:
-                store = self._buckets[bucket] = (
-                    NatsStateStore(
-                        self._loop,
-                        self._js,
-                        bucket,
-                        self._config.provision,
-                        self._config.replicas,
-                        self._refusals,
-                        purges(self._config.credentials, bucket),
-                    )
-                    if fleet
-                    else NatsStateStore(self._loop, self._js, bucket, self._config.provision, self._config.replicas)
+                config = self._config
+                store = self._buckets[bucket] = NatsStateStore(
+                    self._loop,
+                    self._js,
+                    bucket,
+                    config.provision,
+                    config.counts(bucket),
+                    self._refusals if fleet else None,
+                    purges(config.credentials, bucket) if fleet else True,
                 )
             return store
 

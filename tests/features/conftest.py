@@ -1,8 +1,8 @@
-"""Feature suite fixtures: a swarm on the real Redis service, a ledger on the real Postgres service served by a
-ledger server subprocess, and scripted agents launched as their own processes with the real launch env.
+"""Feature suite fixtures: a swarm in the NATS records of a real server, a ledger on the real Postgres service served by
+a ledger server subprocess, and scripted agents launched as their own processes with the real launch env.
 
-The suite runs only with AGENTIHOOKS_FEATURE_SUITE=1 and without the unit suite's conftest, which refuses Redis:
-python -m pytest tests/features --confcutdir=tests/features
+The suite runs only with AGENTIHOOKS_FEATURE_SUITE=1 and without the unit suite's conftest, which opens no real store:
+bash .github/scripts/on-records.sh HOME python -m pytest tests/features --confcutdir=tests/features
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import sys
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +32,8 @@ from tests.features import database_guard, scripted_agent
 database_guard.install()
 
 ENABLED = "AGENTIHOOKS_FEATURE_SUITE"
-REDIS = "AGENTIHOOKS_SWARM_REDIS_URL"
+STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
+CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
 FOLDER = Path(__file__).resolve().parent
 ROOT = FOLDER.parents[1]
 SERVER_WAIT_S = 30
@@ -62,6 +64,20 @@ def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+@contextmanager
+def second_records(home: Path, first: RedisStore) -> Iterator[RedisStore]:
+    """The empty records of a NATS server of its own, which a process whose agentihooks home is `home` opens too."""
+    script = [ROOT / ".github/scripts/on-records.sh", home, "cat"]
+    saved = home / "root-bus/bus.env"
+    with subprocess.Popen(["bash", *map(str, script)], stdin=subprocess.PIPE) as server:
+        deadline = time.monotonic() + SERVER_WAIT_S
+        while not (saved.is_file() and saved.read_text().endswith("BIND=1\n")):
+            assert server.poll() is None and time.monotonic() < deadline, "the second NATS server did not start"
+            time.sleep(0.1)
+        client = first.redis
+        yield RedisStore(type(client)(client.opens))
 
 
 @dataclass(frozen=True)
@@ -161,8 +177,8 @@ def ledger(tmp_path: Path) -> Iterator[Ledger]:
 
 @pytest.fixture
 def swarm(ledger: Ledger) -> Swarm:
-    """A running swarm in the Redis service named after the ledger."""
-    assert os.environ.get(REDIS), f"{REDIS} must name the Redis service"
+    """A running swarm in the NATS records, named after the ledger."""
+    assert os.environ.get(CREATE_ENV) == "1", "run the suite through .github/scripts/on-records.sh, which starts NATS"
     store = connect()
     store.create(SwarmConfig(ledger.slug, str(ROOT), 1, 0, lanes={LANE: {"agent": "claude", "profile": PROFILE}}))
     return Swarm(store, ledger)

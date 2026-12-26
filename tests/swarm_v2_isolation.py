@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, NoReturn
 import pytest
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from tests.store_double import StoreDouble
 
 METRIC = "test_live_path_rejections_total"
 MARKER = ".fixture-run"
@@ -198,12 +198,12 @@ def owned(identities: Identities, key: str) -> str:
     return key
 
 
-def acquire(redis: "Redis", identities: Identities, name: str, holder: str, ttl_ms: int) -> bool:
+def acquire(redis: "StoreDouble", identities: Identities, name: str, holder: str, ttl_ms: int) -> bool:
     redis.set(identities.key("owner"), identities.run_id, nx=True)
     return bool(redis.set(owned(identities, identities.key("lock", name)), holder, nx=True, px=ttl_ms))
 
 
-def sweep(redis: "Redis", identities: Identities) -> list[str]:
+def sweep(redis: "StoreDouble", identities: Identities) -> list[str]:
     if redis.get(identities.key("owner")) != identities.run_id:
         refuse("redis", f"run {identities.run_id} does not own the keys under {identities.redis_prefix}")
     keys = sorted(redis.scan_iter(match=f"{identities.redis_prefix}:*"))

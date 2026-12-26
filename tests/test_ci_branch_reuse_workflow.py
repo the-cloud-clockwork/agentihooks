@@ -354,23 +354,6 @@ def test_the_wait_prints_each_planner_line_while_the_planner_still_runs(tmp_path
     assert (tmp_path / "outputs").read_text() == "reused=0\n"
 
 
-@pytest.mark.parametrize(
-    ("event", "branch", "uploaded"),
-    [
-        ("pull_request", "4", True),
-        ("pull_request", "0", False),
-        ("pull_request", "", False),
-        ("merge_group", "4", False),
-    ],
-)
-def test_the_branch_plan_is_published_only_when_it_reuses_a_test(event, branch, uploaded):
-    upload = _step("collect", "Upload the pull request runs' test plan")
-    assert upload["with"]["name"] == "reused-branch-${{ matrix.python-version }}"
-    assert upload["with"]["path"] == "${{ runner.temp }}/reused-branch.json"
-    values = {"github.event_name": event, "steps.plan.outputs.branch": branch}
-    assert _evaluate(upload["if"], values) is uploaded
-
-
 @pytest.mark.parametrize(("reused", "branch", "deselects"), [("0", "0", False), ("3", "0", True), ("0", "2", True)])
 def test_the_deselect_and_its_upload_run_when_either_plan_reuses_a_test(reused, branch, deselects):
     values = {"steps.plan.outputs.reused": reused, "steps.plan.outputs.branch": branch}

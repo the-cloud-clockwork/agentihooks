@@ -161,6 +161,15 @@ def test_the_inventory_reads_each_public_job_profile_and_secrets() -> None:
 
 
 @pytest.mark.feature("protected-execution-permission-profiles")
+def test_the_notification_login_belongs_to_the_access_audit_alone() -> None:
+    login = "NTFY_WRITER_PASSWORD"
+    audit, other = (report.Holding(job, False, "read", (login,)) for job in ("access-audit.yml/audit", "a.yml/audit"))
+    assert report.coverage_problems([audit]) == []
+    assert report.coverage_problems([other]) == [f"a.yml/audit: {login} is outside the named secret catalogue"]
+    assert login not in authority.SECRETS
+
+
+@pytest.mark.feature("protected-execution-permission-profiles")
 def test_an_authority_names_a_profile_and_catalogued_secrets_only() -> None:
     assert authority.Authority() == authority.Authority("read", frozenset())
     assert authority.Authority().permissions == {"contents": "read"}

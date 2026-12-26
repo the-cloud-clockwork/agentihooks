@@ -9,6 +9,7 @@ on:
       - .github/jobs/ci-lab-image/**
       - .github/test-requirements.lock
       - .github/test-excludes.txt
+      - .github/scripts/base-only-deps.sh
       - pyproject.toml
       - scripts/ci_lab/**
       - scripts/ci_lab_smoke.py

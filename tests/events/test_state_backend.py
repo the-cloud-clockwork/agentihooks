@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 
 @contextmanager
 def _redis(tmp_path) -> Iterator[StateStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    yield RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "work")
+    yield RedisStateStore(StoreDouble(), "work")
 
 
 @contextmanager
@@ -99,18 +99,18 @@ def test_watch_replays_one_key_from_a_revision(store):
 
 
 def test_redis_state_keeps_buckets_apart():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     RedisStateStore(client, "one").create("key", b"first")
     assert RedisStateStore(client, "two").get("key") is None
     assert RedisStateStore(client, "one").get("key").value == b"first"
 
 
 def test_redis_state_keeps_two_keys_however_often_a_value_changes():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store = RedisStateStore(client, "work")
     revision = store.create("key", b"0")
     for value in range(1, 70):
@@ -120,9 +120,9 @@ def test_redis_state_keeps_two_keys_however_often_a_value_changes():
 
 
 def test_redis_state_retries_a_write_raced_on_another_key(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store = RedisStateStore(client, "work")
     other = RedisStateStore(client, "work")
     raced = []
@@ -143,9 +143,9 @@ def test_redis_state_retries_a_write_raced_on_another_key(monkeypatch):
 
 
 def test_redis_state_conflicts_name_the_key_and_revision():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "work")
+    store = RedisStateStore(StoreDouble(), "work")
     revision = store.create("key", b"one")
     with pytest.raises(StateConflict) as exists:
         store.create("key", b"two")
@@ -156,9 +156,9 @@ def test_redis_state_conflicts_name_the_key_and_revision():
 
 
 def test_redis_state_gives_up_on_a_key_that_keeps_changing(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store = RedisStateStore(client, "work")
     pipeline_class = type(client.pipeline())
     execute = pipeline_class.execute
@@ -178,22 +178,20 @@ def test_redis_state_gives_up_on_a_key_that_keeps_changing(monkeypatch):
 
 
 def test_the_process_environment_opens_the_default_redis_client(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import store as swarm_store
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     monkeypatch.delenv(state.BACKEND_ENV, raising=False)
     monkeypatch.setattr(swarm_store, "redis_client", lambda: client)
     assert state.open_state("work").redis is client
 
 
 def test_the_state_backend_defaults_to_redis(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import store as swarm_store
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     seen = []
     monkeypatch.setattr(swarm_store, "redis_client", lambda environ=None: seen.append(environ) or client)
     environ = {}
@@ -246,23 +244,21 @@ def test_unavailable_names_the_backend_errors():
 
 
 def test_a_swarm_store_shares_its_own_redis_under_the_redis_backend():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     opened = state.for_store(store, "work", {})
     assert isinstance(opened, RedisStateStore)
     assert opened.redis is store.redis
 
 
 def test_a_swarm_store_opens_the_configured_bus_under_the_bus_backend():
-    import fakeredis
-
     from scripts.events.memory import MemoryStateStore
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     opened = state.for_store(store, "work", {state.BACKEND_ENV: "bus", "AGENTIHOOKS_BUS": "memory"})
     assert isinstance(opened, MemoryStateStore)
     opened.create("key", b"value")

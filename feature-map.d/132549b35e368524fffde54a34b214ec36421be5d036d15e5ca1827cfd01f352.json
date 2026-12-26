@@ -4,7 +4,7 @@
   "operator_words": "we gotta finish TODAY in the next 8 hours top the redis to NaTs and remove redis for this swarm",
   "ordered_at": "2026-12-23",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-nats-record-move",
-  "behaviour": "Once the gate record says the swarm's keys are in NATS, no process of the swarm needs a Redis server or a Redis URL. A controller pass, the readiness and health answers of the leading and the standby replica, a hive's join, login refresh, heartbeat and removal, an inbox send and read and a hook's delivery all work with every Redis URL unset. Readiness then asks NATS for the gate and fails when NATS does not answer. hive serve, hive scope and hive nats-trust sign themselves a NATS login with the hub signer before they open the store. A mint, a refresh, a new master list and a revoke of a hive member ask no Redis either. The chart gives hive join and the controller's init containers the store setting of controller.env, and renders without any Redis source while that setting is records or unset. The host guard schedules itself, hands the scheduler no Redis address, and the instructions command reads its register without a Redis of their own. The event relay script sends its events to NATS. The CI lab, which keeps its queue in NATS too, ends at once when it still names a Redis of its own and says which release was the last to read it.",
+  "behaviour": "Once the gate record says the swarm's keys are in NATS, no process of the swarm needs a Redis server or a Redis URL. A controller pass, the readiness and health answers of the leading and the standby replica, a hive's join, login refresh, heartbeat and removal, an inbox send and read and a hook's delivery all work with every Redis URL unset. Readiness then asks NATS for the gate and fails when NATS does not answer. hive serve, hive scope and hive nats-trust sign themselves a NATS login with the hub signer before they open the store. A mint, a refresh, a new master list and a revoke of a hive member ask no Redis either. The chart gives every part that opens the store the store settings of the controller, and renders without any Redis source while that setting is records or unset. The host guard schedules itself, hands the scheduler no Redis address, and the instructions command reads its register without a Redis of their own. The event relay script sends its events to NATS. The CI lab, which keeps its queue in NATS too, ends at once when it still names a Redis of its own and says which release was the last to read it.",
   "seam": "scripts.swarm.store.redis_client, scripts.inbox.record_client.StoreClient, scripts.swarm.controller.main, scripts.hive.cli._serve and python -m hooks over a real nats-server that checks logins",
   "semgrep_rule": "feature-swarm-without-redis",
   "live_check": [
@@ -26,10 +26,9 @@
     "tests/inbox/test_no_redis_nats.py::test_hive_scope_lists_the_members_it_reads_from_nats",
     "tests/inbox/test_no_redis_nats.py::test_nats_trust_reads_and_writes_the_revocations_in_nats",
     "tests/inbox/test_no_redis_nats.py::test_the_instructions_command_reads_the_register_in_nats",
-    "tests/test_host_guard_sync.py::test_scheduling_the_guard_opens_no_redis_of_its_own",
     "tests/inbox/test_no_redis_nats.py::test_the_event_relay_script_sends_its_events_to_nats",
     "tests/test_host_guard_sync.py::test_a_host_with_its_keys_in_nats_hands_the_scheduler_no_redis_address",
-    "tests/inbox/test_swarm_without_redis_check.py::test_a_host_without_the_records_passes_and_opens_nothing",
-    "tests/inbox/test_swarm_without_redis_check.py::test_the_keys_are_read_past_a_redis_that_is_nowhere_once_nats_holds_them"
+    "tests/inbox/test_swarm_without_redis_check.py::test_the_keys_are_read_from_nats_with_no_redis",
+    "tests/inbox/test_swarm_without_redis_check.py::test_a_store_that_cannot_be_read_is_named_and_fails"
   ]
 }

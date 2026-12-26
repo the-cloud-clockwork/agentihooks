@@ -26,6 +26,7 @@ def _taken(**listed: list[str]) -> str:
             "prefer": {"master": place},
             "repos": [SWARM],
             "heartbeat_at": NOW,
+            "master_login": {"claude": "login"},
             "slots": [{"harness": "claude", "account": "account", "kind": "subscription", "cap": 2}],
             "agents": 0,
             "max_agents": 2,

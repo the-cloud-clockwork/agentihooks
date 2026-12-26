@@ -76,7 +76,7 @@ def test_each_seat_kind_leaves_a_draining_hive_for_its_own_next_hive(store: Redi
     from scripts.swarm import master_move
 
     for name in ("home", "vm", "cluster"):
-        hive(store, name)
+        hive(store, name, login="one")
     front, second = seated(store, on="vm"), seated(store, "master-2", on="vm")
     store.update("sw", master_hives=["home", "vm", "cluster"])
     _drain(store, "vm")
@@ -99,7 +99,7 @@ def test_a_login_master_is_not_ordered_off_while_no_other_hive_holds_a_login(sto
 @pytest.mark.feature("master-drain-order")
 def test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again(store: RedisStore) -> None:  # noqa: F811
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     _drain(store, "home")
     _pass(store)
@@ -113,7 +113,7 @@ def test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again(store: 
 @pytest.mark.feature("master-drain-order")
 def test_a_master_a_hive_stop_already_ordered_off_gets_no_second_order(store: RedisStore) -> None:  # noqa: F811
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     text = handoff_order.ROLL.format(hive="home", slug="sw")
     InboxStore(store.redis).send(handoff_order.SENDER, front.name, text)
@@ -127,20 +127,21 @@ def test_a_hive_removal_reuses_the_drain_order_a_master_holds(store: RedisStore)
     from scripts.hive import remove
 
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     _drain(store, "home")
     _pass(store)
+    [held] = _orders(store, front)
     ordered: dict[tuple[str, str], str] = {}
     remove._order(InboxStore(store.redis), ordered, [("sw", front)], handoff_order.ORDER, "home")
-    [order] = _orders(store, front)
-    assert ordered == {("sw", front.name): order.id}
+    assert ordered == {("sw", front.name): held.id}
+    assert [order.id for order in _orders(store, front)] == [held.id]
 
 
 @pytest.mark.feature("master-drain-order")
 def test_the_order_of_a_master_that_left_never_reaches_its_successor(store: RedisStore) -> None:  # noqa: F811
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     _drain(store, "home")
     _pass(store)

@@ -173,7 +173,7 @@ def _orders(receiving: InboxStore) -> list[Item]:
 @pytest.mark.parametrize("ended", ["lifted", "left"])
 def test_a_drain_order_on_another_hive_ends_with_its_drain_or_its_master(swarm: RedisStore, ended: str) -> None:
     hive(swarm, "m2")
-    hive(swarm, "spare")
+    hive(swarm, "spare", login="one")
     master, receiving = _seated(swarm, "m2")
     assert _drain(swarm, "yes") == [f"ordered master {master.name} off draining hive m2"]
     [order] = _orders(receiving)

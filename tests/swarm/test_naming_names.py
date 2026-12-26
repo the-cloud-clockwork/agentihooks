@@ -145,9 +145,10 @@ def test_export_carries_the_whole_names_state_that_restore_writes_back(client, n
 
 
 def test_the_module_level_lookups_read_the_bus_with_no_redis(bus, monkeypatch):
-    import hooks._redis
 
-    monkeypatch.setattr(hooks._redis, "get_redis", lambda: pytest.fail("the bus backend needs no Redis client"))
+    monkeypatch.setattr(
+        "scripts.swarm.store.shared_client", lambda: pytest.fail("the bus backend needs no Redis client")
+    )
     registry = naming.NameRegistry(None, mint=lambda: "abcdef")
     registry.mint_code("sw", "sw", "/repo")
     new = registry.next("sw", "eng")

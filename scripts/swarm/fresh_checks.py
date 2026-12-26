@@ -445,8 +445,9 @@ def hook_caches_without_redis() -> bool:
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
-    from hooks import _redis, config, hook_manager
+    from hooks import config, hook_manager
     from hooks.context import branch_guard, enforcement, file_read_cache, swarm_refocus
+    from scripts.swarm import store
 
     scopes = ("probe", "probe/scout")
     manager, guard = cast(Any, hook_manager), cast(Any, branch_guard)
@@ -454,7 +455,7 @@ def hook_caches_without_redis() -> bool:
         TemporaryDirectory() as folder,
         patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
         patch.object(branch_guard, "AGENTIHOOKS_HOME", Path(folder)),
-        patch.object(_redis, "get_redis", return_value=None) as asked,
+        patch.object(store, "shared_client", return_value=None) as asked,
         patch.object(hook_manager, "log"),
         patch.object(hook_manager, "_request_trace_flush"),
         patch.object(swarm_refocus, "mark_compacted"),
@@ -1293,24 +1294,24 @@ def cleanup_batched_reads() -> bool:
 
 
 def storage_own_errors() -> bool:
-    """Whether a failed call on Redis and one on NATS records each raise our class, the latter no Redis client error."""
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
+    """Whether a store that was cut off and a command it cannot take each raise our own class."""
     from scripts.inbox import record_commands
+    from scripts.inbox.record_store import as_redis
     from scripts.storage import errors
-    from scripts.storage.redis_backend import is_the_clients, redis
 
-    def raises(call: Callable[[], object], ours: type[Exception], on_redis: bool) -> bool:
+    def lost() -> None:
+        with as_redis():
+            raise ConnectionError("the probe cut the store off")
+
+    def raises(call: Callable[[], object], ours: type[Exception]) -> bool:
         try:
             call()
         except Exception as error:
-            return isinstance(error, ours) and is_the_clients(error) is on_redis
+            return isinstance(error, ours)
         return False
 
-    lost = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
-    return raises(lambda: lost.get("probe"), errors.StoreGone, True) and raises(
-        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, False
+    return raises(lost, errors.StoreGone) and raises(
+        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue
     )
 
 
@@ -1718,7 +1719,7 @@ def dev_push_red_told() -> bool:
     doc = {"tasks": [{"id": "t-one", "claimed_by": "ci@1"}, {"id": "t-two", "claimed_by": "ci@2"}]}
     with patch.object(watch, "_read", return_value=[{"sha": "a"}]):
         errors: dict[str, list[str]] = {error: [] for error in watch.errors_of("type-gate-tree", log)}
-        suspects = watch._suspects("/repo", "head", errors, {"a": {"t-one"}, "b": {"t-two"}}, Mock())
+        suspects = watch._pointed("/repo", "head", errors, {"a": {"t-one"}, "b": {"t-two"}}, Mock())
     watch._tell(mail, doc, {"id": 900, "html_url": "https://example.com/900"}, suspects)
     told = [call.args[1:] for call in mail.send.call_args_list]
     return len(told) == 1 and told[0][0] == "ci-1@probe" and "type errors in scripts/one.py" in told[0][1]
@@ -2520,7 +2521,7 @@ def shared_inbox_new_swarm() -> bool:
 
     from nats.js.errors import NotFoundError
 
-    from scripts.events import nats_batch
+    from scripts.events import config, nats_batch
     from scripts.events.envelope import Envelope
     from scripts.events.nats_state import LegacyStateUnowned, ScopedStateStore
 
@@ -2535,7 +2536,7 @@ def shared_inbox_new_swarm() -> bool:
             state = SimpleNamespace(messages=streams[name], last_seq=streams[name])
             return SimpleNamespace(state=state, config=SimpleNamespace(metadata=None))
 
-        async def add_stream(name: str, **_: Any) -> None:
+        async def add_stream(_: Any, name: str, **__: Any) -> None:
             streams[name] = 0
 
         async def get_msg(*_: Any, **__: Any) -> SimpleNamespace:
@@ -2545,7 +2546,7 @@ def shared_inbox_new_swarm() -> bool:
             return {"$KV.inbox.send.m1": nats_batch.Last(b"", {}, 1)}
 
         root: Any = SimpleNamespace(
-            _config=SimpleNamespace(provision=True, replicas=1),
+            _config=config.BusConfig(),
             _loop=SimpleNamespace(run=asyncio.run),
             _js=Mock(stream_info=stream_info, add_stream=add_stream, get_msg=get_msg),
         )

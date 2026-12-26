@@ -49,7 +49,7 @@ def stored(monkeypatch: pytest.MonkeyPatch, memory_path: Path) -> Iterator[list[
     monkeypatch.setattr(api_service, "deliver_alerts", lambda slug, state: None)
     monkeypatch.setattr(ledger_server.authority, "fence", lambda slug, epoch: fenced.append((slug, epoch)))
     with (
-        patch("hooks._redis.get_redis", return_value=None),
+        patch("scripts.swarm.store.shared_client", return_value=None),
         patch("scripts.gates.talk.Budget._marks", return_value=None),
     ):
         yield fenced

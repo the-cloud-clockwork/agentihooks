@@ -47,8 +47,9 @@ def test_hosted_native_fixture_is_generated_from_reviewed_recipes() -> None:
     assert proofs["jobs"]["executor-recipes"] == {
         "if": "inputs.proof == 'executor-recipes'",
         "uses": "./.github/workflows/executor-recipes-proof.yml",
-        "with": {"commit": "${{ inputs.recipe_commit || github.sha }}", "base": "${{ inputs.base }}"},
+        "with": {"commit": "${{ github.sha }}", "base": "${{ inputs.base }}"},
     }
+    assert "recipe_commit" not in proofs["on"]["workflow_dispatch"]["inputs"]
     for name in ("toolchain", "comparison", "composites"):
         job = workflow["jobs"][name]
         assert job["runs-on"] == ci_runner_trust.home("standard" if name == "toolchain" else "light")

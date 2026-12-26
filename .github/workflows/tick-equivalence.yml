@@ -56,6 +56,8 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
           UV_CONSTRAINT: head/.github/test-constraints.txt
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
+      - name: Install what only the base still needs
+        run: bash head/.github/scripts/base-only-deps.sh base/.github/test-requirements.lock head/.github/test-requirements.lock uv pip install --system
       - name: Refuse tick steps without a feature entry and a scenario
         working-directory: head
         run: python -m scripts.tick.catalogue check

@@ -5,8 +5,8 @@ from http.server import ThreadingHTTPServer
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import TimeoutError
 
+from scripts.storage.errors import StoreSilent
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import new_ledger
 from tests.swarm_ledger import legacy_page  # noqa: E402
@@ -23,11 +23,11 @@ def ledger_page(monkeypatch, tmp_path):
     core.sync("demo", ops=[{"op": "join", "id": "join", "by": "engineer"}])
     token = legacy_page.stored_token(html_path)
     redis = Mock()
-    redis.get.side_effect = TimeoutError("Timeout reading from socket")
-    redis.mget.side_effect = TimeoutError("Timeout reading from socket")
-    redis.hget.side_effect = TimeoutError("Timeout reading from socket")
-    redis.hmget.side_effect = TimeoutError("Timeout reading from socket")
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    redis.get.side_effect = StoreSilent("Timeout reading from socket")
+    redis.mget.side_effect = StoreSilent("Timeout reading from socket")
+    redis.hget.side_effect = StoreSilent("Timeout reading from socket")
+    redis.hmget.side_effect = StoreSilent("Timeout reading from socket")
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()

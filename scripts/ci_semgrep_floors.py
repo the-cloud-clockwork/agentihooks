@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -31,7 +32,9 @@ def rules() -> list[Path]:
 
 def findings(rule_files: list[Path], target: str) -> list[dict[str, Any]]:
     configs = [arg for rule in rule_files for arg in ("--config", str(rule))]
-    done = _semgrep("--json", "--strict", "--verbose", *configs, target)
+    slots = os.environ.get("CI_LAB_UNIT_SLOTS")
+    jobs = ["--jobs", slots] if slots else []
+    done = _semgrep("--json", "--strict", "--verbose", *jobs, *configs, target)
     report = json.loads(done.stdout or "{}")
     if done.returncode or report.get("errors") or "results" not in report:
         raise SystemExit(f"semgrep could not scan {target} (exit {done.returncode}):\n{done.stderr}")

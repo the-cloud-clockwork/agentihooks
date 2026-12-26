@@ -34,7 +34,7 @@ def test_an_older_stack_on_redis_is_refused_and_left_as_it_was(home: Path, argv:
     (folder / "compose.yaml").write_text("the stack that still runs\n")
     code, out, docker = init(home, *argv)
     assert code == 1
-    assert "keeps its keys in Redis" in out and "scripts.inbox.records_move" in out
+    assert "keeps its keys in Redis" in out and "release 2.17.1581" in out
     assert (folder / ".env").read_text() == OLD
     assert (folder / "compose.yaml").read_text() == "the stack that still runs\n"
     assert sorted(path.name for path in folder.iterdir()) == [".env", "compose.yaml"]
@@ -61,9 +61,15 @@ def test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis(home: Pa
 
 
 @pytest.mark.feature("stack-starts-on-records")
-def test_the_address_of_a_named_redis_is_still_followed(home: Path) -> None:
+def test_a_shell_on_records_may_name_a_redis_and_the_stack_never_gets_its_address(home: Path) -> None:
     named = "rediss://keys.example:6379/0"
-    values = stack_env.settings(home / ".env", {"AGENTIHOOKS_SWARM_REDIS_URL": named})
-    client = stack_env.client_env(values)
-    assert f"AGENTIHOOKS_SWARM_REDIS_URL={named}\n" in client
-    assert "AGENTIHOOKS_SWARM_STORE=" not in client
+    environ = {
+        "AGENTIHOOKS_HOME": str(home),
+        "AGENTIHOOKS_SWARM_STORE": "records",
+        "AGENTIHOOKS_SWARM_REDIS_URL": named,
+    }
+    out = io.StringIO()
+    assert stack_init.init(["--no-start"], environ, Docker(), page, out, "demo-swarm") == 0, out.getvalue()
+    for name in (".env", "client.env"):
+        written = (home / "swarm-stack" / name).read_text()
+        assert "REDIS" not in written and named not in written

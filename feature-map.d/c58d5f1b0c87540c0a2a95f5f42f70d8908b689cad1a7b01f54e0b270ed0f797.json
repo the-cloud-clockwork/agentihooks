@@ -1,0 +1,19 @@
+{
+  "id": "promotion-fixer-carries-contract",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/rg-fix-contract-fixers",
+  "behaviour": "Every fixer the promotion watch files for a red dev gate run, and both tasks the Doctor files for a health finding, carry the regression contract.",
+  "seam": "scripts.swarm.promotion_watch.refresh over a red run and scripts.doctor.loop.fix_tasks",
+  "tests": [
+    "tests/swarm/test_fixer_pin.py::test_a_filed_fixer_carries_the_regression_flag",
+    "tests/doctor/test_loop.py::test_both_tasks_of_a_finding_carry_the_regression_flag"
+  ],
+  "semgrep_rule": "promotion-fixer-carries-contract",
+  "smoke": [
+    "tests/swarm/test_fixer_pin.py::test_a_filed_fixer_carries_the_regression_flag"
+  ],
+  "regression": [
+    "tests/swarm/test_fixer_pin.py::test_a_filed_fixer_carries_the_regression_flag",
+    "tests/doctor/test_loop.py::test_both_tasks_of_a_finding_carry_the_regression_flag"
+  ]
+}

@@ -18,7 +18,7 @@ REFUSED = r"BLOCKED \[pull request approval\]"
 def isolated(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM_TASK"):
         monkeypatch.delenv(name, raising=False)
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         yield
 
 

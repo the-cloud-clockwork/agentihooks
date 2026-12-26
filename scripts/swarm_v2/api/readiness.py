@@ -1,41 +1,17 @@
-"""Open readiness checks the store of the swarm's keys: NATS once they are there, else Redis on a separate connection with
-bounded waits and no retries."""
+"""Open readiness checks the store of the swarm's keys within a bounded wait."""
 
 import threading
 from time import monotonic
-from typing import Any, cast
+from typing import Any
 
 
 def available(client: Any) -> bool:
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
     from scripts.storage.errors import StoreError
-    from scripts.storage.redis_backend import redis
 
-    asks: Any = getattr(cast(object, client).__class__, "answers", None)
-    if asks is not None:
-        try:
-            if asks(client):
-                return True
-        except StoreError:
-            return False
-    source = client.connection_pool
-    options = source.connection_kwargs | {
-        "socket_timeout": 2,
-        "socket_connect_timeout": 2,
-        "retry": Retry(NoBackoff(), 0),
-        "retry_on_timeout": False,
-        "retry_on_error": [],
-        "health_check_interval": 0,
-    }
-    pool = redis.ConnectionPool(connection_class=source.connection_class, **options)
     try:
-        return bool(cast(Any, redis.Redis(connection_pool=pool)).ping())
+        return bool(client.answers())
     except StoreError:
         return False
-    finally:
-        pool.disconnect()
 
 
 class Probe:

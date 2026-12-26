@@ -78,13 +78,12 @@ async def test_runner_polls_again_after_the_wait_timeout(monkeypatch: pytest.Mon
     assert drain.call_count == 2
 
 
-@pytest.mark.parametrize("failure", ["ConnectionError", "TimeoutError"])
+@pytest.mark.parametrize("failure", ["StoreGone", "StoreSilent"])
 async def test_runner_survives_a_redis_that_does_not_answer_yet(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], failure: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     stop, passes = asyncio.Event(), []
@@ -298,7 +297,7 @@ def test_agentihooks_starts_one_detached_supervisor_when_redis_is_configured(
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
     assert service.ensure_running({}) is False
     spawn.assert_not_called()
-    environ = {variable: "redis://proof.invalid/0"}
+    environ = {variable: "redis://proof.invalid/0", "AGENTIHOOKS_SWARM_STORE": "records"}
     monkeypatch.setattr(service, "os", SimpleNamespace(environ=environ, getpid=service.os.getpid))
     assert service.ensure_running(None if inherited else environ) is True
     call = spawn.call_args
@@ -453,6 +452,7 @@ def test_supervisor_startup_and_log_use_the_explicit_domain(tmp_path, monkeypatc
         "AGENTIHOOKS_DEPLOYMENT": "cloud",
         "AGENTIHOOKS_HIVE_ID": "member",
         "AGENTIHOOKS_HIVE_REDIS_URL": "redis://scheduler.invalid:6380/2",
+        "AGENTIHOOKS_SWARM_STORE": "records",
     }
     spawn = Mock()
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
@@ -676,10 +676,10 @@ def test_only_a_supervisor_off_the_installed_code_is_tied_to_its_starter(monkeyp
     monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT if installed else tmp_path / "installed")
     spawn = Mock()
     monkeypatch.setattr(service, "subprocess", SimpleNamespace(Popen=spawn, DEVNULL=subprocess.DEVNULL))
-    environ = {"REDIS_URL": "redis://proof.invalid/0", service.STARTER: "7"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", service.STARTER: "7"}
     assert service.ensure_running(environ) is True
     tied = {} if installed else {service.STARTER: str(os.getpid())}
-    assert spawn.call_args.kwargs["env"] == {"REDIS_URL": "redis://proof.invalid/0", **tied}
+    assert spawn.call_args.kwargs["env"] == {"AGENTIHOOKS_SWARM_STORE": "records", **tied}
     assert environ[service.STARTER] == "7"
 
 
@@ -733,7 +733,7 @@ def test_a_tied_supervisor_ends_between_runners_once_its_starter_is_gone(monkeyp
 def _unit_home(monkeypatch, tmp_path, service, *, marked, installed, returncode=0):
     monkeypatch.setattr(service.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(service, "installed", lambda: True)
-    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "redis://unit.invalid:6379/0"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://unit.invalid:6379/0"}
     directory = service.runtime_dir(environ)
     directory.mkdir(parents=True)
     if marked:
@@ -984,9 +984,8 @@ def _monotonic(service: ModuleType, monkeypatch: pytest.MonkeyPatch, readings: l
 async def test_a_runner_stops_once_its_state_store_stays_silent_past_the_bound(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-323133-t1749-2")
@@ -997,7 +996,7 @@ async def test_a_runner_stops_once_its_state_store_stays_silent_past_the_bound(
         passes.append(1)
         if len(passes) == 4:
             stop.set()
-        raise exceptions.ConnectionError("Connection refused")
+        raise exceptions.StoreGone("Connection refused")
 
     assert (
         await service.run(
@@ -1015,9 +1014,8 @@ async def test_a_runner_stops_once_its_state_store_stays_silent_past_the_bound(
 
 @pytest.mark.feature("scheduler-unreachable-endpoint-stop")
 async def test_an_answer_restarts_the_silence_bound(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-323133-t1749-2")
@@ -1029,7 +1027,7 @@ async def test_an_answer_restarts_the_silence_bound(monkeypatch: pytest.MonkeyPa
         if len(passes) == 4:
             stop.set()
         if len(passes) != 2:
-            raise exceptions.ConnectionError("Connection refused")
+            raise exceptions.StoreGone("Connection refused")
 
     assert (
         await service.run(
@@ -1041,17 +1039,16 @@ async def test_an_answer_restarts_the_silence_bound(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.feature("scheduler-unreachable-endpoint-stop")
-@pytest.mark.parametrize("answer", ["Busy", "ResponseError", "StateConflict"])
+@pytest.mark.parametrize("answer", ["Busy", "StoreRefused", "StateConflict"])
 async def test_a_store_that_answers_with_an_error_restarts_the_silence_bound(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.events.state import StateConflict
     from scripts.scheduler import service
     from scripts.scheduler.lease import Busy
+    from scripts.storage import errors as exceptions
 
-    answers = {"Busy": Busy, "ResponseError": exceptions.ResponseError, "StateConflict": StateConflict}
+    answers = {"Busy": Busy, "StoreRefused": exceptions.StoreRefused, "StateConflict": StateConflict}
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-323133-t1749-2")
@@ -1065,7 +1062,7 @@ async def test_a_store_that_answers_with_an_error_restarts_the_silence_bound(
         if len(passes) == 4:
             stop.set()
             return
-        raise exceptions.ConnectionError("Connection refused")
+        raise exceptions.StoreGone("Connection refused")
 
     assert (
         await service.run(
@@ -1081,9 +1078,8 @@ async def test_a_store_that_answers_with_an_error_restarts_the_silence_bound(
 async def test_a_runner_outside_a_proof_swarm_keeps_waiting_for_its_state_store(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, swarm: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", swarm)
@@ -1094,7 +1090,7 @@ async def test_a_runner_outside_a_proof_swarm_keeps_waiting_for_its_state_store(
         passes.append(1)
         if len(passes) == 4:
             stop.set()
-        raise exceptions.ConnectionError("Connection refused")
+        raise exceptions.StoreGone("Connection refused")
 
     assert (
         await service.run(
@@ -1160,9 +1156,9 @@ def test_a_supervisor_ends_without_a_new_runner_once_its_runner_stopped_on_silen
 
 
 REFUSALS = [
-    ("AuthenticationError", "invalid username-password pair or user is disabled."),
-    ("AuthenticationWrongNumberOfArgsError", "wrong number of arguments for 'auth' command"),
-    ("NoPermissionError", "this user has no permissions to run the 'hello' command"),
+    ("LoginRefused", "invalid username-password pair or user is disabled."),
+    ("LoginMalformed", "wrong number of arguments for 'auth' command"),
+    ("NotPermitted", "this user has no permissions to run the 'hello' command"),
 ]
 
 
@@ -1177,9 +1173,8 @@ async def test_a_refused_credential_stops_the_runner_on_its_first_pass(
     text: str,
     swarm: str,
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", swarm)
@@ -1203,17 +1198,16 @@ async def test_a_refused_credential_stops_the_runner_on_its_first_pass(
 @pytest.mark.parametrize(
     ("failure", "text"),
     [
-        ("ConnectionError", "Connection refused"),
-        ("TimeoutError", "Timeout reading from socket"),
-        ("ResponseError", "held"),
+        ("StoreGone", "Connection refused"),
+        ("StoreSilent", "Timeout reading from socket"),
+        ("StoreRefused", "held"),
     ],
 )
 async def test_a_store_that_times_out_drops_or_answers_an_error_still_gets_a_new_pass(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], failure: str, text: str
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig-grade-swarm")
@@ -1254,7 +1248,7 @@ def test_the_runner_entrypoint_exits_with_the_refused_code_when_its_credential_i
     from scripts.scheduler import service
 
     async def run(scheduler: object) -> bool:
-        raise service.Refused("AuthenticationError: invalid username-password pair or user is disabled.")
+        raise service.Refused("LoginRefused: invalid username-password pair or user is disabled.")
 
     monkeypatch.setattr(service, "Scheduler", Mock())
     monkeypatch.setattr(service, "run", run)
@@ -1327,7 +1321,12 @@ def test_a_supervisor_that_stopped_on_silence_or_cleanly_is_started_again_on_the
     probe = Mock(side_effect=AssertionError("a scheduler that was not refused got a probe"))
     spawn = _stopped_supervisor(monkeypatch, tmp_path, code, probe)
     assert not (tmp_path / service.REFUSAL).exists()
-    assert service.ensure_running({"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}) is True
+    assert (
+        service.ensure_running(
+            {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+        )
+        is True
+    )
     assert spawn.call_count == 2
     assert spawn.call_args.args == (service._command("supervise"),)
 
@@ -1336,9 +1335,8 @@ def test_a_supervisor_that_stopped_on_silence_or_cleanly_is_started_again_on_the
 def test_the_wait_pass_starts_no_scheduler_after_a_refused_exit_while_its_ping_answers_and_its_reads_are_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from redis import exceptions
-
     from scripts.scheduler import service
+    from scripts.storage import errors as exceptions
     from scripts.swarm import store
 
     acl = {"refused": True}
@@ -1348,13 +1346,13 @@ def test_the_wait_pass_starts_no_scheduler_after_a_refused_exit_while_its_ping_a
         def call(*_args: object) -> object:
             commands.append(name)
             if acl["refused"] and name != "ping":
-                raise exceptions.NoPermissionError(f"this user has no permissions to run the '{name}' command")
+                raise exceptions.NotPermitted(f"this user has no permissions to run the '{name}' command")
             return answer
 
         return call
 
     client = SimpleNamespace(ping=command("ping", True), hget=command("hget", None))
-    monkeypatch.setattr(store, "_pooled_client", lambda factory, url, pid: client)
+    monkeypatch.setattr(store, "_pooled_client", lambda pid: client)
     probes: list[tuple[list[str], dict[str, object]]] = []
 
     def probe(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
@@ -1362,7 +1360,7 @@ def test_the_wait_pass_starts_no_scheduler_after_a_refused_exit_while_its_ping_a
         return subprocess.CompletedProcess(argv, service.main(argv[-1:]))
 
     spawn = _stopped_supervisor(monkeypatch, tmp_path, 4, probe)
-    environ = {"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+    environ = {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
     assert [service.ensure_running(environ) for _ in range(3)] == [False, False, False]
     assert spawn.call_count == 1
     assert commands == ["ping", "hget"] * 3
@@ -1390,7 +1388,12 @@ def test_a_probe_that_fails_times_out_or_cannot_start_keeps_a_refused_scheduler_
 
     spawn = _stopped_supervisor(monkeypatch, tmp_path, 4, Mock(side_effect=[outcome]))
     monkeypatch.setattr(service, "runtime_dir", lambda environ=None: tmp_path if environ else tmp_path / "unread")
-    assert service.ensure_running({"AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}) is False
+    assert (
+        service.ensure_running(
+            {"AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_REDIS_URL": "redis://swarm.invalid:6379/3"}
+        )
+        is False
+    )
     assert spawn.call_count == 1
     assert (tmp_path / service.REFUSAL).is_file()
 

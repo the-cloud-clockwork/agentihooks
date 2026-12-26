@@ -36,7 +36,7 @@ def opened(environ: Mapping[str, str]) -> Any:
         except Exception:
             bus.close()
             raise
-    return StoreClient(None, lambda: records)
+    return StoreClient(lambda: records)
 
 
 def reached[T](step: Callable[[], T], grace_s: float) -> T:

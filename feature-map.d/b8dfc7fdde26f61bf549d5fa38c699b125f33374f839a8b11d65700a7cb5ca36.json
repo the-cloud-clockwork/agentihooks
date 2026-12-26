@@ -1,0 +1,11 @@
+{
+  "id": "split-checks-out-what-it-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-unit-tests-start-sooner",
+  "behaviour": "The split job checks out one commit and only the folders and files its steps read, not the history of every branch and tag.",
+  "seam": "the checkout of the split job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_split_start.py::test_the_split_fetches_one_commit_and_every_file_its_steps_read",
+    "tests/test_ci_split_start.py::test_no_step_of_the_split_reads_history"
+  ]
+}

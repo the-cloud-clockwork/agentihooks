@@ -50,6 +50,12 @@ WORKSTATION = {
     RESOURCES: "Resource check: 1) Workstation: top sampled over a few seconds, docker stats. 3) Compare with the "
     "previous check's numbers kept in the master seat scratch folder resource-check file.",
 }
+EMAIL_TEXT = (
+    "Progress email due check (seat cron): run `bash "
+    '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/swarm-progress-notification-email/scripts/due_check.sh" repo`. '
+    "On no stop. On yes follow the swarm-progress-notification-email skill steps from lock acquire through mark sent. "
+    "Write nothing to the operator."
+)
 HOOKS = {name: getattr(seat_crons, name) for name in ("on_start", "on_stop", "on_join")}
 env, run = test_cli.env, test_cli.run
 
@@ -324,12 +330,25 @@ def test_the_progress_email_cron_follows_its_enabled_state(env: Env) -> None:
     state.write_text(json.dumps({"enabled": True, "cadence_hours": 1}))
     run(SLUG, "start")
     assert EMAIL in schedules()
-    assert payload(EMAIL).startswith(
-        f"Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with {state.parent}."
-    )
+    assert payload(EMAIL) == EMAIL_TEXT
     state.write_text(json.dumps({"enabled": False, "cadence_hours": None}))
     run(SLUG, "start")
     assert schedules() == ALWAYS
+
+
+@pytest.mark.feature("progress-email-check-any-machine")
+def test_every_computer_writes_one_email_check_and_replaces_one_that_names_a_folder(env: Env, tmp_path: Path) -> None:
+    created()
+    old = by_hand(EMAIL, SLAVE_SEAT, seat_crons.OWNER), by_hand(EMAIL, SLAVE_SEAT)
+    on, config = seat_crons.scheduler(SLUG), env[0].config(SLUG)
+    held: list[list[str]] = []
+    for computer in ("iamroot", "worker"):
+        migrated(seat_crons.place(config, tmp_path / computer))
+        seat_crons.ensure(on, config, tmp_path / computer)
+        held.append([view["id"] for view in aimed() if view["expression"] == EMAIL])
+    assert len(held[0]) == 1 and held[0] == held[1]
+    assert [on.get(cron).state for cron in old] == ["cancelled", "cancelled"]
+    assert payload(EMAIL) == EMAIL_TEXT
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -574,7 +593,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         text = views[expression]["payload"]
         assert views[expression]["owner"] == seat_crons.OWNER
         assert seat_crons.scheduler(SLUG).get(kept[expression]).state == "cancelled"
-        assert (str(Path.home()) in text) == (expression == EMAIL)
+        assert str(Path.home()) not in text
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
 

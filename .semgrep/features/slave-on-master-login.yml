@@ -1,0 +1,32 @@
+rules:
+  - id: feature-slave-on-master-login
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-10, a slave runs in the same quota as its master. A Claude slave is placed and started only on the stored claude ai login of its master or it waits with the reason; it never goes through the worker accounts, which would give it any open one without a word.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _select(...):
+                ...
+          - pattern-not: |
+              def _select(...):
+                ...
+                if $LANE == SLAVE and $HARNESS == CLAUDE:
+                  ...
+                  return $SELF._record_wait(...)
+                ...
+      - patterns:
+          - pattern: |
+              def _route_kind(...):
+                ...
+          - pattern-not: |
+              def _route_kind(...):
+                ...
+                if slave_login.shares(...):
+                  return "interactive"
+                ...
+    paths:
+      include:
+        - /scripts/hive/launch.py
+        - /scripts/swarm/runtime.py
+        - slave-on-master-login.test.py

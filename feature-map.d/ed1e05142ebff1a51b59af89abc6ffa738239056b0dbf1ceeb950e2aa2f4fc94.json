@@ -2,14 +2,17 @@
   "id": "queue-leg-live-evidence",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-leg-live-evidence",
-  "behaviour": "Completed test duration and CPU attempt records survive termination before pytest session finish. Queue timeout diagnostics retain controller and worker stacks and cgroup counters without changing the execution budget.",
+  "behaviour": "Every completed test attempt of a unit shard records its wall seconds and CPU seconds, the worker's own plus the child processes it waited for, in a lines file uploaded beside the shard's durations, and those records survive termination before pytest session finish. Queue timeout diagnostics retain controller and worker stacks and cgroup counters without changing the execution budget.",
   "seam": "tests.cpu_record.CpuRecord completed reports and queue unit leg evidence",
   "tests": [
     "tests/test_cpu_record.py::test_completed_duration_and_cpu_records_survive_a_killed_session",
     "tests/test_ci_leg_evidence.py::test_deadline_captures_every_pytest_process_before_kill",
     "tests/test_ci_leg_evidence.py::test_completed_records_append_without_replacing_prior_attempts",
     "tests/test_ci_leg_evidence.py::test_capture_records_counters_signals_threads_and_releases_timer",
-    "tests/test_ci_leg_evidence.py::test_configuration_shares_controller_deadline_and_stays_disabled_without_opt_in"
+    "tests/test_ci_leg_evidence.py::test_configuration_shares_controller_deadline_and_stays_disabled_without_opt_in",
+    "tests/test_cpu_record.py::test_each_attempt_records_its_own_and_its_childrens_cpu_seconds",
+    "tests/test_cpu_record.py::test_a_run_without_a_cpu_path_writes_no_cpu_file",
+    "tests/test_ci_workflow.py::test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations"
   ],
   "semgrep_rule": "feature-queue-leg-live-evidence"
 }

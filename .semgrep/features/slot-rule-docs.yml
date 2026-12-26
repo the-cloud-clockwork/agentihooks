@@ -1,0 +1,41 @@
+rules:
+  - id: feature-slot-rule-docs
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-07, every Claude master runs on a stored claude ai login and never on a pool token, workers stop on
+      the account of a live master at 70% of the week left, masters keep the current slot until 98% of its week is used,
+      and the five hour window gates nothing. This line states a retired rule: a master on a token, a login for the front
+      door alone, a line that falls with the number of masters, a stored closure or a five hour gate.
+    paths:
+      include:
+        - /docs/pillars/load-balancing.md
+        - /docs/pillars/swarm.md
+        - /docs/pillars/hives.md
+        - /docs/reference/account-login.md
+        - /docs/reference/configuration.md
+        - /docs/reference/cli-commands.md
+        - /CLAUDE.md
+        - /profiles/package/roles/master/CLAUDE.md
+        - /profiles/package/roles/master/.claude/skills/swarm-master/SKILL.md
+        - /profiles/package/skills/agentihooks-toolbelt/SKILL.md
+        - slot-rule-docs.test.yaml
+    pattern-either:
+      - pattern-regex: '(?i)reserved\s+for\s+\d+\s+live\s+masters?'
+      - pattern-regex: '\b70/60/50\b'
+      - pattern-regex: '(?i)workers\s+stop\s+at\s+\d+%\s+of\s+the\s+week(?!\s+left)'
+      - pattern-regex: '\breserved-closed:'
+      - pattern-regex: '(?i)\bstored\s+closure\b'
+      - pattern-regex: '(?i)\bworker\s+ceiling\b'
+      - pattern-regex: '(?i)\bfallback\s+auth\b'
+      - pattern-regex: '(?i)\btoken\s+fallback\b'
+      - pattern-regex: '(?i)\bauth[\s-]+fallback[\s-]+and[\s-]+move[\s-]+back\b'
+      - pattern-regex: '(?i)\bmasters?\s+prefers?\s+a\s+valid\b'
+      - pattern-regex: '(?i)\blaunches\s+on\s+token\s+routing\b'
+      - pattern-regex: '(?i)\bmaster\s+placed\s+on\s+a\s+token\s+route\b'
+      - pattern-regex: '(?i)\bseats?\s+route\s+on\s+subscription\b'
+      - pattern-regex: '(?i)\bfront\s+door,?\s+(?:also\s+)?takes\s+the\s+claude\s+ai\s+login\b'
+      - pattern-regex: '(?i)\bonly\s+the\s+front\s+door\s+seat\s+[^.|;]{0,40}takes\s+the\s+[^.|;]{0,30}login\b'
+      - pattern-regex: '(?i)\bpool\s+masters?\s+[^.|]{0,90}\b(?:never\s+takes?|do\s+not\s+receive|keep\s+their\s+routed)\b'
+      - pattern-regex: '(?i)\bbackend\s+master\s+[^.|]{0,90}\bnever\s+takes?\s+(?:it|the\s+login)\b'
+      - pattern-regex: '(?i)\bfive[\s-]+hour\s+(?:band|cap|floor|gate|limit)\b'

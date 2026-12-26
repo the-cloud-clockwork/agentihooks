@@ -240,7 +240,11 @@ INCARNATION` qualifies a saved machine before any remote terminal is promised
 (exit 0 compatible, 1 when the client and server pair is incompatible, 2
 unreachable or missing arguments), and
 `tests/integration/herdr_remote/run_remote_proof.sh`
-proves it against the pinned binary behind a private sshd. That raw target
+proves it against the pinned binary behind a private sshd. It stops with the
+reason and the sshd log when that private login fails. The worker image smoke
+(`gh workflow run proofs.yml --ref BRANCH -f proof=worker-image`) runs it inside
+the image through `tests/integration/herdr_remote/run_in_worker_image.sh`, once as
+it is and once with the login broken on purpose. That raw target
 command is operator only; agents qualify a worker through its terminal scope.
 `docker/swarm-node/ssh` is the worker terminal endpoint (SV2-HDR-02): when the Pod
 mounts its terminal Secret at `/var/run/swarm/terminal`, the entrypoint starts an

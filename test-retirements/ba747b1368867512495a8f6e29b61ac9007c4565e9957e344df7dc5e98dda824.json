@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_gate_workflow.py::test_mutation_runs_in_tests_beside_unit_and_lint": {
+    "reader": "Standards reader",
+    "reason": "The Tests mutation jobs and their admission and lab-authority needs were removed; the dispatch base assertion stays in test_a_dispatched_run_asks_for_the_base_it_grades."
+  }
+}

@@ -12,8 +12,7 @@ from scripts.swarm.langfuse_config import Limits
 from scripts.swarm.langfuse_read import read_summary
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import AgentRecord, RedisStore
 
 PREFIX = "langfuse_account_"
@@ -25,7 +24,9 @@ def breaches(row: dict, limits: Limits) -> list[tuple[str, float, float, str]]:
     return []
 
 
-def apply(redis: Redis, slug: str, summary: dict, bindings: list[AgentRecord], now_ms: int, limits: Limits) -> int:
+def apply(
+    redis: StoreClient, slug: str, summary: dict, bindings: list[AgentRecord], now_ms: int, limits: Limits
+) -> int:
     if summary["swarm"] != slug:
         raise ValueError("Langfuse summary belongs to another swarm")
     identities = {agent.name: agent for agent in bindings}

@@ -62,8 +62,13 @@ The gate run calls `release-equivalence.yml` as `ledger-equivalence`. When a fil
 `tests/swarm_ledger` or the workflow itself changed since the released revision, it replays the same recorded requests
 and page steps on the released revision and on the graded head and compares the stored answers and the pages. Otherwise
 the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
-release. A push to `dev` never starts it and waits for nothing. The released revision's own copy of the check grades; the
-head's copy grades only while the released revision cannot read declared changes yet, and the run warns about it.
+release. A push to `dev` never starts it and waits for nothing. Each side runs in its own environment: the released
+revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
+revision's own copy of the check grades, and a copy that cannot run turns the job red. For release 2.17.1584 alone, whose
+copy starts both sides in one environment, the graded commit of `dev` gives the start of the two sides and the run warns
+about it; what counts as a difference stays the released one. The workflow holds the checksum of those two files, so any
+other content of them takes the released copy. That exception names its control, reason, owner and end in the workflow
+and stops by itself on 28 December 2026.
 
 ### Declare a wanted ledger change
 
@@ -291,12 +296,11 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
 | `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
-| `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
+| `none` | Every changed file is documentation (`docs/` or a `.md` file) and no test was selected | no unit tests |
 
-The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds two whole suite checks that read every test module mentioning `fakeredis` or `store_double`:
+A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
 
-- `test_fakeredis_test_modules_import_without_loading_redis`: importing those modules loads neither `redis` nor `fakeredis`. Import `fakeredis` inside the test or fixture that uses it, not at module level. On failure the assertion names the first module that loaded each package.
-- `test_fakeredis_test_modules_run_on_every_worker`: no such module carries an `xdist_group` mark, so the fakeredis modules spread across every pytest worker.
+The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds a whole suite check that reads every test module mentioning `store_double`: `test_modules_on_the_store_double_run_on_every_worker`. Each of those modules imports, and none carries an `xdist_group` mark, so they spread across every pytest worker.
 
 Before pull request 4220 these checks ran only in full suite runs, so a pull request with a `selected` scope could pass its own tier and then be ejected from the queue. On 17 October that happened to two Doctor pull requests. Each ejection cost a merge group run.
 
@@ -304,26 +308,26 @@ Before pull request 4220 these checks ran only in full suite runs, so a pull req
 
 `scripts.ci_select` adds `tests/test_suite_speed.py` to a `selected` run when all three hold:
 
-1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, no tests.
+1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, at most the public docs name check.
 2. `tests/test_suite_speed.py` exists in the pull request checkout.
-3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `fakeredis` or `store_double`.
+3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `store_double`.
 
-The same rule adds `tests/test_redis_double_gate.py`, the check of [the store double](#the-store-double-and-the-redis-fake).
+The same rule adds `tests/test_no_redis_client.py`, the check that [nothing loads the Redis client](#the-store-double).
 
-The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use either double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
+The changed file list comes from `git diff --name-only --no-renames`, so a renamed test module counts as a deleted path and an added path. The text match covers a source change in `hooks/` or `scripts/` whose selected tests use the double, even when no test module changed. Nothing else in the selection changes: the checks share a leg with the other selected files and do not change the scope.
 
 | Change | Suite speed checks |
 |---|---|
 | Adds or edits `tests/swarm/test_plain.py` | selected |
 | Deletes `tests/test_gone.py` and edits `tests/test_other.py` | selected |
-| Edits `hooks/sample.py`, imported by a test module that uses fakeredis | selected |
-| Edits `hooks/sample.py`, whose selected tests never mention fakeredis | not selected |
-| Edits only a non-Python file such as `scripts/static/ledger.js` | not selected, unless a selected test mentions fakeredis |
+| Edits `hooks/sample.py`, imported by a test module that uses the store double | selected |
+| Edits `hooks/sample.py`, whose selected tests never mention the store double | not selected |
+| Edits only a non-Python file such as `scripts/static/ledger.js` | not selected, unless a selected test mentions the store double |
 | Changes `pyproject.toml` or a `conftest.py` | full suite, which already runs them |
 
 There is no setting to configure. The `select` step runs the selector from the base branch copy checked out under `$RUNNER_TEMP/grader`, so a pull request that changes `scripts/ci_select.py` is still graded by the rule already on `dev`. The rule applied to pull requests whose runs started after pull request 4220 merged.
 
-### The store double and the Redis fake
+### The store double
 
 A test that needs the swarm's store takes `StoreDouble` of `tests/store_double.py`: the production `StoreClient` over records held in memory. Doubles of one `StoreServer` share their keys.
 
@@ -350,7 +354,7 @@ The double may be imported at the top of a test module too: it loads `redis` onl
 | The store gone | `server.connected = False`: each command raises `StoreGone` |
 | To count, read or fail commands | `server.on_command = seen`; `seen("HGET", key, field)` runs before each command and may raise |
 
-`tests/redis_double_allowed.txt` names the files that may still load `fakeredis`, each with its reason. `tests/test_redis_double_gate.py` fails and prints the path when another file loads it, when a listed file no longer does, when the list is longer than at its base, and when a module with a Lua script has no listed proof.
+No file may load the Redis client or its fake, and no dependency or lock may name them: `tests/test_no_redis_client.py` reads the whole repository and prints the path of a file that does.
 
 ### Checking a run
 
@@ -372,16 +376,15 @@ files_1=tests/doctor/test_empty_seats.py tests/doctor/test_read.py tests/test_su
 
 The checks then fail inside `unit-selected` on the pull request instead of in the merge group.
 
-Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered fakeredis module, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
+Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered module on the Redis fake of that time, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
 
 ### Troubleshooting
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `unit-selected` fails `test_fakeredis_test_modules_import_without_loading_redis` | A fakeredis test module imports `fakeredis` or `redis`, directly or through a module it imports, at module level. The assertion message names the module. | Move the import into the test or fixture. |
-| `unit-selected` fails `test_fakeredis_test_modules_run_on_every_worker` | A fakeredis test module sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
-| `unit-selected` fails with `Import probe exited` | A test module that mentions fakeredis raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
-| The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions fakeredis, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
+| `unit-selected` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
+| `unit-selected` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
+| The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions the store double, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
 
 ## Rules
 
@@ -909,7 +912,7 @@ import pytest
 pytestmark = pytest.mark.xdist_group("remote_control_mutation")
 ```
 
-Keep the mark off fakeredis test modules; the [suite speed checks](#suite-speed-checks-on-pull-requests) refuse it there. Files in different modules that share a group name are separate units: the planner may place them on different shards, and on one shard their times add to the same group load.
+Keep the mark off test modules on the store double; the [suite speed checks](#suite-speed-checks-on-pull-requests) refuse it there. Files in different modules that share a group name are separate units: the planner may place them on different shards, and on one shard their times add to the same group load.
 
 ### Checking a grouped file placement
 
@@ -1488,7 +1491,7 @@ A job whose runner pod or node vanished can stay `in_progress` with no failure, 
 - every other unfinished job waits on a lost job, and
 - the same holds on the second read.
 
-A stalled run is cancelled, then force cancelled if a plain cancel does not end it. Its failed jobs are rerun once only when it is a first attempt and no job failed or timed out on its own; a run that failed on its own is never rerun, and a second loss ends cancelled. A gate run on `dev` is not rerun while a newer gate run is unfinished, because the rerun would take its waiting place. Every suspect run is confirmed on a second read at least two minutes after the first, and one tick waits only once. Each examined run prints one JSON line with its action, `none`, `cancel`, `rerun` or `error`, and the reason. A refused API call reports `error` for that run, the other runs are still examined, and the job fails. Like Queue retry, a scheduled workflow runs from `main`, so a change takes effect after promotion.
+A stalled run is cancelled, then force cancelled if a plain cancel does not end it. Its failed jobs are rerun once only when it is a first attempt and no job failed or timed out on its own; a run that failed on its own is never rerun, and a second loss ends cancelled. A gate run on `dev` is rerun at its second attempt too and ends cancelled at its third, because its first attempt may be a skipped one that only held its place. A gate run on `dev` is not rerun while a newer gate run is unfinished, because the rerun would take its waiting place. Every suspect run is confirmed on a second read at least two minutes after the first, and one tick waits only once. Each examined run prints one JSON line with its action, `none`, `cancel`, `rerun` or `error`, and the reason. A refused API call reports `error` for that run, the other runs are still examined, and the job fails. Like Queue retry, a scheduled workflow runs from `main`, so a change takes effect after promotion.
 
 GitHub can list a dead runner online for over a minute, and the scheduled workflow starts at most every ten minutes, so the swarm tick also runs the watchdog with `--cluster` on the tick host, where `kubectl` can read the cluster; CI runners cannot. The tick step `lost_runner.sweep` starts it at most once a minute per repository, only where `kubectl` exists and the repository has the Tests workflow, and a file lock under the AgentiHooks home keeps one watchdog acting at a time; a later tick finding it held exits and the next free minute looks again. The watchdog runs isolated (`python -I`), so it imports the installed AgentiHooks package, and a change to it reaches the tick when the installed checkout pulls `dev`. In cluster mode a runner is lost when its pod ended (phase Failed or Succeeded, or its `runner` container terminated), sits on a node NotReady for at least sixty seconds or on a node the cluster no longer lists, is in phase Unknown on a Ready node, or is missing from a scale set the cluster lists. There is no job age grace and the second read comes thirty seconds after the first. The only reads are `kubectl get autoscalingrunnersets --all-namespaces`, `kubectl get pods --all-namespaces -l actions.github.com/scale-set-name` and `kubectl get nodes`, so the tick host's kubeconfig needs list rights on those three. A refused cluster read reports `error` and never counts as a loss, and a runner whose scale set the cluster does not list is never counted lost. Its output goes to `lost-runner.log` under the AgentiHooks home.
 
@@ -1806,8 +1809,8 @@ The coverage ratchet fails a run when a line the base tree ran is no longer run 
 |---|---|---|
 | `pull_request` | skipped | skipped |
 | `merge_group` | runs when every unit shard passed | skipped |
-| `workflow_dispatch` on `dev` (the gate) | runs when every unit shard passed; takes the queue verdict when the gate copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
-| `workflow_dispatch` elsewhere | runs against the dispatched base | skipped |
+| `workflow_dispatch` on `dev` (the gate) | runs when every unit shard passed, and [beside a red one](#beside-a-red-unit-shard), where it never passes; takes the queue verdict when the gate copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
+| `workflow_dispatch` elsewhere | runs against the dispatched base, beside a red unit shard too | skipped |
 
 In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses the entry when it fails. The gate run copies a queue run's unit results only when that run's `coverage-ratchet` passed, and then takes that verdict for the same tree instead of grading again. A gate run that copied nothing grades as before, and a red ratchet there fails the promotion run.
 
@@ -1821,9 +1824,20 @@ In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses th
   4. the live `coverage-baseline` artifact of the base's nearest first parent ancestor whose gate run passed the same checks, read from one page of the repository's newest `coverage-baseline` artifacts, when no run of the base kept one. This covers a base whose own gate run was replaced before it published while the cache holds no usable entry. The log line reads `Restoring the coverage baseline of base <sha> from measured run <id> of its nearest measured first parent ancestor <commit>`, and the ratchet checks out that ancestor as its base. The hold then covers the lines that ancestor ran, so a line first run by the unmeasured commits after it is not held for this gate run. A base older than the newest hundred published baselines, such as a rerun of an old gate run, finds no ancestor this way.
 - **Grading on a dispatch.** The `durations` job finds the measured gate run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that.
 
-The ratchet always runs `tests/coverage_ratchet.py` from the base checkout, never from the head under test, and uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
+Only `tests/coverage_ratchet.py` from the base checkout can pass the ratchet, never the head under test, and the job uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
 
 The disabled `queue-baseline` job is gone: pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517) removed it from the workflow, from the `needs` of `coverage-ratchet`, `stage-budget` and `Gate — Required`, from the `ci_budget` stage budgets and from `.github/runner-classes.json`. Two references stay for runs made before the removal: the ratchet's baseline lookup still reads the `queue-baseline` steps of an older non-push run, and the `Gate — Required` step that `scripts.ci_reuse.gate_steps` renders still accepts a skipped `queue-baseline` outside a merge group.
+
+### Beside a red unit shard
+
+One gate run lists every failure, so a dispatched run whose unit shard failed still grades its coverage. The job then always ends red, so the head's own `tests/coverage_ratchet.py` may answer.
+
+- A shard whose tests failed uploads the lines its tests ran as `red-executed-lines-3.12-<shard>`. The name differs from `executed-lines-3.12-<shard>`, so nothing takes the shard for a passed one. A shard that lost its runner uploads neither.
+- The measured base run's `dep-manifest-packed` artifact, kept 7 days, records the lines each test ran.
+- A lost line is named, as in a green run, when the base recorded a test that ran it and no test of a red shard ran it there.
+- Every other lost line stands in `report.txt` as `not judged`: a test of a red shard ran it on the base, or the base recorded no test for it, such as a line only a child process ran. Without the base's record no line is named.
+
+A job that names no line is a consequence of the red shard: `scripts.swarm.promotion_watch` folds it into that shard's failed test or outage. A job that names one files its own fixer.
 
 ### Troubleshooting
 
@@ -1833,6 +1847,8 @@ The disabled `queue-baseline` job is gone: pull request [3517](https://github.co
 | `Base <sha> is outside dev history.` | The base commit is not on `dev`. | Dispatch the Tests workflow with a `base` on `dev`. |
 | `The base carries no tests/coverage_ratchet.py, so nothing trusted can grade.` | The base predates the ratchet. | Dispatch the Tests workflow with a newer `base` input. |
 | `<n> lines the base ran are no longer run by any head test; see the coverage-ratchet report.` | A merged change removed or rerouted the only test reaching those lines, listed by file and line in `report.txt`, so promotion is red while the queue keeps merging. | Follow [Clearing a lost line](#clearing-a-lost-line); never lower the ratchet or exclude the line. |
+| `No lost line is proven beside the red shards <shards> and <n> lines are not judged.` | A unit shard failed, and every line the head lost needs that shard's answer. | Repair the shard; the next gate run judges the lines. |
+| `No per test record of base <sha> was found, so no lost line can be proven.` | The base run's `dep-manifest-packed` artifact expired or belongs to another commit. | Repair the shard; the next gate run judges the lines. |
 
 ### Clearing a lost line
 

@@ -280,7 +280,7 @@ def take_respawn(store: Any, slug: str, seat: str, now_ms: int) -> int:
 def run(watch: Watch) -> list[str]:
     from scripts.storage.errors import StoreError
 
-    client = redis_budget.capped(watch.store.redis)
+    client = watch.store.redis
     budget = redis_budget.Budget(client, BUDGET_S)
     bound = replace(watch, store=redis_budget.bounded(watch.store, budget))
     parent = PARENT_DEADLINE.get()
@@ -307,8 +307,6 @@ def run(watch: Watch) -> list[str]:
                 budget.why = budget.why or f"Redis failed: {failed}"
     except cpu_worker.WorkerError as exc:
         budget.why = str(exc)
-    finally:
-        redis_budget.release(client, watch.store.redis)
     if budget.why:
         print(f"night watch skipped the rest of its pass, {budget.why}", file=sys.stderr)
         actions.append(SKIPPED.format(why=budget.why))

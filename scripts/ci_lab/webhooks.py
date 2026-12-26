@@ -133,11 +133,13 @@ def _completed(payload: Mapping[str, Any]) -> CheckEvent:
 
 def gate_heads(delivery: Mapping[str, Any], actor: str) -> list[HeadEvent]:
     """Return the gate head a recorded completed check names: that of the passed `GATE_JOB` check of GitHub Actions,
-    sent by the actor. It has no base, and the scheduler bases a head dev reaches on the revision main last promoted."""
+    sent by the actor, with the base its run names. The scheduler bases a head whose run names none on the revision main
+    last promoted."""
     run = delivery["check_run"]
     if (run["name"], run["app"]["slug"], run["conclusion"]) != (GATE_JOB, ACTIONS, "success"):
         return []
-    return [HeadEvent(GATE, delivery["repository"]["html_url"], run["head_sha"], "", actor, COMPLETED)]
+    repo, base = delivery["repository"]["html_url"], run.get("base_sha", "")
+    return [HeadEvent(GATE, repo, run["head_sha"], base, actor, COMPLETED)]
 
 
 def _check_run(payload: Mapping[str, Any]) -> list[HeadEvent | CheckEvent]:

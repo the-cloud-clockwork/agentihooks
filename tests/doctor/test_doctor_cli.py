@@ -135,11 +135,13 @@ def test_an_engineer_cannot_start_a_doctor_on_the_shared_ledger_folder(env, monk
     assert not (shared / f"{DOCTOR}.json").exists()
 
 
-def test_a_proof_doctor_on_a_scratch_folder_needs_its_own_redis(env, monkeypatch, capsys):
+def test_a_proof_doctor_on_a_scratch_folder_needs_a_store_of_its_own(
+    env: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from scripts.swarm_ledger import ledger_creator
 
     store, _, tmp = env
-    monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_STORE_CREATE")
     assert doctor.main([WATCHED, "start"]) == 1
     assert capsys.readouterr().err.strip() == f"doctor: {ledger_creator.REDIS}"
     assert DOCTOR not in store.slugs()

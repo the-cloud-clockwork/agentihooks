@@ -18,7 +18,7 @@ from scripts import mcp_client
 from scripts.swarm.health import standing
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 URL_ENV = "LANGFUSE_MCP_URL"
 TOOL = "grafana-get_annotations"
@@ -95,7 +95,7 @@ def _reading(note: dict, labels: dict):
     return standing.Reading(hours, threshold, UNIT, episode)
 
 
-def apply(redis: Redis, slug: str, annotations: list, now_ms: int) -> list[str]:
+def apply(redis: StoreClient, slug: str, annotations: list, now_ms: int) -> list[str]:
     actions = []
     for stage, (note, labels) in _latest(annotations, slug).items():
         state = str(note.get("newState"))
@@ -110,7 +110,7 @@ def apply(redis: Redis, slug: str, annotations: list, now_ms: int) -> list[str]:
     return actions
 
 
-def refresh(redis: Redis, slug: str, now_ms: int, read: Callable[[int], list] = read_annotations) -> list[str]:
+def refresh(redis: StoreClient, slug: str, now_ms: int, read: Callable[[int], list] = read_annotations) -> list[str]:
     if not (os.environ.get(URL_ENV) and os.environ.get("MCP_KEY_GATEWAY")):
         return []
     try:

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,7 +19,6 @@ from scripts.swarm.store import AgentRecord, RedisStore
 ROOT = Path(__file__).resolve().parents[2]
 ME, SLUG, SID = "engineer@100001-0001", "demo", "sid-quiet"
 MIN = 60_000
-NOW = int(time.time() * 1000)
 PACKAGE = ".".join(("scripts", "gates"))
 quiet = importlib.import_module(f"{PACKAGE}.quiet")
 SHIM = (
@@ -40,7 +40,12 @@ class FakeLedger:
 
 
 @pytest.fixture
-def hook(tmp_path, monkeypatch):
+def now() -> int:
+    return int(time.time() * 1000)
+
+
+@pytest.fixture
+def hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: int) -> Any:
     from tests.store_double import StoreDouble
 
     home, bundle = tmp_path / "ahome", tmp_path / "bundle"
@@ -52,7 +57,7 @@ def hook(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     swarm_home = tmp_path / ".agentihooks" / "swarm"
     store = RedisStore(StoreDouble())
-    store.put_agent(SLUG, AgentRecord(name=ME, lane="eng", task="t1", started_at=NOW - 40 * MIN))
+    store.put_agent(SLUG, AgentRecord(name=ME, lane="eng", task="t1", started_at=now - 40 * MIN))
     rows = {"t1": {"id": "t1", "state": "claimed", "claimed_by": ME}}
     env = {
         **os.environ,
@@ -99,11 +104,11 @@ def hook(tmp_path, monkeypatch):
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     run.store, run.rows, run.home, run.logged = store, rows, swarm_home, rows_logged
-    run.tick = lambda now=NOW: quiet.quiet_pass(store, SLUG, rows, now, swarm_home)
+    run.tick = lambda at=now: quiet.quiet_pass(store, SLUG, rows, at, swarm_home)
     return run
 
 
-def test_a_quiet_agent_is_refused_until_it_reports_progress(hook):
+def test_a_quiet_agent_is_refused_until_it_reports_progress(hook: Any, now: int) -> None:
     assert hook().returncode == 0, "no flag: the shim's file test lets the call through"
     assert hook.tick() == [f"raised the quiet flag on {ME}: 40 minutes with no progress on task t1"]
     denied = hook()
@@ -113,14 +118,14 @@ def test_a_quiet_agent_is_refused_until_it_reports_progress(hook):
     assert hook(tool_input=LEDGER).returncode == 0, "the ledger command passes"
     assert [(r["gate"], r["kind"]) for r in hook.logged()] == [("quiet", "count"), ("quiet", "deny"), ("quiet", "deny")]
     agent = hook.store.agents(SLUG)[0]
-    quiet.report(hook.store, FakeLedger(), SLUG, agent, quiet.Status("writing tests", "they pass"), NOW, hook.home)
+    quiet.report(hook.store, FakeLedger(), SLUG, agent, quiet.Status("writing tests", "they pass"), now, hook.home)
     assert hook().returncode == 0
-    assert hook.tick(NOW + MIN) == []
+    assert hook.tick(now + MIN) == []
 
 
-def test_an_agent_waiting_on_a_task_is_never_flagged(hook):
+def test_an_agent_waiting_on_a_task_is_never_flagged(hook: Any, now: int) -> None:
     on = {"kind": "task", "target": "t2"}
-    idle.declare_wait(hook.store.redis, SLUG, ME, NOW + 60 * MIN, "t2 first", NOW - MIN, on=on)
+    idle.declare_wait(hook.store.redis, SLUG, ME, now + 60 * MIN, "t2 first", now - MIN, on=on)
     assert hook.tick() == []
     assert Verdicts(SLUG, quiet.NAME, hook.home).read(ME) is None
     assert hook().returncode == 0

@@ -160,7 +160,7 @@ def test_a_failed_heartbeat_names_its_session(rig: SimpleNamespace, monkeypatch:
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNamespace) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
     typed_time: Any = import_module("scripts.swarm.typed_time")
     rig.server.connected = False
     _types("where are we?")
@@ -168,20 +168,20 @@ def test_a_time_the_store_keeps_refusing_names_whom_he_typed_to(rig: SimpleNames
 
     def refuse(*command: Any) -> None:
         if str(command[0]).upper() == "SET":
-            raise exceptions.NoPermissionError("write refused")
+            raise errors.NotPermitted("write refused")
 
     rig.server.on_command = refuse
-    with pytest.raises(exceptions.NoPermissionError) as refused:
+    with pytest.raises(errors.NotPermitted) as refused:
         typed_time.resend(rig.redis)
     assert refused.value.__notes__ == [f"the time the operator typed to {NAME} is not in the store"]
 
 
 def _refuse_prompts_of(rig: SimpleNamespace, name: str) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
 
     def refuse(*command: Any) -> None:
         if str(command[0]).upper() == "SET" and f"prompt:{name}" in str(command[1]):
-            raise exceptions.NoPermissionError("write refused")
+            raise errors.NotPermitted("write refused")
 
     rig.server.on_command = refuse
 
@@ -199,14 +199,14 @@ def test_a_refused_time_never_keeps_back_the_end_of_the_answer(rig: SimpleNamesp
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_one_refused_time_never_keeps_back_another_agents(rig: SimpleNamespace) -> None:
-    exceptions: Any = import_module("redis.exceptions")
+    errors: Any = import_module("scripts.storage.errors")
     idle: Any = import_module("scripts.swarm.idle")
     typed_time: Any = import_module("scripts.swarm.typed_time")
     other = "master@abcdef-0002"
     typed_time.keep(SLUG, NAME, AT)
     typed_time.keep(SLUG, other, AT)
     _refuse_prompts_of(rig, NAME)
-    with pytest.raises(exceptions.NoPermissionError):
+    with pytest.raises(errors.NotPermitted):
         typed_time.resend(rig.redis)
     assert idle.last_prompt(rig.redis, SLUG, other) == AT
 

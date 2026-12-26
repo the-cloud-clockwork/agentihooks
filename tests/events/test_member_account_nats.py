@@ -137,8 +137,8 @@ class Hive:
     def __init__(self, name: str, hub: Any, bus: Any, fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         self.name, self.hub, self.bus, self.fleet = name, hub, bus, fleet
         self.everything, self.records = Answering(hub, RECORDS), Answering(bus, RECORDS)
-        self.admin = StoreClient(None, lambda: self.everything)
-        self.client = StoreClient(None, lambda: self.records)
+        self.admin = StoreClient(lambda: self.everything)
+        self.client = StoreClient(lambda: self.records)
         self.asked: list[str] = []
         self.listened: list[str] = []
         for used in (bus, fleet):

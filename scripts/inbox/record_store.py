@@ -14,9 +14,9 @@ from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
 from scripts.events.bus import StateConflict, StateRefused
-from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
+from scripts.events.record_names import HEADS
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Items, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
@@ -28,7 +28,7 @@ LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
 COPIES_BYTES = 32 * 1024 * 1024
-KEPT_READS = ("lrange", "hgetall", "hkeys", "zrange")
+KEPT_READS = ("get", "lrange", "hgetall", "hkeys", "zrange")
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
@@ -71,14 +71,14 @@ class Answering(Records):
         super().__init__(bus, bucket, run, believed_s)
         self.logins: Answering = Answering(bus, logins, run=run, believed_s=believed_s) if logins else self
 
-    def of(self, key: str) -> "Answering":
-        """The records that hold a key, these or the login ones beside them."""
-        return self.logins if bucket_of(key) == LOGIN_BUCKET else self
-
     def provision(self, replicas: int = 1) -> None:
         super().provision(replicas)
         if self.logins is not self:
             self.logins.provision(replicas)
+
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        with as_redis():
+            return super().many(keys)
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():
@@ -152,9 +152,9 @@ class Copy:
 
 
 class Copies:
-    """The split lists, hashes and sorted sets this process read whole, each good while its head keeps the revision it
-    was read at. The one used longest ago goes first once they hold more than COPIES_BYTES. cuts is how often the
-    connection had been lost when the first of them was read."""
+    """The split values this process read whole, each good while its head keeps the revision it was read at. The one used
+    longest ago goes first once they hold more than COPIES_BYTES. cuts is how often the connection had been lost when
+    the first of them was read."""
 
     def __init__(self, cuts: int = 0) -> None:
         self.cuts = cuts
@@ -162,25 +162,31 @@ class Copies:
         self._size = 0
         self._lock = Lock()
 
-    def lend(self, body: Items | Table, revision: int) -> bool:
+    def lend(self, body: Body, revision: int) -> bool:
         """Give body its elements when they were read at revision; whether they were. Of an older copy of a list of the
         same edition it gives the elements that were not rewritten since, and the others are left to be read."""
-        parts = cast(Parts, body.parts)
+        parts, name = cast(Parts, body.parts), self._name(body)
         with self._lock:
-            copy = self._held.get(parts.root)
+            copy = self._held.get(name)
             if copy is None or copy.revision > revision:
                 return False
             if copy.revision < revision and (
-                isinstance(body, Table) or not body.edition or copy.edition != body.edition
+                not isinstance(body, Items) or not body.edition or copy.edition != body.edition
             ):
                 return False
-            self._held.move_to_end(parts.root)
+            self._held.move_to_end(name)
         parts.held = {**copy.elements}
         parts.whole = copy.revision == revision
         if isinstance(body, Items) and not parts.whole:
-            for name in body.rewritten[copy.rewritten :]:
-                parts.held.pop(name, None)
+            for element in body.rewritten[copy.rewritten :]:
+                parts.held.pop(element, None)
         return parts.whole
+
+    def _name(self, body: Body) -> str:
+        """What the copy of body is held under. Every write of a split string begins a new generation, so a string's
+        copy is held under its head, where the next one replaces it."""
+        parts = cast(Parts, body.parts)
+        return parts.head if isinstance(body, Text) else parts.root
 
     def older(self, root: str, revision: int) -> Copy | None:
         """The copy of the value below root when it was read before its head came to revision."""
@@ -188,19 +194,20 @@ class Copies:
             copy = self._held.get(root)
         return copy if copy is not None and copy.revision < revision else None
 
-    def keep(self, body: Items | Table, revision: int) -> None:
+    def keep(self, body: Body, revision: int) -> None:
         """Keep the elements of body when it read them all."""
         parts = cast(Parts, body.parts)
         if isinstance(body, Table):
             if parts.whole:
                 size = sum(len(name) + len(json.dumps(row)) for name, row in parts.held.items())
-                self._put(parts.root, Copy(revision, size, {**parts.held}))
+                self._put(self._name(body), Copy(revision, size, {**parts.held}))
             return
-        names = map(str, range(body.first, body.after))
-        elements = {name: value for name in names if isinstance(value := parts.held.get(name), str)}
-        if len(elements) == len(body):
+        wanted = range(body.pieces) if isinstance(body, Text) else range(body.first, body.after)
+        elements = {name: value for name in map(str, wanted) if isinstance(value := parts.held.get(name), str)}
+        if len(elements) == len(wanted):
             size = sum(len(value.encode()) for value in elements.values())
-            self._put(parts.root, Copy(revision, size, elements, body.edition, len(body.rewritten)))
+            edition, rewritten = (body.edition, len(body.rewritten)) if isinstance(body, Items) else ("", 0)
+            self._put(self._name(body), Copy(revision, size, elements, edition, rewritten))
 
     def _put(self, root: str, copy: Copy) -> None:
         """Hold copy in place of an older one; one larger than all copies may be is not held and drops no other."""
@@ -328,7 +335,7 @@ class RecordStore:
             if name in KEPT_READS:
                 entry = held.view.entry(record_commands.keys_in(name, args, kwargs)[0])
                 body = entry.body
-                if isinstance(body, Items | Table) and body.parts is not None:
+                if body is not None and body.parts is not None:
                     if not entry.changed and not body.parts.whole:
                         self._kept().lend(body, held.step.read[body.parts.head].revision)
         return self._apply(held.view, calls)
@@ -341,16 +348,16 @@ class RecordStore:
             for name, args, kwargs in calls
         ]
 
-    def _unlent(self, copies: Copies, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
-        """The split lists, hashes and sorted sets calls read that copies do not answer, each with the revision of its
-        head. Copies read before the connection was lost answer none."""
-        unlent: list[tuple[Items | Table, int]] = []
+    def _unlent(self, copies: Copies, step: Step, view: View, calls: list[Call]) -> list[tuple[Body, int]]:
+        """The split values calls read that copies do not answer, each with the revision of its head. Copies read before
+        the connection was lost answer none."""
+        unlent: list[tuple[Body, int]] = []
         lost = copies.cuts != self._cuts()
         for name, args, kwargs in calls:
             if name not in KEPT_READS:
                 continue
             body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
-            if isinstance(body, Items | Table) and body.parts is not None:
+            if body is not None and body.parts is not None:
                 revision = step.read[body.parts.head].revision
                 if lost or not copies.lend(body, revision):
                     if not lost and isinstance(body, Table):
@@ -381,8 +388,8 @@ class RecordStore:
         """Drop every copy, so the next read of each value reads all of it. A read under way keeps to the old copies."""
         self._copies = Copies()
 
-    def _unmoved(self, lists: list[tuple[Items | Table, int]]) -> list[tuple[Items | Table, int]]:
-        """The lists and hashes whose heads are still at the revision they were read at, so a read that runs again asks for the
+    def _unmoved(self, lists: list[tuple[Body, int]]) -> list[tuple[Body, int]]:
+        """The values whose heads are still at the revision they were read at, so a read that runs again asks for the
         elements of the changed ones alone."""
         found = self.records.many([cast(Parts, body.parts).head for body, _ in lists]) if lists else {}
         return [(body, at) for body, at in lists if found[cast(Parts, body.parts).head].revision == at]

@@ -338,7 +338,7 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
         announced = expected | ANNOUNCED
         inventories = (expected, announced, announced | SPLIT, (announced | SPLIT) - MUTATION)
         needs = set(summary.get("needs", [])) - LAB_VERDICT
-        if needs not in inventories and needs - {"sonar-prepare"} not in inventories:
+        if needs not in inventories and (needs | {"unit-selected"}) - {"sonar-prepare"} not in inventories:
             raise ValueError("The early queue gate must preserve the reviewed graded inventory")
         _ordered(jobs)
         summary["name"] = "Gate — Required"

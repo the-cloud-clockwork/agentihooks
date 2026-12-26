@@ -54,6 +54,9 @@ def test_every_discovered_static_gate_has_one_plant_or_one_exclusion() -> None:
 def test_a_gate_plant_is_named_after_its_gate() -> None:
     expected = {name: name.replace(".", "/") for name in plants()}
     expected["lint.threshold-pins"] = "lint/pin-thresholds-floors-and-allowlists-against-the-base"
+    expected["semgrep.charts.guard-rules"] = (
+        "semgrep/charts/guard-rules-hold-on-their-fixtures-and-at-their-computed-floors"
+    )
     assert {name: spec["gate"] for name, spec in plants().items()} == expected
 
 

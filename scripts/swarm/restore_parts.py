@@ -1,12 +1,11 @@
-"""Puts a snapshot back when the swarm's keys live in NATS records, where one step holds a limited number of changes, and
-keeps a restore and a removal of one swarm apart. On Redis a restore is one transaction, and only the removal's lease
-runs here.
+"""Puts a snapshot back into NATS records, where one step holds a limited number of changes, and keeps a restore and a
+removal of one swarm apart.
 
 The keys of a swarm that fits one step are replaced in one. Any other goes back in parts: every key is replaced whole,
 and the keys the snapshot does not hold go last. The fencing document and the names follow in steps of their own, and
 the last step writes the config and lists the swarm.
 
-A restore on records holds a lease, and so does a removal on either side. Each step checks and renews it, so one whose
+A restore holds a lease, and so does a removal. Each step checks and renews it, so one whose
 lease is gone stores and deletes nothing more. From its first change to its last a restore leaves a mark that names its
 source. One that ended part way runs again from the start; until then no tick, start or hub pass works on the swarm."""
 
@@ -61,16 +60,9 @@ KEPT = (
 Hold = Callable[[Any], object]
 
 
-def on_records(client: Any) -> bool:
-    side = getattr(client, "on_records", None)
-    return side is not None and bool(side())
-
-
 def refusal(store: Any, slug: str) -> str:
     """Why only a restore may change the swarm now, empty when none runs and none ended part way."""
     redis = store.redis
-    if not on_records(redis):
-        return ""
     if redis.exists(store.key(slug, RUNS)):
         return RUNNING.format(slug=slug)
     source = redis.get(store.key(slug, UNFINISHED))
@@ -110,7 +102,6 @@ class _Lease:
 
     def drop(self, *keys: str, unlist: str = "") -> None:
         """Renews the lease and, in the same step, deletes keys and takes unlist off the list of swarms."""
-        from scripts.swarm.store import SwarmError
 
         def body(commands: "Commands") -> int:
             self._held(commands)
@@ -121,8 +112,7 @@ class _Lease:
             return 1
 
         script = Script(DROP, (self.key, self.index, *keys), (self.holder, LEASE_MS, unlist))
-        if not step(self.redis, body, script):
-            raise SwarmError(LOST.format(slug=self.slug))
+        step(self.redis, body, script)
 
 
 @contextmanager

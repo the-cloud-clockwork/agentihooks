@@ -18,7 +18,6 @@ from typing import Any
 import psycopg2
 import pytest
 
-from hooks import _redis
 from scripts.gates import talk
 from scripts.swarm_ledger import (
     api_service,
@@ -135,7 +134,7 @@ def twins(store: Any, monkeypatch: pytest.MonkeyPatch) -> Twins:
     for hook in ("relay_to_inbox", "doctor_phrase", "deliver_alerts"):
         monkeypatch.setattr(api_service, hook, lambda slug, state, hook=hook: found.fired.append((hook, slug, state)))
     monkeypatch.setattr(ledger_server.authority, "fence", lambda slug, epoch: None)
-    monkeypatch.setattr(_redis, "get_redis", lambda *args, **kwargs: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda *args, **kwargs: None)
     monkeypatch.setattr(talk.Budget, "_marks", lambda self: None)
     monkeypatch.setattr(ledger_task_duplicates, "find", lambda doc, adds, kind="task": [None] * len(adds))
     return found

@@ -15,6 +15,8 @@
 {{- $reload := list $join.tlsSecretName }}
 {{- with $signer.secretName }}
 {{- $reload = append $reload . }}
+{{- else }}
+{{- $reload = concat $reload ($.Values.envFromSecrets | default list) }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -79,14 +81,11 @@ spec:
             - name: AGENTIHOOKS_HIVE_WRITE_LEAD
               value: {{ . | quote }}
             {{- end }}
-            {{- if not $signer.secretName }}
-            {{- include "swarm.controllerStoreEnv" . | nindent 12 }}
-            {{- else if $store }}
+            {{- if and $signer.secretName $store }}
             - name: AGENTIHOOKS_SWARM_STORE
               value: {{ $store | quote }}
-            {{- end }}
-            {{- if include "swarm.onDefaultStore" . }}
-            {{- include "swarm.recordsEnv" . | nindent 12 }}
+            {{- else }}
+            {{- include "swarm.storeEnv" (dict "root" . "bare" true "plain" (not (empty $signer.secretName))) | nindent 12 }}
             {{- end }}
             {{- if $join.serveLedgerCa }}
             {{- include "swarm.ledgerCa" . | nindent 12 }}
@@ -100,6 +99,9 @@ spec:
             - name: AGENTIHOOKS_BUS_SCOPED
               value: "1"
             {{- end }}
+          {{- if not $signer.secretName }}
+          {{- include "swarm.envFrom" . | nindent 10 }}
+          {{- end }}
           ports:
             - name: join
               containerPort: {{ $join.port }}

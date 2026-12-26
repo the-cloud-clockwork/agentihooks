@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from redis.exceptions import ConnectionError as RedisGone
 
 from hooks.context import inbox_delivery, swarm_gates
 from scripts.inbox import channel, receive, seen
@@ -16,6 +15,7 @@ from scripts.inbox import cli as inbox_cli
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.storage.errors import StoreGone
+from scripts.storage.errors import StoreGone as RedisGone
 from scripts.swarm import cli, hook_redis, idle, master_critical, master_fallback, master_launch, master_move
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
 from scripts.swarm_v2 import master_fence

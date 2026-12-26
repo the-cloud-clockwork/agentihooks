@@ -2,10 +2,12 @@ import io
 import json
 import urllib.error
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts.swarm import ledger_client
+from scripts.swarm_ledger.api import schemas
 
 
 def served(monkeypatch, answer):
@@ -112,3 +114,65 @@ def test_a_watchdog_copy_read_names_the_watchdog_resource(monkeypatch):
     reads = served(monkeypatch, {"text": "copy", "digest": "d"})
     assert ledger_client.LedgerClient(service=True).watchdog_copy("demo") == {"text": "copy", "digest": "d"}
     assert reads == [("demo", "watchdog", False)]
+
+
+DONE = {"state": "done", "awaiting": ""}
+Batches = list[list[dict[str, Any]]]
+
+
+def written(monkeypatch: pytest.MonkeyPatch, answers: list[dict[str, Any]]) -> Batches:
+    batches: Batches = []
+
+    def call(_slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
+        batches.append([{key: value for key, value in op.items() if key != "id"} for op in ops])
+        return answers.pop(0)
+
+    monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call, Missing=KeyError))
+    return batches
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_many_tasks_finish_in_one_write_and_only_the_done_ones_get_their_comment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [{"id": "t1", "state": "done"}, {"id": "t2", "state": "claimed"}, {"id": "t9", "state": "done"}]
+    batches = written(monkeypatch, [{"tasks": rows}, {}])
+    texts = {"t1": "It passed.", "t2": "It passed too."}
+    assert ledger_client.LedgerClient().finish_tasks("demo", texts, DONE, "swarm", ("open", "blocked")) == {"t1"}
+    update = {"op": "task_update", "by": "swarm", "fields": DONE, "if_state": ["open", "blocked"]}
+    assert batches == [
+        [{**update, "item": "tasks/t1"}, {**update, "item": "tasks/t2"}],
+        [{"op": "add", "by": "swarm", "thread": "tasks/t1/comments", "text": "It passed."}],
+    ]
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_partly_refused_batch_comments_the_tasks_that_landed_and_then_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [{"id": "t1", "state": "done"}, {"id": "t2", "state": "open"}]
+    batches = written(monkeypatch, [{"tasks": rows, "rejected": ["x"], "_meta": {"warnings": ["no proof"]}}, {}])
+    with pytest.raises(ledger_client.LedgerRefused, match="no proof"):
+        ledger_client.LedgerClient().finish_tasks("demo", {"t1": "Passed.", "t2": "Passed."}, DONE, "swarm", ("open",))
+    assert [op["thread"] for op in batches[1]] == ["tasks/t1/comments"]
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_a_batch_that_finished_nothing_posts_no_comment(monkeypatch: pytest.MonkeyPatch) -> None:
+    batches = written(monkeypatch, [{"tasks": [{"id": "t1", "state": "claimed"}]}])
+    assert ledger_client.LedgerClient().finish_tasks("demo", {"t1": "Passed."}, DONE, "swarm", ("open",)) == set()
+    assert len(batches) == 1
+
+
+@pytest.mark.feature("promotion-close-in-batches")
+def test_many_comments_go_out_in_plain_words_within_the_limit_of_one_request(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refusal = {"rejected": ["x"], "_meta": {"warnings": ["gone"]}}
+    batches = written(monkeypatch, [refusal, {}])
+    request: Any = schemas.MUTATION
+    texts = {f"t{n}": "It passed; done" for n in range(request["properties"]["ops"]["maxItems"] + 1)}
+    ledger_client.LedgerClient().comment_tasks("demo", texts, "swarm")
+    assert [len(batch) for batch in batches] == [len(texts) - 1, 1]
+    assert {op["text"] for batch in batches for op in batch} == {"It passed, done"}
+    assert "gone" in capsys.readouterr().err

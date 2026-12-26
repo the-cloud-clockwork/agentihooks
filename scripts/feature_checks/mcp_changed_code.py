@@ -4,14 +4,13 @@ installed build, the copy changes the way a pull changes a checkout, and the cal
 import http.client
 import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 from scripts import mcp_daemon, tool_deps
@@ -23,13 +22,34 @@ PACKAGES = ("hooks", "scripts", "profiles")
 LOADED_AT_START = "scripts/events/config.py"
 LOADED_BY_THE_CALL = "hooks/context/broadcast.py"
 ADDED = "added_by_the_pull"
+RESTARTS = "server restarts"
+COPY = """
+import shutil
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+root, *packages = sys.argv[1:]
+unused = shutil.ignore_patterns("__pycache__", "node_modules")
+with TemporaryDirectory() as home:
+    for package in packages:
+        shutil.copytree(Path(root, package), Path(home, "project", package), ignore=unused)
+    print(home, flush=True)
+    sys.stdin.read()
+"""
 
 
-def copied(folder: Path) -> Path:
-    """A copy of the project whose files a check may change."""
-    for package in PACKAGES:
-        shutil.copytree(ROOT / package, folder / package, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
-    return folder
+@contextmanager
+def copied() -> Generator[Path]:
+    """A new home whose project folder is a copy of the project a check may change.
+
+    Another process writes and removes it, since the audit hooks of a test process see every file call."""
+    command = [sys.executable, "-I", "-c", COPY, str(ROOT), *PACKAGES]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as copier:
+        home = copier.stdout.readline().strip() if copier.stdout else ""
+        if not home:
+            raise RuntimeError("the copy of the project was not made")
+        yield Path(home)
 
 
 def pull(root: Path) -> None:
@@ -65,20 +85,21 @@ def _soon(holds: Callable[[], bool]) -> bool:
     while time.monotonic() < deadline:
         if holds():
             return True
-        time.sleep(0.2)
+        time.sleep(0.05)
     return False
 
 
 def replayed() -> tuple[str, bool]:
-    """What the first call after a pull answers, and whether the same process then answers from the new code."""
+    """What the first call after a pull answers, and whether the same process then restarts and answers from the new
+    code."""
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
-    with TemporaryDirectory() as folder:
-        root = copied(Path(folder) / "project")
+    with copied() as home:
+        root = home / "project"
         env = {
             "PATH": os.environ["PATH"],
-            "HOME": folder,
+            "HOME": str(home),
             "MCP_TRANSPORT": "streamable-http",
             "MCP_HOST": HOST,
             "MCP_PORT": str(port),
@@ -90,7 +111,8 @@ def replayed() -> tuple[str, bool]:
                 return "", False
             pull(root)
             first = called(port)
-            return first, _soon(lambda: '"success": true' in called(port)) and server.poll() is None
+            answers = RESTARTS in first and _soon(lambda: '"success": true' in called(port))
+            return first, answers and server.poll() is None
         finally:
             server.kill()
             server.wait()
@@ -99,4 +121,4 @@ def replayed() -> tuple[str, bool]:
 def one_state() -> bool:
     """Whether the first call after a pull says that the server restarts and the next ones answer from the new code."""
     first, later = replayed()
-    return "server restarts" in first and later
+    return RESTARTS in first and later

@@ -4,7 +4,7 @@
 def test_transport_records_need_a_store(monkeypatch):
     from scripts.codex_session import binding
 
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
 
     assert binding.transport_records() is None
 
@@ -15,7 +15,7 @@ def test_transport_records_are_every_swarms_raw_records(monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     redis.sadd(f"{PREFIX}:index", "one", "two")
     store = RedisStore(redis)
     redis.hset(store.key("one", binding.RECORDS), "exe-1", "raw-1")
@@ -30,7 +30,7 @@ def test_transport_records_are_every_swarms_raw_records(monkeypatch):
 def test_fleet_held_now_needs_a_store(monkeypatch):
     from scripts.swarm_v2 import accounts
 
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
 
     assert accounts.fleet_held_now() == {}
 
@@ -46,7 +46,7 @@ def test_fleet_held_now_reads_the_account_slots_at_the_store_clock(monkeypatch):
         seen.append((store.redis, now))
         return {"alpha": 1}
 
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     monkeypatch.setattr(accounts.lease, "now_ms", lambda store: 1234 if store.redis is redis else 0)
     monkeypatch.setattr(accounts, "fleet_held", held)
 

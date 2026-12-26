@@ -1,8 +1,9 @@
 services:
-  redis:
-    image: mirror.gcr.io/library/redis:7
+  nats:
+    image: mirror.gcr.io/library/nats:2.15.1-alpine
+    command: [--jetstream, --store_dir=/data, --http_port=8222]
     healthcheck:
-      test: [CMD, redis-cli, ping]
+      test: [CMD, wget, -q, -O-, "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
       interval: 1s
       timeout: 1s
       retries: 30
@@ -14,11 +15,14 @@ services:
     volumes:
       - ./agent.py:/proof/agent.py:ro
     environment:
-      AGENTIHOOKS_SWARM_REDIS_URL: redis://redis:6379/0
+      AGENTIHOOKS_BUS: nats
+      AGENTIHOOKS_BUS_URL: nats://nats:4222
+      AGENTIHOOKS_SWARM_STORE: records
+      AGENTIHOOKS_SWARM_STORE_CREATE: "1"
       AGENTIHOOKS_DEPLOYMENT: local
       AGENTIHOOKS_SERENA: "false"
     depends_on:
-      redis:
+      nats:
         condition: service_healthy
     healthcheck:
       test: [CMD, python, /proof/agent.py, ready]
@@ -31,7 +35,9 @@ services:
     volumes:
       - ./agent.py:/proof/agent.py:ro
     environment:
-      AGENTIHOOKS_SWARM_REDIS_URL: redis://redis:6379/0
+      AGENTIHOOKS_BUS: nats
+      AGENTIHOOKS_BUS_URL: nats://nats:4222
+      AGENTIHOOKS_SWARM_STORE: records
       AGENTIHOOKS_DEPLOYMENT: compose
     depends_on:
       worker:

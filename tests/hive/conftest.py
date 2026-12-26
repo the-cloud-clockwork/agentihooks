@@ -28,6 +28,14 @@ def _no_headroom_thread(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_clone_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The background clone outlives the loop a test runs, and then fails whichever test comes next."""
+    from scripts.hive import daemon
+
+    monkeypatch.setattr(daemon, "start_holding", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_bus_scheduler_state(monkeypatch):
     from scripts.events import scheduler_state
 

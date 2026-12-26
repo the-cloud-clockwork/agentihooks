@@ -494,7 +494,7 @@ def test_concurrent_claims_by_one_seat_hand_out_a_once_revision_a_single_time(wo
 
 
 def test_writes_give_up_after_their_attempts(world):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     local = world.token(LOCAL)
     world.announce(WARNING)
@@ -504,7 +504,7 @@ def test_writes_give_up_after_their_attempts(world):
 
     def fail():
         attempts.append(1)
-        raise WatchError
+        raise Changed
 
     before = snapshot(world)
     failing = world.broadcasts(Racing(world.store, fail))

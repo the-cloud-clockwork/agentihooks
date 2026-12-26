@@ -330,6 +330,98 @@ def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, h
     assert len(held.asked) > len(ROWS)
 
 
+TEXT = f"{KEY}-published"
+SMALL_PIECE = 64
+LONG = 2 * SMALL_PIECE
+
+
+@pytest.fixture
+def small_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strings of LONG are split, short enough for pytest to print how two of them differ."""
+    monkeypatch.setattr(record_layout, "STRING_BYTES", SMALL_PIECE)
+    monkeypatch.setattr(record_layout, "PIECE", SMALL_PIECE)
+
+
+def _text(held: Held, store: RecordStore) -> tuple[str | None, int]:
+    held.asked.clear()
+    [found] = store.read([("get", (TEXT,), {})])
+    return found, len(held.asked)
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_is_read_again_by_its_head_alone_until_it_changes(held: Held, store: RecordStore) -> None:
+    whole = 3
+    for value in ("a" * LONG, "b" * LONG):
+        store.transact([("set", (TEXT, value), {})])
+        assert _text(held, store) == (value, whole)
+        assert _text(held, store) == (value, 1)
+        store.transact([("expire", (TEXT, 60), {})])
+        assert _text(held, store) == (value, whole)
+        assert _text(held, store) == (value, 1)
+    store.transact([("set", (TEXT, "short"), {})])
+    assert _text(held, store) == ("short", 1)
+    store.transact([("delete", (TEXT,), {})])
+    assert _text(held, store) == (None, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_written_again_and_again_leaves_one_copy(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore
+) -> None:
+    monkeypatch.setattr(record_store, "COPIES_BYTES", sum(map(len, ROWS)) + LONG + LONG // 2)
+    assert _rows(store) == ROWS
+    for letter in "abcd":
+        store.transact([("set", (TEXT, letter * LONG), {})])
+        assert _text(held, store)[0] == letter * LONG
+    held.asked.clear()
+    assert _rows(store) == ROWS
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_with_a_missing_piece_leaves_no_copy(held: Held, store: RecordStore) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    [name, *_] = [name for name in held.records if name.startswith(parts_root(TEXT, "").rstrip("."))]
+    piece = held.records.pop(name)
+    assert len(_text(held, store)[0] or "") < LONG
+    held.records[name] = piece
+    assert _text(held, store)[0] == "a" * LONG
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_in_a_joined_step_comes_from_its_copy_until_the_step_changes_it(
+    held: Held, store: RecordStore
+) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    assert _text(held, store)[0] == "a" * LONG
+
+    def body() -> list[Any]:
+        [before] = store.read([("get", (TEXT,), {})])
+        asked = len(held.asked)
+        store.transact([("set", (TEXT, "b" * LONG), {})])
+        return [before, asked, *store.read([("get", (TEXT,), {})])]
+
+    held.asked.clear()
+    assert store.as_one(body, [TEXT], checked=True) == ["a" * LONG, 1, "b" * LONG]
+    assert _text(held, store)[0] == "b" * LONG
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
+def test_a_long_string_under_watch_uses_no_copy(held: Held, store: RecordStore) -> None:
+    store.transact([("set", (TEXT, "a" * LONG), {})])
+    assert _text(held, store)[0] == "a" * LONG
+    watched = store.step()
+    store.watch(watched, [TEXT])
+    held.asked.clear()
+    assert store.read([("get", (TEXT,), {})], watched) == ["a" * LONG]
+    assert len(held.asked) >= 2
+
+
 def _parts(held: Held) -> dict[str, dict[str, float]]:
     root = parts_root(f"{KEY}-waiting", "").rstrip(".")
     return {

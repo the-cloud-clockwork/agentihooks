@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_budget_defects.py::test_overrun_evidence_resolves_the_collected_budget_and_stored_fallback[success-05:30-expected2]": {
+    "reader": "Standards reader",
+    "reason": "The collected mutation-plan budget path of the overrun evidence was removed with the Tests mutation jobs."
+  }
+}

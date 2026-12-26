@@ -64,13 +64,13 @@ def test_a_working_scheduler_wait_is_the_only_wait(monkeypatch):
 
 
 def test_a_scheduler_wait_refused_by_redis_sleeps_instead(monkeypatch, capsys):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     refusals, slept = [], []
 
     def refused(interval: float, timeout: float | None = None) -> None:
         refusals.append(interval)
-        raise NoPermissionError("No permissions to access a key")
+        raise NotPermitted("No permissions to access a key")
 
     monkeypatch.setattr(ledger_server, "SCHEDULER_UNAVAILABLE", threading.Event())
     monkeypatch.setattr(process_timer, "wait", refused)
@@ -84,7 +84,7 @@ def test_a_scheduler_wait_refused_by_redis_sleeps_instead(monkeypatch, capsys):
 
 
 def test_a_lost_redis_connection_still_reaches_the_watch_loop(monkeypatch):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     def lost(_interval: float, timeout: float | None = None) -> None:
         raise RedisConnectionError("Connection reset by peer")

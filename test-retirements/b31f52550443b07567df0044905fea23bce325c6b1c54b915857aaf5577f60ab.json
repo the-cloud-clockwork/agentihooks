@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_admission.py::test_selection_installs_the_pinned_ruff_without_a_matching_runner_copy[]": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

@@ -83,7 +83,7 @@ def test_a_master_the_front_door_route_leaves_free_is_not_pinned(monkeypatch):
 
 @pytest.mark.parametrize("error", ["redis", "os"])
 def test_an_unreadable_master_account_declares_no_master(monkeypatch, error):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     def down(env):
         raise RedisConnectionError("down") if error == "redis" else OSError("down")

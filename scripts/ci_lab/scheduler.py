@@ -17,9 +17,7 @@ commit's grades on the scheduler port, metrics on the metrics port, both from on
 
 import argparse
 import copy
-import io
 import json
-import logging
 import shutil
 import subprocess
 import sys
@@ -28,7 +26,7 @@ import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
-from dataclasses import MISSING, asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
@@ -49,7 +47,6 @@ from scripts.ci_lab import (
     expand_tests,
     failure_logs,
     flakes,
-    gate_runs,
     gate_times,
     git_auth,
     grade_expiry,
@@ -87,10 +84,21 @@ from scripts.ci_lab.checks import GATE_REQUIRED, Checks, MoveRefused, Output, Po
 from scripts.ci_lab.delivery import CLASSES, DELIVERY, authoritative_gates, lab_block, load_runtime
 from scripts.ci_lab.digests import GradeInputs, StaticInputs, Toolchain, digest, grade_key, static_key
 from scripts.ci_lab.grade_hash import StoredGrade, closed_fields, grade_document, grade_fields
+from scripts.ci_lab.grade_state import Flags, Plan, Slot, State
+from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
-from scripts.ci_lab.manifest_cache import Bases, noted, shared_values
-from scripts.ci_lab.manifests import Background, Fetcher, FetchPending, FetchRefused, FetchUnanswered, load, parsed
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, noted, packed, shared_values
+from scripts.ci_lab.manifests import (
+    Background,
+    Fetcher,
+    FetchPending,
+    FetchRefused,
+    FetchUnanswered,
+    Search,
+    load,
+    parsed,
+)
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -111,17 +119,19 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
+from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
-from scripts.events.bus import Consumer, Delivery
+from scripts.events.bus import Consumer
 from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox, redis_grace
 
 __all__ = [
+    "BATCH",
+    "FETCH_MS",
     "GRADES",
     "ORIGINS",
     "BusInbox",
@@ -203,16 +213,10 @@ MUTATION_BUILD_ERRORS = (subprocess.CalledProcessError, ValueError, KeyError, Sy
 HOLD_ERRORS = (FetchUnanswered, subprocess.TimeoutExpired)
 ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit-selected"})
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
-HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 STATIC = "static"
 DURATIONS = ".test_durations"
-NOTES = "outside/"
 DEV = "dev"
 DURABLE, SUBJECT = LAB_CONSUMER, LAB_SUBJECT
-CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
-BATCH = 50
-FETCH_MS = 100
-INTAKE_SECONDS = 10
 QUIET_MS = 30_000
 STARTS_PER_PASS = 8
 LOOKED_AT_PER_PASS = 24
@@ -244,16 +248,6 @@ Manifests = Callable[[str, Sequence[str]], dict[str, Any] | None]
 Fetch = Callable[[str, str], bytes | None]
 Verdicts = Callable[[str, str], Verdict | None]
 UNPACK = cast("Callable[[dict[str, Any]], dict[str, Any]]", dep_manifest.unpack)
-
-
-@dataclass(frozen=True)
-class Flags:
-    """The Gate — Required step's inputs besides the jobs, as the workflow passes them: true, false or empty."""
-
-    mutation: str = "false"
-    inline: str = "false"
-    kind: str = "false"
-    reused: str = "false"
 
 
 def _alternative(value: Any, default: Any) -> Any:
@@ -388,57 +382,6 @@ def fold(event: str, needs: Needs, flags: Flags) -> bool:
     return _pushed(event, jobs, flags)
 
 
-@dataclass(frozen=True)
-class Head:
-    """One head the inbox read: its event, its lane, the branch whose newer head supersedes it, the grade ref a lab
-    remote push wrote it to, empty for a head GitHub delivered, and when the event of a gate head was recorded."""
-
-    event: HeadEvent
-    lane: str
-    ref: str = ""
-    asked_ms: int = field(default=0, compare=False)
-
-
-@dataclass(frozen=True)
-class Plan:
-    """How to grade one head: the tree and grader revision it reads, the units of each gate, the jobs the tier skips,
-    the job outputs and flags the `Gate — Required` rules read, the dev commit of the dependency manifest its test
-    units are keyed on, empty when it keys none, the authoritative gates a hotfix or pull request grade runs no unit
-    of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
-    class, the merge base of the head and its base that its static units diff against, empty when the base is
-    that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved, whether its required check posts as `Gate — Required`, the base's steps it
-    leaves out because the graded commit removed them with their scripts, and the steps only GitHub's own run grades."""
-
-    tree: str
-    grader: str
-    gates: Mapping[str, tuple[Unit, ...]]
-    skipped: frozenset[str] = frozenset()
-    outputs: Mapping[str, Mapping[str, str]] = field(default_factory=dict[str, Mapping[str, str]])
-    flags: Flags = Flags()
-    manifest: str = ""
-    idle: frozenset[str] = frozenset()
-    authoritative: frozenset[str] = frozenset()
-    merge_base: str = ""
-    graded_commit: str = ""
-    required: tuple[str, ...] = ()
-    posts_gate: bool = False
-    left_out: tuple[str, ...] = ()
-    elsewhere: tuple[str, ...] = ()
-
-
-class Inbox(Protocol):
-    """Where new heads come from."""
-
-    def heads(self) -> list[Head]:
-        """Return the heads that arrived since the last call."""
-        ...
-
-    def confirm(self) -> None:
-        """Take the heads of the last call as stored."""
-        ...
-
-
 class Expander(head_bases.Bases, Protocol):
     """What expands a grade request into units, bases a plant or gate head and says whether a node mirror can hold a
     head."""
@@ -521,79 +464,6 @@ class Settings:
     served: frozenset[str] | None = None
     retention_ms: int = RETENTION_MS
     reports: str = ""
-
-
-@dataclass
-class Slot:
-    """One unit of a grade: the job grading it, if any, its outcome once final, whether a worker started it and
-    whether it waits for the day's budget to admit it to the queue."""
-
-    kind: str
-    key: str
-    members: list[str]
-    job: str = ""
-    outcome: str = ""
-    started: bool = False
-    held: bool = False
-    manifest_digest: str = ""
-
-
-@dataclass
-class State:
-    """A grade's state: what it grades, its units by gate, whether a newer head superseded it, what it posted, the
-    id of each check run it posted, the grade ref a lab remote push wrote its head to, if any, the dev commit of the
-    dependency manifest its test units are keyed on, if any, the authoritative gates it runs no unit of, the gates it
-    posts as lab/<gate> rather than lab-shadow/<gate>, the clock before which it posts nothing after GitHub refused
-    one of its posts, the merge base of its head and base that a worker checks out as its base, empty when the
-    base is that merge base, the test merge GitHub built for a pull request grade, empty when it named none or none
-    was resolved, whether such a grade gave up waiting for one and graded the bare head against its event base
-    instead, its pull request number, 0 for every other grade, how many tries of its own merge resolution a
-    required-frame regrade of it has spent across passes, kept at 0 once a merge resolves, the graded dev revision a
-    promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
-    the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
-    conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
-    0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, the
-    steps of its base it leaves out, and the steps only GitHub's own run grades."""
-
-    run: str
-    repo: str
-    head: str
-    base: str
-    tier: int
-    lane: str
-    tree: str
-    grader: str
-    flags: Flags
-    outputs: dict[str, dict[str, str]]
-    skipped: list[str]
-    gates: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
-    units: dict[str, Slot] = field(default_factory=dict[str, Slot])
-    superseded: bool = False
-    conclusion: str = ""
-    posted: dict[str, list[str | None]] = field(default_factory=dict[str, list[str | None]])
-    runs: dict[str, int] = field(default_factory=dict[str, int])
-    ref: str = ""
-    manifest: str = ""
-    idle: list[str] = field(default_factory=list[str])
-    authoritative: list[str] = field(default_factory=list[str])
-    hold: int = 0
-    merge_base: str = ""
-    graded_commit: str = ""
-    merge_fallback: bool = False
-    required: list[str] = field(default_factory=list[str])
-    pull_number: int = 0
-    unmerged: int = 0
-    promotion: str = ""
-    posts_gate: bool = False
-    error: str = ""
-    refusal: str = ""
-    loading: int = 0
-    refused_checks: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
-    asked_ms: int = 0
-    started_ms: int = 0
-    timing: dict[str, int] = field(default_factory=dict[str, int])
-    left_out: list[str] = field(default_factory=list[str])
-    elsewhere: list[str] = field(default_factory=list[str])
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
@@ -728,6 +598,7 @@ def _request(data: Mapping[str, Any]) -> GradeRequest:
         promotion=str(data.get("promotion", "")),
         gate=bool(data.get("gate", False)),
         asked_ms=int(data.get("asked_ms", 0)),
+        named_base=str(data.get("named_base", "")),
     )
 
 
@@ -1205,17 +1076,20 @@ class Scheduler:
 
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
-        held head arriving again with a grade ref keeps its window and takes that ref. A request that names a pull
-        request first drops the waiting notice of its head, and a request that names none, as a signed notice does,
-        is not held while a pull request of its head waits or a grade of its head on a resolved merge is live: the
-        pull request grades that head on its merge."""
+        held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
+        that names another base, or none, replaces it, unless it is the scheduler's own regrade. A request that names a
+        pull request first drops the waiting notice of its head, and a request that names none, as a signed notice does,
+        is not held while a pull request of its head waits or a grade of its head on a resolved merge is live: the pull
+        request grades that head on its merge."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
         name = f"{request.repo}|{lane}|{int(request.tier)}"
         held = self.client.hget(WAITING, name)
         waiting = None if held is None else json.loads(held)
-        if waiting is not None and waiting["request"]["head"] == request.head:
+        held_base = "" if waiting is None else waiting["request"].get("named_base", "")
+        same_base = request.bypass_negative or request.named_base == held_base
+        if waiting is not None and waiting["request"]["head"] == request.head and same_base:
             if ref:
                 self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
             return f"holding {request.head}"
@@ -1387,8 +1261,7 @@ class Scheduler:
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
         one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
         actions: list[str] = []
-        started = 0
-        looked_at = 0
+        started = looked_at = 0
         windowed, due = self._waiting(now_ms)
         self._ahead(windowed)
         for name, raw, held, request in due:
@@ -1403,13 +1276,14 @@ class Scheduler:
                 actions.extend(self._refuse(request, held["lane"], ref, unexpanded.CutShort(cut), now_ms))
             else:
                 self.client.hset(WAITING, name, json.dumps({**held, "starts": starts + 1}))
+                began = time.monotonic()
                 try:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
                 except (FetchPending, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
                     self.client.hset(WAITING, name, mutation_build.kept(error, held, raw))
                     looked_at -= mutation_build.placeless(error)
-                    actions.append(f"holding {request.head}: {error}")
+                    actions.append(f"holding {request.head}: {error}{mutation_build.spent(error, began)}")
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
                 except HOLD_ERRORS as error:
@@ -1834,7 +1708,7 @@ class Scheduler:
         lookup = contract.CACHE_MISSES_TOTAL if verdict is None else contract.CACHE_HITS_TOTAL
         self.registry.inc(lookup, 1.0, {"cache": caches.VERDICT})
         if verdict is not None:
-            slot.outcome = PASSED if verdict.passed else FAILED
+            slot.outcome, slot.flaky = PASSED if verdict.passed else FAILED, verdict.flaky
         elif ref in carried:
             slot.job = carried[ref]
         else:
@@ -1949,7 +1823,7 @@ class Scheduler:
         stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome
-            self._remember(job, uploaded, state)
+            slot.flaky = self._remember(job, uploaded, state)
             unit_reports.keep(self.objects, state, slot, job, uploaded)
             rerun_rows.ended(self.objects, job)
 
@@ -1961,14 +1835,14 @@ class Scheduler:
             return False
         return rerun_rows.rerun(self.objects, job, self.queue.retry)
 
-    def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
+    def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
         rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
         manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
         on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
-        ones."""
+        ones. Return whether the verdict is flaky."""
         if job.outcome in UNSTORED or uploaded is None:
-            return
+            return False
         report, log = uploaded
         passed = job.outcome == PASSED
         kept = rerun_rows.kept(self.objects, job) if passed and job.attempts else []
@@ -1981,6 +1855,7 @@ class Scheduler:
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
             note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+        return flaky
 
     def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
         """Drop the head's pending jobs through drop, a queue drop or supersede, removing the kept flake rows of each
@@ -2065,89 +1940,6 @@ class Scheduler:
         return Output(title, summary, units, state.run, state.grader, page, logs, report)
 
 
-def _unobserved(check: Mapping[str, Any]) -> None:
-    """Leave a completed check unrecorded: the observer of an inbox that feeds no shadow recorder."""
-
-
-class BusInbox:
-    """Lab head events read from the bus consumer of `ci.lab.head.>`, each acknowledged once stored, or terminated."""
-
-    def __init__(
-        self,
-        consumer: Consumer,
-        batch: int = BATCH,
-        timeout_ms: int = FETCH_MS,
-        observe: Callable[[Mapping[str, Any]], object] = _unobserved,
-    ) -> None:
-        self.consumer = consumer
-        self.batch = batch
-        self.timeout_ms = timeout_ms
-        self.observe = observe
-        self.runs = gate_runs.Runs()
-        self.unconfirmed: list[Delivery] = []
-
-    def heads(self) -> list[Head]:
-        """Return heads from successive batches until a short fetch or the intake deadline. A head's lane is the lane
-        its envelope names, else its branch, else the head itself, and its ref the grade ref a lab remote notice names.
-        An envelope missing a required head field is terminated with a logged warning. Completed checks reach the
-        observer in delivery order; heads are acknowledged only by `confirm`, so a pass that ends before it stored
-        them leaves them replayable. A rerequested check keeps when its event was recorded."""
-        heads: list[Head] = []
-        self.unconfirmed = []
-        self.runs.retry()
-        deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline:
-            deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
-            for delivery in deliveries:
-                data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
-                if delivery.event.type == CHECKS:
-                    if gates := self._observe(delivery, data):
-                        heads += gates
-                        self.unconfirmed.append(delivery)
-                    continue
-                if missing := [name for name in HEAD_FIELDS if name not in data]:
-                    logging.getLogger(__name__).warning(
-                        "terminated lab head %s missing %s", delivery.event.id, ", ".join(missing)
-                    )
-                    delivery.term()
-                    continue
-                number = int(data.get("pull_number", 0))
-                sent = delivery.event.time if data["action"] == RERUN else int(data.get("sent_ms", 0))
-                event = HeadEvent(*(str(data[name]) for name in HEAD_FIELDS), pull_number=number, sent_ms=sent)
-                lane = str(data.get("lane") or data.get("branch") or event.head)
-                heads.append(Head(event, lane, str(data.get("ref") or "")))
-                self.unconfirmed.append(delivery)
-            if len(deliveries) < self.batch:
-                break
-        return heads
-
-    def confirm(self) -> None:
-        """Acknowledge the events of the heads the last call returned."""
-        for delivery in self.unconfirmed:
-            delivery.ack()
-
-    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
-        """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
-        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
-        try:
-            check = self.runs.graded(check)
-            asking = gate_heads(check, delivery.event.author)
-            self.observe(check)
-            gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
-        except FetchUnanswered as error:
-            logging.getLogger(__name__).warning("lab check %s waits: %s", delivery.event.id, error)
-            return []
-        except (FetchRefused, KeyError, TypeError) as error:
-            logging.getLogger(__name__).warning(
-                "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
-            )
-            delivery.term()
-            return []
-        if not gates:
-            delivery.ack()
-        return gates
-
-
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
     if tier >= Priority.PROMOTION:
         return ()
@@ -2212,6 +2004,9 @@ class StoredManifests:
     objects: Objects
     fetch: Fetch = field(default_factory=lambda: Background(Fetcher()))
     bases: Bases = field(default_factory=Bases)
+    search: Callable[[str, Sequence[str]], tuple[str, bytes] | None] = field(
+        default_factory=lambda: Search(Fetcher().nearest)
+    )
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
@@ -2231,6 +2026,10 @@ class StoredManifests:
                 return {**self.bases(slug, commit, partial(self._unpacked, path, packed))}
         return None
 
+    def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
+        """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
+        return packed(self.objects, self.search, _slug(repo), commits)
+
     def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
         """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
         bytes are decoded in the call, so none of them stay in memory beside their text during the parse."""
@@ -2246,16 +2045,6 @@ def note_outside(objects: Objects, repo: str, commit: str, tests: Sequence[str],
     objects.write_once(path, json.dumps(record).encode())
 
 
-def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
-    """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
-    job's lease reads it there and no store record holds it; return how many this call wrote."""
-    return sum(
-        objects.write_once(unit_path(unit.kind, unit.key, "manifest"), unit.manifest.encode())
-        for unit in units
-        if unit.manifest
-    )
-
-
 def stored_manifest(objects: Objects, unit: Unit) -> str:
     """Return the manifest a test or mutant unit's lease carries, a test unit's batch manifest or a mutant unit's
     traced test files, read from its unit key's place in the object store; empty for another kind of unit or a unit
@@ -2266,6 +2055,13 @@ def stored_manifest(objects: Objects, unit: Unit) -> str:
     if path not in objects.keys(str(PurePosixPath(path).parent) + "/"):
         return ""
     return objects.read(path).decode()
+
+
+def _unmutated(request: GradeRequest, error: Exception) -> dict[str, list[Unit]]:
+    """Print why a head is graded without mutation units and return none."""
+    cause = f"{type(error).__name__}: {git_auth.failure(error)}"
+    print(f"no mutation units for {request.head} against {request.base}: {cause}", flush=True)
+    return {}
 
 
 class MirrorExpander:
@@ -2366,10 +2162,13 @@ class MirrorExpander:
         mirror.fetch(head)
         return self._git(mirror, "merge-base", head, dev).strip()
 
-    def gate_base(self, repo: str, head: str) -> str:
-        """Return the dev revision main names as promoted, refusing a head that is no later dev commit."""
+    def gate_base(self, repo: str, head: str, named: str) -> str:
+        """Return the base a gate run named, or the dev revision main names as promoted when it named none, refusing a
+        head that is no later dev commit."""
         mirror = self._mirror(repo)
-        base = head_bases.promoted(self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main")))
+        base = named or head_bases.promoted(
+            self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main"))
+        )
         mirror.fetch(base)
         if head == base or not (self.dev_reaches(repo, head) and self.descends(repo, base, head)):
             raise ValueError(f"{head} is no dev head after the promoted revision {base}")
@@ -2479,6 +2278,10 @@ class MirrorExpander:
         else:
             merge_base, diffed = self._diffed(mirror, request, base)
         lab_inputs.require(request, grader, head if grader == request.head else base)
+        since = merge_base or request.base
+        has_tests = request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, since)
+        pulls = not (has_tests or request.promotion or request.gate)
+        pulled = self._pulled_mutation(mirror, request, head, since) if pulls else {}
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
         registry = json.loads(self._git(mirror, "show", f"{grader}:{REGISTRY.as_posix()}"))
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
@@ -2499,7 +2302,7 @@ class MirrorExpander:
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
-        if request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, merge_base or request.base):
+        if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
@@ -2510,9 +2313,8 @@ class MirrorExpander:
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
-                gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
-        elif request.tier < Priority.QUEUE and not (request.promotion or request.gate):
-            gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
+                gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
+        gates.update(pulled)
         decided = release_gate.ready(listed, gates, discovered, steps.blocked)
         posts = decided and release_gate.flagged(request, mirror.fetch, partial(self._git, mirror))
         gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
@@ -2664,23 +2466,43 @@ class MirrorExpander:
     def _pulled_mutation(
         self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str
     ) -> dict[str, list[Unit]]:
-        """Return the mutation units of a hotfix or ordinary pull request head, or none when they cannot be built
-        without waiting or failing: no dependency manifest stored on the base's first parent chain, its fetch still
-        running or unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the
-        head unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
+        """Return the mutation units of a hotfix or ordinary pull request head, or none, with the cause printed, when
+        they cannot be built: no dependency manifest on the base's first parent chain, its fetch still running or
+        unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the head
+        unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
         if (found := self.builds.found(request)) is not None:
             return found
+        if self.builds.beside and isinstance(self.manifests, StoredManifests):
+            return self.builds.prepare(request, partial(self._apart, mirror, request, head, since))
         try:
             manifest = self._manifest(mirror, request)
-        except MUTATION_BUILD_ERRORS:
-            return {}
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
 
         def build(stats: mutation_build.Stats) -> dict[str, list[Unit]]:
-            with suppress(*MUTATION_BUILD_ERRORS):
+            try:
                 return self._mutation(mirror, request, manifest, self._contents(mirror, head), since, stats)
-            return {}
+            except MUTATION_BUILD_ERRORS as error:
+                return _unmutated(request, error)
 
         return self.builds.prepare(request, build)
+
+    def _apart(
+        self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str, stats: mutation_build.Stats
+    ) -> dict[str, list[Unit]]:
+        """Return what `_pulled_mutation` describes, its manifest looked up on this thread, which waits for GitHub
+        within the search's limit, and parsed in a child."""
+        reading = request.graded_commit or request.head
+        try:
+            ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
+            held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
+            if held is None:
+                raise ValueError(f"no dependency manifest at or before {request.base}")
+            with self._checkout(mirror, reading) as root:
+                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
+        return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _keyed_plant(self, mirror: Mirror, request: GradeRequest, since: str) -> bool:
         """Whether the request is a plant pull request head with a unit keyed on the dependency manifest."""
@@ -2693,12 +2515,12 @@ class MirrorExpander:
         self, mirror: Mirror, request: GradeRequest, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str
     ) -> dict[str, list[Unit]]:
         """Return the mutation units of a plant pull request head from the manifest and file contents its test units
-        read, or none when building them raises an error that would leave any other head unexpanded, so the plant
-        keeps its test units."""
+        read, or none, with the error printed, when building them raises one that would leave any other head
+        unexpanded, so the plant keeps its test units."""
         try:
             return self._mutation(mirror, request, manifest, contents, since)
-        except MUTATION_BUILD_ERRORS:
-            return {}
+        except MUTATION_BUILD_ERRORS as error:
+            return _unmutated(request, error)
 
     @contextmanager
     def _checkout(self, mirror: Mirror, sha: str) -> Generator[Path]:
@@ -2724,17 +2546,7 @@ class MirrorExpander:
         return interaction.Group(changes, entries, pyproject)
 
     def _contents(self, mirror: Mirror, files: Mapping[str, str]) -> dict[str, bytes]:
-        """Return each file's bytes by path, read in one git cat-file batch keyed by the object ids it prints."""
-        blobs = list(dict.fromkeys(files.values()))
-        listing = "".join(f"{blob}\n" for blob in blobs).encode()
-        argv = ["git", "-C", str(mirror.store), "cat-file", "--batch"]
-        stream = io.BytesIO(subprocess.check_output(argv, input=listing))
-        found: dict[str, bytes] = {}
-        for _ in blobs:
-            name, _kind, size = stream.readline().split()
-            found[name.decode()] = stream.read(int(size))
-            stream.read(1)
-        return {path: found[blob] for path, blob in files.items()}
+        return mutation_build.contents(mirror.store, files)
 
 
 class _Unshipped(metrics.Sink):

@@ -6,10 +6,10 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import ConnectionError
 
 from scripts.routing import reservation
 from scripts.routing.master_account import MasterAccount
+from scripts.storage.errors import StoreGone
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ def test_slot_gate_keeps_all_login_slots_when_live_seats_are_unreadable(monkeypa
 
 
 @pytest.mark.feature("worker-master-slot-gate")
-@pytest.mark.parametrize("error", [OSError, ConnectionError])
+@pytest.mark.parametrize("error", [OSError, StoreGone])
 def test_slot_gate_handles_an_unreadable_login_list(monkeypatch: pytest.MonkeyPatch, error: type[Exception]) -> None:
     monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=error("unreachable")))
     assert reservation.slot_gate("claude", {}) == reservation.SlotGate("claude", frozenset())

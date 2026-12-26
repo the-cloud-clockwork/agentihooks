@@ -23,7 +23,7 @@ The gate is `tests.ledger_load.gate`. The `Ledger server load` workflow runs it:
 
 The job keys its declared inputs with the [CI result cache](ci-result-cache.md): the head paths and the base tree it runs (`hooks`, `scripts`, `profiles`, `pyproject.toml`, `tests/__init__.py`, `tests/ledger_load` at the base). When the key hits, the gate steps are skipped and the earlier green result stands. Only a passing push or dispatch saves the key.
 
-The job runs one base and head pair at the same time on its runner, with the compare mode harness: the base tree from `FETCH_HEAD` with head's `gate.py` and `memory.py`, each side on its own Redis database. Both sides run through `tests.ledger_load.memory`, which keeps the test ledger in `/dev/shm`. That folder holds 64 MB on a runner, and storing one ledger takes up to 40 MB with its write log, so each side builds its ledger on disk before the measure and copies only the finished file, about 20 MB, into it. Each side prints `memory_used_bytes`, what both sides hold there, when it stops its servers. Every ledger write waits for a disk sync, so on disk the write limit also graded the runner's disk; in memory it grades the ledger's own write path. A change that only adds disk syncs therefore does not show in this job. Both gates run with `--paired`. Every check below still fails the head gate, except the read only ledger server's CPU window. That window is graded afterwards by `tests.ledger_load.paired --graded read_busiest_cores`, which turns the job red only when the head's `read_busiest_cores` is over the absolute read budget (1.0 core) and also over the base beside it by more than the margin. With one pair, base always launched first, that ratio is the raw head over base value; order balancing applies only to compare mode's several pairs. The margin is the widest same code read ratio recorded in `tests/ledger_load/compare_same_code_pairs.json`, rounded up to the hundredth: 1.08 from the fifteen read pairs of runs 49946256183, 50200944449 and 50200957096, whose ratios ran from 0.93 to 1.06. A slow runner slows both sides, so it never turns the job red alone; a head that is slower than its base and over budget still does. The base gate's verdict does not fail the job, but a base run that prints no load measure, or no `read_busiest_cores` value, fails the grade step.
+The job runs one base and head pair at the same time on its runner, with the compare mode harness: the base tree from `FETCH_HEAD` with head's `gate.py` and `memory.py`, each side on a NATS server of its own. Both sides run through `tests.ledger_load.memory`, which keeps the test ledger in `/dev/shm`. That folder holds 64 MB on a runner, and storing one ledger takes up to 40 MB with its write log, so each side builds its ledger on disk before the measure and copies only the finished file, about 20 MB, into it. Each side prints `memory_used_bytes`, what both sides hold there, when it stops its servers. Every ledger write waits for a disk sync, so on disk the write limit also graded the runner's disk; in memory it grades the ledger's own write path. A change that only adds disk syncs therefore does not show in this job. Both gates run with `--paired`. Every check below still fails the head gate, except the read only ledger server's CPU window. That window is graded afterwards by `tests.ledger_load.paired --graded read_busiest_cores`, which turns the job red only when the head's `read_busiest_cores` is over the absolute read budget (1.0 core) and also over the base beside it by more than the margin. With one pair, base always launched first, that ratio is the raw head over base value; order balancing applies only to compare mode's several pairs. The margin is the widest same code read ratio recorded in `tests/ledger_load/compare_same_code_pairs.json`, rounded up to the hundredth: 1.08 from the fifteen read pairs of runs 49946256183, 50200944449 and 50200957096, whose ratios ran from 0.93 to 1.06. A slow runner slows both sides, so it never turns the job red alone; a head that is slower than its base and over budget still does. The base gate's verdict does not fail the job, but a base run that prints no load measure, or no `read_busiest_cores` value, fails the grade step.
 
 The gate refuses to run outside GitHub Actions:
 
@@ -31,73 +31,19 @@ The gate refuses to run outside GitHub Actions:
 the ledger load gate runs in CI only: it loads the machine for a minute and a half
 ```
 
-## Redis acquisition
+## The store of each side
 
-The `load` and `compare` jobs start Redis in a step, never as a service
-container. The runner pulls a service image from one registry before any step
-runs, so a public ECR rate limit or a `mirror.gcr.io` cache that lacks the
-image's attestation manifest failed the job at Initialize containers. The
-step pulls `public.ecr.aws/docker/library/redis:7-alpine` through
-`scripts/packaging/pull-runtime-image.sh`, which retries three times,
-alternates with `mirror.gcr.io` and pulls the amd64 manifest by digest, then
-runs it on port 6379 and waits for `redis-cli ping`.
+The `load` and `compare` jobs, and the `load` job of the `Hierarchy CPU proof`,
+run each side through `.github/scripts/on-records.sh HOME COMMAND`. It starts a
+`nats-server` of its own on a free local port, saves its address as the root bus
+of `HOME`, runs the command with `AGENTIHOOKS_HOME` set to that folder and stops
+the server when the command ends. So the base and the head never share a key, and
+nothing but the store uses the bus. `.github/actions/nats-server` installs the
+pinned server and checks its checksum. The `hierarchy` job opens no store.
 
-## Hierarchy CPU Redis acquisition
-
-The `Hierarchy CPU proof` also needs Redis before it can compare the base and
-head ledger workloads. An acquisition failure stops setup before any CPU or
-latency result exists. Treat service readiness and workload grading as separate
-results.
-
-### Delivered service image repair
-
-[Pull request 4743](https://github.com/the-cloud-clockwork/agentihooks/pull/4743)
-applied the ledger load registry repair from
-[pull request 4680](https://github.com/the-cloud-clockwork/agentihooks/pull/4680)
-to the hierarchy workflow. It replaced
-`mirror.gcr.io/library/redis:7-alpine` with
-`public.ecr.aws/docker/library/redis:7-alpine`. Existing image pull retries
-remained unchanged; the repair added no retry loop or setting.
-
-This is the historical service configuration delivered by that change, not
-the current hierarchy setup:
-
-```yaml
-services:
-  redis:
-    image: public.ecr.aws/docker/library/redis:7-alpine
-    ports:
-      - 6379:6379
-    options: >-
-      --health-cmd "redis-cli ping"
-      --health-interval 2s
-      --health-retries 15
-```
-
-The fifteen health retries check container readiness after acquisition. They
-do not retry an image download. The registry replacement preserved the port,
-health check, runner selection and workload assertions.
-
-### Current setup and usage
-
-The current hierarchy workflow starts `redis-server` directly on each probe
-runner instead of pulling a service image. If Redis is already installed, it
-prints its version and skips package acquisition. Otherwise it uses the Ubuntu
-archive source with apt `Acquire::Retries=5` to refresh indexes and install
-`redis-server`. An incomplete index refresh emits a warning; installation must
-still succeed. This apt setting belongs to the later native setup, not the
-service image repair.
-
-Both hierarchy and load probe jobs start Redis with persistence disabled:
-
-```bash
-redis-server --port 6379 --save '' --appendonly no --daemonize yes
-```
-
-They require `redis-cli -p 6379 ping` to return `PONG`, trying up to thirty
-times with one second between attempts, then fail if Redis is not ready.
-Cleanup runs `redis-cli -p 6379 shutdown nosave`. There is no workflow input
-for the Redis image, port or retry counts; those settings live in the workflow.
+Both sides share one environment, installed from the head. When the base still
+needs a package the head dropped, `.github/scripts/base-only-deps.sh` installs
+it at the version the base's lock pins.
 
 Run the proof in CI on the branch to be measured, then inspect its setup and
 grading steps:
@@ -113,24 +59,13 @@ no base, hierarchy uses the merge base with `dev`; load uses its pinned baseline
 Use an explicit base when reproducing a historical comparison. Do not run the
 load proof on the shared development host.
 
-### Acquisition evidence and troubleshooting
+### Troubleshooting
 
 | Observation | Meaning and action |
 |---|---|
-| Historical `Initialize containers` fails with missing attestation blobs | Acquisition failed before the workload. Read the image name and pull errors; changing health retries cannot repair missing registry blobs. |
-| Current `Start Redis on this runner` fails during apt installation | Read the archive and package errors. This setup no longer acquires a Redis container image. |
-| Redis starts but the ping loop fails | Check the startup error and port availability on the CI runner before interpreting workload results. |
-| Redis is ready but the comparison fails | Inspect the measured CPU, latency or response differences. Successful acquisition alone does not pass the workflow. |
-
-The [ledger promotion failure](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39206814774/job/117913406677)
-exhausted three pulls of the Google mirror image in about fifty seconds. It
-established exposure to the same image, not an observed hierarchy failure count.
-The [hierarchy proof on the repaired head](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39229149347/job/117988597865)
-initialized Redis from public ECR in six seconds with zero image pull failures.
-Its response identity and CPU per read check passed, but its paired write latency
-and CPU comparison failed. This proves the acquisition repair on that head;
-it does not establish a fully green hierarchy workflow or a measured reduction
-in hierarchy image pull failures across a time window.
+| `Install the pinned nats server` fails | The download or its checksum failed. Read that step; nothing was measured. |
+| `nats-server did not listen within 10 seconds` | The step prints the server's log above this line. Nothing was measured. |
+| The server is ready but the comparison fails | Inspect the measured CPU, latency or response differences. |
 
 ## Swarm smoke Redis acquisition
 

@@ -2,10 +2,11 @@ import ast
 import fnmatch
 import functools
 import hashlib
+import itertools
 import json
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,6 +31,7 @@ PHASE = "Mutation stats phase:"
 SAVE_SECONDS = 90.0
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
+Collect = Callable[[list[str]], list[dict[str, Any]]]
 
 
 def phase_took(name: str, seconds: float) -> None:
@@ -450,40 +452,63 @@ def save_stats(
     return len(paths)
 
 
+def failed(results: list[dict[str, Any]]) -> bool:
+    return any(result["status"] != 0 for result in results)
+
+
+def in_turn(collect: Collect, batches: list[list[str]]) -> Iterator[tuple[int, list[dict[str, Any]]]]:
+    """Collect each batch after the one before and give its index and results, up to the first red one."""
+    for index, paths in enumerate(batches):
+        results = collect(paths)
+        yield index, results
+        if failed(results):
+            return
+
+
+@dataclass(frozen=True)
+class Batches:
+    """How missing files are collected: all in one batch without a size, and by run, which gives the index and the
+    results of each batch when it ends, in any order, and starts none after a red one. The saves of all batches
+    together keep to seconds, or to SAVE_SECONDS without it."""
+
+    size: int | None = None
+    run: Callable[[Collect, list[list[str]]], Iterator[tuple[int, list[dict[str, Any]]]]] = in_turn
+    seconds: float | None = None
+
+
 def collect_batches(
-    inputs: StatsInputs,
-    stored: "StoredStats",
-    missing: list[str],
-    collect: Callable[[list[str]], list[dict[str, Any]]],
-    batch: int | None,
+    inputs: StatsInputs, stored: "StoredStats", missing: list[str], collect: Collect, batches: Batches
 ) -> list[dict[str, Any]]:
-    """Collect the missing files batch by batch, all in one without a batch size, and store each batch once it ended
-    green; the saves of all batches together keep to SAVE_SECONDS."""
+    """Collect the missing files batch by batch, store each batch that ended green, also beside a red one, and return
+    the results in file order."""
     from scripts.ci_mutation.stats_dependencies import cap
 
-    fresh: list[dict[str, Any]] = []
-    tracing = saving = 0.0
+    limit = SAVE_SECONDS if batches.seconds is None else batches.seconds
+    chosen = [list(paths) for paths in itertools.batched(missing, batches.size or max(len(missing), 1))]
+    fresh: dict[int, list[dict[str, Any]]] = {}
+    saving = 0.0
     saved = 0
-    size = batch or max(len(missing), 1)
-    for start in range(0, len(missing), size):
-        paths = missing[start : start + size]
+    late = red = False
+    begun = time.monotonic()
+    for index, results in batches.run(collect, chosen):
+        fresh[index] = results
+        if failed(results):
+            red = True
+            continue
         started = time.monotonic()
-        results = collect(paths)
-        tracing += time.monotonic() - started
-        if any(result["status"] != 0 for result in results):
-            phase_took("test run", tracing)
-            raise SystemExit(1)
-        started = time.monotonic()
-        if saved == start:
-            saved += save_stats(inputs, stored, paths, results, SAVE_SECONDS - saving)
+        if not late:
+            count = save_stats(inputs, stored, chosen[index], results, limit - saving)
+            saved += count
+            late = count < len(chosen[index])
         saving += time.monotonic() - started
-        fresh += results
-    phase_took("test run", tracing)
+    phase_took("test run", time.monotonic() - begun - saving)
+    if red:
+        raise SystemExit(1)
     if saved < len(missing):
-        report(f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {saved} of {len(missing)} entries")
+        report(f"Mutation stats cache: save stopped at {limit:.0f} s after {saved} of {len(missing)} entries")
     cap(stored.folder)
     phase_took("cache save", saving)
-    return fresh
+    return [result for index in sorted(fresh) for result in fresh[index]]
 
 
 def collect_cached_stats(
@@ -492,8 +517,8 @@ def collect_cached_stats(
     changes: dict,
     files: list[str],
     options: list[str],
-    collect: Callable[[list[str]], list[dict]],
-    batch: int | None = None,
+    collect: Collect,
+    batches: Batches = Batches(),
 ) -> list[dict]:
     from scripts.ci_mutation.stats_dependencies import StoredStats
 
@@ -531,7 +556,7 @@ def collect_cached_stats(
     if stored.misses:
         report(f"Mutation stats cache: misses {encode(stored.misses)}; changed inputs {stored.changed.most_common(5)}")
     phase("cache graph", started)
-    fresh = collect_batches(inputs, stored, missing, collect, batch)
+    fresh = collect_batches(inputs, stored, missing, collect, batches)
     return reused + [
         {name: value for name, value in result.items() if name not in ("files", "modules")} for result in fresh
     ]

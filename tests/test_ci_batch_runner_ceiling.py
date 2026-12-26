@@ -42,7 +42,14 @@ def test_equal_ceilings_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     agentihooks = _agentihooks(tmp_path, "WORKERS = 4\nsettings.BATCH_RUNNERS = 9\nBATCH_RUNNERS = 40\n")
     status, lines = _run(capsys, agentihooks, _antoncore(tmp_path, 40))
     assert status == 0
-    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS and antoncore {ceiling.BATCH_VALUES} maxRunners are both 40."]
+    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 40 fits antoncore {ceiling.BATCH_VALUES} maxRunners 40."]
+
+
+@pytest.mark.feature("mutation-planner-batch-runner-pool")
+def test_a_planner_below_the_chart_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    status, lines = _run(capsys, _agentihooks(tmp_path, "BATCH_RUNNERS = 12\n"), _antoncore(tmp_path, 13))
+    assert status == 0
+    assert lines == [f"{ceiling.PLANNER} BATCH_RUNNERS 12 fits antoncore {ceiling.BATCH_VALUES} maxRunners 13."]
 
 
 @pytest.mark.parametrize("missing", ["--agentihooks", "--antoncore"])
@@ -54,14 +61,17 @@ def test_both_checkouts_are_required(tmp_path: Path, missing: str) -> None:
     assert exit_info.value.code == 2
 
 
+@pytest.mark.feature("mutation-planner-batch-runner-pool")
 @pytest.mark.parametrize(("ours", "theirs"), [(41, 40), (40, 39)])
-def test_a_planted_mismatch_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str], ours: int, theirs: int) -> None:
+def test_a_planner_above_the_chart_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ours: int, theirs: int
+) -> None:
     agentihooks = _agentihooks(tmp_path, f"BATCH_RUNNERS = {ours}\n")
     status, lines = _run(capsys, agentihooks, _antoncore(tmp_path, theirs))
     assert status == 1
     assert lines == [
         f"::error::{ceiling.PLANNER} BATCH_RUNNERS is {ours} but antoncore {ceiling.BATCH_VALUES} maxRunners is"
-        f" {theirs}; change them together."
+        f" {theirs}; the planner may not ask for more runners than the chart gives."
     ]
 
 

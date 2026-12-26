@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_gate_workflow.py::test_the_collect_job_reads_the_pull_request_reviews_on_the_app_token_for_the_approval_hold[fail]": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, the approval hold of a retired test and its read of the reviews among them."
+  }
+}

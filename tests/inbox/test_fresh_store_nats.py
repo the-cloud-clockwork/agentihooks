@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from scripts.events.config import BusConfig
+from scripts.events.config import ON_REDIS, BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, ON_REDIS, StoreClient, open_records
+from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient, open_records
 from scripts.inbox.record_store import Answering
 from tests.events.nats_server import running
 
@@ -55,11 +55,11 @@ def plain(url: str) -> Answering:
 
 @pytest.mark.feature("stack-starts-on-records")
 def test_the_first_process_makes_the_buckets_and_opens_the_gate(fresh: str) -> None:
-    client = StoreClient(None, open_records)
+    client = StoreClient(open_records)
     client.set("agentihooks:swarm:first", "kept")
     seen = plain(fresh)
     assert seen.get(GATE).value == ON_RECORDS.encode()
-    assert StoreClient(None, lambda: seen).get("agentihooks:swarm:first") == "kept"
+    assert StoreClient(lambda: seen).get("agentihooks:swarm:first") == "kept"
 
 
 @pytest.mark.feature("stack-starts-on-records")

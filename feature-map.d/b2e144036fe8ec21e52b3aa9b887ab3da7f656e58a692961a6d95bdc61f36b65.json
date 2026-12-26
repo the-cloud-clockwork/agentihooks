@@ -2,7 +2,7 @@
   "id": "dev-push-red-round-tells-its-landers",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-short-set-red",
-  "behaviour": "While a Dev push round runs and once it ends red, the swarm reads the logs of its failed jobs and sends each error the last finished round did not hold, once, to the live agents whose landings of the round changed the file it names, else to those that changed a module the failure text names, else to every live lander of the round. The master hears of an error when a landing that can have caused it has no live agent or names no task. A job whose log stays unreadable for three passes is told by its name. A job that names no error and ended on a network outage is told to nobody.",
+  "behaviour": "While a Dev push round runs and once it ends red, the swarm reads the logs of its failed jobs and sends each error the last finished round did not hold, once, to the live agents whose landings since the last green round changed the file it names, else to those that changed a file, docs pages included, the failure text names, else to every live lander since then. A failed test that points at no landing since the last green round is looked for since the last of four green rounds that ran it, as their selection logs list. The notice lists every landing of that range, the ones an error points at first, landings of cancelled and red rounds included. A cancelled round alone is told to nobody. The master hears of an error when a landing that can have caused it has no live agent or names no task. A job whose log stays unreadable for three passes is told by its name. A job that names no error and ended on a network outage is told to nobody.",
   "seam": "scripts.swarm.dev_push_watch.refresh, called by the promotion refresh step of the tick",
   "tests": [
     "tests/swarm/test_dev_push_watch.py::test_the_lander_of_the_file_hears_of_a_type_error_while_the_round_still_runs",
@@ -18,6 +18,15 @@
     "tests/swarm/test_dev_push_watch.py::test_a_job_that_ended_on_a_network_outage_blames_no_landing",
     "tests/swarm/test_dev_push_watch.py::test_a_log_unreadable_three_times_is_told_by_job_name",
     "tests/swarm/test_dev_push_watch.py::test_a_round_with_many_failed_jobs_is_read_over_several_passes",
-    "tests/swarm/test_fresh_checks.py::test_the_red_round_check_fails_once_the_watch_reads_no_type_error"
+    "tests/swarm/test_dev_push_watch.py::test_the_lander_of_a_page_in_a_cancelled_round_hears_of_the_red_round_after_it",
+    "tests/swarm/test_dev_push_watch.py::test_a_landing_behind_a_red_round_hears_of_an_error_that_round_did_not_show",
+    "tests/swarm/test_dev_push_watch.py::test_a_landing_behind_a_green_round_that_did_not_run_the_test_hears_of_it",
+    "tests/swarm/test_dev_push_watch.py::test_the_search_ends_at_a_green_round_that_ran_the_test_or_hides_its_selection",
+    "tests/swarm/test_dev_push_watch.py::test_a_test_no_green_round_ran_is_looked_for_in_a_few_rounds_only",
+    "tests/swarm/test_dev_push_watch.py::test_a_cancelled_round_alone_tells_nobody",
+    "tests/swarm/test_fresh_checks.py::test_the_red_round_check_fails_once_the_watch_reads_no_type_error",
+    "tests/swarm/test_red_round_blame_check.py::test_the_registered_check_sees_the_landing_of_the_cancelled_round_named_first",
+    "tests/swarm/test_red_round_blame_check.py::test_the_registered_check_fails_once_only_the_newest_green_round_is_asked",
+    "tests/swarm/test_dev_push_watch.py::test_each_failed_test_is_looked_for_since_the_green_round_that_ran_its_own_file"
   ]
 }

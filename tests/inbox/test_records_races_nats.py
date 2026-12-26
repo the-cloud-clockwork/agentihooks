@@ -18,7 +18,7 @@ from scripts.events.factory import open_bus
 from scripts.events.nats_payload import KV_HEADER_BUDGET
 from scripts.inbox import record_client, record_sweep
 from scripts.inbox import records as records_module
-from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
+from scripts.inbox.record_client import GATE, ON_RECORDS, Script, StoreClient, step
 from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import STEP, STEPS_KEPT, Record
@@ -50,7 +50,7 @@ def gate(records: Answering, side: str) -> None:
 @pytest.fixture
 def client(records: Answering) -> StoreClient:
     gate(records, ON_RECORDS)
-    return StoreClient(None, lambda: records)
+    return StoreClient(lambda: records)
 
 
 class Quiet:
@@ -163,7 +163,7 @@ def test_a_claim_of_one_field_is_told_as_stored_though_others_changed_the_shared
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, held: int
 ) -> None:
     client.hset("claims", mapping={f"task-{number}": "1" for number in range(held)})
-    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+    other = StoreClient(lambda: Answering(records.bus, records.bucket))
 
     def change() -> None:
         for number in range(4):
@@ -179,7 +179,7 @@ def test_a_claim_that_was_never_stored_is_told_as_failed_though_another_wrote_th
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client.hset("claims", "task", "1")
-    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+    other = StoreClient(lambda: Answering(records.bus, records.bucket))
     lose_the_answer(records, monkeypatch, False, lambda: other.hsetnx("claims", "mine", "1"))
     with pytest.raises(StoreSilent):
         client.hsetnx("claims", "mine", "1")
@@ -305,7 +305,7 @@ def test_a_lagging_server_is_not_believed(
 
     monkeypatch.setattr(records, "_together", lagging)
     assert set(client.mget(keys)) == {"old"} and set(client.hgetall("big").values()) == {"old"}
-    other = StoreClient(None, lambda: records)
+    other = StoreClient(lambda: records)
     assert set(other.hgetall("big").values()) == {"old"}
     client.hset("big", mapping={f"f{number}": "between" for number in range(600)})
     assert set(other.hgetall("big").values()) == {"between"}
@@ -346,26 +346,20 @@ def test_nats_down_at_the_start_is_a_store_error() -> None:
         raise NoServersError
 
     with pytest.raises(StoreGone):
-        StoreClient(None, down).get("a")
+        StoreClient(down).get("a")
 
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_listener_fails_once_the_keys_moved(records: Answering, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(record_client, "MEMO_S", 0.0)
-    client = StoreClient(Quiet(), lambda: records)
-    listener = client.pubsub()
-    assert listener.get_message(timeout=0) is None
-    gate(records, HELD)
-    assert listener.get_message(timeout=0) is None
     gate(records, ON_RECORDS)
-    with pytest.raises(StoreGone, match="subscribe again"):
-        listener.get_message(timeout=0)
+    client = StoreClient(lambda: records)
     again = client.pubsub()
     again.subscribe("bell")
     client.publish("bell", "eng-1@sw")
     assert [again.get_message(timeout=5)["type"] for _ in range(2)] == ["subscribe", "message"]
-    gate(records, ON_REDIS)
-    with pytest.raises(StoreGone, match="subscribe again"):
+    gate(records, "redis")
+    with pytest.raises(StoreGone, match="says redis"):
         next(again.listen())
     again.close()
 
@@ -415,10 +409,10 @@ def test_a_long_wait_ends_soon_after_the_keys_moved(client: StoreClient, records
     listener = client.pubsub()
     listener.subscribe("bell")
     assert listener.get_message(timeout=5)["type"] == "subscribe"
-    mover = threading.Timer(1.0, lambda: gate(records, ON_REDIS))
+    mover = threading.Timer(1.0, lambda: gate(records, "redis"))
     mover.start()
     begun = time.monotonic()
-    with pytest.raises(StoreGone, match="moved"):
+    with pytest.raises(StoreGone, match="says redis"):
         listener.get_message(timeout=45)
     assert time.monotonic() - begun < 20
     mover.join()

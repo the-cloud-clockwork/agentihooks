@@ -445,8 +445,6 @@ def test_the_real_static_jobs_leave_only_their_setup_and_record_fetch_steps_with
             "Install the comment gate grammars",
             "Check out the base revision",
             "Check out the protected grader",
-            "Cancel remaining pull request jobs after Lint check",
-            "Cancel remaining pull request jobs after Format check",
         ],
         "type-gate": [
             "Install dependencies",
@@ -459,6 +457,7 @@ def test_the_real_static_jobs_leave_only_their_setup_and_record_fetch_steps_with
             "Use the test environment",
             "Check out the base revision",
             "Fetch the base suite count recorded on dev",
+            "Install what only the base still needs",
         ],
     }
 
@@ -1026,7 +1025,7 @@ def _real_gates() -> dict[str, StaticGate]:
 
 
 @pytest.mark.feature("lab-static-semgrep-scan-worker-gates")
-def test_the_real_coordinator_keeps_the_own_rules_gate_offline_with_its_plant_and_excludes_only_the_baseline() -> None:
+def test_the_real_coordinator_keeps_both_scan_gates_in_the_lab_with_their_plants() -> None:
     gates = _real_gates()
     own = gates["semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"]
     baseline = gates["semgrep/scan/fail-on-findings-new-against-the-base"]
@@ -1037,11 +1036,15 @@ def test_the_real_coordinator_keeps_the_own_rules_gate_offline_with_its_plant_an
         (),
         False,
     )
-    assert own.name not in excluded
-    assert (ROOT / "tests/ci_lab/plants" / f"{own.name.replace('/', '.')}.json").is_file()
-    assert (baseline.run, baseline.rewrites_tree) == (f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline', True)
+    assert (baseline.run, baseline.missing, baseline.rewrites_tree) == (
+        f'bash "$RUNNER_TEMP/grader/{COORDINATOR}" baseline',
+        (),
+        True,
+    )
     assert [producer.id for producer in baseline.producers] == ["baseline"]
-    assert baseline.name in excluded
+    for gate in (own, baseline):
+        assert gate.name not in excluded
+        assert (ROOT / "tests/ci_lab/plants" / f"{gate.name.replace('/', '.')}.json").is_file()
 
 
 @pytest.mark.feature("lab-static-semgrep-scan-worker-gates")

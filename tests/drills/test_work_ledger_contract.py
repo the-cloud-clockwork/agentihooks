@@ -135,7 +135,6 @@ def test_live_capture_uses_configured_clients_and_closes_them_on_failures(url: s
     if failure == "snapshot":
         observed.side_effect = RuntimeError("snapshot failed")
     with (
-        patch("redis.Redis.from_url", side_effect=AssertionError("own Redis construction")),
         patch.object(work_ledger.importlib, "import_module") as load,
         patch.object(work_ledger.BusConfig, "from_environ", return_value=config),
         patch.object(work_ledger.store, "redis_client", return_value=client) as opening,

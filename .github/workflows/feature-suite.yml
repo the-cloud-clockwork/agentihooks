@@ -17,7 +17,6 @@ jobs:
     timeout-minutes: 20
     env:
       AGENTIHOOKS_FEATURE_SUITE: "1"
-      AGENTIHOOKS_SWARM_REDIS_URL: redis://127.0.0.1:6380/0
       AGENTIHOOKS_SWARM_DATABASE_URL: postgresql://postgres@127.0.0.1:5434/ledger
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +38,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
         with:
           path: ${{ runner.temp }}/feature-service-images
-          key: feature-service-images-redis-7-alpine-postgres-16-v1
+          key: feature-service-images-postgres-16-v1
 
       - name: Load the saved service images
         id: load
@@ -52,10 +51,9 @@ jobs:
         env:
           PULL_RETRY_SECONDS: "60"
         run: |
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7-alpine
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/postgres:16
           mkdir -p "$RUNNER_TEMP/feature-service-images"
-          docker save -o "$RUNNER_TEMP/feature-service-images/images.tar" public.ecr.aws/docker/library/redis:7-alpine public.ecr.aws/docker/library/postgres:16
+          docker save -o "$RUNNER_TEMP/feature-service-images/images.tar" public.ecr.aws/docker/library/postgres:16
 
       - name: Save the service images for later runs
         if: steps.key.outputs.hit != 'true' && steps.service-images.outputs.cache-hit != 'true'
@@ -64,14 +62,12 @@ jobs:
         timeout-minutes: 5
         with:
           path: ${{ runner.temp }}/feature-service-images
-          key: feature-service-images-redis-7-alpine-postgres-16-v1
+          key: feature-service-images-postgres-16-v1
 
-      - name: Start Redis and Postgres from the local images
+      - name: Start Postgres from the local image
         if: steps.key.outputs.hit != 'true'
         run: |
-          docker run --pull never --rm -d --name "feature-redis-$GITHUB_RUN_ID" -p 127.0.0.1:6380:6379 public.ecr.aws/docker/library/redis:7-alpine
           docker run --pull never --rm -d --name "feature-postgres-$GITHUB_RUN_ID" -p 127.0.0.1:5434:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=ledger public.ecr.aws/docker/library/postgres:16
-          timeout 30 bash -c "until docker exec feature-redis-$GITHUB_RUN_ID redis-cli ping; do sleep 1; done"
           timeout 60 bash -c "until docker exec feature-postgres-$GITHUB_RUN_ID pg_isready -h 127.0.0.1 -p 5432 -d ledger; do sleep 1; done"
 
       - uses: actions/setup-python@v5
@@ -93,21 +89,25 @@ jobs:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
 
+      - name: Install the pinned nats server
+        if: steps.key.outputs.hit != 'true'
+        timeout-minutes: 3
+        uses: ./.github/actions/nats-server
+
       - name: Run the feature suite against the services
         if: steps.key.outputs.hit != 'true'
         run: |
-          python -m pytest tests/features --confcutdir=tests/features -m feature -n 0 -v -rs --tb=long --basetemp="$RUNNER_TEMP/feature-suite" --junitxml="$RUNNER_TEMP/feature-suite.xml"
+          bash .github/scripts/on-records.sh "$RUNNER_TEMP/feature-home" python -m pytest tests/features --confcutdir=tests/features -m feature -n 0 -v -rs --tb=long --basetemp="$RUNNER_TEMP/feature-suite" --junitxml="$RUNNER_TEMP/feature-suite.xml"
 
       - name: Print the service, ledger server and scripted agent logs
         if: steps.key.outputs.hit != 'true' && failure()
         run: |
           docker logs --tail 100 "feature-postgres-$GITHUB_RUN_ID" || true
-          docker logs --tail 50 "feature-redis-$GITHUB_RUN_ID" || true
           find "$RUNNER_TEMP/feature-suite" -name '*.log' -print -exec tail -n 200 {} \;
 
       - name: Stop the services
         if: always() && steps.key.outputs.hit != 'true'
-        run: docker rm -f "feature-redis-$GITHUB_RUN_ID" "feature-postgres-$GITHUB_RUN_ID" || true
+        run: docker rm -f "feature-postgres-$GITHUB_RUN_ID" || true
       - name: Save the passed input key
         if: steps.key.outputs.hit == 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: ./.github/actions/input-key/save

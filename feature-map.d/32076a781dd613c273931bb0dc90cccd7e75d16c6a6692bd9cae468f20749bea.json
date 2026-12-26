@@ -2,12 +2,13 @@
   "id": "lab-check-lists-failed-units",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-failure-diagnostics",
-  "behaviour": "A completed lab check run's summary counts its failed, lost and passed units and names every failed or lost unit by its whole key with a link to its stored report, or to a record of the outcome, worker and leases of a unit that stored no verdict. Lines past the summary limit give way to one link to a page holding all of them. The scheduler's metrics port answers those reports, logs, records and pages with secrets redacted, and no other stored object.",
+  "behaviour": "A completed lab check run's summary counts its failed, lost and passed units and names every failed or lost unit by its whole key with a link to its stored report, or to a record of the outcome, worker and leases of a unit that stored no verdict. It names a unit that passed only on its retry the same way, graded now or read from the store. Lines past the summary limit give way to one link to a page holding all of them. The scheduler's metrics port answers those reports, logs, records and pages with secrets redacted, and no other stored object.",
   "seam": "scripts.ci_lab.scheduler.Scheduler posting a completed check run, scripts.ci_lab.checks.render and an HTTP GET on scripts.ci_lab.metrics.serve",
   "tests": [
     "tests/ci_lab/test_unit_reports.py::test_a_red_check_counts_its_units_and_links_each_failed_or_lost_one_to_a_stored_report",
     "tests/ci_lab/test_unit_reports.py::test_a_unit_whose_job_vanished_or_uploaded_nothing_links_a_record_of_it",
     "tests/ci_lab/test_unit_reports.py::test_a_green_check_counts_its_units_and_lists_none",
+    "tests/ci_lab/test_unit_reports.py::test_a_green_check_names_each_unit_that_passed_only_on_its_retry_and_links_its_report",
     "tests/ci_lab/test_unit_reports.py::test_a_listing_over_the_limit_keeps_whole_lines_and_links_a_page_of_every_unit",
     "tests/ci_lab/test_unit_reports.py::test_only_unit_reports_logs_and_records_are_served_and_their_secrets_are_redacted",
     "tests/ci_lab/test_unit_reports.py::test_report_links_name_the_metrics_port_of_the_lab_url_s_host"

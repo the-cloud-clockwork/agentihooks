@@ -1334,7 +1334,7 @@ def test_a_backoff_pause_renews_before_it_sleeps(rig, monkeypatch):
 
 
 def test_a_failed_start_before_ownership_retries_without_a_lease_renewal(rig, monkeypatch):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     original = rig.pump.dispatcher.own
     own = Mock(side_effect=[RedisConnectionError("redis unavailable"), original])
@@ -1514,7 +1514,7 @@ def test_the_pump_renews_its_inbox_lease_before_the_default_lease_expires():
 
 
 def contended(target, rounds, before=lambda: None):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     calls = []
 
@@ -1522,7 +1522,7 @@ def contended(target, rounds, before=lambda: None):
         calls.append(args)
         before()
         if len(calls) <= rounds * MOVE_ATTEMPTS:
-            raise WatchError("a watched key changed")
+            raise Changed("a watched key changed")
         return target(*args)
 
     return body
@@ -1619,9 +1619,9 @@ def test_contention_recording_an_acceptance_leaves_the_delivery_unknown_and_the_
         if target == "accepted":
             accepting.append(delivery_id)
             if len(accepting) <= MOVE_ATTEMPTS:
-                from redis.exceptions import WatchError
+                from scripts.storage.errors import Changed
 
-                raise WatchError("a watched key changed")
+                raise Changed("a watched key changed")
         return advance(pipe, delivery_id, owner, states, target)
 
     monkeypatch.setattr(rig.pump.receipts, "_advance", contended_accept)

@@ -13,6 +13,12 @@ from typing import Any
 
 from scripts.packaging.failover_evidence import SCENARIOS, EvidenceError, crons, grade, inventory
 
+FAULTS = ("local-path", "stale-lease", "missing-receipt", "fixture-live", "missing-duty")
+PORT = 4222
+STORES = (
+    f"for port in $(seq {PORT} {PORT + len(SCENARIOS) + len(FAULTS)}); do "
+    'nats-server --jetstream --port "$port" --store_dir "/tmp/$port" & done; wait'
+)
 HALTED = Event()
 
 
@@ -23,8 +29,8 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 class Drill:
-    def __init__(self, network: str, image: str, database: int, fault: str = "") -> None:
-        self.network, self.image, self.database, self.fault = network, image, database, fault
+    def __init__(self, network: str, image: str, case: int, fault: str = "") -> None:
+        self.network, self.image, self.case, self.fault = network, image, case, fault
         self.containers: list[str] = []
         self.steps: list[str] = []
 
@@ -41,7 +47,13 @@ class Drill:
             "--label",
             f"agentihooks.failover={self.network}",
             "-e",
-            f"FAILOVER_REDIS=redis://redis:6379/{self.database}",
+            "AGENTIHOOKS_BUS=nats",
+            "-e",
+            f"AGENTIHOOKS_BUS_URL=nats://nats:{PORT + self.case}",
+            "-e",
+            "AGENTIHOOKS_SWARM_STORE=records",
+            "-e",
+            "AGENTIHOOKS_SWARM_STORE_CREATE=1",
             "-e",
             f"FAILOVER_FAULT={self.fault}",
             "--entrypoint",
@@ -242,7 +254,7 @@ class Drill:
                 docker("rm", "-f", "-v", container, check=False)
 
 
-def fault_run(network: str, image: str, database: int, fault: str) -> dict[str, str]:
+def fault_run(network: str, image: str, case: int, fault: str) -> dict[str, str]:
     expected = {
         "local-path": "/workstation/payload.py",
         "stale-lease": "scheduler lost its dispatch lock",
@@ -251,7 +263,7 @@ def fault_run(network: str, image: str, database: int, fault: str) -> dict[str, 
         "missing-duty": "missing, duplicate or unknown inventory row",
     }[fault]
     try:
-        Drill(network, image, database, fault).run("scheduler-death")
+        Drill(network, image, case, fault).run("scheduler-death")
     except (RuntimeError, EvidenceError) as error:
         if expected not in str(error):
             raise
@@ -289,25 +301,14 @@ def start_services(name: str, image: str) -> None:
     docker(
         *common,
         "--label",
-        "agentihooks.failover.service=redis",
-        "--network-alias",
-        "redis",
-        "--entrypoint",
-        "redis-server",
-        "mirror.gcr.io/library/redis:7",
-        "--save",
-        "",
-        "--appendonly",
-        "no",
-    )
-    docker(
-        *common,
-        "--label",
         "agentihooks.failover.service=nats",
         "--network-alias",
         "nats",
+        "--entrypoint",
+        "sh",
         "mirror.gcr.io/library/nats:2.15.1-alpine",
-        "--jetstream",
+        "-c",
+        STORES,
     )
     cluster = docker(
         *common,
@@ -334,9 +335,13 @@ def start_services(name: str, image: str) -> None:
         "-e",
         "SWARM_ALLOWED_HOSTS=cluster:8765",
         "-e",
-        "AGENTIHOOKS_SWARM_REDIS_URL=redis://redis:6379/0",
+        "AGENTIHOOKS_BUS=nats",
         "-e",
-        "AGENTIHOOKS_BUS_URL=nats://nats:4222",
+        f"AGENTIHOOKS_BUS_URL=nats://nats:{PORT}",
+        "-e",
+        "AGENTIHOOKS_SWARM_STORE=records",
+        "-e",
+        "AGENTIHOOKS_SWARM_STORE_CREATE=1",
         "--entrypoint",
         "python",
         image,
@@ -345,21 +350,6 @@ def start_services(name: str, image: str) -> None:
     )
     deadline = time.monotonic() + 30
     while True:
-        ready = docker(
-            "run",
-            "--rm",
-            "--network",
-            name,
-            "--label",
-            f"agentihooks.failover={name}",
-            "--entrypoint",
-            "redis-cli",
-            "mirror.gcr.io/library/redis:7",
-            "-h",
-            "redis",
-            "ping",
-            check=False,
-        )
         running = docker("inspect", "--format", "{{.State.Running}}", cluster.stdout.strip()).stdout.strip()
         if running != "true":
             logs = docker("logs", cluster.stdout.strip(), check=False)
@@ -378,7 +368,7 @@ def start_services(name: str, image: str) -> None:
             "import urllib.request; urllib.request.urlopen('http://cluster:8765/healthz', timeout=2).read()",
             check=False,
         )
-        if ready.stdout.strip() == "PONG" and probe.returncode == 0:
+        if probe.returncode == 0:
             return
         if time.monotonic() >= deadline:
             logs = docker("logs", cluster.stdout.strip(), check=False)
@@ -387,13 +377,12 @@ def start_services(name: str, image: str) -> None:
 
 
 def suite(name: str, image: str, output: Path) -> None:
-    faults = ("local-path", "stale-lease", "missing-receipt", "fixture-live", "missing-duty")
-    with ThreadPoolExecutor(max_workers=len(SCENARIOS) + len(faults)) as pool:
+    with ThreadPoolExecutor(max_workers=len(SCENARIOS) + len(FAULTS)) as pool:
         clean = {
             scenario: pool.submit(Drill(name, image, index).run, scenario)
             for index, scenario in enumerate(SCENARIOS, 1)
         }
-        planted = {fault: pool.submit(fault_run, name, image, index, fault) for index, fault in enumerate(faults, 6)}
+        planted = {fault: pool.submit(fault_run, name, image, index, fault) for index, fault in enumerate(FAULTS, 6)}
         errors: list[str] = []
         for scenario, future in {**clean, **planted}.items():
             try:

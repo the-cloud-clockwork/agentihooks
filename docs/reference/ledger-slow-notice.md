@@ -8,11 +8,12 @@ nav_order: 47
 
 Each swarm timer pass times one ledger read and one ledger write. The write is
 an estimate with the slots, the CI minutes and the CI lab's last reading, so
-the page keeps its Lab row. When two passes in a row are slow or fail, the
-swarm raises the ledger slow alert. Its notice names the passes that decided
-it, the ledger server's CPU and age, and the newest change on `dev` with how
-many minutes ago it merged, so the master can tell whether a recent merge is a
-likely cause.
+the page keeps its Lab row. It names no focus, and the ledger keeps the Doctor
+phase and the watched focus of the last full estimate. When two passes in a row
+are slow or fail, the swarm raises the ledger slow alert. Its notice names the
+passes that decided it, the ledger server's CPU and age, and the newest change
+on `dev` with how many minutes ago it merged, so the master can tell whether a
+recent merge is a likely cause.
 
 The age of that newest change is taken from the pull request merge time, not
 from the commit date. A merge queue squash commit carries the time the merge

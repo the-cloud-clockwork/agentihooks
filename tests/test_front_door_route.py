@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts import init_agent, master_logins, openbao_kv
+from scripts import aicode_tokens, init_agent, master_logins, openbao_kv
 from scripts import master_claude_login as login
+from scripts.claude_config import ROUTE_FOLDER
 from scripts.routing import claude_ai, native_login
 
 
@@ -34,7 +35,7 @@ def test_launch_check_command_matches_the_launch_function(capsys):
 
 
 @pytest.mark.parametrize(
-    "profile,name", [("engineer", "master 1 · rig"), ("master", "master 2 · rig"), ("master", "master-123")]
+    "profile,name", [("engineer", "master 1 · rig"), ("engineer", "master 2 · rig"), ("master", "slave@a1b2c3-0002")]
 )
 def test_other_launches_keep_their_route(profile, name):
     from scripts import front_door_route
@@ -82,13 +83,13 @@ def test_front_door_reclaims_dead_holders_and_uses_shared_login(shared_login, mo
     monkeypatch.setattr(claude_ai.os, "execvpe", lambda binary, argv, env: executed.append((argv, env)))
     claude_ai.launch_claude("claude", ["--name", "master 1 · rig"], shared_login, "")
     argv, env = executed[0]
-    assert env["CLAUDE_CONFIG_DIR"] == str(login.home(1))
+    linked = login.hooks_config.AGENTIHOOKS_HOME / ROUTE_FOLDER / aicode_tokens.slug("master@successor") / "claude"
+    assert env["CLAUDE_CONFIG_DIR"] == str(linked)
+    assert env[claude_ai.STORE] == str(login.home(1))
     assert login.holders(login.root(1)) == {"master@successor": os.getpid()}
     assert login._read(login.root(1) / login.OWNER)["holders"] == {"master@successor": os.getpid()}
     assert not any(key.startswith(("AH_CC_TOKEN_", "CLAUDE_CODE_OAUTH_TOKEN")) for key in env)
-    assert json.loads((Path(env["CLAUDE_CONFIG_DIR"]) / login.CONFIG).read_text())[login.ACCOUNT] == {
-        "emailAddress": "one@example.com"
-    }
+    assert json.loads((linked / login.CONFIG).read_text())[login.ACCOUNT] == {"emailAddress": "one@example.com"}
     assert argv[-2:] == ["--name", "master 1 · rig"]
 
 
@@ -139,13 +140,16 @@ def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, 
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
     target = tmp_path / "two"
-    child = {"CLAUDE_CONFIG_DIR": str(target), "AH_ROUTE_INTERACTIVE_two": "1"}
+    linked = tmp_path / "linked"
+    base_child = {"CLAUDE_CONFIG_DIR": str(linked), "AH_ROUTE_INTERACTIVE_two": "1"}
+    child = {**base_child, claude_ai.STORE: str(target)}
     prepare = Mock(return_value=(target, "two"))
-    build = Mock(return_value=child)
+    build = Mock(return_value=base_child)
     authenticate = Mock(side_effect=native_login.LoginError("expired login") if expired else None)
     release = Mock()
     monkeypatch.setattr(login, "prepare", prepare)
     monkeypatch.setattr(login, "child", build)
+    monkeypatch.setattr(claude_ai, "_home", lambda *_: linked)
     monkeypatch.setattr(native_login, "check", authenticate)
     monkeypatch.setattr(native_login, "rejected", lambda *_: False)
     monkeypatch.setattr(login, "release", release)
@@ -161,7 +165,7 @@ def test_front_login_checks_the_claim_and_releases_it_on_auth_failure(tmp_path, 
         assert claude_ai._front(environ, tmp_path) == (child, "two", 2)
         release.assert_not_called()
     prepare.assert_called_once_with(environ, tmp_path)
-    build.assert_called_once_with(environ, target, "two")
+    build.assert_called_once_with(environ, linked, "two")
     authenticate.assert_called_once_with(child, "two")
 
 
@@ -170,11 +174,15 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_pa
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
     target = tmp_path / "two"
-    child = {"CLAUDE_CONFIG_DIR": str(target)}
+    linked = tmp_path / "linked"
+    base_child = {"CLAUDE_CONFIG_DIR": str(linked)}
     probed = Mock(return_value=True)
     release = Mock()
     monkeypatch.setattr(login, "prepare", lambda *_: (target, "two"))
-    monkeypatch.setattr(login, "child", lambda *_: child)
+    monkeypatch.setattr(login, "child", lambda *_: base_child)
+    monkeypatch.setattr(claude_ai, "_home", lambda *_: linked)
+    monkeypatch.setattr(login, "numbers", lambda: [1, 2])
+    monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", probed)
     monkeypatch.setattr(login, "release", release)
@@ -182,7 +190,7 @@ def test_front_login_refuses_a_revoked_login_that_passes_the_local_status(tmp_pa
     with pytest.raises(login.LoginRefused) as refused:
         claude_ai._front(environ, tmp_path)
     assert str(refused.value) == native_login.EXPIRED
-    probed.assert_called_once_with(child, "two")
+    probed.assert_called_once_with({**base_child, claude_ai.STORE: str(target)}, "two")
     release.assert_called_once_with(target, environ)
 
 
@@ -195,7 +203,12 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
     refused, kept = tmp_path / "one", tmp_path / "two"
-    children = {"one": {"CLAUDE_CONFIG_DIR": str(refused)}, "two": {"CLAUDE_CONFIG_DIR": str(kept)}}
+    linked = {"one": tmp_path / "linked-one", "two": tmp_path / "linked-two"}
+    bases = {"one": {"CLAUDE_CONFIG_DIR": str(linked["one"])}, "two": {"CLAUDE_CONFIG_DIR": str(linked["two"])}}
+    children = {
+        "one": {**bases["one"], claude_ai.STORE: str(refused)},
+        "two": {**bases["two"], claude_ai.STORE: str(kept)},
+    }
 
     def check(child: dict[str, str], found: str) -> dict[str, object]:
         if found == "one" and not revoked:
@@ -203,10 +216,11 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
         return dict(native_login.PROOF)
 
     moved = Mock(return_value=(kept, "two"))
-    build = Mock(side_effect=lambda environ, target, found: children[found])
+    build = Mock(side_effect=lambda environ, target, found: bases[found])
     release = Mock()
     monkeypatch.setattr(login, "prepare", lambda *_: (refused, "one"))
     monkeypatch.setattr(login, "child", build)
+    monkeypatch.setattr(claude_ai, "_home", lambda environ, number: {1: linked["one"], 2: linked["two"]}[number])
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(native_login, "rejected", lambda child, found: revoked and found == "one")
     monkeypatch.setattr(login, "move", moved)
@@ -215,7 +229,7 @@ def test_front_login_moves_a_refused_claim_to_the_next_stored_login(
     monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
     assert claude_ai._front(environ, tmp_path) == (children["two"], "two", 2)
     moved.assert_called_once_with(environ, tmp_path, refused)
-    assert build.call_args_list == [call(environ, refused, "one"), call(environ, kept, "two")]
+    assert build.call_args_list == [call(environ, linked["one"], "one"), call(environ, linked["two"], "two")]
     release.assert_not_called()
 
 
@@ -227,9 +241,13 @@ def test_front_login_keeps_an_unchecked_claim_off_the_failed_list_and_refuses(
 
     environ = {"AGENTIHOOKS_AGENT_NAME": "master@next"}
     target = tmp_path / "one"
+    linked = tmp_path / "linked"
     moved, release = Mock(return_value=(tmp_path / "two", "two")), Mock()
     monkeypatch.setattr(login, "prepare", lambda *_: (target, "one"))
-    monkeypatch.setattr(login, "child", lambda *_: {"CLAUDE_CONFIG_DIR": str(target)})
+    monkeypatch.setattr(login, "child", lambda *_: {"CLAUDE_CONFIG_DIR": str(linked)})
+    monkeypatch.setattr(claude_ai, "_home", lambda *_: linked)
+    monkeypatch.setattr(login, "numbers", lambda: [1, 2])
+    monkeypatch.setattr(login, "home", lambda number: tmp_path / {1: "one", 2: "two"}[number])
     monkeypatch.setattr(native_login, "check", Mock(side_effect=native_login.LoginError(native_login.UNAVAILABLE)))
     monkeypatch.setattr(login, "move", moved)
     monkeypatch.setattr(login, "release", release)
@@ -246,7 +264,7 @@ def test_front_launch_classifies_the_title_after_other_flags(monkeypatch, named)
 
     from scripts import install
 
-    environ = {"AGENTIHOOKS_PROFILE": "master"}
+    environ = {"AGENTIHOOKS_PROFILE": "master", "AGENTIHOOKS_AGENT_NAME": "master@next"}
     args = ["--model", "opus", *(["--name", "master 1 · rig"] if named else [])]
     front = Mock(return_value=(environ, "shared", 2))
     standalone = Mock(return_value=(environ, "standalone", 1))

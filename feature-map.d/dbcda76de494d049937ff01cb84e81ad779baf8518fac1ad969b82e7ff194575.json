@@ -1,0 +1,16 @@
+{
+  "id": "new-stores-start-with-three-copies",
+  "origin": "inventory",
+  "behaviour": "On a cluster of NATS servers a state store named in AGENTIHOOKS_BUS_COPIED_STORES is created with three copies, so the restart of the server that leads it does not stop it and loses no entry: the inbox of each swarm by the name inbox, a plain bucket by its own name. A store that exists keeps the copies it holds and its messages, whatever the list says, and every stream that is not listed is created at AGENTIHOOKS_BUS_REPLICAS. Two processes that create a store at the same time with different lists both open it, as the first one made it. The list is empty by default. A higher replica count holds for a listed store too. A copy between stores creates a missing listed bucket the same way, and a proof swarm never inherits the list. The fresh session check new-stores-three-copies plays the three cases, a missing listed store, an existing one and an empty list, on a stand in server.",
+  "seam": "scripts.events.config.BusConfig.copied and counts, scripts.events.nats_replicas.create, observed through scripts.events.nats.open_bus, its scoped state stores and scripts.events.state_copy.NatsTarget.write on a three server cluster, and scripts.feature_checks.new_store_copies.held",
+  "tests": [
+    "tests/events/test_nats_replicas.py::test_a_listed_store_is_created_with_three_copies_and_every_other_stream_with_one",
+    "tests/events/test_nats_replicas.py::test_a_listed_store_that_exists_keeps_its_one_copy_and_its_messages",
+    "tests/events/test_nats_replicas.py::test_a_copy_into_a_listed_store_that_is_missing_creates_it_with_three_copies",
+    "tests/events/test_nats_replicas.py::test_a_new_inbox_goes_on_with_every_entry_when_the_server_that_led_it_stops",
+    "tests/events/test_nats_replicas.py::test_no_store_is_listed_by_default_and_a_higher_replica_count_holds_for_a_listed_one",
+    "tests/events/test_nats_state.py::test_a_listed_inbox_another_process_made_with_one_copy_meanwhile_is_opened_as_it_is",
+    "tests/swarm/test_new_store_copies_check.py::test_the_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_new_store_copies_check.py::test_the_check_fails_once_the_feature_is_broken"
+  ]
+}

@@ -23,7 +23,7 @@ def test_wait_accepts_a_live_agent_as_the_member_hive_env_names_now(env, monkeyp
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "before",
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(store_module, "_pinged", lambda redis, url: store.redis)
+    monkeypatch.setattr(store_module, "_pooled_client", lambda pid: store.redis)
     monkeypatch.setattr(cli, "connect", store_module.connect)
     monkeypatch.setattr(cli, "now_ms", lambda: 1_000)
 

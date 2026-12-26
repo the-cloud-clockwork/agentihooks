@@ -1,6 +1,3 @@
-import socket
-import threading
-
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -14,7 +11,7 @@ def store():
 
 
 def closing_pipelines(store, monkeypatch, closes):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     real = store.redis.pipeline
     sizes = []
@@ -54,7 +51,7 @@ def test_a_listing_reads_again_after_the_server_closes_the_connection(store, mon
 
 
 def test_a_second_close_on_the_same_batch_is_raised(store, monkeypatch):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     store.send("alice", "bob", "hi")
     sizes = closing_pipelines(store, monkeypatch, closes=2)
@@ -67,66 +64,6 @@ def test_an_empty_read_opens_no_pipeline(store, monkeypatch):
     sizes = closing_pipelines(store, monkeypatch, closes=0)
     assert store._rows([]) == []
     assert sizes == []
-
-
-class ClosingServer:
-    def __init__(self):
-        self.listener = socket.create_server(("127.0.0.1", 0))
-        self.listener.settimeout(5)
-        self.port = self.listener.getsockname()[1]
-        self.connections = []
-        self.thread = threading.Thread(target=self.serve, daemon=True)
-        self.thread.start()
-
-    def serve(self):
-        while True:
-            try:
-                conn, _ = self.listener.accept()
-            except OSError:
-                return
-            conn.settimeout(5)
-            self.connections.append(conn)
-            try:
-                self.answer(conn, closing=len(self.connections) == 1)
-            except OSError:
-                pass
-            finally:
-                conn.close()
-
-    def answer(self, conn, closing):
-        reader = conn.makefile("rb")
-        while True:
-            header = reader.readline()
-            if not header:
-                return
-            words = []
-            for _ in range(int(header[1:])):
-                size = int(reader.readline()[1:])
-                words.append(reader.read(size + 2)[:size])
-            if words[0].upper() == b"HGETALL":
-                if closing:
-                    return
-                conn.sendall(b"*2\r\n$4\r\ntext\r\n$4\r\nback\r\n")
-            else:
-                conn.sendall(b"+OK\r\n")
-
-    def close(self):
-        self.listener.close()
-        self.thread.join(5)
-
-
-def test_a_batch_is_read_again_on_a_new_connection_after_a_real_server_close():
-    import redis
-
-    server = ClosingServer()
-    try:
-        store = InboxStore(
-            redis.Redis(host="127.0.0.1", port=server.port, protocol=2, decode_responses=True, socket_timeout=5)
-        )
-        assert store._rows(["one", "two"]) == [{"text": "back"}, {"text": "back"}]
-        assert len(server.connections) == 2
-    finally:
-        server.close()
 
 
 def seeded_history(store: InboxStore, address: str, count: int) -> list[str]:
@@ -148,7 +85,7 @@ def seeded_history(store: InboxStore, address: str, count: int) -> list[str]:
 def young_connections(store: InboxStore, monkeypatch: pytest.MonkeyPatch, first: int) -> list[tuple[int, bool]]:
     """Make store's Redis behave like the swarm Redis load balancer path: a new connection resets any pipeline above
     first commands, and each pipeline it answers doubles what it may carry next; a reset starts a new connection."""
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     real = store.redis.pipeline
     allowance = [first]

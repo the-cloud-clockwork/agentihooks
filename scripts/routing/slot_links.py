@@ -1,4 +1,4 @@
-"""The config folder of a claude ai slot: its own login files, and a link to every entry of the folder it reads."""
+"""The config folder of a session on a stored login: its own account file, and a link to every entry of the folder it reads."""
 
 import json
 import os
@@ -89,9 +89,6 @@ def build(folder: Path, source: Path, account_file: Mapping[str, object]) -> Pat
     for entry in source.iterdir():
         if not _own(entry.name) and entry.name not in (*SHARED, PLANS):
             (staging / entry.name).symlink_to(entry.absolute())
-    grant = target / login.CREDENTIALS
-    if grant.is_file() and not grant.is_symlink():
-        _private(staging / login.CREDENTIALS, grant.read_text())
     _private(staging / login.CONFIG, json.dumps(dict(account_file)))
     evidence = {**_read(source / binding.FILE), "home": str(target.resolve()), binding.SOURCE: str(source)}
     (staging / binding.FILE).write_text(json.dumps(evidence) + "\n")

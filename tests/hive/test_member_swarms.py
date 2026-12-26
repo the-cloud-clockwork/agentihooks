@@ -381,7 +381,7 @@ def test_an_unknown_credential_is_left_to_the_refresh_refusal(admin):
 
 
 def test_the_member_lookup_reports_a_redis_failure(admin, monkeypatch):
-    from redis.exceptions import ConnectionError as Unreachable
+    from scripts.storage.errors import StoreGone as Unreachable
 
     def refuse(*args):
         raise Unreachable("down")
@@ -413,6 +413,7 @@ def test_hive_scope_backfills_from_the_cli(monkeypatch, capsys):
     monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
     monkeypatch.setenv(nats_grant.SIGNER_ENV, SIGNER)
+    monkeypatch.setattr(cli, "_sign_for_records", lambda: None)
     monkeypatch.setattr(cli, "redis_client", lambda: "redis")
     monkeypatch.setattr(member_swarms, "backfill", lambda *args, **kwargs: seen.append(args) or "wrote")
     assert cli.main(["scope", "--swarm", "rig", "--swarm", "second"]) == 0

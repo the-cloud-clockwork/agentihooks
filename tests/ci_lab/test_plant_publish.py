@@ -80,6 +80,7 @@ class GitHub:
                 git(
                     self.root,
                     "update-index",
+                    "--add",
                     "--cacheinfo",
                     f"{entry['mode']},{entry['sha']},{entry['path']}",
                     environ=environ,
@@ -127,7 +128,7 @@ def test_rest_publication_preserves_exact_trees_and_commit_identity(root: Path) 
     original = git(root, "rev-parse", "HEAD")
     for head in (pair.green, pair.red):
         plant_publish.publish(root, pair, head, REPOSITORY, api)
-        assert git(root, "rev-parse", f"{PLANT_PREFIX}lint-{pair.base}") == head
+        assert git(root, "rev-parse", plant_publish.branch(pair, head)) == head
     assert git(root, "rev-parse", f"{pair.green}^{{tree}}") == git(root, "rev-parse", f"{pair.base}^{{tree}}")
     assert git(root, "rev-parse", f"{pair.red}^") == pair.green
     assert git(root, "show", f"{pair.red}:sample.py") == "after = 'café'"
@@ -135,7 +136,7 @@ def test_rest_publication_preserves_exact_trees_and_commit_identity(root: Path) 
     assert git(root, "rev-parse", "HEAD") == original
     assert git(root, "status", "--porcelain") == ""
     assert [body["message"] for _, path, body in api.calls if path.endswith("/commits") and body] == [
-        "CI lab lint twin\n",
+        "CI lab clean twin\n",
         "CI lab lint plant\n",
     ]
 
@@ -162,7 +163,9 @@ def test_rest_rejects_an_unexpected_object_identity_before_moving_the_ref(root: 
     api.corrupt = resource
     with pytest.raises(ValueError, match="identity"):
         plant_publish.publish(root, pair, pair.red, REPOSITORY, api)
-    assert git(root, "rev-parse", f"{PLANT_PREFIX}lint-{pair.base}") == (pair.red if resource == "refs" else pair.green)
+    listed = git(root, "for-each-ref", "--format=%(objectname)", f"{PLANT_PREFIX}lint-{pair.base}")
+    assert listed == (pair.red if resource == "refs" else "")
+    assert git(root, "rev-parse", plant_publish.branch(pair, pair.green)) == pair.green
 
 
 @pytest.mark.parametrize("head", ["green", "red"])
@@ -170,7 +173,7 @@ def test_rest_rejects_an_unexpected_object_identity_before_moving_the_ref(root: 
 def test_rest_rejects_a_divergent_ref_without_writing_objects(root: Path, head: str) -> None:
     pair = plant_proofs.prepare(root, "lint", "HEAD")
     api = GitHub(root)
-    git(root, "update-ref", f"{PLANT_PREFIX}lint-{pair.base}", pair.base)
+    git(root, "update-ref", plant_publish.branch(pair, getattr(pair, head)), pair.base)
     with pytest.raises(ValueError, match="divergent"):
         plant_publish.publish(root, pair, getattr(pair, head), REPOSITORY, api)
     assert len(api.calls) == 1 and api.calls[0][0] == "GET"

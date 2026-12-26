@@ -1,6 +1,6 @@
 import pytest
-from redis.exceptions import ConnectionError
 
+from scripts.storage.errors import StoreGone
 from scripts.swarm import cli, outage
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_tick import FakeRuntime, tasks
@@ -33,10 +33,10 @@ def test_a_tick_records_redis_failure_and_recovery_before_its_work(store, tmp_pa
     with monkeypatch.context() as broken:
 
         def unavailable():
-            raise ConnectionError("unreachable")
+            raise StoreGone("unreachable")
 
         broken.setattr(store.redis, "ping", unavailable)
-        assert cli.run_tick(store, "sw", tasks(), FakeRuntime()) == ["Redis ping check failed: ConnectionError"]
+        assert cli.run_tick(store, "sw", tasks(), FakeRuntime()) == ["Redis ping check failed: StoreGone"]
     assert outage.read("sw")["redis"]["started_at"] == 1000
     monkeypatch.setattr(cli, "now_ms", lambda: 2000)
     cli.run_tick(store, "sw", tasks(), FakeRuntime())
@@ -61,10 +61,10 @@ def test_a_redis_failure_during_a_tick_is_recorded_without_raising(store, tmp_pa
     monkeypatch.setattr(outage, "HOME", tmp_path)
 
     def unavailable(*args):
-        raise ConnectionError("lost connection")
+        raise StoreGone("lost connection")
 
     monkeypatch.setattr(lease, "acquire", unavailable)
-    assert cli.run_tick(store, "sw", tasks(), FakeRuntime()) == ["Redis operation failed: ConnectionError"]
+    assert cli.run_tick(store, "sw", tasks(), FakeRuntime()) == ["Redis operation failed: StoreGone"]
     assert outage.open_records("sw")[0]["kind"] == "redis"
 
 
@@ -75,9 +75,9 @@ def test_scheduled_tick_exits_cleanly_if_redis_drops_before_swarm_discovery(stor
     monkeypatch.setattr(cli.timer, "installed_refusal", lambda: None)
 
     def unavailable():
-        raise ConnectionError("lost connection during discovery")
+        raise StoreGone("lost connection during discovery")
 
     monkeypatch.setattr(store, "slugs", unavailable)
     assert cli.main(["tick"]) == 0
     assert outage.open_records("sw")[0]["kind"] == "redis"
-    assert "Redis operation failed: ConnectionError" in capsys.readouterr().out
+    assert "Redis operation failed: StoreGone" in capsys.readouterr().out

@@ -9,9 +9,22 @@ runs:
     - uses: actions/checkout@v4
       with:
         ref: ${{ github.sha }}
+    - name: Key the graded commit
+      id: key
+      uses: ./.github/actions/input-key
+      with:
+        job: tick-pattern-tree
+        environment: commit=${{ github.sha }}
     - uses: actions/setup-python@v5
+      if: steps.key.outputs.hit != 'true'
       with:
         python-version: "3.12"
     - name: Compare the whole tree tick pattern with its allowlist
+      if: steps.key.outputs.hit != 'true'
       shell: bash -e {0}
       run: python -m scripts.tick_pattern --tree
+    - name: Save the passed input key
+      if: steps.key.outputs.hit == 'false' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      uses: ./.github/actions/input-key/save
+      with:
+        key: ${{ steps.key.outputs.key }}

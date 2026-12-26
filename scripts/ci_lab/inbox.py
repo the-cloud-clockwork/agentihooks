@@ -1,0 +1,128 @@
+"""The event inbox of the CI lab scheduler: the heads of `ci.lab.head.>` read from the bus, each acknowledged once the
+scheduler stored it."""
+
+import logging
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any, Protocol, cast
+
+from scripts.ci_lab import gate_runs
+from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
+from scripts.events.bus import Consumer, Delivery
+
+__all__ = ["BATCH", "FETCH_MS", "BusInbox", "Head", "Inbox"]
+
+LOGGER_NAME = "scripts.ci_lab.scheduler"
+HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
+CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
+BATCH = 50
+FETCH_MS = 100
+INTAKE_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class Head:
+    """One head the inbox read: its event, its lane, the branch whose newer head supersedes it, the grade ref a lab
+    remote push wrote it to, empty for a head GitHub delivered, and when the event of a gate head was recorded."""
+
+    event: HeadEvent
+    lane: str
+    ref: str = ""
+    asked_ms: int = field(default=0, compare=False)
+
+
+class Inbox(Protocol):
+    """Where new heads come from."""
+
+    def heads(self) -> list[Head]:
+        """Return the heads that arrived since the last call."""
+        ...
+
+    def confirm(self) -> None:
+        """Take the heads of the last call as stored."""
+        ...
+
+
+def _unobserved(check: Mapping[str, Any]) -> None:
+    """Leave a completed check unrecorded: the observer of an inbox that feeds no shadow recorder."""
+
+
+class BusInbox:
+    """Lab head events read from the bus consumer of `ci.lab.head.>`, each acknowledged once stored, or terminated."""
+
+    def __init__(
+        self,
+        consumer: Consumer,
+        batch: int = BATCH,
+        timeout_ms: int = FETCH_MS,
+        observe: Callable[[Mapping[str, Any]], object] = _unobserved,
+    ) -> None:
+        self.consumer = consumer
+        self.batch = batch
+        self.timeout_ms = timeout_ms
+        self.observe = observe
+        self.runs = gate_runs.Runs()
+        self.unconfirmed: list[Delivery] = []
+
+    def heads(self) -> list[Head]:
+        """Return heads from successive batches until a short fetch or the intake deadline. A head's lane is the lane
+        its envelope names, else its branch, else the head itself, and its ref the grade ref a lab remote notice names.
+        An envelope missing a required head field is terminated with a logged warning. Completed checks reach the
+        observer in delivery order; heads are acknowledged only by `confirm`, so a pass that ends before it stored
+        them leaves them replayable. A rerequested check keeps when its event was recorded."""
+        heads: list[Head] = []
+        self.unconfirmed = []
+        self.runs.retry()
+        deadline = time.monotonic() + INTAKE_SECONDS
+        while time.monotonic() < deadline:
+            deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
+            for delivery in deliveries:
+                data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
+                if delivery.event.type == CHECKS:
+                    if gates := self._observe(delivery, data):
+                        heads += gates
+                        self.unconfirmed.append(delivery)
+                    continue
+                if missing := [name for name in HEAD_FIELDS if name not in data]:
+                    logging.getLogger(LOGGER_NAME).warning(
+                        "terminated lab head %s missing %s", delivery.event.id, ", ".join(missing)
+                    )
+                    delivery.term()
+                    continue
+                number = int(data.get("pull_number", 0))
+                sent = delivery.event.time if data["action"] == RERUN else int(data.get("sent_ms", 0))
+                event = HeadEvent(*(str(data[name]) for name in HEAD_FIELDS), pull_number=number, sent_ms=sent)
+                lane = str(data.get("lane") or data.get("branch") or event.head)
+                heads.append(Head(event, lane, str(data.get("ref") or "")))
+                self.unconfirmed.append(delivery)
+            if len(deliveries) < self.batch:
+                break
+        return heads
+
+    def confirm(self) -> None:
+        """Acknowledge the events of the heads the last call returned."""
+        for delivery in self.unconfirmed:
+            delivery.ack()
+
+    def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
+        """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
+        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
+        try:
+            check = self.runs.graded(check)
+            asking = gate_heads(check, delivery.event.author)
+            self.observe(check)
+            gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
+        except FetchUnanswered as error:
+            logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)
+            return []
+        except (FetchRefused, KeyError, TypeError) as error:
+            logging.getLogger(LOGGER_NAME).warning(
+                "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
+            )
+            delivery.term()
+            return []
+        if not gates:
+            delivery.ack()
+        return gates

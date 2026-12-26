@@ -10,7 +10,6 @@ import pytest
 from hooks.context import broadcast
 
 AGENT_PID = 2**22 + 7
-SEEN = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
 
 
 def _init_answers(pid: int, signal: int) -> None:
@@ -18,8 +17,12 @@ def _init_answers(pid: int, signal: int) -> None:
         raise ProcessLookupError(pid)
 
 
+def _seen() -> str:
+    return (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+
+
 def _record(pid: int, status: str, namespace: str) -> dict[str, object]:
-    return {"status": status, "pid": pid, "process_namespace": namespace, "last_seen": SEEN}
+    return {"status": status, "pid": pid, "process_namespace": namespace, "last_seen": _seen()}
 
 
 @pytest.fixture()
@@ -48,12 +51,13 @@ def test_a_registration_naming_process_one_is_not_stored(registry: Path) -> None
 
 @pytest.mark.feature("session-registry-refuses-process-one")
 def test_the_heartbeat_retires_records_naming_process_one(registry: Path) -> None:
+    seen = _seen()
     broadcast._save_sessions(
         {
-            "init-local": _record(1, "alive", "here"),
+            "init-local": {**_record(1, "alive", "here"), "last_seen": seen},
             "init-handed-off": _record(1, "handed_off", "here"),
             "init-suspect": _record(1, "suspect", "here"),
-            "init-statusless": {"pid": 1, "process_namespace": "here", "last_seen": SEEN},
+            "init-statusless": {"pid": 1, "process_namespace": "here", "last_seen": seen},
             "init-foreign": _record(1, "alive", "there"),
             "init-closed": _record(1, "closed", "here"),
             "agent": _record(AGENT_PID, "alive", "here"),
@@ -74,7 +78,7 @@ def test_the_heartbeat_retires_records_naming_process_one(registry: Path) -> Non
     }
     assert summary["flipped_dead"] == 5
     assert summary["alive"] == 1
-    assert sessions["init-local"]["last_seen"] == SEEN
+    assert sessions["init-local"]["last_seen"] == seen
 
 
 @pytest.mark.feature("session-registry-refuses-process-one")

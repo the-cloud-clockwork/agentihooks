@@ -1,4 +1,4 @@
-"""One hook process reaches Redis through one short timeout client; gate shims share a few seconds of gate config."""
+"""One hook process reaches the store through one client with short waits; gate shims share a few seconds of gate config."""
 
 import hashlib
 import json
@@ -8,45 +8,45 @@ from typing import Any
 import pytest
 
 from scripts.gates import modes
-from scripts.swarm import hook_redis
+from scripts.storage.errors import LoginRefused, StoreSilent
+from scripts.swarm import hook_process, hook_redis
 from scripts.swarm.hook_redis import client as hook_client
+from tests.store_double import StoreDouble, StoreServer
 
 ENV = {
     "AGENTIHOOKS_SWARM": "demo",
     "AGENTIHOOKS_AGENT_NAME": "bob",
+    "AGENTIHOOKS_SWARM_STORE": "records",
     "AGENTIHOOKS_SWARM_REDIS_URL": "redis://127.0.0.1:6399/0",
 }
 
 
-class Counted:
-    """A Redis client that counts its pings and hands every other call to the wrapped client."""
+class Counted(StoreDouble):
+    """A store client that counts the pings asked of it, and none a pipeline of it sends."""
 
-    def __init__(self, inner: Any, pings: list[int]) -> None:
-        self.inner, self.pings = inner, pings
+    def __init__(self, server: StoreServer, pings: list[int]) -> None:
+        super().__init__(server)
+        self.pings = pings
 
     def ping(self) -> Any:
         self.pings.append(1)
-        return self.inner.ping()
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.inner, name)
+        return super().ping()
 
 
-class Slow:
-    """A Redis client whose ping times out, as a Redis that answers slowly does."""
+class Refusing:
+    """A store client whose ping raises the given error."""
 
-    def __init__(self, pings: list[int]) -> None:
-        self.pings = pings
+    def __init__(self, error: Exception, pings: list[int]) -> None:
+        self.error, self.pings = error, pings
 
     def ping(self) -> None:
-        import redis
-
         self.pings.append(1)
-        raise redis.TimeoutError("Timeout reading from socket")
+        raise self.error
 
 
 @pytest.fixture
-def built(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+def built(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """Every client this process opened."""
     monkeypatch.setattr(hook_redis, "client", hook_client)
     monkeypatch.setattr(hook_redis, "_clients", {})
     monkeypatch.setattr(modes, "CACHE_S", 5.0)
@@ -59,28 +59,25 @@ def pings() -> list[int]:
 
 
 @pytest.fixture
-def fake(monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]], pings: list[int]) -> Any:
-    import redis
-
+def fake(monkeypatch: pytest.MonkeyPatch, built: list[Any], pings: list[int]) -> Any:
     from scripts.swarm.store import RedisStore, SwarmConfig
-    from tests.store_double import StoreDouble, StoreServer
 
     server = StoreServer()
     inner = StoreDouble(server)
     RedisStore(inner).create(SwarmConfig("demo", "/repo", max_eng=1, max_ci=0))
     RedisStore(inner).update("demo", gates={"watch": "off"})
 
-    def from_url(url: str, **kwargs: Any) -> Counted:
-        built.append({"url": url, **kwargs})
-        return Counted(StoreDouble(server), pings)
+    def follow() -> Counted:
+        built.append(Counted(server, pings))
+        return built[-1]
 
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(hook_process, "follow", follow)
     return inner
 
 
 @pytest.mark.feature("hook-redis-reuse")
-def test_one_hook_process_builds_one_redis_client_and_pings_it_once(
-    fake: Any, built: list[dict[str, Any]], pings: list[int]
+def test_one_hook_process_opens_one_store_client_and_pings_it_once(
+    fake: Any, built: list[Any], pings: list[int]
 ) -> None:
     from hooks.context import inbox_delivery, swarm_heartbeat
 
@@ -93,62 +90,43 @@ def test_one_hook_process_builds_one_redis_client_and_pings_it_once(
     assert modes.swarm_gates("demo", dict(ENV)) == {"watch": "off"}
     assert len(built) == 1
     assert len(pings) == 1
-    assert built[0]["url"] == ENV["AGENTIHOOKS_SWARM_REDIS_URL"]
 
 
 @pytest.mark.feature("hooks-follow-the-records")
-def test_the_default_hook_client_keeps_the_raw_redis_identity(fake: Any) -> None:
+def test_the_hook_client_is_the_one_the_process_opened(fake: Any, built: list[Any]) -> None:
     first = hook_client(dict(ENV))
-    assert isinstance(first, Counted)
+    assert first is built[0]
     assert hook_client(dict(ENV)) is first
 
 
 @pytest.mark.feature("hook-redis-reuse")
-def test_the_hook_client_uses_short_timeouts(fake: Any, built: list[dict[str, Any]]) -> None:
-    hook_redis.client(dict(ENV))
-    assert 0 < built[0]["socket_connect_timeout"] <= 1
-    assert 0 < built[0]["socket_timeout"] <= 1
-    assert built[0]["decode_responses"] is True
-
-
-@pytest.mark.feature("hook-redis-reuse")
-def test_a_refused_password_is_kept_for_the_process(
-    monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]]
+def test_a_refused_login_is_kept_for_the_process(
+    monkeypatch: pytest.MonkeyPatch, built: list[Any], pings: list[int]
 ) -> None:
-    import redis
+    def follow() -> Refusing:
+        built.append(Refusing(LoginRefused("the login was refused"), pings))
+        return built[-1]
 
-    class Refused:
-        """A Redis client whose password the server refuses."""
-
-        def ping(self) -> None:
-            raise redis.AuthenticationError("WRONGPASS")
-
-    def from_url(url: str, **kwargs: Any) -> Refused:
-        built.append({"url": url, **kwargs})
-        return Refused()
-
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(hook_process, "follow", follow)
     for _ in range(2):
-        with pytest.raises(redis.AuthenticationError):
+        with pytest.raises(LoginRefused):
             hook_redis.client(dict(ENV))
-    assert len(built) == 1
+    assert (len(built), len(pings)) == (1, 1)
 
 
 @pytest.mark.feature("hook-redis-reuse")
-def test_a_slow_redis_costs_the_short_timeout_once_per_process(
-    monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]], pings: list[int]
+def test_a_slow_store_costs_the_short_wait_once_per_process(
+    monkeypatch: pytest.MonkeyPatch, built: list[Any], pings: list[int]
 ) -> None:
-    import redis
-
     from hooks.context import inbox_delivery, swarm_heartbeat
 
-    def from_url(url: str, **kwargs: Any) -> Slow:
-        built.append(kwargs)
-        return Slow(pings)
+    def follow() -> Refusing:
+        built.append(Refusing(StoreSilent("no answer in time"), pings))
+        return built[-1]
 
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(hook_process, "follow", follow)
     for _ in range(2):
-        with pytest.raises(redis.TimeoutError):
+        with pytest.raises(StoreSilent):
             swarm_heartbeat.beat("working", dict(ENV))
         assert inbox_delivery.pending_context("s1", dict(ENV)) == ""
     assert modes.swarm_gates("demo", dict(ENV)) is None
@@ -156,8 +134,8 @@ def test_a_slow_redis_costs_the_short_timeout_once_per_process(
 
 
 @pytest.mark.feature("hook-redis-reuse")
-def test_gate_shims_inside_the_cache_window_do_not_reach_redis(
-    fake: Any, built: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+def test_gate_shims_inside_the_cache_window_do_not_reach_the_store(
+    fake: Any, built: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm.store import RedisStore
 
@@ -179,7 +157,7 @@ def cache_file(home: Path) -> Path:
 
 @pytest.mark.feature("hook-redis-reuse")
 def test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redis(
-    fake: Any, built: list[dict[str, Any]], tmp_path: Path
+    fake: Any, built: list[Any], tmp_path: Path
 ) -> None:
     modes.swarm_gates("demo", dict(ENV))
     assert json.loads(cache_file(Path.home() / ".agentihooks").read_text())["gates"] == {"watch": "off"}
@@ -189,7 +167,7 @@ def test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redi
 
 @pytest.mark.feature("hook-redis-reuse")
 def test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten(
-    fake: Any, built: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+    fake: Any, built: list[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm.store import RedisStore
 

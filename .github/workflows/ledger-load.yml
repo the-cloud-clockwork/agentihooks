@@ -39,8 +39,6 @@ jobs:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
-      REDIS_URL: redis://127.0.0.1:6379/0
-      AGENTIHOOKS_SWARM_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,16 +49,9 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git fetch --no-tags --depth=1 origin "${BASE#origin/}"
 
-      - name: Start Redis from a retried pull
-        run: |
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7-alpine
-          docker run --pull never --rm -d --name ledger-load-redis -p 6379:6379 public.ecr.aws/docker/library/redis:7-alpine
-          timeout 30 bash -c 'until docker exec ledger-load-redis redis-cli ping; do sleep 1; done'
-
-      - name: Read the Redis service image
-        id: redis
-        if: ${{ !inputs.streams && !inputs.compare }}
-        run: echo "image=$(docker inspect --format '{{.Image}}' ledger-load-redis)" >> "$GITHUB_OUTPUT"
+      - name: Install the pinned nats server
+        timeout-minutes: 3
+        uses: ./.github/actions/nats-server
 
       - name: Key the declared inputs
         id: key
@@ -69,7 +60,6 @@ jobs:
         with:
           job: ledger-load
           base: FETCH_HEAD
-          environment: redis=${{ steps.redis.outputs.image }}
 
       - name: Set up Python
         id: python
@@ -100,6 +90,7 @@ jobs:
         run: |
           mkdir load-base
           git archive FETCH_HEAD | tar -x -C load-base
+          bash .github/scripts/base-only-deps.sh load-base/.github/test-requirements.lock .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
           cp tests/ledger_load/gate.py load-base/tests/ledger_load/gate.py
           cp tests/ledger_load/memory.py load-base/tests/ledger_load/memory.py
           mkdir -p "$GITHUB_WORKSPACE/load-evidence"
@@ -108,7 +99,6 @@ jobs:
         if: ${{ !inputs.streams && !inputs.compare && steps.key.outputs.hit != 'true' }}
         run: |
           set -o pipefail
-          database=1
           pids=()
           for side in base head; do
             directory="$GITHUB_WORKSPACE"
@@ -116,13 +106,11 @@ jobs:
             (
               cd "$directory"
               "$HOME/venv/bin/python" -c 'import pathlib, scripts.swarm_ledger.ledger_server as m; assert pathlib.Path(m.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()), m.__file__'
-              REDIS_URL="redis://127.0.0.1:6379/$database" \
-                AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
+              bash "$GITHUB_WORKSPACE/.github/scripts/on-records.sh" "$GITHUB_WORKSPACE/load-home/$side" \
                 "$HOME/venv/bin/python" -m tests.ledger_load.memory --folder "$GITHUB_WORKSPACE/load-evidence/$side" \
                 --paired --base FETCH_HEAD 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side.log"
             ) &
             pids+=("$!")
-            database=$((database + 1))
           done
           wait "${pids[0]}" || echo "::notice::the base load gate beside the head reported problems; only the head gate grades"
           wait "${pids[1]}"
@@ -143,7 +131,8 @@ jobs:
         if: inputs.streams
         run: |
           git worktree add --detach "$RUNNER_TEMP/ledger-load-base" FETCH_HEAD
-          "$HOME/venv/bin/python" -m tests.ledger_load.streams \
+          bash .github/scripts/base-only-deps.sh "$RUNNER_TEMP/ledger-load-base/.github/test-requirements.lock" .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
+          bash .github/scripts/on-records.sh "$RUNNER_TEMP/ledger-streams-home" "$HOME/venv/bin/python" -m tests.ledger_load.streams \
             --base "$RUNNER_TEMP/ledger-load-base" \
             --head "$GITHUB_WORKSPACE" \
             --folder "$RUNNER_TEMP/ledger-streams"
@@ -175,11 +164,9 @@ jobs:
           BASE: ${{ inputs.base }}
         run: git fetch --no-tags --depth=1 origin "${BASE#origin/}"
 
-      - name: Start Redis from a retried pull
-        run: |
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7-alpine
-          docker run --pull never --rm -d --name ledger-load-redis -p 6379:6379 public.ecr.aws/docker/library/redis:7-alpine
-          timeout 30 bash -c 'until docker exec ledger-load-redis redis-cli ping; do sleep 1; done'
+      - name: Install the pinned nats server
+        timeout-minutes: 3
+        uses: ./.github/actions/nats-server
 
       - name: Set up Python
         id: python
@@ -206,6 +193,7 @@ jobs:
         run: |
           mkdir load-base
           git archive FETCH_HEAD | tar -x -C load-base
+          bash .github/scripts/base-only-deps.sh load-base/.github/test-requirements.lock .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
           cp tests/ledger_load/gate.py load-base/tests/ledger_load/gate.py
           mkdir -p "$GITHUB_WORKSPACE/load-evidence"
 
@@ -216,7 +204,6 @@ jobs:
           set -o pipefail
           order=(base head)
           [[ "$PAIR" == [135] ]] || order=(head base)
-          database=1
           pids=()
           for side in "${order[@]}"; do
             directory="$GITHUB_WORKSPACE"
@@ -224,14 +211,12 @@ jobs:
             (
               cd "$directory"
               "$HOME/venv/bin/python" -c 'import pathlib, scripts.swarm_ledger.ledger_server as m; assert pathlib.Path(m.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()), m.__file__'
-              REDIS_URL="redis://127.0.0.1:6379/$database" \
-                AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
+              bash "$GITHUB_WORKSPACE/.github/scripts/on-records.sh" "$GITHUB_WORKSPACE/load-home/$side" \
                 "$HOME/venv/bin/python" -m tests.ledger_load.gate \
                 --folder "$GITHUB_WORKSPACE/load-evidence/$side" \
                 --base FETCH_HEAD 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side.log"
             ) &
             pids+=("$!")
-            database=$((database + 1))
           done
           failed=""
           for index in "${!pids[@]}"; do

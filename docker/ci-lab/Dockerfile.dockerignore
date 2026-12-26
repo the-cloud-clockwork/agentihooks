@@ -10,6 +10,8 @@
 !.github/
 !.github/test-requirements.lock
 !.github/test-excludes.txt
+!.github/scripts/
+!.github/scripts/base-only-deps.sh
 **/__pycache__
 **/*.pyc
 **/.env

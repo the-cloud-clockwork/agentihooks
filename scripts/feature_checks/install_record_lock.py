@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AbstractContextManager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -17,7 +17,6 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 120
-BESIDE_SECONDS = 5
 PROFILE = "default"
 WRITTEN = {"codex": ".codex/AGENTS.md", "copilot": ".copilot/copilot-instructions.md"}
 ABOVE = "# Mine\n\nABOVE\n\n"
@@ -59,20 +58,42 @@ def _uninstall(install: Any) -> None:
 
 
 def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> bool:
-    """Whether a project install that starts before the first write of ``command`` is on record after both ended."""
+    """Whether a project install that starts before the first write of ``command`` is on record after both ended.
+
+    The command writes once the install was refused the lock or has ended, so no slow install is missed."""
     project = home / command.__name__
     project.mkdir()
     arguments = argparse.Namespace(path=str(project), profile=PROFILE)
-    beside = threading.Thread(target=install.install_project, args=(arguments,), daemon=True)
-    save = install._save_state
+    refused_or_ended = threading.Event()
+
+    def install_beside() -> None:
+        try:
+            install.install_project(arguments)
+        finally:
+            refused_or_ended.set()
+
+    beside = threading.Thread(target=install_beside, daemon=True)
+    save, lock = install._save_state, install._sync_lock
+
+    def lock_that_tells_of_a_refusal() -> AbstractContextManager[None]:
+        if threading.current_thread() is beside:
+            try:
+                with lock(blocking=False):
+                    pass
+            except BlockingIOError:
+                refused_or_ended.set()
+        return lock()
 
     def save_after_the_install_had_its_chance(state: dict[str, Any]) -> None:
         if beside.ident is None:
             beside.start()
-            beside.join(BESIDE_SECONDS)
+            refused_or_ended.wait(SECONDS)
         save(state)
 
-    with patch.object(install, "_save_state", save_after_the_install_had_its_chance):
+    with (
+        patch.object(install, "_sync_lock", lock_that_tells_of_a_refusal),
+        patch.object(install, "_save_state", save_after_the_install_had_its_chance),
+    ):
         command(install)
         beside.join(SECONDS)
     return str(project.resolve()) in json.loads(install.STATE_JSON.read_text())["targets"].get("projects", {})

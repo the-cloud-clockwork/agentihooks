@@ -20,7 +20,7 @@ DATABASE = (
 )
 REDIS = (
     "a swarm on a scratch ledger folder needs its own store: create it in a stack with agentihooks swarm init, or set "
-    "AGENTIHOOKS_SWARM_REDIS_URL to a proof Redis"
+    "AGENTIHOOKS_BUS=nats, AGENTIHOOKS_BUS_URL and AGENTIHOOKS_SWARM_STORE_CREATE=1 for a NATS of its own"
 )
 FLOOR = (
     "a ledger or swarm in the shared ledger folder needs at least {need} tasks and this one has {have}; pass "
@@ -66,14 +66,9 @@ def swarm_refusal(environ: Mapping[str, str]) -> str:
     """Why this session may not create a swarm here: a proof swarm also needs a store of its own, which a stack that
     creates its own store has."""
     from scripts.events.config import creates_store
-    from scripts.swarm_ledger import ports
-
-    DEFAULT_URL = ports.swarm().store.DEFAULT_URL
 
     refused = creator_refusal(environ)
-    if refused or shared(environ) or creates_store(environ):
-        return refused
-    return REDIS if environ.get("AGENTIHOOKS_SWARM_REDIS_URL", "") in ("", DEFAULT_URL) else ""
+    return refused if refused or shared(environ) or creates_store(environ) else REDIS
 
 
 def floor_refusal(environ, tasks, asked) -> str:

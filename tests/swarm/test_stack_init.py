@@ -363,18 +363,19 @@ def test_the_adopted_front_renders_every_template_variable_from_the_stack_copy()
 
 
 @pytest.mark.feature("stack-starts-on-records")
+@pytest.mark.parametrize("argv", [["--adopt", "--no-start"], ["--no-start"]])
 @pytest.mark.parametrize("place", ["shell", "prepared client"])
-def test_adopt_refuses_a_host_whose_own_redis_holds_the_keys_and_records_nothing(home, place):
+def test_adopt_refuses_a_host_whose_own_redis_holds_the_keys_and_records_nothing(home, place, argv):
     docker = Docker()
     environ = {"AGENTIHOOKS_HOME": str(home)}
     if place == "shell":
         environ["AGENTIHOOKS_SWARM_REDIS_URL"] = ADOPTED_REDIS
     else:
         (home / "swarm-client.env").write_text(f"AGENTIHOOKS_SWARM_REDIS_URL={shlex.quote(ADOPTED_REDIS)}\n")
-    code, out = init(home, docker, ["--adopt", "--no-start"], environ=environ)
+    code, out = init(home, docker, argv, environ=environ)
     assert code == 1
     assert "Swarm stack not ready: this host keeps its keys in Redis, which the stack no longer starts.\n" in out
-    assert "python -m scripts.inbox.records_move" in out and ADOPTED_REDIS not in out
+    assert "release 2.17.1581" in out and ADOPTED_REDIS not in out
     assert not stack(home).exists()
     assert docker.calls == [
         ["docker", "info", "--format", "{{.ServerVersion}}"],

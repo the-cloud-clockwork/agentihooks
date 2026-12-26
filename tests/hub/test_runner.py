@@ -1518,15 +1518,15 @@ def test_the_hub_loop_idles_after_a_pass_in_which_a_reactor_failed(monkeypatch: 
 
 
 def _busy() -> Exception:
-    import redis
+    from scripts.storage.errors import StoreRefused
 
-    return redis.ResponseError("BUSY Redis is busy running a script. You can only call SCRIPT KILL")
+    return StoreRefused("nats: insufficient resources")
 
 
 def _refused() -> Exception:
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    return redis.ConnectionError("Error 111 connecting to redis:6379. Connection refused.")
+    return StoreGone("Error 111 connecting to redis:6379. Connection refused.")
 
 
 @pytest.mark.feature("hub-idle-wait-rides-out-redis-outage")
@@ -1565,7 +1565,7 @@ def test_the_hub_waits_out_a_redis_refusal_of_its_idle_wait_on_the_local_clock(
 def test_a_redis_refusal_of_the_idle_wait_past_the_grace_window_still_ends_the_hub(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import redis
+    from scripts.storage.errors import StoreRefused
 
     def run_once(self: runner.HubRunner) -> dict[str, list[str]]:
         return {"page": ["standby"]}
@@ -1579,7 +1579,7 @@ def test_a_redis_refusal_of_the_idle_wait_past_the_grace_window_still_ends_the_h
     monkeypatch.setattr(runner, "scheduled_wait", busy_wait)
     monkeypatch.setattr(runner, "sleep", slept.append, raising=False)
     monkeypatch.setattr(runner, "open_bus", lambda config: memory.open_bus(BusConfig()))
-    with pytest.raises(redis.ResponseError):
+    with pytest.raises(StoreRefused):
         runner.main(["run"])
     assert slept == []
 
@@ -1696,9 +1696,8 @@ def test_a_hub_with_a_remote_ledger_writes_as_its_own_service_and_renews_that_cr
 def test_the_renewal_loop_renews_every_keep_interval_past_a_failed_renewal(monkeypatch, hive, capsys):
     import json
 
-    from redis.exceptions import ConnectionError as RedisDown
-
     from scripts.hive import auth
+    from scripts.storage.errors import StoreGone as RedisDown
 
     credential = auth.issue_service(hive, "hub-a")
     store, key = auth._store(hive), auth._service_key("hub-a")
@@ -1729,10 +1728,10 @@ def test_the_renewal_loop_renews_every_keep_interval_past_a_failed_renewal(monke
     assert capsys.readouterr().err.startswith("hub: service credential renewal failed\nTraceback")
 
 
-def _loading() -> Exception:
-    import redis
+def _silent() -> Exception:
+    from scripts.storage.errors import StoreSilent
 
-    return redis.BusyLoadingError("Redis is loading the dataset in memory")
+    return StoreSilent("nats did not answer in time")
 
 
 def _unreachable() -> Exception:
@@ -1740,7 +1739,7 @@ def _unreachable() -> Exception:
 
 
 @pytest.mark.feature("hub-service-credential-renewal-survives-wait-failure")
-@pytest.mark.parametrize("failure", [_refused, _loading, _unreachable], ids=["connection", "busy-loading", "os"])
+@pytest.mark.parametrize("failure", [_refused, _silent, _unreachable], ids=["connection", "silent", "os"])
 def test_the_renewal_loop_keeps_renewing_after_its_timer_wait_raises(
     monkeypatch: pytest.MonkeyPatch,
     hive: Any,
@@ -2127,7 +2126,7 @@ def test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole(monkeypatch: 
     storage.default().create(slug, {"title": "Copied", "overview": "o", "phases": [{"title": "One"}]})
     storage.default().forget()
     whole: list[str] = []
-    for name in ("load", "read_partial"):
+    for name in ("load", "fetched"):
         real = getattr(sqlite, name)
         monkeypatch.setattr(sqlite, name, lambda *args, name=name, real=real: whole.append(name) or real(*args))
     view = admission_view.Narrow(cast(Any, None), StoredLedger(), cast(Any, None))

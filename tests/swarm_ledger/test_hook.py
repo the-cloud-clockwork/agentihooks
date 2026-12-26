@@ -74,13 +74,11 @@ RUN_HOOKS = """
 import io, json, os, sys
 sys.path.insert(0, sys.argv[1])
 import ledger_hook
-import hooks._redis
 requests, out = sys.stdin, sys.stdout
 for line in requests:
     request = json.loads(line)
     os.environ.clear()
     os.environ.update(request["env"])
-    hooks._redis._redis_client, hooks._redis._redis_checked = None, False
     sys.stdin, sys.stdout = io.StringIO(json.dumps(request["payload"])), io.StringIO()
     code = ledger_hook.main()
     text = sys.stdout.getvalue()

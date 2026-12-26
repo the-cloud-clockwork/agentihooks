@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_peak_memory.py::test_pull_request_tests_record_and_upload_the_step_peak[select-Select the tests the change reaches-select--I \"$RUNNER_TEMP/grader/.github/scripts/peak_memory.py\"-./.github/actions/retry-upload-'pull_request']": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

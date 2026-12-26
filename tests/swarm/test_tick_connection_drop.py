@@ -16,8 +16,8 @@ def store():
 
 
 def _dropping(drops, timeout=False):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
+    from scripts.storage.errors import StoreSilent as RedisTimeoutError
 
     calls = []
 
