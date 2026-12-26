@@ -34,7 +34,7 @@ UNAFFECTED = {
         "{durations,flakes,coverage}-${{ matrix.python-version }}-${{ matrix.shard }}",
     ),
     REUSED_PLAN,
-    ("workflows/test.yml", "dep-manifest", "coverage-3.12-*"),
+    ("workflows/test.yml", "dep-manifest", "dep-part-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "executed-lines-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "coverage-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "{durations,red-executed-lines}-3.12-*"),

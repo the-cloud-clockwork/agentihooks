@@ -1151,7 +1151,7 @@ PINNED_TOOL_STEPS = {
     (".github/workflows/semgrep.yml", "scan", "Install Semgrep"): ("semgrep",),
     (".github/workflows/test.yml", "coverage-baseline", "Install coverage"): ("coverage",),
     (".github/workflows/test.yml", "coverage-ratchet", "Install coverage"): ("coverage",),
-    (".github/workflows/test.yml", "dep-manifest", "Install coverage"): ("coverage", "pyyaml"),
+    (".github/workflows/test.yml", "dep-manifest", "Install PyYAML"): ("pyyaml",),
     (".github/workflows/test.yml", "lint", "Install the comment gate grammars"): (
         "tree-sitter",
         "tree-sitter-bash",
