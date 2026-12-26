@@ -1,5 +1,7 @@
 """The tick's time left write: live slots and the CI median, with the calculation kept beside them."""
 
+from typing import Any
+
 import ledger_stats
 
 from scripts.swarm_ledger.op_context import OpContext
@@ -29,8 +31,15 @@ def check(op: dict) -> None:
         raise ValueError("ci_minutes must be a nonnegative number or null")
 
 
+def _kept(meta: dict[str, Any]) -> dict[str, Any]:
+    """The focus the ledger holds in ``meta``, which stays when a write, such as the health probe's, names none."""
+    before: dict[str, Any] = (meta.get("time_left") or {}).get("inputs") or {}
+    return {key: before[key] for key in FOCUS if key in before}
+
+
 def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
-    inputs = {"slots": op["slots"], "ci_minutes": op["ci_minutes"], **{key: op[key] for key in OPTIONAL if key in op}}
+    named = {key: op[key] for key in OPTIONAL if key in op}
+    inputs = {"slots": op["slots"], "ci_minutes": op["ci_minutes"], **_kept(ctx.meta), **named}
     result = ledger_stats.calculate(doc, ctx.meta["events"] + ctx.events, ctx.at, inputs)
     ctx.meta["time_left"] = {"at": ctx.at, "inputs": inputs, "calculation": result}
     ctx.dirty = True

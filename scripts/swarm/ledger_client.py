@@ -433,13 +433,13 @@ class LedgerClient:
         slug: str,
         slots: int,
         ci_minutes: float | None,
-        fix_phase: str = "",
+        fix_phase: str | None = None,
         watched: list[str] | None = None,
         lab: dict[str, Any] | None = None,
     ) -> None:
         sent = (("fix_phase", fix_phase), ("watched", watched), ("lab", lab))
-        focus = {key: value for key, value in sent if value}
-        self._call(slug, [_op("time_left", "swarm", slots=slots, ci_minutes=ci_minutes, **focus)])
+        named = {key: value for key, value in sent if value is not None}
+        self._call(slug, [_op("time_left", "swarm", slots=slots, ci_minutes=ci_minutes, **named)])
 
     def ack_events(self, slug: str, revision: int) -> None:
         self._call(slug, [_op("events_ack", "swarm", rev=revision)])

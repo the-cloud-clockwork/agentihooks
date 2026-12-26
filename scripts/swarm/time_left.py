@@ -27,14 +27,15 @@ def inputs_of(store: Any, slug: str, runtime: Any) -> dict[str, Any]:
 
 
 def write(writer: Callable[..., object], slug: str, inputs: dict[str, Any]) -> None:
-    """Send every one of ``inputs``, since the ledger drops the ones a time left write leaves out."""
+    """Send every one of ``inputs``: of the ones a time left write leaves out, the ledger keeps only the focus."""
     given = {"slots": None, "ci_minutes": None, **inputs}
     writer(slug, given.pop("slots"), given.pop("ci_minutes"), **given)
 
 
-def focus(config, doc: dict) -> dict:
+def focus(config: Any, doc: dict[str, Any]) -> dict[str, Any]:
+    """The fix phase and the watched focus of the pass, both named when empty so the ledger clears a lifted one."""
     watched = [name[:WATCHED_LENGTH] for name in (doc.get(freeze.WATCHED) or [])[:WATCHED_KEPT]]
-    return {key: value for key, value in (("fix_phase", freeze.fix_phase(config)), ("watched", watched)) if value}
+    return {"fix_phase": freeze.fix_phase(config), "watched": watched}
 
 
 def lab(store: Any, slug: str) -> dict[str, Any]:

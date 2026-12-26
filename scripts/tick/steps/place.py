@@ -20,7 +20,7 @@ from scripts.tick.adapters.calls import (
 from scripts.tick.cpu_worker import Expired, WorkerTimeout
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.records import RevisionConflict
-from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
+from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, hook_domains, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
 gate_log: Any = import_module("scripts.gates.log")
@@ -34,6 +34,7 @@ ACKS = "placement acks"
 PLACEMENT = "placement"
 RANK_PASS = "rank pass"
 RESUMED = frozenset({"drained resume"})
+LISTED = frozenset({"ledger state"})
 CONFIG_DOC = pass_domains("config", "doc")
 PLACED = frozenset({AGENTS, TASKS})
 
@@ -215,7 +216,7 @@ STEPS = (
         feature="quota-compute-on-a-bounded-cpu-worker",
     ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
-    CallStep("time left", NOTICES, held(_time_left), RESUMED, CONFIG_DOC, lane=SLOW),
+    CallStep("time left", NOTICES, held(_time_left), LISTED, pass_domains("doc") | hook_domains("config"), lane=SLOW),
     CallStep(
         "codex hook order",
         ACKS,
@@ -236,9 +237,7 @@ STEPS = (
         kept=True,
         feature="rank-compute-on-a-bounded-cpu-worker",
     ),
-    CallStep(
-        "bottleneck remedy", PLACEMENT, held(_bottleneck_remedy), frozenset({"ledger state"}), pass_domains("doc")
-    ),
+    CallStep("bottleneck remedy", PLACEMENT, held(_bottleneck_remedy), LISTED, pass_domains("doc")),
 )
 
 for _step in STEPS:
