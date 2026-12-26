@@ -651,7 +651,7 @@ def test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open(
     workflow = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
     api = Api(
         {
-            JOBS: lines(job("mutation-plan"), lost("mutation-shard (1)"), job("gate-mutation", "queued", None, None)),
+            JOBS: lines(job("mutation-plan"), lost("mutation-shard (1)"), {**gate(), "name": "gate-mutation"}),
             RUNS: [json.dumps(MUTATION_RUN), json.dumps({**MUTATION_RUN, "status": "completed"})],
             RUNNER_LIST: "anton-oss-light-live\n",
         }
