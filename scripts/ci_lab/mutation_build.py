@@ -216,15 +216,16 @@ def units_apart(
     store: Path,
     files: Mapping[str, str],
     held: tuple[bytes, list[Note]],
-    since: str,
-    reading: str,
+    span: tuple[str, str],
     stats: Stats,
     walks: Path | None = None,
 ) -> tuple[Sequence[Unit], Sequence[Unit]]:
-    """Return the same units from the packed manifest file and its notes, which a child process parses, with the file
-    contents it reads from the store by blob id, so this process neither parses the manifest nor holds it. That child
-    ended before the stats are asked for, so the memory of the two never adds up."""
+    """Return the same units, of the span's second commit against its first, from the packed manifest file and its notes,
+    which a child process parses, with the file contents it reads from the store by blob id, so this process neither
+    parses the manifest nor holds it. That child ended before the stats are asked for, so the memory of the two never
+    adds up."""
     packed, notes = held
+    since, reading = span
     head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
     head["walks"] = str(walks or "")
     with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:

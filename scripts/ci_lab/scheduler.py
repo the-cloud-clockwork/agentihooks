@@ -2626,8 +2626,8 @@ class MirrorExpander:
                     held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
                 if held is None:
                     raise ValueError(f"no dependency manifest at or before {request.base}")
-                walks = self.builds.walks
-                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats, walks)
+                span = (since, reading)
+                found = mutation_build.units_apart(root, mirror.store, head, held, span, stats, self.builds.walks)
         except MUTATION_BUILD_ERRORS as error:
             return _unmutated(request, error)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
