@@ -2313,10 +2313,17 @@ against the `max-agents` of its hive record, as the hub does:
 | None, or `max-agents` is `0` | Nothing; the poll returns `held` |
 | On the root hive, no more than its `kept_slots` | Only tasks no other hive may run |
 | No more than the waiting experts the hub holds a slot for | Nothing, until the hold ends |
+| Any, while the hub keeps the last measured room of the hive for a waiting expert | Nothing, until the room grows, the expert is seated or the hold ends |
 | More, or `max-agents` is `auto` | Any offer that fits |
 
 The lanes of one pass share one agent list per swarm, read again after a launch, so the count can be a few seconds
 old. The hub counts again when it admits, and its answer decides. A `max-agents` of `auto` is not counted by the spoke.
+
+The measured room is the hub's own reading, since it also takes off the launches still reserved on the hive. The hub
+marks a hive whose last measured room it keeps for a waiting expert as `expert_room` on the hive record: when it refuses
+an offer for that reason, and in its count every 40 seconds, which clears the mark once the room or the hold ends and
+starts no hold itself. A spoke reads the mark with the hive record, heeds it only while an expert waits and uses none
+older than 120 seconds.
 
 #### The root slot count and the continuation
 

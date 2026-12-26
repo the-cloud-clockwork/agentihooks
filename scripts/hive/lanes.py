@@ -197,8 +197,11 @@ class HiveCount:
 
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
         """The slots the hive has left, None with no max agents. The root hive leaves the slots the hub keeps for the
-        tasks only it takes to those, and any hive leaves its last ones to the experts the hub holds them for."""
+        tasks only it takes to those, and any hive leaves its last ones, or its last measured room, to the experts the
+        hub holds them for."""
         record = self._recorded()
+        if registry.slots_kept(record, registry.wall_ms(), registry.EXPERT_ROOM) and self._experts():
+            return SlotsLeft(0, 0, "the last measured room of the hive is kept for a waiting expert")
         cap = record.get("max_agents")
         if cap is None:
             return None
