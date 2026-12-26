@@ -6699,7 +6699,7 @@ for each exclusion.
 The command creates a twin, unchanged unless the plant has `twin` edits, and its planted child from `origin/dev`, with fixed
 commit identity and dates. It preserves the checkout, HEAD and normal index. `--base`
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
-`origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
+`origin`; `--timeout` bounds the whole run in seconds, with a default of 3000. `--plant` takes one or more names.
 
 Each edit names a file of the base and an old text found there exactly once. A path missing in the
 base and an empty old text are refused. The one exception is a single edit with an empty old text that
@@ -6716,9 +6716,17 @@ optional keys let a pair prove a test fault, as `unit.broken-batch` and `unit.fa
 
 A twin without a passing check of every named job is refused.
 
-Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
-The twin is pushed and must pass before the plant is pushed. A rerun on the same base
-reuses those commits; another base gets a separate branch. No plant pull request is opened.
+Every plant without the `twin` key stands on one clean twin of its base: a commit with a fixed message, date and
+parent, on the branch `diffcheck/lab-plant-clean-twin-<base>`. It is pushed and graded once for all of them. A later run
+on that base makes the same commit and reads the same grade; another base makes another commit, so its grade is never
+taken. A plant commit uses `diffcheck/lab-plant-<plant>-<base>`, and so does a twin with edits of its own. No plant pull
+request is opened.
+
+All twins are pushed first. A clean twin that is red or gets no grade stops the run with that reason, and no plant is
+pushed; it stays red for its base, so take another dev commit. A twin with its own edits holds back its own plant only.
+Then every plant is pushed and one process waits for all of them. Each gives its own result, a JSON row or
+`<plant>: <reason>` on standard error, and the command fails when one is not proven. A rerun on the same base reads the
+grades that finished in between. A read that GitHub refuses is tried again, up to ten times in a row.
 
 The authenticated push receiver must recognize that prefix, resolve both heads against
 trusted `dev` and grade them in the pull request class with their merge base as grader.
@@ -6743,12 +6751,12 @@ Dispatch any plants of the catalog by name with
 Names are separated by spaces, and with no `plants` the proof grades `lint` and `gate-script`. The job `lab-plants-plan`
 checks every name against `tests/ci_lab/plants` first: an unknown one is refused by name, the run is red and no plant
 branch is pushed. The proof runs only when
-dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
-job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
+dispatched from `dev`; on any other branch it is skipped and grades nothing. One job grades every named plant. It
+mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.
 
-Success prints a JSON row. When `GITHUB_STEP_SUMMARY` is set, the command also appends a row
-with green and red GitHub check links, which remain usable outside the cluster.
+When `GITHUB_STEP_SUMMARY` is set, the command also appends one row per plant: green and red GitHub check links, which
+remain usable outside the cluster, or `not proven` with the reason.
 
 Both plants were graded on the deployed lab on 24 December 2026, each from the dev commit its row names:
 
@@ -6758,4 +6766,4 @@ Both plants were graded on the deployed lab on 24 December 2026, each from the d
 | `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
 
 Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
-seconds the workflow allows each grade: `gate-script` in the first run, `lint` in the second.
+seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.
