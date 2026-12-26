@@ -8957,6 +8957,22 @@ engineer or CI agent is refused, and so is a phase the ledger does not hold. The
 `task moved` event. Each intent verdict records the phase it was judged under, and a verdict from another phase is
 judged again on the next tick against the task's current phase.
 
+## Swarm lane
+
+A task and a phase can carry a swarm lane, `swarm_lane`, one of `1`, `2` and `3`. It is a separate field from `lane`,
+the role lane that says which kind of agent claims the task. The first of these that has a value is the lane of a task:
+
+1. its own `swarm_lane`;
+2. for a review task, the `swarm_lane` of the task it reviews, then that of the reviewed task's phase;
+3. the `swarm_lane` of its phase, for tasks added to the phase later too;
+4. lane 1.
+
+A follow up task is filed with no value of its own.
+
+Set it with `agentihooks api task add ... --swarm-lane N`, `phase add ... --swarm-lane N`, `task set ID swarm_lane=N` or
+`phase set ID swarm_lane=N`. Only the operator and a master may set it; any other author is refused and proposes the
+change as a follow up. A set is stamped and recorded as a `swarm lane set` event. No claim reads the field yet.
+
 ## Focus
 
 **Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task while it has open work; any other focus only orders claims. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.

@@ -1,10 +1,10 @@
 import re
 
-from scripts.swarm_ledger import ledger_plans
+from scripts.swarm_ledger import ledger_plans, ledger_swarm_lane
 from scripts.swarm_ledger.op_context import OpContext
 
 OPS = ("phase_add", "phase_update", "phase_append")
-FIELDS = ("title", "description", "depends_on", "release", "plan_url", "plan_ref", "plan")
+FIELDS = ("title", "description", "depends_on", "release", "plan_url", "plan_ref", "plan", "swarm_lane")
 STORED = (*FIELDS, "not_duplicate")
 DROPPED = "planning"
 URL_RE = re.compile(r"^https?://[^\s]+$")
@@ -18,6 +18,7 @@ def check_fields(fields: dict) -> None:
 
     if "plan_ref" in fields:
         plan_ranges.check_ref(fields["plan_ref"])
+    ledger_swarm_lane.check_fields(fields)
     for key in ("title", "description", "plan"):
         if key in fields and not isinstance(fields[key], str):
             raise ValueError(f"{key} must be a string")
@@ -102,6 +103,10 @@ def append(doc: dict, op: dict, ctx: OpContext) -> bool:
     if taken:
         ctx.refused.extend(taken)
         return False
+    laned = any("swarm_lane" in entry for entry in op["phases"])
+    if laned and (refused := ledger_swarm_lane.refusal(op["by"], "phase")):
+        ctx.refused.append(refused)
+        return False
     added = [
         {
             "id": entry["phase"],
@@ -127,6 +132,8 @@ def append(doc: dict, op: dict, ctx: OpContext) -> bool:
     for phase in added:
         doc["phases"].append(phase)
         ctx.record(op["by"], "added", f"phases/{phase['id']}", text=phase["title"])
+        if "swarm_lane" in phase:
+            ledger_swarm_lane.note(f"phases/{phase['id']}", phase["swarm_lane"], op["by"], ctx)
     return True
 
 
@@ -141,6 +148,9 @@ def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
     if op["op"] != "phase_add" and phase is None:
         return False
     fields = {k: v for k, v in (op if phase is None else op["fields"]).items() if k in STORED}
+    if "swarm_lane" in fields and (refused := ledger_swarm_lane.refusal(op["by"], "phase")):
+        ctx.refused.append(refused)
+        return False
     after = {**(phase or {"id": phase_id, "description": "", "done": False, "comments": []}), **fields}
     try:
         validate([after if p["id"] == phase_id else p for p in phases] + ([after] if phase is None else []))
@@ -160,10 +170,13 @@ def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
     if phase is None:
         phases.append(after)
         ctx.record(op["by"], "added", target, text=after["title"])
+        changed = {k: v for k, v in fields.items() if k == "swarm_lane"}
     else:
         changed = {k: v for k, v in fields.items() if phase.get(k) != v}
         phase.update(changed)
-        for key in changed:
+        for key in [key for key in changed if key != "swarm_lane"]:
             ctx.stamp(f"{target}/{key}", op["by"])
             ctx.record(op["by"], f"{key} changed", target)
+    if "swarm_lane" in changed:
+        ledger_swarm_lane.note(target, changed["swarm_lane"], op["by"], ctx)
     return True

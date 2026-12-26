@@ -1,6 +1,8 @@
 import argparse
 import sys
 
+from scripts.swarm_ledger import ledger_swarm_lane
+
 
 def operation(args: argparse.Namespace) -> tuple[str, dict]:
     if args.id == "add":
@@ -11,6 +13,7 @@ def operation(args: argparse.Namespace) -> tuple[str, dict]:
             "depends_on": comma_list(args.depends_on),
             "release": args.release,
             **({"not_duplicate": args.not_duplicate} if args.not_duplicate else {}),
+            **({"swarm_lane": args.swarm_lane} if args.swarm_lane else {}),
         }
     fields = dict(value.split("=", 1) for value in args.values if "=" in value)
     if len(fields) != len(args.values):
@@ -21,7 +24,7 @@ def operation(args: argparse.Namespace) -> tuple[str, dict]:
         if fields["release"] not in ("true", "false"):
             sys.exit("release must be true or false")
         fields["release"] = fields["release"] == "true"
-    return "phase_update", {"item": f"phases/{args.state}", "fields": fields}
+    return "phase_update", {"item": f"phases/{args.state}", "fields": ledger_swarm_lane.from_text(fields)}
 
 
 def comma_list(value: str) -> list[str]:
@@ -55,7 +58,7 @@ def phase_entry(position: int, entry: dict, ids: list[str]) -> dict:
         "description": entry.get("description", ""),
         "depends_on": depends_on,
     }
-    for key in ("release", "not_duplicate"):
+    for key in ("release", "not_duplicate", "swarm_lane"):
         if key in entry:
             phase[key] = entry[key]
     return phase
