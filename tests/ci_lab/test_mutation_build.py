@@ -238,8 +238,12 @@ def _edited(tmp_path: Path, tier: Priority, edits: dict[str, str]) -> tuple[Grad
 @pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST])
 @pytest.mark.parametrize(
     "edits",
-    [{"docs/c.md": "e\n"}, {"tests/test_alpha.py": "def test_first():\n    assert True\n"}],
-    ids=["docs", "test module"],
+    [
+        {"docs/c.md": "e\n"},
+        {"tests/test_alpha.py": "def test_first():\n    assert True\n"},
+        {"tests/conftest.py": "LIMIT = 1\n"},
+    ],
+    ids=["docs", "test module", "conftest"],
 )
 def test_a_head_that_changes_no_code_is_graded_on_its_first_look_without_a_manifest_search(
     tmp_path: Path, tier: Priority, edits: dict[str, str]
