@@ -259,16 +259,21 @@ and it empties the login file when the renewal is refused. Two machines that
 send the same renewal key in the same second lose the login of one. So the
 `renewer` of the record is the lock every machine shares: only that machine
 holds the renewal key, and one check-and-set write in OpenBao decides who it
-is. A machine takes the renewal only where no machine holds it: the record
-names no renewer, or the access it stores has ended, which the named renewer
-let happen.
+is. The `renewer` field is a lease: a machine takes the renewal only where no
+machine holds it, when the record names no renewer or the named renewer is
+silent. A renewer is silent when the access of the stored login ends within two
+minutes, or has ended, and the record still holds that login, though the renewer
+should have renewed it from five minutes before the end. Only a machine with a
+session on the slot takes it over, so a workstation that is off hands the renewal
+to the machine that still runs masters, one holder at a time; when the first
+machine is back it takes the login without the renewal key and renews nothing.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
 a login file on the machine:
 
 1. It syncs the slot with its record, as the command does.
 2. While a session on the machine reads the slot, it takes a renewal no machine
-   holds and restores the whole login.
+   holds, or one whose renewer is silent, and restores the whole login.
 3. As the renewer of a slot in use here, or of the hive's current slot, it lets
    Claude Code renew a login whose access ends within five minutes: one small
    request from a folder of its own, `renewal` beside the slot's `claude`

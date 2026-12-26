@@ -36,7 +36,7 @@ RENEWED: dict[str, object] = {
 }
 FAR: dict[str, object] = {**NEW, "expiresAt": 4_000_000_000_000}
 OTHER_ACCOUNT = json.dumps({"emailAddress": "other@example.com"})
-DUE, ENDED = 1.9, 5.0
+DUE, SILENT, ENDED = -200.0, -100.0, 5.0
 
 
 class Store:
@@ -356,6 +356,51 @@ def test_a_machine_with_sessions_takes_the_renewal_of_an_ended_login_and_renews_
     assert store.record["renewer"] == "workstation"
     assert store.grant() == RENEWED
     assert _held(target) == RENEWED
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_other_machine_takes_the_renewal_of_a_silent_holder_and_then_exactly_one_machine_renews(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _used(monkeypatch, True)
+    renewed_by: list[str] = []
+
+    def renews(environ: Mapping[str, str], account: str) -> bool:
+        target = Path(environ[login.SELECTORS[1]])
+        held = _held(target)
+        renewed_by.append(login.machine())
+        number = len(renewed_by)
+        fresh = {**held, "accessToken": f"access-{number}", "refreshToken": f"renewal-{number}"}
+        fresh["expiresAt"] = cast(int, held["expiresAt"]) + 28_800_000
+        (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: fresh}))
+        return False
+
+    def on(name: str) -> None:
+        monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / name)
+        monkeypatch.setattr(login, "machine", lambda: name)
+
+    monkeypatch.setattr(native_login, "rejected", renews)
+    on("workstation")
+    _slot(NEW)
+    on("automation")
+    target = _slot(SHORT)
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert renewed_by == [] and store.record["renewer"] == "workstation"
+    assert login.tend({}, 1, now=SILENT) == "publish"
+    assert renewed_by == ["automation"] and store.record["renewer"] == "automation"
+    assert _held(target)["refreshToken"] == "renewal-1"
+    on("workstation")
+    assert login.tend({}, 1, now=SILENT) == "take"
+    assert _held(login.home(1)) == {key: value for key, value in store.grant().items() if key != "refreshToken"}
+    next_end = cast(int, store.grant()["expiresAt"]) / 1000
+    assert login.tend({}, 1, now=next_end - 200) == "current"
+    on("automation")
+    assert login.tend({}, 1, now=next_end - 200) == "publish"
+    on("workstation")
+    assert login.tend({}, 1, now=next_end - 100) == "take"
+    assert renewed_by == ["automation", "automation"]
+    assert store.claims == 1
 
 
 @pytest.mark.feature("master-login-one-store")
