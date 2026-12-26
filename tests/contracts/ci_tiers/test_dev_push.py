@@ -275,6 +275,21 @@ def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
     assert any(step.get("uses") == "./.github/actions/input-key" for step in steps)
 
 
+@pytest.mark.feature("gate-reuses-the-short-runs-docs-and-tick-pattern")
+@pytest.mark.parametrize("name", ["docs", "tick-pattern-tree"])
+def test_the_gate_reuses_a_docs_build_and_a_tick_pattern_pass_only_of_its_own_commit(name: str) -> None:
+    short = view(_workflow("dev-short.yml")["jobs"][name])
+    gate = _workflow("test.yml")["jobs"][name]
+    given = {}
+    for home, job in (("short", short), ("gate", gate)):
+        [key] = [step for step in job["steps"] if step.get("uses") == "./.github/actions/input-key"]
+        given[home] = key["with"]
+    assert given == {
+        "short": {"job": name, "environment": "commit=${{ github.sha }}"},
+        "gate": {"job": name, "environment": "commit=${{ github.event.inputs.head || github.sha }}"},
+    }
+
+
 @pytest.mark.feature("dev-push-runs-the-short-set")
 def test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_take_the_home_choice() -> None:
     dev, checks = _workflow("dev-push.yml"), _workflow("dev-short.yml")

@@ -48,7 +48,13 @@ def test_documentation_validation_cannot_configure_upload_or_deploy_pages():
     assert build["permissions"] == {"contents": "read"}
     assert "environment" not in build
     actions = [step["uses"] for step in build["steps"] if "uses" in step]
-    assert actions == ["actions/checkout@v4", "actions/checkout@v4", "./.github/actions/retry-upload"]
+    assert actions == [
+        "actions/checkout@v4",
+        "actions/checkout@v4",
+        "./.github/actions/input-key",
+        "./.github/actions/retry-upload",
+        "./.github/actions/input-key/save",
+    ]
     assert all(step["with"]["persist-credentials"] is False for step in build["steps"][:2])
     artifact = next(step for step in build["steps"] if step.get("uses") == "./.github/actions/retry-upload")
     assert artifact["with"] == {
