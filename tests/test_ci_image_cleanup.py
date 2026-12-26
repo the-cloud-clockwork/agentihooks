@@ -346,5 +346,6 @@ def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None
         "permission-actions": "read",
         "permission-packages": "read",
     }
-    command = next(step["run"] for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
-    assert command.endswith("${{ inputs.delete && '--apply' || '' }}")
+    step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
+    assert step["env"]["APPLY"] == "${{ inputs.delete && 'yes' || '' }}"
+    assert step["run"].endswith(" ${APPLY:+--apply}")
