@@ -9,7 +9,6 @@ import argparse
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -25,6 +24,7 @@ from scripts import aicode_tokens
 from scripts.headless import claude, tiers
 from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
+from scripts.swarm_v2.resource_sampling import _stop
 
 TABLES = "profiles/*/login-browsers.json"
 NAVIGATE, CLICK = "browser_navigate", "browser_click"
@@ -152,8 +152,7 @@ def _run(command: list[str], env: Mapping[str, str], asked: str, timeout: float)
         except subprocess.TimeoutExpired:
             return None
         finally:
-            with suppress(ProcessLookupError):
-                os.killpg(session.pid, signal.SIGKILL)
+            _stop(session.pid)
 
 
 def _events(stream: str) -> Iterator[dict[str, Any]]:
