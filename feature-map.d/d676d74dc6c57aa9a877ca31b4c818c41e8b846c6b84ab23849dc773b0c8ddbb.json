@@ -1,0 +1,14 @@
+{
+  "id": "lab-keep-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3218",
+  "behaviour": "The CI lab scheduler prints one line for each grade its pass keeps: the seconds of the document, the read, the fields and the write, the store calls of the read and the write with their wait, the units, the fields and bytes the store held, those that changed and those removed, and the tries; also when the store refuses the write.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler._keep over the store double and over records of a NATS server",
+  "tests": [
+    "tests/ci_lab/test_keep_times.py::test_a_kept_grade_names_its_parts_its_sizes_and_what_changed",
+    "tests/ci_lab/test_keep_times.py::test_a_keep_that_met_another_writer_counts_its_tries",
+    "tests/ci_lab/test_keep_times.py::test_a_keep_the_store_refuses_prints_its_line_and_still_raises",
+    "tests/ci_lab/test_keep_times.py::test_a_save_outside_the_keep_step_prints_no_line",
+    "tests/ci_lab/test_keep_times.py::test_a_keep_on_records_counts_the_calls_of_its_read_and_of_its_write"
+  ]
+}
