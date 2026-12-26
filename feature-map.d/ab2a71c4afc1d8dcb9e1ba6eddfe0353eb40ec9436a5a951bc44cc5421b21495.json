@@ -2,7 +2,7 @@
   "id": "dep-marks-what-a-test-does",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-escape-marks-precise",
-  "behaviour": "The test dependency recorder marks a test only for what it does that the record cannot follow. A module that merely imports importlib, a module asked for by a name written in the code, a failed look at a file the harness writes itself and the import system's own search mark nothing; a listed repository folder is recorded by its name. A module loaded by a computed name or by path, a started process and a file read outside the repository, the interpreter and the temporary folder keep the mark, also when the module was loaded before.",
+  "behaviour": "The test dependency recorder marks a test only for what it does that the record cannot follow. A module that merely imports importlib, a module asked for by a name written in the code, a failed look at a file the harness writes itself and the import system's own search mark nothing; a listed repository folder is recorded by its name. A module loaded by a computed name or by path, a started process without a report of its own and a file read outside the repository, the interpreter and the temporary folder keep the mark, also when the module was loaded before.",
   "seam": "A nested pytest session under tests.dep_inputs",
   "tests": [
     "tests/ci/test_dep_marks.py::test_a_module_that_only_imports_importlib_marks_nothing",

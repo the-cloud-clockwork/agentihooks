@@ -22,6 +22,8 @@ from types import FrameType
 
 import pytest
 
+from tests.dep_child import RUNNING, entries, started, unfollowed
+
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 LISTINGS = {"os.listdir", "os.scandir"}
 SKIPPED = (
@@ -45,6 +47,7 @@ LOADERS = (
 )
 DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 Reason = tuple[str, str, bool]
+Waiting = tuple[str, str, bool, str]
 
 
 def loading(frame: FrameType | None) -> bool:
@@ -160,6 +163,8 @@ class DepInputs:
         self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
+        self.starts: dict[str, list[tuple]] = {}
+        self.trees: dict[str, tuple[tuple[int, int], str]] = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -352,7 +357,7 @@ class DepInputs:
         staged = site.with_suffix(f".{os.getpid()}")
         staged.write_text(
             f"import os, pathlib; os.path.isdir({children!r}) and exec(pathlib.Path({hook!r}).read_text(),"
-            f" {{'__name__': 'dep_child', 'CHILDREN': {children!r}, 'ROOT': {self.root!r}}})\n"
+            f" {{'__name__': 'dep_child', 'CHILDREN': {children!r}, 'PREFIXES': {(self.roots, self.machine)!r}}})\n"
         )
         staged.replace(site)
 
@@ -363,7 +368,41 @@ class DepInputs:
             self.site_file().unlink(missing_ok=True)
 
     def child_reads(self, log: Path) -> set[str]:
-        return set(log.read_text().splitlines()) if log.is_file() else set()
+        lines = log.read_text().splitlines() if log.is_file() else []
+        return {line for line in lines if not line.startswith("(")}
+
+    def unfollowed(self, log: str) -> str:
+        """What keeps the processes a test started from being followed whole, asked again once the log or the starts
+        grew."""
+        starts = self.starts.get(log, [])
+        size = self.stat(log).st_size if self.exists(log) else 0, len(starts)
+        known = self.trees.get(log)
+        if known and known[0] == size:
+            return known[1]
+        found = [*starts, *entries(Path(log).read_text().splitlines() if size[0] else ())]
+        absent = self.kept({entry[1] for entry in found if entry[0] == "missing"}).values()
+        failed = min(set(absent) - WRITTEN, default="")
+        cause = f"read.failed:{failed}" if failed else unfollowed(found)
+        if cause != RUNNING:
+            self.trees[log] = size, cause
+        return cause
+
+    def settled(self, reasons: set[Reason | Waiting], forget: bool = False) -> set[Reason]:
+        """The marks that stand: each process that waited for the reports of its tree goes when they are whole. Forget
+        drops the settled ones from the set given, so that a fixture many tests set up is asked about once."""
+        found: set[Reason] = set()
+        for reason in list(reasons):
+            if len(reason) != 4:
+                found.add(reason)
+                continue
+            cause = self.unfollowed(reason[3])
+            mark = (f"{reason[0]}:{cause}", reason[1], reason[2])
+            if cause:
+                found.add(mark)
+            if forget and cause != RUNNING:
+                reasons.discard(reason)
+                reasons.update({mark} if cause else ())
+        return found
 
     def importing(self, frame: FrameType | None) -> str | None:
         """The repository module, other than the one being collected, whose top level code runs innermost."""
@@ -382,7 +421,8 @@ class DepInputs:
         name when no repository code is running."""
         while frame is not None and depth:
             name = frame.f_code.co_filename
-            if name.startswith(self.root) and not name[len(self.root) :].startswith(SKIPPED):
+            inside = name.startswith(self.root) and name != __file__
+            if inside and not name[len(self.root) :].startswith(SKIPPED):
                 return name[len(self.root) :]
             frame, depth = frame.f_back, depth - 1
         return ""
@@ -401,7 +441,7 @@ class DepInputs:
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
             opened = read_path(path)
-            if opened is None or opened.startswith(self.own) or digesting(frame):
+            if opened is None or opened.startswith((self.own, "/proc/")) or digesting(frame):
                 return
             if (
                 opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
@@ -467,13 +507,20 @@ class DepInputs:
         path = Path(os.fsdecode(hint))
         return path if path.parent == self.children else self.child_log
 
-    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
+    def escape(self, reasons: set[Reason | Waiting], event: str, frame: FrameType | None, args: tuple = ()) -> None:
         owners = self.fixture_owners(frame)
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
-        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+            if event == "subprocess.Popen" and args:
+                try:
+                    start = started(args, frame)
+                except (OSError, TypeError, ValueError):
+                    start = ("lost", event)
+                self.starts.setdefault(str(log), []).append(start)
+                reason = (*reason, str(log))
         if not owners:
             reasons.add(reason)
         for fixture in owners:
@@ -640,10 +687,8 @@ class DepInputs:
         opened = opened.union(
             *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures)
         )
-        reasons = reasons.union(
-            self.shared[1],
-            *(fixture[1] for fixture in fixtures),
-            *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
+        reasons = self.settled(reasons.union(self.shared[1], *(fixture[1] for fixture in fixtures))).union(
+            *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
