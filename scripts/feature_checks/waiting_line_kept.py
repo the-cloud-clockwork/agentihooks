@@ -17,7 +17,6 @@ def kept() -> bool:
     from scripts.events.envelope import Envelope
     from scripts.hub.readiness import Readiness
     from scripts.swarm import readiness
-    from scripts.swarm_ledger.repository import hierarchy
 
     now = [0]
     rows: list[dict[str, Any]] = [
@@ -27,8 +26,7 @@ def kept() -> bool:
     def snapshot(slug: str) -> readiness.Snapshot:
         doc: dict[str, Any] = {"tasks": rows, "phases": [{"id": "p", "title": "p", "depends_on": []}]}
         found = {row["id"]: row for row in rows}
-        graph = hierarchy.project(doc)[0]
-        return readiness.Snapshot(slug, found, doc, graph, "", lambda _task: False, lambda _task: True)
+        return readiness.Snapshot(slug, found, doc, {}, "", lambda _task: False, lambda _task: True)
 
     withdraw, slow = memory.MemoryWorkQueue.withdraw, iter([SLOW_MS])
 
