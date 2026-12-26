@@ -16,7 +16,6 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
 
-from scripts import herdr_setup
 from scripts.profiles import bundles
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -58,10 +57,14 @@ def _update(install: Any) -> None:
 
 
 def _herdr_choice(_install: Any) -> None:
+    from scripts import herdr_setup
+
     herdr_setup.main(["disable"])
 
 
 def _herdr_apply(_install: Any) -> None:
+    from scripts import herdr_setup
+
     with patch.dict(os.environ, {"HERDR_CONFIG_PATH": str(Path.home() / "herdr.toml")}):
         herdr_setup.main(["apply"])
 
