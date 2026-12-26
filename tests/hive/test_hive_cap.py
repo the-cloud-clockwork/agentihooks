@@ -316,15 +316,15 @@ def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends(
 ) -> None:
     found = hives(hive_a=48)
     _expert_waits(found)
-    begun = found.wall
+    ends = found.wall + expert_lineage.HOLD_MS
     _held_once(found, capsys)
-    for _ in range(3):
+    while found.wall + registry.KEPT_SLOTS_MS // 2 < ends:
         found.wall += registry.KEPT_SLOTS_MS // 2
         found.rig.admitter.count_waiting()
 
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
-    found.wall = begun + expert_lineage.HOLD_MS
+    found.wall = ends
     found.rig.admitter.count_waiting()
     assert found.run("hive-a") == ["started"]
 
