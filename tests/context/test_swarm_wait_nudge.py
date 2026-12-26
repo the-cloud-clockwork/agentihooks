@@ -354,6 +354,58 @@ def test_a_worker_keeps_single_check_reads_and_other_loops(worker: object, tool:
     assert nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}}) is None
 
 
+JOB_IDS = "gh api repos/o/r/actions/runs/7/jobs --jq '.jobs[].id'"
+JOB_PASS = "while read id; do gh api repos/o/r/check-runs/$id/annotations; done"
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"{JOB_IDS} | {JOB_PASS}",
+        f"for id in $({JOB_IDS}); do gh api repos/o/r/check-runs/$id/annotations; done",
+        f'{JOB_IDS} | while read -r id; do\n  gh run view --job "$id" --json status\ndone',
+        'while IFS=$\'\\t\' read -r name id; do echo "$name"; gh api "repos/o/r/check-runs/${id}"; done < jobs.tsv',
+        "while IFS= read -r r; do gh run view $r --json status; gh run view $r --json jobs; done < runs",
+        "for r in 7 8; do gh run view $r --json status; gh run view $r --json jobs; done",
+        f"for r in 7 8; do gh api repos/o/r/actions/runs/$r/jobs --jq '.jobs[].id' | {JOB_PASS}; done",
+        "while read r; do for f in status jobs; do gh run view $r --json $f; done; done < runs",
+        "while read r; do echo \"$(gh run view $r --json status --jq '(.status)')\"; gh pr checks $r; done < runs",
+        "bash -lc 'while read p; do gh pr checks $p; done < prs'",
+    ],
+)
+@pytest.mark.parametrize("name", [NAME, "expert@abc123-0001"])
+def test_a_worker_keeps_a_pass_that_reads_each_item_once_and_never_waits(
+    worker: object, monkeypatch: pytest.MonkeyPatch, command: str, name: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    nudge.check_github_watch(_bash(command))
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "while read r; do gh run view $r --json status; sleep 5; done < runs",
+        "while read -t 30 r; do gh run view $r --json status; done < runs",
+        "while sleep 30; do echo 7; done | while read r; do gh run view $r --json status; done",
+        "while read r; do gh run view 7 --json status; done < runs",
+        "while read r; do gh run view $r --json status; gh run view $r --json status; done < runs",
+        "while read r; do gh pr checks $r; echo \"$(gh run view 7 --json status --jq '(.status)')\"; done < runs",
+        "while read r; do for i in 1 2 3; do gh run view $r --json status; done; done < runs",
+        "until read r; do gh run view $r --json status; done",
+        "while true; do gh pr checks 7; done",
+        f"while true; do echo done; {JOB_IDS} | {JOB_PASS}; done",
+        f"for i in 1 2 3; do echo $i; {JOB_IDS} | {JOB_PASS}; done",
+        f"for i in 1 2 3; do {JOB_IDS} | {JOB_PASS}; sleep 30; done",
+        f"for ((;;)); do {JOB_IDS} | {JOB_PASS}; done",
+    ],
+)
+def test_a_worker_cannot_wait_or_read_one_run_again_in_a_loop_over_read_items(worker: object, command: str) -> None:
+    with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on"):
+        nudge.check_github_watch(_bash(command))
+
+
 @pytest.mark.parametrize("tool_input", [{}, {"command": ""}, {"command": None, "cmd": ""}])
 def test_empty_monitor_commands_are_allowed(worker, tool_input):
     assert nudge.check_github_watch({"tool_name": "Monitor", "tool_input": tool_input}) is None
