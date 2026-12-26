@@ -25,6 +25,8 @@ from scripts.routing import native_login
 
 FOLDER = "renew"
 LOCK = "login-renewal.lock"
+TRIES = "login-tries.json"
+STARTED = "started, no result yet"
 LINK_S = 30.0
 FINISH_S = 30.0
 OPENER = '#!/bin/sh\numask 077\nprintf %s "$1" > {link}.part && mv {link}.part {link}\n'
@@ -138,6 +140,18 @@ def _signed_in(environ: Mapping[str, str], target: Path, account: str, sign_in: 
         return sign_in(environ, target, account)
     except OSError as exc:
         return exc.strerror or str(exc)
+
+
+def last_try(number: int) -> dict[str, object] | None:
+    return None
+
+
+def tried(number: int) -> str:
+    return ""
+
+
+def needs_person(number: int) -> bool:
+    return False
 
 
 def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:

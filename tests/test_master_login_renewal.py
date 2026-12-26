@@ -17,6 +17,7 @@ import pytest
 
 from scripts import claude_login, master_login_browser, openbao_kv, openbao_step
 from scripts import master_claude_login as login
+from scripts import master_login_renewal as renewal
 from scripts.master_login_browser import Outcome
 
 pytestmark = pytest.mark.unit
@@ -281,6 +282,58 @@ def test_every_other_outcome_of_the_browser_changes_nothing_and_is_named(
     native.outcome = outcome
     _unchanged_by(slot, records, capfd, f"the browser authorization ended in {outcome}")
     assert [call["args"][-1] for call in native.calls()] == ["login"]
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+@pytest.mark.parametrize("outcome", list(Outcome))
+def test_each_try_leaves_its_time_and_its_result_and_names_when_a_person_is_needed(
+    native: Native, monkeypatch: pytest.MonkeyPatch, outcome: Outcome
+) -> None:
+    monkeypatch.setattr(renewal.time, "time", lambda: 1_798_200_000.0)
+    native.outcome = outcome
+    assert renewal.last_try(SLOT) is None
+    assert renewal.tried(SLOT) == "no renewal tried"
+    good = outcome is Outcome.SUCCESS
+    assert _renew() == int(not good)
+    result = "signed in again" if good else f"the browser authorization ended in {outcome}"
+    assert renewal.last_try(SLOT) == {"at": 1_798_200_000.0, "account": ACCOUNT, "result": result}
+    assert renewal.tried(SLOT) == f"last try 2026-12-25 12:00 UTC: {result}"
+    assert renewal.needs_person(SLOT) is (outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
+    kept = (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).read_text()
+    assert not [secret for secret in SECRETS if secret in kept]
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_try_is_written_before_the_sign_in_so_a_killed_one_counts(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[object] = []
+
+    def killed(environ: Mapping[str, str], target: Path, account: str) -> str:
+        seen.append(renewal.last_try(SLOT))
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        renewal.renew(SLOT, _environ(), killed)
+    found = renewal.last_try(SLOT)
+    assert found is not None
+    assert seen == [found]
+    assert found["result"] == renewal.STARTED
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_try_of_the_account_that_left_the_slot_is_not_the_last_try_of_the_new_one(slot: Path) -> None:
+    assert _renew() == 0
+    (slot / "claude" / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "next@example.com"}}))
+    assert renewal.last_try(SLOT) is None
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_renewal_that_never_began_is_no_try(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+    with (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.LOCK).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        assert _renew() == 1
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ, opener=None: None)
+    assert _renew() == 1
+    assert renewal.last_try(SLOT) is None
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")

@@ -221,6 +221,10 @@ def _decide(seen: Seen, email: str) -> Outcome:
     return Outcome.TIMEOUT
 
 
+def held(account: str, environ: Mapping[str, str]) -> bool:
+    return False
+
+
 def authorize(link: str, account: str, environ: Mapping[str, str], timeout: float = BUDGET.browser) -> Outcome:
     browser = _browser(account)
     if browser is None or not all(environ.get(name) for name in browser.needs()):

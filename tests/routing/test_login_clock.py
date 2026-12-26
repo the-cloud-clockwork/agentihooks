@@ -1,0 +1,239 @@
+"""The clock of the stored logins, asked with a fake time over made up login files. No test starts a process, opens a
+page or reaches a service: the process start, the browser table and the sign in are stand ins."""
+
+import json
+import sys
+from collections.abc import Callable, Mapping, MutableMapping
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import master_claude_login as login
+from scripts import master_login_browser, openbao_kv, operator_env
+from scripts import master_login_renewal as renewal
+from scripts.routing import login_clock, login_expiry, login_schedule, native_login
+
+pytestmark = pytest.mark.unit
+
+NOW = 1_798_200_000.0
+HOUR_S = 3600
+DAY_S = 24 * HOUR_S
+CAPTCHA = "the browser authorization ended in captcha"
+
+
+@pytest.fixture(autouse=True)
+def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
+    def fill(environ: MutableMapping[str, str]) -> list[str]:
+        environ["FILLED"] = "yes"
+        return ["FILLED"]
+
+    Path(login.hooks_config.AGENTIHOOKS_HOME).mkdir(parents=True, exist_ok=True)
+    accounts = {f"n{number}atexample_com" for number in login.numbers()}
+    monkeypatch.setattr(login_clock.time, "time", lambda: NOW)
+    monkeypatch.setattr(master_login_browser, "held", lambda account, environ: account in accounts)
+    monkeypatch.setattr(operator_env, "fill", fill)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    return accounts
+
+
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    process = Mock()
+    monkeypatch.setattr(login_clock.subprocess, "Popen", process)
+    return process
+
+
+@pytest.fixture
+def renewed(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    slots: list[int] = []
+
+    def renew(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
+        assert sign_in is renewal.by_browser
+        slots.append(number)
+        return "signed in again"
+
+    monkeypatch.setattr(renewal, "renew", renew)
+    return slots
+
+
+def _stored(number: int, days: float | None, access: str = "made-up-access") -> None:
+    target = login.home(number)
+    target.mkdir(parents=True, exist_ok=True)
+    ends = {} if days is None else {"refreshTokenExpiresAt": int((NOW + days * DAY_S) * 1000)}
+    grant = {**({"accessToken": access} if access else {}), "expiresAt": 1, **ends}
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": f"n{number}@example.com"}}))
+
+
+def _tried(number: int, hours_ago: float, result: str = "the browser authorization ended in timeout") -> None:
+    path = Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES
+    kept = json.loads(path.read_text()) if path.exists() else {}
+    entry = {"at": NOW - hours_ago * HOUR_S, "account": f"n{number}atexample_com", "result": result}
+    path.write_text(json.dumps({**kept, str(number): entry}))
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+@pytest.mark.parametrize(("days", "due"), [(7.01, []), (7, [2]), (3, [2]), (-1, [2]), (None, [])])
+def test_a_login_is_due_from_seven_days_before_its_end(days: float | None, due: list[int]) -> None:
+    _stored(2, days)
+    assert login_clock.due(NOW) == due
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+@pytest.mark.parametrize(("hours", "due"), [(0, []), (5.99, []), (6, [2])])
+def test_a_slot_is_tried_at_most_once_in_six_hours(hours: float, due: list[int]) -> None:
+    _stored(2, 1)
+    _tried(2, hours)
+    assert login_clock.due(NOW) == due
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_try_that_was_killed_counts_as_a_try() -> None:
+    _stored(2, 1)
+    _tried(2, 1, renewal.STARTED)
+    assert login_clock.due(NOW) == []
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_login_that_ends_first_comes_first_and_its_try_leaves_the_next_slot_due() -> None:
+    _stored(1, 5)
+    _stored(2, 2)
+    assert login_clock.due(NOW) == [2, 1]
+    _tried(2, 1)
+    assert login_clock.due(NOW) == [1]
+
+
+def _failed_its_check() -> None:
+    login.mark_failed(3)
+
+
+def _renewal_refused() -> None:
+    marker = {"login": list(login.order(login.slot_grant(3)))}
+    (login.root(3) / login.REFUSED).write_text(json.dumps(marker))
+
+
+def _emptied() -> None:
+    _stored(3, None, access="")
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+@pytest.mark.parametrize("refuse", [_failed_its_check, _renewal_refused, _emptied])
+def test_a_login_refused_long_before_its_date_is_due_at_once_and_first(refuse: Callable[[], None]) -> None:
+    _stored(1, 1)
+    _stored(3, 20)
+    assert login_clock.due(NOW) == [1]
+    refuse()
+    assert login_clock.due(NOW) == [3, 1]
+    _tried(3, 1)
+    assert login_clock.due(NOW) == [1]
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_check_starts_one_process_with_the_operator_settings_and_waits_for_nothing(started: Mock) -> None:
+    _stored(1, 1)
+    _stored(2, 2)
+    assert login_clock.start()
+    started.assert_called_once()
+    assert started.call_args.args == ([sys.executable, "-m", "scripts.routing.login_clock"],)
+    assert started.call_args.kwargs["start_new_session"] is True
+    assert started.call_args.kwargs["env"]["FILLED"] == "yes"
+    assert started.return_value.mock_calls == []
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_nothing_starts_where_no_login_is_due_or_the_browser_is_elsewhere(started: Mock, held: set[str]) -> None:
+    _stored(1, 10)
+    assert not login_clock.start()
+    _stored(1, 1)
+    held.clear()
+    assert not login_clock.start()
+    started.assert_not_called()
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_hourly_check_warns_first_then_starts_the_clock_and_calls_no_login_service(
+    started: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    order: list[str] = []
+    asked = Mock()
+    monkeypatch.setattr(native_login, "check", asked)
+    monkeypatch.setattr(native_login, "answered", asked)
+    monkeypatch.setattr(renewal, "renew", asked)
+    monkeypatch.setattr(login, "_locked", asked)
+    monkeypatch.setattr(login_schedule.store, "connect", lambda: SimpleNamespace(slugs=lambda: []))
+    monkeypatch.setattr(login_expiry, "warn_ahead", lambda slugs: order.append("warned"))
+    started.side_effect = lambda *args, **kwargs: order.append("started")
+    _stored(2, 1)
+    assert login_schedule.main() == 0
+    assert order == ["warned", "started"]
+    asked.assert_not_called()
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_started_process_renews_one_slot_and_only_where_its_browser_is(renewed: list[int], held: set[str]) -> None:
+    for number in (1, 2, 3):
+        _stored(number, number)
+    held.discard("n1atexample_com")
+    assert login_clock.main() == 0
+    assert renewed == [2]
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_second_process_ends_while_one_renews(monkeypatch: pytest.MonkeyPatch) -> None:
+    slots: list[int] = []
+    inner: list[int] = []
+
+    def renew(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
+        slots.append(number)
+        if len(slots) == 1:
+            inner.append(login_clock.main())
+        return "signed in again"
+
+    _stored(1, 1)
+    _stored(2, 2)
+    monkeypatch.setattr(renewal, "renew", renew)
+    assert login_clock.main() == 0
+    assert (slots, inner) == ([1], [0])
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_login_another_machine_renewed_is_taken_and_not_signed_in_again(
+    renewed: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def sync(environ: Mapping[str, str], number: int) -> str:
+        _stored(number, 28)
+        return login.TAKE
+
+    _stored(2, 1)
+    monkeypatch.setattr(login, "sync", sync)
+    assert login_clock.main() == 0
+    assert renewed == []
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_renewal_that_fails_ends_the_process_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def renew(number: int, environ: Mapping[str, str], sign_in: renewal.SignIn) -> str:
+        raise login.LoginRefused(CAPTCHA)
+
+    _stored(2, 1)
+    monkeypatch.setattr(renewal, "renew", renew)
+    assert login_clock.main() == 1
+    assert f"slot 2 is unchanged: {CAPTCHA}" in capsys.readouterr().err
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_row_shows_the_end_and_the_last_try_of_a_slot_and_nothing_where_none_is_known() -> None:
+    _stored(2, 1)
+    _stored(3, None)
+    _tried(2, 1, CAPTCHA)
+    assert login_clock.shown(2) == {
+        "ends": int((NOW + DAY_S) * 1000),
+        "tried": int((NOW - HOUR_S) * 1000),
+        "result": CAPTCHA,
+    }
+    assert login_clock.shown(3) == {}
+    assert login_clock.shown(4) == {}
