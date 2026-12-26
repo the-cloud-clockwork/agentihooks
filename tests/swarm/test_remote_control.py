@@ -92,7 +92,9 @@ def test_codex_masters_and_workers_never_take_the_master_login(tmp_path, lane, h
 
 
 @pytest.mark.parametrize(("lane", "harness"), [("master", "claude"), ("eng", "claude"), ("master", "codex")])
-def test_a_spawn_off_the_front_door_never_reaches_the_master_login_home(tmp_path, monkeypatch, lane, harness):
+def test_a_spawn_never_reaches_the_master_login_home_and_only_a_claude_master_has_remote_control(
+    tmp_path, monkeypatch, lane, harness
+):
     for name in ("build", "claim", "prepare", "publish", "restore"):
         monkeypatch.setattr(master_claude_login, name, lambda *_: pytest.fail("master login touched"))
     passed, _ = _spawn(tmp_path, lane, harness, "subscription", seat="master-2@proof")
@@ -277,7 +279,7 @@ def test_other_resumes_keep_their_route_and_carry_no_remote_control(tmp_path, la
 
 
 def test_an_on_decision_names_the_front_door_seat_number_and_the_slug():
-    assert remote_control.decision("master", "claude", "interactive", "rig", True) == {
+    assert remote_control.decision("master", "claude", "interactive", "rig", True, "") == {
         "state": "on",
         "detail": "master 1 · rig",
     }

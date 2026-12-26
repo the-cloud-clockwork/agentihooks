@@ -71,8 +71,8 @@ or API route takes the login too. Every Claude master registers Remote Control a
 its launch and its resume, titled with its own seat number: the front door as
 `master 1 · <slug>`, the Doctor's included, the next as `master 2 · <slug>` and so
 on, so a phone reaches each of them. A running master gets it at its next normal
-recycle. The swarm gives none to a slave, a worker, a Codex master or a master on
-a token or the API. `CLAUDE_CONFIG_DIR` points at the
+recycle. The swarm gives none to a slave, a worker, a Codex master or a master whose
+launch landed on a token or the API. `CLAUDE_CONFIG_DIR` points at the
 session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
 the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
