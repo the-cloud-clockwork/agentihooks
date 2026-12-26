@@ -30,7 +30,10 @@ import sys
 
 from fastmcp import FastMCP
 
+from hooks.mcp import _current
+
 sys.modules["scripts.fake_brain"] = sys.modules[__name__]
+_current.STARTED = float("inf")
 
 
 class Brain:
