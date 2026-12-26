@@ -95,7 +95,7 @@ def _waited(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bo
 
 def away(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> list[str] | None:
     """The actions on a master whose own hive, another one, reports its pane gone; None when that hive reports no
-    process of it either and is not reopening it, so nothing of it is left to keep. Once the minutes are over its hive
+    process of it either and is not reopening it, so nothing of it is left to keep. No report keeps it. Once the minutes are over its hive
     gets one resume order per launch and judges the master as this host judges its own; an order it has not answered
     keeps the seat, and an answer that ended nobody is asked again."""
     from scripts.hive import reports
@@ -104,7 +104,7 @@ def away(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> list[
     hive, orders, order = reports.host(agent), Orders(store.redis), _resume_order(slug, agent)
     report = reports.judged(reports.Reports(store.redis).read(hive), agent)
     if report is None:
-        return None
+        return []
     ack = orders.command_ack(hive, order.id)
     ordered = bool(store.redis.hexists(orders.command_receipt(hive, order.id), "sent"))
     if ordered and (ack is None or ack.status == DONE):
@@ -136,15 +136,15 @@ def _resume_order(slug: str, agent: AgentRecord) -> "CommandOrder":
 def cleared(store: RedisStore, slug: str, agent: AgentRecord, calls: Any, homes: list[Path], now_ms: int) -> str:
     """End the process master ``agent`` left over on this host, if one still runs, for a resume order whose caller holds
     the launch lock: why it may not reopen its conversation, '' once it may."""
-    from scripts.swarm import dead_resume
+    from scripts.swarm import dead_resume, deliberate_exit
 
     if _carrying(agent.name):
         if holds(store, slug, agent, now_ms) or orphan(agent) is None:
             return KEPT
         if not ended(agent, calls, homes):
             return f"a process carrying {agent.name} still runs"
-    stopping = store.config(slug).state in {"stopped", "stopping"}
-    return "" if not stopping and dead_resume.resumable(store, slug, agent, None) else "its conversation may not go on"
+    over = store.config(slug).state in {"stopped", "stopping"} or deliberate_exit.recorded(store, slug, agent.name)
+    return "" if not over and dead_resume.resumable(store, slug, agent, None) else "its conversation may not go on"
 
 
 def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
