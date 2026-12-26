@@ -64,7 +64,7 @@ def test_parser_declares_every_subcommand_with_its_exact_help_and_options() -> N
     seat_arg = next(a for a in again._actions if a.dest == "seat")
     assert seat_arg.option_strings == []
     folder_arg = again._option_string_actions["--folder"]
-    assert folder_arg.required is True
+    assert (folder_arg.required, folder_arg.default) == (False, "")
 
     send = sub.choices["send"]
     to_arg = next(a for a in send._actions if a.dest == "to")

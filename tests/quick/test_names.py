@@ -73,7 +73,7 @@ def host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Host:
         def wait(self) -> int:
             return self.code
 
-    def rename(pane_id: str, name: str, environ: dict[str, str]) -> bool:
+    def rename(pane_id: str, name: str, environ: dict[str, str], timeout: float = 15.0) -> bool:
         found.renamed.append((pane_id, name))
         return True
 
@@ -130,7 +130,7 @@ def test_every_later_start_gives_the_agent_the_same_name(host: Host, seat: str, 
         else:
             registry.set_state(host.folder, seat, registry.PENDING)
         assert launch.relaunch(host.folder, seat, host.environ, **options) == "started"
-    assert host.launched == [(seat, name)]
+    assert host.launched == [(seat, name)] and host.renamed == [(pane, name)]
     assert host.names()[1:] == ["marketer", "video-director"]
 
 

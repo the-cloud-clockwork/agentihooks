@@ -84,6 +84,7 @@ def test_a_running_seat_is_ended_by_its_old_name_and_starts_under_the_new_one(
     assert running.ended == [f"quick-d039e169-{seat}"] and host.launched == [(seat, "publisher")]
     found = _seat(host, seat)
     assert (found.pane_id, found.name, found.state) == (crew.SEATS[seat][0], "publisher", registry.READY)
+    assert host.renamed == [(crew.SEATS[seat][0], "publisher")]
     assert "the handoff it left" in paths.opening(host.folder, seat).read_text()
     assert len([name for name in host.names() if name.startswith("quick-d039e169-")]) == 2
 
