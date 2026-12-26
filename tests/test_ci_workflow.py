@@ -319,7 +319,7 @@ def test_nats_server_archive_is_cached_on_its_pinned_release_and_checksum():
     assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.cache.outputs.cache-primary-key }}"}
 
 
-def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str) -> list[str]:
+def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str, digest: str = "") -> list[str]:
     name = "nats-server-v0-linux-amd64"
     binary = tmp_path / "src" / name / "nats-server"
     binary.parent.mkdir(parents=True)
@@ -353,7 +353,7 @@ def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str) -> list[str]:
         "CACHE_HIT": cache_hit,
         "NATS_SERVER_RELEASE": "v0",
         "NATS_SERVER_NAME": name,
-        "NATS_SERVER_SHA256": hashlib.sha256(good.read_bytes()).hexdigest(),
+        "NATS_SERVER_SHA256": digest or hashlib.sha256(good.read_bytes()).hexdigest(),
         "NATS_SERVER_ARCHIVE": str(archive),
     }
     run = _nats_server_steps()["Install the pinned nats server"]["run"]
@@ -372,6 +372,14 @@ def test_nats_server_install_downloads_on_a_cache_miss(tmp_path):
 
 def test_nats_server_install_downloads_again_when_the_cached_archive_fails_its_checksum(tmp_path):
     assert len(_run_nats_install(tmp_path, "true", "corrupt")) == 1
+
+
+@pytest.mark.feature("test-legs-reuse-the-installed-message-server")
+def test_nats_server_install_refuses_a_download_that_fails_its_checksum(tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        _run_nats_install(tmp_path, "", "none", digest="0" * 64)
+    assert "FAILED" in refused.value.stdout
+    assert not (tmp_path / "path").exists()
 
 
 def test_unit_setup_python_restores_no_pip_cache():

@@ -2,9 +2,10 @@
   "id": "test-legs-reuse-the-installed-message-server",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-legs-skip-installed-server",
-  "behaviour": "A test leg looks at the message server its runner carries before anything else and downloads nothing when it is the pinned version; only the shared server action downloads it, so no leg fetches a second copy on its own.",
+  "behaviour": "A test leg looks at the message server its runner carries before it downloads one, and downloads nothing when it is the pinned version. Only the shared server action downloads it, and a download that fails its checksum is refused.",
   "seam": "the workflow and job files under .github against the server action, .github/actions/nats-server/action.yml",
   "tests": [
+    "tests/test_ci_workflow.py::test_nats_server_install_refuses_a_download_that_fails_its_checksum",
     "tests/test_ci_workflow.py::test_nats_server_reuses_only_the_exact_runner_version",
     "tests/test_ci_workflow.py::test_nats_server_skips_archive_work_when_the_runner_version_matches",
     "tests/test_ci_workflow.py::test_only_the_shared_action_downloads_the_nats_server_and_the_selected_legs_always_use_it"
