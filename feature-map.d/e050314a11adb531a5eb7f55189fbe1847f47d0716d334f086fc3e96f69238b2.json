@@ -1,0 +1,16 @@
+{
+  "id": "lab-measured-test-times",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-newest-test-times",
+  "behaviour": "The CI lab cuts its test units by the seconds it measured itself in passed test units, kept per repository across a scheduler restart, and by the committed list only for a test it never measured. A test with neither time still runs. A kept time moves only to one more than twice or less than half of it and over a quarter second away, so a small swing changes no unit key and loses no cached verdict.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a finished test unit and scripts.ci_lab.scheduler.MirrorExpander.expand",
+  "tests": [
+    "tests/ci_lab/test_measured_times.py::test_a_test_the_list_lacks_is_cut_by_the_time_the_lab_measured",
+    "tests/ci_lab/test_measured_times.py::test_a_measured_time_wins_over_the_listed_one",
+    "tests/ci_lab/test_measured_times.py::test_a_lab_that_measured_nothing_cuts_by_the_list_and_runs_a_test_without_a_time",
+    "tests/ci_lab/test_measured_times.py::test_the_times_outlive_the_scheduler_that_measured_them",
+    "tests/ci_lab/test_measured_times.py::test_a_failed_unit_gives_no_time",
+    "tests/ci_lab/test_measured_times.py::test_a_kept_time_moves_only_with_a_time_far_from_it",
+    "tests/ci_lab/test_measured_times.py::test_the_store_holds_the_last_two_saves"
+  ]
+}
