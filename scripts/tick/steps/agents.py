@@ -353,6 +353,8 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if agent.runtime_backend != "local" or tick.reports.host(agent) or tick._elsewhere(agent):
         return tick.timing.timed(tick._watch_remote, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.name in live and agent.lane == tick.MASTER:
+        if _paneless(judging, agent):
+            return tick.timing.timed(_end_paneless, judging, agent)
         runtime.name_pane(agent)
         return tick.timing.timed(tick._watch_agent, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.name in live:
@@ -362,6 +364,29 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
                 return tick.timing.timed(tick._retire_ended, slug, store, ledger, runtime, rows, agent, now_ms)
         return tick.timing.timed(tick._watch_agent, slug, store, ledger, runtime, rows, agent, now_ms)
     return _missing(judging, agent)
+
+
+def _paneless(judging: _Reaping, agent: AgentRecord) -> bool:
+    """Whether a live master has run on without its pane long enough to be held as gone, on values read again."""
+    from scripts.swarm import lost_pane
+
+    with agent_reads.live():
+        return tick.timing.timed(lost_pane.due, judging.store, judging.slug, agent, judging.now_ms)
+
+
+def _end_paneless(judging: _Reaping, agent: AgentRecord) -> list[str]:
+    """End the process a master left over and let its seat resume in its own conversation, under the master launch
+    lock so no other starter fills the seat meanwhile."""
+    from scripts.swarm import lost_pane, master_lock
+
+    slug, store, runtime = judging.slug, judging.store, judging.runtime
+    with master_lock.held(store, slug, lost_pane.STARTER) as refused:
+        if refused:
+            return [refused]
+        if not lost_pane.ended(agent, runtime, tick.reaper.scratch_homes(slug, agent.task)):
+            tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), judging.now_ms)
+            return [f"could not retire {agent.name}, retrying next tick"]
+        return [lost_pane.ENDED.format(name=agent.name), *_missing(judging, agent)]
 
 
 def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:

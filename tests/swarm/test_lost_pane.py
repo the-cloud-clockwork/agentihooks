@@ -93,7 +93,7 @@ def test_a_master_with_no_pane_for_five_minutes_is_ended_and_resumes_its_own_con
     actions = seat.reap(HELD_MINUTES)
 
     assert actions == [
-        f"ended {seat.master.name}: its pane was gone 5 minutes while its process ran on",
+        f"ended {seat.master.name}: its process ran on after its pane was gone",
         f"resumed {seat.master.name}",
     ]
     assert seat.runtime.killed == [seat.master.name]

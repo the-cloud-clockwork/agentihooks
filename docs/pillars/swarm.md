@@ -497,6 +497,24 @@ runs the tick, as described in [Configure the threshold](#configure-the-threshol
 `stalled` health finding, which counts from the last call start and ignores open calls, so a master inside a long
 call can show the finding while the recycle does not fire.
 
+### A live master whose pane is gone
+
+When only the launcher of a master dies, its pane closes and the master process runs on outside it. The live names
+list every running agent process that carries a name and never ask for its pane, so nothing else finds that seat
+empty. The reap step of each tick asks herdr for the pane of every live master of its own host. A master is held as
+gone once herdr has said for `AGENTIHOOKS_MASTER_DOWN_MINUTES` (default 5) that the pane on its record does not exist,
+while its process was started in that pane on this herdr server and no other pane shows its name. The tick then ends
+the process left over, prints `ended <name>: its process ran on after its pane was gone`, and resumes the master in its
+own conversation and seat, as it does for one whose process died.
+
+| Case | What happens |
+|---|---|
+| The pane is found again, or herdr does not answer | The minutes start again at the next pass that finds it gone. |
+| The master is inside a tool call or a declared wait, or the operator talks to it | It is ended at the first pass after that is over. |
+| The master is starting, has no pane on its record or runs on another hive | This rule does not judge it. |
+| Another starter holds the master launch lock | Nothing is ended; the next pass tries again. |
+| The process does not end | The seat keeps its master and nothing starts beside it; the next pass tries again. |
+
 ### Adopting a live master with no agent record
 
 A master pane can keep running after its agent record is gone, for example when the record was dropped while the
