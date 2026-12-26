@@ -16,21 +16,6 @@ _EVENT = re.compile(r"github\.event_name\s*==\s*'(\w+)'")
 _STRING = re.compile(r"'[^']*'")
 _SIGNS = re.compile(r"[()&|]")
 _LEFT = {
-    "test.yml/select/Look up the base revision's dev durations",
-    "test.yml/unit/Record this leg's passed tests",
-    "test.yml/unit/Upload this leg's branch coverage",
-    "test.yml/unit/Upload this leg's branch record",
-    "test.yml/unit-rerun/Record this leg's passed tests",
-    "test.yml/unit-rerun/Upload this leg's branch coverage",
-    "test.yml/unit-rerun/Upload this leg's branch record",
-    "test.yml/unit-selected",
-    "test.yml/sonar-prepare",
-    "test.yml/sonar/Require prepared pull request coverage",
-    "test.yml/sonar/Download prepared pull request coverage",
-    "test.yml/sonar/Verify prepared pull request coverage",
-    "test.yml/sonar-after-unit/Require prepared pull request coverage",
-    "test.yml/sonar-after-unit/Download prepared pull request coverage",
-    "test.yml/sonar-after-unit/Verify prepared pull request coverage",
     "proofs.yml/mutation-plan/Check out the protected grader",
     "proofs.yml/mutation-plan/Upload the mutation-plan step peak memory",
     "proofs.yml/mutation-shard/Mutate changed Python files",
