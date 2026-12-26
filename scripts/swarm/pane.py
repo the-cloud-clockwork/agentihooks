@@ -16,6 +16,7 @@ class PaneObservation:
 
 REPLY_HEADS = ("●", "⎿")
 LOGIN_ERRORS = {"claude": ("Login reached its time limit · Please run /login",)}
+LOGIN_EXPIRED = {"claude": ("Login expired · Please run /login",)}
 LOGIN_MARKS = "●⎿ \t\r\f\v"
 PROVIDER_ERRORS = {
     "claude": (
@@ -60,13 +61,25 @@ def provider_error(harness: str, text: str) -> str:
     return ""
 
 
-def login_limit(harness: str, text: str) -> str:
-    """The Claude login error the last reply above the input box shows whole, or empty."""
+def _last_reply(text: str) -> str:
+    """The last reply above the input box, without its mark."""
     lines = ESCAPE.sub("", text).splitlines()
     marks = [i for i, line in enumerate(lines) if INPUT_MARK.match(line)]
     above = lines[: marks[-1]] if marks else lines
     heads = [line.lstrip(LOGIN_MARKS).rstrip() for line in above if line.lstrip()[:1] in REPLY_HEADS]
-    return next((error for error in LOGIN_ERRORS.get(harness, ()) if heads and error == heads[-1]), "")
+    return heads[-1] if heads else ""
+
+
+def login_limit(harness: str, text: str) -> str:
+    """The Claude login error the last reply above the input box shows whole, or empty."""
+    last = _last_reply(text)
+    return next((error for error in LOGIN_ERRORS.get(harness, ()) if error == last), "")
+
+
+def login_expired(harness: str, text: str) -> str:
+    """The Claude line of a login that ended or was emptied, when it is the whole last reply above the input box."""
+    last = _last_reply(text)
+    return next((error for error in LOGIN_EXPIRED.get(harness, ()) if error == last), "")
 
 
 def provider_error_id(harness: str, text: str) -> str:
