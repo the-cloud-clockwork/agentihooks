@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import yaml
 from tests.carried_jobs import carried, composite, context
 from tests.contracts.test_lab_check_installs import LOCAL, missing_installs
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
+from tests.test_ci_anton_runners import TRUSTED_EVENTS, UNTRUSTED_EVENTS, event, resolve
 
 _ROOT = Path(__file__).resolve().parents[1]
 _STATS_SETUP = ("scripts/ci_wiring.py", "tests/test_ci_gate_workflow.py", "scripts/ci_mutation/runner.py")
@@ -276,21 +278,21 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     assert full_history["required"] is False
     assert full_history["default"] is False
     jobs = workflow["jobs"]
-    for proof in ("tests-leg", "tests-docker"):
-        job = jobs[proof]
-        assert '"history": ${{ toJSON(inputs.full_history) }}' in job["with"]["command"]
-        checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
-        assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
-        names = [step.get("name") for step in job["steps"]]
-        history = job["steps"][names.index("Require explicit test paths") + 1]
-        assert history["name"] == "Fetch the history selected tests read"
-        assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
-        assert context(job)["replay"] is False
+    job = jobs["tests-docker"]
+    for given in (job["with"]["command"], jobs["tests-leg"]["steps"][-1]["with"]["context"]):
+        assert '"history": ${{ toJSON(inputs.full_history) }}' in given
+        assert '"replay": false' in given
+    checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
+    assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
+    names = [step.get("name") for step in job["steps"]]
+    history = job["steps"][names.index("Require explicit test paths") + 1]
+    assert history["name"] == "Fetch the history selected tests read"
+    assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
     carry = jobs["coverage-carry"]
     assert (context(carry)["history"], context(carry)["replay"]) == (True, True)
     replay = next(step for step in carry["steps"] if "GH_TOKEN" in step.get("env", {}))
     assert (replay["if"], replay["env"]) == ("fromJSON(inputs.context).replay", {"GH_TOKEN": "${{ github.token }}"})
-    assert carry["steps"] == jobs["tests-leg"]["steps"]
+    assert carry["steps"] == jobs["tests-docker"]["steps"]
     assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
     assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
 
@@ -325,7 +327,9 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     selected: str, shallow: str, fetched: bool, tmp_path: Path
 ) -> None:
     step = next(
-        s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Fetch the history selected tests read"
+        s
+        for s in _workflow()["jobs"]["tests-docker"]["steps"]
+        if s.get("name") == "Fetch the history selected tests read"
     )
     (tmp_path / "tests/history").mkdir(parents=True)
     shutil.copy(_ROOT / "tests/swarm_ledger/test_focus_release_cost.py", tmp_path / "tests/test_focus.py")
@@ -377,7 +381,9 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
 def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_tests(
     paths: str, code: int, tmp_path: Path
 ) -> None:
-    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
+    step = next(
+        s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Require explicit test paths"
+    )
     (tmp_path / "tests").mkdir()
     for name in ("test_a.py", "test_b.py"):
         (tmp_path / "tests" / name).touch()
@@ -391,7 +397,7 @@ def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_test
 
 
 def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
-    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
+    step = next(s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Run selected tests")
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
     assert lines == [
         "workers=$(python -m scripts.ci_cpu_quota)",
@@ -419,7 +425,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
 def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_error(
     log: str, exit_code: int, code: int, tmp_path: Path
 ) -> None:
-    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
+    step = next(s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Run selected tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "pytest.log").write_text(log)
@@ -460,7 +466,7 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
     ],
 )
 def test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases(log: str, code: int, tmp_path: Path) -> None:
-    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Run selected tests")
+    step = next(s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Run selected tests")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "pytest.log").write_text(log)
@@ -553,7 +559,7 @@ def test_the_proof_outcome_reads_a_log_with_undecodable_bytes(tmp_path):
     "paths", ["tests/missing.py", "tests/missing.py::test_case", "tests/existing.py tests/missing.py"]
 )
 def test_a_focused_proof_refuses_missing_paths_before_setup(paths: str, tmp_path: Path) -> None:
-    steps = _workflow()["jobs"]["tests-leg"]["steps"]
+    steps = _workflow()["jobs"]["tests-docker"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -571,7 +577,7 @@ def test_a_focused_proof_refuses_missing_paths_before_setup(paths: str, tmp_path
 
 @pytest.mark.parametrize("paths", ["tests/missing.py tests/other.py", "tests/existing.py::test_case tests/missing.py"])
 def test_focused_proof_names_every_missing_path_before_setup(paths: str, tmp_path: Path) -> None:
-    steps = _workflow()["jobs"]["tests-leg"]["steps"]
+    steps = _workflow()["jobs"]["tests-docker"]["steps"]
     index = next(i for i, step in enumerate(steps) if step.get("name") == "Require explicit test paths")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
@@ -620,7 +626,9 @@ def test_selected_unit_paths_are_checked_before_setup(paths, code, tmp_path):
 def test_focused_proof_runs_only_existing_requests_when_explicitly_asked(
     paths: str, existing_only: str, code: int, selected: str | None, tmp_path: Path
 ) -> None:
-    step = next(s for s in _workflow()["jobs"]["tests-leg"]["steps"] if s.get("name") == "Require explicit test paths")
+    step = next(
+        s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Require explicit test paths"
+    )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests/existing.py").touch()
     output = tmp_path / "github-env"
@@ -714,7 +722,7 @@ def test_a_nested_report_with_workflow_command_text_stays_out_of_the_log(tmp_pat
 
 
 def test_focused_proofs_upload_every_nested_report() -> None:
-    steps = _workflow()["jobs"]["tests-leg"]["steps"]
+    steps = _workflow()["jobs"]["tests-docker"]["steps"]
     run = next(s for s in steps if s.get("name") == "Run selected tests")
     upload = next(s for s in steps if s.get("name") == "Retain nested proof reports")
     assert steps.index(upload) == steps.index(run) + 1
@@ -742,15 +750,19 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
         "Require explicit test paths",
         "actions/setup-python@v5",
         "Split the requested tests into legs by recorded durations",
+        "Pass on that the admission put this job on a home machine",
     ]
-    assert plan["steps"][1] == next(s for s in jobs["tests-leg"]["steps"] if s.get("name") == plan["steps"][1]["name"])
-    assert plan["steps"][-1] == {
+    assert plan["steps"][1] == next(
+        s for s in jobs["tests-docker"]["steps"] if s.get("name") == plan["steps"][1]["name"]
+    )
+    assert plan["steps"][-2] == {
         "name": "Split the requested tests into legs by recorded durations",
         "id": "plan",
         "shell": "bash -e {0}",
         "run": "python -m scripts.ci_proof_legs plan",
     }
     assert composite(plan)["outputs"] == {
+        "authoritative": {"value": "${{ steps.admitted.outputs.authoritative }}"},
         "matrix": {"value": "${{ steps.plan.outputs.matrix }}"},
         "paths": {"value": "${{ steps.plan.outputs.paths }}"},
     }
@@ -758,21 +770,22 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
 def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_artifacts() -> None:
-    leg = _workflow()["jobs"]["tests-leg"]
+    jobs = _workflow()["jobs"]
+    leg, shared = jobs["tests-leg"], jobs["tests-docker"]
     assert leg["name"] == "tests leg ${{ matrix.leg }}"
-    assert (leg["if"], leg["needs"], leg["timeout-minutes"]) == ("inputs.proof == 'tests'", "tests-plan", 15)
+    assert (leg["needs"], leg["timeout-minutes"]) == ("tests-plan", 15)
     assert leg["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.tests-plan.outputs.matrix) }}"}
-    assert (leg["env"]["TEST_PATHS"], leg["env"]["TEST_LEG"]) == (
+    assert (shared["env"]["TEST_PATHS"], shared["env"]["TEST_LEG"]) == (
         "${{ fromJSON(inputs.context).paths }}",
         "${{ fromJSON(inputs.context).leg }}",
     )
     assert (
         '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}'
-        in (leg["with"]["command"])
+        in (leg["steps"][-1]["with"]["context"])
     )
     uploads = {
         step["name"]: step["with"]["name"]
-        for step in leg["steps"]
+        for step in shared["steps"]
         if step.get("uses", "").startswith(("./.github/actions/retry-upload", "actions/upload-artifact"))
     }
     held = "fromJSON(inputs.context).leg"
@@ -786,6 +799,68 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
             "|| 'focused-browser-screenshots' }}"
         ),
     }
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize(
+    ("proof", "answer", "starts"),
+    [
+        ("tests", "true", True),
+        ("tests", "", False),
+        ("tests", "false", False),
+        ("mutation", "true", False),
+    ],
+)
+def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(proof: str, answer: str, starts: bool) -> None:
+    leg = _workflow()["jobs"]["tests-leg"]
+    assert "uses" not in leg
+    assert leg["needs"] == "tests-plan"
+    assert not re.search(r"\b(always|cancelled|failure)\s*\(", leg["if"])
+    condition = leg["if"].replace("inputs.proof", repr(proof))
+    assert resolve(f"${{{{ {condition} }}}}", {"tests-plan.authoritative": answer}) is starts
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize(
+    ("asked", "runner"),
+    [
+        *((asked, "anton-oss-batch") for asked in TRUSTED_EVENTS),
+        *((asked, "ubuntu-latest") for asked in UNTRUSTED_EVENTS),
+        (event("workflow_dispatch", actor="stranger"), "ubuntu-latest"),
+    ],
+)
+def test_each_start_of_a_proof_leg_asks_again_who_started_it(asked: dict[str, Any], runner: str) -> None:
+    leg = _workflow()["jobs"]["tests-leg"]
+    assert "needs." not in leg["runs-on"]
+    assert resolve(leg["runs-on"], **asked) == runner
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize(("machine", "answer"), [("self-hosted", "authoritative=true\n"), ("github-hosted", "")])
+def test_the_tests_plan_passes_on_the_good_answer_only_from_a_home_machine(
+    tmp_path: Path, machine: str, answer: str
+) -> None:
+    [step] = [step for step in _workflow()["jobs"]["tests-plan"]["steps"] if step.get("id") == "admitted"]
+    assert "if" not in step
+    output = tmp_path / "output"
+    output.touch()
+    environ = {**os.environ, "RUNNER_ENVIRONMENT": machine, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], check=True, env=environ)
+    assert output.read_text() == answer
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+def test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_only_token() -> None:
+    leg = _workflow()["jobs"]["tests-leg"]
+    assert leg["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(leg)
+    checkout, run = leg["steps"]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
+    shared = ".github/jobs/proofs/focused-tests"
+    assert run["uses"] == f"./{shared}"
+    given = json.loads(re.sub(r"\$\{\{.*?\}\}", "null", run["with"]["context"]))
+    read = set(re.findall(r"fromJSON\(inputs\.context\)\.([a-z]+)", (_ROOT / shared / "action.yml").read_text()))
+    assert set(given) == read
 
 
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
