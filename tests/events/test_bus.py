@@ -45,7 +45,10 @@ class _EventLog:
 
 
 class _WorkQueue:
-    def offer(self, event: Envelope) -> bool:
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        return {}
+
+    def offer(self, event: Envelope, copy: str = "") -> bool:
         return True
 
     def take(self, timeout_ms: int) -> Delivery | None:

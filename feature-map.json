@@ -13237,6 +13237,7 @@
         "tests/swarm/test_readiness.py::test_behind_moves_an_offer_past_a_better_one_placed_before_it_only_once_a_window_old",
         "tests/hub/test_requeue_line.py::test_a_better_task_goes_ahead_of_offers_placed_inside_the_dedupe_window_and_each_is_taken_once",
         "tests/hub/test_requeue_line.py::test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_second_hive",
+        "tests/hub/test_stale_offers.py::test_recall_names_a_copy_only_for_an_offer_no_hive_has_taken",
         "tests/swarm/test_readiness.py::test_a_hive_that_cannot_place_the_urgent_offer_still_takes_the_older_normal_offer",
         "tests/swarm/test_readiness.py::test_an_urgent_offer_in_another_lane_leaves_the_older_normal_offers_in_place",
         "tests/swarm/test_readiness.py::test_the_seat_a_preempted_normal_worker_frees_goes_to_the_urgent_offer_not_the_older_normal_one",
