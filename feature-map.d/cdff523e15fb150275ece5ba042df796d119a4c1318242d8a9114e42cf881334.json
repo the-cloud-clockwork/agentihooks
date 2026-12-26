@@ -2,7 +2,7 @@
   "id": "mutation-gate-sets-failing-tests-aside",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-gate-few-files",
-  "behaviour": "A statistics part of a mutation gate whose tests fail on the code as it is runs again without them and records them. The measured plan assigns no mutant of a file one of those tests is selected for, the report names that file as not mutated with the test and stays red, and every other file is graded. A part that names no failing test, a branch run and a gate with one part end as before.",
+  "behaviour": "A statistics part of a mutation gate whose tests fail on the code as it is runs again without them and records them. The measured plan assigns no mutant of a file one of those tests is selected for, the report names that file as not mutated with the test and stays red, and every other file is graded. A branch run and a gate with one part end as before, and so does a part that names no failing test once its one more run has ended.",
   "seam": "scripts.ci_mutation.aside, scripts.ci_mutation.runner.mutate_files, scripts.ci_mutation.measured.refine_plan and scripts.ci_mutation.probed.fitted_plan",
   "tests": [
     "tests/test_ci_mutation_stats_failing.py::test_each_new_failing_test_is_left_out_of_the_next_run_and_recorded",

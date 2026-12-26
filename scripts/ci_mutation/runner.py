@@ -386,18 +386,31 @@ def named_by_plan(stats: SharedStats | None) -> dict[str, str]:
     }
 
 
-def run_selection(command: list[str], work: Path, deadline: float, gate: SharedStats | None) -> int | None:
-    """Run the selection step; one of several statistics parts of a gate sets its failing tests aside."""
-    log = work / "run.log"
+def run_selection(command: list[str], work: Path, deadline: float, stats: SharedStats | None, gate: bool) -> int | None:
+    """Run the selection step. A statistics part that dies without naming a failing test runs once more in the time
+    left; one of several parts of a gate sets its failing tests aside."""
+    log, died = work / "run.log", work / "run-died.log"
+    part = None if stats is None else stats.part
+
+    def once(without: list[str]) -> int | None:
+        return run_process([*command, *without], work, deadline - time.monotonic(), log)
 
     def run(without: list[str]) -> int | None:
         if without:
             shutil.rmtree(work / "mutants", ignore_errors=True)
-        return run_process([*command, *without], work, deadline - time.monotonic(), log)
+        status = once(without)
+        if not status or part is None or died.exists() or failing_tests(log):
+            return status
+        log.replace(died)
+        last = (died.read_text(errors="replace").rstrip().splitlines() or ["no output"])[-1]
+        told = f"Mutation statistics part {part[0]} ended with exit {status} and named no failing test"
+        print(f"::warning title=Mutation statistics part run again::{told}; running it once more: {last}", flush=True)
+        shutil.rmtree(work / "mutants", ignore_errors=True)
+        return once(without)
 
-    if gate is None or gate.part is None or gate.part[1] == 1:
+    if stats is None or part is None or part[1] == 1 or not gate:
         return run([])
-    return aside.run_without_failing(run, lambda: failing_tests(log), aside.record(gate.folder, gate.part[0]))
+    return aside.run_without_failing(run, lambda: failing_tests(log), aside.record(stats.folder, part[0]))
 
 
 def mutate_files(
@@ -445,7 +458,7 @@ def mutate_files(
                 return {}, reason
             stats_args = ["reuse", str(shared)]
     command = [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args]
-    status = run_selection(command, work, deadline, stats if (root / kept.PLAN).is_file() else None)
+    status = run_selection(command, work, deadline, stats, (root / kept.PLAN).is_file())
     if status is None:
         return {}, "over budget"
     if status != 0:
