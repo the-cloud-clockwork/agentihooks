@@ -126,7 +126,9 @@ def test_a_stage_at_its_budget_and_a_run_at_fifteen_minutes_are_inside_budget():
         ("admission", "00:31", "over"),
     ],
 )
-def test_dispatch_admission_and_mutation_planning_have_bounded_wall_times(name: str, completed: str, expected: str) -> None:
+def test_dispatch_admission_and_mutation_planning_have_bounded_wall_times(
+    name: str, completed: str, expected: str
+) -> None:
     result = ci_budget.report({"run_started_at": START}, [_job(name, "00:00", completed)], 0)
     assert ci_budget.verdict(result["stages"][0]) == expected
 
