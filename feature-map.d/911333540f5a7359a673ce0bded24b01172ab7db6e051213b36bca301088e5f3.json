@@ -76,6 +76,7 @@
     "tests/drills/test_work_ledger_contract.py::test_cli_help_names_the_read_only_commands",
     "tests/drills/test_work_ledger.py::test_snapshot_takes_the_latest_value_of_a_key_rewritten_past_its_history",
     "tests/drills/test_work_ledger.py::test_snapshot_leaves_out_a_key_deleted_during_the_read",
+    "tests/drills/test_work_ledger.py::test_snapshot_fails_when_a_listed_key_stays_unreadable",
     "tests/drills/test_work_ledger.py::test_snapshot_reads_more_than_one_page_of_every_source",
     "tests/drills/test_work_ledger.py::test_snapshot_leaves_other_events_unread",
     "tests/drills/test_work_sources_contract.py::test_bucket_reads_a_page_written_after_the_listing_and_names_a_missing_one",

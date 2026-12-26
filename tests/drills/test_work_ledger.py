@@ -242,6 +242,23 @@ def test_snapshot_leaves_out_a_key_deleted_during_the_read(live: tuple[NatsBus, 
 
 
 @pytest.mark.feature("drill-work-ledger")
+def test_snapshot_fails_when_a_listed_key_stays_unreadable(live: tuple[NatsBus, Any, str]) -> None:
+    bus, client, url = live
+    lost = subject("drill", "state", "spoke-work", "lost")
+    for key in ("kept", "lost"):
+        bus.for_swarm("drill").state("spoke-work").create(key, b'{"state":"ready"}')
+    read = nats_batch.one_by_one
+
+    async def losing(js: Any, name: str, subjects: list[str]) -> Any:
+        found = await read(js, name, subjects)
+        return [None if address == lost else last for address, last in zip(subjects, found, strict=True)]
+
+    with patch.object(nats_batch, "one_by_one", new=losing):
+        with pytest.raises(RuntimeError, match="lost 1 listed keys during capture"):
+            capture(url, client)
+
+
+@pytest.mark.feature("drill-work-ledger")
 def test_snapshot_reads_more_than_one_page_of_every_source(
     live: tuple[NatsBus, Any, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
