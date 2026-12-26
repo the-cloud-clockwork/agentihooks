@@ -11,7 +11,7 @@ import pytest
 from hooks.context import doctrine_triggers, enforcement
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("told-record-names-section")]
+pytestmark = pytest.mark.unit
 
 CHECK = "told-record-names-section"
 HELD = "CI-MANIFESTO#2.1"
@@ -36,15 +36,18 @@ def loaded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, An
     return entries
 
 
+@pytest.mark.feature("told-record-names-section")
 def test_the_check_passes_when_the_record_agrees_with_each_text_told(loaded: list[dict[str, Any]]) -> None:
     assert fresh_proof.CHECKS[CHECK]() is True
 
 
+@pytest.mark.feature("told-record-names-section")
 def test_the_check_fails_in_a_session_that_loads_no_section_enforcement(loaded: list[dict[str, Any]]) -> None:
     del loaded[:4]
     assert fresh_proof.CHECKS[CHECK]() is False
 
 
+@pytest.mark.feature("told-record-names-section")
 @pytest.mark.parametrize("field", ["section_digest", "section_short_text"])
 def test_the_check_fails_once_the_record_names_one_text_for_every_section(
     loaded: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch, field: str
