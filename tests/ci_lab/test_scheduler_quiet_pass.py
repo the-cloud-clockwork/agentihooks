@@ -142,8 +142,9 @@ def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_man
     for head in heads:
         run.push(head, lane=head)
     run.tick(1000)
-    assert len(run.lease(ttl_ms=DAY_MS)) == 1
     run.tick(1100)
+    assert len(run.lease(ttl_ms=DAY_MS)) == 1
+    run.tick(1200)
     asked: list[tuple[str, str]] = []
 
     def note(*args: Any) -> None:
@@ -151,7 +152,7 @@ def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_man
             asked.append((str(args[0]), str(args[1])))
 
     monkeypatch.setattr(run.lab.client.server, "on_command", note)
-    assert run.tick(1200) == []
+    assert run.tick(1300) == []
     assert _started(run, *heads) == 1
     assert [(name, key) for name, key in asked if key.startswith(f"{queue.PREFIX}job:")] == []
     assert [name for name, key in asked if key == f"{queue.PREFIX}pending"] == ["ZRANGE"]
