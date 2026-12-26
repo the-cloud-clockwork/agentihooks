@@ -57,8 +57,8 @@ class _Server:
 
 
 def _parts() -> dict[str, bytes]:
-    record = {"seq": 1, "subject": "probe", "headers": {}, "data": ""}
-    entry = {"consumers": [], "first_seq": 1, "last_seq": 1, "chunks": ["chunk"]}
+    record: dict[str, Any] = {"seq": 1, "subject": "probe", "headers": {}, "data": ""}
+    entry: dict[str, Any] = {"consumers": [], "first_seq": 1, "last_seq": 1, "chunks": ["chunk"]}
     streams = {name: {**entry, "config": {"name": name, "subjects": [taken]}} for name, taken in STORES.items()}
     return {"chunk": json.dumps([record]).encode(), "set": json.dumps({"streams": streams}).encode()}
 
