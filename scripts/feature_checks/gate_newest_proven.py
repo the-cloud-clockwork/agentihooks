@@ -147,7 +147,8 @@ def _by_hand_refused(root: Path) -> bool:
 
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
     ended, said = _admitted(workflow["jobs"], "nestorcolt")
-    return ended == 1 and BY_HAND in said and workflow["concurrency"] == STARTED_GATE_CONCURRENCY
+    group = STARTED_GATE_CONCURRENCY["group"].replace("hosted-lane", "tests-dispatch-lane")
+    return ended == 1 and BY_HAND in said and workflow["concurrency"] == {**STARTED_GATE_CONCURRENCY, "group": group}
 
 
 def kept(root: Path = ROOT) -> bool:
