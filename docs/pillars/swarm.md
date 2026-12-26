@@ -3080,8 +3080,10 @@ ledger. A failed job whose cause is held files no task, so a fixer already at wo
 A green dev gate run clears that hold. A run whose `promote` job succeeded counts as green when its only red jobs are
 mutation jobs and the `Gate — Required` summary. For the owner and for each former owner, the watch:
 
-1. Closes every promotion task that is `open` or `blocked` and needs no further test, with the comment `A later dev gate
-   run of Tests passed, so the swarm closed this promotion task.`, and clears the live promotion alerts.
+1. Closes the promotion tasks that are `open` or `blocked` and need no further test, with the comment `A later dev gate
+   run of Tests passed, so the swarm closed this promotion task.` and the link of that run, and clears the live promotion
+   alerts. One pass closes at most 50 tasks over all these ledgers, in one write and one write for their comments. The
+   rest keeps its held causes and closes in the next passes, and the run counts as handled once no task waits.
 2. Removes from the promotion jobs record every task id that it did not leave open and that is not `claimed` or `pr` in
    the ledger as the watch read it at the start of the pass.
 

@@ -2,9 +2,10 @@
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded clears the alert and
-closes the tasks a test pins (`fixer_pin`). A run whose only failure is the Sonar job finding dev already moved
-past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev gate run that no
-runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
+closes the tasks a test pins (`fixer_pin`), at most `CLOSE_BATCH` a pass. A run whose only failure is the Sonar job
+finding dev already moved past its commit is reported as superseded and files nothing. A job of an unfinished or
+cancelled dev gate run that no runner took within an hour counts as red too: it files a fixer task naming the job and
+its runner label.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
 """
@@ -17,7 +18,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts import ci_jobs
 from scripts.ci_budget import GATE
@@ -94,6 +95,7 @@ MASTER_ITEM = (
 )
 CLOSABLE = ("open", "blocked")
 WORKING = ("claimed", "pr")
+CLOSE_BATCH = 50
 CLEARED = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
 REPLACED = "Dev gate run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
 HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
@@ -436,29 +438,44 @@ def _lane(store, slug: str) -> str:
     return "eng" if seats == 0 else "ci"
 
 
+class Closing(NamedTuple):
+    """What one pass did in one ledger: the tasks it tried to close, those left open with their words, and the rest."""
+
+    actions: list[str]
+    tried: set[str]
+    left: dict[str, str]
+    waiting: set[str]
+
+
 def _green(
-    slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any], pins: fixer_pin.Pins
-) -> tuple[list[str], set[str]]:
-    """Close the fixers a test pins and the alerts; return the actions and the fixers left open."""
+    slug: str,
+    ledger: LedgerClient,
+    doc: dict[str, Any],
+    last: dict[str, Any],
+    pins: fixer_pin.Pins,
+    skip: set[str],
+    room: int,
+) -> Closing:
+    """Close, in one write, at most ``room`` of the fixers a test pins, leaving out those in ``skip``, and the alerts."""
     run_id = last["id"]
-    actions: list[str] = []
-    left: set[str] = set()
-    for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE]:
+    texts: dict[str, str] = {}
+    left: dict[str, str] = {}
+    waiting: set[str] = set()
+    for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE and t["id"] not in skip]:
+        if len(texts) >= room:
+            waiting.add(task["id"])
+            continue
         verdict = pins.judge(task)
         if not verdict.closes:
-            left.add(task["id"])
-            if verdict.text:
-                ledger.comment(slug, task["id"], verdict.text, by=SENDER)
-                actions.append(f"left {task['id']} open, no test pins it")
+            left[task["id"]] = verdict.text
             continue
-        live = ledger.update_task(slug, task["id"], dict(done_gate.DONE), by=SENDER, if_state=CLOSABLE)
-        if live.get("state") == "done":
-            ledger.comment(slug, task["id"], verdict.text or CLEARED, by=SENDER)
-            actions.append(f"closed {task['id']}, dev gate run {run_id} passed")
+        texts[task["id"]] = f"{verdict.text or CLEARED} {last['html_url']}"
+    closed = ledger.finish_tasks(slug, texts, dict(done_gate.DONE), SENDER, CLOSABLE)
+    actions = [f"closed {task_id}, dev gate run {run_id} passed" for task_id in texts if task_id in closed]
     for alert in _live_alerts(doc):
         ledger.close_alert(slug, alert["id"], f"Dev gate run {run_id} of Tests passed.")
         actions.append(f"cleared the promotion alert, dev gate run {run_id} passed")
-    return actions, left
+    return Closing(actions, set(texts), left, waiting)
 
 
 def _recover(
@@ -469,15 +486,34 @@ def _recover(
     last: dict[str, Any],
     repo: str,
     pins: fixer_pin.Pins,
-) -> list[str]:
-    actions, left = _green(slug, ledger, doc, last, pins)
-    _release(redis, slug, doc, left)
-    for previous in promotion_owner.history(repo, redis) - {slug}:
-        state = pass_state(ledger, previous)
-        found, left = _green(previous, ledger, state, last, pins)
-        actions.extend(found)
-        _release(redis, previous, state, left)
-    return actions
+) -> tuple[list[str], int]:
+    """Close at most ``CLOSE_BATCH`` tasks over the owner's and the former owners' ledgers; return the actions and how
+    many tasks wait for the next pass. The fixers left open get their words once none waits."""
+    actions: list[str] = []
+    left: dict[str, dict[str, str]] = {}
+    room, waiting = CLOSE_BATCH, 0
+    for owner in [slug, *sorted(promotion_owner.history(repo, redis) - {slug})]:
+        state = doc if owner == slug else pass_state(ledger, owner)
+        mark = f"{last['id']}:{owner}:"
+        skip = {sent.removeprefix(mark) for sent in redis.smembers(key(slug, "closing")) if sent.startswith(mark)}
+        found = _green(owner, ledger, state, last, pins, skip, room)
+        if found.tried:
+            redis.sadd(key(slug, "closing"), *(mark + task_id for task_id in found.tried))
+        _release(redis, owner, state, {*found.left, *found.waiting})
+        actions += found.actions
+        left[owner] = {task_id: text for task_id, text in found.left.items() if text}
+        room -= len(found.tried)
+        waiting += len(found.waiting)
+    if waiting:
+        return [
+            *actions,
+            f"{waiting} promotion tasks wait for the next pass, dev gate run {last['id']} passed",
+        ], waiting
+    for owner, texts in left.items():
+        if texts:
+            ledger.comment_tasks(owner, texts, SENDER)
+        actions += [f"left {task_id} open, no test pins it" for task_id in texts]
+    return actions, waiting
 
 
 def _release(redis: StoreClient, slug: str, doc: dict[str, Any], left: set[str]) -> None:
@@ -531,12 +567,14 @@ def _refresh(
     else:
         site = last["html_url"].partition("/actions/")[0]
         pins = fixer_pin.Pins(last["head_sha"], site, lambda url, jq, pages: _read(repo, url, jq, run, pages))
-        actions = _recover(slug, redis, ledger, doc, last, config.repo, pins)
+        actions, waiting = _recover(slug, redis, ledger, doc, last, config.repo, pins)
         actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
+        if waiting:
+            return actions
         if pins.unread and redis.hincrby(key(slug, "unread-logs"), f"{last['id']}:pins", 1) < UNREAD_PASSES:
             return actions
     redis.set(key(slug, "seen"), last["id"])
-    redis.delete(key(slug, "unread-logs"))
+    redis.delete(key(slug, "unread-logs"), key(slug, "closing"))
     return actions
 
 
