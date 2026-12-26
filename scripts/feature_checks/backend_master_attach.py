@@ -67,17 +67,22 @@ def _silent_launch_kept() -> bool:
     from scripts.handoff import transfers
     from scripts.hive import reports
     from scripts.storage.errors import StoreSilent
-    from scripts.swarm import affinity, capacity, lease, master_launch, master_start, seat_spawn
+    from scripts.swarm import affinity, capacity, lease, master_launch, master_start, seat_spawn, tick
     from scripts.swarm.store import MASTER, AgentRecord, SwarmError
     from scripts.swarm_v2 import master_fill, slave_seats
     from scripts.tick.steps import masters
 
     failed_at, hive = 2, "probe-elsewhere"
     record = AgentRecord("probe-master", MASTER, SEAT_NAME, seat=SEAT, hive=hive)
-    silent = StoreSilent("probe")
-    failure = seat_spawn.SeatFailed(record, silent, after_ms=failed_at)
+
+    def front_door(store: Any, runtime: Any) -> None:
+        try:
+            seat_spawn.place(SLUG, store.config(SLUG), store, runtime, MASTER, 1, MagicMock())
+        except seat_spawn.SeatFailed as failure:
+            cast(Any, masters)._launch_failed(SLUG, store, runtime, failure, True, {}, 1)
+
     launches: list[Callable[[Any, Any], Any]] = [
-        lambda store, runtime: cast(Any, masters)._launch_failed(SLUG, store, runtime, failure, True, {}, 1),
+        front_door,
         lambda store, runtime: cast(Any, master_launch)._new(store, SLUG, runtime, 1, False),
         lambda store, runtime: master_fill.place(SLUG, store.config(SLUG), store, runtime, SEAT_NAME, 1, MagicMock()),
         lambda store, runtime: cast(Any, slave_seats)._place(
@@ -85,17 +90,17 @@ def _silent_launch_kept() -> bool:
         ),
     ]
 
-    def dropped(launch: Callable[[Any, Any], Any], reported_at: int) -> bool:
+    def spawned_and_dropped(launch: Callable[[Any, Any], Any], reported_at: int) -> tuple[bool, bool]:
         store, runtime = cast(Any, MagicMock()), cast(Any, MagicMock())
         report = json.dumps({"names": ["probe-other"], "observed_at": reported_at})
         store.redis.get.side_effect = {reports.key(hive): report}.get
         store.next_name.return_value = record.name
         store.agents.return_value = [record]
         runtime.live_names.return_value = set[str]()
-        runtime.spawn.side_effect = silent
+        runtime.spawn.side_effect = StoreSilent("probe")
         with suppress(seat_spawn.SeatFailed, SwarmError):
             launch(store, runtime)
-        return store.drop_agent.called
+        return runtime.spawn.called, store.drop_agent.called
 
     with (
         patch.object(transfers, "attach"),
@@ -109,9 +114,13 @@ def _silent_launch_kept() -> bool:
         patch.object(master_start, "read", return_value={}),
         patch.object(master_start, "begin"),
         patch.object(master_start, "failed", return_value=[]),
-        patch.object(seat_spawn, "place_seat", side_effect=failure),
+        patch.object(tick, "primed"),
+        patch.object(tick, "_release_hive_launch"),
+        patch.object(slave_seats, "_launch_assignment"),
         patch.object(slave_seats, "_record_failure"),
     ):
         return all(
-            [dropped(launch, failed_at - 1), dropped(launch, failed_at + 1)] == [False, True] for launch in launches
+            [spawned_and_dropped(launch, failed_at - 1), spawned_and_dropped(launch, failed_at + 1)]
+            == [(True, False), (True, True)]
+            for launch in launches
         )
