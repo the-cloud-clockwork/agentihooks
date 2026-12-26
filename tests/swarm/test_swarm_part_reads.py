@@ -1,6 +1,6 @@
-import asyncio
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import Any, cast
@@ -83,7 +83,7 @@ def test_the_parts_of_one_page_load_fetch_a_large_published_value_once(monkeypat
 
     async def counted(self: MemoryRecords, keys: list[str]) -> tuple[list[Any], bool]:
         asked.extend(key for key in keys if key.startswith(f"{PARTS_ROOT}."))
-        await asyncio.sleep(0.02)
+        time.sleep(0.02)
         return await last_all(self, keys)
 
     monkeypatch.setattr(MemoryRecords, "_last_all", counted)
