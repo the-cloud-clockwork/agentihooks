@@ -402,8 +402,9 @@ def test_every_mutation_dependency_install_runs_uv_through_the_retry():
         "mutation-shard",
     }
     helper = 'bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh"'
+    offline = "uv pip install --offline --no-index --find-links /opt/wheelhouse --system "
     for (job, step), lines in installs.items():
-        online = [line for line in lines if "--offline" not in line]
+        online = [line for line in lines if not line.startswith(offline)]
         assert online, (job, step)
         for line in online:
             assert line.startswith(f'{helper} "Install dependencies" -- uv pip install --system '), (job, line)
