@@ -68,7 +68,7 @@ GATES = (
 )
 
 
-def pretool(tool_name: str, tool_input: dict, session_id: str) -> str | None:
+def pretool(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
     if sys.platform == "win32":
         return None
     for label, gate in GATES:
