@@ -56,10 +56,18 @@ class Hives:
 
     def report(self, minute: float) -> None:
         """What the other hive publishes about the master at ``minute``, beside one more agent it runs."""
-        names = ["other@sw", *([self.master.name] if self.machine.running else [])]
-        body = {"names": names, "panes": {}, "executions": {}, "pane_ids": list(self.machine.herdr.panes)}
-        at = GONE_AT + int(minute * MINUTE)
-        body |= {"process_namespace": "theirs", "observed_at": at, "started_at": 0}
+        running = [self.master.name] if self.machine.running else []
+        pane = {"state": "working" if self.machine.herdr.panes else "unknown"}
+        entry = {"name": self.master.name, "generation": self.master.generation, "reported": True, "pane": pane}
+        body: dict[str, Any] = {
+            "names": ["other@sw", *running],
+            "panes": {},
+            "executions": {self.master.execution_id: entry},
+            "pane_ids": list(self.machine.herdr.panes),
+            "process_namespace": "theirs",
+            "observed_at": GONE_AT + int(minute * MINUTE),
+            "started_at": 0,
+        }
         self.store.redis.set(reports.key(THERE), json.dumps(body))
 
     def reap(self, minute: float) -> list[str]:
