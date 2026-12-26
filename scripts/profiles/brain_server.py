@@ -31,6 +31,7 @@ HOME = header(doctrine.HOMES[0])
 CALLER_PREFIX = header("")
 FILTERS = ("enabled_tools", "disabled_tools")
 ANSWER_SECONDS = 10
+TRIES = 2
 CHILD_SECONDS = 30
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -95,7 +96,8 @@ def _answer(url: str, headers: dict[str, str], home: Path, bound: str) -> list[s
 def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], state: Path) -> list[str]:
     """The brain tools the shared server lists for a home that names the brain, none where the direct server stays.
 
-    A swarm launch bound to a brain gives up its own entry only for a proxy that reaches the same origin.
+    A swarm launch bound to a brain gives up its own entry only for a proxy that reaches the same origin. A question
+    without an answer is asked once more: the shared server can be busy for about as long as one question may take.
     """
     shared = servers.get(MCP_SERVER_NAME)
     if shared is None or brain_binding.SERVER not in servers or not _names_its_home(shared):
@@ -110,11 +112,12 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
         index = Path(folder) / doctrine.DIR / doctrine.INDEX
         index.parent.mkdir()
         index.write_text(json.dumps({"docs": [], "connectors": {NAME: {}}}))
-        try:
-            return _answer(shared["url"], headers, Path(folder), binding.get("mcp", ""))
-        except Exception as exc:
-            log("shared server not asked for the brain", {"fault": type(exc).__name__})
-            return []
+        for _ in range(TRIES):
+            try:
+                return _answer(shared["url"], headers, Path(folder), binding.get("mcp", ""))
+            except Exception as exc:
+                log("shared server not asked for the brain", {"fault": type(exc).__name__})
+    return []
 
 
 def _policy(direct: Mapping[str, Any], tools: Sequence[str]) -> dict[str, Any]:
