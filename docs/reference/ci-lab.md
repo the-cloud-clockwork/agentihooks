@@ -2712,6 +2712,11 @@ capabilities or a record that is gone, for its `memory`, as a second `solo` unit
 ends on full slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name
 of the error it raised.
 
+Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
+queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand over between threads took 4 ms, a store
+read 210 ms`. A write that holds the turn does little more than wait for those two, so they tell a busy process from a
+slow store.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the

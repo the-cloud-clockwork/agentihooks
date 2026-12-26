@@ -134,7 +134,7 @@ def test_a_worker_that_filled_its_memory_gives_its_room_to_the_next(jobs: queue.
 @pytest.mark.feature("lab-offers-outside-turn")
 def test_a_worker_offers_its_slots_while_another_write_holds_the_turn_of_the_queue(jobs: queue.Queue) -> None:
     offering = Thread(target=jobs.offer, args=("w1", 3, 1000), daemon=True)
-    with jobs.turn:
+    with jobs.turn.taken("test"):
         offering.start()
         offering.join(30)
         assert not offering.is_alive()

@@ -6,12 +6,11 @@ records."""
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from threading import Lock
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_lab import lease_times
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
+from scripts.ci_lab.turn_times import Turn
 from scripts.inbox.record_step import step
 
 if TYPE_CHECKING:
@@ -60,7 +59,7 @@ class Change:
 
     client: Any
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
-    turn: Lock = field(default_factory=Lock)
+    turn: Turn = field(default_factory=Turn)
 
     def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None, ahead: Sequence[str] = ()) -> Any:
         def body(redis: "Commands") -> int | str:
@@ -69,7 +68,7 @@ class Change:
         together = (*keys, *ahead)
         if client is not None:
             return step(client, body, together)
-        with lease_times.taken(self.turn):
+        with self.turn.taken(self.body.__name__):
             return step(self.client, body, together)
 
 

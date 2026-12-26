@@ -222,7 +222,7 @@ def test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn(client
     assert first.claim(found(first, name), "w", "tok", 100, 50)
     assert first.finish(found(first, name), "tok", "passed")
     job = found(first, name)
-    with ThreadPoolExecutor(2) as pool, first.turn, second.turn:
+    with ThreadPoolExecutor(2) as pool, first.turn.taken("test"), second.turn.taken("test"):
         counts = [pool.submit(jobs.tally, job) for jobs in (first, second)]
         assert sorted(count.result(timeout=20) for count in counts) == [False, True]
 

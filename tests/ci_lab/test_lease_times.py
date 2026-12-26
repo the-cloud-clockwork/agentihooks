@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import lease_api, leases, pass_times, queue
+from scripts.ci_lab import lease_api, leases, pass_times, queue, turn_times
 from scripts.ci_lab.units import Unit
 from tests.ci_lab.test_lease_api import Clock, Signer
 from tests.store_double import StoreDouble
@@ -110,7 +110,7 @@ def test_a_walk_past_its_deadline_says_so(lab: Lab, monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.feature("lab-lease-call-line")
 def test_a_call_names_its_wait_for_the_turn_of_the_queue(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
-    class Turn:
+    class Held:
         """A turn another writer holds for two seconds each time it is asked for."""
 
         def __enter__(self) -> None:
@@ -121,7 +121,7 @@ def test_a_call_names_its_wait_for_the_turn_of_the_queue(lab: Lab, monkeypatch: 
 
     lab.add(*small("a"))
     claim = lab.jobs._claim  # pyright: ignore[reportPrivateUsage]
-    monkeypatch.setattr(lab.jobs, "_claim", replace(claim, turn=Turn()))
+    monkeypatch.setattr(lab.jobs, "_claim", replace(claim, turn=turn_times.Turn(Held())))
     assert len(lab.ask()) == 1
     assert "took 2.0 s, N s on the processor: claim 2.0 s in 1, turn 2.0 s in 1;" in lab.line()
 
