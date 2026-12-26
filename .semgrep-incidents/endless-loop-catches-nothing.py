@@ -48,7 +48,100 @@ async def cancelled_around(pool: Any) -> None:
         pool.close()
 
 
+def raised_again(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+        try:
+            work()
+        except Exception:
+            raise
+
+
+def ended_by_one_and_past_the_rest(work: Any) -> None:
+    # ok: endless-loop-catches-nothing
+    while True:
+        try:
+            work()
+        except ConnectionAbortedError:
+            raise
+        except Exception:
+            logger.exception("the round failed")
+
+
+def break_of_an_inner_loop(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+        for item in work():
+            if item:
+                item.do()
+                break
+        time.sleep(1)
+
+
+def break_past_an_inner_loop(work: Any) -> None:
+    # ok: endless-loop-catches-nothing
+    while True:
+        for item in work():
+            if item:
+                break
+        else:
+            break
+
+
+def return_of_an_inner_function(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+
+        def one() -> Any:
+            return work()
+
+        time.sleep(one())
+
+
+def return_from_an_inner_loop(work: Any) -> Any:
+    # ok: endless-loop-catches-nothing
+    while True:
+        for item in work():
+            if item:
+                return item
+
+
+def granted(ask: Any) -> Any:
+    return ask()
+
+
+class Flagged:
+    def poll(self) -> None:
+        # ruleid: endless-loop-catches-nothing
+        while self.running:
+            self.work()
+
+    def drain(self) -> None:
+        # ruleid: endless-loop-catches-nothing
+        while not self._closed:
+            self.work()
+
+    def poll_past_errors(self) -> None:
+        # ok: endless-loop-catches-nothing
+        while self.running:
+            try:
+                self.work()
+            except Exception:
+                logger.exception("the round failed")
+
+    def empty(self) -> None:
+        # ok: endless-loop-catches-nothing
+        while self.pending:
+            self.pending.pop()
+
+
 class Holder:
+    def ask(self) -> Any:
+        try:
+            return granted(self.work)
+        except Exception as error:
+            return error
+
     def serve(self, server: Any) -> None:
         # ruleid: endless-loop-catches-nothing
         while 1:
@@ -179,6 +272,19 @@ def keep(work: Any) -> None:
         except Exception as error:
             print(error, file=sys.stderr)
             time.sleep(1)
+
+
+def called_once(work: Any) -> None:
+    # ruleid: endless-loop-catches-nothing
+    while True:
+        work()
+
+
+def call_once(work: Any) -> None:
+    try:
+        called_once(work)
+    except Exception as error:
+        work.report(error)
 
 
 def main(work: Any, stop: Any) -> None:
