@@ -1195,7 +1195,7 @@ agentihooks progress-email due agentihooks
 | Action | What it does |
 |---|---|
 | `read` | Prints the settings and the send history as JSON, without the recipient's address unless `--address` is given |
-| `due` | Prints `yes` when the next email is due, else `no` |
+| `due` | Prints `yes` when the next email is due, else `no`. The due time is one cadence after the check that sent the last email, the last check at or before that send |
 | `lock` | Takes the send lock and prints `locked`. It exits 1 with `refused` while the email is not due or another send of the last 15 minutes holds the lock |
 | `renew` | Holds the caller's own lock another 15 minutes, right before the send. It exits 1 with `refused` once another caller took the lock over; then nothing may be sent |
 | `unlock` | Ends the caller's own send lock |

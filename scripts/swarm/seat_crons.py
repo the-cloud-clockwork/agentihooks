@@ -17,7 +17,6 @@ from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import LEASE_SECONDS, Busy, Lease, LostLock, dispatch_lock, held
-from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import duty_state, naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
@@ -31,7 +30,7 @@ WAIT_S = 30
 AGAIN_S = 10
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
-EMAIL_CHECK = "13,43 * * * *"
+EMAIL_CHECK = progress_email.EMAIL_CHECK
 EMAIL_READ: dict[str, float] = {}
 OVERDUE_S = 1800
 OVERDUE = (
@@ -100,20 +99,14 @@ def _email(place: Place) -> list[str] | None:
 def missed_check(record: progress_email.Record | None, now: float) -> float | None:
     """When the due check ran that should have sent the progress email, once OVERDUE_S passed after it with none sent;
     None while the email is on time, off or not set up."""
-    due = None if record is None else progress_email.due_at(record)
-    if due is None:
-        return None
-    check = next_due(EMAIL_CHECK, "UTC", due)
-    return check if now - check >= OVERDUE_S else None
+    check = None if record is None else progress_email.check_at(record)
+    return check if check is not None and now - check >= OVERDUE_S else None
 
 
 def copy_check(record: progress_email.Record | None, now: float) -> float | None:
     """When the due check runs that sends the next progress email, from ASK_S before it; None at any other time."""
-    due = None if record is None else progress_email.due_at(record)
-    if due is None:
-        return None
-    check = next_due(EMAIL_CHECK, "UTC", due)
-    return check if 0 < check - now <= ASK_S else None
+    check = None if record is None else progress_email.check_at(record)
+    return check if check is not None and 0 < check - now <= ASK_S else None
 
 
 def _alarm(store: RedisStore, slug: str, now: float) -> None:
