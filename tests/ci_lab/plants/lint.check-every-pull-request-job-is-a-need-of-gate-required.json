@@ -14,8 +14,8 @@
     },
     {
       "path": ".github/hosted-reasons.json",
-      "before": "  \"changelog.yml/explain\": \"The address of the model refuses the country the home machines stand in.\",\n",
-      "after": "  \"test.yml/plant-outside-gate\": \"A planted job stays on a hosted machine.\",\n  \"changelog.yml/explain\": \"The address of the model refuses the country the home machines stand in.\",\n"
+      "before": "  \"gate-protected.yml/grade\": \"pull_request_target starts it, also for a pull request from outside.\",\n",
+      "after": "  \"test.yml/plant-outside-gate\": \"A planted job stays on a hosted machine.\",\n  \"gate-protected.yml/grade\": \"pull_request_target starts it, also for a pull request from outside.\",\n"
     }
   ]
 }

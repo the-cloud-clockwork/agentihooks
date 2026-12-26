@@ -4,7 +4,7 @@
   "brain-smoke.yml/smoke": "standard",
   "branch-lanes.yml/grade": "light",
   "changelog.yml/changelog": "light",
-  "changelog.yml/explain": "hosted",
+  "changelog.yml/explain": "light",
   "ci-templates.yml/actionlint": "light",
   "dev-push.yml/gate": "light",
   "dev-push.yml/short-set": "light",
