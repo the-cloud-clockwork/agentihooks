@@ -151,7 +151,8 @@ def test_a_command_beside_an_install_loses_no_entry(
 @pytest.fixture
 def forced(machine: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """A forced init of Codex from the command line, without the steps that reach the network or a service."""
-    _quiet_daemon(monkeypatch, machine)
+    monkeypatch.setattr(machine._mcp_daemon_module(), "stop", lambda: False)
+    monkeypatch.setattr(reinstall_snapshot, "_running_daemon", lambda: None)
     monkeypatch.setattr(deps_preflight, "ensure", lambda **_k: 0)
     monkeypatch.setattr(ledger_ca, "install", lambda: "")
     _install(machine, "codex")
