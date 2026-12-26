@@ -20,6 +20,8 @@ from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.sandbox import CannotRun, PortAllocator
 from scripts.ci_lab.worker import Finished
 from scripts.ci_lab.worktrees import Worktrees
+from scripts.feature_checks import lab_count_base_packages
+from scripts.swarm import fresh_proof
 from tests.ci_lab import test_executors, test_venvs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -243,3 +245,18 @@ def test_a_head_that_only_moved_a_pin_gets_no_folder_and_no_hook(lab: Lab, tmp_p
 
     assert sorted(viewed.rglob("*")) == before
     assert lab.installs() == []
+
+
+@pytest.mark.feature("lab-count-base-only-packages")
+def test_the_registered_check_sees_the_base_alone_get_the_package() -> None:
+    assert fresh_proof.CHECKS["lab-count-base-packages"] is lab_count_base_packages.lent_to_the_base_alone
+    assert lab_count_base_packages.lent_to_the_base_alone()
+
+
+@pytest.mark.feature("lab-count-base-only-packages")
+@pytest.mark.parametrize("source", ["", "import site\nsite.addsitedir({packages!r})\n"], ids=["to none", "to all"])
+def test_the_registered_check_fails_once_the_package_reaches_no_side_or_both(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    monkeypatch.setattr(venvs, "LENDER_SOURCE", source)
+    assert not lab_count_base_packages.lent_to_the_base_alone()

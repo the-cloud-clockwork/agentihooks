@@ -14,6 +14,8 @@
     "tests/ci_lab/test_base_packages.py::test_the_packages_answer_only_a_process_that_starts_in_the_base",
     "tests/ci_lab/test_base_packages.py::test_a_head_that_only_moved_a_pin_gets_no_folder_and_no_hook",
     "tests/test_ci_lab_image.py::test_the_image_carries_the_script_that_picks_what_only_the_base_needs",
-    "tests/ci_lab/test_loads.py::test_a_refused_head_loads_the_lock_of_its_base_too_and_its_own_alone_when_the_base_cannot_be_read"
+    "tests/ci_lab/test_loads.py::test_a_refused_head_loads_the_lock_of_its_base_too_and_its_own_alone_when_the_base_cannot_be_read",
+    "tests/ci_lab/test_base_packages.py::test_the_registered_check_sees_the_base_alone_get_the_package",
+    "tests/ci_lab/test_base_packages.py::test_the_registered_check_fails_once_the_package_reaches_no_side_or_both"
   ]
 }
