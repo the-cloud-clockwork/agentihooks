@@ -58,6 +58,28 @@ def test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes(
 
 
 @pytest.mark.feature("mcp-server-one-code-state")
+def test_a_hard_link_is_no_change_of_a_file_the_start_found_and_other_content_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    file = tmp_path / "scripts" / "kept.py"
+    file.parent.mkdir()
+    file.write_text("old")
+    os.utime(file, (1, 1))
+    module = ModuleType("scripts.kept")
+    module.__file__ = str(file)
+    monkeypatch.setitem(sys.modules, "scripts.kept", module)
+    monkeypatch.setattr(_current, "FOUND", {})
+    monkeypatch.setattr(_current, "STARTED", time.time() - 60)
+    _current.remember(tmp_path)
+    os.link(file, tmp_path / "linked.py")
+    (tmp_path / "linked.py").unlink()
+    assert "scripts.kept" not in _current.changed_modules()
+    file.write_text("other")
+    os.utime(file, (1, 1))
+    assert "scripts.kept" in _current.changed_modules()
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
 def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
 
