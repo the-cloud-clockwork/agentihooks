@@ -251,7 +251,8 @@ def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> 
 
 @pytest.mark.feature("protected-execution-named-secrets")
 def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
-    pools = sorted({*ci_runner_trust.CLASS_POOLS.values(), *ci_runner_trust.QUEUE_POOLS.values()})
+    pools = sorted(set(ci_runner_trust.CLASS_POOLS.values()))
+    assert "anton-oss-queue" not in pools
     assert list(authority.ADMITTED_POOLS) == pools
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     listed = re.fullmatch(r"contains\(fromJSON\('(.*)'\), needs\.admission\.outputs\.runner\)", authority.TRUSTED)

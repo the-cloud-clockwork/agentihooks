@@ -25,7 +25,7 @@
     "tests/test_ci_execution_carriers.py::test_a_hosted_admission_runs_a_secret_carriers_job_without_its_secrets",
     "tests/test_ci_execution_carriers.py::test_a_modified_executor_or_caller_is_red",
     "tests/test_ci_execution_carriers.py::test_a_job_naming_a_home_lab_label_directly_is_red",
-    "tests/test_ci_execution_carriers.py::test_the_executor_reaches_at_most_four_home_lab_labels",
+    "tests/test_ci_execution_carriers.py::test_the_executor_reaches_only_the_three_class_pools",
     "tests/test_ci_execution_carriers.py::test_every_carried_call_names_a_composite_its_context_and_secrets_feed",
     "tests/test_ci_execution_carriers.py::test_every_job_behind_the_executor_reaches_a_home_lab_runner_only_for_a_trusted_run",
     "tests/test_ci_execution_carriers.py::test_a_carried_job_exports_every_variable_of_its_job_environment_unchanged"
