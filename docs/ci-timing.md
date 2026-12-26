@@ -2103,7 +2103,7 @@ For browser tests, add `-f browser=true` to install Chromium before pytest. Miss
 
 ### Why the trust check has its own job
 
-Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan, once for each leg and once for its verdict. The two jobs stay apart by design, because one job cannot keep these properties:
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan, once for each leg and once for its verdict. The test legs of a push to `dev` do not call it: they share the admission of their selection, as `docs/reference/promotion.md` describes. The two jobs stay apart by design, because one job cannot keep these properties:
 
 | Property | Where it is held |
 |---|---|
