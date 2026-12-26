@@ -136,7 +136,7 @@ def test_read_only_accepts_a_folder_given_as_text(tmp_path):
         assert connection.execute("SELECT count(*) FROM ledgers").fetchone() == (1,)
 
 
-def test_read_partial_returns_only_the_named_item_and_the_root(tmp_path):
+def test_a_read_of_named_parts_returns_only_the_named_item_and_the_root(tmp_path):
     state = document()
     state["tasks"].append({"id": "first2", "comments": []})
     folder = stored(tmp_path, state)
@@ -147,7 +147,7 @@ def test_read_partial_returns_only_the_named_item_and_the_root(tmp_path):
     assert part["tasks"][0]["unknown"] == {"a/b": [None, False, 0]}
 
 
-def test_read_partial_fills_the_event_log_from_its_table_only_when_asked(tmp_path):
+def test_a_read_of_named_parts_fills_the_event_log_from_its_table_only_when_asked(tmp_path):
     folder = stored(tmp_path)
     with read_only(folder) as connection:
         events = assembled("ledger", *fetched(connection, "ledger", (["_meta", "events"],)))
@@ -156,14 +156,14 @@ def test_read_partial_fills_the_event_log_from_its_table_only_when_asked(tmp_pat
     assert members == {"_meta": {"members": {"eng": {"handled_rev": 0}}}}
 
 
-def test_read_partial_joins_several_keys(tmp_path):
+def test_a_read_of_named_parts_joins_several_keys(tmp_path):
     folder = stored(tmp_path)
     with read_only(folder) as connection:
         part = assembled("ledger", *fetched(connection, "ledger", (["title"], key_parts("questions/q1"))))
     assert part == {"title": "Café", "questions": [{"id": "q1", "answers": [{"id": "a1", "text": "yes"}]}]}
 
 
-def test_read_partial_refuses_a_ledger_that_is_not_stored(tmp_path):
+def test_a_read_of_named_parts_refuses_a_ledger_that_is_not_stored(tmp_path):
     folder = stored(tmp_path)
     with read_only(folder) as connection, pytest.raises(Missing) as caught:
         assembled("other", *fetched(connection, "other", (["title"],)))
