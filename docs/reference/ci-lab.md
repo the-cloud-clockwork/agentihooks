@@ -2701,9 +2701,9 @@ printing of the actions. Inside `test_units`, and inside
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
-Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `records`, `leased slots` and `offers` name
-the reads that tell the free slots, `held grades` the grades read, `enqueue` the units written and `keep` the grades
-stored. `queue write` is the time the store takes for the writes of units, wherever a pass makes them, so `enqueue` less
+Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `records` and `leased slots` name the reads
+that tell the free slots, `offers` the old offers of workers removed and the rest read, `own image` the scheduler's image
+asked of its pod, `held grades` the grades read, `enqueue` the units written and `keep` the grades stored. `queue write` is the time the store takes for the writes of units, wherever a pass makes them, so `enqueue` less
 its writes is the wait for the turn and the preparation. `demote` moves the units of a merged group back. `places`
 holds `pending names`, `leased names` and `checked records`.
 
