@@ -16,7 +16,7 @@ def runs_again() -> bool:
     state = MemoryBus(BusConfig(backend="memory"), lambda: 0).state("probe")
     scheduler = Scheduler(state, namespace="probe")
     left = scheduler.cron(owner="probe", payload="probe", expression="* * * * *", now=0)
-    left.timeout.connect(InboxSlot("probe"))
+    left.timeout.connect(InboxSlot("probe"))  # pyright: ignore[reportUnknownMemberType]
     scheduler.run_due(now=3600)
     with (
         mock.patch.object(reinstall, "_scheduler", return_value=scheduler),
