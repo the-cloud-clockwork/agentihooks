@@ -12,7 +12,7 @@ import pytest
 
 from tests.events.nats_server import running
 
-pytestmark = [pytest.mark.wall_clock, pytest.mark.feature("forked-process-own-bus")]
+pytestmark = pytest.mark.wall_clock
 CHECKOUT = Path(__file__).resolve().parents[2]
 AT_ONCE_S = 10
 STARTED = """
@@ -132,17 +132,21 @@ def said(program: str, environ: dict[str, str]) -> dict[str, Any]:
         "scheduler_state.open_scheduler_state('scheduler')",
     ],
 )
+@pytest.mark.feature("forked-process-own-bus")
 def test_the_first_store_call_of_a_forked_child_answers_at_once(environ: dict[str, str], opened: str) -> None:
     assert said(FIRST_CALL.replace("OPENED", opened), environ) == {}
 
 
+@pytest.mark.feature("forked-process-own-bus")
 def test_the_connection_the_subscription_and_the_lease_of_the_parent_go_on(environ: dict[str, str]) -> None:
     assert said(PARENT_GOES_ON, environ) == {"same": True, "echo": "heard"}
 
 
+@pytest.mark.feature("forked-process-own-bus")
 def test_a_child_that_never_uses_the_store_opens_nothing_and_ends_at_once(environ: dict[str, str]) -> None:
     assert said(IDLE_CHILD, environ) == {"opened": 0}
 
 
+@pytest.mark.feature("forked-process-own-bus")
 def test_a_child_is_refused_by_an_inherited_bus_and_closes_nothing_of_it(environ: dict[str, str]) -> None:
     assert said(INHERITED, environ) == {"gate": True}
