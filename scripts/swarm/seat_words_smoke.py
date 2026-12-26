@@ -809,7 +809,9 @@ def command(store: Any, args: argparse.Namespace) -> None:
         with lent(store, os.environ, time.time()) as seeded:
             record = played(args.kind or KINDS, seeded)
     except Refused as why:
-        store.redis.delete(store.key(args.slug, KEY, image()))
+        claim = store.key(KEY, image())
+        if store.redis.get(claim) == args.slug:
+            store.redis.delete(claim)
         print(why)
         return
     print(json.dumps(record, indent=1))
@@ -819,7 +821,7 @@ def command(store: Any, args: argparse.Namespace) -> None:
 
 
 def after_update(redis: Any, now: float) -> bool:
-    """Start one live run, apart from this process, the first time a hive runs on a new image; whether it started."""
+    """Start one live run, apart from this process, the first time any hive runs on a new image; whether it started."""
     global checked_at
     if now - checked_at < CHECK_S:
         return False
@@ -832,7 +834,7 @@ def after_update(redis: Any, now: float) -> bool:
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
     running = [slug for slug in slugs if store.config(slug).state == "running"]
-    if not running or not redis.set(store.key(running[0], KEY, here), int(now), nx=True, ex=CLAIM_S):
+    if not running or not redis.set(store.key(KEY, here), running[0], nx=True, ex=CLAIM_S):
         return False
     log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"
     log.parent.mkdir(parents=True, exist_ok=True)
