@@ -211,6 +211,88 @@ def test_an_agent_branch_whose_manifest_search_runs_past_its_limit_is_graded_wit
     assert not beside.expand(request).gates.get("mutation")
 
 
+def _searched(tmp_path: Path) -> tuple[scheduler.MirrorExpander, list[str]]:
+    """Return the service's expander over an empty store and the slugs its manifest search was asked for."""
+    searches: list[str] = []
+
+    def search(slug: str, _commits: Sequence[str]) -> tuple[str, bytes] | None:
+        searches.append(slug)
+        return None
+
+    source = scheduler.StoredManifests(LocalObjects(tmp_path / "empty"), unfetched, search=search)
+    expander = _expander(_folder(tmp_path / "beside"), source)
+    expander.builds = mutation_build.Builds(beside=True)
+    return expander, searches
+
+
+def _edited(tmp_path: Path, tier: Priority, edits: dict[str, str]) -> tuple[GradeRequest, scheduler.Plan]:
+    """Return the request of a branch with the edits on the suite's base and the plan of a head without mutation."""
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    commit = fixtures._commit(suite.repo, edits)
+    return suite.request(tier, commit), scheduler.frame(tier, fixtures._tree(suite, commit), suite.base, {})
+
+
+@pytest.mark.feature("lab-nothing-to-mutate-at-once")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize("tier", [Priority.HOTFIX, Priority.PULL_REQUEST])
+@pytest.mark.parametrize(
+    "edits",
+    [{"docs/c.md": "e\n"}, {"tests/test_alpha.py": "def test_first():\n    assert True\n"}],
+    ids=["docs", "test module"],
+)
+def test_a_head_that_changes_no_code_is_graded_on_its_first_look_without_a_manifest_search(
+    tmp_path: Path, tier: Priority, edits: dict[str, str]
+) -> None:
+    request, bare = _edited(tmp_path, tier, edits)
+    expander, searches = _searched(tmp_path)
+    assert expander.expand(request) == bare
+    assert (searches, expander.builds.builds) == ([], {})
+
+
+@pytest.mark.feature("lab-nothing-to-mutate-at-once")
+@pytest.mark.usefixtures("staticless")
+def test_a_head_that_changes_no_function_mutants_come_from_ends_its_build_before_the_manifest_search(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    request, bare = _edited(tmp_path, Priority.PULL_REQUEST, {"scripts/alpha.py": f"{fixtures.ALPHA}\n\nLIMIT = 1\n"})
+    expander, searches = _searched(tmp_path)
+    with pytest.raises(mutation_build.Preparing):
+        expander.expand(request)
+    _settled(expander.builds)
+    assert expander.expand(request) == bare
+    assert searches == []
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("lab-nothing-to-mutate-at-once")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(
+    "edits",
+    [
+        {"scripts/alpha.py": fixtures.ALPHA.replace("return 2", "return 7")},
+        {"scripts/alpha.py": "def first(:\n"},
+        {
+            ".github/workflows/helper.yml": "run: python -m tests.support.helper\n",
+            "tests/support/helper.py": fixtures.ALPHA,
+        },
+    ],
+    ids=["changed function", "unparsable file", "CI helper under tests"],
+)
+def test_a_head_the_mutation_may_read_still_searches_its_manifest(tmp_path: Path, edits: dict[str, str]) -> None:
+    request, _ = _edited(tmp_path, Priority.PULL_REQUEST, edits)
+    expander, searches = _searched(tmp_path)
+    with pytest.raises(mutation_build.Preparing):
+        expander.expand(request)
+    _settled(expander.builds)
+    assert len(searches) == 1
+
+
+@pytest.mark.feature("lab-nothing-to-mutate-at-once")
+def test_a_head_whose_changed_files_git_cannot_name_counts_as_one_the_mutation_may_read(tmp_path: Path) -> None:
+    assert mutation_build.may_mutate(tmp_path / "absent", BASE, HEAD_A)
+
+
 @pytest.mark.feature("lab-mutation-build-off-pass")
 def test_a_child_that_cannot_read_the_checkout_raises_the_error_that_leaves_a_head_without_mutation_units(
     tmp_path: Path,
