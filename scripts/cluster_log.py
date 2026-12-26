@@ -10,7 +10,7 @@ KEY_BLOCK = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:.*?-----END [A-Z ]
 CLUSTER_KEY = re.compile(
     r"\b[a-z0-9]{6}\.[a-z0-9]{16}\b"
     r"|LS0tLS1CRUdJTi[A-Za-z0-9+/=]*"
-    r"|(?:key-data|certificate-?key|--token)[\"']?(?:\s*[:=]\s*|\s+)[\"']?[^\s\"']+",
+    r"|(?:key-data|certificate[ -]?key|--[a-z-]*(?:token|password|secret))[\"']?(?:\s*[:=]\s*|\s+)[\"']?[^\s\"']+",
     re.IGNORECASE,
 )
 

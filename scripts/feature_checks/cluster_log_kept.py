@@ -16,7 +16,7 @@ SAVED = ('| timeout 100 python3 -m scripts.cluster_log > "$out/node.txt"', '< "$
 
 def hides() -> bool:
     """Whether a new process prints the cause of a planted log and none of its keys."""
-    log = f"join --token {PLANTED[0]}\nclient-key-data: {PLANTED[1]}\n{CAUSE}\n"
+    log = "".join(f"the node named {key}\n" for key in PLANTED) + f"{CAUSE}\n"
     command = [sys.executable, "-m", "scripts.cluster_log"]
     done = subprocess.run(command, cwd=ROOT, input=log, capture_output=True, text=True, timeout=SECONDS)
     return done.returncode == 0 and CAUSE in done.stdout and not any(key in done.stdout for key in PLANTED)
