@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 KNOWN_GAPS = {
     "access-audit.yml/audit: NTFY_WRITER_PASSWORD belongs to this job alone and has no carrier",
+    "changelog.yml/explain: CHANGELOG_LITELLM_KEY belongs to this job alone and has no carrier",
     "feature-suite.yml/features: step Restore the service images saved on dev: "
     "a job composite cannot hold the deadline of actions/cache/restore@v4",
     "feature-suite.yml/features: step Save the service images for later runs: "

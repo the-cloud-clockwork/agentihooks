@@ -13,7 +13,10 @@ from scripts.ci_executor.authority import SECRETS, TOKEN, contract_problems, pro
 from scripts.ci_runner_trust import EXECUTOR_FILE
 
 PUBLIC = "anton-oss"
-OWN = {"access-audit.yml/audit": frozenset({"NTFY_WRITER_PASSWORD"})}
+OWN = {
+    "access-audit.yml/audit": frozenset({"NTFY_WRITER_PASSWORD"}),
+    "changelog.yml/explain": frozenset({"CHANGELOG_LITELLM_KEY"}),
+}
 REFERENCE = re.compile(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 
 
