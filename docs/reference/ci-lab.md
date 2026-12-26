@@ -2619,9 +2619,10 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
   plan's earlier rule that any change under `.github/` invalidates every test fingerprint does not
   apply to lab keys.
 - The test expander applies the manifest's fallbacks before it builds `tests` and `opened`: a test
-  that reaches code by dynamic import, starts a process the tracer cannot follow or opens a file
-  outside the manifest is fingerprinted on the whole measured source tree, and each file opened
-  outside the manifest enters `opened` by blob id.
+  that loads code by a computed name, starts a process the tracer cannot follow, lists a repository
+  folder or opens a file outside the manifest is fingerprinted on the whole measured source tree, and
+  each file opened outside the manifest enters `opened` by blob id. Any other test is also keyed on
+  the code of the measured trees that runs while modules load.
 - Line numbers, the changed line scope and mutation clearances stay out of a mutant key; they apply
   at grade time.
 - The expander marks a unit that reads the clock or the network nondeterministic, and the store

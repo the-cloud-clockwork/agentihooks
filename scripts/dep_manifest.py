@@ -16,7 +16,7 @@ import statistics
 import subprocess
 import sys
 import tokenize
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -153,13 +153,15 @@ def _test_id(context: str) -> str:
     return context.rsplit("|", 1)[0]
 
 
-def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, list[int]]]]:
+def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dict[str, dict[str, list[int]]], set[str]]:
+    """Return the units and the lines each test ran, and the functions that ran outside any test, while modules loaded."""
     from coverage import CoverageData
 
     data = CoverageData(basename=str(coverage_file))
     data.read()
     executed: dict[str, set[str]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
+    loading: set[str] = set()
     for measured in sorted(data.measured_files()):
         path = Path(measured)
         relative = path.relative_to(root).as_posix() if path.is_absolute() else path.as_posix()
@@ -171,17 +173,21 @@ def _executed(coverage_file: Path, root: Path) -> tuple[dict[str, set[str]], dic
             by_line = {}
         for line, contexts in data.contexts_by_lineno(measured).items():
             unit = f"{relative}::{by_line.get(line, MODULE)}"
+            if "" in contexts and line in by_line:
+                loading.add(unit)
             for context in filter(None, contexts):
                 test = _test_id(context)
                 executed.setdefault(test, set()).add(unit)
                 lines.setdefault(test, {}).setdefault(relative, []).append(line)
-    return executed, {
-        test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()
-    }
+    return (
+        executed,
+        {test: {path: sorted(set(found)) for path, found in paths.items()} for test, paths in lines.items()},
+        loading,
+    )
 
 
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
-    executed, lines = _executed(coverage_file, root)
+    executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
     index = {name: number for number, name in enumerate(units)}
     tests: dict[str, dict[str, Any]] = {
@@ -204,6 +210,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "commit": commit,
         "environment": environment,
         "units": units,
+        "loading": sorted(loading),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -498,8 +505,17 @@ def node(test: str) -> str:
     return re.sub(r"@[^\[\]]*$", "", test)
 
 
-def plan(manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], run: str) -> dict[str, Any]:
+def plan(
+    manifest: dict[str, Any],
+    changed: list[tuple[str, str | None, str | None]],
+    run: str,
+    readers: Callable[[], set[str]] = set,
+) -> dict[str, Any]:
+    """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which is
+    asked only when no global file already invalidates every test."""
     hit, cause = invalidated(manifest, changed)
+    if cause is None:
+        hit |= readers()
     reused = sorted({node(test) for test in manifest["tests"] if test not in hit})
     return {"run": run, "commit": manifest["commit"], "global": cause, "invalidated": len(hit), "tests": reused}
 

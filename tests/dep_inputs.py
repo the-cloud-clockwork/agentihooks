@@ -5,11 +5,13 @@ Loaded with `-p tests.dep_inputs`; idle unless DEP_INPUTS_DIR names the folder f
 
 import ast
 import hashlib
+import importlib.util
 import json
 import os
 import stat
 import sys
 import sysconfig
+import tempfile
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -18,7 +20,19 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/", ".hypothesis/")
+LISTINGS = {"os.listdir", "os.scandir"}
+SKIPPED = (
+    ".git/",
+    ".venv/",
+    ".playwright/",
+    ".pytest_cache/",
+    "pytest-cache-files-",
+    "node_modules/",
+    ".hypothesis/",
+    "__editable__.",
+)
+WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
+PKGUTIL = f"{os.sep}pkgutil.py"
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
@@ -45,6 +59,37 @@ def digesting(frame: FrameType | None) -> bool:
     return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
 
 
+def extending(frame: FrameType | None) -> bool:
+    """Whether the import system looks for a package's further folders."""
+    return frame is not None and frame.f_code.co_name == "extend_path" and frame.f_code.co_filename.endswith(PKGUTIL)
+
+
+def spelled(name: object, frame: FrameType) -> bool:
+    """Whether the code that asks for a module holds its name as written text, alone or before a further name."""
+    pending: list[object] = list(frame.f_code.co_consts)
+    while pending:
+        constant = pending.pop()
+        if isinstance(constant, (tuple, frozenset)):
+            pending.extend(constant)
+        elif isinstance(constant, str) and isinstance(name, str):
+            if constant == name or constant.startswith((f"{name}.", f"{name}:")):
+                return True
+    return False
+
+
+def unmatched(tree: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of a tree, but for the text a call of the re module takes, which is matched and never run."""
+    pending = [tree]
+    while pending:
+        node = pending.pop()
+        yield node
+        called = node.func if isinstance(node, ast.Call) else None
+        pattern = isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name) and called.value.id == "re"
+        pending.extend(
+            child for child in ast.iter_child_nodes(node) if not (pattern and isinstance(child, ast.Constant))
+        )
+
+
 def dynamic_importer(text: str) -> bool:
     if "__import__" not in text:
         return False
@@ -58,15 +103,15 @@ def dynamic_importer(text: str) -> bool:
         or isinstance(node, (ast.Call, ast.Subscript))
         and any(
             isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
-            for part in ast.walk(node)
+            for part in unmatched(node)
         )
-        for node in ast.walk(ast.parse(text))
+        for node in unmatched(ast.parse(text))
     )
 
 
 def read_path(path: str | bytes) -> str | None:
     decoded = os.fsdecode(path)
-    if os.path.basename(decoded).startswith("<frozen ") and decoded.endswith(">"):
+    if os.path.basename(decoded).startswith("<") and decoded.endswith(">"):
         return None
     try:
         return os.path.abspath(decoded)
@@ -104,6 +149,84 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
+        self.named: dict[str, set[str]] = {}
+        self.marked: dict[str, set[Reason]] = {}
+        machine = (sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), tempfile.gettempdir())
+        self.machine = tuple(
+            {f"{path.rstrip(os.sep)}{os.sep}" for found in machine for path in (found, os.path.realpath(found))}
+        ) + ("/proc/", "/sys/", "/dev/")
+
+    def observe_loads(self) -> None:
+        import importlib.metadata
+        import importlib.util
+        import runpy
+        from functools import wraps
+        from typing import Any
+
+        def follow(owner: Any, name: str) -> Any:
+            original = getattr(owner, name)
+
+            @wraps(original)
+            def load(*args: Any, **options: Any) -> Any:
+                wanted = args[0] if args else options.get("name")
+                self.load(sys._getframe(1), wanted, name == "import_module", options.get("package", args[-1:]))
+                return original(*args, **options)
+
+            self.metadata_patches.setattr(owner, name, load)
+            return original
+
+        for owner, name in (
+            (importlib, "reload"),
+            (importlib.util, "spec_from_file_location"),
+            (runpy, "run_module"),
+            (runpy, "run_path"),
+        ):
+            follow(owner, name)
+        original = follow(importlib, "import_module")
+        for module in list(sys.modules.values()):
+            if getattr(module, "__dict__", {}).get("import_module") is original:
+                self.metadata_patches.setattr(module, "import_module", importlib.import_module)
+
+    def load(self, frame: FrameType | None, name: object, by_name: bool, package: object) -> None:
+        """Follow a module that repository code asks for by a name written in it, and mark any other load."""
+        while frame is not None and not self.origin(frame, 1):
+            if any(loader in frame.f_code.co_filename for loader in LOADERS[:1] + LOADERS[2:3]):
+                return
+            frame = frame.f_back
+        if frame is None or self.current is self.shared and not self.collecting:
+            return
+        if not (by_name and spelled(name, frame)):
+            self.mark("importlib", frame)
+            return
+        asked = str(name)
+        if asked.startswith("."):
+            base = package[0] if isinstance(package, tuple) and package else package
+            asked = importlib.util.resolve_name(asked, str(base))
+        parts = asked.split(".")
+        self.named.setdefault(self.origin(frame), set()).update(
+            ".".join(parts[:end]) for end in range(1, len(parts) + 1)
+        )
+
+    def mark(self, kind: str, frame: FrameType | None) -> None:
+        """Mark the module whose top level code runs, for each of its importers, and the test that runs now."""
+        origin = self.origin(frame)
+        if not origin or self.current is self.shared and not self.collecting:
+            return
+        owner = self.importing(frame) or self.collecting and self.collecting.removeprefix(self.root)
+        if owner:
+            self.marked.setdefault(owner, set()).add((kind, origin, False))
+        if not self.collecting:
+            self.escape(self.current[1], kind, frame)
+
+    def listed(self, path: object, frame: FrameType | None) -> None:
+        if isinstance(path, os.PathLike):
+            path = os.fspath(path)
+        if isinstance(path, (str, bytes)) or path is None:
+            folder = os.path.abspath(os.fsdecode(path or "."))
+            if not self.kept({os.path.join(folder, "entry")}):
+                return
+        if not loading(frame):
+            self.mark("listing", frame)
 
     def observe_metadata(self) -> None:
         from functools import partial
@@ -225,18 +348,21 @@ class DepInputs:
             frame = frame.f_back
         return None
 
-    def origin(self, frame: FrameType | None) -> str:
-        """The repository file whose code runs innermost, or an empty name when no repository code is running."""
-        while frame is not None:
+    def origin(self, frame: FrameType | None, depth: int = -1) -> str:
+        """The repository file whose code runs innermost, looking depth frames up or through all of them, or an empty
+        name when no repository code is running."""
+        while frame is not None and depth:
             name = frame.f_code.co_filename
             if name.startswith(self.root) and not name[len(self.root) :].startswith(SKIPPED):
                 return name[len(self.root) :]
-            frame = frame.f_back
+            frame, depth = frame.f_back, depth - 1
         return ""
 
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
             self.read(args[0], args[1], sys._getframe(1))
+        elif event in LISTINGS:
+            self.listed(args[0], sys._getframe(1))
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
             self.escape(self.current[1], event, sys._getframe(1), args)
 
@@ -256,16 +382,21 @@ class DepInputs:
                 opened.startswith(self.roots)
                 and (available is False or available is None and not self.exists(opened))
                 and (missing := self.kept({opened}))
+                and not WRITTEN.issuperset(missing.values())
+                and not extending(frame)
             ):
                 self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
+            if available is None and not opened.startswith(self.roots + self.machine) and self.file(opened):
+                self.mark("read.outside", frame)
             if opened.endswith(".py") and test is self.shared:
                 return
             owner = None
-            if self.collecting and opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
+            if opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
                 owner = self.importing(frame)
             if owner is not None:
                 self.collections.setdefault(owner, [set(), set()])[0].add(opened)
-                return
+                if self.collecting:
+                    return
             self.fixture_read(opened, frame, test[0])
             if self.collecting:
                 self.loose.add(opened)
@@ -367,23 +498,21 @@ class DepInputs:
 
             text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
-            kinds = {
-                "__import__": dynamic_importer(text),
-                "importlib": any(name == "importlib" or name.startswith("importlib.") for name in names),
-            }
             parts = [name.split(".") for name in names]
             self.parsed[path] = (
                 {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)},
-                {(kind, path, False) for kind, found in kinds.items() if found},
+                {("__import__", path, False)} if dynamic_importer(text) else set(),
             )
         names, dynamic = self.parsed[path]
+        names, dynamic = names | self.named.get(path, set()), dynamic | self.marked.get(path, set())
         filenames = {getattr(sys.modules.get(name), "__file__", "") or "" for name in names}
         found = {name[len(self.root) :] for name in filenames if name.startswith(self.root)}
         return {name for name in found if not name.startswith(SKIPPED)}, dynamic
 
     def closure(self, path: str) -> tuple[set[str], set[Reason]]:
         """The collection reads of a module and of every repository module it reaches through the modules loaded now."""
-        loaded = len(sys.modules), next(reversed(sys.modules), None)
+        followed = sum(map(len, (*self.named.values(), *self.marked.values())))
+        loaded = len(sys.modules), next(reversed(sys.modules), None), followed
         cached = self.closures.get(path)
         if cached and cached[0] == loaded:
             return cached[1]
@@ -526,6 +655,7 @@ def pytest_configure(config: pytest.Config) -> None:
     plugin.follow_children()
     plugin.observe_metadata()
     plugin.observe_children()
+    plugin.observe_loads()
     config.pluginmanager.register(plugin, "dep-inputs")
 
 
