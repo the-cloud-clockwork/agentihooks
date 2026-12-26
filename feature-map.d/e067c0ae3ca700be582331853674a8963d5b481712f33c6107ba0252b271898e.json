@@ -1,0 +1,15 @@
+{
+  "id": "mutation-gate-key-ignores-layout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-kept-verdict-key-ignores-blank",
+  "behaviour": "The key of a kept mutation result leaves out blank lines, comments and the order of consecutive imports, in every Python file it covers and in the changed lines. An added, removed or redirected import, a changed line of code, a pragma comment and a changed blank line inside an expression, a simple statement or a match still grade the file again. A kept survivor is compared with the changed lines at its place in the current file.",
+  "seam": "scripts.ci_mutation.kept.keys and two release gates in a row over a faked GitHub API",
+  "tests": [
+    "tests/test_ci_mutation_kept.py::test_a_change_of_layout_keeps_the_result",
+    "tests/test_ci_mutation_kept.py::test_a_change_of_code_grades_the_file_again",
+    "tests/test_ci_mutation_kept.py::test_the_order_of_two_imports_of_one_name_counts",
+    "tests/test_ci_mutation_kept.py::test_only_a_changed_line_a_mutant_can_meet_counts",
+    "tests/test_ci_mutation_kept.py::test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_its_new_line",
+    "tests/test_ci_mutation_kept.py::test_a_survivor_met_only_by_a_blank_line_of_its_call_stays_a_failure"
+  ]
+}

@@ -131,6 +131,8 @@ class Gate:
         self.root, self.patch, self.store = root, monkeypatch, store
         self.status: dict[str, str] = {}
         self.graded: list[str] = []
+        self.changes: dict[str, set[int]] = dict(CHANGES)
+        self.mutated: dict[str, list[int]] = {path: [2] for path in CHANGES}
         self.count = 0
         write(root, FILES)
         monkeypatch.chdir(root)
@@ -140,7 +142,7 @@ class Gate:
         monkeypatch.setattr("mutmut.configuration._config", None)
         monkeypatch.setattr("sys.argv", ["plan", "--repository", REPOSITORY])
         monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
-        monkeypatch.setattr(plan, "discover_changes", lambda *args: CHANGES)
+        monkeypatch.setattr(plan, "discover_changes", lambda *args: self.changes)
         monkeypatch.setattr(plan, "touches_code", lambda *args: True)
         monkeypatch.setattr(plan, "read_record", lambda *args: (None, ""))
         monkeypatch.setattr(runner, "mutate_files", self.mutate)
@@ -157,7 +159,11 @@ class Gate:
         meta.parent.mkdir(parents=True)
         meta.write_text(json.dumps({"exit_code_by_key": {n: 1 for path in selected for n in self.names(path)}}))
         return {
-            path: [row(name, self.status.get(name, "killed"), [2]) for name in self.names(path) if name in owned]
+            path: [
+                row(name, self.status.get(name, "killed"), self.mutated[path])
+                for name in self.names(path)
+                if name in owned
+            ]
             for path in selected
         }, ""
 
@@ -168,7 +174,7 @@ class Gate:
         folder, gate = self.root / f"shards-{self.count}", self.root / f"gate-{self.count}"
         stats = SharedStats(self.root / "stats", "head")
         self.reports = [
-            runner.run_gate(self.root, CHANGES, folder / f"mutation-report-{index}", 1080, (index, shards), stats)
+            runner.run_gate(self.root, self.changes, folder / f"mutation-report-{index}", 1080, (index, shards), stats)
             for index in range(shards)
             if index != lost
         ]
@@ -367,7 +373,7 @@ def test_a_gate_takes_only_the_files_its_shards_can_hold_after_a_slow_early_stag
 
 def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:
     def change(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        (root / name).write_text((root / name).read_text() + "\n# changed\n")
+        (root / name).write_text((root / name).read_text() + "\nCHANGED = 1\n")
 
     return change
 
@@ -455,6 +461,158 @@ def test_code_outside_the_key_keeps_the_result(tmp_path: Path, monkeypatch: pyte
     before = kept.keys(tmp_path, LINES, SELECTED)
     rewrite(name)(tmp_path, monkeypatch)
     assert kept.keys(tmp_path, LINES, SELECTED) == before
+
+
+SPACED = '''"""One file."""
+
+import os
+from json import dumps, loads
+
+import scripts.base as base
+
+
+def f(value):
+    # why
+    text = """one
+
+    two"""
+    return dumps(
+        value,
+
+        text,
+    )
+
+
+def g():
+    return os, loads, base
+'''
+
+
+def lines_of(text: str, *starts: str) -> set[int]:
+    """Name the lines of a text that start with one of the given words."""
+    return {number for number, line in enumerate(text.split("\n"), 1) if line.strip().startswith(starts)}
+
+
+def swapped(*pairs: tuple[str, str]) -> str:
+    text = SPACED
+    for old, new in pairs:
+        assert old in text
+        text = text.replace(old, new)
+    return text
+
+
+def key_of(root: Path, name: str, text: str) -> str:
+    """Return the key of scripts/a.py when the named file holds the text and the lines of a.py that return count."""
+    write(root, {**FILES, "scripts/a.py": SPACED, name: text})
+    changed = lines_of((root / "scripts/a.py").read_text(), "return", "value,")
+    return kept.keys(root, {"scripts/a.py": changed}, SELECTED)["scripts/a.py"]
+
+
+COVERED = ["scripts/a.py", "tests/test_a.py", "tests/helper.py", "scripts/ci_mutation/report.py"]
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+@pytest.mark.parametrize("name", COVERED)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(swapped(("import os\n", "\nimport os\n"), ("loads\n\n", "loads\n")), id="a moved blank line"),
+        pytest.param(swapped(("    # why\n", ""), ("import os\n", "import os  # used\n")), id="comments"),
+        pytest.param(
+            swapped(("import os\nfrom json import dumps, loads\n", "from json import loads, dumps\nimport os\n")),
+            id="a reordered import",
+        ),
+        pytest.param(
+            swapped(("from json import dumps, loads\n", "from json import (\n    dumps,\n    loads,\n)\n")),
+            id="an import over more lines",
+        ),
+    ],
+)
+def test_a_change_of_layout_keeps_the_result(tmp_path: Path, name: str, text: str) -> None:
+    assert key_of(tmp_path, name, text) == key_of(tmp_path, name, SPACED)
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+@pytest.mark.parametrize("name", COVERED)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(swapped(("import os\n", "import os\nimport re\n")), id="an added import"),
+        pytest.param(swapped(("dumps, loads", "dumps")), id="a removed import"),
+        pytest.param(swapped(("from json", "from yaml")), id="an import that points elsewhere"),
+        pytest.param(swapped(("scripts.base as base", "scripts.late as base")), id="a name for another module"),
+        pytest.param(swapped(("import os\n", "import os; f = 1\n")), id="a statement beside an import"),
+        pytest.param(swapped(("return os, loads", "return loads, os")), id="a changed line"),
+        pytest.param(swapped(("one\n\n", "one\n")), id="a blank line in a string"),
+        pytest.param(swapped(("def g():", "def g():  # pragma: no mutate")), id="a pragma"),
+    ],
+)
+def test_a_change_of_code_grades_the_file_again(tmp_path: Path, name: str, text: str) -> None:
+    assert key_of(tmp_path, name, text) != key_of(tmp_path, name, SPACED)
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+@pytest.mark.parametrize(
+    "first, second",
+    [("from json import loads", "from yaml import loads"), ("from json import *", "from yaml import *")],
+)
+def test_the_order_of_two_imports_of_one_name_counts(tmp_path: Path, first: str, second: str) -> None:
+    ordered, turned = (f"{one}\n{two}\n\n\n{SPACED}" for one, two in ((first, second), (second, first)))
+    assert key_of(tmp_path, "tests/helper.py", ordered) != key_of(tmp_path, "tests/helper.py", turned)
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_only_a_changed_line_a_mutant_can_meet_counts(tmp_path: Path) -> None:
+    write(tmp_path, {**FILES, "scripts/a.py": SPACED})
+
+    def key(lines: set[int]) -> str:
+        return kept.keys(tmp_path, {"scripts/a.py": lines}, SELECTED)["scripts/a.py"]
+
+    code = lines_of(SPACED, "return os")
+    inside = min(lines_of(SPACED, "value,")) + 1
+    assert SPACED.split("\n")[inside - 1] == ""
+    assert key(code | lines_of(SPACED, "import", "from", "# why") | {2, 5}) == key(code)
+    assert len({key(code), key(code | {inside}), key(code | {inside, 2}), key(code | {inside - 1})}) == 4
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+@pytest.mark.parametrize("status", ["killed", "survived"])
+def test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_its_new_line(
+    gate: Gate, capsys: pytest.CaptureFixture[str], status: str
+) -> None:
+    before = "import os\nimport re\n\n\ndef f(value):\n    first = value + 1\n    return first, os, re\n"
+    after = "import re\nimport os\n\n# why\n\n\ndef f(value):\n\n    first = value + 1\n    return first, os, re\n"
+    survivor = gate.names("scripts/a.py")[0]
+    gate.status[survivor] = status
+    for text, marks, graded in ((before, ("first", "import os"), sorted(CHANGES)), (after, ("first",), [])):
+        write(gate.root, {"scripts/a.py": text})
+        gate.changes["scripts/a.py"] = lines_of(text, *marks)
+        gate.mutated["scripts/a.py"] = sorted(lines_of(text, "first"))
+        report = gate.run()
+        assert gate.graded == graded
+        [found] = [entry for entry in report["files"] if entry["path"] == "scripts/a.py"]
+        lines = [failure["lines"] for failure in found["failures"]]
+        assert lines == ([] if status == "killed" else [gate.mutated["scripts/a.py"]])
+        assert gate.code == int(status == "survived")
+    said = "Mutation files kept from earlier gates: 3; graded by this gate: 0; left for the next gate: 0"
+    assert capsys.readouterr().out.splitlines().count(said) == 2
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_a_survivor_met_only_by_a_blank_line_of_its_call_stays_a_failure(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plan, "mutation_counts", lambda *args: (2, []))
+    blank = min(lines_of(SPACED, "value,")) + 1
+    write(gate.root, {"scripts/a.py": SPACED})
+    gate.changes["scripts/a.py"] = {blank}
+    gate.mutated["scripts/a.py"] = [blank - 1, blank]
+    gate.status[gate.names("scripts/a.py")[0]] = "survived"
+    for graded in (sorted(CHANGES), []):
+        report = gate.run()
+        assert (gate.graded, gate.code) == (graded, 1)
+        [found] = [entry for entry in report["files"] if entry["path"] == "scripts/a.py"]
+        assert [failure["lines"] for failure in found["failures"]] == [[blank - 1, blank]]
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
@@ -656,7 +814,7 @@ def test_without_a_measured_plan_a_file_needs_every_shard_and_no_refusal() -> No
 @pytest.mark.feature("mutation-gate-keeps-results")
 def test_kept_rows_stay_out_of_the_shard_measurement(gate: Gate) -> None:
     gate.run()
-    write(gate.root, {"tests/test_b.py": FILES["tests/test_b.py"] + "# changed\n"})
+    write(gate.root, {"tests/test_b.py": FILES["tests/test_b.py"] + "CHANGED = 1\n"})
     gate.run()
     assert gate.graded == ["scripts/b.py"]
     assert [(report["shard"]["expected"], report["shard"]["graded"]) for report in gate.reports] == [(1, 1), (1, 1)]
