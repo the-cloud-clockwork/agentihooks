@@ -254,7 +254,7 @@ def master_targets(candidates: list[Candidate], environ) -> list[Candidate]:
     return [c for c in candidates if c.login]
 
 
-def _login_accounts(environ) -> list[Candidate]:
+def _login_accounts(environ: "os._Environ[str] | dict[str, str]") -> list[Candidate]:
     from scripts import master_claude_login, master_logins
     from scripts.routing import reservation
 
