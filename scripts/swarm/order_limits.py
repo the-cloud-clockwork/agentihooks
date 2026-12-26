@@ -81,8 +81,8 @@ class Clock:
     end: int
 
 
-def typed_only(words: str) -> str:
-    """His words without the pasted blocks; a block that never closes is left out to the end."""
+def typed_parts(words: str) -> list[str]:
+    """Each stretch of his words outside the pasted blocks; a block that never closes is left out to the end."""
     kept: list[str] = []
     rest = words
     while rest:
@@ -90,7 +90,12 @@ def typed_only(words: str) -> str:
         kept.append(before)
         name, _, body = after.partition(">")
         rest = body.partition(f"{CLOSE}{name}>")[2] if opened else ""
-    return "\n".join(kept)
+    return kept
+
+
+def typed_only(words: str) -> str:
+    """His words without the pasted blocks."""
+    return "\n".join(typed_parts(words))
 
 
 def plain(token: str) -> str:

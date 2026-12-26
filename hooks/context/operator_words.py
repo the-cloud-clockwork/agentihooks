@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import time
+from collections.abc import Iterable
 from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from typing import Any
@@ -193,10 +194,8 @@ def _shared_rows(name):
 
 
 def _shared_match(name, needle, since):
-    for row in _shared_rows(name):
-        if (since is None or row["at"] > since) and needle in _norm(row["words"]):
-            return (row["words"],)
-    return None
+    rows = ((row["words"],) for row in _shared_rows(name) if since is None or row["at"] > since)
+    return _typed_match(rows, needle)
 
 
 def _shared_forget(swarms: frozenset[str]) -> None:
@@ -250,13 +249,21 @@ def _migrate(connection):
             connection.execute("INSERT OR IGNORE INTO legacy VALUES ('')")
 
 
-def _line_match(connection: sqlite3.Connection, name: str, needle: str, since: float | None) -> tuple | None:
-    return connection.execute(
+def _typed_match(rows: Iterable[tuple[str]], needle: str) -> tuple[str] | None:
+    """The first row in which he typed the words himself, in one stretch outside its pasted blocks."""
+    from scripts.swarm.order_limits import typed_parts
+
+    return next((row for row in rows if any(needle in _norm(part) for part in typed_parts(row[0]))), None)
+
+
+def _line_match(connection: sqlite3.Connection, name: str, needle: str, since: float | None) -> tuple[str] | None:
+    rows = connection.execute(
         "SELECT entries.words FROM lines JOIN entries ON entries.id = lines.entry "
         "WHERE lines.name = ? AND lines.hash = ? AND (? IS NULL OR entries.at > ?) "
-        "ORDER BY entries.at DESC, entries.id DESC LIMIT 1",
+        "ORDER BY entries.at DESC, entries.id DESC",
         (name, _hash(needle), since, since),
-    ).fetchone()
+    )
+    return _typed_match(rows, needle)
 
 
 def forget(*swarms: str) -> None:
@@ -298,7 +305,8 @@ def record(name: str, words: str, now: float | None = None, swarm: str = "") -> 
     return True
 
 
-def matching(name: str, quote: str, now: float | None = None, within: float | None = TTL_SEC) -> str:
+def message(name: str, quote: str, now: float | None = None, within: float | None = TTL_SEC) -> str:
+    """The whole kept message, its pasted blocks included, in which he typed the quote outside them."""
     needle = _norm(quote)
     if not needle:
         return ""
@@ -307,13 +315,23 @@ def matching(name: str, quote: str, now: float | None = None, within: float | No
     with _store() as connection:
         row = _line_match(connection, name, needle, since)
         if row is None:
-            row = connection.execute(
-                "SELECT words FROM entries WHERE name = ? AND instr(norm, ?) > 0 "
-                "AND (? IS NULL OR at > ?) ORDER BY at DESC, id DESC LIMIT 1",
-                (name, needle, since, since),
-            ).fetchone()
+            row = _typed_match(
+                connection.execute(
+                    "SELECT words FROM entries WHERE name = ? AND instr(norm, ?) > 0 "
+                    "AND (? IS NULL OR at > ?) ORDER BY at DESC, id DESC",
+                    (name, needle, since, since),
+                ),
+                needle,
+            )
     row = row or _shared_match(name, needle, since)
     return row[0] if row else ""
+
+
+def matching(name: str, quote: str, now: float | None = None, within: float | None = TTL_SEC) -> str:
+    """What he typed in the kept message that holds the quote, without the blocks he pasted in it."""
+    from scripts.swarm.order_limits import typed_only
+
+    return typed_only(message(name, quote, now, within))
 
 
 def _opening(name, session):

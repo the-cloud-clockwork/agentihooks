@@ -254,7 +254,7 @@ The server lands a relay only when every check passes. A failed check refuses th
 |---|---|
 | The item exists | `relay on <item> refused: the entry does not exist` |
 | The relaying agent is an orchestrator of the ledger, its master | `relay on <item> refused: <name> is not an orchestrator of this ledger` |
-| The quote has at least three words, and those words, in order and ignoring case and spacing, sit inside one recorded entry | `relay on <item> refused: the server could not verify at least three quoted operator words in its recorded prompts or answers` |
+| The quote has at least three words, and those words, in order and ignoring case and spacing, sit inside one recorded entry, in words the operator typed outside a pasted block | `relay on <item> refused: the server could not verify at least three quoted operator words in its recorded prompts or answers` |
 
 The quote is searched in the entries of the relaying agent's own names and of every master and planner of its swarm
 that has recorded words. A Doctor master also searches the masters of the swarm it watches. Engineer and CI sessions
