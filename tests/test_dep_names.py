@@ -118,6 +118,12 @@ def test_a_file_that_does_not_parse_runs_every_test(broken: str) -> None:
     assert dep_names.readers(_manifest(), [("scripts/limits.py", LIMITS, new)], tree) == set(TESTS.values())
 
 
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_change_without_code_to_follow_reads_no_tree(tmp_path: Path) -> None:
+    changed: list[tuple[str, str | None, str | None]] = [("docs/a.md", None, None), ("tests/test_a.py", "A = 1", "")]
+    assert dep_names.readers_at(_manifest(), changed, tmp_path, "HEAD") == set()
+
+
 def _git(root: Path, *args: str) -> str:
     identity = ["-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false"]
     return subprocess.run(

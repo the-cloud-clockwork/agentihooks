@@ -17,6 +17,7 @@
     "tests/test_dep_names.py::test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it",
     "tests/test_dep_names.py::test_a_file_that_does_not_parse_runs_every_test",
     "tests/test_dep_names.py::test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_rest",
+    "tests/test_dep_names.py::test_a_change_without_code_to_follow_reads_no_tree",
     "tests/swarm/test_gate_reuse_marks_check.py::test_the_registered_check_sees_the_reader_of_a_changed_constant_rerun_alone",
     "tests/swarm/test_gate_reuse_marks_check.py::test_the_registered_check_fails_once_the_reader_is_missed_or_every_test_reruns",
     "tests/ci_lab/test_expand_tests.py::test_code_that_runs_while_modules_load_rekeys_every_test_of_a_record_that_names_it"
