@@ -50,7 +50,7 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
     return (out / "output").read_text(), [endpoint for endpoint in requests if endpoint.endswith("/zip")]
 
 
-GLOBAL = [".github/CODEOWNERS", ".github/coverage/combine.sh", ".github/workflows/test.yml", "pyproject.toml"]
+GLOBAL = [".github/new-file.json", ".github/coverage/combine.sh", ".github/workflows/test.yml", "pyproject.toml"]
 GLOBAL += [".test_durations", "setup.py"]
 OTHER_WORKFLOW = ".github/workflows/pages.yml"
 
@@ -72,7 +72,9 @@ def test_a_changed_global_input_ends_the_plan_before_the_record_is_downloaded(
 
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
-@pytest.mark.parametrize("path", ["docs/a.md", "scripts/a.py", "tests/test_b.py", ".github/workflows/pages.yml"])
+@pytest.mark.parametrize(
+    "path", ["docs/a.md", "scripts/a.py", "tests/test_b.py", ".github/workflows/pages.yml", ".github/CODEOWNERS"]
+)
 def test_a_change_that_names_alone_cannot_call_global_still_reads_the_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
 ) -> None:
@@ -112,6 +114,31 @@ def test_the_early_answer_never_calls_global_what_the_record_would_not(tmp_path:
     changed = dep_manifest.changes(tmp_path, base, head)
     _, cause = dep_manifest.invalidated({**_record(base), "version": version}, changed)
     assert dep_manifest.global_change(tmp_path, base, head) == (None if path == OTHER_WORKFLOW else cause)
+
+
+LIVE: dict[str, Any] = {"unit": {"needs": ["select"]}, "split": {}, "select": {}, "collect": {}, "lint": {}}
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(("job", "reused"), [("lint", 1), ("unit", 0), ("split", 0), ("select", 0), ("collect", 0)])
+def test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: str, reused: int
+) -> None:
+    repo = tmp_path / "repo"
+    file = repo / ".github/workflows/test.yml"
+    file.parent.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    commits: list[str] = []
+    for jobs in (LIVE, {**LIVE, job: {**LIVE[job], "steps": [{"run": "changed"}]}}):
+        file.write_text(yaml.safe_dump({"jobs": jobs}))
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "workflow")
+        commits.append(_git(repo, "rev-parse", "HEAD"))
+    base, head = commits
+    _github(monkeypatch, [_run(1, head_sha=base)], manifests={1: _record(base)})
+    output, downloads = _plan(monkeypatch, repo, head, tmp_path)
+    assert output == f"reused={reused}\nrun=1\ncommit={base}\n"
+    assert len(downloads) == reused
 
 
 def _jobs() -> dict[str, Any]:

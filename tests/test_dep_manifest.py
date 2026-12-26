@@ -2,6 +2,7 @@ import ast
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -1089,6 +1090,116 @@ def test_shared_github_execution_inputs_remain_global(tmp_path, path):
     result = dep_manifest.plan(manifest, [(path, "old", "new")], "41")
     assert result["tests"] == []
     assert result["global"] == path
+
+
+def _github_record() -> dict[str, Any]:
+    def test(*files: str, escapes: bool = False) -> dict[str, Any]:
+        return {"units": [], "files": [".github/coverage/coverage.ini", *files], "escapes": escapes}
+
+    return {
+        "version": 2,
+        "commit": "c" * 40,
+        "units": [],
+        "tests": {
+            "tests/test_owners.py::test_reads": test(".github/CODEOWNERS"),
+            "tests/test_owners.py::test_reads_the_cached_text": test(),
+            "tests/test_jobs.py::test_lists": test(".github/jobs/chaos/chaos/action.yml"),
+            "tests/test_shell.py::test_starts_git": test(escapes=True),
+            "tests/test_math.py::test_adds": test(),
+        },
+    }
+
+
+OWNERS = {"tests/test_owners.py::test_reads", "tests/test_owners.py::test_reads_the_cached_text"}
+STARTS = {"tests/test_shell.py::test_starts_git"}
+LISTS = {"tests/test_jobs.py::test_lists"}
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(
+    ("path", "old", "new", "expected"),
+    [
+        (".github/CODEOWNERS", "a", "b", OWNERS | STARTS),
+        (".github/jobs/proofs/queue-evidence-verify/action.yml", "a", "b", STARTS),
+        (".github/jobs/chaos/new/action.yml", None, "b", OWNERS | LISTS | STARTS),
+        (".github/runner-classes.json", "a", None, OWNERS | LISTS | STARTS),
+        (".github/scripts/promote.cjs", None, None, OWNERS | LISTS | STARTS),
+    ],
+)
+def test_a_github_file_no_unit_job_executes_reruns_its_readers_and_reuses_the_rest(
+    path: str, old: str | None, new: str | None, expected: set[str]
+) -> None:
+    assert dep_manifest.invalidated(_github_record(), [(path, old, new)]) == (expected, None)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize("version", [None, 1])
+def test_an_older_record_keeps_every_github_file_global(version: int | None) -> None:
+    record = {**_github_record(), "version": version}
+    hit, cause = dep_manifest.invalidated(record, [(".github/CODEOWNERS", "a", "b")])
+    assert (hit, cause) == (set(record["tests"]), ".github/CODEOWNERS")
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/new-file.json",
+        ".github/jobs/chaos/chaos/run.py",
+        ".github/test-requirements.lock",
+        ".github/coverage/coverage.ini",
+        ".github/scripts/pypi-retry.sh",
+        ".test_durations",
+    ],
+)
+def test_any_other_github_file_still_runs_every_test(path: str) -> None:
+    record = _github_record()
+    assert dep_manifest.invalidated(record, [(path, "a", "b")]) == (set(record["tests"]), path)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_unit_jobs_reach_no_file_called_unexecuted() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    pending, producers = ["unit", "unit-selected", "split", "collect"], set[str]()
+    while pending:
+        name = pending.pop()
+        if name not in producers:
+            producers.add(name)
+            needs = jobs[name].get("needs", [])
+            pending.extend([needs] if isinstance(needs, str) else needs)
+    texts, reached = [json.dumps(jobs[name]) for name in producers], set[str]()
+    while texts:
+        for found in re.findall(r"\.github/[\w./-]+", texts.pop()):
+            path = ROOT / found
+            files = [path] if path.is_file() else [file for file in path.glob("*") if file.is_file()]
+            for file in files:
+                relative = file.relative_to(ROOT).as_posix()
+                if relative not in reached and not relative.startswith(".github/workflows/"):
+                    reached.add(relative)
+                    texts.append(file.read_text())
+    assert ".github/actions/setup-uv/action.yml" in reached
+    assert {path for path in reached if path.startswith(dep_manifest.UNEXECUTED)} == set()
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_changes_hand_over_both_sides_of_a_github_file(tmp_path: Path) -> None:
+    def git(*args: str) -> None:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "-C", str(tmp_path), *identity, *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / ".github").mkdir()
+    (tmp_path / ".github/CODEOWNERS").write_text("a\n")
+    git("add", ".")
+    git("commit", "-qm", "base")
+    (tmp_path / ".github/CODEOWNERS").write_text("b\n")
+    (tmp_path / ".github/release.yml").write_text("c\n")
+    git("add", ".")
+    git("commit", "-qm", "head")
+    assert dep_manifest.changes(tmp_path, "HEAD^1", "HEAD") == [
+        (".github/CODEOWNERS", "a\n", "b\n"),
+        (".github/release.yml", None, "c\n"),
+    ]
 
 
 def test_deselection_keeps_new_tests_and_skips_only_wholly_reused_files(tmp_path):
