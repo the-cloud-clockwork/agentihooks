@@ -7,10 +7,14 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import coverage_beside_red
+from scripts.swarm.lab_start_check import CannotTell
 from tests import coverage_ratchet as ratchet
 from tests import coverage_summary
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30, method="signal")]
+
+ROOT = Path(__file__).resolve().parents[1]
 
 SOURCE = "def f(x):\n    if x:\n        return 1\n    return 2\n"
 PATH = "hooks/a.py"
@@ -168,3 +172,30 @@ def test_a_run_without_any_executed_lines_cannot_be_graded(gate: Gate, capsys: p
     status, _ = gate.grade()
     assert status == 1
     assert "::error::The coverage ratchet cannot grade: head shard coverage missing: " in capsys.readouterr().out
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("kept", "broken"),
+    [
+        ("return lambda test: test in mine", "return lambda test: False and test in mine"),
+        ("return int(bool(lost or args.beside_red))", "return 0"),
+    ],
+    ids=["red-shard-forgotten", "passes-beside-red"],
+)
+def test_the_fresh_session_check_fails_once_the_repair_is_gone(tmp_path: Path, kept: str, broken: str) -> None:
+    (tmp_path / "tests").mkdir()
+    changed = 0
+    for module in [ROOT / "tests/__init__.py", *(ROOT / "tests").glob("coverage_*.py")]:
+        text = module.read_text()
+        changed += text.count(kept)
+        (tmp_path / "tests" / module.name).write_text(text.replace(kept, broken))
+    assert changed == 1
+    assert coverage_beside_red.named()
+    assert not coverage_beside_red.named(tmp_path)
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_the_fresh_session_check_cannot_tell_without_the_tests_folder(tmp_path: Path) -> None:
+    with pytest.raises(CannotTell):
+        coverage_beside_red.named(tmp_path)

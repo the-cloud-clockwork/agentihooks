@@ -9084,6 +9084,8 @@
         "tests/test_coverage_beside_red.py::test_without_the_record_of_the_base_no_lost_line_is_named",
         "tests/test_coverage_beside_red.py::test_a_run_where_every_shard_has_its_summary_still_never_passes_beside_a_red_unit",
         "tests/test_coverage_beside_red.py::test_a_run_without_any_executed_lines_cannot_be_graded",
+        "tests/test_coverage_beside_red.py::test_the_fresh_session_check_fails_once_the_repair_is_gone",
+        "tests/test_coverage_beside_red.py::test_the_fresh_session_check_cannot_tell_without_the_tests_folder",
         "tests/test_ci_queue_ratchet.py::test_a_dispatched_run_with_a_red_shard_is_graded_and_never_passes",
         "tests/test_ci_gate_workflow.py::test_the_released_grader_alone_can_pass_the_ratchet",
         "tests/test_ci_gate_workflow.py::test_the_per_test_record_comes_only_from_a_run_of_the_base_that_measured_it",
