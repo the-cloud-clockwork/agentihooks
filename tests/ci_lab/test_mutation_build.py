@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import threading
 from collections import Counter
@@ -86,7 +87,9 @@ def test_a_waiting_gate_is_graded_while_the_mutation_units_of_an_agent_branch_ar
     ticking.join()
     assert not stalled
     assert [grade.head for grade in run.grades()] == [HEAD_A]
-    assert f"holding {suite.head}: the mutation units of {suite.head} are still prepared" in passes[1]
+    held = f"holding {suite.head}: the mutation units of {suite.head} are still prepared, "
+    [line] = [action for action in passes[1] if action.startswith(held)]
+    assert re.fullmatch(r"\d+\.\d s of this pass", line.removeprefix(held))
     _settled(run.engine.builds)
     run.tick(3000)
     wanted = {(item.kind, item.key) for units in expected.gates.values() for item in units}
@@ -124,6 +127,31 @@ def test_the_units_prepared_beside_the_pass_are_the_units_prepared_in_place(tmp_
     assert expected.gates["mutation-stats"]
     assert expected.gates["mutation"]
     assert beside.expand(request) == expected
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.usefixtures("staticless")
+def test_a_head_whose_units_are_not_prepared_yet_is_held_before_its_static_gates_are_planned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    beside = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path)
+    builds = beside.builds = mutation_build.Builds(beside=True)
+    planned: list[object] = []
+    discover = scheduler.discover
+
+    def counted(*args: object) -> object:
+        planned.append(args)
+        return discover(*args)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(scheduler, "discover", counted)
+    request = suite.request(Priority.PULL_REQUEST)
+    with pytest.raises(mutation_build.Preparing):
+        beside.expand(request)
+    assert planned == []
+    _settled(builds)
+    assert beside.expand(request).gates["mutation"]
+    assert len(planned) == 1
 
 
 @pytest.mark.feature("lab-mutation-build-off-pass")
