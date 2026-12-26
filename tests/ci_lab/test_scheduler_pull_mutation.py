@@ -237,7 +237,7 @@ def test_the_first_pass_that_ends_moves_the_waiting_mutation_units_behind_dev(
 ) -> None:
     run, asked = lab({}), list[int]()
 
-    def defer() -> list[str]:
+    def defer(wanted: Mapping[str, int]) -> list[str]:
         asked.append(len(asked))
         if len(asked) == 1:
             raise StoreSilent("nats did not answer")
@@ -249,6 +249,27 @@ def test_the_first_pass_that_ends_moves_the_waiting_mutation_units_behind_dev(
     assert run.tick(2000)[0] == "moved 1 waiting mutation units of pull requests behind dev"
     run.tick(3000)
     assert asked == [0, 1]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_waiting_mutation_unit_a_dev_push_needs_too_moves_into_the_class_of_dev(lab: Callable[..., Run]) -> None:
+    shared, own, linted = unit(1, "mutant"), unit(2, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,), "lint": (linted,)}), HEAD_B: plan({"mutation": (own,)})})
+    run.push(HEAD_A, lane="dev")
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    jobs = run.engine.queue
+    for head, item in ((HEAD_A, shared), (HEAD_B, own)):
+        jobs.enqueue([item], head, {}, rank=Priority.PULL_REQUEST)
+    waited = [scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)]
+    assert [job.rank for name in waited if (job := jobs.job(name))] == [Priority.PULL_REQUEST] * 2
+
+    run.engine._deferred = False  # pyright: ignore[reportPrivateUsage]
+    assert "moved 2 waiting mutation units of pull requests behind dev" in run.tick(2000)
+
+    assert [job.rank for name in waited if (job := jobs.job(name))] == [Priority.PROMOTION, Priority.BACKFILL]
+    assert jobs.pending()[-1] == waited[1]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")

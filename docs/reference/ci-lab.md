@@ -2850,6 +2850,7 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    lease behind every check of a branch, a merge group and a dev push, and a dev push grade that
    asks for one takes it into its own class. The first pass of a scheduler moves those that still
    wait in the hotfix or pull request class there (`Queue.defer`), a leased one for its next try.
+   One that a live merge group or dev push grade needs too goes into the class of that grade.
    A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
    number, dropping any demote mark unless it is a mutation job entering the pull request class;
