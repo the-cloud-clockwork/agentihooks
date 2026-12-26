@@ -37,11 +37,13 @@ def held() -> bool:
     from scripts.swarm.lab_start_check import CannotTell
     from scripts.swarm_v2 import image_tag
 
-    version = newest()
-    asked = [(image, tag) for image in IMAGES for tag in (version, "release")]
+    def digest(image: str, tag: str) -> str:
+        return image_tag.resolve(image, tag, opened)
+
+    tags = (newest(), "release")
     try:
-        with ThreadPoolExecutor(len(asked)) as pool:
-            digests = list(pool.map(lambda pair: image_tag.resolve(*pair, opened), asked))
+        with ThreadPoolExecutor(len(IMAGES) * len(tags)) as pool:
+            wanted, found = (pool.map(digest, IMAGES, [tag] * len(IMAGES)) for tag in tags)
+            return list(wanted) == list(found)
     except image_tag.ImageUnresolved as error:
         raise CannotTell(f"not read, {error}") from error
-    return digests[::2] == digests[1::2]
