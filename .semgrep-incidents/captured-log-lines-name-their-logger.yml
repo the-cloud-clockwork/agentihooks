@@ -1,0 +1,38 @@
+rules:
+  - id: captured-log-lines-name-their-logger
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test compares, counts, unpacks or indexes every captured log line. caplog hangs on the root logger, so a line of
+      any other component lands in it: on 26 December a warning of the message client turned the lab memory sink tests
+      red by chance. Read only the lines of the logger under test: [record.getMessage() for record in caplog.records if
+      record.name == "scripts.module"].
+    paths:
+      include:
+        - /tests/
+        - captured-log-lines-name-their-logger.py
+    patterns:
+      - pattern-either:
+          - pattern: caplog.$LINES == $OTHER
+          - pattern: $OTHER == caplog.$LINES
+          - pattern: caplog.$LINES != $OTHER
+          - pattern: not caplog.$LINES
+          - pattern: $READ(caplog.$LINES) == $OTHER
+          - pattern: "[$ONE] = caplog.$LINES"
+          - pattern: "[$ONE, ...] = caplog.$LINES"
+          - pattern: ($ONE,) = caplog.$LINES
+          - pattern: ($ONE, ...) = caplog.$LINES
+          - pattern: "[$VALUE for $LINE in caplog.$LINES] == $OTHER"
+          - pattern: |
+              $FOUND = [$VALUE for $LINE in caplog.$LINES]
+              ...
+              assert $FOUND == $OTHER
+          - patterns:
+              - pattern: "[$VALUE for $LINE in caplog.$LINES if $CONDITION] == $OTHER"
+              - metavariable-regex:
+                  metavariable: $CONDITION
+                  regex: (?s)^(?!.*(\.name\s*(==|in\b)|\.name\.startswith\(|\[0\]\s*(==|in\b)))
+          - pattern-regex: \bcaplog\.(?P<LINES>records|messages|record_tuples)\[
+      - metavariable-regex:
+          metavariable: $LINES
+          regex: ^(records|messages|record_tuples|text)$

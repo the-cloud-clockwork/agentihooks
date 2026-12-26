@@ -176,7 +176,7 @@ def test_resolve_keeps_the_name_when_the_store_fails(client, on_redis, monkeypat
     monkeypatch.setattr(names.names_state.shared, "get_many", down)
     assert names.resolve("old") == "old"
     assert names.resolve_many(["a", "b"]) == {"a": "a", "b": "b"}
-    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
+    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records if r.name == "scripts.swarm.naming"] == [
         ("scripts.swarm.naming", "WARNING", "alias lookup failed for old: down"),
         ("scripts.swarm.naming", "WARNING", "alias lookup failed for 2 names: down"),
     ]
@@ -190,7 +190,9 @@ def test_resolve_keeps_the_name_when_the_bus_store_fails(bus, monkeypatch, caplo
 
     monkeypatch.setattr(names.names_state.shared, "get", down)
     assert names.resolve("old") == "old"
-    assert [r.getMessage() for r in caplog.records] == ["alias lookup failed for old: down"]
+    assert [r.getMessage() for r in caplog.records if r.name == "scripts.swarm.naming"] == [
+        "alias lookup failed for old: down"
+    ]
 
 
 def test_a_registered_slug_raises_a_failed_store_read(client, on_redis, monkeypatch):

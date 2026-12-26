@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from hooks.context import quota_usage
+from hooks.context import quota_refresh, quota_usage
 from scripts import claude_login, master_claude_login, master_logins
 from scripts import claude_quota_balancer as quota
 
@@ -93,10 +93,12 @@ def test_a_long_transcript_and_an_unset_model_marker_warn_about_nothing_and_a_br
     transcript.write_text(json.dumps({"type": "user", "text": "x" * 300000}) + "\n" + event)
     blocked = quota_usage.model_limit_block(payload, env)
     assert blocked and "Fable" in blocked
-    assert caplog.records == []
+    loggers = (quota_usage.__name__, quota_refresh.__name__)
+    assert [record for record in caplog.records if record.name in loggers] == []
     transcript.write_text("{broken\n" + event)
     assert quota_usage.model_limit_block(payload, env) == blocked
-    assert [record.getMessage().split(":")[1] for record in caplog.records] == [" malformed transcript line"]
+    logged = [record.getMessage() for record in caplog.records if record.name in loggers]
+    assert [message.split(":")[1] for message in logged] == [" malformed transcript line"]
 
 
 @pytest.mark.feature("fable-runtime-observations")

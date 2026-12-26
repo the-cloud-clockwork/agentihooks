@@ -91,7 +91,7 @@ def test_a_failed_late_build_keeps_the_last_view(caplog: pytest.LogCaptureFixtur
     with caplog.at_level(logging.ERROR, logger="concurrent.futures"):
         building.set_exception(RuntimeError("github down"))
     assert host._LAST_VIEWS == {"sw": earlier}
-    assert caplog.records == []
+    assert [record for record in caplog.records if record.name == "concurrent.futures"] == []
 
 
 @pytest.mark.feature("swarm-tick-view-lane-fit")
@@ -104,7 +104,7 @@ def test_a_cancelled_late_build_keeps_the_last_view(caplog: pytest.LogCaptureFix
     with caplog.at_level(logging.ERROR, logger="concurrent.futures"):
         assert building.cancel()
     assert host._LAST_VIEWS == {"sw": earlier}
-    assert caplog.records == []
+    assert [record for record in caplog.records if record.name == "concurrent.futures"] == []
 
 
 @pytest.mark.feature("swarm-tick-view-lane-fit")

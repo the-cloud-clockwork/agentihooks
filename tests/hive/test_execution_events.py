@@ -245,5 +245,6 @@ def test_observation_uses_configured_authority_and_preserves_failure_diagnostics
     connect.assert_called_once_with(config)
     publish.assert_called_once_with(bus, "hive-a", sample)
     close.assert_called_once_with()
-    assert caplog.messages == ["Execution events deferred: RuntimeError"]
+    logged = [record.getMessage() for record in caplog.records if record.name == execution_events.__name__]
+    assert logged == ["Execution events deferred: RuntimeError"]
     bus.close()

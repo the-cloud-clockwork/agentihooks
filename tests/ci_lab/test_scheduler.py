@@ -1720,7 +1720,7 @@ def test_the_bus_inbox_terminates_each_head_missing_a_field_with_a_logged_reason
     inbox.confirm()
     assert [delivery.termed for delivery in deliveries] == [True, True, False]
     assert [delivery.acked for delivery in deliveries] == [False, False, True]
-    assert caplog.record_tuples == [
+    assert [line for line in caplog.record_tuples if line[0] == scheduler.__name__] == [
         (scheduler.__name__, logging.WARNING, f"terminated lab head {one.id} missing action"),
         (scheduler.__name__, logging.WARNING, f"terminated lab head {two.id} missing actor, action"),
     ]

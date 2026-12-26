@@ -170,7 +170,7 @@ def test_a_failing_slot_is_logged_unacknowledged_and_other_entries_still_run(cap
     assert broken.state == "pending"
     assert broken.record["pending"]["delivered"] == [sibling]
     assert leases.pending(scheduler) == {broken.id}
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [record.getMessage() for record in caplog.records if record.name == "scripts.scheduler.core"] == [
         f"scheduler slot delivery failed: entry {broken.id} slot {{'kind': 'callable', 'reference': '{reference}'}}"
         " error ModuleNotFoundError(\"No module named 'scripts.scheduler.absent_slot_module'\")"
     ]
@@ -180,7 +180,7 @@ def test_a_failing_slot_is_logged_unacknowledged_and_other_entries_still_run(cap
     assert broken.state == "pending"
     assert broken.record["pending"]["delivered"] == [sibling]
     assert len(inbox.pending_items("same-entry-session")) == 1
-    assert len(caplog.records) == 1
+    assert len([record for record in caplog.records if record.name == "scripts.scheduler.core"]) == 1
 
 
 def test_a_pending_entry_without_pending_details_is_logged_as_stale_and_the_pass_continues(caplog, scheduler):
@@ -199,14 +199,14 @@ def test_a_pending_entry_without_pending_details_is_logged_as_stale_and_the_pass
     assert [item.text for item in InboxStore(scheduler.state.redis).pending_items("proof-session")] == ["healthy"]
     assert healthy.state == "fired"
     assert stale.record == {**stored, "state": "stale"}
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [record.getMessage() for record in caplog.records if record.name == "scripts.scheduler.core"] == [
         f"scheduler skipped stale pending entry {stale.id}: no pending details"
     ]
     assert leases.pending(scheduler) == set()
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="scripts.scheduler.core"):
         assert scheduler.run_due(now=110) == 0
-    assert caplog.records == []
+    assert [record for record in caplog.records if record.name == "scripts.scheduler.core"] == []
 
 
 def test_a_stale_pending_entry_stays_indexed_when_the_dispatch_lease_is_lost(monkeypatch, scheduler):
