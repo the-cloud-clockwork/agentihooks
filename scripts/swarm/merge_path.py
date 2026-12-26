@@ -99,7 +99,13 @@ def _queue_events(pulls: list[dict], since_s: float, until_s: float) -> tuple[in
     return added, removed
 
 
-def count(runs: list[dict], pulls: list[dict], jobs: dict, open_ready: int, window: tuple[float, float]) -> dict:
+def count(
+    runs: list[dict[str, Any]],
+    pulls: list[dict[str, Any]],
+    jobs: dict[int, list[list[str]]],
+    open_ready: int,
+    window: tuple[float, float],
+) -> dict[str, Any]:
     """Counts the merge path over [since, until); jobs maps a merge group run id to its job runner labels."""
     since_s, until_s = window
     merged = [pull for pull in pulls if _within(pull.get("mergedAt"), since_s, until_s)]

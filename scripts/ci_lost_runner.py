@@ -188,7 +188,8 @@ def titled(run: dict[str, Any], start: str) -> bool:
 
 
 def gate_on_dev(run: dict[str, Any]) -> bool:
-    return (run.get("event"), run.get("head_branch")) == ("workflow_dispatch", "dev") and not titled(run, MUTATION)
+    found = (run.get("event"), run.get("head_branch"), run.get("path"))
+    return found == ("workflow_dispatch", "dev", f".github/workflows/{GATE}")
 
 
 def newer_gate(repo: str, run: dict[str, Any]) -> bool:

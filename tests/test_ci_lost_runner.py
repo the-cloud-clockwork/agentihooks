@@ -409,7 +409,14 @@ def test_the_newest_pull_request_run_is_still_recovered(monkeypatch, no_sleep):
     assert api.posts() == [post(f"{RUNS}/cancel"), post(f"{RUNS}/rerun-failed-jobs")]
 
 
-GATE_RUN = {**RUN, "event": "workflow_dispatch", "workflow_id": 5, "head_branch": "dev", "run_number": 70}
+GATE_RUN = {
+    **RUN,
+    "event": "workflow_dispatch",
+    "workflow_id": 5,
+    "head_branch": "dev",
+    "run_number": 70,
+    "path": ".github/workflows/test.yml",
+}
 GATES = "repos/o/r/actions/workflows/5/runs?event=workflow_dispatch&branch=dev&per_page=100"
 
 
@@ -448,7 +455,10 @@ def test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished(
         ({"run_attempt": 3}, ("cancel", "attempt 3 lost its runner again")),
         ({"run_attempt": 2, "head_branch": "feature"}, ("cancel", "attempt 2 lost its runner again")),
         ({"run_attempt": 2, "event": "pull_request"}, ("cancel", "attempt 2 lost its runner again")),
-        ({"run_attempt": 2, "display_title": "Mutation of c0ffee"}, ("cancel", "attempt 2 lost its runner again")),
+        (
+            {"run_attempt": 2, "path": ".github/workflows/proofs.yml"},
+            ("cancel", "attempt 2 lost its runner again"),
+        ),
     ],
 )
 def test_a_gate_on_dev_is_rerun_at_its_second_attempt_and_cancelled_at_its_third(
@@ -634,7 +644,11 @@ def test_main_scans_open_runs_with_its_grace_and_waits_only_for_suspects(monkeyp
     assert no_sleep == []
 
 
-MUTATION_RUN = {**GATE_RUN, "display_title": f"Mutation of {'a' * 40} since {'b' * 40}"}
+MUTATION_RUN = {
+    **GATE_RUN,
+    "path": ".github/workflows/proofs.yml",
+    "display_title": f"Mutation of {'a' * 40} since {'b' * 40}",
+}
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
