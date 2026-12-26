@@ -280,6 +280,8 @@ def test_a_wrapper_that_hands_each_import_on_unchanged_marks_nothing(tmp_path: P
         ("    def counting", "    real('json')\n    def counting"),
         ("    def counting", "    kept = [real]\n    def counting"),
         ("    def counting", "    other = builtins\n    def counting"),
+        ("    monkeypatch", "    counting('js' + 'on')\n    monkeypatch"),
+        ("'__import__', counting", "'__import__', lambda *args, **kwargs: None"),
     ],
 )
 def test_a_wrapper_that_can_ask_for_a_module_itself_keeps_the_mark(tmp_path: Path, written: str, instead: str) -> None:
