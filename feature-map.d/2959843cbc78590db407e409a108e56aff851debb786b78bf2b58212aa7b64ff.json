@@ -24,6 +24,8 @@
     "tests/hive/test_login_screens.py::test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed",
     "tests/swarm/test_pane.py::test_login_expired_reports_the_claude_line_as_the_whole_last_reply",
     "tests/swarm/test_pane.py::test_login_expired_ignores_other_text_an_older_reply_and_other_harnesses",
-    "tests/hive/test_daemon.py::test_each_beat_reads_the_login_screens_of_the_sessions_on_its_machine"
+    "tests/hive/test_daemon.py::test_each_beat_reads_the_login_screens_of_the_sessions_on_its_machine",
+    "tests/hive/test_login_screens.py::test_a_fault_for_one_session_keeps_what_the_beat_did_for_the_others",
+    "tests/hive/test_login_screens.py::test_an_episode_is_carried_over_a_beat_that_lists_no_such_session_and_ends_by_itself_after_a_day"
   ]
 }
