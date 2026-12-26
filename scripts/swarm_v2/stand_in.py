@@ -133,7 +133,8 @@ def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
 def take_mail(store: RedisStore, slug: str) -> list[str]:
     """Move the open items of the front door seat, its slave seat and the sessions in them to the acting pair, pending
     again, and return their ids. A note for the front door and a notice for one life stay. Nothing moves with no record,
-    once the duties are returning, and on a second run; a run that finds nothing writes nothing."""
+    once the duties are returning, and on a second run. A run that finds nothing writes nothing, except the open index
+    of a seat whose mail is older than that index, once."""
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import slave_seats
 
