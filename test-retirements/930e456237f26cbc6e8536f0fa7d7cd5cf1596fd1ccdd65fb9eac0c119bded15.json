@@ -1,0 +1,6 @@
+{
+  "tests/test_shard_summary.py::test_a_test_both_plans_reuse_counts_once_from_dev": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}
