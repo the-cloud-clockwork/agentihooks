@@ -4381,6 +4381,16 @@ both under the hive `root` alone. No hive plays it by itself. It prints its reco
 master runs on Codex, so the session that plays it needs a Codex quota token: a Claude front door master takes a stored
 claude ai login, which a throwaway computer must not share with a live master. The Claude case has tests but no live run.
 
+`python -m scripts.swarm.revive_smoke` plays a dead front door master brought back by its slave on the same kind of
+throwaway computer, usually in about ten minutes: `master up` runs whole, the slave sits, then every process of that
+master on that computer is killed and nothing else. The tick has to open the down record of the seat with its one wake
+item in the slave's inbox, and one other master has to hold the seat, whole, with a start earlier than the two minutes
+after which the tick revives the seat itself; a start at or after them is red and says the tick did it. Then the down
+record has to be closed, the wake item done, the same slave still seated and the page has to count both under the hive
+`root` alone. No hive plays it by itself. It prints its record, with both master names, their harness and the seconds
+from the wake to the start, and ends with 1 when it is red. Its masters run on Codex for the same reason, so the
+session that plays it needs a Codex quota token and the Claude case stays with its tests.
+
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
 inside quotation marks, after an article ("the keep going") or spoken of ("this keep going is") is a mention, and one asked about ("why did you keep

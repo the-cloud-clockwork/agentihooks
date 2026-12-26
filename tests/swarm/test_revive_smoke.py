@@ -103,7 +103,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
     run = revive.Play(scene, lambda text: None)
     run.run()
     assert list(run.times) == STAGES
-    assert run.times == dict(sorted(run.times.items(), key=lambda stage: stage[1]))
+    assert list(run.times.values()) == sorted(run.times.values())
     assert scene.ended == [DEAD["name"]]
     assert run.stage == ""
     assert run.last["revived"] == {"dead": DEAD["name"], "back": NEXT["name"], "harness": "codex", "seconds": 30}
@@ -260,12 +260,34 @@ def test_the_throwaway_computer_gets_what_the_cut_run_gets_and_plays_these_stage
     monkeypatch.setattr(revive.Live, "ground", lambda self: given.append({"grounded": self.slug}))
     monkeypatch.setattr(revive.Play, "run", lambda self: given.append({"played": self.stage}))
     withheld = ("SMTP_SERVER", "BRAIN_URL", "OPENBAO_TOKEN", "REDIS_URL", "AH_CC_TOKEN_a", "AWS_PROFILE")
-    monkeypatch.setattr(
-        revive.os, "environ", {"PATH": "/bin", "AH_CX_TOKEN_a": "quota", **dict.fromkeys(withheld, "x")}
-    )
-    assert revive.main([]) == 0
+    base = {"PATH": "/bin", "AH_CX_TOKEN_a": "quota", **dict.fromkeys(withheld, "live")}
+    record = cut.play(base, lambda text: None, revive.staged)
+    assert (record["passed"], record["stage"]) == (True, "master and slave seated")
     assert given == [
         {"PATH": "/bin", "AH_CX_TOKEN_a": "quota"},
         {"grounded": revive.SLUG},
         {"played": "master and slave seated"},
     ]
+
+
+@pytest.mark.feature("slave-revives-master-smoke")
+def test_the_command_plays_these_stages_looks_at_its_swarm_and_ends_with_one_when_red(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import store as stores
+
+    asked: list[Any] = []
+
+    def play(base: Any, say: Any, stages: Any) -> dict[str, Any]:
+        asked.append((base is revive.os.environ, stages))
+        return {"passed": len(asked) > 1}
+
+    monkeypatch.setattr(cut, "play", play)
+    assert (revive.main([]), revive.main(["play"])) == (1, 0)
+    assert asked == [(True, revive.staged)] * 2
+    printed = capsys.readouterr().out
+    assert (printed.count('"passed": false'), printed.count('"passed": true')) == (1, 1)
+    monkeypatch.setattr(stores, "connect", lambda: "the store")
+    monkeypatch.setattr(revive, "look", lambda store, slug: {"store": store, "slug": slug})
+    assert revive.main(["look", "proof-5ea700-other-1"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"store": "the store", "slug": "proof-5ea700-other-1"}
