@@ -264,11 +264,16 @@ class Run(Protocol):
         """Every stage in order; Red at the first that does not come."""
 
 
-def staged(rig: Rig, say: Callable[[str], None]) -> Play:
-    """The cut run on the grounded swarm of the computer."""
-    live = Live(rig)
-    live.ground()
-    return Play(live, say)
+def staged(
+    rig: Rig,
+    say: Callable[[str], None],
+    live: type[Live] = Live,
+    stages: Callable[[Any, Callable[[str], None]], Run] = Play,
+) -> Run:
+    """The run of the stages on the grounded swarm of the computer; the cut run when nothing else is named."""
+    swarm = live(rig)
+    swarm.ground()
+    return stages(swarm, say)
 
 
 def play(

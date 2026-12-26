@@ -18,33 +18,36 @@ import sys
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
+from scripts.inbox.store import CLOSED
 from scripts.swarm import hand_start_smoke as cut
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.seat_words_smoke import Red, Rig, wait
+from scripts.swarm.seat_words_smoke import Red, wait
 from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2.slave_seats import REVIVE_GRACE_MS
 
 SLUG = "proof-5ea700-revive-1"
 MODULE = "scripts.swarm.revive_smoke"
+TICK_DID_IT = "so the tick revived the seat itself"
 SEATED_S, WOKEN_S, BACK_S, CLOSED_S = 600, 360, 600, 180
 
 
 def look(store: Any, slug: str) -> dict[str, Any]:
-    """What ``hand_start_smoke.look`` reads, with the down record of the front door seat and the state of every item
-    in the inbox of its slave seat."""
+    """What ``hand_start_smoke.look`` reads, with the down record of the front door seat and the state of every wake
+    item for that seat in the inbox of its slave seat."""
     from scripts.inbox.seats import seat_address
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import slave_seats
 
     front = seat_address(slug, MASTER)
-    slave = slave_seats.slave_seat_address(slug, front)
+    slave, wake = slave_seats.slave_seat_address(slug, front), slave_seats.WAKE_ITEM.format(master=front, slug=slug)
     items: list[Any] = [item for world in InboxStore(store.redis).worlds() for item in world.inbox(slave)]
     return {
         **cut.look(store, slug),
         "down": slave_seats.down_records(store, slug).get(front, {}),
-        "items": {item.id: item.state for item in items},
+        "wakes": {item.id: item.state for item in items if item.text == wake},
     }
 
 
@@ -121,34 +124,40 @@ class Play:
         return len(masters) == 1 and sits(masters[0]) and len(slaves) == 1 and bool(slaves[0]["pane_id"])
 
     def woken(self, dead: Mapping[str, Any]) -> dict[str, Any]:
-        """The down record of the seat once its wake item stands in the slave's inbox; Red when another master came
-        while the slave was never woken."""
+        """The down record of the seat once its wake item is the one open wake item of the slave; Red on a second
+        open one, and when another master came while no down record was seen."""
         seen = self.see()
         down: dict[str, Any] = seen["down"]
-        if down and down["item"] in seen["items"]:
+        waking = [item for item, state in seen["wakes"].items() if state not in CLOSED]
+        if len(waking) > 1:
+            raise Red(f"the slave holds {len(waking)} open wake items for one dead master")
+        if down and waking == [down["item"]]:
             return down
         if any(master["name"] != dead["name"] for master in seen[MASTER]):
-            raise Red("another master came though the slave was never woken")
+            raise Red("another master came and no down record was seen: the slave was never woken for it")
         return {}
 
     def back(self, dead: Mapping[str, Any], since_ms: int) -> dict[str, Any]:
-        """The one master in the seat once it is whole and not the dead one; Red when it started at or after the two
-        minutes that end the slave's turn."""
+        """The one other master of the seat once it is at work in a pane; Red as soon as its record shows a start
+        before the wake, which no slave made, or at or after the two minutes that end the slave's turn."""
         masters: list[dict[str, Any]] = self.see()[MASTER]
-        if len(masters) != 1 or masters[0]["name"] == dead["name"] or not sits(masters[0]):
+        if len(masters) != 1 or masters[0]["name"] == dead["name"]:
             return {}
-        (found,), late = masters, masters[0]["started_at"] - since_ms
+        found = masters[0]
+        late = found["started_at"] - since_ms
         self.revived.update(dead=dead["name"], back=found["name"], harness=found["harness"], seconds=late // 1000)
-        if late >= REVIVE_GRACE_MS:
+        if late < 0:
             raise Red(
-                f"the next master started {late // 1000} s after the slave was woken, so the tick revived the seat itself"
+                f"the next master started {-late // 1000} s before the slave was woken, so the slave did not start it"
             )
-        return found
+        if late >= REVIVE_GRACE_MS:
+            raise Red(f"the next master started {late // 1000} s after the slave was woken, {TICK_DID_IT}")
+        return found if sits(found) else {}
 
     def closed(self, item: str) -> bool:
         """Whether the down record is gone and its wake item is done."""
         seen = self.see()
-        return not seen["down"] and seen["items"].get(item) == "done"
+        return not seen["down"] and seen["wakes"].get(item) == "done"
 
     def holds(self, master: Mapping[str, Any], slave: Mapping[str, Any]) -> None:
         """Red when the seat holds another master, the woken slave left its seat or the page counts another hive."""
@@ -186,11 +195,7 @@ class Play:
         self.came("seat held and episode closed", "")
 
 
-def staged(rig: Rig, say: Callable[[str], None]) -> Play:
-    """The run on the grounded swarm of the computer."""
-    live = Live(rig)
-    live.ground()
-    return Play(live, say)
+staged = partial(cut.staged, live=Live, stages=Play)
 
 
 def main(argv: list[str]) -> int:
