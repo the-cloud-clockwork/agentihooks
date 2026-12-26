@@ -72,7 +72,7 @@ def defect(item: dict, jobs: list[dict]) -> str | None:
     )
     if stages:
         slowest = max(stages, key=stages.get)
-        budget = ci_budget.budget(slowest, jobs)
+        budget = ci_budget.budget(slowest)
         against = f"against {_spoken(budget)}" if budget else "with no budget"
         text += f" Its slowest stage {slowest} took {_spoken(stages[slowest])} {against}."
     return text
@@ -86,7 +86,7 @@ def _stage_evidence(redis: Any, slug: str, item: dict, jobs: list[dict], now_ms:
         "stages": {
             stage: spent
             for stage, spent in ci_budget.stages(jobs).items()
-            if stage != "gate-required" and (budget := ci_budget.budget(stage, jobs)) is not None and spent > budget
+            if stage != "gate-required" and (budget := ci_budget.budget(stage)) is not None and spent > budget
         },
         "url": item.get("html_url") or gate["html_url"],
     }
