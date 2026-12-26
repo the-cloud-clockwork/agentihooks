@@ -6,11 +6,12 @@ Redis, can still move them out, so the gate is read again and again and a client
 
 import contextlib
 import fnmatch
+import os
 import secrets
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
-from functools import cached_property, partial
+from functools import partial
 from importlib import import_module
 from typing import Any
 
@@ -89,11 +90,16 @@ class StoreClient:
     def __init__(self, records: Callable[[], BucketRecords]) -> None:
         self.opens = records
         self._open, self._read_at = False, Moment()
+        self._stores: dict[int, Stores] = {}
 
-    @cached_property
+    @property
     def store(self) -> Stores:
-        with as_redis():
-            return Stores(self.opens())
+        """The store over the connection of this process; a forked child opens its own."""
+        pid = os.getpid()
+        if pid not in self._stores:
+            with as_redis():
+                self._stores[pid] = Stores(self.opens())
+        return self._stores[pid]
 
     def on_records(self) -> bool:
         """True while the gate says the keys are here, a refusal once it does not. An answer is used for MEMO_S; one that

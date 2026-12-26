@@ -7,9 +7,13 @@ import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from scripts.events import nats, state
+from scripts.feature_checks import forked_process_bus
+from scripts.swarm import fresh_proof
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.wall_clock
@@ -150,3 +154,17 @@ def test_a_child_that_never_uses_the_store_opens_nothing_and_ends_at_once(enviro
 @pytest.mark.feature("forked-process-own-bus")
 def test_a_child_is_refused_by_an_inherited_bus_and_closes_nothing_of_it(environ: dict[str, str]) -> None:
     assert said(INHERITED, environ) == {"gate": True}
+
+
+@pytest.mark.feature("forked-process-own-bus")
+def test_the_fresh_check_fails_once_a_child_keeps_the_connection_or_the_loop_holds_its_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = forked_process_bus.own_connection
+    assert fresh_proof.CHECKS["forked-process-own-bus"] is check
+    assert check()
+    with monkeypatch.context() as broken:
+        broken.setattr(nats._Loop, "inherited", False)
+        assert not check()
+    monkeypatch.setattr(state._root, "cache_clear", Mock())
+    assert not check()

@@ -5,7 +5,7 @@ A bucket named in AGENTIHOOKS_STATE_BUS_BUCKETS is on the bus whatever the globa
 
 import atexit
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
@@ -63,6 +63,19 @@ def _root(config: BusConfig) -> "Bus":
 def forget() -> None:
     """Drops the kept root connection, so the next store opened through the bucket list opens a new one."""
     _root.cache_clear()
+
+
+def after_fork(drop: Callable[[], None]) -> None:
+    """Has a forked child drop what it inherited, since the thread that runs a connection stays with its parent.
+
+    The live path is the launcher's detached child, ``scripts.init_agent._detach``: a failed launch gives its slot back
+    through the store there. Hooks detach into a fresh interpreter, which inherits no connection.
+    """
+    if hasattr(os, "register_at_fork"):
+        os.register_at_fork(after_in_child=drop)
+
+
+after_fork(forget)
 
 
 def _listed(bucket: str, env: Mapping[str, str]) -> StateStore:

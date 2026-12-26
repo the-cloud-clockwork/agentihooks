@@ -8,6 +8,7 @@
     "tests/events/test_forked_process_nats.py::test_the_first_store_call_of_a_forked_child_answers_at_once",
     "tests/events/test_forked_process_nats.py::test_the_connection_the_subscription_and_the_lease_of_the_parent_go_on",
     "tests/events/test_forked_process_nats.py::test_a_child_that_never_uses_the_store_opens_nothing_and_ends_at_once",
-    "tests/events/test_forked_process_nats.py::test_a_child_is_refused_by_an_inherited_bus_and_closes_nothing_of_it"
+    "tests/events/test_forked_process_nats.py::test_a_child_is_refused_by_an_inherited_bus_and_closes_nothing_of_it",
+    "tests/events/test_forked_process_nats.py::test_the_fresh_check_fails_once_a_child_keeps_the_connection_or_the_loop_holds_its_call"
   ]
 }

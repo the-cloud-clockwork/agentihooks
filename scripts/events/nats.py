@@ -3,6 +3,7 @@ import base64
 import functools
 import hashlib
 import logging
+import os
 import re
 import sys
 import threading
@@ -190,8 +191,9 @@ def _logged(future: Future[Any]) -> None:
 
 
 class _Loop:
-    def __init__(self):
+    def __init__(self) -> None:
         self.closed = False
+        self._pid = os.getpid()
         self._loop = asyncio.new_event_loop()
         started = threading.Event()
         self._loop.call_soon(started.set)
@@ -201,10 +203,18 @@ class _Loop:
             self.close()
             raise RuntimeError("bus loop did not start")
 
-    def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
-        if self.closed:
+    @property
+    def inherited(self) -> bool:
+        """Whether this process was forked from the one that opened the bus, whose loop thread did not follow it."""
+        return self._pid != os.getpid()
+
+    def _refuse_dead(self, coro: Coroutine[Any, Any, Any]) -> None:
+        if self.closed or self.inherited:
             coro.close()
-            raise BusClosed("bus is closed")
+            raise BusClosed("bus is closed" if self.closed else "bus was opened by another process; open a new one")
+
+    def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
+        self._refuse_dead(coro)
         left = CALLS_UNTIL.get() - time.monotonic()
         if left <= 0:
             coro.close()
@@ -219,9 +229,7 @@ class _Loop:
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
-        if self.closed:
-            coro.close()
-            raise BusClosed("bus is closed")
+        self._refuse_dead(coro)
         request_counts.called()
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
@@ -1112,6 +1120,9 @@ class NatsBus:
         migrate_dead(self, swarm)
 
     def close(self) -> None:
+        """End the connection of this process; a forked child leaves the one it inherited to its parent."""
+        if self._loop.inherited:
+            return
         with self._lock:
             try:
                 if not self._loop.closed:
