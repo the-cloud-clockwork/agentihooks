@@ -288,7 +288,7 @@ def test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runne
         }
         needed = gate[name].get("needs", [])
         kept = {TAKEN.get(need, need) for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
-        assert set(job.get("needs", [])) == kept
+        assert set(job.get("needs", [])) == (set() if name == "mutation-stats-seed" else kept)
         strategy = {key: value for key, value in job.get("strategy", {}).items() if key != "max-parallel"}
         assert strategy.items() <= gate[name].get("strategy", {}).items()
     assert beside["mutation-shard"]["strategy"]["max-parallel"] == 8

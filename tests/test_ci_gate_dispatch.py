@@ -325,23 +325,28 @@ def test_a_second_start_for_the_same_head_runs_only_after_a_cut_run(
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
 @pytest.mark.parametrize(
-    ("last", "conclusion", "since"),
+    ("last", "conclusion", "promoted", "since"),
     [
-        ((1, 0), "failure", 1),
-        ((1, 0), "success", 1),
-        ((1, 0), "cancelled", 0),
-        ((2, 0), "failure", 2),
-        ((3, 2), "failure", 2),
+        ((1, 0), "failure", 2, 1),
+        ((1, 0), "success", 2, 1),
+        ((1, 0), "cancelled", 2, 0),
+        ((2, 0), "failure", 2, 2),
+        ((2, 1), "failure", 1, 1),
     ],
     ids=["skipped-commits", "after-a-green-run", "after-a-cancelled-run", "promoted-head", "not-promoted"],
 )
 def test_the_next_mutation_run_covers_the_commits_no_run_took(
-    commits: list[str], monkeypatch: pytest.MonkeyPatch, last: tuple[int, int], conclusion: str, since: int
+    commits: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    last: tuple[int, int],
+    conclusion: str,
+    promoted: int,
+    since: int,
 ) -> None:
     head, base = (commits[number] for number in last)
     older = _mutation(commits[0], commits[0])
     _, ran = _listed(monkeypatch, [_mutation(head, base, conclusion=conclusion), older])
-    gate.start_mutation(REPOSITORY, commits[2], commits[3])
+    gate.start_mutation(REPOSITORY, commits[promoted], commits[3])
     assert [command[-3] for command in ran] == [f"base={commits[since]}"]
 
 
