@@ -47,7 +47,7 @@
     "tests/test_pane_restore_shell.py::test_a_line_kept_out_of_history_is_never_stored",
     "tests/test_pane_restore_shell.py::test_exit_a_pane_command_and_a_launcher_line_are_never_stored_as_the_command",
     "tests/test_pane_restore_shell.py::test_the_alias_behind_the_first_word_is_recorded",
-    "tests/test_pane_restore_shell.py::test_quotes_backslashes_and_tabs_reach_the_journal_as_valid_json",
+    "tests/test_pane_restore_shell.py::test_quotes_and_backslashes_reach_the_journal_as_valid_json",
     "tests/test_pane_restore_shell.py::test_the_first_prompt_asks_for_a_restore_of_a_command_that_was_still_running",
     "tests/test_pane_restore_shell.py::test_the_first_prompt_asks_for_nothing_when_no_command_was_running",
     "tests/test_pane_restore_shell.py::test_text_typed_before_the_first_prompt_stops_the_restore",

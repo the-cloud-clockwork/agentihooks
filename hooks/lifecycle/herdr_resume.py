@@ -17,6 +17,7 @@ from hooks.context.account_sessions import (
     environment_account,
     route_kind,
 )
+from scripts import pane_restore
 from scripts.claude_config import outside_login
 from scripts.herdr_setup import resume_off
 
@@ -64,6 +65,14 @@ def resume_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
 
 
 def chosen_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
+    """A session a typed command started in a pane whose shell records its commands comes back through pane restore;
+    a swarm, a named launcher and every other pane keep the command stored for them."""
+    if environ.get("AGENTIHOOKS_SWARM") or environ.get(LAUNCHER, "").split() or not pane_restore.typed_pane(environ):
+        return stored_argv(environ, session_id, target)
+    return ["agentihooks", "pane", "restore", "--agent", target, "--conversation", session_id]
+
+
+def stored_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
     swarm = environ.get("AGENTIHOOKS_SWARM")
     if swarm:
         return [ECHO, "agentihooks", "swarm", swarm, "reopens", environ.get("AGENTIHOOKS_AGENT_NAME") or session_id]
@@ -172,8 +181,21 @@ def session_command(payload: Mapping[str, object], environ: Mapping[str, str]) -
     return [environ["HERDR_BIN_PATH"], "pane", "report-agent-session", *flags, environ["HERDR_PANE_ID"]]
 
 
+def note(payload: Mapping[str, object], environ: Mapping[str, str]) -> None:
+    """Leave the agent of this session, its conversation and the command stored for it in the journal of its pane."""
+    target = harness(environ)
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id or target not in HOMES:
+        return
+    try:
+        pane_restore.note_agent(payload, environ, target, stored_argv(environ, session_id, target))
+    except OSError as exc:
+        log("pane restore journal failed", {"error": type(exc).__name__})
+
+
 def kick(payload: Mapping[str, object], environ: Mapping[str, str] | None = None) -> bool:
     active = os.environ if environ is None else environ
+    note(payload, active)
     if report_command(payload, active) is None:
         return False
     from hooks._async import fork_and_call

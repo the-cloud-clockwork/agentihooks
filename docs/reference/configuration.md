@@ -265,6 +265,17 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 
 ---
 
+## Pane Restore
+
+Read by the pane shell and by [`agentihooks pane`](cli-commands.md#agentihooks-pane).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_PANE_RESTORE` | unset (off) | `true`, `1`, `yes` or `on` makes the first interactive bash of each herdr pane record its typed commands and bring back, after a herdr restart, a command that was still running. |
+| `AGENTIHOOKS_PANE_RESTORE_AUTO` | `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s` | Comma separated command starts that come back without a question after a restart. An entry may hold several words (`kubectl logs`); `*` approves every command; an empty value approves none. Agent launches always come back. |
+
+---
+
 ## Hook Injection Budget
 
 Claude hook context uses a shared event budget, independently of compression.

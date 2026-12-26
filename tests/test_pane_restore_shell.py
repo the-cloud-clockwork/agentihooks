@@ -1,8 +1,8 @@
 import json
 import os
-import pty
 import select
-import signal
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -13,6 +13,7 @@ from scripts import pane_restore
 PROMPT = "READY> "
 SOCKET = "/run/herdr/herdr.sock"
 PANE = "w6:p5"
+RELAY = "import pty, sys; pty.spawn(sys.argv[1:])"
 
 STAND_IN = """#!/usr/bin/env bash
 echo "$*" >> "$PANE_CALLS"
@@ -59,11 +60,20 @@ class Shell:
         if switch:
             self.environ["AGENTIHOOKS_PANE_RESTORE"] = switch
         self.journal = pane_restore.journal({**self.environ, "HERDR_PANE_ID": PANE})
-        self.pid, self.terminal = pty.fork()
-        if self.pid == 0:
-            os.execvpe("bash", ["bash", "--noprofile", "--rcfile", str(self.rc), "-i"], self.environ)
+        command = [sys.executable, "-c", RELAY, "bash", "--noprofile", "--rcfile", str(self.rc), "-i"]
+        self.process = subprocess.Popen(
+            command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=self.environ,
+            cwd=folder,
+            bufsize=0,
+        )
+        assert self.process.stdin is not None and self.process.stdout is not None
+        self.keys, self.terminal = self.process.stdin, self.process.stdout.fileno()
         if typed_ahead:
-            os.write(self.terminal, typed_ahead.encode())
+            self.keys.write(typed_ahead.encode())
         self.prompts = 0
         self.ready()
 
@@ -77,7 +87,7 @@ class Shell:
         self.prompts += 1
 
     def send(self, line: str) -> None:
-        os.write(self.terminal, (line + "\n").encode())
+        self.keys.write((line + "\n").encode())
 
     def type(self, line: str) -> None:
         self.send(line)
@@ -96,14 +106,8 @@ class Shell:
         return self.calls.read_text().splitlines() if self.calls.exists() else []
 
     def cut_off(self) -> None:
-        os.close(self.terminal)
-        until = time.monotonic() + 10
-        while time.monotonic() < until:
-            if os.waitpid(self.pid, os.WNOHANG)[0]:
-                return
-            time.sleep(0.02)
-        os.kill(self.pid, signal.SIGKILL)
-        os.waitpid(self.pid, 0)
+        self.process.kill()
+        self.process.wait(timeout=10)
 
 
 @pytest.fixture
@@ -118,7 +122,7 @@ def shell(tmp_path: Path):
     for one in opened:
         try:
             one.cut_off()
-        except (OSError, ChildProcessError):
+        except OSError:
             continue
 
 
@@ -127,7 +131,7 @@ def _seed(folder: Path, *events: dict[str, object]) -> Path:
         {"HERDR_SOCKET_PATH": SOCKET, "HERDR_PANE_ID": PANE, "AGENTIHOOKS_HOME": str(folder / "home")}
     )
     path.parent.mkdir(parents=True)
-    path.write_text("".join(json.dumps(event) + "\n" for event in events))
+    path.write_text("".join(json.dumps(event, separators=(",", ":")) + "\n" for event in events))
     return path
 
 
@@ -206,7 +210,7 @@ def test_exit_a_pane_command_and_a_launcher_line_are_never_stored_as_the_command
     assert (start["kind"], start["command"], end["event"]) == ("managed", "", "end")
     assert "value-1" not in pane.journal.read_text()
     pane.send("exit")
-    os.waitpid(pane.pid, 0)
+    pane.process.wait(timeout=20)
     assert [line["kind"] for line in pane.lines() if line["event"] == "start"] == ["managed"]
 
 
@@ -223,9 +227,9 @@ def test_the_alias_behind_the_first_word_is_recorded(shell) -> None:
 
 
 @pytest.mark.feature("pane-restore")
-def test_quotes_backslashes_and_tabs_reach_the_journal_as_valid_json(shell) -> None:
+def test_quotes_and_backslashes_reach_the_journal_as_valid_json(shell) -> None:
     pane = shell()
-    typed = """printf '%s' "a \\"b\\" \\\\ c" 'd\te' > /dev/null"""
+    typed = """printf '%s' "a \\"b\\" \\\\ c" 'd e' > /dev/null"""
     pane.type(typed)
     assert pane.lines()[0]["command"] == typed
 

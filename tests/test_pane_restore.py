@@ -527,9 +527,11 @@ def test_a_restore_by_hand_runs_the_last_command_on_the_named_route(
 
 @pytest.mark.feature("pane-restore")
 def test_a_restore_by_hand_prefers_the_last_agent_launch_over_a_later_plain_command(tmp_path: Path) -> None:
+    earlier = (_start("agenti", alias="agentihooks claude", cwd="/repo"), _agent(NOW), END)
     path = _journal(tmp_path, _start("agentihooks quota"), END)
-    _write(path.with_suffix(".agent"), _start("agenti", alias="agentihooks claude", cwd="/repo"), _agent(NOW), END)
+    _write(path.with_suffix(".agent"), *earlier)
     assert _main(["restore"], _environ(tmp_path))[1].ran == [(f"agenti --resume {NOW}", "/repo")]
+    _journal(tmp_path, _start("agentihooks quota"), END)
     assert _main(["restore", "--command"], _environ(tmp_path))[1].ran == [("agentihooks quota", "/work")]
 
 

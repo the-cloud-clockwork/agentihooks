@@ -55,6 +55,14 @@ Commands:
     agentihooks herdr [status|install|configure|enable|disable]
         Install and configure herdr, the terminal host init-agent opens agents in.
 
+    agentihooks pane last [--pane ID] [--json]
+        Show the last command a herdr pane ran and what a restore would run.
+
+    agentihooks pane restore [--pane ID] [--route SLUG] [--dry-run] [-- extra flags]
+        Run that command again in this pane. An agent launch comes back as it was typed,
+        on its conversation; --route SLUG brings it back on another account.
+        Panes record their commands only with AGENTIHOOKS_PANE_RESTORE=true.
+
     agentihooks quota [--json] [--refresh]
         One table for every Claude and Codex account: harness, state, sessions, cap,
         routing left and the five hour and weekly windows.
