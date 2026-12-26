@@ -61,7 +61,9 @@ def test_both_checkouts_are_required(tmp_path: Path, missing: str) -> None:
 
 
 @pytest.mark.parametrize(("ours", "theirs"), [(41, 40), (40, 39)])
-def test_a_planner_above_the_chart_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str], ours: int, theirs: int) -> None:
+def test_a_planner_above_the_chart_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ours: int, theirs: int
+) -> None:
     agentihooks = _agentihooks(tmp_path, f"BATCH_RUNNERS = {ours}\n")
     status, lines = _run(capsys, agentihooks, _antoncore(tmp_path, theirs))
     assert status == 1
