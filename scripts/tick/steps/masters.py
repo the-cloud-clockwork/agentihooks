@@ -777,3 +777,24 @@ registry.register(
         feature="master-drain-order",
     )
 )
+
+
+def _stand_in_mail(tick: Any, get: Get) -> list[str]:
+    """Move what was stored at the front door seats since the last pass to the pair that stands in for them."""
+    moved = stand_in.take_mail(get("store"), get("slug"))
+    return [f"items moved to the pair that stands in for the front door: {len(moved)}"] if moved else []
+
+
+registry.register(
+    CallStep(
+        "stand in mail",
+        MASTERS,
+        _held(_stand_in_mail),
+        needs=RESUMED,
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="stand-in-seat-mail",
+    )
+)

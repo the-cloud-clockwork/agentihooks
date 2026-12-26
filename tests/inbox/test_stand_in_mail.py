@@ -304,7 +304,7 @@ def test_an_item_stored_at_the_silent_seat_after_the_first_move_reaches_the_acti
     assert held(swarm) == {seat: [late.id]}
     before = inbox.history(late.id)
 
-    assert passed(swarm) == ["moved 1 open items of the front door pair to the pair that stands in"]
+    assert passed(swarm) == ["items moved to the pair that stands in for the front door: 1"]
     assert held(swarm) == {receiver: [late.id]}
     moved = inbox.get(late.id)
     assert (moved.sender, moved.text, moved.state) == ("operator", "a late question", "pending")
