@@ -1,1 +1,0 @@
-The checks, the Compose stack and the bundled chart run message server 2.15.4, the version the live servers run; its fixes keep writes when a store grows from one copy to three. One test holds every pin to one version.
