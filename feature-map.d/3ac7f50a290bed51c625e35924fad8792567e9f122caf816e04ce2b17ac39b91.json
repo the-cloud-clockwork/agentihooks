@@ -1,0 +1,27 @@
+{
+  "id": "master-login-renew-beside-sessions",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/lr-login-beside-sessions",
+  "behaviour": "A master login slot signs in again while sessions hold it. Native Claude signs in within a private folder beside the slot, and the new login is stored in OpenBao through the one writer only when it belongs to the account of the slot, the service answers on it and its sign in ends later than the login it replaces. Every other end removes the folder and leaves the slot, its holders and the record as they were, and no key, code or link reaches an output that is not a terminal.",
+  "seam": "agentihooks claude login --master --renew, with a stand in native claude on the path, a live holder on the slot and the OpenBao record it leaves",
+  "tests": [
+    "tests/test_master_login_renewal.py::test_a_held_slot_signs_in_again_and_its_holder_stays",
+    "tests/test_master_login_renewal.py::test_native_claude_works_only_in_the_private_folder_and_gets_no_pool_token",
+    "tests/test_master_login_renewal.py::test_a_usage_limit_is_an_answer_on_a_good_login",
+    "tests/test_master_login_renewal.py::test_a_login_that_fails_a_check_changes_nothing",
+    "tests/test_master_login_renewal.py::test_every_other_outcome_of_the_browser_changes_nothing_and_is_named",
+    "tests/test_master_login_renewal.py::test_a_login_that_does_not_end_after_the_click_changes_nothing",
+    "tests/test_master_login_renewal.py::test_a_login_that_is_no_later_than_the_stored_one_changes_nothing",
+    "tests/test_master_login_renewal.py::test_a_store_that_fails_changes_nothing",
+    "tests/test_master_login_renewal.py::test_without_a_store_nobody_signs_in",
+    "tests/test_master_login_renewal.py::test_a_missing_claude_binary_changes_nothing",
+    "tests/test_master_login_renewal.py::test_a_slot_without_a_login_here_is_refused_before_the_sign_in",
+    "tests/test_master_login_renewal.py::test_a_second_renewal_on_the_machine_is_refused_while_one_runs",
+    "tests/test_master_login_renewal.py::test_what_a_killed_try_left_is_not_taken_for_the_new_login",
+    "tests/test_master_login_renewal.py::test_an_interrupted_try_leaves_no_folder",
+    "tests/test_master_login_renewal.py::test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts",
+    "tests/test_master_login_renewal.py::test_a_terminal_whose_output_goes_to_a_file_shows_no_link",
+    "tests/test_master_login_renewal.py::test_a_slot_that_could_not_take_the_stored_login_says_so",
+    "tests/test_master_login_renewal.py::test_the_slot_in_use_is_renewed_when_none_is_named"
+  ]
+}

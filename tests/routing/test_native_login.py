@@ -101,6 +101,25 @@ def test_a_probe_without_a_rejection_reads_as_usable(probe):
     assert REJECTED({}, "master", run) is False
 
 
+@pytest.mark.parametrize(
+    ("probe", "live"),
+    [
+        (SimpleNamespace(returncode=0, stdout='{"type": "result", "is_error": false}'), True),
+        (SimpleNamespace(returncode=1, stdout='{"type": "result", "is_error": true, "api_error_status": 429}'), True),
+        (SimpleNamespace(returncode=1, stdout='{"type": "result", "is_error": true, "api_error_status": 401}'), False),
+        (SimpleNamespace(returncode=1, stdout='{"type": "result", "is_error": true, "api_error_status": 529}'), False),
+        (SimpleNamespace(returncode=1, stdout='{"type": "result", "is_error": true}'), False),
+        (SimpleNamespace(returncode=0, stdout='{"type": "system"}\nOK\n["result"]'), False),
+        (OSError("missing"), False),
+        (subprocess.TimeoutExpired("claude", 60), False),
+    ],
+)
+def test_only_an_answer_or_a_usage_limit_of_the_service_reads_as_live(probe: object, live: bool) -> None:
+    run = Mock(side_effect=[probe])
+    assert native_login.answered({"HOME": "/native"}, "master", run) is live
+    assert run.call_args.kwargs["env"] == envs.claude_interactive_child({"HOME": "/native"}, "master")
+
+
 def test_first_successful_spawn_proof_is_kept(tmp_path):
     tmp_path = tmp_path / "nested" / "home"
     first = {"command": "claude auth status --text", "status": "Login method: Claude account"}
