@@ -540,6 +540,8 @@ def test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_sche
 
     monkeypatch.setattr(again.engine, "grade", counted)
     again.tick(1100)
+    assert read == [kept.run]
+    again.tick(1200)
     assert read == [kept.run, kept.run]
 
 
@@ -560,7 +562,7 @@ def test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_r
     wanted.heads[REPO] = {HEAD_C, BASE}
     again = Run(state, state.build(0, Policy()))
     actions = again.tick(1100)
-    assert actions[0] == _swept(0, 1, 1)
-    assert actions[1].startswith(f"retired {stale}: ")
+    assert actions[-3] == _swept(0, 1, 1)
+    assert actions[-2].startswith(f"retired {stale}: ")
     again.tick(1200)
     assert wanted.asked == [REPO]

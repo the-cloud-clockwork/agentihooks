@@ -793,7 +793,7 @@ def test_the_first_pass_retires_the_pull_request_grades_whose_head_nothing_wants
     stale, current = run.grade(HEAD_A).run, run.grade(HEAD_B).run
     _wanted(run).heads[REPO] = {HEAD_B, BASE}
     again = _restarted(run)
-    assert again.tick(1100)[:2] == [_retired(stale, HEAD_A, 1), _listed(2, 2, 1, 1)]
+    assert again.tick(1100)[-2:] == [_retired(stale, HEAD_A, 1), _listed(2, 2, 1, 1)]
     assert again.engine.queue.pending() == [scheduler.job_id(HEAD_B, second)]
     assert again.lab.client.smembers(scheduler.LIVE) == {current}
     assert again.lab.client.get(scheduler.GRADES + stale) is None
@@ -813,7 +813,7 @@ def test_the_first_pass_retires_a_resolved_merge_grade_by_its_head(lab: Callable
     assert run.grade(HEAD_A).graded_commit == merge
     _wanted(run).heads[REPO] = set()
     again = _restarted(run)
-    assert again.tick(1100)[0] == _retired(stale, HEAD_A, 1)
+    assert again.tick(1100)[-2] == _retired(stale, HEAD_A, 1)
     assert again.lab.client.get(scheduler.GRADES + stale) is None
 
 
@@ -840,7 +840,7 @@ def test_the_stale_head_retire_runs_on_the_first_pass_of_a_scheduler_only(lab: C
     live = run.grade(HEAD_A).run
     _wanted(run).heads[REPO] = {HEAD_A}
     again = _restarted(run)
-    assert again.tick(1100)[:1] == [_listed(1, 1, 0, 0)]
+    assert again.tick(1100)[-1:] == [_listed(1, 1, 0, 0)]
     _wanted(run).heads[REPO] = set()
     assert again.tick(1200) == []
     assert again.lab.client.smembers(scheduler.LIVE) == {live}
@@ -856,7 +856,7 @@ def test_a_listing_that_fails_retires_nothing_and_is_named_once(lab: Callable[..
     live = run.grade(HEAD_A).run
     _wanted(run).failing[REPO] = error
     again = _restarted(run)
-    assert again.tick(1100)[:1] == [f"cannot list the wanted heads of {REPO}: {error}"]
+    assert again.tick(1100)[-1:] == [f"cannot list the wanted heads of {REPO}: {error}"]
     assert again.tick(1200) == []
     assert again.lab.client.smembers(scheduler.LIVE) == {live}
     assert again.engine.queue.pending() == [scheduler.job_id(HEAD_A, first)]
@@ -873,7 +873,7 @@ def test_each_repository_is_listed_once_and_a_failed_one_keeps_its_grades(lab: C
     stale, kept = run.grade(HEAD_A).run, run.grade(HEAD_B).run
     _wanted(run).failing[OTHER_REPO] = OSError("github is down")
     again = _restarted(run)
-    assert again.tick(1100)[:3] == [
+    assert again.tick(1100)[-3:] == [
         f"cannot list the wanted heads of {OTHER_REPO}: github is down",
         _retired(stale, HEAD_A, 1),
         _listed(0, 1, 1, 1),
@@ -910,7 +910,7 @@ def test_the_first_pass_keeps_the_pending_units_another_live_grade_grades(lab: C
     run.tick(1000)
     pulled = next(grade for grade in run.grades() if grade.tier == Priority.PULL_REQUEST)
     again = _restarted(run)
-    assert again.tick(1100)[:2] == [_retired(pulled.run, HEAD_A, 0), _listed(0, 1, 1, 0)]
+    assert again.tick(1100)[-2:] == [_retired(pulled.run, HEAD_A, 0), _listed(0, 1, 1, 0)]
     assert again.engine.queue.pending() == [scheduler.job_id(HEAD_A, first)]
     assert [grade.tier for grade in again.grades()] == [int(Priority.QUEUE)]
 
