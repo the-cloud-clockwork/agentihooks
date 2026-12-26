@@ -13,6 +13,7 @@ from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
+    from scripts.swarm.store import AgentRecord
 
 PASS = ContextVar("hive_members_pass", default=None)
 
@@ -107,3 +108,12 @@ def all_readings(redis: "StoreClient", slug: str, names: list[str]) -> dict[str,
     own = member()
     placed = dict.fromkeys(names, own) if own else hosts(redis, slug, names)
     return {name: f"{root(placed[name])}:swarm" for name in names}
+
+
+def found_here(redis: "StoreClient", slug: str, agents: "list[AgentRecord]") -> "list[AgentRecord]":
+    """Those of ``agents`` whose session readings this process finds: every one, or for a member those it runs."""
+    own = member()
+    if not own:
+        return agents
+    placed = hosts(redis, slug, [agent.name for agent in agents])
+    return [agent for agent in agents if placed[agent.name] == own]

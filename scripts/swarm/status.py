@@ -16,7 +16,7 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, hive_names, master_hive_findings, placement_waits, registry, reports
+from scripts.hive import admission, hive_names, master_hive_findings, placement_waits, registry, reports, scope
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -169,6 +169,15 @@ class Gathered:
     agents: list[AgentRecord]
 
 
+def quiet_claims(
+    store: Any, slug: str, agents: list[AgentRecord], tasks: list[dict[str, Any]], at: int
+) -> dict[str, int]:
+    """The quiet minutes of each worker holding a claim. A hive member finds no progress mark of an agent elsewhere, so
+    it leaves that agent out instead of measuring it from its launch."""
+    here = scope.found_here(store.redis, slug, agents)
+    return quiet_gate.quiet_minutes(store.redis, slug, here, {task["id"]: task for task in tasks}, at)
+
+
 def gather_findings(
     store: Any,
     slug: str,
@@ -200,7 +209,7 @@ def gather_findings(
             if row["state"] in ("started", "failed")
         ),
     ]
-    quiet = timing.call(quiet_gate.quiet_minutes, store.redis, slug, agents, {t["id"]: t for t in tasks}, now_ms())
+    quiet = timing.call(quiet_claims, store, slug, agents, tasks, now_ms())
     rows = timing.call(_health_rows, store, slug, agents, quiet, now_ms())
     ledger = {
         "tasks": tasks,
