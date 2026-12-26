@@ -18,7 +18,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.ci_lab import executors, lease_api, leases, objects, queue, shared_stats, worker
+from scripts.ci_lab import executors, lease_api, leases, objects, queue, run_mutation, shared_stats, worker
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.units import Unit
@@ -64,6 +64,7 @@ class Bucket:
 
         handler = type("BucketHandler", (BaseHTTPRequestHandler,), {"do_GET": answer, "do_PUT": answer})
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server.socket.listen(lease_api.BACKLOG)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
     def upload_url(self, path: str, expires_s: int) -> str:
@@ -391,8 +392,10 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
     middle = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
     for path in middle[:lost]:
         del lab.bucket.bodies[path]
-    stored = len(lab.bucket.bodies)
-    assert MANY / 2 <= stored < MANY
+    stored = {traced_file(body) for body in lab.bucket.bodies.values()}
+    ended = (MANY - 1) // run_mutation.BATCH * run_mutation.BATCH
+    assert stored <= set(lab.files[:ended])
+    assert MANY / 2 <= len(stored)
 
     (lab.root / "fault").unlink()
     (lab.root / "hanging").unlink(missing_ok=True)
@@ -400,7 +403,7 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
     outcome, report = lab.grade("two")
 
     assert outcome == PASSED
-    assert traced.read_text().split() == list(lab.files[stored:])
+    assert traced.read_text().split() == [name for name in lab.files if name not in stored]
     assert reached(report) == {f"{name}::test_fee" for name in lab.files}
     assert len(lab.bucket.bodies) == MANY
 
