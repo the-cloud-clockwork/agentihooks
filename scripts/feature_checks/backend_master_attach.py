@@ -77,7 +77,7 @@ def _silent_launch_kept() -> bool:
 
     def front_door(store: Any, runtime: Any) -> None:
         try:
-            seat_spawn.place(SLUG, store.config(SLUG), store, runtime, MASTER, 1, MagicMock())
+            cast(Any, seat_spawn).place(SLUG, store.config(SLUG), store, runtime, MASTER, 1, MagicMock())
         except seat_spawn.SeatFailed as failure:
             cast(Any, masters)._launch_failed(SLUG, store, runtime, failure, True, {}, 1)
 
