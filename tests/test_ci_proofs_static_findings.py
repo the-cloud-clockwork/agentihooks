@@ -209,7 +209,7 @@ def test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate() -> N
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     full = next(step for step in workflow["jobs"]["gates"]["steps"] if "RULES" in step.get("env", {}))
     rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"]
-    assert rules.split()[:-1] == full["env"]["RULES"].split()
+    assert rules.split() == [*full["env"]["RULES"].split(), WAIT_RULE]
     assert CLOCK_RULE in rules.split()
 
 
@@ -247,7 +247,7 @@ def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: P
     words = call.split()
     assert words[-1] == "tests/test_new.py"
     assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
-    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} " in call
+    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --config {WAIT_RULE}" in call
     assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
 
 
