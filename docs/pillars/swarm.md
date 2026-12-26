@@ -637,7 +637,10 @@ See [Master claude ai login](../reference/account-login.md#master-claude-ai-logi
 The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item
 that names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A revive asked
 while a tick pass still holds the tick lock is kept and served by the next pass, which the controller starts at
-once; the machine tick serves it within its minute. A seat is down when its master left it, and also when its master
+once; the machine tick serves it within its minute. The revive, like the respawn of the night watch, starts the next
+front door master through the detached launch of the tick master step and answers with `started detached master
+launch`: the launch outlives the pass or command that asked for it, gives the master launch lock back when it ends and
+writes the whole record. A seat is down when its master left it, and also when its master
 was killed in it: a working master past its start deadline (two minutes, or the launch budget it carries) whose
 session no longer runs on this host, or that the report of its own hive leaves out. A hive that sends no report
 never makes a master down.
@@ -4389,8 +4392,8 @@ throwaway computer, in eight to nine minutes in its first two runs: `master up` 
 process of that master on that computer is killed and nothing else. The tick has to open the down record of the seat
 with its one wake item in the slave's inbox, and one other master has to be at work in a pane of the seat with a start
 earlier than the two minutes after which the tick revives the seat itself; a start at or after them is red and says
-the tick did it. The record of the next master can stay without a pane while the launch lock of the revive stands, and
-the run waits for it. Then the down record has to be closed, the wake item done, the same slave still seated and the
+the tick did it. The launch of the next master runs detached, so its record gets its pane as soon as the session sits:
+the run gives it four minutes, less than the five of the master launch lock, and is red after them. Then the down record has to be closed, the wake item done, the same slave still seated and the
 page has to count both under the hive `root` alone. No hive plays it by itself. It prints its record, with both master
 names, their harness and the seconds from the wake to the start, and ends with 1 when it is red. Its masters run on
 Codex for the same reason, so the session that plays it needs a Codex quota token and the Claude case stays with its
