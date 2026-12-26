@@ -2127,7 +2127,7 @@ def test_reads_after_the_hub_copied_a_ledger_load_none_of_it_whole(monkeypatch: 
     storage.default().create(slug, {"title": "Copied", "overview": "o", "phases": [{"title": "One"}]})
     storage.default().forget()
     whole: list[str] = []
-    for name in ("load", "read_partial"):
+    for name in ("load", "fetched"):
         real = getattr(sqlite, name)
         monkeypatch.setattr(sqlite, name, lambda *args, name=name, real=real: whole.append(name) or real(*args))
     view = admission_view.Narrow(cast(Any, None), StoredLedger(), cast(Any, None))

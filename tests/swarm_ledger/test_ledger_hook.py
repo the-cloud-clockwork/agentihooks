@@ -268,12 +268,12 @@ def test_dispatch_for_a_bound_session_never_reads_the_whole_tasks_phases_or_foll
     bind(folder, routed_ledger())
     asked = []
     flagged = []
-    partial = sqlite.read_partial
+    fetched = sqlite.fetched
     flags = storage.read_flags
 
-    def spy(connection: Any, slug: str, keys: tuple[Any, ...]) -> dict[str, Any]:
+    def spy(connection: Any, slug: str, keys: tuple[Any, ...]) -> Any:
         asked.extend(keys)
-        return partial(connection, slug, keys)
+        return fetched(connection, slug, keys)
 
     def flag_spy(directory: Path, slug: str, collections: tuple[str, ...], names: tuple[str, ...]) -> Any:
         flagged.append((collections, names))
@@ -282,7 +282,7 @@ def test_dispatch_for_a_bound_session_never_reads_the_whole_tasks_phases_or_foll
     def whole(*args: Any) -> None:
         raise AssertionError("the ledger hook read a whole collection or document")
 
-    monkeypatch.setattr(sqlite, "read_partial", spy)
+    monkeypatch.setattr(sqlite, "fetched", spy)
     monkeypatch.setattr(storage, "read_flags", flag_spy)
     for name in ("read_rows", "read_document", "read_ledgers", "read_ids"):
         monkeypatch.setattr(sqlite, name, whole)
