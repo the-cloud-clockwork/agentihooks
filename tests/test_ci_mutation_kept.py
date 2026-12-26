@@ -1,5 +1,6 @@
 """The release gate keeps the results of every file it graded and the next one grades only the rest."""
 
+import ast
 import io
 import json
 import platform
@@ -517,7 +518,7 @@ COVERED = ["scripts/a.py", "tests/test_a.py", "tests/helper.py", "scripts/ci_mut
     "text",
     [
         pytest.param(swapped(("import os\n", "\nimport os\n"), ("loads\n\n", "loads\n")), id="a moved blank line"),
-        pytest.param(swapped(("    # why\n", ""), ("import os\n", "import os  # used\n")), id="comments"),
+        pytest.param(swapped(("    # why\n", ""), ("loads, base\n", "loads, base  # used\n")), id="comments"),
         pytest.param(
             swapped(("import os\nfrom json import dumps, loads\n", "from json import loads, dumps\nimport os\n")),
             id="a reordered import",
@@ -554,7 +555,11 @@ def test_a_change_of_code_grades_the_file_again(tmp_path: Path, name: str, text:
 @pytest.mark.feature("mutation-gate-key-ignores-layout")
 @pytest.mark.parametrize(
     "first, second",
-    [("from json import loads", "from yaml import loads"), ("from json import *", "from yaml import *")],
+    [
+        ("from json import loads", "from yaml import loads"),
+        ("from json import *", "from yaml import *"),
+        ("from json import *", "import os"),
+    ],
 )
 def test_the_order_of_two_imports_of_one_name_counts(tmp_path: Path, first: str, second: str) -> None:
     ordered, turned = (f"{one}\n{two}\n\n\n{SPACED}" for one, two in ((first, second), (second, first)))
@@ -576,6 +581,100 @@ def test_only_a_changed_line_a_mutant_can_meet_counts(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_the_code_of_a_text_holds_no_layout_and_numbers_its_other_lines() -> None:
+    text = """import re
+import os.path  # used
+VALUE = 1  # one
+if VALUE:
+    from json import (
+        loads,
+
+        dumps,
+    )
+    import abc
+else:
+    import sys
+    import abc
+try:
+    pass
+finally:
+    import sys
+    import abc
+
+    pass
+import os; VALUE = 2
+"""
+    assert kept.code_of(text) == kept.Code(
+        [
+            [0, ["import os.path", "import re"]],
+            "VALUE = 1",
+            "if VALUE:",
+            [4, ["from json import dumps", "from json import loads", "import abc"]],
+            "else:",
+            [4, ["import abc", "import sys"]],
+            "try:",
+            "    pass",
+            "finally:",
+            [4, ["import abc", "import sys"]],
+            "    pass",
+            "import os; VALUE = 2",
+        ],
+        [3, 4, 11, 14, 15, 16, 20, 21],
+    )
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+@pytest.mark.parametrize(
+    "text, names",
+    [
+        ("import a.b.c", [("a", "a", "import a.b.c")]),
+        ("import a.b as c, d", [("c", "a.b", "import a.b as c"), ("d", "d", "import d")]),
+        ("from . import a", [("a", ".:a", "from . import a")]),
+        ("from ..b import a as c", [("c", "..b:a", "from ..b import a as c")]),
+    ],
+)
+def test_an_import_names_what_it_binds_and_where_that_points(text: str, names: list[tuple[str, str, str]]) -> None:
+    [statement] = ast.parse(text).body
+    assert isinstance(statement, ast.Import | ast.ImportFrom)
+    assert list(kept.bound(statement)) == names
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_a_mutant_can_replace_a_whole_statement_expression_or_match_and_no_import_or_block() -> None:
+    text = """import os
+from json import (
+    loads,
+)
+
+def f(value):
+
+    total = (
+        # why
+        value
+    )
+
+    match total:
+
+        case 1:
+            pass
+"""
+    assert kept.replaceable(text) == {8, 9, 10, 11, 13, 14, 15, 16}
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_stored_rows_hold_places_among_the_code_and_an_exact_key_holds_the_lines(tmp_path: Path) -> None:
+    write(tmp_path, {"a.py": "import os\n\nA = 1\n\n# why\nB = 2\nC = 3\n"})
+    rows = [row("one", "survived", [3, 5, 6]), row("two", "survived", [5]), row("three")]
+    assert [found["lines"] for found in kept.placed(tmp_path, "a.py", "key", rows)] == [[0, 1], [1], []]
+    assert kept.placed(tmp_path, "a.py", "exact-key", rows) == rows
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
+def test_a_file_that_is_not_there_has_a_digest_of_its_own(tmp_path: Path) -> None:
+    assert kept.Tree(tmp_path).digest("gone.py") == "absent"
+
+
+@pytest.mark.feature("mutation-gate-key-ignores-layout")
 @pytest.mark.parametrize("status", ["killed", "survived"])
 def test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_its_new_line(
     gate: Gate, capsys: pytest.CaptureFixture[str], status: str
@@ -590,6 +689,8 @@ def test_a_gate_after_a_change_of_layout_grades_nothing_and_finds_a_survivor_on_
         gate.mutated["scripts/a.py"] = sorted(lines_of(text, "first"))
         report = gate.run()
         assert gate.graded == graded
+        stored = json.loads((gate.root / f"gate-{gate.count}/kept.json").read_text())
+        assert sorted(entry["path"] for entry in stored.values()) == sorted(CHANGES)
         [found] = [entry for entry in report["files"] if entry["path"] == "scripts/a.py"]
         lines = [failure["lines"] for failure in found["failures"]]
         assert lines == ([] if status == "killed" else [gate.mutated["scripts/a.py"]])

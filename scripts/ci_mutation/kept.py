@@ -160,15 +160,15 @@ def import_runs(text: str, lines: Mapping[int, str]) -> Iterator[list[ast.Import
     """Yield the consecutive imports whose order binds the same names, none of them beside another statement."""
 
     def alone(statement: ast.stmt) -> bool:
-        first, last = (lines[number or 0].encode() for number in (statement.lineno, statement.end_lineno))
-        before, after = first[: statement.col_offset], last[statement.end_col_offset :]
+        before = lines[statement.lineno].encode()[: statement.col_offset]
+        after = lines[statement.end_lineno or statement.lineno].encode()[statement.end_col_offset :]
         return isinstance(statement, ast.Import | ast.ImportFrom) and not before.strip() and not after.strip()
 
     for node in ast.walk(ast.parse(text)):
         for field in ("body", "orelse", "finalbody"):
-            block = cast("list[ast.stmt] | ast.expr | None", getattr(node, field, None))
+            block: list[ast.stmt] | ast.expr | None = getattr(node, field, None)
             for imports, group in groupby(block if isinstance(block, list) else [], alone):
-                run = cast("list[ast.Import | ast.ImportFrom]", list(group))
+                run = [statement for statement in group if isinstance(statement, ast.Import | ast.ImportFrom)]
                 if imports:
                     points = {(name, origin) for statement in run for name, origin, _ in bound(statement)}
                     names = {name for name, _ in points}
@@ -194,10 +194,10 @@ def replaceable(text: str) -> set[int]:
     """Name the lines of every expression, simple statement and match, which a mutant can replace as one."""
     found: set[int] = set()
     for node in ast.walk(ast.parse(text)):
-        simple = isinstance(node, ast.stmt) and not hasattr(node, "body")
-        if (simple or isinstance(node, ast.expr)) and not isinstance(node, ast.Import | ast.ImportFrom):
-            whole = cast("ast.stmt | ast.expr", node)
-            found.update(range(whole.lineno, (whole.end_lineno or whole.lineno) + 1))
+        if isinstance(node, ast.Import | ast.ImportFrom) or hasattr(node, "body") and isinstance(node, ast.stmt):
+            continue
+        if isinstance(node, ast.stmt | ast.expr):
+            found.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
     return found
 
 
@@ -240,23 +240,19 @@ def keys(root: Path, changes: Mapping[str, set[int]], selection: Mapping[str, li
         code = code_of(text).lines
         if (lines - set(code)) & replaceable(text):
             return EXACT + digest([shared, path, sorted(lines), entries, sources, text])
-        changed = [place for place, number in enumerate(code) if number in lines]
+        changed = [bisect_left(code, number) for number in sorted(lines & set(code))]
         return digest([shared, path, changed, entries, sources])
 
     return {path: key(path, lines) for path, lines in changes.items()}
 
 
 def placed(root: Path, path: str, key: str, rows: list[Row]) -> list[Row]:
-    """Return the rows of a graded file with each line number as its place among the lines of code."""
+    """Return the rows of a graded file with each line number as its place among the lines of code, a line without
+    code as that of the next one."""
     if key.startswith(EXACT):
         return rows
     code = code_of((root / path).read_text()).lines
-    places = {number: place for place, number in enumerate(code)}
-
-    def place(lines: list[int]) -> list[int]:
-        return [places[line] for line in lines if line in places] or [bisect_left(code, line) for line in lines[:1]]
-
-    return [{**row, "lines": place(row["lines"])} for row in rows]
+    return [{**row, "lines": sorted({bisect_left(code, line) for line in row["lines"]})} for row in rows]
 
 
 def numbered(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]]) -> dict[str, list[Row]]:
