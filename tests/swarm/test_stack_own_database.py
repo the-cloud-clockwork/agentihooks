@@ -15,7 +15,7 @@ OWN = "postgresql://ledger@throwaway/own"
 GENERAL = "postgresql://ledger@shared/general"
 MOVED = "postgresql://ledger@shared/moved"
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("stack-own-database-wins")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -56,12 +56,14 @@ def seen(home: Path, session: Mapping[str, str]) -> str:
     ).stdout
 
 
+@pytest.mark.feature("stack-own-database-wins")
 @pytest.mark.parametrize("flags", [(), ("--adopt",)])
 def test_the_database_a_stack_brings_wins_over_the_session(home: Path, flags: tuple[str, ...]) -> None:
     bring(home, OWN)
     assert [init(home, GENERAL, *flags) for _ in range(2)] == [OWN, OWN]
 
 
+@pytest.mark.feature("stack-own-database-wins")
 @pytest.mark.parametrize("flags", [(), ("--adopt",)])
 def test_a_stack_that_brings_none_follows_the_session_when_its_database_changes(
     home: Path, flags: tuple[str, ...]
@@ -69,17 +71,20 @@ def test_a_stack_that_brings_none_follows_the_session_when_its_database_changes(
     assert [init(home, general, *flags) for general in (GENERAL, MOVED)] == [GENERAL, MOVED]
 
 
+@pytest.mark.feature("stack-own-database-wins")
 def test_a_database_written_into_a_stack_that_held_a_copy_is_its_own(home: Path) -> None:
     init(home, GENERAL)
     bring(home, OWN)
     assert init(home, MOVED) == OWN
 
 
+@pytest.mark.feature("stack-own-database-wins")
 def test_a_stack_keeps_its_own_database_after_a_session_that_named_the_same(home: Path) -> None:
     bring(home, OWN)
     assert [init(home, general) for general in (OWN, GENERAL)] == [OWN, OWN]
 
 
+@pytest.mark.feature("stack-own-database-wins")
 @pytest.mark.parametrize("session", [GENERAL, ""])
 def test_a_compose_command_of_a_stack_with_its_own_database_never_sees_the_session_one(
     home: Path, session: str
@@ -88,6 +93,7 @@ def test_a_compose_command_of_a_stack_with_its_own_database_never_sees_the_sessi
     assert seen(home, {URL: session}) == "gone"
 
 
+@pytest.mark.feature("stack-own-database-wins")
 def test_a_compose_command_of_a_stack_without_its_own_database_keeps_the_session_one(home: Path) -> None:
     home.mkdir()
     assert seen(home, {URL: GENERAL}) == GENERAL
