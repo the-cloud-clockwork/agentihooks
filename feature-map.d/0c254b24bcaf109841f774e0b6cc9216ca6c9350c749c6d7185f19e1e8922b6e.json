@@ -1,0 +1,21 @@
+{
+  "id": "master-without-pane-resumes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launcher-dead-master-alive",
+  "behaviour": "A working master on this host whose launcher died, so that its process and its name live on while herdr says its own pane does not exist, is held as gone after the minutes the outage pass waits for a down master, five by default. Its left over process is ended under the master launch lock and the seat resumes in its own conversation. A pane that comes back starts the minutes again. A master inside a tool call, in a declared wait, starting or with the operator talking to it is not ended, nor is one whose pane moved, that has no recorded pane or runs on another herdr server, nor any master while herdr does not answer. A process that does not end keeps its seat, so two masters never share one.",
+  "seam": "scripts.tick.steps.agents._reap, scripts.swarm.lost_pane.due, scripts.swarm.lost_pane.orphan",
+  "tests": [
+    "tests/swarm/test_lost_pane.py::test_a_master_with_no_pane_for_five_minutes_is_ended_and_resumes_its_own_conversation",
+    "tests/swarm/test_lost_pane.py::test_a_resumed_master_is_not_ended_again",
+    "tests/swarm/test_lost_pane.py::test_a_pane_that_comes_back_starts_the_minutes_again",
+    "tests/swarm/test_lost_pane.py::test_a_master_whose_pane_is_not_known_to_be_gone_stays",
+    "tests/swarm/test_lost_pane.py::test_a_master_inside_a_tool_call_is_not_ended_until_the_call_is_over",
+    "tests/swarm/test_lost_pane.py::test_a_master_in_a_declared_wait_is_not_ended_until_the_wait_is_over",
+    "tests/swarm/test_lost_pane.py::test_a_master_the_operator_talks_to_is_not_ended",
+    "tests/swarm/test_lost_pane.py::test_a_starting_master_is_not_ended",
+    "tests/swarm/test_lost_pane.py::test_a_held_launch_lock_keeps_the_old_process_and_starts_no_second_master",
+    "tests/swarm/test_lost_pane.py::test_a_process_that_does_not_end_never_gets_a_second_master_beside_it",
+    "tests/swarm/test_lost_pane.py::test_the_minutes_follow_the_setting_of_the_outage_pass",
+    "tests/swarm/test_lost_pane.py::test_the_registered_check_fails_once_a_master_without_a_pane_is_left_or_a_healthy_one_is_ended"
+  ]
+}
