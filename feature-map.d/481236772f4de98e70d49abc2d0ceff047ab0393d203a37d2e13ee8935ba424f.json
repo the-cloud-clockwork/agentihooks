@@ -1,0 +1,10 @@
+{
+  "id": "mutation-workspace-holds-fresh-check-files",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-kept-verdict-key-ignores-blank",
+  "behaviour": "The workspace of a mutation run holds every repository file a fresh session check names, the scripts of the hive image included, so no check reads its file from the network there and stops the run before its first mutant.",
+  "seam": "scripts.ci_mutation.runner.prepare_workspace and its list of copied folders",
+  "tests": [
+    "tests/test_ci_mutation_runner.py::test_workspace_holds_every_repository_file_a_fresh_session_check_names"
+  ]
+}

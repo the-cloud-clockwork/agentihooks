@@ -1,4 +1,6 @@
+import ast
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -280,6 +282,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node",
         ".agentihooks/conditions",
         "deploy/helm/agentihooks-swarm/ci",
+        "deploy/worker",
     ):
         (root / name).mkdir(parents=True)
         (root / name / "asset.txt").write_text(name)
@@ -310,6 +313,7 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node/",
         ".agentihooks/conditions/",
         "deploy/helm/agentihooks-swarm/ci/",
+        "deploy/worker/",
         ".test_durations",
         "Swarm-v2.md",
     ]
@@ -344,12 +348,32 @@ def test_workspace_scopes_mutmut_and_preserves_the_pytest_config(tmp_path: Path)
         "docker/swarm-node",
         ".agentihooks/conditions",
         "deploy/helm/agentihooks-swarm/ci",
+        "deploy/worker",
     ):
         assert (work / name / "asset.txt").read_text() == name
     assert (work / "Swarm-v2.md").read_text() == "# plan\n"
     assert not (work / "hooks/__pycache__").exists()
     assert not (work / "hooks/old.pyc").exists()
     assert (work / ".test_durations").read_text() == '{"tests/test_sample.py::t": 1.5}'
+
+
+@pytest.mark.feature("mutation-workspace-holds-fresh-check-files")
+def test_workspace_holds_every_repository_file_a_fresh_session_check_names() -> None:
+    root = Path(__file__).resolve().parents[1]
+    checks = [root / f"scripts/swarm/{name}.py" for name in ("fresh_checks", "fresh_proof")]
+    checks += (root / "scripts/feature_checks").glob("*.py")
+    named = {
+        node.value
+        for check in checks
+        for node in ast.walk(ast.parse(check.read_text()))
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.fullmatch(r"[\w.-]+(/[\w.-]+)+", node.value)
+    }
+    files = {name for name in named if (root / name).is_file()}
+    copied = tuple(f"{folder}/" for folder in ("hooks", "scripts", "tests", *runner.COPIED))
+    assert "deploy/worker/kind-proof.sh" in files
+    assert {name for name in files if not name.startswith(copied)} == set()
 
 
 @pytest.mark.parametrize(
