@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from http.client import HTTPException
@@ -43,6 +44,7 @@ SEAL = b"agentihooks-master-google"
 PR_SET_DUMPABLE = 4
 ASK_S = 10
 RENEW_S = 300.0
+ACCEPT_RETRY_S = 1.0
 CHUNK = 65536
 GROUP_SIGNALS = (signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGHUP)
 
@@ -202,9 +204,18 @@ class Holder:
                 conn.sendall(json.dumps(reply).encode())
 
     def serve(self, server: socket.socket, session: int) -> None:
+        """Answer each caller on a thread of its own until the server closes; one it fails to take is reported and the
+        next one is still answered."""
         while True:
-            conn, _ = server.accept()
-            threading.Thread(target=self.answer, args=(conn, session), daemon=True).start()
+            try:
+                conn, _ = server.accept()
+                threading.Thread(target=self.answer, args=(conn, session), daemon=True).start()
+            except Exception as exc:
+                if server.fileno() < 0:
+                    return
+                reason = _reason(exc)
+                print(f"the Google sign in holder failed to take a caller: {reason}", file=sys.stderr, flush=True)
+                time.sleep(ACCEPT_RETRY_S)
 
 
 def _outlive(number: int, frame: FrameType | None) -> None:
