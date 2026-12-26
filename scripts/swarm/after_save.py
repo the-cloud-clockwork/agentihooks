@@ -23,8 +23,8 @@ def done(
     """End the agent of the closed ``task`` and report its doc items; returns ``run``'s answer."""
 
     def report() -> str:
-        watchdog = store.config(slug).watchdog_address
-        return doc_report.report(InboxStore(store.redis), ledger, slug, task, at_ms, watchdog)
+        inbox, watchdog = InboxStore(store.redis), store.config(slug).watchdog_address
+        return doc_report.report(inbox, ledger, slug, task, at_ms, watchdog)  # pyright: ignore[reportUnknownMemberType]
 
     steps = _leaving(store, slug, agent, "done", "finished its task and exited")
     return run([*steps, ("its doc item report", report)] if task.get(doc_report.ITEMS) else steps)

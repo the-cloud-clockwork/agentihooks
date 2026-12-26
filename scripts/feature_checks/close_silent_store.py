@@ -2,7 +2,7 @@
 missed and names a step it never answered, played over a store and a clock of its own."""
 
 import json
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, redirect_stdout
 from io import StringIO
 from types import SimpleNamespace
@@ -14,37 +14,53 @@ COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
 
 
 def survives() -> bool:
-    """Whether every step missed once leaves nothing open, and every step silent to the end is the one named."""
+    """Whether every step of both closes leaves nothing open when missed once, and is the one named when silent."""
     from scripts.storage.errors import StoreError, StoreGone, StoreSilent
 
     errors = (StoreGone("cut"), StoreSilent("no answer"))
     try:
-        missed = [_left(step, [error, DEFAULT]) for step in range(3) for error in errors]
-        silent = [_left(step, error) for step in range(3) for error in errors]
+        for steps, close in ((3, _waiting), (4, _done)):
+            missed = [_left(close, step, [error, DEFAULT]) for step in range(steps) for error in errors]
+            named = [_left(close, step, error) for step in range(steps) for error in errors]
+            if any(missed) or not all(named) or len(set(named)) != steps:
+                return False
     except StoreError:
         return False
-    names = [left for left in silent if left]
-    return not any(missed) and len(names) == len(silent) and len(set(names)) == 3
+    return True
 
 
-def _left(step: int, answers: Any) -> str:
-    """What the close says is left while its step number ``step`` answers with ``answers``."""
-    from scripts.swarm import cli
+def _left(close: Callable[[MagicMock, Any], str], step: int, answers: Any) -> str:
+    """What ``close`` says is left while its step number ``step`` answers with ``answers``."""
     from scripts.swarm.store import AgentRecord
 
-    store, said = MagicMock(), StringIO()
+    store = MagicMock()
     agent = AgentRecord(name=AGENT, lane="eng", task=TASK, seat=f"eng-1@{SLUG}")
-    with _played(store) as steps, redirect_stdout(said):
+    with _played(store) as steps:
         steps[step].side_effect = answers
+        return close(store, agent)
+
+
+def _waiting(store: MagicMock, agent: Any) -> str:
+    from scripts.swarm import cli
+
+    said = StringIO()
+    with redirect_stdout(said):
         cli._leave_waiting(store, SLUG, agent, COMMIT)  # pyright: ignore[reportPrivateUsage]
     return str(json.loads(said.getvalue()).get("left", ""))
 
 
+def _done(store: MagicMock, agent: Any) -> str:
+    from scripts.swarm import after_save, doc_report
+
+    task = {"id": TASK, "state": "done", "pr_url": COMMIT, doc_report.ITEMS: ["Item 1"]}
+    return after_save.done(store, MagicMock(), SLUG, agent, task, 1).get("left", "")
+
+
 @contextmanager
-def _played(store: MagicMock) -> Generator[tuple[MagicMock, MagicMock, MagicMock]]:
+def _played(store: MagicMock) -> Generator[tuple[MagicMock, ...]]:
     """The steps after the save in their order, none of them reaching an inbox, over a clock that only pauses move."""
     from scripts.inbox import exits
-    from scripts.swarm import after_save, waits
+    from scripts.swarm import after_save, doc_report, waits
 
     times = [0.0]
 
@@ -56,5 +72,6 @@ def _played(store: MagicMock) -> Generator[tuple[MagicMock, MagicMock, MagicMock
         patch.object(after_save, "time", clock),
         patch.object(waits, "settle_notices") as notices,
         patch.object(exits, "settle") as mail,
+        patch.object(doc_report, "report") as report,
     ):
-        yield notices, store.release, mail
+        yield notices, store.release, mail, report
