@@ -50,14 +50,14 @@ def test_a_time_given_to_a_decorator(at: float) -> None:
 
 
 # ok: test-clock-read-at-load
-@pytest.mark.parametrize("clock", [0.0, 1.0], ids=["zero", "one"])
-def test_a_time_read_inside_its_own_function(clock: float) -> None:
+@pytest.mark.parametrize("clock", [lambda: time.time(), time.monotonic])
+def test_a_time_read_inside_its_own_function(clock: Callable[[], float]) -> None:
     # ok: test-clock-read-at-load
     now = time.time()
 
     # ok: test-clock-read-at-load
     def later(at: float = time.time()) -> float:
-        return at + clock
+        return at + clock()
 
     assert later() >= now
 

@@ -31,7 +31,7 @@ rules:
           - pattern-not-inside: |
               def $FUNCTION(...):
                   ...
-          - pattern-not-inside: "lambda ...: $VALUE"
+          - pattern-not-inside: "lambda $...ARGUMENTS: $VALUE"
       - patterns:
           - pattern-either:
               - pattern: |
@@ -58,19 +58,19 @@ rules:
               metavariable: $GIVEN
               patterns:
                 - pattern-either:
-                    - pattern: <... time.time() ...>
-                    - pattern: <... time.time_ns() ...>
-                    - pattern: <... time.monotonic() ...>
-                    - pattern: <... time.monotonic_ns() ...>
-                    - pattern: <... time.perf_counter() ...>
-                    - pattern: <... time.perf_counter_ns() ...>
-                    - pattern: <... time.localtime() ...>
-                    - pattern: <... time.gmtime() ...>
-                    - pattern: <... time.ctime() ...>
-                    - pattern: <... time.strftime($FORMAT) ...>
-                    - pattern: <... datetime.datetime.now(...) ...>
-                    - pattern: <... datetime.datetime.utcnow() ...>
-                    - pattern: <... datetime.datetime.today() ...>
-                    - pattern: <... datetime.date.today() ...>
-                - pattern-not: "lambda ...: $VALUE"
+                    - pattern: time.time()
+                    - pattern: time.time_ns()
+                    - pattern: time.monotonic()
+                    - pattern: time.monotonic_ns()
+                    - pattern: time.perf_counter()
+                    - pattern: time.perf_counter_ns()
+                    - pattern: time.localtime()
+                    - pattern: time.gmtime()
+                    - pattern: time.ctime()
+                    - pattern: time.strftime($FORMAT)
+                    - pattern: datetime.datetime.now(...)
+                    - pattern: datetime.datetime.utcnow()
+                    - pattern: datetime.datetime.today()
+                    - pattern: datetime.date.today()
+                - pattern-not-inside: "lambda $...ARGUMENTS: $VALUE"
           - focus-metavariable: $GIVEN
