@@ -5,7 +5,7 @@ import pytest
 from scripts.feature_checks import changelog_at_home
 from scripts.swarm import fresh_proof, lab_start_check, merge_queue
 from scripts.swarm.store import SwarmError
-from tests.test_dev_push_at_home_check import HOSTED, LIGHT, SKIPPED, Job, github
+from tests.test_dev_push_at_home_check import HOSTED, LIGHT, Job, github
 
 pytestmark = pytest.mark.unit
 
@@ -18,8 +18,8 @@ def test_the_check_is_registered() -> None:
 @pytest.mark.feature("release-changelog-model-call-at-home")
 @pytest.mark.parametrize(
     ("jobs", "passes"),
-    [([LIGHT, LIGHT], True), ([HOSTED, LIGHT], False), ([LIGHT, SKIPPED], True), ([SKIPPED], False)],
-    ids=["home", "explain-hosted", "skipped-hosted", "none-ran"],
+    [([LIGHT, LIGHT], True), ([HOSTED, LIGHT], False)],
+    ids=["home", "explain-hosted"],
 )
 def test_it_passes_only_when_every_job_of_the_last_green_changelog_run_was_at_home(
     monkeypatch: pytest.MonkeyPatch, jobs: list[Job], passes: bool

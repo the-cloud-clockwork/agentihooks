@@ -33,14 +33,14 @@ def _jobs(run: int) -> list[dict[str, Any]]:
     return jobs
 
 
-def at_home(runs: str, what: str) -> bool:
+def at_home(address: str, what: str) -> bool:
     """Whether at least one job of the newest run an address lists ran and each that ran did so at home."""
     from scripts import ci_minutes
     from scripts.swarm.lab_start_check import CannotTell
     from scripts.swarm.store import SwarmError
 
     try:
-        found = _read(runs)["workflow_runs"]
+        found = _read(address)["workflow_runs"]
         if not found:
             raise CannotTell(f"GitHub lists no {what}")
         ran = [job for job in _jobs(found[0]["id"]) if job["conclusion"] != "skipped"]

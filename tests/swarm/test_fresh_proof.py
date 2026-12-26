@@ -153,7 +153,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     settings, jobs, changelog = runner_settings(), github([HOME]), github([HOME], workflow="changelog.yml")
 
     def rest(path: str, run: Any) -> Any:
-        return (changelog if "/changelog.yml/" in path else jobs if "/actions/" in path else settings)(path, run)
+        of_changelog = "/changelog.yml/" in path or "/runs/9/" in path
+        return (changelog if of_changelog else jobs if "/actions/" in path else settings)(path, run)
 
     monkeypatch.setattr(merge_queue, "rest", rest)
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
