@@ -13,7 +13,7 @@ import pytest
 from scripts.ci_mutation import kept, killers, merge, plan, runner
 from tests.test_ci_mutation_kept import ENTRY, REPOSITORY, Gate, Store, gate, packed, row, store, write
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-gate-prices-from-kept-results")]
+pytestmark = pytest.mark.unit
 
 __all__ = ["gate", "store"]
 
@@ -124,6 +124,7 @@ def batch(gate: Gate, capsys: pytest.CaptureFixture[str]) -> tuple[int, int, int
     return int(found[1]), int(found[2]), int(earlier[1])
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_the_recorded_files_fill_the_same_room_with_more_files(
     recorded: Gate, store: Store, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -149,12 +150,14 @@ def test_the_recorded_files_fill_the_same_room_with_more_files(
         ([{**row("a"), "seconds": 4.0}, {**row("b"), "planned": 30.0}, row("c")], (5.6 + 5.0 + 30.0) / 2),
     ],
 )
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_mutant_costs_what_was_measured_and_never_less_than_its_plan_charged(
     rows: list[dict[str, Any]], expected: float | None
 ) -> None:
     assert plan.kept_price(rows) == (None if expected is None else pytest.approx(expected))
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_the_newest_rows_of_a_path_are_handed_back_whatever_their_key(store: Store) -> None:
     for seconds in (1.0, 2.0):
         store.add(packed({"stale": {"path": "scripts/a.py", "rows": [{**row("a"), "seconds": seconds}]}}))
@@ -165,6 +168,7 @@ def test_the_newest_rows_of_a_path_are_handed_back_whatever_their_key(store: Sto
 
 @pytest.mark.parametrize("figure", ["3", None, True, -1.0, float("nan"), float("inf")])
 @pytest.mark.parametrize("name", ["seconds", "planned"])
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_record_with_a_figure_that_is_no_time_keeps_nothing(store: Store, name: str, figure: object) -> None:
     store.add(packed({"key": {"path": "scripts/a.py", "rows": [{**row("a"), name: figure}]}}))
     earlier: dict[str, list[dict[str, Any]]] = {}
@@ -172,6 +176,7 @@ def test_a_record_with_a_figure_that_is_no_time_keeps_nothing(store: Store, name
     assert earlier == {}
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_store_lost_between_two_records_prices_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     def torn(repository: str) -> Iterator[bytes]:
         yield packed(ENTRY)
@@ -183,6 +188,7 @@ def test_a_store_lost_between_two_records_prices_nothing(monkeypatch: pytest.Mon
     assert earlier == {}
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_shard_notes_the_seconds_of_this_run_and_what_its_plan_charged(tmp_path: Path) -> None:
     memory = killers.KillMemory(tmp_path / "killers")
     names = [f"m.x_f__mutmut_{index}" for index in range(1, 5)]
@@ -213,17 +219,20 @@ def test_a_shard_notes_the_seconds_of_this_run_and_what_its_plan_charged(tmp_pat
     ]
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_cost_record_of_an_older_run_without_a_mutant_name_is_passed_over(tmp_path: Path) -> None:
     (tmp_path / "old.cost").write_text(json.dumps({"tests": ["t"], "seconds": 3.0}))
     (tmp_path / "torn.cost").write_text('{"tests"')
     assert killers.KillMemory(tmp_path).spent(0) == {}
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_a_shard_without_a_measured_plan_or_a_measured_mutant_leaves_the_rows_alone(tmp_path: Path) -> None:
     rows = {"m.py": [row("m.x_f__mutmut_1")]}
     assert runner.timed(tmp_path, rows, 0, time.time()) == {"m.py": [row("m.x_f__mutmut_1")]}
 
 
+@pytest.mark.feature("mutation-gate-prices-from-kept-results")
 def test_the_units_of_a_split_mutant_add_up_to_one_kept_row() -> None:
     units = [
         {**row("m.x_f__mutmut_1", "survived"), "seconds": 2.0, "planned": 8.0},
