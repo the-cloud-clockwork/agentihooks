@@ -457,6 +457,7 @@ def test_the_batched_hosts_and_waits_equal_the_single_ones(
     from scripts.hive import scope
     from scripts.swarm import idle
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", projected)
     join(redis, "m1")
     placed, unprojected = place(swarm, "m1"), place(swarm, "m1", seat="eng-2@fixture")
