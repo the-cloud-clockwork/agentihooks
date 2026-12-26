@@ -176,8 +176,10 @@ export CI_LAB_REPOSITORY=https://github.com/the-cloud-clockwork/agentihooks.git
 agentihooks ci-lab-scheduler
 ```
 
-`CI_LAB_URL` is the address consumers can reach; the relay takes the host of its grade links from it. It is
-required at startup and does not change the listener's bind address.
+`CI_LAB_URL` is the address consumers can reach: the grade links and the unit report links on check runs
+and pull requests take their host from it. Name an address those readers can open; a name that only the
+cluster resolves gives links that open nowhere else. It is required at startup and does not change the
+listener's bind address.
 
 The deployment must also inject `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY`, the
 scheduler's `GITHUB_APP_*` identity and any bus or repository authentication. Keep their values
@@ -2020,8 +2022,8 @@ the url before it pushes origin; see [Publishing through the lab](../pillars/swa
 remote comes from.
 
 The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route on the metrics port of the host of
-`CI_LAB_URL`, built by `scripts.ci_lab.contract.grade_url` as every grade link the lab prints. The swarm reads it on port `9108` of
-its host, whatever port it names. The envelope carries the
+`CI_LAB_URL`, built by `scripts.ci_lab.contract.grade_url` as every grade link the lab prints. The swarm
+reads it on port `9108` of its host, whatever port it names. The envelope carries the
 pushed `ref` and the `branch` push option, which becomes the head's scheduler lane when the
 envelope names no `lane`. Its id covers
 both, so the same head pushed again with another branch or to another grade ref is a new head
