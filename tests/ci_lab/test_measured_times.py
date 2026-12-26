@@ -1,5 +1,6 @@
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,9 @@ from tests.ci_lab.test_scheduler import lab as lab
 FIRST, OTHER, SECOND = fixtures.FIRST_TEST, fixtures.OTHER_TEST, fixtures.SECOND_TEST
 SPLIT = [(FIRST,), (OTHER,), (SECOND,)]
 JOINED = [(FIRST, OTHER, SECOND)]
+COPIES = "lab/cut-times/"
+DAY_NS = 86_400 * 10**9
+Expand = Callable[[], scheduler.Plan]
 
 
 def grade(run: Run, number: int, head: str, seconds: dict[str, float], outcome: str = "passed") -> None:
@@ -30,14 +34,23 @@ def lab_run(lab: Callable[..., Run]) -> Run:
     return lab({head: plan({"unit": (unit(number, "test"),)}) for number, head in ((1, HEAD_A), (2, HEAD_B))})
 
 
-def cut(tmp_path: Path, run: Run, listed: dict[str, float]) -> list[tuple[str, ...]]:
-    """Return the members of each unit a promotion head gets, its mutation left out by a head that changes none."""
+def expanded(tmp_path: Path, measured: Callable[[str], measured_times.CutTimes], listed: dict[str, float]) -> Expand:
+    """Return what plans a promotion head, its mutation left out by a head that changes none."""
     (tmp_path / "git").mkdir()
     suite = fixtures._suite(tmp_path / "git", fixtures.DELIVERY["lab"])
     head = fixtures._commit(suite.repo, {".test_durations": json.dumps(listed)})
     expander = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path / "git")
-    expander.measured = lambda slug: run.engine.times.of(SLUG)
-    return [found.members for found in expander.expand(suite.request(Priority.PROMOTION, head)).gates["unit"]]
+    expander.measured = measured
+    return lambda: expander.expand(suite.request(Priority.PROMOTION, head))
+
+
+def members(found: scheduler.Plan) -> list[tuple[str, ...]]:
+    return [each.members for each in found.gates["unit"]]
+
+
+def cut(tmp_path: Path, run: Run, listed: dict[str, float]) -> list[tuple[str, ...]]:
+    """Return the members of each unit a promotion head gets."""
+    return members(expanded(tmp_path, lambda slug: run.engine.times.cut(SLUG), listed)())
 
 
 @pytest.mark.feature("lab-measured-test-times")
@@ -119,4 +132,100 @@ def test_the_registered_check_fails_once_every_time_moves_or_none_is_saved(monke
         assert not check()
 
     monkeypatch.setattr(measured_times.MeasuredTimes, "save", lambda self, slug: None)
+    assert not check()
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_a_plan_names_the_times_it_was_cut_with_and_they_cut_it_again_after_they_moved(
+    lab: Callable[..., Run], tmp_path: Path
+) -> None:
+    run = lab_run(lab)
+    times, store = run.engine.times, run.lab.objects
+    times.note(SLUG, {FIRST: 45.0, OTHER: 40.0, SECOND: 1.0})
+    named: list[str] = []
+    expand = expanded(
+        tmp_path,
+        lambda slug: measured_times.copied(store, named[0]) if named else times.cut(SLUG),
+        {},
+    )
+    first = expand()
+    assert members(first) == SPLIT and first.times.startswith(COPIES)
+
+    times.note(SLUG, {FIRST: 1.0, OTHER: 1.0})
+    times.save(SLUG)
+    moved = expand()
+    assert members(moved) == JOINED and moved.times != first.times
+
+    named.append(first.times)
+    assert expand() == first
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_times_that_did_not_move_get_no_second_copy(lab: Callable[..., Run]) -> None:
+    run = lab_run(lab)
+    times = run.engine.times
+    empty = times.cut(SLUG)
+    assert empty.seconds == {} and measured_times.copied(run.lab.objects, empty.copy) == empty
+    times.note(SLUG, {FIRST: 10.0})
+    first = times.cut(SLUG).copy
+    times.note(SLUG, {FIRST: 11.0})
+    assert times.cut(SLUG).copy == first
+    assert run.lab.objects.keys(COPIES) == [empty.copy, first]
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_a_new_scheduler_names_the_times_it_read_and_not_the_last_copy(lab: Callable[..., Run]) -> None:
+    run = lab_run(lab)
+    times = run.engine.times
+    times.note(SLUG, {FIRST: 10.0})
+    times.save(SLUG)
+    times.note(SLUG, {FIRST: 40.0})
+    unsaved = times.cut(SLUG)
+    later = lab_run(lab).engine.times.cut(SLUG)
+    assert later.copy != unsaved.copy
+    assert measured_times.copied(run.lab.objects, later.copy).seconds == {FIRST: 10.0}
+    assert measured_times.copied(run.lab.objects, unsaved.copy).seconds == {FIRST: 40.0}
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_a_copy_leaves_three_days_after_the_next_one_took_its_place(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab_run(lab)
+    now = [DAY_NS]
+    monkeypatch.setattr(measured_times.time, "time_ns", lambda: now[0])
+    copies: list[str] = []
+
+    def cut_at(day: int, seconds: float) -> None:
+        now[0] = day * DAY_NS
+        run.engine.times.note(SLUG, {FIRST: seconds})
+        copies.append(run.engine.times.cut(SLUG).copy)
+
+    cut_at(1, 1.0)
+    cut_at(10, 10.0)
+    assert run.lab.objects.keys(COPIES) == copies
+    cut_at(13, 100.0)
+    assert run.lab.objects.keys(COPIES) == copies
+    cut_at(14, 1000.0)
+    assert run.lab.objects.keys(COPIES) == copies[1:]
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_a_stored_grade_names_the_times_of_its_plan_and_one_stored_before_names_none(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: replace(plan({"unit": (unit(1, "test"),)}), times="copy")})
+    run.push(HEAD_A)
+    run.tick(1000)
+    state = run.grade(HEAD_A)
+    assert state.times == "copy"
+    stored = dict(run.lab.client.hgetall(scheduler.GRADES + state.run))
+    del stored["times"]
+    assert scheduler.parse_grade(stored).times == ""
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_the_registered_check_fails_once_a_grade_has_no_copy_of_its_own_times(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["lab-grade-times-readable"]
+    assert check is lab_measured_times.readable
+    assert check()
+    monkeypatch.setattr(measured_times, "_moved", lambda kept, newest: False)
     assert not check()
