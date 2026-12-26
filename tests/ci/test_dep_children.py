@@ -174,6 +174,32 @@ def test_the_hook_of_another_recorder_that_runs_later_marks_nothing(tmp_path: Pa
 
 
 @pytest.mark.feature("dep-child-tree-reports")
+def test_the_hook_of_a_recorder_copied_elsewhere_marks_nothing(tmp_path: Path) -> None:
+    root, suite = tmp_path / "repository", tmp_path / "suite"
+
+    def hook(name: str) -> str:
+        return hashlib.sha256(str(root / name / "children").encode()).hexdigest()
+
+    other = next(name for name in map("other{}".format, range(1000)) if hook(name) > hook("inputs"))
+    for folder in (root / other, suite, tmp_path / "scratch"):
+        folder.mkdir(parents=True)
+    for name in ("dep_inputs.py", "dep_child.py"):
+        shutil.copy(ROOT / "tests" / name, suite / name)
+    (root / "conftest.py").write_text(
+        "import importlib.util\nfrom pathlib import Path\n"
+        f"spec = importlib.util.spec_from_file_location('copied', {str(suite / 'dep_inputs.py')!r})\n"
+        "copied = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(copied)\n"
+        f"other = copied.DepInputs(Path({other!r}).resolve(), Path.cwd())\nother.follow_children()\n"
+        "def pytest_unconfigure():\n    other.pytest_unconfigure(None)\n"
+    )
+    script = "def child():\n    start(sys.executable, '-c', 'pass')\n@pytest.fixture\ndef held():\n    child()\n"
+    row = recorded(root, script + "def test_child(held):\n    child()\n", TMPDIR=str(tmp_path / "scratch"))[
+        "test_child"
+    ]
+    assert [kind for kind, *_ in row.get("reasons", ()) if kind.startswith("subprocess")] == []
+
+
+@pytest.mark.feature("dep-child-tree-reports")
 def test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at(tmp_path: Path) -> None:
     (tmp_path / "pages").mkdir()
     (tmp_path / "pages" / "one.md").write_text("x")
