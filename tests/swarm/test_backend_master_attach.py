@@ -211,3 +211,28 @@ def test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer(
             master_fill.seat_spawn, "may_live", lambda store, slug, runtime, record, error, spawned, after_ms: True
         )
     assert fresh_proof.CHECKS["backend-master-attach"]() is not bool(fault)
+
+
+@pytest.mark.feature("backend-master-transfer")
+@pytest.mark.parametrize(
+    "launch",
+    ["swarm.tick", "swarm.master_launch", "swarm_v2.master_fill", "swarm_v2.slave_seats"],
+)
+def test_the_fresh_session_check_fails_when_a_launch_judges_a_silent_store_by_the_live_names_alone(
+    monkeypatch: pytest.MonkeyPatch, launch: str
+) -> None:
+    """The judge of before the repair, given to one launch path at a time: the tick's front door, master up's front
+    door, a backend master and a slave."""
+    from importlib import import_module
+
+    from scripts.swarm import fresh_proof, seat_spawn
+
+    class Before:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(seat_spawn, name)
+
+        def may_live(self, _store: Any, _slug: str, runtime: Any, record: AgentRecord, *_given: Any) -> bool:
+            return record.name in runtime.live_names()
+
+    monkeypatch.setattr(import_module(f"scripts.{launch}"), "seat_spawn", Before())
+    assert fresh_proof.CHECKS["backend-master-attach"]() is False
