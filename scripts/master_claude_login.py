@@ -1021,11 +1021,17 @@ def _refused(number: int, grant: Mapping[str, object]) -> bool:
     return bool(found) and _read(root(number) / MARK).get("login") == found
 
 
-def refused(number: int) -> bool:
-    """Whether the login slot ``number`` holds on this machine was refused, whatever its end date says: it failed its
-    check, the mark kept beside it names its digest, or Claude Code emptied its file."""
+def dead(number: int) -> bool:
+    """Whether the login of slot ``number`` can never be renewed: its renewal was refused, or Claude Code emptied its
+    file."""
     grant = slot_grant(number)
-    return failed(number) or _refused(number, grant) or not grant.get("accessToken")
+    return _refused(number, grant) or not grant.get("accessToken")
+
+
+def refused(number: int) -> bool:
+    """Whether the login of slot ``number`` was refused on this machine, whatever its end date says: it failed its
+    check, or it is dead. A check fails also for a service that gave no answer in time."""
+    return failed(number) or dead(number)
 
 
 def mark_held_failed(name: str) -> list[int]:

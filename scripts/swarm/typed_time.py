@@ -19,6 +19,7 @@ from typing import Any
 from scripts.swarm import idle
 
 TYPED, SENT = ".typed", ".sent"
+ANY = "operator-typed.at"
 WORD, WORD_SENT = ".word", ".word-sent"
 HANDED, ANSWERED = ".handed", ".answered"
 PANE, UNSENT, UNSENT_SENT = ".pane", ".unsent", ".unsent-sent"
@@ -65,6 +66,16 @@ def keep(slug: str, name: str, at: int) -> None:
 def last(slug: str, name: str) -> int | None:
     """The time kept on this machine, None when the agent runs elsewhere or he never typed to it."""
     return _read(_file(slug, name, TYPED))
+
+
+def keep_any(at: int) -> None:
+    """Keep ``at`` as the time the operator last typed in any session of this machine, of a swarm or not."""
+    _write(_home().parent / ANY, at)
+
+
+def last_any() -> int | None:
+    """When he last typed in any session of this machine, None when no time was kept here."""
+    return _read(_home().parent / ANY)
 
 
 def keep_handed(slug: str, name: str, at: int) -> None:

@@ -272,11 +272,23 @@ A refused login comes first, then the one that ends first. One slot is renewed a
 hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
 
 A slot whose login a live process on the machine reads waits longer, since nobody knows yet whether a new sign in ends
-the login of running sessions. It is due only once the last try of some slot on this machine signed in again, by the
-clock or by hand, or once its login ends within four days. Such a success shows that the sign in works, not that
-running sessions survive it. A refused login has nothing left to lose and is signed in at once, read or not. A slot
-that waits writes one line to `login-check.log` with the latest check that starts it, once for each end date, and
-`$AGENTIHOOKS_HOME/login-waits.json` keeps what was said.
+the login of running sessions:
+
+| When | It starts |
+|---|---|
+| The last try of some slot on this machine signed in again, by the clock or by hand | From 02:00 to 04:59 UTC |
+| Its login ends within four and a half days | From 02:00 to 04:59 UTC |
+| Its login ends within three and a half days | At any hour |
+| The operator typed in any session of this machine less than five minutes ago | At a later hourly check, whatever the other rows say |
+
+A success on a free slot shows that the sign in works, not that running sessions survive it. A login whose
+renewal was refused or whose file was emptied has nothing left to lose and is signed in at once, read or not. One that
+only failed its check waits like any other while it is read, since a check fails also when the service gives no answer
+in time. The prompt hook keeps the time the operator last typed in
+`$AGENTIHOOKS_HOME/operator-typed.at`, for sessions of a swarm and for his own. A slot that waits writes one line to
+`login-check.log` with the check that starts it, once for each end date, and `$AGENTIHOOKS_HOME/login-waits.json` keeps
+what was said. Only processes of this machine count: a session on another machine that reads the same account does not
+hold the slot.
 
 A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
