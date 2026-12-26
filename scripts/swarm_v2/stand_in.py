@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
@@ -175,9 +175,9 @@ def return_mail(store: RedisStore, slug: str) -> list[str] | None:
     moved: list[str] = []
     for inbox in InboxStore(store.redis).worlds():
         items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
-        rows: Any = inbox.histories([item.id for item in items])  # pyright: ignore[reportUnknownMemberType]
+        entries = cast(Any, inbox).histories([item.id for item in items])
         for item in items:
-            to = _origin(rows[item.id], homes)
+            to = _origin(entries[item.id], homes)
             if to and inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
                 moved.append(item.id)
     return moved
