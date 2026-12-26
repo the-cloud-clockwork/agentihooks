@@ -1,0 +1,21 @@
+rules:
+  - id: revive-play-ends-master-inside-launch
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The live run of a dead master brought back by its slave ends the master only once no launch of a master is
+      still open: its seated stage asks that the launching list of the look is empty. On 26 December 2026 the run of
+      14:13 UTC ended the master one second after it sat, inside its launch; the tick started the next one by itself
+      as it does for a failed launch and never woke the slave, so the run went red with no fault in the swarm.
+    paths:
+      include:
+        - /scripts/swarm/revive_smoke.py
+        - revive-play-ends-master-inside-launch.py
+    patterns:
+      - pattern: |
+          def seated(...):
+              ...
+      - pattern-not: |
+          def seated(...):
+              ...
+              return <... not $SEEN["launching"] ...>

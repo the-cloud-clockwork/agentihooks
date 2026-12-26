@@ -16,6 +16,7 @@ from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
+LAUNCH_CHECKED = True
 ITEM, EPOCH_MS, NEVER = "wake-1", 1_000_000, 10.0**9
 SEATED, JUDGED, WHOLE, CLOSES = 60.0, 40.0, 60.0, 80.0
 LAUNCHED = 100.0

@@ -25,5 +25,8 @@
     "tests/swarm/test_revive_smoke.py::test_the_run_is_grounded_and_looked_at_as_its_own_swarm",
     "tests/swarm/test_revive_smoke.py::test_the_throwaway_computer_gets_what_the_cut_run_gets_and_plays_these_stages",
     "tests/swarm/test_revive_smoke.py::test_the_command_plays_these_stages_looks_at_its_swarm_and_ends_with_one_when_red"
+  ],
+  "rules": [
+    "revive-play-ends-master-inside-launch"
   ]
 }

@@ -20,7 +20,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from functools import partial
-from typing import Any
+from typing import Any, cast
 
 from scripts.inbox.store import CLOSED
 from scripts.swarm import hand_start_smoke as cut
@@ -58,8 +58,8 @@ def launching(store: Any, slug: str, now_ms: int) -> list[str]:
     not passed. The tick takes the end of such a master as a failed launch and starts the next one itself."""
     from scripts.swarm import launch_check, master_start
 
-    checks: dict[str, Any] = launch_check.pending(store, slug)
-    pending: dict[str, Any] = master_start.read(store, slug)
+    checks = cast("Mapping[str, Any]", launch_check.pending(store, slug))  # pyright: ignore[reportUnknownMemberType]
+    pending = cast("Mapping[str, Any]", master_start.read(store, slug))  # pyright: ignore[reportUnknownMemberType]
     masters: list[Any] = [agent for agent in store.agents(slug) if agent.lane == MASTER]
     return [
         agent.name
