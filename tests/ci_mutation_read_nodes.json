@@ -330,7 +330,6 @@
   "tests/test_ci_stats_seed.py::test_harvest_passes_the_deadline_to_every_github_call",
   "tests/test_ci_stats_seed.py::test_harvest_skips_a_number_that_is_not_a_pull_request",
   "tests/test_ci_stats_seed.py::test_merged_pulls_falls_back_to_the_push_before_without_a_seeded_head",
-  "tests/test_ci_workflow.py::test_a_failed_background_nats_download_leaves_the_install_to_the_action",
   "tests/test_ci_workflow.py::test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_once_in_place",
   "tests/test_ci_workflow.py::test_credential_parameters_have_readable_timing_identifiers",
   "tests/test_ci_workflow.py::test_equivalence_plants_each_fault_in_a_file_that_exists",
