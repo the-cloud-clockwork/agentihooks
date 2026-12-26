@@ -23,6 +23,9 @@ class Expander:
     def gate_base(self, repo: str, head: str, named: str) -> str:
         return self.plans[head].grader
 
+    def carried(self, repo: str, head: str) -> bool:
+        return True
+
     def reachable(self, repo: str, head: str) -> bool:
         return True
 

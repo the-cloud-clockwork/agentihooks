@@ -2697,7 +2697,7 @@ line too, before the line of the error.
    finds the answer waiting: a head whose ask had answered by then starts on the first pass after
    its window, and one whose ask still runs is held until it answers, as before. For every head that waits
    out its window the pass also lists the refs that carry it ahead (`reach.Reach`), on two threads beside the pass,
-   since one listing takes 2 to 3.5 seconds. A yes answers for five minutes (`reach.FRESH_S`), a listing that still runs
+   since one listing takes 2 to 3.5 seconds. Those threads fetch nothing into the mirror the pass uses. A yes answers for five minutes (`reach.FRESH_S`), a listing that still runs
    holds the head for the next pass, and a no, a failure or an older answer is checked again in the pass, as is a hotfix
    head, so a head is only turned away on a check of its own pass. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
