@@ -44,6 +44,15 @@ def starts_expert(payload: dict[str, Any]) -> bool:
     return names and any(word.endswith("agentihooks") for word in found) and bool({"start", LAUNCH} & set(found))
 
 
+def expert_order(payload: dict[str, Any]) -> tuple[str, str]:
+    """The order text of an expert this call starts and the expert's name: a sub agent's prompt, or the command of a
+    new session, which has no name yet. An expert start of a swarm names its lineage itself once it started."""
+    inputs = payload.get("tool_input") or {}
+    if str(payload.get("tool_name", "")).lower() in SUB_AGENTS:
+        return str(inputs.get("prompt") or ""), str(inputs.get("name") or inputs.get("subagent_type") or "")
+    return (str(inputs.get("command") or "") if LAUNCH in command_words(payload) else ""), ""
+
+
 def starts_builder(payload: dict[str, Any]) -> bool:
     """Whether the call starts a builder: a sub agent that is no plain reader, or a new agent session that is not
     the master's own handoff."""
@@ -97,7 +106,11 @@ def deny_reason(payload: dict[str, Any]) -> str:
     if sends:
         limits.assign(folder, " ".join(command_words(payload)), now)
         return ""
-    return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in (slug, folder) if key)))
+    keys = [key for key in (slug, folder) if key]
+    if expert:
+        for key in keys:
+            limits.staff(key, *expert_order(payload), now)
+    return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in keys)))
 
 
 def main() -> int:

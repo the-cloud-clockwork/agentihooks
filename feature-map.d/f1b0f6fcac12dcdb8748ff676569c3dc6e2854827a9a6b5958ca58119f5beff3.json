@@ -2,8 +2,8 @@
   "id": "order-time-limits",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-checkpoint-every-interaction",
-  "behaviour": "When the operator types an order with a time limit in a master pane, code reads the deadline from his words, in English or Spanish and through typos, and keeps it at once as one file beside the checkpoints with a timer to the master seat at half the time and at the deadline. The master is told the catch and every open limit with how late it is and since when an expert is on it each time he types, and a new master reads the open limits first in its brief and opening prompt. Past the deadline a master may start no builder until it has started an expert, and the refusal repeats his words and how late it is; a clock that cannot be read lets the call through and says so. A limit closes only on a commit on dev with one line on what was seen live, and a wrong catch is dropped with its reason. A time in a sentence that says how a thing behaves, such as items that go to the archive in 8 hours, sets no limit unless words near it order work; in doubt it is kept, because a wrong one is dropped with one command and a lost one starts no timer.",
-  "seam": "scripts.swarm.order_limits.caught; scripts.swarm.limits; hooks.hook_manager._order_limits; profiles/package/roles/_guards/order_limit.py; scripts.seat_brief limits command",
+  "behaviour": "When the operator types an order with a time limit in a master pane, code reads the deadline from his words, in English or Spanish and through typos, and keeps it at once as one file beside the checkpoints with a timer to the master seat at half the time and at the deadline. The master is told the catch and every open limit with how late it is and which expert is on it since when each time he types, and a new master reads the open limits first in its brief and opening prompt. Past the deadline a master may start no builder until it has started an expert, and the refusal repeats his words and how late it is; an expert whose mission or prompt quotes his words or names the limit's id is named on the limit from its start, before the deadline or after it, and stopping it takes the name off; a clock that cannot be read lets the call through and says so. A limit closes only on a commit on dev with one line on what was seen live, and a wrong catch is dropped with its reason. A time in a sentence that says how a thing behaves, such as items that go to the archive in 8 hours, sets no limit unless words near it order work; in doubt it is kept, because a wrong one is dropped with one command and a lost one starts no timer.",
+  "seam": "scripts.swarm.order_limits.caught; scripts.swarm.limits; hooks.hook_manager._order_limits; profiles/package/roles/_guards/order_limit.py; scripts.seat_brief limits command; scripts.swarm.expert_commands start, status and stop",
   "tests": [
     "tests/swarm/test_order_limits.py::test_his_real_orders_are_caught_with_their_deadline_in_utc_and_the_words_that_set_it",
     "tests/swarm/test_order_limits.py::test_a_reminder_of_the_hour_he_gave_counts_one_hour_from_now_and_the_hours_that_passed_set_no_limit",
@@ -20,6 +20,14 @@
     "tests/swarm/test_limits.py::test_the_listing_says_since_when_an_expert_is_on_a_passed_limit",
     "tests/swarm/test_limits.py::test_a_limit_closes_only_on_a_commit_on_dev_with_a_line_seen_live_and_a_wrong_catch_drops_with_its_reason",
     "tests/swarm/test_limits.py::test_the_prompt_hook_catches_a_typed_limit_for_a_master_only_and_never_fails_the_prompt",
-    "tests/swarm/test_limits.py::test_an_open_limit_stands_first_in_what_a_new_master_of_the_seat_reads"
+    "tests/swarm/test_limits.py::test_an_open_limit_stands_first_in_what_a_new_master_of_the_seat_reads",
+    "tests/swarm/test_limit_expert.py::test_an_expert_started_on_his_order_is_named_on_its_limit_early_or_late",
+    "tests/swarm/test_limit_expert.py::test_only_a_mission_that_quotes_his_words_or_names_the_limit_is_on_it",
+    "tests/swarm/test_limit_expert.py::test_an_expert_started_before_he_gave_the_order_is_not_on_it",
+    "tests/swarm/test_limit_expert.py::test_a_stopped_expert_leaves_the_limit_and_the_next_one_takes_it",
+    "tests/swarm/test_limit_expert.py::test_the_status_names_the_running_expert_on_a_limit_marked_before_limits_kept_a_name",
+    "tests/swarm/test_limit_expert.py::test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_the_deadline",
+    "tests/swarm/test_limit_expert.py::test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline",
+    "tests/swarm/test_limit_expert.py::test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts"
   ]
 }
