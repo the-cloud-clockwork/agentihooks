@@ -25,7 +25,7 @@ def grading(lab: Callable[..., Run]) -> Run:
 
 
 def printed(capsys: pytest.CaptureFixture[str]) -> list[str]:
-    return [row for row in capsys.readouterr().err.splitlines() if row.startswith("keep of ")]
+    return [row for row in capsys.readouterr().out.splitlines() if row.startswith("keep of ")]
 
 
 def lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
