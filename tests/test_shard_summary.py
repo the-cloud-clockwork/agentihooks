@@ -1,4 +1,6 @@
 import json
+from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
@@ -10,7 +12,9 @@ COLLECTED = ["t.py::a", "t.py::b", "t.py::c", "t.py::d", "t.py::e", "t.py::f"]
 PLAN = ["t.py::c", "t.py::d", "t.py::e", "t.py::f", "gone.py::x"]
 
 
-def _summary(tmp_path, *shards, plan=PLAN, flakes=()):
+def _summary(
+    tmp_path: Path, *shards: list[str], plan: list[str] | None = PLAN, flakes: Sequence[dict[str, str]] = ()
+) -> list[str]:
     durations = []
     for index, nodeids in enumerate(shards, 1):
         path = tmp_path / f"durations-3.12-{index}" / "durations.json"
