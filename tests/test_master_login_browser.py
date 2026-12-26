@@ -38,6 +38,10 @@ AUTHORIZE = "<h1>Claude Code would like to connect</h1><p>Logged in as {}</p><bu
 CAPTCHA = "<h1>One more step</h1><p>captcha: confirm that you are human</p>"
 SIGN_IN = "<h1>Welcome back</h1><input name=email><input type=password>"
 DONE = "<h1>You are all set</h1>"
+WITH_GOOGLE = "<h1>Sign in</h1><button opens={}>Continue with Google</button><input name=email>"
+CHOOSE = f"<h1>Choose an account</h1><li>my.{EMAIL}</li><li>other@example.com Signed out</li><li>{EMAIL}</li>"
+CONFIRM = "<h1>You are signing in to Claude</h1><p>{}</p><button>Continue to Claude</button>"
+CHOSEN = ["/google/start", "/google/choose"]
 
 STAND_IN = r"""#!{python}
 import json, os, re, subprocess, sys, urllib.error, urllib.request
@@ -59,24 +63,80 @@ def say(event):
     print(json.dumps(event), flush=True)
 
 
-def call(tool, failed=False):
+def call(tool, failed=False, **given):
     global calls
     calls += 1
-    block = dict(type="tool_use", id=str(calls), name="mcp__" + name + "__" + tool, input=dict())
+    block = dict(type="tool_use", id=str(calls), name="mcp__" + name + "__" + tool, input=given)
     say(dict(type="assistant", message=dict(content=[block])))
     result = dict(type="tool_result", tool_use_id=str(calls), content="### Page", is_error=failed)
     say(dict(type="user", message=dict(content=[result])))
 
 
 def answer(page, account=""):
-    call("browser_tabs")
+    assert page in json.loads(args[args.index("--json-schema") + 1])["properties"]["page"]["enum"]
+    call("browser_tabs", action="close")
     say(dict(type="result", structured_output=dict(page=page, account=account)))
     raise SystemExit(0)
+
+
+def look(address):
+    text = urllib.request.urlopen(address).read().decode()
+    call("browser_snapshot")
+    return text
+
+
+def press(address):
+    urllib.request.urlopen(address, data=b"").read()
+    call("browser_click")
+
+
+def choose(text):
+    listed = dict(re.findall(r"<li>(\S+?)( Signed out)?</li>", text))
+    if mode != "picks another account":
+        if wanted not in listed:
+            answer("other_account")
+        if listed[wanted]:
+            answer("sign_in")
+    press(google + "/choose")
+
+
+def confirm(text):
+    if wanted not in text:
+        answer("other_account")
+    press(google + "/confirm")
+
+
+def through_google(text):
+    if "Continue with Google" not in asked:
+        answer("sign_in")
+    press(google + "/start")
+    window = "opens=window" in text
+    if window:
+        call("browser_tabs", action="list")
+        call("browser_tabs", action="select", index=1)
+    while "Back to Claude" not in (text := look(google)):
+        if "captcha" in text:
+            answer("captcha")
+        if re.search("password|code|phone", text):
+            answer("sign_in")
+        if "Choose an account" in text:
+            choose(text)
+        elif "Continue to Claude" in text:
+            confirm(text)
+        else:
+            answer("other")
+    if window:
+        call("browser_tabs", action="select", index=0)
+    text = look(link)
+    if "Continue with Google" in text:
+        answer("sign_in")
+    return text
 
 
 say(dict(type="system", subtype="init", mcp_servers=[dict(name=name, status="connected")]))
 link = re.search(r"http://\S+", asked).group(0)
 wanted = re.search(r"[\w.]+@[\w.]+\w", asked).group(0)
+google = link.partition("/oauth/")[0] + "/google"
 try:
     text = urllib.request.urlopen(link).read().decode()
 except urllib.error.URLError:
@@ -89,15 +149,17 @@ if "captcha" in text:
     answer("captcha")
 if "password" in text:
     answer("sign_in")
+if "Continue with Google" in text:
+    text = through_google(text)
 shown = re.search(r"Logged in as (\S+?)<", text)
 account = shown.group(1) if shown else ""
 if mode == "claims a click":
     answer("authorized", account)
 if account != wanted and mode != "clicks anyway":
     answer("authorize", account)
-if mode == "click fails":
+if mode in ("click fails", "claims a failed click"):
     call("browser_click", failed=True)
-    answer("authorize", account)
+    answer("authorize" if mode == "click fails" else "authorized", account)
 after = urllib.request.urlopen(link, data=b"").read().decode()
 call("browser_click")
 answer("captcha" if "captcha" in after else "authorized", account)
@@ -147,8 +209,16 @@ def page(tmp_path: Path) -> Iterator[Callable[..., Page]]:
     opened: list[ThreadingHTTPServer] = []
     release = threading.Event()
 
-    def imitate(shown: str, after: str = DONE, *, hangs: bool = False) -> Page:
+    def imitate(
+        shown: str, after: str = DONE, *, hangs: bool = False, google: tuple[str, ...] = (), then: str = ""
+    ) -> Page:
         clicks: list[str] = []
+
+        def current(path: str) -> str:
+            passed = sum(click in ("/google/choose", "/google/confirm") for click in clicks)
+            if path.startswith("/google"):
+                return (*google, "Back to Claude")[passed]
+            return then if google and passed == len(google) else shown
 
         class Imitated(BaseHTTPRequestHandler):
             def answer(self, body: str) -> None:
@@ -159,7 +229,7 @@ def page(tmp_path: Path) -> Iterator[Callable[..., Page]]:
                 self.wfile.write(body.encode())
 
             def do_GET(self) -> None:
-                self.answer(shown)
+                self.answer(current(self.path))
 
             def do_POST(self) -> None:
                 clicks.append(self.path)
@@ -244,6 +314,111 @@ def test_without_a_click_that_worked_there_is_no_success(environ: Environ, page:
     shown = page(AUTHORIZE.format(EMAIL))
     assert browser.authorize(shown.link, ACCOUNT, environ) == "timeout"
     assert shown.clicks == []
+
+
+@pytest.mark.feature("master-login-browser-click")
+@pytest.mark.parametrize("opens", ["page", "window"])
+def test_a_sign_in_page_goes_on_through_the_google_account_of_the_slot(
+    environ: Environ, page: Imitate, opens: str
+) -> None:
+    google = (CHOOSE, CONFIRM.format(EMAIL))
+    shown = page(WITH_GOOGLE.format(opens), google=google, then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
+    *before, authorized = shown.clicks
+    assert before == [*CHOSEN, "/google/confirm"]
+    assert authorized.startswith("/oauth/authorize")
+
+
+@pytest.mark.feature("master-login-browser-click")
+@pytest.mark.parametrize(
+    ("asks", "outcome"),
+    [
+        ("<h1>Welcome</h1><input type=password>", "signed_out"),
+        ("<h1>2-Step Verification</h1><p>Enter the code of your app</p>", "signed_out"),
+        ("<h1>Verify it is you</h1><p>Enter the code we sent</p>", "signed_out"),
+        ("<h1>Check your phone</h1>", "signed_out"),
+        (CAPTCHA, "captcha"),
+        ("<h1>Something went wrong</h1>", "timeout"),
+    ],
+)
+@pytest.mark.parametrize("opens", ["page", "window"])
+@pytest.mark.parametrize("chosen", [False, True])
+def test_whatever_google_asks_for_ends_the_try(
+    environ: Environ, page: Imitate, asks: str, outcome: str, opens: str, chosen: bool
+) -> None:
+    google = (CHOOSE, asks) if chosen else (asks,)
+    shown = page(WITH_GOOGLE.format(opens), google=google, then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == outcome
+    assert shown.clicks == (CHOSEN if chosen else CHOSEN[:1])
+
+
+@pytest.mark.feature("master-login-browser-click")
+@pytest.mark.parametrize(
+    ("listed", "outcome"),
+    [
+        (f"<li>{EMAIL} Signed out</li>", "signed_out"),
+        (f"<li>my.{EMAIL}</li><li>other@example.com</li>", "wrong_account"),
+        ("<p>Use another account</p>", "wrong_account"),
+    ],
+)
+def test_only_the_signed_in_google_account_of_the_slot_is_picked(
+    environ: Environ, page: Imitate, listed: str, outcome: str
+) -> None:
+    google = (f"<h1>Choose an account</h1>{listed}",)
+    shown = page(WITH_GOOGLE.format("page"), google=google, then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == outcome
+    assert shown.clicks == CHOSEN[:1]
+
+
+@pytest.mark.feature("master-login-browser-click")
+def test_the_question_of_google_for_another_account_is_not_confirmed(environ: Environ, page: Imitate) -> None:
+    google = (CONFIRM.format("other@example.com"),)
+    shown = page(WITH_GOOGLE.format("page"), google=google, then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
+    assert shown.clicks == CHOSEN[:1]
+
+
+@pytest.mark.feature("master-login-browser-click")
+def test_code_refuses_another_google_account_that_the_session_picked(environ: Environ, page: Imitate) -> None:
+    environ["STAND_IN"] = "picks another account"
+    shown = page(WITH_GOOGLE.format("page"), google=(CHOOSE,), then=AUTHORIZE.format("other@example.com"))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
+    assert shown.clicks == CHOSEN
+
+
+@pytest.mark.feature("master-login-browser-click")
+def test_a_sign_in_page_after_google_is_signed_out_and_google_is_not_asked_again(
+    environ: Environ, page: Imitate
+) -> None:
+    again = WITH_GOOGLE.format("page")
+    shown = page(again, google=(CHOOSE,), then=again)
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "signed_out"
+    assert shown.clicks == CHOSEN
+
+
+@pytest.mark.feature("master-login-browser-click")
+def test_a_click_on_the_way_through_google_is_no_authorization(environ: Environ, page: Imitate) -> None:
+    environ["STAND_IN"] = "claims a failed click"
+    shown = page(WITH_GOOGLE.format("page"), google=(CHOOSE,), then=AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "timeout"
+    assert shown.clicks == CHOSEN
+
+
+@pytest.mark.feature("master-login-browser-click")
+def test_the_session_is_told_where_the_way_through_google_ends(environ: Environ, page: Imitate) -> None:
+    shown = page(AUTHORIZE.format(EMAIL))
+    browser.authorize(shown.link, ACCOUNT, environ)
+    session = shown.session()
+    told = " ".join(session["asked"].split())
+    for limit in (
+        f"whose address is exactly {EMAIL}",
+        "Never click the entry that uses, adds or removes an account.",
+        "a password, a passkey, a code, a phone or any other proof of who you are: click nothing.",
+        "close each tab and window you opened, and no other",
+    ):
+        assert limit in told
+    role = " ".join(session["args"])
+    assert "You type nothing, solve no CAPTCHA, never sign out, never add or switch a Google account" in role
 
 
 @pytest.mark.feature("master-login-browser-click")

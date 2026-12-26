@@ -18,6 +18,9 @@ PAGES = {
     "own": (f"Logged in as {EMAIL}", "success"),
     "other": ("Logged in as other@example.com", "wrong_account"),
     "captcha": ("captcha", "captcha"),
+    "google": (f"Continue with Google as {EMAIL}", "success"),
+    "google-other": ("Continue with Google as other@example.com", "wrong_account"),
+    "google-stuck": (f"Continue with Google but stuck as {EMAIL}", "timeout"),
 }
 SESSION = r"""#!{python}
 import json, re, sys, urllib.request
@@ -29,20 +32,27 @@ text = urllib.request.urlopen(re.search(r"http://\S+", asked).group(0)).read().d
 Path(server["args"][-1], "page.yml").write_text(text)
 with open({log!r}, "a") as log:
     print(json.dumps([" ".join(args), server["args"][-1]]), file=log)
-captcha = text == "captcha"
-for number, tool in enumerate(["browser_navigate"] if captcha else ["browser_navigate", "browser_click"]):
-    used = dict(type="tool_use", id=str(number), name="mcp__" + name + "__" + tool)
-    result = dict(type="tool_result", tool_use_id=str(number))
+page, clicks = "authorized", [False]
+if text == "captcha":
+    page, clicks = "captcha", []
+elif "Google" in text and "Continue with Google" not in asked:
+    page, clicks = "sign_in", []
+elif "Google as other" in text:
+    page = "other_account"
+elif "Google" in text:
+    clicks = [False, "stuck" in text]
+for number, (tool, failed) in enumerate([("navigate", False), *(("click", failed) for failed in clicks)]):
+    used = dict(type="tool_use", id=str(number), name="mcp__" + name + "__browser_" + tool)
+    result = dict(type="tool_result", tool_use_id=str(number), is_error=failed)
     print(json.dumps(dict(type="assistant", message=dict(content=[used]))))
     print(json.dumps(dict(type="user", message=dict(content=[result]))))
-page = "captcha" if captcha else "authorized"
 print(json.dumps(dict(type="result", structured_output=dict(page=page, account=text.split()[-1]))))
 """
 
 
 def clicked() -> bool:
-    """Whether the page of the account is a success, another account and a captcha are not, and no try left its link in
-    an argument or its page snapshots on disk."""
+    """Whether the page of the account is a success, through Google as well, another account, a captcha and a failed
+    click after Google are not, and no try left its link in an argument or its page snapshots on disk."""
     from hooks.context import profile_chain
     from scripts import master_login_browser
     from scripts.headless import claude
