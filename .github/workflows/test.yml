@@ -1,5 +1,5 @@
 name: Tests
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && (inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || format('Tests since {0}', inputs.base)) || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.actor != 'tcc-main-ci[bot]' && 'Skipped, since only CI starts a gate on dev. Rerun Start the gate in the Dev push run of the commit' || github.event_name == 'workflow_dispatch' && inputs.base && (inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || format('Tests since {0}', inputs.base)) || '' }}
 
 on:
   merge_group:
