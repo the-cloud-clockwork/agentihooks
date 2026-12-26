@@ -23,6 +23,7 @@
     "tests/test_master_login_renewal.py::test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts",
     "tests/test_master_login_renewal.py::test_a_terminal_whose_output_goes_to_a_file_shows_no_link",
     "tests/test_master_login_renewal.py::test_a_slot_that_could_not_take_the_stored_login_says_so",
-    "tests/test_master_login_renewal.py::test_the_slot_in_use_is_renewed_when_none_is_named"
+    "tests/test_master_login_renewal.py::test_the_slot_in_use_is_renewed_when_none_is_named",
+    "tests/test_master_login_renewal.py::test_the_registered_check_fails_once_a_part_of_the_renewal_is_gone"
   ]
 }
