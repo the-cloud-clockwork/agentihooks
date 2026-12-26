@@ -9,10 +9,11 @@ from scripts import ci_runner_classes
 from scripts.feature_checks import hosted_jobs_exist, pages_from_home
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hosted-jobs-still-exist")]
+pytestmark = pytest.mark.unit
 DELETED = "release.yml/release"
 
 
+@pytest.mark.feature("hosted-jobs-still-exist")
 def test_the_live_check_is_registered_and_fails_once_the_list_names_a_deleted_workflow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -23,6 +24,7 @@ def test_the_live_check_is_registered_and_fails_once_the_list_names_a_deleted_wo
     assert not check()
 
 
+@pytest.mark.feature("hosted-jobs-still-exist")
 def test_a_package_without_the_table_is_judged_by_the_one_on_dev(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
