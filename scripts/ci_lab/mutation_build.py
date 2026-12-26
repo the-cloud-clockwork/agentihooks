@@ -230,9 +230,14 @@ class Builds:
     not begun never runs."""
 
     def __init__(
-        self, beside: bool = False, clock: Callable[[], float] = time.monotonic, kept_s: float = KEPT_S
+        self,
+        beside: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+        kept_s: float = KEPT_S,
+        walks: Path | None = None,
     ) -> None:
         self.beside = beside
+        self.walks = walks
         self.clock = clock
         self.kept_s = kept_s
         self.pool = ThreadPoolExecutor(1)
