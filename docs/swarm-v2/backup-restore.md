@@ -79,7 +79,11 @@ Other streams on the server are left out. Capture uses `streams_info`, `consumer
 creates no consumer and never drains a work queue. Stream and consumer listings are read page by page until a page
 adds no new name, and each stream is read for at most the message count its listing reported.
 
-A capture by names calls `stream_info` and `get_msg` for those streams only, so it records no consumer. It reads each
+A capture by names records no consumer. It reads each stream through one short lived reader that sends every message,
+at most 32 MiB ahead of what was confirmed, and then asks the stream's leader for single messages until it holds no
+newer one. A login that may not make a reader, and a stream that drops what was read, get `get_msg` for every
+message, and so does the rest of a stream whose reader stays silent `TRIES` times in a row.
+The records pass through a file and are stored chunk by chunk, so memory never holds the stream. The capture reads each
 stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A read the
 server does not answer in time is asked again, `TRIES` times in all. A named stream that does not exist is refused.
 `tell` is called with each step and its stream before the step starts. `agentihooks bus-backup` runs this mode against an
@@ -87,7 +91,7 @@ object store and drills every copy; see `docs/reference/cli-commands.md`.
 
 The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
 durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
-archive digests of its `chunks` (at most 512 messages each, holding subject, sequence, headers and base64 data).
+archive digests of its `chunks` (at most 4096 messages or about 16 MiB of data each, 512 messages in older copies, holding subject, sequence, headers and base64 data).
 KV streams also record `keys`, the live keys after delete and purge markers. `buckets` maps each bucket name to its
 stream, `keys` and `last_revision`. Chunks keep every header as stored, `Nats-Msg-Id` and `KV-Operation` included.
 Restore republishes them without the `Nats-Expected-*` publish conditions, and the digest leaves those out too,
@@ -109,6 +113,15 @@ created before the first message so the server keeps what they had not acknowled
 | `verified` | every stream matches the manifest in counts, sequences, digest, consumers and live keys |
 | `partial` | some streams match; `lost` names each stream that does not and the facts that differ |
 | `failed` | no stream matches, or the restore stopped (a missing or altered chunk, a shifted sequence, a server refusal) |
+
+### The inbox of a swarm
+
+The stream `AGENTIHOOKS-<swarm in hex>-h-<hash of STATE_inbox>` holds each message once and a mark for each one a seat
+took. Messages reach a seat through the swarm's event stream, which is in no copy, so a restored inbox sends nothing by
+itself. A message that is sent again under its own id after the restore, as the sender's side does for one still open, is
+dropped when its mark says it was taken before the copy, and is delivered when it was not. So nothing that was taken,
+answered or closed after it was taken before the copy comes again. What was taken after the copy was made has no mark in
+it and can come a second time if it is still open.
 
 ## Restore drill in the chaos harness
 
@@ -167,7 +180,7 @@ scratch swarm with a real store.
   and messages removed from the source during the read are absent from the set as they are from the source.
 - A JetStream restore recreates durable consumers from their configs only: their delivered and acknowledged
   positions cannot be set through the API, so a restored consumer redelivers the messages its stream retains.
-- A JetStream restore stops when two messages of one stream share a `Nats-Msg-Id` published more than a duplicate
-  window apart, because the server would drop the second inside the restore's window.
+- A restore waits about a third of a second before a message whose `Nats-Msg-Id` it published just before, because the
+  server would drop the second one. A stream that repeats many ids at short distance restores slowly.
 - Filling a sequence gap costs one filler message per missing sequence, so a bucket with a short history and many
   updates takes longer to restore than its size suggests.
