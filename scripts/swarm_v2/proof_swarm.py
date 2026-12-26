@@ -218,7 +218,11 @@ def _repo(environ: Mapping[str, str]) -> str:
 
 
 def _call(action: Callable, *args: object):
+    """What ``action`` answers; its refusal or lost connection becomes a SwarmError. An exit without a text is a stop
+    order, never the ledger's answer, and is raised again untouched."""
     try:
         return action(*args)
     except (SystemExit, OSError) as error:
+        if isinstance(error, SystemExit) and not isinstance(error.code, str):
+            raise
         raise SwarmError(f"the proof ledger route failed: {error}") from None

@@ -187,7 +187,8 @@ def event_slugs(store: RedisStore) -> list[str]:
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
     """The executions whose exit can still change something: every live one, then the archived one of each agent that
     still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back. A
-    ledger that does not answer or refuses leaves the archived ones out, which skipped then says with the reason.
+    ledger that does not answer or refuses leaves the archived ones out, which skipped then says with the reason. An
+    exit without a text is a stop order, never the ledger's answer, and is raised again untouched.
 
     Of an agent with several archived executions only the newest is looked at, because the index of archived names holds
     no other. An older one whose exit was left half done is never settled here; the controller's tick opens its task
@@ -198,6 +199,8 @@ def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str
     try:
         rows: list[dict[str, Any]] = ledger.tasks_where(slug, states=HOLDING, fields=("id", "claimed_by"))
     except (OSError, SwarmError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
         skipped[slug] = f"{type(exc).__name__}: {exc}"
         return
     holders = {row["claimed_by"] for row in rows if row.get("claimed_by")} - {agent.name for agent in live}
