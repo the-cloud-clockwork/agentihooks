@@ -22,6 +22,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm.lost_runner import home as _agentihooks_home
 from scripts.tick import pool
 from scripts.tick.adapters import github as _github
@@ -98,9 +99,7 @@ def job_log(endpoint: str, fetch: Callable[[], str]) -> str:
         except FileNotFoundError:
             pass
         found = fetch()
-        staged = entry.with_name(f"{entry.name}.{os.getpid()}")
-        staged.write_text(found)
-        staged.replace(entry)
+        atomic_write(entry, found.encode(), 0o644)
         return found
 
 
@@ -171,9 +170,7 @@ def conditional_pages(caller: str, endpoint: str, fetch: Callable) -> list[dict]
 def _write(path, body):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        staged = path.with_name(f"{path.name}.{os.getpid()}")
-        staged.write_text(json.dumps(body))
-        staged.replace(path)
+        atomic_write(path, json.dumps(body).encode(), 0o644)
     except OSError:
         pass
 

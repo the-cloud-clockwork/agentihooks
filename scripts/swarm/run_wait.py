@@ -2,13 +2,13 @@
 behind one shared rate limit backoff."""
 
 import json
-import os
 import re
 import subprocess
 from datetime import datetime, timezone
 from typing import Any
 
 from scripts import ci_jobs
+from scripts.aicode_tokens import atomic_write
 from scripts.swarm import github_reads, stack
 from scripts.swarm.lost_runner import home as _backoff_home
 from scripts.tick.deadline import Deadline
@@ -136,9 +136,7 @@ def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     home = _backoff_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
-        staged = home / f"github-backoff.json.{os.getpid()}"
-        staged.write_text(json.dumps({"until": until}))
-        staged.replace(home / "github-backoff.json")
+        atomic_write(home / "github-backoff.json", json.dumps({"until": until}).encode(), 0o644)
     except OSError:
         pass
     _record({"at": now, "endpoint": endpoint, "until": until})
