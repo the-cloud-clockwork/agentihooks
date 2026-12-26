@@ -5,6 +5,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.test_ci_hosted_lanes import _evaluate
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 PREPARE = "Let bubblewrap create user and network namespaces"
@@ -164,3 +166,27 @@ def test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test(
         "tests/ci_lab/test_run_tests.py",
     ]
     assert (tmp_path / "lab-sandbox.log").read_text() == output
+
+
+@pytest.mark.feature("lab-sandbox-daily")
+def test_the_lab_sandbox_tests_run_once_a_day_and_nothing_waits_for_them() -> None:
+    daily = workflow("lab-sandbox")
+    assert set(daily[True]) == {"schedule", "workflow_dispatch"}
+    [entry] = daily[True]["schedule"]
+    minute, hour, *days = entry["cron"].split()
+    assert minute.isdecimal() and hour.isdecimal()
+    assert days == ["*", "*", "*"]
+    assert daily["permissions"] == {"contents": "read"}
+
+
+@pytest.mark.feature("lab-sandbox-daily")
+@pytest.mark.parametrize(("event", "ref"), [("schedule", "refs/heads/dev"), ("workflow_dispatch", "own-commit")])
+def test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev(event: str, ref: str) -> None:
+    [job] = workflow("lab-sandbox")["jobs"].values()
+    checkout, *steps = job["steps"]
+    kept, *expected = workflow("writer-lock")["jobs"]["lab-sandbox"]["steps"]
+    assert steps == expected
+    assert job["runs-on"] == "ubuntu-latest"
+    assert "if" not in job
+    assert _evaluate(checkout["with"]["ref"], event_name=event, sha="own-commit") == ref
+    assert {**checkout, "with": {**checkout["with"], "ref": kept["with"]["ref"]}} == kept
