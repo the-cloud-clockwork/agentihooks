@@ -356,12 +356,20 @@ def test_a_worker_keeps_single_check_reads_and_other_loops(worker: object, tool:
 
 JOB_IDS = "gh api repos/o/r/actions/runs/7/jobs --jq '.jobs[].id'"
 JOB_PASS = "while read id; do gh api repos/o/r/check-runs/$id/annotations; done"
+REFUSED_PASS = (
+    "gh run view 51877123183 --json jobs --jq '.jobs[]|select(.conclusion==\"success\")|.databaseId' | while read -r j; "
+    'do gh api "repos/the-cloud-clockwork/agentihooks/check-runs/$j/annotations" '
+    "--jq '.[]|[.annotation_level,.title,.path,.message[0:250]]|@tsv'; done"
+)
 
 
 @pytest.mark.feature("swarm-worker-check-polling-refused")
 @pytest.mark.parametrize(
     "command",
     [
+        REFUSED_PASS,
+        f"agentihooks msg close ab12 done; {REFUSED_PASS}; echo read >> proof.md; agentihooks swarm rig wait --on checks "
+        "https://github.com/o/r/actions/runs/7 --reason 'the proofs run' | tail -1 | cut -c1-200",
         f"{JOB_IDS} | {JOB_PASS}",
         f"for id in $({JOB_IDS}); do gh api repos/o/r/check-runs/$id/annotations; done",
         f'{JOB_IDS} | while read -r id; do\n  gh run view --job "$id" --json status\ndone',
