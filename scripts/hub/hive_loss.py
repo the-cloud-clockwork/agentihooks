@@ -7,7 +7,7 @@ from typing import Any
 
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.envelope import Envelope
-from scripts.hive import execution_events, master_notice, pod_identity, presence
+from scripts.hive import execution_events, master_notice, pod_identity, pod_owner, presence
 from scripts.hub import lease
 from scripts.hub.reconciler import event_slugs
 from scripts.hub.registry import Reactor
@@ -68,9 +68,10 @@ class HiveLoss:
                 break
             lost = self._lost(swarm, hive, pod, now)
             if lost or prune:
-                settled, exits = self._settle(starts, bool(lost), now)
+                reason = "" if lost and lost != hive and self._replaced(hive) else REASON
+                settled, exits = self._settle(starts, bool(lost), now, reason)
                 done += settled
-                if exits:
+                if exits and reason:
                     losses[swarm, lost] += exits
         else:
             if prune:
@@ -99,6 +100,11 @@ class HiveLoss:
             return ""
         return f"{hive} pod {pod}" if now - self._quiet.setdefault((swarm, hive, pod), now) >= GAP_MS else ""
 
+    def _replaced(self, hive: str) -> bool:
+        """Whether a quiet pod of the beating hive left its one place to a new pod, which can resume its agents: their
+        exit then names no reason, since the hub orders no resume for one that does."""
+        return self._store is not None and pod_owner.one_place(self._store.redis, hive)
+
     def _observe(self, now: int, watching: bool) -> None:
         """Record since when each swarm has been on the events engine, keeping the last record when the store fails."""
         if not watching:
@@ -118,7 +124,9 @@ class HiveLoss:
         since = (self._entered or {}).get(swarm)
         return since is not None and now - max(self._watching, since) >= presence.TTL_MS
 
-    def _settle(self, starts: list[tuple[str, Envelope]], lost: bool, now: int) -> tuple[list[str], list[Envelope]]:
+    def _settle(
+        self, starts: list[tuple[str, Envelope]], lost: bool, now: int, reason: str
+    ) -> tuple[list[str], list[Envelope]]:
         done: list[str] = []
         exits: list[Envelope] = []
         for key, start in starts:
@@ -134,7 +142,7 @@ class HiveLoss:
                     type="execution.exited",
                     time=now,
                     cause=start.id,
-                    data={**start.data, "reason": REASON},
+                    data={**start.data, **({"reason": reason} if reason else {})},
                 )
                 self._emit(self._bus, exited)
                 exits.append(exited)
