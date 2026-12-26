@@ -1,0 +1,15 @@
+{
+  "id": "lab-completed-checks-beside-the-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3180",
+  "behaviour": "The CI lab scheduler records completed checks on a thread beside its pass, so they do not hold the first look at a new commit; a passed gate check still names its commit in the pass that reads it, intake stops fetching while 300 checks wait, and a check is acknowledged only once it is recorded.",
+  "seam": "scripts.ci_lab.inbox.BusInbox and Scheduler.tick over a bus whose completed checks are slow to record",
+  "tests": [
+    "tests/ci_lab/test_checks_beside.py::test_a_new_commit_behind_slow_check_records_is_taken_in_and_graded_once",
+    "tests/ci_lab/test_checks_beside.py::test_a_passed_gate_check_still_names_its_commit_in_the_pass_that_reads_it",
+    "tests/ci_lab/test_checks_beside.py::test_intake_stops_fetching_while_too_many_checks_wait_and_the_next_pass_reads_on",
+    "tests/ci_lab/test_checks_beside.py::test_a_check_whose_record_fails_stays_unacknowledged_and_the_next_one_is_recorded",
+    "tests/ci_lab/test_checks_beside.py::test_an_unreadable_check_is_ended_beside_the_pass",
+    "tests/ci_lab/test_checks_beside.py::test_an_inbox_not_set_beside_records_in_the_pass"
+  ]
+}
