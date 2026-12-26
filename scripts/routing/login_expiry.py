@@ -18,6 +18,11 @@ WARN_MS = 3 * 24 * 3600 * 1000
 WARNING = "expiry-warning.json"
 CHECK = "login-check.json"
 DATE = "%Y-%m-%d %H:%M UTC"
+REFUSED = (
+    "Master login slot {number} ({account}), login {marked}: the service refused its renewal key, so nothing renews "
+    "it any more and it ends with its access. Sign it in again with agentihooks claude login --master --renew --slot "
+    "{number}."
+)
 
 
 def _slot(environ: Mapping[str, str]) -> int | None:
@@ -72,22 +77,34 @@ def _told(path: Path, key: str) -> list[str]:
     return [str(slug) for slug in cast("list[object]", told)] if record.get("key") == key and told else []
 
 
-def _send(text: str, key: str, slug: str) -> bool:
+def _deliver(slug: str, item: str, ref: str, text: str, what: str) -> bool:
     from scripts.swarm_v2 import front_door
     from scripts.swarm_v2.masters_channel import SWARM
 
-    host = socket.gethostname()
-    item = "login-warning-" + hashlib.sha256(repr((host, slug, key)).encode()).hexdigest()
     seat = front_door.seat(slug)
     try:
         inbox = store.connect(os.environ)
-        inbox.send(SWARM, seat, text, ref=f"inbox-escalation:login-warning:{host}:{key}", item_id=item)
+        inbox.send(SWARM, seat, text, ref=ref, item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
-        print(f"[agenti] master login warning not delivered to {slug}: {exc}", file=sys.stderr)
+        print(f"[agenti] master login {what} not delivered to {slug}: {exc}", file=sys.stderr)
         return False
     return True
+
+
+def _send(text: str, key: str, slug: str) -> bool:
+    host = socket.gethostname()
+    item = "login-warning-" + hashlib.sha256(repr((host, slug, key)).encode()).hexdigest()
+    return _deliver(slug, item, f"inbox-escalation:login-warning:{host}:{key}", text, "warning")
+
+
+def refused(slug: str, number: int, account: str, marked: str) -> bool:
+    """Leave one item at the front door seat of ``slug`` for the login ``marked`` of slot ``number`` whose renewal
+    key the service refused. Its id is fixed by swarm, slot and login, so every machine and pass sends the same one."""
+    item = "login-refused-" + hashlib.sha256(repr((slug, number, marked)).encode()).hexdigest()
+    text = REFUSED.format(number=number, account=account, marked=marked)
+    return _deliver(slug, item, f"inbox-escalation:login-refused:{number}:{marked}", text, "refusal")
 
 
 def _date(expires: int | None) -> str:

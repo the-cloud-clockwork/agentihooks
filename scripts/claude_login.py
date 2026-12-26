@@ -331,7 +331,7 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     account = login.login_account(number) or "unknown"
     mode = READ_ONLY if read else ""
     print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
-    return int(found in (login.FAILED, login.OTHER, login.UNREAD))
+    return int(found in (login.UNPUBLISHED, login.OTHER, login.UNREAD))
 
 
 def renewing(number: int | None, environ: Mapping[str, str], console: Console) -> int:

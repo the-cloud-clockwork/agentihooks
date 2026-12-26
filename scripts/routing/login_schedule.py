@@ -62,14 +62,18 @@ def fire(event: dict[str, object], delivery_id: str, state: "StateStore") -> Non
         )
 
 
-def main() -> int:
+def running() -> list[str]:
+    """The swarms that are no proof swarm and have not ended."""
     from scripts.swarm.naming import PROOF_RE
     from scripts.swarm.seat_crons import ENDED
 
     swarms = store.connect()  # pyright: ignore[reportUnknownMemberType]
     known: list[str] = swarms.slugs()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    running = [slug for slug in known if not PROOF_RE.fullmatch(slug) and swarms.config(slug).state not in ENDED]
-    login_expiry.warn_ahead(running)
+    return [slug for slug in known if not PROOF_RE.fullmatch(slug) and swarms.config(slug).state not in ENDED]
+
+
+def main() -> int:
+    login_expiry.warn_ahead(running())
     return 0
 
 

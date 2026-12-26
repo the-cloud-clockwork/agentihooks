@@ -266,25 +266,45 @@ is. The `renewer` field is a lease: a machine takes the renewal only where no
 machine holds it, when the record names no renewer or the named renewer is
 silent. A renewer is silent when the access of the stored login ends within two
 minutes, or has ended, and the record still holds that login, though the renewer
-should have renewed it from five minutes before the end. Only a machine with a
-session on the slot takes it over, so a workstation that is off hands the renewal
-to the machine that still runs masters, one holder at a time; when the first
-machine is back it takes the login without the renewal key and renews nothing.
+should have renewed it from five minutes before the end. So a workstation that
+is off hands the renewal to the other machine, one holder at a time; when the
+first machine is back it takes the login without the renewal key and renews
+nothing.
+
+The record carries two more fields beside the renewer. `asked` is the time its
+renewer last sent the renewal key: every request starts with one check-and-set
+write that sets it, and for 90 seconds after it nobody takes the renewal or
+sends the key again, not the renewer either. Two machines that want one slot in
+the same second send its key once. `refused` is the digest of a login whose
+renewal key the service refused: no machine sends that key or takes its renewal
+again, and a new sign in, which is another login, clears the mark by itself.
+
+A hive in a cluster pod, told by `KUBERNETES_SERVICE_HOST`, never takes the
+renewal and holds every login without its renewal key, though a login file lies
+there. Only a machine outside the cluster renews: the workstation and a member
+machine.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
-a login file on the machine:
+a login file on the machine, whether a session reads the slot or not:
 
 1. It syncs the slot with its record, as the command does.
-2. While a session on the machine reads the slot, it takes a renewal no machine
-   holds, or one whose renewer is silent, and restores the whole login.
-3. As the renewer of a slot in use here, or of the hive's current slot, it lets
-   Claude Code renew a login whose access ends within five minutes: one small
-   request from a folder of its own, `renewal` beside the slot's `claude`
-   folder, under Claude Code's own lock. It then publishes the renewed login,
-   and every other machine takes it at its next pass, before its copy ends.
-4. A renewal that was refused leaves no empty file: the pass takes the stored
-   login again and does not send the refused key a second time; the slot's
-   `renewal-refused.json` names the login by its dates.
+2. Where the stored login is about to end, within five minutes for its renewer
+   and within two for every other machine, it takes the renewal for one request
+   and restores the whole login the record holds. It never sends a login the
+   record does not hold.
+3. It lets Claude Code renew that login: one small request from a folder of its
+   own, `renewal` beside the slot's `claude` folder, under Claude Code's own
+   lock. It then publishes the renewed login, and every other machine takes it
+   at its next pass, before its copy ends.
+4. Refused means the service refused the key, which Claude Code answers by
+   emptying the login file. The pass then marks the login in its record, unless
+   the record holds another login by then, and takes the stored login again. A
+   request that got no answer, through a lost connection, a timeout or a busy
+   service, marks nothing and is sent again after the 90 seconds.
+5. A hive that is no member tells the front door seat of every running swarm of
+   a marked login: one inbox item a swarm, under an id fixed by swarm, slot and
+   login, so two machines and many passes leave one item. It names the slot, the
+   account, the digest and the command that signs the slot in again.
 
 A launch on a slot nobody on the machine holds takes the renewal first when no
 machine holds it, so a slot that lay idle past the end of its access starts on a

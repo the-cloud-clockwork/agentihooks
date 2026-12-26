@@ -2,7 +2,7 @@ rules:
   - id: feature-master-login-one-writer
     languages: [python]
     severity: ERROR
-    message: The OpenBao record of a master claude ai login is written only by publish, renewal and remove of scripts.master_claude_login, and publish compares and writes in one check-and-set update, never a read followed by a merge. A second writer or a blind write brings back the login lost on 26 December 2026.
+    message: The OpenBao record of a master claude ai login is written only by publish, renewal, refuse and remove of scripts.master_claude_login, and publish compares and writes in one check-and-set update, never a read followed by a merge. A second writer or a blind write brings back the login lost on 26 December 2026.
     pattern-either:
       - patterns:
           - pattern-either:
@@ -17,6 +17,9 @@ rules:
                   ...
           - pattern-not-inside: |
               def renewal(...):
+                  ...
+          - pattern-not-inside: |
+              def refuse(...):
                   ...
           - pattern-not-inside: |
               def remove(...):
