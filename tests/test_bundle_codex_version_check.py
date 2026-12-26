@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts import deps_preflight
 from scripts.feature_checks import bundle_codex_version
 from scripts.swarm import fresh_proof
-from tests.test_bundle_rules_guard import loaded_bundle
 
 pytestmark = pytest.mark.unit
 
@@ -25,14 +25,14 @@ HIDES = "any(first < copy for copy in hidden)"
 JUDGED = f"{JUDGE}sys.exit({PINNED} or {HIDES})"
 
 
-def with_codex_check(root: Path, check: str = JUDGED, install: str = INSTALL) -> Path:
-    """Add the codex dependency with these two scripts to the bundle's list."""
+def with_codex_check(monkeypatch: pytest.MonkeyPatch, root: Path, check: str = JUDGED, install: str = INSTALL) -> None:
+    """Add the codex dependency with these two scripts to the bundle's list and declare that list."""
     manifest = root / "deps.json"
     declared = json.loads(manifest.read_text())["deps"] if manifest.is_file() else []
     scripts = {"check": ["python3", "-c", check], "install": ["python3", "-c", install]}
     row = {"id": bundle_codex_version.DEPENDENCY, "kind": "pip", **scripts}
     manifest.write_text(json.dumps({"deps": [*declared, row]}))
-    return root
+    monkeypatch.setattr(deps_preflight, "manifest_path", lambda: manifest)
 
 
 @pytest.mark.feature("bundle-codex-version-checked")
@@ -50,14 +50,15 @@ def with_codex_check(root: Path, check: str = JUDGED, install: str = INSTALL) ->
     ids=["judged", "passes all", "refuses all", "no hidden copy", "no pin", "crashes", "install without a pin"],
 )
 def test_the_check_passes_only_when_an_older_and_a_hiding_codex_are_refused(
-    tmp_path: Path, check: str, install: str, expected: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check: str, install: str, expected: bool
 ) -> None:
-    loaded_bundle(with_codex_check(tmp_path, check, install), None)
+    with_codex_check(monkeypatch, tmp_path, check, install)
     assert fresh_proof.CHECKS[CHECK]() is expected
 
 
 @pytest.mark.feature("bundle-codex-version-checked")
-def test_the_check_fails_without_the_dependency(tmp_path: Path) -> None:
-    loaded_bundle(tmp_path, None)
+def test_the_check_fails_without_the_dependency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with_codex_check(monkeypatch, tmp_path)
+    assert fresh_proof.CHECKS[CHECK]() is True
     (tmp_path / "deps.json").write_text(json.dumps({"deps": []}))
     assert fresh_proof.CHECKS[CHECK]() is False
