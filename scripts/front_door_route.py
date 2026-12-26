@@ -1,12 +1,12 @@
 import argparse
 import json
-import re
 
 FORCED = "--agentihooks-forced"
+SLAVES = ("slave@", "slave-")
 
 
 def check(profile: str, name: str, args: list[str], harness: str = "claude") -> list[str]:
-    if harness != "claude" or profile != "master" or re.fullmatch(r"master 1 · \S+", name) is None:
+    if harness != "claude" or profile != "master" or not name or name.startswith(SLAVES):
         return args
     kept = []
     flags = iter(args)

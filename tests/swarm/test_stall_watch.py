@@ -1219,7 +1219,7 @@ def _answer(swarm: Swarm) -> None:
 
 ENDS: dict[str, Callable[[Swarm], object]] = {
     "moving": lambda swarm: swarm.pulls.update({URL: RUNNING}),
-    "another case": lambda swarm: swarm.pulls.update({URL: RED}),
+    "another case": lambda swarm: swarm.pulls.update({URL: replace(RED, red_at=START + 30 * MINUTE)}),
     "merged": lambda swarm: swarm.pulls.update({URL: replace(GREEN, state="MERGED")}),
     "done": lambda swarm: swarm.ledger.rows["t1"].update(state="done"),
     "no pull request": lambda swarm: swarm.ledger.rows["t1"].update(pr_url=""),
@@ -1321,6 +1321,48 @@ def test_the_fresh_session_check_reads_the_retry_of_the_installed_watchdog(monke
     assert stall_alert_retry.kept()
     monkeypatch.setattr(stall_watch, "_lasting", lambda *_: False)
     assert not stall_alert_retry.kept()
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_new_kind_of_stall_replaces_the_open_alert_of_its_pull_request() -> None:
+    swarm = Swarm(GREEN)
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    [first] = swarm.inbox()
+    swarm.pulls[URL] = replace(RED, red_at=START + 11 * MINUTE)
+    assert swarm.tick(START + 25 * MINUTE) == []
+    [action] = swarm.tick(START + 26 * MINUTE)
+    assert action.startswith("stall: task t1 red with no push for 15 minutes")
+    inbox = InboxStore(swarm.store.redis)
+    closed = inbox.get(first.id)
+    assert (closed.state, closed.reason) == ("done", "done: the stall is now red with no push")
+    [second] = [item for item in swarm.inbox() if item.id != first.id]
+    assert second.state != "done" and second.ref == f"sw:stall:t1:red:{START + 11 * MINUTE}:alert"
+    assert swarm.tick(START + 27 * MINUTE) == [] and len(swarm.inbox()) == 2
+    assert [finding.summary for finding in stall_watch.findings(swarm.store, SLUG)] == [
+        "red with no push for 15 minutes"
+    ]
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_replaced_alert_that_was_refused_is_never_sent_and_the_new_one_escalates_once() -> None:
+    swarm = _refused_escalation()
+    swarm.refusal = ""
+    swarm.pulls[URL] = replace(RED, red_at=START + 30 * MINUTE)
+    swarm.tick(START + 45 * MINUTE)
+    assert swarm.tick(START + 74 * MINUTE) == [] and len(swarm.posted) == 1
+    assert swarm.tick(START + 75 * MINUTE) == ["stall on task t1 unanswered, raised to the operator"]
+    assert swarm.tick(START + 76 * MINUTE) == [] and len(swarm.posted) == 2
+    assert "red with no push" in swarm.posted[1][2]
+
+
+@pytest.mark.feature("stall-alert-new-kind-replaces-open-one")
+def test_a_second_stall_of_the_same_kind_stays_quiet_while_the_first_alert_is_open() -> None:
+    swarm = Swarm(GREEN)
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    swarm.pulls[URL] = replace(GREEN, pushed_at=START + 11 * MINUTE)
+    assert swarm.tick(START + 25 * MINUTE) == [] and len(swarm.inbox()) == 1
 
 
 def test_an_alert_whose_item_is_gone_is_dropped():

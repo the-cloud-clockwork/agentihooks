@@ -103,7 +103,7 @@ def test_front_door_claude_master_keeps_deferred_login_route_and_staged_binding(
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={"master": {}},
+        lanes={"master": {"agent": "claude"}},
         autonomy="delegate",
     )
     name = "master@a1b2c3-0002"

@@ -133,7 +133,7 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
         front = front_door_route.check(environ.get("AGENTIHOOKS_PROFILE", ""), title, [])
-        if front:
+        if front and environ.get("AGENTIHOOKS_AGENT_NAME"):
             child, found, number = _front(environ, Path.cwd())
         elif chosen is None:
             child, found, number = prepare(environ, Path.cwd())

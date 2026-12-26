@@ -8427,8 +8427,9 @@ windows using the same false stop classification before and after the running co
 #### Alerts and escalation
 
 Every case past its limit sends an inbox item from `swarm` to the master seat that owns the task, naming the task,
-case, minutes, pull request, owner and action. A new alert on the same task closes the earlier one as superseded; an
-alert-only case is not repeated while its earlier item is open. An alert still open two limits after it was sent
+case, minutes, pull request, owner and action. When a task changes its kind of stall, the
+alert of the new kind closes the open one once it passes its own limit, so a task never holds two open alerts; an alert of
+the same kind is not repeated while its earlier item is open. An alert still open two limits after it was sent
 goes to the operator's Priorities and to ntfy at `AGENTIHOOKS_STALL_NTFY_URL` (default the Anton alerts topic), with
 `NTFY_USER` and `NTFY_PASS` for basic authentication. An alert ntfy accepts leaves the line
 `stall alert on task <id> accepted` in the log of the tick and is never sent again. A refused one is sent again on every

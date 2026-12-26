@@ -194,7 +194,7 @@ def test_a_front_door_without_a_login_fails_the_live_check_even_with_every_login
     monkeypatch.setattr(terminate_agent, "sessions", lambda: [SimpleNamespace(name="master@rig-1")])
     door = front_door_login.FrontDoor("rig", "master@rig-1", "", "workeratexample_com")
     found = front_door_login.violations([door], front_door_login.ordered(1.0))
-    assert found == ["rig front door master@rig-1 runs on no stored claude ai login"]
+    assert found == ["rig master master@rig-1 runs on no stored claude ai login"]
 
 
 @pytest.mark.feature("master-login-no-token")

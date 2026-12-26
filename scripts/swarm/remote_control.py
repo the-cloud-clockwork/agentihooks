@@ -11,10 +11,8 @@ from scripts.swarm.store import MASTER, RedisStore, connect
 
 FAILURES = "remote-control-failures"
 FLAG = "--remote-control"
-FALLBACK = "fallback auth"
 GATEWAY = "gateway"
 OFF = "flag"
-TOKEN = "subscription token fallback"
 FAILURES_SAID = (
     "Remote Control failed",
     "Remote Control disconnected",
@@ -37,9 +35,7 @@ def name_prefix() -> str:
 def off_reason(route_kind: str, login: bool) -> str:
     if not login:
         return OFF
-    if route_kind == "api":
-        return GATEWAY
-    return "" if route_kind == "interactive" else FALLBACK
+    return "" if route_kind == "interactive" else GATEWAY
 
 
 def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool) -> dict[str, str]:
@@ -51,10 +47,6 @@ def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool) -
     from scripts.swarm_v2 import front_door, masters
 
     return {"state": "on", "detail": masters.title(slug, front_door.seat(slug))}
-
-
-def landed(decided: dict[str, str], placement: str) -> dict[str, str]:
-    return {"state": "off", "detail": TOKEN} if decided.get("state") == "on" and placement == "fallback" else decided
 
 
 def arguments(decided: Mapping) -> list[str]:

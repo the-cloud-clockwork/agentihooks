@@ -63,7 +63,7 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
     [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
     assert "GITHUB_OUTPUT" not in unset["run"]
     assert "select.outputs.source" not in str(jobs)
-    assert "select" in jobs["split"]["needs"]
+    assert "select" in jobs["unit"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
     assert "UNIT_SOURCE" not in jobs["split"]["env"]
     assert any(
@@ -77,10 +77,12 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
 @pytest.mark.parametrize("shard_path", ["split", "unit-selected"])
 def test_each_shard_path_restores_selected_durations_red_on_a_cache_miss(shard_path):
     steps = _workflow()["jobs"][shard_path]["steps"]
-    restore = next(step for step in steps if step.get("name") == "Restore latest dev durations")
-    assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
-    assert restore["with"]["fail-on-cache-miss"] is True
-    assert "needs.select.outputs.key != ''" in restore["if"]
+    restores = [step for step in steps if step.get("name") == "Restore latest dev durations"]
+    assert len(restores) == (shard_path == "unit-selected")
+    for restore in restores:
+        assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
+        assert restore["with"]["fail-on-cache-miss"] is True
+        assert "needs.select.outputs.key != ''" in restore["if"]
     adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
     assert "tests.dev_durations" in adopt["run"]
 
@@ -161,11 +163,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
     )
     assert gate["if"] == "${{ always() }}"
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission"],
-        ["select", "reuse", "admission"],
-        ["test-count", "select", "reuse", "admission"],
-    )
+    assert jobs["split"]["needs"] == ["admission"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
     if "swarm-image" in gate["needs"]:
         assert jobs["swarm-image"]["uses"] == "./.github/workflows/swarm-smoke.yml"

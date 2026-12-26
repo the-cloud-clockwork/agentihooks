@@ -14,10 +14,12 @@ from scripts.swarm_v2.masters import MasterSeats
 from scripts.swarm_v2.runtime.base import LOCAL
 from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 from tests.swarm.test_tick import FakeRuntime
-from tests.test_swarm_v2_deployed_runtime import ACCOUNT, IMAGE, SLUG, Pods, _cs, _environ, _store
+from tests.test_swarm_v2_deployed_runtime import IMAGE, SLUG, Pods, _cs, _environ, _store
 from tests.test_worker_home import inprocess as inprocess
 
 pytestmark = pytest.mark.unit
+
+CODEX_ACCOUNT = "alpha-personal"
 
 
 @pytest.fixture
@@ -44,12 +46,41 @@ def world(tmp_path, monkeypatch):
     yield store, pods, local, start
 
 
+def on_codex(service, pods):
+    pods.keys = (f"AH_CX_TOKEN_{CODEX_ACCOUNT.replace('-', '_')}",)
+    service.runtime.launch.func.__self__.planned_harness = lambda task: "codex"
+
+
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("seat", ["master", "master-2"])
-def test_configured_master_seat_runs_as_a_native_master_pod(world, seat):
+def test_a_claude_master_seat_gets_no_pod_because_a_pod_holds_no_login(world, seat):
     from scripts.swarm import master_launch
 
     store, pods, local, start = world
     service, inner = start(seat)
+    runtime = controller.FencedRuntime(store, SLUG, service.controller.held, inner, "distributed")
+    try:
+        if seat == "master":
+            with pytest.raises(controller.SwarmError, match="no approved account"):
+                master_launch.up(store, SLUG, runtime, 100, "new", lambda question: "", lambda line: None)
+        else:
+            lead = store.next_name(SLUG, "master")
+            local.live.add(lead)
+            store.put_agent(SLUG, AgentRecord(lead, "master", "master", seat=f"master@{SLUG}"))
+            [action] = master_fill.run(SLUG, store.config(SLUG), store, runtime, {}, 100)
+            assert "no approved account" in action
+        assert (pods.created, local.masters) == ([], [])
+    finally:
+        service.stop()
+
+
+@pytest.mark.parametrize("seat", ["master", "master-2"])
+def test_configured_codex_master_seat_runs_as_a_native_master_pod(world, seat):
+    from scripts.swarm import master_launch
+
+    store, pods, local, start = world
+    service, inner = start(seat)
+    on_codex(service, pods)
     runtime = controller.FencedRuntime(store, SLUG, service.controller.held, inner, "distributed")
     try:
         if seat == "master":
@@ -71,7 +102,11 @@ def test_configured_master_seat_runs_as_a_native_master_pod(world, seat):
             f"{seat}@{SLUG}",
             "master",
         )
-        assert (execution.runtime_backend, execution.account, execution.generation) == ("kubernetes", ACCOUNT, 1)
+        assert (execution.runtime_backend, execution.account, execution.generation) == (
+            "kubernetes",
+            CODEX_ACCOUNT,
+            1,
+        )
         launch = json.loads(pods.maps[0]["data"]["launch.json"])
         assert launch["profile"] == "master"
         assert launch["authority"]["task_id"] == seat
@@ -130,6 +165,7 @@ def test_a_local_extra_master_seat_does_not_prevent_a_later_anton_seat(world):
     store, pods, local, start = world
     MasterSeats(store.redis).set_count(SLUG, 3)
     service, inner = start("master-3")
+    on_codex(service, pods)
     runtime = controller.FencedRuntime(store, SLUG, service.controller.held, inner, "distributed")
     lead = store.next_name(SLUG, "master")
     local.live.add(lead)

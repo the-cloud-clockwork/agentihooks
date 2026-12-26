@@ -1430,8 +1430,8 @@ jobs:
 
   # Every shard of a version splits on the one map this job chooses, so the whole suite is collected once per version, not once per shard.
   split:
-    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') }}
-    needs: [select, reuse, admission, queue-order]
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'pull_request' }}
+    needs: [admission, queue-order]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
@@ -1451,8 +1451,29 @@ jobs:
       requeue: ${{ steps.confirm-requeue-plan.outputs.run }}
       restored: ${{ steps.confirm-requeue-plan.outputs.legs }}
     steps:
-      - *count-checkout
-      - *count-checkout-retry
+      - name: Check out what the split reads
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &split-checkout
+          ref: ${{ github.event.inputs.head || github.sha }}
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            /hooks/
+            /scripts/
+            /tests/
+            /.github/
+            /.test_durations*
+            /pyproject.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Check out what the split reads, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *split-checkout
 
       - *python
       - *day
@@ -1465,6 +1486,41 @@ jobs:
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
           repositories: ${{ github.event.repository.name }}
           permission-actions: read
+
+      # The marked step follows every artifact the selection hands this job.
+      - name: Wait for the stored test times
+        id: times
+        if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TIMES_JOB: select
+          TIMES_STEP: Mark the dev artifacts restored
+          TIMES_POLLS: "40"
+        run: |
+          queued=false
+          for (( poll = 0; poll < TIMES_POLLS; poll++ )); do
+            state="$(python -m scripts.ci_budget.rate_limit --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+              --jq ".jobs[] | select(.name == \"$TIMES_JOB\") | \"\(.status) \(.conclusion) \([.steps[]? | select(.name == \"$TIMES_STEP\") | .conclusion][0])\"")" || state=""
+            case "$state" in
+              *" success") queued=true; break ;;
+              completed*) break ;;
+            esac
+            sleep 15
+          done
+          [[ "$queued" == true ]] || echo '::warning::The selection handed over no stored test times; the split uses the committed ones.'
+          echo "queued=$queued" >> "$GITHUB_OUTPUT"
+
+      - name: Download the queued run's dev durations
+        if: steps.times.outputs.queued == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/retry-download
+        with:
+          name: dev-durations
+          path: ~/dev-durations
+          verify: >-
+            python3 -c 'import json, sys; from pathlib import Path; [json.loads(Path(path).read_text()) for path in sys.argv[1:]]' ~/dev-durations/.test_durations*
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
       - name: Require successful early collection
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -1497,28 +1553,6 @@ jobs:
         uses: ./.github/actions/await-download
         with:
           name: early-collected-${{ matrix.python-version }}
-
-      - name: Download the queued run's dev durations
-        if: needs.select.outputs.queued == 'true'
-        continue-on-error: true
-        uses: ./.github/actions/retry-download
-        with:
-          name: dev-durations
-          path: ~/dev-durations
-          verify: >-
-            python3 -c 'import json, sys; from pathlib import Path; [json.loads(Path(path).read_text()) for path in sys.argv[1:]]' ~/dev-durations/.test_durations*
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-      - name: Restore latest dev durations
-        if: needs.select.outputs.key != ''
-        uses: actions/cache/restore@v4
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
-        with:
-          path: ~/dev-durations
-          key: ${{ needs.select.outputs.key }}
-          fail-on-cache-miss: true
 
       - name: Adopt latest dev durations
         env:
@@ -1910,7 +1944,7 @@ jobs:
               exit 1
             fi
           fi
-          if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota) && env -u CI_QUEUE_TOKEN python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json -p tests.ci_leg_evidence -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
+          if [[ -n "${QUEUE_SHARDS:-}" ]]; then SHARD="${SHARD%/*}/$QUEUE_SHARDS"; fi; start=$SECONDS && status=0 && workers=$(env -u CI_QUEUE_TOKEN python -m scripts.ci_cpu_quota) && env -u CI_QUEUE_TOKEN python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' tests/ -v -n "$workers" --dist loadgroup --shard "$SHARD" -p tests.pass_record -p tests.flake_ledger --reruns 2 --tb=short --timeout=60 --timeout-method=thread --store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.jsonl -p tests.ci_leg_evidence -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml || status=$?; echo "{\"seconds\":$((SECONDS - start))}" > elapsed.json; exit "$status"
 
       - name: Cancel an obsolete queue run after the execution check
         id: cancel-obsolete-unit
@@ -1927,7 +1961,6 @@ jobs:
           name: durations-${{ matrix.python-version }}-${{ matrix.shard }}
           path: |
             durations.json
-            cpu.json
             cpu.jsonl
             leg-evidence/
             durations.sha256

@@ -1011,11 +1011,7 @@ def _workflow() -> dict:
 def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission", "queue-order"],
-        ["select", "reuse", "admission", "queue-order"],
-        ["test-count", "select", "reuse", "admission", "queue-order"],
-    )
+    assert jobs["split"]["needs"] == ["admission", "queue-order"]
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
@@ -1673,7 +1669,6 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"].split() == [
         "durations.json",
-        "cpu.json",
         "cpu.jsonl",
         "leg-evidence/",
         "durations.sha256",
@@ -2935,10 +2930,10 @@ def test_lint_keeps_the_pinned_archive_on_the_same_antoncore_app():
     assert 'echo "$ANTONCORE_REVISION"' in check["run"]
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-leg-live-evidence")
 def test_unit_shards_record_cpu_seconds_and_upload_them_beside_their_durations() -> None:
     steps = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["unit"]["steps"]
     run = next(step for step in steps if step.get("name") == "Run tests")["run"]
     upload = next(step for step in steps if step.get("name") == "Upload durations")
-    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.json " in run
-    assert "cpu.json" in upload["with"]["path"].split()
+    assert "--store-durations --durations-path durations.json -p tests.cpu_record --cpu-path cpu.jsonl " in run
+    assert "cpu.jsonl" in upload["with"]["path"].split()

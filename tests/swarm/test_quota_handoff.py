@@ -477,7 +477,7 @@ def test_successor_falls_back_to_codex_and_respects_profile_and_floor():
 
 
 @pytest.mark.parametrize("target", ["claude", "codex"])
-@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "master"])
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan"])
 @pytest.mark.parametrize("cached", [False, True])
 @pytest.mark.parametrize("custom_reader", [False, True])
 def test_quota_transfer_routes_to_best_account_and_preserves_profile(
@@ -532,7 +532,7 @@ def _no_binary(argv: list[str], **kwargs: Any) -> NoReturn:
     raise FileNotFoundError(argv[0])
 
 
-@pytest.mark.parametrize("lane", ["eng", "master"])
+@pytest.mark.parametrize("lane", ["eng", "plan"])
 def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch, lane):
     rt = runtime.HerdrRuntime(home=tmp_path, run=_no_binary)
     monkeypatch.setattr(capacity, "accounts", lambda *_args, **_kwargs: [])
@@ -580,14 +580,14 @@ def test_a_master_quota_transfer_to_codex_starts_its_saved_effort_inside_the_ran
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
     rt._quota_accounts = [account("old", state="DRAIN"), account("best", "codex", five=10, week=20)]
     seen = []
-    monkeypatch.setattr(rt, "_master_account_spent", lambda: True)
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
     monkeypatch.setattr(
         rt,
         "_launch",
         lambda cfg, lane, task, name, argv, **kw: seen.append(argv) or runtime.Placed("pane", "codex", "best"),
     )
-    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="high")
+    lanes = {"master": {"agent": "codex"}}
+    config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3", effort_max="high", lanes=lanes)
     task = {
         "id": "master",
         "title": "Continue task",
