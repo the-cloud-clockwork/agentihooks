@@ -13,6 +13,7 @@
     "tests/ci_lab/test_module_walk.py::test_facts_no_walk_used_for_some_days_are_dropped",
     "tests/ci_lab/test_module_walk.py::test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first",
     "tests/ci_lab/test_module_walk.py::test_scans_that_find_the_same_files_are_matched_once",
+    "tests/ci_lab/test_module_walk.py::test_a_scan_finds_the_files_the_stats_cache_matches_for_it",
     "tests/ci_lab/test_module_walk.py::test_a_file_changed_and_changed_back_added_renamed_or_deleted_is_found_as_a_walk_that_keeps_nothing_does",
     "tests/ci_lab/test_module_walk.py::test_the_registered_check_fails_once_facts_are_used_for_another_file_or_never_kept"
   ]
