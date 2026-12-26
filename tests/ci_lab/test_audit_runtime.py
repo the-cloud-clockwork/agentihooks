@@ -544,7 +544,7 @@ def test_the_audit_takes_a_grade_cut_before_the_times_moved_and_refuses_one_that
     expander.measured = times.cut
     plan = expander.expand(request)
     units = [unit for group in plan.gates.values() for unit in group]
-    assert len(units) == len(slow)
+    assert len(plan.gates["unit"]) == len(slow)
     for unit in units:
         harness.store.put(Verdict(unit.kind, unit.key, True, False, 1.0), {"seconds": 1.0}, b"log")
     slots = {
@@ -828,6 +828,8 @@ def test_command_refuses_an_empty_expanded_test_suite(
         assert request.tier == audit.Priority.PROMOTION
         return scheduler.Plan(HEAD, HEAD, {})
 
+    harness.source.times = MeasuredTimes(harness.objects).cut("owner/name").copy
+    harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
     monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
     monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
     monkeypatch.setattr(scheduler, "MirrorExpander", lambda *args, **kwargs: SimpleNamespace(expand=expand))
