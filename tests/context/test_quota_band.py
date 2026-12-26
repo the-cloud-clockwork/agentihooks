@@ -60,7 +60,8 @@ def test_each_level_starts_a_band_in_both_directions(above: float, below: float)
 @pytest.mark.feature("quota-banner-by-band")
 def test_a_five_hour_figure_neither_tells_again_nor_has_a_line() -> None:
     _read(80, 80)
-    assert (quota_usage.banner_on_change(SID) or "").splitlines()[1:] == [quota_usage._window_line("7D", _week(80))]
+    week = "7D REMAINING: 80% | resets Tue 07:06 UTC"
+    assert (quota_usage.banner_on_change(SID) or "").splitlines()[1:] == [week]
     assert [_told(80, five) for five in (59, 30, 0, 100, None)] == [False] * 5
     _read(30, 0)
     banner = quota_usage.banner_on_change(SID) or ""
