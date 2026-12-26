@@ -90,7 +90,7 @@ def folders() -> list[str]:
         # ruleid: sonar-shared-temporary-folder
         os.environ.get("TMPDIR", ""),
         # ok: sonar-shared-temporary-folder
-        "/tmp",  # NOSONAR: a private folder of the pod
+        "/tmp",  # NOSONAR
         # ok: sonar-shared-temporary-folder
         "/tmpfs",
         # ok: sonar-shared-temporary-folder
@@ -105,7 +105,7 @@ def archives(data: bytes) -> None:
     # ruleid: sonar-archive-expanded
     zipfile.ZipFile(io.BytesIO(data)).extractall()
     # ok: sonar-archive-expanded
-    with tarfile.open(fileobj=io.BytesIO(data)) as packed:  # NOSONAR: bounded below
+    with tarfile.open(fileobj=io.BytesIO(data)) as packed:  # NOSONAR
         packed.getnames()
 
 
