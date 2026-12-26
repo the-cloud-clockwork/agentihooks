@@ -195,7 +195,7 @@ def test_a_slot_without_a_login_is_restored_though_a_process_names_its_folder(
     _process_table(tmp_path, monkeypatch, slot, slot)
     restored: list[Path] = []
     monkeypatch.setattr(login, "restore", lambda stored, target, force=False: bool(restored.append(target)))
-    claude_ai._restored(1, {}, "slave@a-1")
+    claude_ai._restored(None, 1, {}, "slave@a-1")
     assert restored == [slot]
     assert _entries(slot) == {login.CONFIG}
 
