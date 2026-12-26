@@ -1,0 +1,24 @@
+{
+  "id": "quick-crew-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-crew-names",
+  "behaviour": "A quick master names its crew at quick up: --names gives one session name per engineer in pane order and --master-name names the master's seat. The name is saved on the seat, so the start, every handoff, relaunch, forced relaunch and retry gives the agent the same name, while seat ids and seat folders stay as they are. Without the options a seat keeps the quick id and its seat id. A list that does not match the engineers, a name given twice, one a live session or another crew has, a swarm agent's name and one herdr or a folder cannot take are refused before any pane opens.",
+  "seam": "scripts.quick.names.crew, scripts.quick.cli._swarm_for, the saved Seat.name and scripts.quick.launch.argv",
+  "tests": [
+    "tests/quick/test_names.py::test_up_starts_each_engineer_under_its_given_name_and_keeps_the_seat_ids",
+    "tests/quick/test_names.py::test_every_later_start_gives_the_agent_the_same_name",
+    "tests/quick/test_names.py::test_the_masters_successor_starts_under_its_given_name",
+    "tests/quick/test_names.py::test_a_crew_without_names_keeps_todays_names_and_reads_no_session",
+    "tests/quick/test_names.py::test_a_list_that_does_not_match_the_engineers_is_refused",
+    "tests/quick/test_names.py::test_a_name_given_twice_is_refused",
+    "tests/quick/test_names.py::test_a_name_a_live_session_has_is_refused",
+    "tests/quick/test_names.py::test_the_master_may_take_the_name_its_own_session_already_has",
+    "tests/quick/test_names.py::test_an_engineer_never_takes_the_name_of_the_masters_own_session",
+    "tests/quick/test_names.py::test_a_name_saved_by_another_crew_is_refused_while_its_pane_stands",
+    "tests/quick/test_names.py::test_the_name_of_a_swarm_agent_is_refused",
+    "tests/quick/test_names.py::test_a_name_herdr_or_a_folder_cannot_take_or_that_is_reserved_is_refused",
+    "tests/quick/test_names.py::test_the_longest_name_herdr_keeps_is_taken",
+    "tests/quick/test_names.py::test_a_master_pane_herdr_does_not_rename_is_said_and_the_crew_still_starts",
+    "tests/quick/test_names.py::test_a_master_that_is_a_swarm_agent_keeps_its_herdr_name"
+  ]
+}
