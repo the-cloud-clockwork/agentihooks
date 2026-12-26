@@ -55,6 +55,8 @@ def _answers(
 
     def api(path: str) -> Any:
         asked.append(path)
+        if "/check-suites/" in path:
+            return {"check_runs": [{"conclusion": "success"}]}
         if "/check-runs?" in path:
             commit = path.split("/commits/")[1].split("/")[0]
             return {"check_runs": [{"conclusion": "success" if commit in (green or set()) else "failure"}]}
@@ -260,7 +262,7 @@ def test_no_other_gate_holds_a_proven_commit_back(
     [
         {"status": "queued", "conclusion": None},
         {"status": "in_progress", "conclusion": None},
-        {"status": "completed", "conclusion": "success"},
+        {"status": "completed", "conclusion": "success", "check_suite_id": 7},
     ],
 )
 def test_a_head_the_gate_already_holds_is_not_graded_twice(
@@ -276,15 +278,21 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
     assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
 
 
-def _start_job(root: Path, commits: list[str], gate_run: dict[str, Any]) -> tuple[str, list[str]]:
-    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts."""
+def _start_job(
+    root: Path, commits: list[str], gate_run: dict[str, Any], promotion: tuple[str, ...] = ()
+) -> tuple[str, list[str]]:
+    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts.
+    The promotion is how the jobs named promote / promote of that run's check suite ended."""
     tools, started = root / "tools", root / "started"
     tools.mkdir()
     answers = {
         "*/commits/main": {"commit": {"message": f"Graded dev revision: {commits[1]}"}},
         "*/commits/dev": {"sha": commits[3]},
         "*/git/trees/*": {"tree": [{"path": ".github", "sha": "same"}]},
-        "*/workflows/test.yml/runs*": {"workflow_runs": [{"head_sha": commits[3], **gate_run}]},
+        "*/workflows/test.yml/runs*": {"workflow_runs": [{"head_sha": commits[3], "check_suite_id": 7, **gate_run}]},
+        f"repos/{REPOSITORY}/check-suites/7/check-runs?check_name=promote%20%2F%20promote": {
+            "check_runs": [{"conclusion": ended} for ended in promotion]
+        },
     }
     cases = "\n".join(f"  {path}) echo {shlex.quote(json.dumps(answer))};;" for path, answer in answers.items())
     scripts = {
@@ -323,6 +331,26 @@ def test_the_start_job_run_again_beside_a_running_gate_starts_no_second_one(
 ) -> None:
     running = {"status": status, "conclusion": None, "display_title": _title(commits[2])}
     said, started = _start_job(tmp_path, commits, running)
+    assert (said, started) == (f"The gate already has a run for {commits[2]}", [])
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("promotion", [(), ("failure",)], ids=["skipped", "failed"])
+def test_the_start_job_run_again_after_a_green_gate_that_did_not_promote_starts_a_new_one(
+    commits: list[str], tmp_path: Path, promotion: tuple[str, ...]
+) -> None:
+    green = {"status": "completed", "conclusion": "success", "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, green, promotion)
+    assert said == f"Started the gate on {commits[2]} for everything since {commits[1]}"
+    assert len(started) == 1
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+def test_the_start_job_run_again_after_a_gate_that_promoted_starts_no_second_one(
+    commits: list[str], tmp_path: Path
+) -> None:
+    green = {"status": "completed", "conclusion": "success", "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, green, ("success",))
     assert (said, started) == (f"The gate already has a run for {commits[2]}", [])
 
 
