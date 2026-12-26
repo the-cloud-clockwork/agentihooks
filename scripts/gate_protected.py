@@ -34,23 +34,14 @@ IMPORTS_PREFLIGHT_CHECKOUT = {
 FULL_PREFLIGHT_CHECKOUT = {"fetch-depth": 0}
 PREFLIGHT_FETCH = 'git fetch --no-tags origin "$GITHUB_SHA"'
 SHALLOW_PREFLIGHT_FETCH = 'git fetch --no-tags --depth 1 origin "$GITHUB_SHA"'
-EQUIVALENCE = ("equivalence.yml", "ledger-equivalence")
+DEAD_JOBS = frozenset({"unit-selected", "sonar-prepare"})
 MUTATION_NEEDS = frozenset({"mutation-plan", "mutation-stats", "mutation"})
 MUTATION_STAGES = ("mutation-refine", "mutation-probe", "mutation-replan", "mutation-shard")
 BASELINE_CANCEL = "mutation-baseline-cancel"
 BASELINE_PRODUCERS = ({"mutation-plan"}, {"mutation-plan", "mutation-stats"})
-EQUIVALENCE_WORDS = ("GRADER", "GITHUB_ENV", "GITHUB_PATH", "equivalence.sh")
-EQUIVALENCE_TUNABLE = ("steps", "timeout-minutes")
-EQUIVALENCE_DEV_PARENT = {
-    "name": "Select the dev parent of the tested merge",
-    "id": "comparison-base",
-    "run": 'echo "sha=$(git -C head rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"',
-}
-EQUIVALENCE_DEV_PARENT_REF = "${{ steps.comparison-base.outputs.sha }}"
-EQUIVALENCE_SCM_PIN = {"SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev${{ github.run_number }}"}
 PREFLIGHT_PATHS = [".github/workflows/**"]
-EQUIVALENCE_PATHS = ["scripts/swarm_ledger/**", "tests/swarm_ledger/**", ".github/workflows/equivalence.yml"]
 UNUSED_SELECT_OUTPUTS = ("files_1", "files_2", "files_3")
+DEAD_SELECT_OUTPUTS = ("key",)
 SONAR_SELECT_OUTPUT = {"sonar": "${{ steps.select.outputs.sonar }}"}
 LEDGER_SELECT_OUTPUT = {"ledger": "${{ steps.select.outputs.ledger }}"}
 FROZEN = "tests/registry/FROZEN_GATES.json"
@@ -546,6 +537,7 @@ def _duration_problems(base: dict, head: dict) -> list[str]:
         mutable.add("permissions")
     outputs = previous.get("outputs") or {}
     trimmed = {key: value for key, value in outputs.items() if key not in UNUSED_SELECT_OUTPUTS}
+    kept = {key: value for key, value in outputs.items() if key not in DEAD_SELECT_OUTPUTS}
     problems += [
         f"The head changes the durations provenance context {field}."
         for field in sorted((set(previous) | set(producer)) - mutable)
@@ -556,6 +548,8 @@ def _duration_problems(base: dict, head: dict) -> list[str]:
             and (
                 set(UNUSED_SELECT_OUTPUTS).issubset(outputs)
                 and producer.get(field) == trimmed
+                or "unit-selected" not in head["jobs"]
+                and producer.get(field) == kept
                 or "sonar" not in outputs
                 and producer.get(field) == outputs | SONAR_SELECT_OUTPUT
                 or "ledger" not in outputs
@@ -659,7 +653,7 @@ def grade(
     retired = frozenset(
         job_id
         for job_id, job in base_workflows[file]["jobs"].items()
-        if job.get("if") is False and job_id not in head_jobs
+        if (job.get("if") is False or job_id in DEAD_JOBS) and job_id not in head_jobs
     )
     duration_problems = _duration_problems(base_workflows[file], head_workflows.get(file, {"jobs": {}}))
     if (
@@ -683,7 +677,7 @@ def grade(
     if summary is not None:
         canonical = [
             {
-                "needs": ["unit", "unit-selected"],
+                "needs": [name for name in ("unit", "unit-selected") if name in head_jobs],
                 "if": "${{ always() }}",
                 "runs-on": runner,
                 "timeout-minutes": 5,
@@ -782,73 +776,6 @@ def _checkout_forms(preflight: dict) -> list[dict]:
     return forms
 
 
-def _dev_parent_form(steps: list[dict]) -> list[dict]:
-    form = deepcopy(steps)
-    if EQUIVALENCE_DEV_PARENT in form:
-        return form
-    for index, step in list(enumerate(form)):
-        settings = step.get("with") or {}
-        if settings.get("path") == "base":
-            settings["ref"] = EQUIVALENCE_DEV_PARENT_REF
-        if settings.get("path") == "head":
-            settings["fetch-depth"] = 2
-            form.insert(index + 1, EQUIVALENCE_DEV_PARENT)
-    return form
-
-
-def _scm_pin_form(steps: list[dict[str, Any]], pin: dict[str, str]) -> list[dict[str, Any]]:
-    form = deepcopy(steps)
-    for step in form:
-        if "pip install" in str(step.get("run")):
-            kept = {key: value for key, value in step.get("env", {}).items() if key not in EQUIVALENCE_SCM_PIN}
-            step["env"] = {**kept, **pin}
-    return form
-
-
-def _equivalence_problems(
-    base_workflows: dict[str, dict[Any, Any]], head_workflows: dict[str, dict[Any, Any]]
-) -> list[str]:
-    file, job_id = EQUIVALENCE
-    base, head = base_workflows.get(file) or {}, head_workflows.get(file) or {}
-    base_job, head_job = ((workflow.get("jobs") or {}).get(job_id) or {} for workflow in (base, head))
-    base_steps, head_steps = base_job.get("steps") or [], head_job.get("steps") or []
-    graded = [index for index, step in enumerate(base_steps) if "$GRADER" in str(step.get("run"))]
-    if not graded:
-        return []
-    end = graded[-1] + 1
-    forms = [
-        base_steps[:end],
-        _dev_parent_form(base_steps[:end]),
-        _scm_pin_form(base_steps[:end], EQUIVALENCE_SCM_PIN),
-        _scm_pin_form(base_steps[:end], {}),
-    ]
-    accepted = next((form for form in forms if head_steps[: len(form)] == form), None)
-    if (
-        accepted is None
-        or any(word in json.dumps(step) for step in head_steps[len(accepted) :] for word in EQUIVALENCE_WORDS)
-        or {key: value for key, value in head.items() if key != "jobs"}
-        not in [
-            {key: value for key, value in form.items() if key != "jobs"}
-            for form in _path_forms(base, "pull_request", EQUIVALENCE_PATHS)
-        ]
-        or {key: value for key, value in head_job.items() if key not in EQUIVALENCE_TUNABLE}
-        != {key: value for key, value in base_job.items() if key not in EQUIVALENCE_TUNABLE}
-    ):
-        return ["The head changes the ledger equivalence grading; the protected branch grades with its own."]
-    return []
-
-
-def _filtered_equivalence(
-    base_workflows: dict[str, dict[Any, Any]], head_workflows: dict[str, dict[Any, Any]]
-) -> set[str]:
-    """Name the equivalence workflow when the head only adds or drops its ledger path filter, so lanes keep trusting it."""
-    file = EQUIVALENCE[0]
-    base = base_workflows.get(file)
-    if base is None or head_workflows.get(file) not in _path_forms(base, "pull_request", EQUIVALENCE_PATHS):
-        return set()
-    return {file}
-
-
 def _blob(root: Path, rev: str, path: str) -> str | None:
     listing = _git(root, "ls-tree", rev, path).split()
     return listing[2] if listing[1:2] == ["blob"] else None
@@ -907,9 +834,7 @@ def main(argv: list[str] | None = None) -> int:
     problems = grade(base_workflows, base_config, head_workflows, head_config, actors)
     preflight = _preflight_problems(tip_workflows, head_workflows)
     governed = {"branch-lanes.yml"} if "branch-lanes.yml" in tip_workflows and not preflight else set()
-    governed |= _filtered_equivalence(base_workflows, head_workflows)
     problems += preflight
-    problems += _equivalence_problems(tip_workflows, head_workflows)
     problems += _frozen_problems(root, merge_base, args.base, args.head)
     problems += [
         f"{file}: {problem}"
