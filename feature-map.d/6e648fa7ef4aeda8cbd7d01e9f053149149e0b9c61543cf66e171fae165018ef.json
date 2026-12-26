@@ -8,7 +8,7 @@
     "tests/test_type_gate_tree.py::test_the_tree_gate_prints_each_error_of_a_file_above_its_entry_and_of_no_other",
     "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_type_gate_grading_step_sets_direct_importers_on_itself_not_the_job",
     "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_lab_discovers_the_same_direct_importers_scope_from_the_grading_step",
-    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_no_workflow_writes_or_uploads_the_type_error_counts_nobody_reads",
+    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_no_workflow_writes_or_uploads_the_type_error_counts",
     "tests/contracts/promotion/test_workflow.py::test_promotion_requires_a_clean_whole_tree_type_check"
   ]
 }

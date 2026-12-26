@@ -51,7 +51,7 @@ def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> N
 
 
 @pytest.mark.feature("type-gate-split-by-tier")
-def test_no_workflow_writes_or_uploads_the_type_error_counts_nobody_reads() -> None:
+def test_no_workflow_writes_or_uploads_the_type_error_counts() -> None:
     found: list[tuple[str, str]] = []
     for path in sorted((ROOT / ".github").rglob("*.yml")):
         document = yaml.safe_load(path.read_text())
