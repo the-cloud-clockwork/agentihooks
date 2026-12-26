@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import is_seat, seat_address
 from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig
@@ -134,12 +135,7 @@ def home(store: RedisStore, config: SwarmConfig) -> str:
     if config.master_hives:
         return config.master_hives[0]
     last = store.execution_occupants(config.slug).get(seat_address(config.slug, MASTER))
-    return _hive(last) if last else ""
-
-
-def _hive(agent: AgentRecord) -> str:
-    target: dict[str, Any] = agent.runtime_target
-    return agent.hive or target.get("host_id") or ""
+    return host(last) if last else ""
 
 
 def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate | None:
@@ -150,10 +146,11 @@ def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate 
         return None
     agents = store.agents(slug)
     named = {agent.name: agent for agent in agents}
-    for seat, name in masters.held(store.redis, slug, agents).items():
+    held = masters.held(store.redis, slug, agents)  # pyright: ignore[reportUnknownMemberType]
+    for seat, name in held.items():
         agent = named.get(name)
-        if agent and is_seat(seat) and _hive(agent) != away and _live(store, agent, now_ms):
-            return None if seat == seat_address(slug, MASTER) else Candidate(seat, _hive(agent))
+        if agent and is_seat(seat) and host(agent) != away and _live(store, agent, now_ms):
+            return None if seat == seat_address(slug, MASTER) else Candidate(seat, host(agent))
     return None
 
 
@@ -162,9 +159,9 @@ def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
     from scripts.hive import registry, reports
     from scripts.swarm import master_start
 
-    if agent.state != WORKING or agent.input_prompt or not _hive(agent):
+    if agent.state != WORKING or agent.input_prompt or not host(agent):
         return False
-    record = registry.show(store.redis, _hive(agent))
+    record = registry.show(store.redis, host(agent))
     if record is None or not registry.live(record, now_ms):
         return False
     due = max(agent.started_at, agent.launched_at) + master_start.deadline_ms(agent)
