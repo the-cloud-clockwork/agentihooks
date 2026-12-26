@@ -266,12 +266,13 @@ def _global(path: str) -> bool:
 
 
 def global_change(repo: Path, base: str, head: str) -> str | None:
-    """The first changed path that is global by its name alone, or None when names cannot tell."""
     try:
         paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
     except subprocess.SubprocessError:
         return None
-    return next((path for path in paths if _global(path) and global_input(path, None, None, 2)), None)
+    # A workflow file is global by its content and the record's version, so its name alone decides nothing.
+    decided = [path for path in paths if path.endswith(".py") or not path.startswith(".github/workflows/")]
+    return next((path for path in decided if _global(path)), None)
 
 
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:

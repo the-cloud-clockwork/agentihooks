@@ -1492,17 +1492,19 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TIMES_JOB: select
           TIMES_STEP: Mark the dev artifacts restored
+          TIMES_POLLS: "40"
         run: |
           queued=false
-          while :; do
+          for (( poll = 0; poll < TIMES_POLLS; poll++ )); do
             state="$(python -m scripts.ci_budget.rate_limit --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
               --jq ".jobs[] | select(.name == \"$TIMES_JOB\") | \"\(.status) \(.conclusion) \([.steps[]? | select(.name == \"$TIMES_STEP\") | .conclusion][0])\"")" || state=""
             case "$state" in
               *" success") queued=true; break ;;
-              completed*) echo '::warning::The selection ended without the stored test times.'; break ;;
+              completed*) break ;;
             esac
-            sleep 5
+            sleep 15
           done
+          [[ "$queued" == true ]] || echo '::warning::The selection handed over no stored test times; the split uses the committed ones.'
           echo "queued=$queued" >> "$GITHUB_OUTPUT"
 
       - name: Download the queued run's dev durations
@@ -1532,7 +1534,7 @@ jobs:
               completed*) echo '::error::The early collection did not succeed.'; exit 1 ;;
               *" success") exit 0 ;;
             esac
-            sleep 5
+            sleep 15
           done
 
       - name: Download the early collection

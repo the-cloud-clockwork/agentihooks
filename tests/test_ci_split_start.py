@@ -51,6 +51,7 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
 
 
 GLOBAL = [".github/CODEOWNERS", ".github/coverage/combine.sh", "pyproject.toml", ".test_durations", "setup.py"]
+WORKFLOWS = [".github/workflows/test.yml", ".github/workflows/pages.yml"]
 
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
@@ -104,12 +105,30 @@ def test_a_commit_the_checkout_lacks_is_no_global_change(tmp_path: Path) -> None
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("path", [*GLOBAL, ".github/workflows/pages.yml", ".github/workflows/a.py", "hooks/a.py"])
+@pytest.mark.parametrize("path", [*GLOBAL, *WORKFLOWS, ".github/workflows/a.py", "hooks/a.py"])
 def test_the_early_answer_never_calls_global_what_the_record_would_not(tmp_path: Path, path: str, version: int) -> None:
     base, head = _changed(tmp_path, path)
     changed = dep_manifest.changes(tmp_path, base, head)
     _, cause = dep_manifest.invalidated({**_record(base), "version": version}, changed)
-    assert dep_manifest.global_change(tmp_path, base, head) in (None, cause)
+    assert dep_manifest.global_change(tmp_path, base, head) == (None if path in WORKFLOWS else cause)
+
+
+@pytest.mark.feature("test-plan-asks-global-changes-first")
+def test_a_changed_tests_workflow_is_judged_by_its_content_with_the_record(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    base, _ = _changed(repo, ".github/workflows/test.yml")
+    jobs = "jobs:\n  unit: {needs: split}\n  split: {}\n"
+    for text in (jobs, f"# a comment\n{jobs}"):
+        (repo / ".github/workflows/test.yml").write_text(text)
+        _git(repo, "commit", "-aqm", text)
+    base, head = _git(repo, "rev-parse", "HEAD^"), _git(repo, "rev-parse", "HEAD")
+    _github(monkeypatch, [_run(1, head_sha=base)], manifests={1: _record(base)})
+    output, downloads = _plan(monkeypatch, repo, head, tmp_path)
+    assert len(downloads) == 1
+    assert output == f"reused=1\nrun=1\ncommit={base}\n"
 
 
 def _jobs() -> dict[str, Any]:
@@ -148,17 +167,18 @@ DONE, HELD, RED = "success", None, "failure"
 
 @pytest.mark.feature("split-starts-beside-selection")
 @pytest.mark.parametrize(
-    ("polls", "queued"),
+    ("polls", "queued", "asked"),
     [
-        ([("queued", None, "absent"), ("in_progress", None, HELD), ("in_progress", None, DONE)], True),
-        ([("completed", "success", DONE)], True),
-        ([("in_progress", None, RED), ("completed", "failure", RED)], False),
-        ([("completed", "cancelled", "skipped")], False),
-        ([("completed", "success", "absent")], False),
+        ([("queued", None, "absent"), ("in_progress", None, HELD), ("in_progress", None, DONE)], True, 3),
+        ([("completed", "success", DONE)], True, 1),
+        ([("in_progress", None, RED), ("completed", "failure", RED)], False, 2),
+        ([("completed", "cancelled", "skipped")], False, 1),
+        ([("completed", "success", "absent")], False, 1),
+        ([("queued", None, "absent")], False, 4),
     ],
 )
 def test_the_wait_ends_on_the_restored_times_or_on_a_selection_that_ended_without_them(
-    tmp_path: Path, polls: list[tuple[str, str | None, str | None]], queued: bool
+    tmp_path: Path, polls: list[tuple[str, str | None, str | None]], queued: bool, asked: int
 ) -> None:
     steps = _jobs()["split"]["steps"]
     wait = steps[_named(steps, WAIT)]
@@ -172,19 +192,21 @@ def test_the_wait_ends_on_the_restored_times_or_on_a_selection_that_ended_withou
     binary.mkdir()
     (binary / "gh").write_text(
         '#!/usr/bin/env bash\nprintf x >> "$CALLS"\nwhile [[ "$1" != --jq ]]; do shift; done\n'
-        'jq -r "$2" "$PAGES/$(wc -c < "$CALLS").json"\n'
+        'page="$(wc -c < "$CALLS")"\n[[ -f "$PAGES/$page.json" ]] || page="$LAST"\njq -r "$2" "$PAGES/$page.json"\n'
     )
     (binary / "sleep").write_text("#!/usr/bin/env bash\n")
     for stub in binary.iterdir():
         stub.chmod(0o755)
     (binary / "python").symlink_to(sys.executable)
     literal = {name: value for name, value in wait["env"].items() if "${{" not in value}
+    assert int(literal["TIMES_POLLS"]) * 15 < (_jobs()["split"]["timeout-minutes"] - 10) * 60
     stubbed = {"CALLS": str(tmp_path / "calls"), "PAGES": str(tmp_path), "GITHUB_OUTPUT": str(tmp_path / "out")}
-    environ = {**os.environ, **literal, **stubbed, "GH_TOKEN": "app", "PATH": f"{binary}:{os.environ['PATH']}"}
+    stubbed |= {"TIMES_POLLS": "4", "LAST": str(len(polls)), "GH_TOKEN": "app"}
+    environ = {**os.environ, **literal, **stubbed, "PATH": f"{binary}:{os.environ['PATH']}"}
     ran = subprocess.run(["bash", "-e", "-c", wait["run"]], env=environ, capture_output=True, text=True)
     assert ran.returncode == 0, ran.stderr
     assert (tmp_path / "out").read_text() == f"queued={str(queued).lower()}\n"
-    assert (tmp_path / "calls").read_text() == "x" * len(polls)
+    assert (tmp_path / "calls").read_text() == "x" * asked
     assert ("::warning" in ran.stdout) is not queued
 
 

@@ -198,7 +198,6 @@ def _usable(
 def find_record(
     repository: str, before: str, changed: Callable[[str], str | None] = lambda commit: None
 ) -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """The newest usable dev run with its record, or with only the global input ``changed`` names since its commit."""
     actions = f"repos/{repository}/actions"
     tally, seen = cast(Counter[str], Counter()), cast(set[int], set())
     reason = "request budget exhausted"
