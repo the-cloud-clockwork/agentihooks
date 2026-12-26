@@ -117,6 +117,7 @@ LOGO = ROOT / "media" / "agentihooks-logo.png"
 HUB = Hub()
 FOLLOW_S = 0.25
 KEEP_S = 60.0
+SWITCH_INTERVAL_S = 0.0005
 SCHEDULER_UNAVAILABLE = threading.Event()
 LOADED_STAMP = code_stamp()
 LOADED_DIGEST = code_digest()
@@ -1134,9 +1135,10 @@ def follow_shared(interval: float = FOLLOW_S) -> None:
 
 
 def keep_parts(interval: float = KEEP_S) -> None:
-    """Read the page parts of the ledgers written last, so no visit waits for their first read; one it cannot read
-    leaves the others read. The marks section is left out: it asks the message store, and the meta section reads the
-    same parts."""
+    """Read the whole copy and the page parts of the ledgers written last, so no visit waits for their first read; one
+    it cannot read leaves the others read. The copy comes from the inner store, so it is not counted as published and
+    a page that opens still gets it. The marks section is left out: it asks the message store, and the meta section
+    reads the same parts."""
     from scripts.swarm_ledger.api import summary
     from scripts.swarm_ledger.repository import refresh
 
@@ -1144,11 +1146,26 @@ def keep_parts(interval: float = KEEP_S) -> None:
         for row in ledger_summaries()[: refresh.LEDGERS_KEPT]:
             slug = row["slug"]
             try:
+                stored.current(slug)
                 for name in summary.PART_READS:
                     if name != "marks":
                         ledger_section(slug, name)
             except Exception as exc:
                 sys.stderr.write(f"keep parts {slug}: {exc}\n")
+        scheduled_wait(interval, timeout=interval)
+
+
+def keep_commands(interval: float = KEEP_S) -> None:
+    """Read the swarm commands of the ledgers written last: the first read in a process fetches their whole history
+    message by message, the later ones only what changed. Apart from keep_parts, which waits for no message store."""
+    from scripts.swarm_ledger.repository import refresh
+
+    while True:
+        for row in ledger_summaries()[: refresh.LEDGERS_KEPT]:
+            try:
+                swarm_part(row["slug"], "commands")
+            except Exception as exc:
+                sys.stderr.write(f"keep commands {row['slug']}: {exc}\n")
         scheduled_wait(interval, timeout=interval)
 
 
@@ -1182,6 +1199,7 @@ def close_server(server: ThreadingHTTPServer, drained: bool) -> None:
 def serve() -> None:
     from scripts.hub import projector
 
+    sys.setswitchinterval(SWITCH_INTERVAL_S)
     predecessor = os.getppid()
     core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)
     listener = server_handoff.inherited()
@@ -1203,6 +1221,7 @@ def serve() -> None:
     threading.Thread(target=refresh_streams, args=(warmed if carried is None else carried,), daemon=True).start()
     threading.Thread(target=retrying(follow_shared), daemon=True).start()
     threading.Thread(target=retrying(keep_parts), daemon=True).start()
+    threading.Thread(target=retrying(keep_commands), daemon=True).start()
     stopped = server_lifetime.watch(server, core.LEDGER_DIR, PORT)
     LOADED_CODE.capture()
     server_code.record(PIDFILE.parent, os.getpid(), LOADED_STAMP, digest=LOADED_DIGEST, files=LOADED_CODE.files)
