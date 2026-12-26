@@ -1,6 +1,5 @@
 import re
 import shutil
-from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,6 +7,7 @@ from typing import Any
 import pytest
 
 from tests.swarm_ledger import chrome
+from tests.swarm_ledger.ledger_page import chromium
 
 TESTS = Path(__file__).resolve().parents[1]
 OWN_LAUNCH = {
@@ -53,19 +53,6 @@ def test_chrome_keeps_to_the_drive_on_a_machine_without_the_memory_folder(
     assert chrome.in_memory() is False
 
 
-@pytest.fixture
-def flag_expected() -> Iterator[bool]:
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as pw:
-        expected = not chrome.in_memory()
-        try:
-            browser = chrome.launch(pw)
-        except Exception as exc:
-            pytest.skip(f"no chromium: {exc}")
-        yield expected
-        browser.close()
-
-
 def child_commands() -> list[list[bytes]]:
     """The arguments of every process below this one."""
     commands: list[list[bytes]] = []
@@ -83,10 +70,13 @@ def child_commands() -> list[list[bytes]]:
 
 @pytest.mark.browser
 @pytest.mark.feature("page-tests-chrome-shared-memory")
-def test_the_running_chrome_has_the_flag_only_where_memory_is_short(flag_expected: bool) -> None:
-    mains = [args for args in child_commands() if b"--headless" in args and b"--type=" not in b" ".join(args)]
+def test_the_running_chrome_has_the_flag_only_where_memory_is_short() -> None:
+    flagged = not chrome.in_memory()
+    with chromium():
+        commands = child_commands()
+    mains = [args for args in commands if b"--headless" in args and b"--type=" not in b" ".join(args)]
     assert mains
-    assert [chrome.DRIVE_FLAG.encode() in args for args in mains] == [flag_expected] * len(mains)
+    assert [chrome.DRIVE_FLAG.encode() in args for args in mains] == [flagged] * len(mains)
 
 
 @pytest.mark.feature("page-tests-chrome-shared-memory")
