@@ -50,7 +50,7 @@ runs:
       run: |
         set -euo pipefail
         if [[ "$CACHE_HIT" != true ]] || ! sha256sum --check --strict --status <<< "$NATS_SERVER_SHA256  $NATS_SERVER_ARCHIVE"; then
-          curl -fsSL --connect-timeout 10 --max-time 25 --retry 3 --retry-delay 3 --retry-connrefused -o "$NATS_SERVER_ARCHIVE" "https://github.com/nats-io/nats-server/releases/download/${NATS_SERVER_RELEASE}/$NATS_SERVER_NAME.tar.gz"
+          curl -fsSL --connect-timeout 10 --max-time 70 --retry 3 --retry-delay 3 --retry-max-time 40 --retry-connrefused -o "$NATS_SERVER_ARCHIVE" "https://github.com/nats-io/nats-server/releases/download/${NATS_SERVER_RELEASE}/$NATS_SERVER_NAME.tar.gz"
         fi
         sha256sum --check --strict <<< "$NATS_SERVER_SHA256  $NATS_SERVER_ARCHIVE"
         mkdir -p "$RUNNER_TEMP/nats"
@@ -59,7 +59,7 @@ runs:
         echo "$RUNNER_TEMP/nats" >> "$GITHUB_PATH"
         echo "NATS_SERVER_REQUIRED=1" >> "$GITHUB_ENV"
     - name: Save the pinned nats server archive
-      if: steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      if: steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.pin.outputs.archive }}
