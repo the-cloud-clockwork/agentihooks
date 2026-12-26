@@ -19148,6 +19148,11 @@
       "id": "queue-shards-balance-cpu-seconds",
       "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
+    },
+    {
+      "id": "mutation-stats-leave-out-old-file-contents",
+      "reason": "The old content a mutation statistics part fetched was the list of the files that may load the Redis fake. The Redis client and its fake are gone, and that list, its gate test and the fetch step went with them, so no test reads an old file content there.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
     }
   ]
 }
