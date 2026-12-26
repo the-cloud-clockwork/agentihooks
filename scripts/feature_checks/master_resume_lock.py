@@ -42,7 +42,6 @@ def _fill(store: Any, start: Callable[..., Any]) -> None:
         return start()
 
     runtime, seats = MagicMock(), MagicMock()
-    runtime.live_names.return_value = set[str]()
     seats.count.return_value = 2
     seats.retired.return_value = set[str]()
     store.redis.hget.return_value = None
