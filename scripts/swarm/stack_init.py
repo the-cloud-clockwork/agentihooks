@@ -14,7 +14,16 @@ from pathlib import Path
 from typing import TextIO
 
 from scripts.events.config import STORE_ENV
-from scripts.swarm.stack_env import BIND, client_env, read_env, settings, write_private
+from scripts.swarm.stack_env import (
+    BIND,
+    DATABASE_URL,
+    client_env,
+    own_database,
+    read_env,
+    session_database,
+    settings,
+    write_private,
+)
 
 PROJECT = "agentihooks-swarm"
 BUNDLED = Path(__file__).with_name("stack")
@@ -130,8 +139,7 @@ def adopt(env_file: Path, environ: Mapping[str, str]) -> None:
             "SWARM_PORT": str(LEDGER_PORT),
         }
     )
-    if database := environ.get("AGENTIHOOKS_SWARM_DATABASE_URL"):
-        values["AGENTIHOOKS_SWARM_DATABASE_URL"] = database
+    values.update(session_database(values, environ))
     env_file.parent.mkdir(parents=True, exist_ok=True)
     write_private(env_file, "".join(f"{key}={value}\n" for key, value in values.items()))
 
@@ -145,9 +153,13 @@ def logs(home: Path) -> str:
 
 
 def compose(home: Path, *args: str) -> list[str]:
-    adopted = read_env(home / ".env").get("SWARM_ADOPT_LEDGER_DIR")
+    """A Compose command of the stack. Compose ranks a shell value above the stack's settings, so the command drops the
+    session's database when the stack brings its own."""
+    values = read_env(home / ".env")
+    adopted = values.get("SWARM_ADOPT_LEDGER_DIR")
     overlays = [flag for name in (HOST, *([ADOPTION] if adopted else [])) for flag in ("--file", str(home / name))]
     return [
+        *(["env", "-u", DATABASE_URL] if own_database(values) else []),
         "docker",
         "compose",
         "--project-name",
