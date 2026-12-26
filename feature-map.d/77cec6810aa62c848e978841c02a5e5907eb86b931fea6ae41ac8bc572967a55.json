@@ -16,7 +16,9 @@
     "tests/hive/test_slave_on_master_login.py::test_a_slave_reopens_only_while_its_login_is_stored_and_open",
     "tests/hive/test_slave_on_master_login.py::test_a_slave_does_not_reopen_on_an_account_its_master_left",
     "tests/hive/test_slave_on_master_login.py::test_the_early_check_asks_for_the_login_of_the_live_master",
-    "tests/hive/test_slave_on_master_login.py::test_the_live_check_names_a_slave_off_the_login_of_its_master"
+    "tests/hive/test_slave_on_master_login.py::test_the_live_check_names_a_slave_off_the_login_of_its_master",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_with_no_assignment_waits_and_says_it_has_no_account",
+    "tests/hive/test_slave_on_master_login.py::test_the_live_check_command_prints_what_it_found_and_fails_on_it"
   ],
   "semgrep_rule": "feature-slave-on-master-login",
   "live_check": [

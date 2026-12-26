@@ -93,7 +93,7 @@ def test_a_slave_starts_on_the_slot_of_its_masters_login(
     from scripts import master_claude_login
 
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "other", 3: "of_master"})
-    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: not (account == "of_master" and now > 0))
     runner, config, seen = _runner(tmp_path, lambda *_: pytest.fail("a slave asked for a token account"), "slave")
     config.lanes = {}
     task: dict[str, Any] = {"id": "slave", "title": "proof", "seat": "slave@proof", **route}
@@ -160,8 +160,19 @@ def test_a_slave_reopens_only_while_its_login_is_stored_and_open(
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: stored} if stored else {})
     monkeypatch.setattr(master_claude_login, "drained", lambda account, now: drained)
     found = resume.blocker(dead_slave("of_master"), "/wt", lambda _: True, lambda *_: True)
-    assert (found == "") is opens
-    assert opens or found.startswith(placement.SLAVE_LOGIN_WAIT)
+    assert found == ("" if opens else placement.slave_wait("of_master"))
+
+
+@pytest.mark.feature("slave-on-master-login")
+@pytest.mark.parametrize("saved", [None, {}])
+def test_a_slave_with_no_assignment_waits_and_says_it_has_no_account(
+    monkeypatch: pytest.MonkeyPatch, saved: dict[str, Any] | None
+) -> None:
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "of_master"})
+    with pytest.raises(SpawnError, match=f"{placement.SLAVE_LOGIN_WAIT}: no account is closed"):
+        slave_login.route("slave", "claude", saved)
 
 
 @pytest.mark.feature("slave-on-master-login")
@@ -195,7 +206,8 @@ def test_the_early_check_asks_for_the_login_of_the_live_master(setup: Any) -> No
     ("account", "route", "said"),
     [
         ("of_master", "master-login", ""),
-        ("of_master", "subscription", "token route"),
+        ("of_master", "subscription", "token route subscription"),
+        ("of_master", "", "token route unknown"),
         ("other", "interactive", "runs on"),
     ],
 )
@@ -208,3 +220,21 @@ def test_the_live_check_names_a_slave_off_the_login_of_its_master(account: str, 
     found = slave_login.violations(store)
     assert len(found) == int(bool(said))
     assert said in "".join(found)
+
+
+@pytest.mark.feature("slave-on-master-login")
+@pytest.mark.parametrize(
+    ("found", "said"),
+    [([], "every Claude slave runs on the login of its master\n"), (["one", "two"], "one\ntwo\n")],
+    ids=["clean", "two-off"],
+)
+def test_the_live_check_command_prints_what_it_found_and_fails_on_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], found: list[str], said: str
+) -> None:
+    store = RedisStore(StoreDouble())
+    read = list[RedisStore]()
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    monkeypatch.setattr(slave_login, "violations", lambda given: read.append(given) or found)
+    assert slave_login.main() == int(bool(found))
+    assert capsys.readouterr().out == said
+    assert read == [store]
