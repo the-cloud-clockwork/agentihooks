@@ -23,6 +23,7 @@ LOGIN = "AGENTIHOOKS_BUS_CREDENTIALS"
 SCOPED = "AGENTIHOOKS_BUS_SCOPED"
 OTHERS = ["--set", "auth.enabled=true", "--set", "worker.enabled=true", "--set", "worker.replicas=1"]
 OTHERS += ["--set", "worker.command={agentihooks}"]
+SIGNER = ["--set", "hive.join.natsSigner.secretName=signer", "--set", "hive.join.natsSigner.trustedOperator=OA"]
 FULL = f"{RELEASE}-agentihooks-swarm"
 OPENERS = (
     f"Deployment {FULL}-controller wait",
@@ -162,20 +163,38 @@ def named_problems(chart: str) -> list[str]:
     return found
 
 
+def loaded_problems(chart: str) -> list[str]:
+    """Every part that opens the store loads envFromSecrets, but a join that signs its own login does not."""
+    found: list[str] = []
+    loads = ["--set-json", 'envFromSecrets=["bus"]']
+    for options, parts in ((loads, set(OPENERS)), ([*loads, *SIGNER], set(OPENERS[:5]))):
+        result = render(chart, *EVERY, *options)
+        items = [item for item in yaml.safe_load_all(result.stdout) if item]
+        pods = [(item, ((item.get("spec") or {}).get("template") or {}).get("spec") or {}) for item in items]
+        holders = {
+            f"{item['kind']} {item['metadata']['name']} {each['name']}"
+            for item, pod in pods
+            for each in [*pod.get("initContainers", []), *pod.get("containers", [])]
+            if {"secretRef": {"name": "bus"}} in (each.get("envFrom") or [])
+        }
+        if holders & set(OPENERS) != parts:
+            found.append(f"envFromSecrets reaches {sorted(holders)}, expected {sorted(parts)} {result.stderr.strip()}")
+    return found
+
+
 def own_address_problems(chart: str) -> list[str]:
     """A part with an address of its own never gets the login of another one, and a join that signs its own keeps it."""
     found: list[str] = []
     login = ["--set-json", f"controller.env={json.dumps(OWN)}", *in_secret(LOGIN)]
     elsewhere = "tls://other.example:4222"
     ledger, api, hub, join = OPENERS[3], OPENERS[4], OPENERS[2], OPENERS[5]
-    signer = ["--set", "hive.join.natsSigner.secretName=signer", "--set", "hive.join.natsSigner.trustedOperator=OA"]
     env = json.dumps({"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@db/ledger", BUS_URL: elsewhere})
     own: dict[str, list[Any]] = {STORE: ["records"], BUS: ["nats"], BUS_URL: [elsewhere], LOGIN: []}
     signed: dict[str, list[Any]] = {STORE: ["records"], BUS: [], BUS_URL: [], LOGIN: []}
     cases: list[tuple[list[str], tuple[str, ...], dict[str, list[Any]]]] = [
         (["--set-json", f"ledger.env={env}"], (ledger, api), own),
         (["--set", f"hub.bus.url={elsewhere}"], (hub,), own),
-        (signer, (join,), signed),
+        (SIGNER, (join,), signed),
     ]
     for options, parts, expected in cases:
         result = render(chart, *EVERY, *login, *options)
@@ -235,7 +254,7 @@ def nats_problems(chart: str) -> list[str]:
 def problems(chart: str) -> list[str]:
     plain = [*default_problems(chart), *default_problems(chart, *EVERY)]
     named = [*named_problems(chart), *own_address_problems(chart), *typed_login_problems(chart)]
-    return [*plain, *named, *redis_problems(chart), *nats_problems(chart)]
+    return [*plain, *named, *loaded_problems(chart), *redis_problems(chart), *nats_problems(chart)]
 
 
 if __name__ == "__main__":
