@@ -4756,7 +4756,14 @@ becomes the link of the task, which its fresh session check reads. While that ch
 after the release, `done` leaves the task `open` with no claimant and `awaiting` set to `fresh`, and ends the agent; the
 merge pass closes the task, its group members and its recorded issue once the check passes. The login of a hive may not
 write the list of pending checks, so for a close from a hive the merge pass registers the check. A check that is not
-registered is refused and the agent stays. For `code` and `ci` without
+registered is refused and the agent stays.
+
+Once the task is saved, `done` closes its wait notices, frees its claim and seat, settles the open inbox items of the
+agent and sends the doc item report. A step whose message server misses an answer is tried again for up to 20 seconds,
+counted for all steps together. When the server stays silent, `done` still exits 0 and names the open steps in a `left`
+field, which the next pass of the swarm settles. A failure before the task is saved is an error and settles nothing.
+
+For `code` and `ci` without
 `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view` and refuses unless
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`
 agent marked done in the last day whose pull request is not merged is reopened, with a task comment naming the pull

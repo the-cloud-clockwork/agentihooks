@@ -261,7 +261,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Publishing and landing of agent work
 
-- `scripts/swarm`: `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
+- `scripts/swarm`: `after_save`, `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
 - `scripts/tick/steps`: `review`
 
 ### Merge queue upkeep
