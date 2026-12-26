@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     merged["failed"] = merged["failed"] or bool(missing) or bool(short)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "report.json").write_text(json.dumps(merged) + "\n")
-    kept.save(args.output / kept.RECORD, reports, whole_files(reports, bool(missing)))
+    kept.save(Path.cwd(), args.output / kept.RECORD, reports, whole_files(reports, bool(missing)))
     beside.summarize(beside.describe(merged))
     print(f"Merged {args.shards - len(missing)} of {args.shards} mutation shard reports")
     if missing:

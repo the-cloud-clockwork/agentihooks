@@ -735,7 +735,7 @@ def plan_rest(
     }
     wanted = kept.keys(root, mutable, selection)
     clock = lap("keys of the changed files", clock)
-    rows = kept.load(repository, wanted)
+    rows = kept.numbered(root, wanted, kept.load(repository, wanted))
     clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
