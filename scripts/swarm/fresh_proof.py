@@ -1459,6 +1459,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-gate-stored-first": gate_stored_first.kept,
     "lab-grade-links-open-port": lab_grade_links.open_port,
     "lab-grade-skipped-only": lab_grade_skipped_only.kept,
+    "lab-grade-times-readable": lab_measured_times.readable,
     "lab-graded-commit-read": lab_graded_commit.judged,
     "lab-grades-on-metrics-port": lab_grades_port.answered,
     "lab-carried-jobs-held": lab_carried_jobs.held_only,
