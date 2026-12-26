@@ -145,6 +145,26 @@ def test_the_refusal_names_the_file_that_came_in_and_what_it_touches(
 
 
 @pytest.mark.feature("landing-asks-new-type-proof")
+def test_a_landing_that_imports_a_module_dev_deleted_is_refused(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    _written(bench, monkeypatch)
+    git(bench.other, "rm", "-q", "helper.py")
+    git(bench.other, "commit", "-qm", "delete the helper")
+    git(bench.other, "push", "-q", "origin", "HEAD:dev")
+
+    assert "helper.py touches caller.py" in _refusal(bench)
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
+def test_a_cut_list_of_files_says_how_many_more_there_are(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(landing, "REASON_LINES", 1)
+    _written(bench, monkeypatch)
+    bench.move("helper.py", REMOVED)
+    bench.move("reader.py", "import caller\n")
+
+    assert "helper.py touches caller.py\nand 1 more\n" in _refusal(bench)
+
+
+@pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize(
     ("mine", "gained"),
     [

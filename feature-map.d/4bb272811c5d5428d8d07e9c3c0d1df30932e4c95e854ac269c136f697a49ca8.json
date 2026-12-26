@@ -10,6 +10,8 @@
     "tests/swarm/test_landing_new_proof.py::test_a_proven_head_is_refused_again_once_dev_gains_more_that_touches_it",
     "tests/swarm/test_landing_new_proof.py::test_no_second_proof_is_asked_for_a_tree_whose_proof_still_runs_or_failed",
     "tests/swarm/test_landing_new_proof.py::test_the_refusal_names_the_file_that_came_in_and_what_it_touches",
+    "tests/swarm/test_landing_new_proof.py::test_a_landing_that_imports_a_module_dev_deleted_is_refused",
+    "tests/swarm/test_landing_new_proof.py::test_a_cut_list_of_files_says_how_many_more_there_are",
     "tests/swarm/test_landing_new_proof.py::test_a_landing_whose_code_nothing_touched_lands_at_once",
     "tests/swarm/test_landing_new_proof.py::test_a_landing_github_cannot_be_asked_about_lands",
     "tests/swarm/test_landing_new_proof.py::test_a_dev_that_moves_during_the_landing_is_judged_on_the_next_attempt",

@@ -134,8 +134,10 @@ follow-up through the api, or block the task.
 
 ## CI proofs
 
-A Proofs run on your branch is a tool, never a condition of a landing. Use it to
-see a test red, or to check something the prepush check cannot:
+A Proofs run on your branch is a tool, not a condition of a landing, with one
+exception: `land` asks for a type proof when dev gained Python that touches
+yours, and prints its commands. Use a run to see a test red, or to check
+something the prepush check cannot:
 
 ```bash
 gh workflow run proofs.yml --ref <branch> -f proof=type-gate
