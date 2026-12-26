@@ -124,7 +124,8 @@ class Token(Protocol):
 
 @dataclass(frozen=True)
 class UnitReport:
-    """The units of a completed check: their counts, a line per failed, lost or retried one and the page holding every line."""
+    """The units of a completed check: their counts, a line per failed, lost or retried one and the page holding every
+    line."""
 
     counts: str
     lines: tuple[str, ...]

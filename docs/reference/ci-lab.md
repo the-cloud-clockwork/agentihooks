@@ -3482,7 +3482,8 @@ A head is tried twice (`loads.TRIES`). Its ask and its cache folders are forgott
 The summary of every completed check run with units, the required check included, carries a line
 `Units: F failed, L lost, P passed` and one line per failed or lost unit with its state, kind, whole
 key and a link. A unit that failed, then passed on identical inputs, counts as passed and has a line of its own after
-those, `passed only on its retry`, with the link to its report, whether this grade ran it or read it from the store. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
+those, `passed only on its retry`, with the link to its report, whether this grade ran it or read it from the store.
+A cancelled check carries neither. The link opens the unit's stored `report.json`; its
 log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
 dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
 lease history, or that its job record was gone. An `unbuilt` unit is in the count `L lost` and its line reads `refused (unbuilt)`; only

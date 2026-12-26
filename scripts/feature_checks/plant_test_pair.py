@@ -34,10 +34,10 @@ REFUSED = (
 )
 COUNTS = "Units: 0 failed, 0 lost, 1 passed\n"
 RETRIED = "- passed only on its retry test `test-v1-stand-in`\n"
-RETRY_PLANT = {**{key: value for key, value in PLANT.items() if key != "also"}, "retry": True}
+RETRY_PLANT: dict[str, object] = {**{key: value for key, value in PLANT.items() if key != "also"}, "retry": True}
 PASSED = {"unit": "success"}
 NAMED = (False, True)
-RETRY_REFUSED = (
+RETRY_REFUSED: tuple[tuple[dict[str, str], dict[str, str], tuple[bool, bool]], ...] = (
     (PASSED, PASSED, (False, False)),
     (PASSED, PASSED, (True, True)),
     (PASSED, {"unit": "failure"}, NAMED),
