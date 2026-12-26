@@ -311,7 +311,7 @@ def test_two_swarms_on_one_image_play_it_once(store: Any, hive: Callable[[], boo
 
 
 @pytest.mark.feature("master-seat-words-smoke")
-def test_a_run_that_ends_without_a_result_frees_its_claim_after_the_time_limit(
+def test_a_claim_no_run_frees_ends_after_its_time_limit(
     hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     began = time.time()
@@ -507,7 +507,7 @@ def test_without_a_login_valid_for_an_hour_nothing_is_played_told_or_kept_and_th
     monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
     monkeypatch.setattr(smoke, "image", lambda: "one")
     monkeypatch.setattr(smoke, "played", lambda *_: pytest.fail("a run without a login"))
-    claim = store.key(smoke.KEY, "one")
+    claim = smoke.claim(store, "one")
     store.redis.set(claim, "sw")
     smoke.command(store, Namespace(slug="sw", kind=None))
     assert smoke.NO_LOGIN in capsys.readouterr().out
@@ -535,7 +535,7 @@ def _commanded(
     monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
     monkeypatch.setattr(smoke, "image", lambda: "one")
     monkeypatch.setattr(smoke, "played", played)
-    store.redis.set(store.key(smoke.KEY, "one"), "sw")
+    store.redis.set(smoke.claim(store, "one"), "sw")
     smoke.command(store, Namespace(slug="sw", kind=None))
     return tokens
 
@@ -605,7 +605,7 @@ def test_the_last_login_with_room_is_left_to_the_masters(
     assert _commanded(store, tmp_path, monkeypatch) == []
     said = capsys.readouterr().out
     assert "masteratexample_com is the last login with room for a master" in said
-    assert store.redis.get(store.key(smoke.KEY, "one")) is None
+    assert store.redis.get(smoke.claim(store, "one")) is None
     assert store.redis.get(store.key("sw", smoke.KEY)) is None
 
 
@@ -656,7 +656,7 @@ def test_a_login_a_live_master_holds_is_never_played_and_the_reason_is_named(
     assert _commanded(store, tmp_path, monkeypatch) == []
     said = capsys.readouterr().out
     assert "held by a live master" in said and "masteratexample_com" in said
-    assert store.redis.get(store.key(smoke.KEY, "one")) is None
+    assert store.redis.get(smoke.claim(store, "one")) is None
     assert store.redis.get(store.key("sw", smoke.KEY)) is None
     assert not InboxStore(store.redis).pending_items("master@sw")
 

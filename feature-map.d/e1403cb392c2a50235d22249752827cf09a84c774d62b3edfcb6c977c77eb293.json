@@ -19,7 +19,7 @@
     "tests/acceptance/test_seat_words_smoke.py::test_the_fresh_check_passes_only_on_a_green_run_of_both_kinds_on_this_code",
     "tests/acceptance/test_seat_words_smoke.py::test_a_hive_starts_one_run_per_image_and_none_in_a_checkout",
     "tests/acceptance/test_seat_words_smoke.py::test_two_swarms_on_one_image_play_it_once",
-    "tests/acceptance/test_seat_words_smoke.py::test_a_run_that_ends_without_a_result_frees_its_claim_after_the_time_limit",
+    "tests/acceptance/test_seat_words_smoke.py::test_a_claim_no_run_frees_ends_after_its_time_limit",
     "tests/acceptance/test_seat_words_smoke.py::test_a_refused_run_of_another_swarm_leaves_the_claim",
     "tests/acceptance/test_seat_words_smoke.py::test_an_image_is_named_by_its_installed_files_and_a_checkout_has_none",
     "tests/acceptance/test_seat_words_smoke.py::test_the_fresh_check_reads_the_newest_run_of_this_code_in_any_swarm",

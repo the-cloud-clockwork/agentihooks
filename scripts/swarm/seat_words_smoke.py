@@ -775,6 +775,11 @@ def image(root: Path = ROOT) -> str:
     return hashlib.sha256(b"\0".join(path.read_bytes() for path in installed)).hexdigest() if installed else ""
 
 
+def claim(store: Any, here: str) -> str:
+    """The one record all swarms share that says an image has its live run; it holds the swarm that plays it."""
+    return store.key(KEY, here)
+
+
 def report(store: Any, slug: str, record: dict[str, Any]) -> None:
     """Keep the record for the fresh session check and tell the front door master of a red run."""
     from scripts.inbox.store import InboxStore
@@ -809,9 +814,9 @@ def command(store: Any, args: argparse.Namespace) -> None:
         with lent(store, os.environ, time.time()) as seeded:
             record = played(args.kind or KINDS, seeded)
     except Refused as why:
-        claim = store.key(KEY, image())
-        if store.redis.get(claim) == args.slug:
-            store.redis.delete(claim)
+        ours = claim(store, image())
+        if store.redis.get(ours) == args.slug:
+            store.redis.delete(ours)
         print(why)
         return
     print(json.dumps(record, indent=1))
@@ -834,7 +839,7 @@ def after_update(redis: Any, now: float) -> bool:
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
     running = [slug for slug in slugs if store.config(slug).state == "running"]
-    if not running or not redis.set(store.key(KEY, here), running[0], nx=True, ex=CLAIM_S):
+    if not running or not redis.set(claim(store, here), running[0], nx=True, ex=CLAIM_S):
         return False
     log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"
     log.parent.mkdir(parents=True, exist_ok=True)
