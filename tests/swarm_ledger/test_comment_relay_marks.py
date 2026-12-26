@@ -4,15 +4,14 @@ op, whose quote the ledger verifies, stores them."""
 import json
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from hooks.context import operator_words
+from tests import sv2_ldg03_cases
 from tests.swarm_ledger.test_api_v1 import authority_live, live
 from tests.swarm_ledger.test_ledger_authority import MASTER, SLUG, WORKER, agent_headers, core, send
-from tests.test_swarm_v2_tasks_api import TASK as WORKER_TASK
-from tests.test_swarm_v2_tasks_api import World
 
 __all__ = ["authority_live", "live"]
 
@@ -86,10 +85,10 @@ def test_every_write_route_refuses_the_same_marked_comment(ledger: dict[str, Any
 def test_the_worker_route_takes_no_marks_with_a_progress_comment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    world = World(monkeypatch, tmp_path)
+    world = cast(Any, sv2_ldg03_cases).World(monkeypatch, tmp_path)
     agent, token = world.worker()
     body = {"operation_id": "progress-1", "task_generation": 1, "text": WORDS}
-    path = f"/v2/tasks/{WORKER_TASK}/progress"
+    path = f"/v2/tasks/{sv2_ldg03_cases.TASK}/progress"
     assert world.call("POST", path, token, {**body, **MARKS})[1]["error_class"] == "invalid_request"
     assert world.task()["comments"] == []
     assert world.call("POST", path, token, body)[0] == 200
