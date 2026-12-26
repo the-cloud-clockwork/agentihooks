@@ -85,7 +85,8 @@ Focused tasks form an ordered queue and run first. Urgent rank orders work
 inside its state and never passes the focus queue.
 
 An operator ordered focus is the hold for "only this runs": while it has open
-work, every seat that cannot work it idles; any other focus only orders. To keep the operator's batch first while
+work, it holds all other work of the swarm lanes it covers, and the other lanes
+keep running; any other focus only orders. To keep the operator's batch first while
 other work continues, mark it as his order. An operator ordered focus — set
 by him directly or relayed with his verified words — is cleared, displaced
 or re-authored only by his words; the ledger refuses any other write that
