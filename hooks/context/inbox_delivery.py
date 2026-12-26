@@ -3,6 +3,7 @@ from collections.abc import Mapping, MutableMapping
 
 from hooks.context import quota_refresh, worker_mode
 from hooks.targets import is_codex_memory_thread
+from scripts.inbox import cron_text
 from scripts.inbox.cli import identity
 from scripts.inbox.seen import claim
 from scripts.inbox.store import InboxError, InboxStore, now_ms
@@ -24,7 +25,7 @@ def pending_context(session_id: str, environ: Mapping[str, str] | None = None, c
     if replaced := seat_fence.refusal(store.redis, me):
         return replaced
     quota_refresh.shown(session_id, store.confirm_shown(me, started))
-    messages = [_render(item) for item in claim(store, me)]
+    messages = [_render(cron_text.shown(store, item)) for item in claim(store, me)]
     if reminder := _settlement_context(store, me, started, os.environ if environ is None else environ):
         messages.append(reminder)
     return "\n\n".join(messages)
@@ -38,6 +39,14 @@ def confirm_shown(session_id: str, environ: Mapping[str, str] | None = None) -> 
     if receiver is not None:
         me, store = receiver
         quota_refresh.shown(session_id, store.confirm_shown(me, started))
+
+
+def forget_cron_texts(session_id: str, environ: Mapping[str, str] | None = None) -> None:
+    if worker_mode.active(environ):
+        return
+    receiver = _receiver(session_id, environ)
+    if receiver is not None:
+        cron_text.forget(receiver[1])
 
 
 def _receiver(session_id, environ):

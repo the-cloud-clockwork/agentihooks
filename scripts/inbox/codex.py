@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from scripts.codex_session import protocol
 from scripts.codex_session.binding import CONNECTED, DEGRADED, BindingStore, TransportRecord
+from scripts.inbox import cron_text
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.dispatch import Dispatcher, digest
 from scripts.inbox.receipts import MISMATCH, RELEASED, Delivery, DispatchError, InboxContention
@@ -444,7 +445,8 @@ class Pump:
             self.receipts.reject(delivery.id, owner, str(gone))
             return
         try:
-            self._arbitrate(envelope(item, delivery), stale_nudge.interrupts(item, self.timing.now_ms()))
+            text = envelope(cron_text.shown(self.store, item), delivery)
+            self._arbitrate(text, stale_nudge.interrupts(item, self.timing.now_ms()))
         except protocol.Refused as refused:
             self._requeue(delivery, str(refused))
             self._hold()

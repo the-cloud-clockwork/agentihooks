@@ -1493,6 +1493,13 @@ computer's schedules and one per swarm: the machine that holds the lease, the fr
 when, or the last holder and when it let go. The workstation failover check reads the same record, and its required
 duties are the standing seat crons themselves.
 
+### A repeated seat cron text
+
+A session gets the whole text of a seat cron once. While the text stays the same, each later firing arrives as one line
+with the cron's name, that it is due now, and `agentihooks msg read ID`, which prints the whole text. A compaction, a
+changed text or a new occupant brings the whole text again. The stored message always keeps the whole text, every firing
+is answered or closed as before, and messages of agents and of the operator are never shortened.
+
 ### Overdue progress email
 
 When the progress email is on and no email went out 30 minutes after the due check that should have sent it, the front door
