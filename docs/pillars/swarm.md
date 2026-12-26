@@ -4373,8 +4373,8 @@ the host take a login with, from before its start until its end or the death of 
 meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
 to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
 says why and tries again later. It keeps its record in the swarm and
-tells the front door master when it is red. A hive plays it once for each new image it runs on, never from a checkout,
-and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
+tells the front door master when it is red. Each new image is played once, never from a checkout, by one claim all hives
+and swarms share, and the run logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
 green run of both kinds on the code the session loaded.
 
 `python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, usually in
