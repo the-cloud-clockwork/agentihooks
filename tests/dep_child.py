@@ -15,7 +15,7 @@ import sys
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
     from types import FrameType
     from typing import Any
 
@@ -31,6 +31,9 @@ HARNESS = ("_pytest.", "coverage.", "pytest_cov.")
 ESCAPES = {"os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 LISTINGS = {"os.listdir", "os.scandir"}
 RUNNING = "running"
+TRACE = "GIT_TRACE2_EVENT"
+HOMES = {"HOME", "XDG_CONFIG_HOME"}
+GIT_ALONE = {"init", "clone", "version", "--version"}
 HOOK = f"{os.sep}tests{os.sep}dep_child.py"
 DOUBTS = (OSError, RuntimeError, TypeError, ValueError)
 
@@ -98,8 +101,36 @@ def placed(path: str | bytes | os.PathLike[Any], folder: int | None) -> str:
     return name if folder is None else os.path.join(os.readlink(f"/proc/self/fd/{folder}"), name)
 
 
-def started(args: tuple[Any, ...], frame: FrameType | None) -> Entry:
-    """The entry of a process a Popen starts: its parent, the program file the system will find and the arguments."""
+def apart(command: list[str], base: str, environment: Mapping[Any, Any], roots: tuple[str, ...]) -> bool:
+    """Whether a git call starts outside the repository and names nothing in it, by its words or its environment."""
+    values = {os.fsdecode(name): os.fsdecode(value) for name, value in environment.items()}
+    named = [value for name, value in values.items() if name.startswith("GIT_") and name != TRACE or name in HOMES]
+    if any(root.rstrip(os.sep) in text for root in roots for text in (*command, *named)):
+        return False
+    rest = command[1:]
+    while rest and rest[0].startswith("-") and rest[0] not in GIT_ALONE:
+        if rest[0] == "-C":
+            base = os.path.join(base, rest[1])
+        rest = rest[2 if rest[0] in {"-C", "-c"} else 1 :]
+
+    def inside(path: str) -> bool:
+        return os.path.join(os.path.abspath(path), "").startswith(roots)
+
+    if inside(base) and (not rest or rest[0] not in GIT_ALONE):
+        return False
+    places = [os.path.join(base, text.rpartition("=")[2]) for text in rest[1:]]
+    return not any(inside(place) and identity(place) for place in places)
+
+
+def native(path: str) -> bool:
+    """Whether a program file is a binary rather than a script."""
+    with open(path, "rb") as program:
+        return program.read(4) == b"\x7fELF"
+
+
+def started(args: tuple[Any, ...], frame: FrameType | None, roots: tuple[str, ...]) -> Entry:
+    """The entry of a process a Popen starts: its parent, the program file the system will find and the arguments, or
+    for a git call that stays apart from the repository its arguments, to be found in git's own trace."""
     program, command, folder, environment = args
     if frame is None or frame.f_locals.get("preexec_fn") is not None:
         return "lost", "preexec_fn"
@@ -107,8 +138,12 @@ def started(args: tuple[Any, ...], frame: FrameType | None) -> Entry:
     base = os.path.join(os.getcwd(), os.fsdecode(folder or ""))
     names = [name] if os.sep in name else [os.path.join(place, name) for place in os.get_exec_path(environment)]
     places = [os.path.join(base, place) for place in names]
-    found = next((identity(place) for place in places if posix.access(place, os.X_OK)), None)
-    return "start", os.getpid(), found, [os.fsdecode(part) for part in command]
+    found = next((place for place in places if posix.access(place, os.X_OK)), None)
+    words = [os.fsdecode(part) for part in command]
+    if found and os.path.basename(name) == "git" and native(found):
+        if apart(words, base, os.environ if environment is None else environment, roots):
+            return "git", words
+    return "start", os.getpid(), identity(found) if found else None, words
 
 
 def became(start: Entry, born: Entry) -> bool:
@@ -206,7 +241,7 @@ class Reporter:
                 if path.startswith(self.roots):
                     self.once(path)
             elif event == "subprocess.Popen":
-                self.write(repr(started(args, sys._getframe().f_back)))
+                self.write(repr(started(args, sys._getframe().f_back, self.roots)))
             elif event in LISTINGS:
                 self.listed(args[0], sys._getframe().f_back)
             elif event in ESCAPES:

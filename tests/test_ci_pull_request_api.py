@@ -333,6 +333,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/branch_record.py",
         "scripts/dep_manifest.py",
         "tests/dep_child.py",
+        "tests/dep_git.py",
         "tests/dev_durations.py",
         "tests/fixtures/ci_for_substitution/red.sh",
         "tests/flake_budget.py",

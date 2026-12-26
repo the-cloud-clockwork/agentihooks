@@ -24,7 +24,7 @@ import yaml
 
 MODULE = "<module>"
 MEASURED = ("hooks/", "scripts/")
-RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py"}
+RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py"}
 GLOBAL_FILES = {
     "pyproject.toml",
     ".github/test-requirements.lock",

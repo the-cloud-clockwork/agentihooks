@@ -121,12 +121,10 @@ def test_a_computed_load_at_import_marks_the_importers_of_that_module_alone(tmp_
 @pytest.mark.feature("dep-marks-what-a-test-does")
 def test_a_test_that_starts_a_process_keeps_its_mark(tmp_path: Path) -> None:
     script = (
-        "import subprocess\n"
-        "def test_starts():\n    subprocess.run(['git', '--version'], check=True)\n"
-        "def test_plain():\n    pass\n"
+        "import subprocess\ndef test_starts():\n    subprocess.run(['true'], check=True)\ndef test_plain():\n    pass\n"
     )
     assert marks(tmp_path, {"test_sample.py": script}) == {
-        "test_starts": [("subprocess.Popen:git", "test_sample.py")],
+        "test_starts": [("subprocess.Popen:true", "test_sample.py")],
         "test_plain": [],
     }
 

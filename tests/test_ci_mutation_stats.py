@@ -353,7 +353,7 @@ def test_measured_dependencies_give_a_node_without_a_context_the_shared_modules(
 
 def place_flake_ledger(tests: Path) -> None:
     (tests / "__init__.py").touch()
-    for name in ("flake_ledger.py", "dep_inputs.py", "dep_child.py"):
+    for name in ("flake_ledger.py", "dep_inputs.py", "dep_child.py", "dep_git.py"):
         shutil.copy(Path(__file__).with_name(name), tests)
 
 
