@@ -57,32 +57,22 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths() ->
     assert "durations" not in jobs
     admission = jobs["select"]
     assert "github.event_name != 'merge_group'" not in admission["if"]
-    assert admission["outputs"]["key"] == "${{ steps.stored.outputs.cache-matched-key }}"
+    assert "key" not in admission["outputs"]
     assert admission["outputs"]["queued"] == "${{ steps.republished.outputs.queued }}"
     assert admission["outputs"]["source"] == "${{ steps.unit-source.outputs.source }}"
     [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
     assert "GITHUB_OUTPUT" not in unset["run"]
     assert "select.outputs.source" not in str(jobs)
     assert "select" in jobs["unit"]["needs"]
-    assert "select" in jobs["unit-selected"]["needs"]
     assert "UNIT_SOURCE" not in jobs["split"]["env"]
-    assert any(
-        step.get("with", {}).get("key") == "${{ needs.select.outputs.key }}" for step in jobs["unit-selected"]["steps"]
-    )
     published = next(step for step in admission["steps"] if step.get("name") == "Republish the dev durations")
     assert published["with"]["name"] == "dev-durations"
     assert published["with"]["if-no-files-found"] == "error"
 
 
-@pytest.mark.parametrize("shard_path", ["split", "unit-selected"])
-def test_each_shard_path_restores_selected_durations_red_on_a_cache_miss(shard_path):
-    steps = _workflow()["jobs"][shard_path]["steps"]
-    restores = [step for step in steps if step.get("name") == "Restore latest dev durations"]
-    assert len(restores) == (shard_path == "unit-selected")
-    for restore in restores:
-        assert restore["with"]["key"] == "${{ needs.select.outputs.key }}"
-        assert restore["with"]["fail-on-cache-miss"] is True
-        assert "needs.select.outputs.key != ''" in restore["if"]
+def test_the_shard_plan_adopts_the_dev_durations_it_was_handed() -> None:
+    steps = _workflow()["jobs"]["split"]["steps"]
+    assert not [step for step in steps if step.get("name") == "Restore latest dev durations"]
     adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
     assert "tests.dev_durations" in adopt["run"]
 
