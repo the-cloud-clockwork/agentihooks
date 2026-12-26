@@ -22,3 +22,9 @@ def test_the_live_check_fails_once_the_planner_answers_the_same_for_every_change
 ) -> None:
     monkeypatch.setattr(dep_manifest, "global_change", lambda *_: answer)
     assert not plan_global_first.kept()
+
+
+@pytest.mark.feature("test-plan-asks-global-changes-first")
+def test_the_live_check_fails_once_a_changed_conftest_asks_for_the_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(dep_manifest, "_reruns_every_test", lambda _: False)
+    assert not plan_global_first.kept()
