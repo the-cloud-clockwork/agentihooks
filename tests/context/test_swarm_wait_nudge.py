@@ -568,6 +568,7 @@ RUN_LIST_LOOPS = [
     'for i in 1 2 3; do sleep 5; R=$(gh run list --branch b --json url --jq \'.[]|"\\(.url)"\'); [ -n "$R" ] && break; done',
     "for i in $(seq 9); do [ \"$(gh run list -L 1 --json status --jq '.[0]|(.status)')\" = completed ] && break; sleep 9; done",
     "for i in 1 2 3; do gh api 'repos/o/r/actions/workflows/ci.yml/runs?branch=b'; sleep 30; done",
+    "for i in 1 2 3; do for r in $(gh run list --json databaseId --jq '.[].databaseId'); do echo $r; done; sleep 30; done",
 ]
 
 
@@ -603,6 +604,9 @@ def test_a_worker_cannot_repeat_a_check_read_in_a_counted_loop(
         "sleep 5; gh run list --branch b --json url",
         "[ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && echo done",
         "for b in x y; do gh run list --branch $b --json url; sleep 2; done",
+        "for r in $(gh run list --json databaseId --jq '.[].databaseId'); do gh run view $r --json status; sleep 2; done",
+        "for r in \"$(gh run list --json databaseId --jq '.[]|(.databaseId)')\"\ndo\n  gh run view $r --json status; sleep 2\ndone",
+        "for r in $(gh api repos/o/r/commits/abc/check-runs --jq '.check_runs[].id'); do gh run view $r --json status; sleep 2; done",
         "for b in x y; do gh run list --branch b --json url; done",
         "for r in 7 8; do echo \"$(gh run view $r --json status --jq '(.status)')\"; sleep 2; done",
         "for i in 1 2 3; do echo \"$(gh run view 7 --log-failed | grep -c '(x)')\"; sleep 5; done",

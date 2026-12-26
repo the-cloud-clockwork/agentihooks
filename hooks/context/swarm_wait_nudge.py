@@ -177,18 +177,20 @@ def _without_written_text(command: str) -> str:
     return HEREDOC.sub(keep, command)
 
 
-def _sleeping_loops(command: str) -> list[tuple[str, str, list[list[str]]]]:
-    """Each ``for`` loop of the command that sleeps, as its variable, its text and its commands."""
+def _looped_commands(command: str) -> list[tuple[str, list[str]]]:
+    """Each command a ``for`` loop of the command that sleeps runs every round, with the loop's variable. What stands
+    before ``do`` runs once and is left out."""
     from pathlib import Path
 
-    loops: list[tuple[str, str, list[list[str]]]] = []
+    looped: list[tuple[str, list[str]]] = []
     for variable, loop in _for_loops(_without_written_text(command)):
         if variable:
             loop = re.sub(rf"\$\(\([^()]*\b{variable}\b[^()]*\)\)", f"${variable}", loop)
-        found = _loop_commands(loop)
+        body = re.split(r"[;\n]\s*do\b", loop, maxsplit=1)[-1]
+        found = _loop_commands(body)
         if any(Path(tokens[0]).name == "sleep" for tokens in found):
-            loops.append((variable, loop, found))
-    return loops
+            looped += [(variable, tokens) for tokens in found + _quoted_commands(body)]
+    return looped
 
 
 def _quoted_commands(loop: str) -> list[list[str]]:
@@ -202,15 +204,6 @@ def _quoted_commands(loop: str) -> list[list[str]]:
                 found += _loop_commands(inner[: bracket.start()])
                 break
     return found
-
-
-def _looped_commands(command: str) -> list[tuple[str, list[str]]]:
-    """Each command a sleeping ``for`` loop of the command runs, quoted ones included, with the loop's variable."""
-    return [
-        (variable, tokens)
-        for variable, loop, found in _sleeping_loops(command)
-        for tokens in found + _quoted_commands(loop)
-    ]
 
 
 def _loop_refusal(slug: str, command: str) -> str:
