@@ -132,7 +132,11 @@ def test_a_head_with_no_new_dead_code_names_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize("output", ["", "::error::vulture cannot parse every graded file in head; its error is above"])
+@pytest.mark.parametrize(
+    "output",
+    ["", "::error::vulture cannot parse every graded file in head; its error is above"],
+    ids=["silent", "refused"],
+)
 def test_a_dead_code_check_that_breaks_says_so_and_holds_nothing(tmp_path: Path, output: str) -> None:
     ran, summary = _dead_code(tmp_path, output, 1)
     assert (ran.returncode, summary) == (0, "### Dead code\nThe check did not grade this head.\n")
