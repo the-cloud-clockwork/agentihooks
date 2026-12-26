@@ -8,9 +8,11 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.swarm import lease, master_lock, master_tick_launch, revive_smoke
+from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import RedisStore
 from scripts.tick.steps import masters as master_steps
 from tests.swarm.test_master_start import StartupRuntime
+from tests.swarm.test_revive_smoke import Scene
 from tests.swarm.test_tick import store as _store
 from tests.swarm.test_tick import tasks
 
@@ -52,6 +54,25 @@ def reserved(store: RedisStore) -> dict[str, Any]:
     return json.loads(store.redis.get(master_tick_launch.key(store, "sw")))
 
 
+@pytest.fixture
+def child(asking: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from scripts.swarm import controller
+
+    routing = import_module("scripts.swarm_v2.runtime.routed")
+    fenced, routed = object(), object()
+    fencing = Mock(return_value=fenced)
+    deployment_for = Mock(return_value="hybrid")
+    monkeypatch.setattr(lease, "current", lambda *args: asking.runtime.held)
+    monkeypatch.setattr(lease, "held_pass", lambda *args: nullcontext())
+    monkeypatch.setattr(lease, "now_ms", lambda *args: 5)
+    monkeypatch.setattr(master_tick_launch, "HerdrRuntime", lambda: asking.runtime)
+    monkeypatch.setattr(master_tick_launch, "deferring", lambda runtime: runtime)
+    monkeypatch.setattr(routing, "routed", lambda herdr: routed)
+    monkeypatch.setattr(controller, "FencedRuntime", fencing)
+    monkeypatch.setattr(controller, "deployment_for", deployment_for)
+    return SimpleNamespace(fencing=fencing, deployment_for=deployment_for, fenced=fenced, routed=routed)
+
+
 @pytest.mark.feature("forced-master-launch-detached")
 def test_a_forced_dispatch_keeps_its_force_and_the_deployment_of_the_asking_runtime(asking: Any) -> None:
     actions = master_tick_launch.start("sw", asking.store.config("sw"), asking.store, asking.runtime, 1, forced=True)
@@ -79,32 +100,53 @@ def test_a_forced_dispatch_starts_past_a_result_nobody_read_and_leaves_it_to_the
 @pytest.mark.feature("forced-master-launch-detached")
 @pytest.mark.parametrize("forced", [True, False])
 def test_the_child_launches_with_the_force_and_in_the_deployment_its_dispatch_reserved(
-    asking: Any, monkeypatch: pytest.MonkeyPatch, forced: bool
+    asking: Any, child: Any, forced: bool
 ) -> None:
-    from scripts.swarm import controller
-
-    routed = import_module("scripts.swarm_v2.runtime.routed")
-    fenced, routed_runtime = object(), object()
-    fencing = Mock(return_value=fenced)
-    deployment_for = Mock(return_value="hybrid")
-    monkeypatch.setattr(lease, "current", lambda *args: asking.runtime.held)
-    monkeypatch.setattr(lease, "held_pass", lambda *args: nullcontext())
-    monkeypatch.setattr(lease, "now_ms", lambda *args: 5)
-    monkeypatch.setattr(master_tick_launch, "HerdrRuntime", lambda: asking.runtime)
-    monkeypatch.setattr(master_tick_launch, "deferring", lambda runtime: runtime)
-    monkeypatch.setattr(routed, "routed", lambda herdr: routed_runtime)
-    monkeypatch.setattr(controller, "FencedRuntime", fencing)
-    monkeypatch.setattr(controller, "deployment_for", deployment_for)
     config = asking.store.config("sw")
     master_tick_launch.start("sw", config, asking.store, asking.runtime, 1, **({"forced": True} if forced else {}))
     actions = master_tick_launch.run(asking.store, "sw", reserved(asking.store)["token"])
     assert actions == ["spawned master in the asking thread"]
     deployment = "local" if forced else "hybrid"
-    fencing.assert_called_once_with(asking.store, "sw", asking.runtime.held, routed_runtime, deployment)
-    assert deployment_for.call_count == (0 if forced else 1)
+    child.fencing.assert_called_once_with(asking.store, "sw", asking.runtime.held, child.routed, deployment)
+    assert child.deployment_for.call_count == (0 if forced else 1)
     launched = asking.inline.call_args
-    assert launched.args == ("sw", config, asking.store, fenced, 5)
+    assert launched.args == ("sw", config, asking.store, child.fenced, 5)
     assert launched.kwargs == ({"forced": True} if forced else {})
+
+
+@pytest.mark.feature("forced-master-launch-detached")
+def test_the_child_of_a_forced_dispatch_adds_its_lines_after_a_result_nobody_read(asking: Any, child: Any) -> None:
+    unread = asking.store.key("sw", "master-tick-result")
+    asking.store.redis.set(unread, json.dumps(["spawned master of an earlier launch"]))
+    master_tick_launch.start("sw", asking.store.config("sw"), asking.store, asking.runtime, 1, forced=True)
+    master_tick_launch.run(asking.store, "sw", reserved(asking.store)["token"])
+    lines = ["spawned master of an earlier launch", "spawned master in the asking thread"]
+    assert master_tick_launch.start("sw", asking.store.config("sw"), asking.store, asking.runtime, 2) == lines
+    assert len(asking.calls) == 1
+
+
+@pytest.mark.feature("forced-master-launch-detached")
+def test_a_forced_dispatch_beside_a_running_one_says_so_and_starts_no_second_child(asking: Any) -> None:
+    config = asking.store.config("sw")
+    assert master_tick_launch.start("sw", config, asking.store, asking.runtime, 1, forced=True) == DISPATCHED
+    running = [master_tick_launch.RUNNING.format(slug="sw")]
+    assert master_tick_launch.start("sw", config, asking.store, asking.runtime, 2, forced=True) == running
+    assert (
+        master_steps._respawn_front("sw", config, asking.store, asking.runtime, 3, lambda name: None, True) == running
+    )
+    assert master_tick_launch.start("sw", config, asking.store, asking.runtime, 4) == []
+    assert len(asking.calls) == 1
+
+
+@pytest.mark.feature("forced-master-launch-detached")
+@pytest.mark.parametrize("state", ["stopping", "stopped"])
+def test_a_forced_dispatch_of_a_stopping_swarm_starts_nothing_and_leaves_the_retiring_to_the_tick(
+    asking: Any, state: str
+) -> None:
+    stopping = SimpleNamespace(state=state)
+    assert master_tick_launch.start("sw", stopping, asking.store, asking.runtime, 1, forced=True) == []
+    assert asking.calls == [] and not master_tick_launch.pending(asking.store, "sw")
+    asking.inline.assert_not_called()
 
 
 @pytest.mark.feature("forced-master-launch-detached")
@@ -142,5 +184,12 @@ def test_the_night_watch_respawn_dispatches_its_forced_launch_and_launches_nothi
 
 
 @pytest.mark.feature("forced-master-launch-detached")
-def test_the_live_revive_run_gives_up_before_the_lease_of_the_master_launch_lock_ends() -> None:
-    assert revive_smoke.BACK_S * 1000 < master_lock.LEASE_MS
+def test_the_live_revive_run_gives_up_before_the_lease_of_the_master_launch_lock_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scene = Scene(monkeypatch, "the next master gets no pane")
+    run = revive_smoke.Play(scene, lambda text: None)
+    with pytest.raises(smoke.Red, match=f"not within {revive_smoke.BACK_S:g} s: the next master, whole"):
+        run.run()
+    waited = scene.now - run.times["slave woken"]
+    assert revive_smoke.BACK_S - 1 <= waited < master_lock.LEASE_MS / 1000
