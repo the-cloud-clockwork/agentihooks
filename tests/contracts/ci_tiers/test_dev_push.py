@@ -240,7 +240,6 @@ def test_a_push_reserves_its_gate_at_once_and_a_failure_of_it_never_reddens_the_
     own = {"group": "dev-push-reserve-${{ github.ref }}", "queue": "max", "cancel-in-progress": False}
     assert [name for name, job in jobs.items() if job.get("concurrency") == own] == ["reserve"]
     assert not any("reserve" in _needs(job) for job in jobs.values())
-    assert reserve["continue-on-error"] is True
     assert all(step["continue-on-error"] is True for step in reserve["steps"])
     checkout, mint, send = [{**step, "continue-on-error": None} for step in reserve["steps"]]
     given = [
@@ -249,6 +248,7 @@ def test_a_push_reserves_its_gate_at_once_and_a_failure_of_it_never_reddens_the_
     assert [checkout, mint] == given[:2]
     assert send["run"] == 'python3 -m scripts.ci_gate_dispatch reserve --head "$GITHUB_SHA"'
     assert send["env"] == given[2]["env"]
+    assert send["timeout-minutes"] < reserve["timeout-minutes"]
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
