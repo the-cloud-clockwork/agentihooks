@@ -290,14 +290,15 @@ def _scheduler_env() -> dict[str, str]:
 
 
 def _off_installed(held):
-    from scripts.scheduler.service import revision
+    from scripts.scheduler.service import build, packaged
 
     pid, root, installed = held["pid"], held.get("root"), _roots()[1]
     if not root:
         return f"the scheduler supervisor {pid} left no record of the code it loaded"
     if Path(root).resolve() != Path(installed).resolve():
         return f"the scheduler supervisor {pid} runs {root}, not the installed {installed}"
-    if (loaded := held.get("revision")) != (current := revision(installed)):
+    loaded, current = held.get("revision"), build(installed)
+    if loaded != current and not (loaded and packaged(installed)):
         return f"the scheduler supervisor {pid} loaded revision {loaded}, not the installed revision {current}"
     return ""
 
