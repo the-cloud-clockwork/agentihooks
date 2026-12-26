@@ -5,19 +5,9 @@ import asyncio
 import io
 from contextlib import redirect_stderr
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 EVERY_S, LIMIT_S = 1.0, 0.3
-
-
-class _Bus:
-    """A connection whose view of a swarm is the swarm's name."""
-
-    def for_swarm(self, slug: str) -> str:
-        return slug
-
-    def close(self) -> None:
-        return None
 
 
 def beats_again() -> bool:
@@ -28,13 +18,13 @@ def beats_again() -> bool:
     from scripts.swarm import commands
     from scripts.swarm import store as swarm_store
 
-    opened: list[_Bus] = []
+    opened: list[Mock] = []
     beaten: list[tuple[int, str]] = []
     waits: list[float] = []
     loop = nats._Loop()  # pyright: ignore[reportPrivateUsage]
 
-    def open_bus(_config: object) -> _Bus:
-        opened.append(_Bus())
+    def open_bus(_config: object) -> Mock:
+        opened.append(Mock(for_swarm=str))
         return opened[-1]
 
     def slugs() -> list[str]:
