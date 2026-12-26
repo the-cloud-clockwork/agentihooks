@@ -1,4 +1,4 @@
-"""Pulls the images of the ledger compose file once after collection, before the time limit of any test runs.
+"""Pulls the images of the ledger compose file in each test process after collection, outside every test's time limit.
 
 A test module asks for them by naming this plugin in ``pytest_plugins`` and using the ``compose_images`` fixture."""
 
