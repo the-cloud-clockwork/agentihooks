@@ -7,6 +7,7 @@ the entry carries those words, of any length and in any wording.
 """
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from scripts.swarm_ledger import ledger_tasks, ports
@@ -72,19 +73,24 @@ def speakers(by):
     return list(dict.fromkeys([*names, *crew, *watched_masters(by)]))
 
 
+def _first(read: Callable[..., str], by: str, quote: str, within: float | None, now: float | None = None) -> str:
+    """What the reader finds for the quote with the first speaker of the relaying agent's swarm who has it."""
+    return next((words for name in speakers(by) if (words := read(name, quote, now=now, within=within))), "")
+
+
 def verified(by: str, quote: str, within: float | None = None) -> str:
-    """The quoted span, as the operator wrote it, of recorded words from any master or planner of the relaying agent's swarm."""
+    """The quoted span, as the operator typed it, of recorded words from any master or planner of the relaying agent's swarm."""
     if len(quote.split()) < 3:
         return ""
-    found = re.search(r"\s+".join(map(re.escape, quote.split())), recorded(by, quote, within), re.IGNORECASE)
+    typed = _first(ports.hooks().operator_words.matching, by, quote, within)
+    found = re.search(r"\s+".join(map(re.escape, quote.split())), typed, re.IGNORECASE)
     return found.group(0) if found else ""
 
 
 def recorded(by: str, quote: str, within: float | None = None, now: float | None = None) -> str:
-    """The whole recorded message holding the quote, from any master or planner of the relaying agent's swarm."""
-    operator_words = ports.hooks().operator_words
-
-    return next((w for name in speakers(by) if (w := operator_words.matching(name, quote, now=now, within=within))), "")
+    """The whole recorded message, pasted blocks included, in which the operator typed the quote, from any master or
+    planner of the relaying agent's swarm."""
+    return _first(ports.hooks().operator_words.message, by, quote, within, now)
 
 
 def relayed(op, meta) -> str:
