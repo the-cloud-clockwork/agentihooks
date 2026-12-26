@@ -8,6 +8,7 @@
     "tests/inbox/test_outbox_missing.py::test_a_reply_that_landed_on_the_readers_hive_before_the_answer_was_lost_is_known_as_delivered",
     "tests/inbox/test_outbox_missing.py::test_a_reply_waits_for_its_message_while_the_store_comes_back_and_holds_nobody",
     "tests/inbox/test_outbox_missing.py::test_only_tries_a_minute_apart_count_so_neither_a_busy_host_nor_a_long_outage_uses_them_up",
+    "tests/inbox/test_outbox_missing.py::test_a_damaged_count_of_tries_starts_again_and_stops_no_replay",
     "tests/inbox/test_outbox_missing.py::test_the_text_of_a_reply_given_up_goes_once_to_the_reader_its_record_names",
     "tests/inbox/test_outbox_missing.py::test_the_sender_of_a_reply_given_up_is_told_once_what_was_lost_when_no_reader_can_be_reached",
     "tests/inbox/test_outbox_missing.py::test_a_reply_to_a_reader_the_store_does_not_know_waits_until_it_does",

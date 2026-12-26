@@ -7,7 +7,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
 from unittest.mock import MagicMock, Mock, patch
 
 ME, READER, ASKED, ANSWER, TEXT = "engineer@probe", "master@probe", "asked", "answer", "the lost text"
@@ -79,7 +79,8 @@ def _ends(to: str) -> list[tuple[int, str, str]]:
         patch.dict(os.environ, {outbox.MISSING_ENV: str(TRIES)}),
         redirect_stderr(StringIO()),
     ):
-        outbox.append(outbox.record("reply", ME, {"id": ASKED, "text": TEXT, "fyi": False, "to": to}, item=ANSWER))
+        args = {"id": ASKED, "text": TEXT, "fyi": False, "to": to}
+        cast(Any, outbox).append(outbox.record("reply", ME, args, item=ANSWER))
         for turn[0] in range(1, TRIES + 2):
             outbox.flush(SimpleNamespace(send=tell, locate_anywhere=nowhere))
     return sent

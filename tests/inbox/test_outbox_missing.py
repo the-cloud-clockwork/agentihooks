@@ -129,6 +129,15 @@ def test_only_tries_a_minute_apart_count_so_neither_a_busy_host_nor_a_long_outag
 
 
 @pytest.mark.feature("inbox-outbox-missing-message")
+def test_a_damaged_count_of_tries_starts_again_and_stops_no_replay(desk: Desk) -> None:
+    answer = desk.reply_while_away("nosuchitem")
+    desk.replay()
+    (outbox.home() / "inbox-outbox.missing.json").write_text("{cut")
+    assert desk.replay(TRIES - 1).rejected == []
+    assert desk.replay().rejected == [(answer, "no message nosuchitem")]
+
+
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_the_text_of_a_reply_given_up_goes_once_to_the_reader_its_record_names(desk: Desk) -> None:
     answer = desk.reply_while_away("nosuchitem", "the build is green", to="alice")
     kept = outbox.path().read_text()

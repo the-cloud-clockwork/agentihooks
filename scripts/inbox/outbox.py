@@ -449,7 +449,7 @@ def _gave_up(store: Any, line: str, entry: dict[str, Any], error: str, count: in
 def _saved(target: Path) -> dict[str, Any]:
     try:
         return json.loads(target.read_text())
-    except FileNotFoundError:
+    except (FileNotFoundError, ValueError):
         return {}
 
 
