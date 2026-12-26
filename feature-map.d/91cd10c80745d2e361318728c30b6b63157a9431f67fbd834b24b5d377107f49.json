@@ -13,6 +13,7 @@
     "tests/ci_lab/test_old_grades.py::test_a_head_wanted_again_before_its_part_keeps_its_grade",
     "tests/ci_lab/test_old_grades.py::test_the_old_grades_of_one_head_are_taken_in_one_part",
     "tests/ci_lab/test_old_grades.py::test_a_grade_closed_before_its_part_is_passed_over",
-    "tests/ci_lab/test_old_grades.py::test_a_store_error_leaves_the_part_to_the_next_pass"
+    "tests/ci_lab/test_old_grades.py::test_a_store_error_leaves_the_part_to_the_next_pass",
+    "tests/swarm/test_lab_queue_check.py::test_the_old_grade_check_fails_once_the_sweep_runs_first_or_takes_every_grade_at_once"
   ]
 }

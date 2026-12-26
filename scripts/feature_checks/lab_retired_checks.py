@@ -31,7 +31,7 @@ def ended() -> bool:
     def wanted(repo: str) -> frozenset[str]:
         return frozenset()
 
-    ports = SimpleNamespace(checks=poster)
+    ports = SimpleNamespace(checks=poster, wanted=wanted)
     engine = scheduler.Scheduler(client, *cast(Any, (None, ports, None)))
     tier = int(Priority.PULL_REQUEST)
     state = scheduler.State("grade", repo, head, "", tier, "feature", "", "", scheduler.Flags(), {}, [])
@@ -40,6 +40,8 @@ def ended() -> bool:
     state.posted[scheduler.REQUIRED] = ["in_progress", None]
     client.sadd(scheduler.LIVE, state.run)
     engine.save(state)
-    cast(Any, engine)._retire_heads(wanted)
+    sweep = cast(Any, engine)._old
+    sweep.begin(lambda: client.smembers(scheduler.LIVE))
+    sweep.part()
     cancelled = [(gate, "completed", "cancelled") for gate in ("mutation", scheduler.REQUIRED)]
     return posts.ended == cancelled and engine.grade(state.run) is None

@@ -4,6 +4,7 @@ of its scheduler over records in memory and a git repository in a folder of its 
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -35,6 +36,9 @@ def kept() -> bool:
             engine.save(scheduler.State(run, repo, head, "", tier, head, "", "", scheduler.Flags(), {}, []))
         expander = scheduler.MirrorExpander(Path(folder), Path(folder), *cast(Any, (None, None, None)))
         wanted = stale_heads.OpenHeads(cast(Any, str), expander.branches)
+        engine.ports = cast(Any, SimpleNamespace(wanted=wanted))
+        sweep = cast(Any, engine)._old
+        sweep.begin(lambda: client.smembers(scheduler.LIVE))
         with patch.object(stale_heads, "_settled", return_value=frozenset()):
-            cast(Any, engine)._retire_heads(wanted)
+            sweep.part()
     return client.smembers(scheduler.LIVE) == {"live"} and engine.grade("gone") is None
