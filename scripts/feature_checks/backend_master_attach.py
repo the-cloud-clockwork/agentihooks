@@ -19,7 +19,6 @@ def attached() -> bool:
     from scripts.handoff import transfers
     from scripts.swarm import master_launch, seat_spawn, tick
     from scripts.swarm.store import MASTER, AgentRecord, SwarmError
-    from scripts.swarm.tick import SpawnError
     from scripts.swarm_v2 import master_fill, master_seat_alarm, masters
 
     record = AgentRecord("probe-master", MASTER, SEAT_NAME, seat=SEAT)
@@ -27,7 +26,7 @@ def attached() -> bool:
 
     def refused(*given: Any) -> None:
         tasks.append(given[-1](record))
-        raise seat_spawn.SeatFailed(record, SpawnError("probe"))
+        raise seat_spawn.SeatFailed(record, SwarmError("probe"))
 
     store, runtime, seats = cast(Any, MagicMock()), cast(Any, MagicMock()), cast(Any, MagicMock())
     store.handoff.return_value = ""
