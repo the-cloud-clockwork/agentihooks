@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, new_item_id
+from scripts.inbox.store import Contended, DuplicateItem, Gone, InboxError, InboxStore, new_item_id
 
 FOLDER = "inbox-outbox"
 NAME = "inbox-outbox.jsonl"
@@ -26,6 +26,10 @@ SKIPPED = "inbox-outbox.skipped.jsonl"
 ATTEMPTS = "inbox-outbox.attempts.json"
 ATTEMPTS_ENV = "AGENTIHOOKS_INBOX_OUTBOX_MAX_ATTEMPTS"
 DEFAULT_ATTEMPTS = 3
+MISSING = "inbox-outbox.missing.json"
+MISSING_ENV = "AGENTIHOOKS_INBOX_OUTBOX_MISSING_TRIES"
+DEFAULT_MISSING_TRIES = 10
+MISSING_APART_S = 60
 LOCK = "inbox-outbox.lock"
 OPS = ("send", "reply", "close", "post", "say", "ledger")
 APPEND_ONLY = ("add", "add_item", "relay", "answer")
@@ -103,14 +107,23 @@ def attempts_path() -> Path:
     return home() / ATTEMPTS
 
 
+def missing_path() -> Path:
+    return home() / MISSING
+
+
 def max_attempts(environ=None) -> int:
     env = os.environ if environ is None else environ
     return int(env.get(ATTEMPTS_ENV) or DEFAULT_ATTEMPTS)
 
 
+def missing_tries() -> int:
+    return int(os.environ.get(MISSING_ENV) or DEFAULT_MISSING_TRIES)
+
+
 def status() -> dict:
     queued, skipped = (len(_lines(_older(name)) + _lines(home() / name)) for name in (NAME, SKIPPED))
-    return {"queued": queued, "retrying": len(_attempts()), "set_aside": skipped}
+    retrying = len(_saved(attempts_path())) + len(_saved(missing_path()))
+    return {"queued": queued, "retrying": retrying, "set_aside": skipped}
 
 
 def status_lines() -> list[str]:
@@ -160,10 +173,13 @@ def lane(entry: dict) -> str:
 
 
 def waiting(destination: str = "") -> bool:
+    """Whether records wait; for one destination, those a new write to it must queue behind, so none whose message or
+    reader is not found."""
     lines = [*(_lines(_older(NAME)) if _movable() else []), *_lines(path())]
     if not destination:
         return bool(lines)
-    return any((entry := parse(line)) and lane(entry) == destination for line in lines)
+    missing = _saved(missing_path())
+    return any((entry := parse(line)) and lane(entry) == destination and entry["sum"] not in missing for line in lines)
 
 
 @contextmanager
@@ -277,7 +293,7 @@ def _replay(store: Any, report: Report) -> None:
     from scripts.inbox.cli import apply
 
     kept, down, held = [], {"redis"} if store is None else set(), set()
-    tracked, cap = _attempts(), max_attempts()
+    tracked, missing, cap = _saved(attempts_path()), _saved(missing_path()), max_attempts()
     for line in _lines(path()):
         entry = parse(line)
         if entry is None:
@@ -285,7 +301,7 @@ def _replay(store: Any, report: Report) -> None:
             report.corrupt += 1
             continue
         try:
-            if _keep_behind(entry, down, held):
+            if _keep_behind(entry, down, held) or _tried_lately(entry, missing):
                 kept.append(line)
                 continue
             apply(store, entry)
@@ -304,19 +320,106 @@ def _replay(store: Any, report: Report) -> None:
             down.add(lane(entry))
             kept.append(line)
         except (InboxError, KeyError, TypeError, ValueError) as exc:
-            _set_aside(line, str(exc))
-            report.rejected.append((entry["item"], str(exc)))
+            if _still_waits(store, line, entry, exc, missing, report):
+                kept.append(line)
         except Exception as exc:
             tracked[entry["sum"]] = tracked.get(entry["sum"], 0) + 1
-            if _gave_up(line, entry, f"{type(exc).__name__}: {exc}", tracked[entry["sum"]], report, cap):
+            if _gave_up(store, line, entry, f"{type(exc).__name__}: {exc}", tracked[entry["sum"]], report, cap):
                 continue
             down.add(lane(entry))
             kept.append(line)
-    _save_attempts({key: tracked[key] for key in (parse(line)["sum"] for line in kept) if key in tracked})
+    _finish(kept, tracked, missing, report)
+
+
+def _finish(kept: list[str], tracked: dict[str, Any], missing: dict[str, Any], report: Report) -> None:
+    sums = [json.loads(line)["sum"] for line in kept]
+    for target, counts in ((attempts_path(), tracked), (missing_path(), missing)):
+        _save(target, {key: counts[key] for key in sums if key in counts})
+    report.left = sum(key not in missing for key in sums)
     if kept:
-        _keep(kept, report)
+        _rewrite(kept)
     else:
         _clear()
+
+
+def _tried_lately(entry: dict[str, Any], missing: dict[str, Any]) -> bool:
+    return entry["sum"] in missing and time.time() - missing[entry["sum"]][1] < MISSING_APART_S
+
+
+def _still_waits(
+    store: Any, line: str, entry: dict[str, Any], exc: Exception, missing: dict[str, Any], report: Report
+) -> bool:
+    """Whether a refused record stays queued: a reply whose message or reader the store does not know, since the store
+    may only just be back, and one whose reader or sender cannot be written to yet."""
+    if entry["op"] == "reply" and isinstance(exc, Gone):
+        tries = missing.get(entry["sum"], [0])[0] + 1
+        missing[entry["sum"]] = [tries, time.time()]
+        if tries < missing_tries():
+            return True
+        try:
+            if _passed_on(store, entry):
+                report.applied.append(entry["item"])
+                return False
+        except away():
+            return True
+    return not _reject(store, line, entry, str(exc), report)
+
+
+def _passed_on(store: Any, entry: dict[str, Any]) -> bool:
+    """Whether the text of a reply went to the reader its record names, as a plain message under the reply's own id."""
+    from scripts.inbox.cli import apply
+
+    args = entry["args"]
+    if not args.get("to"):
+        return False
+    try:
+        apply(store, {**entry, "op": "send", "args": {"address": args["to"], "text": args["text"], "fyi": args["fyi"]}})
+    except DuplicateItem:
+        return True
+    except away():
+        raise
+    except Exception:
+        return False
+    return True
+
+
+def _reject(store: Any, line: str, entry: dict[str, Any], reason: str, report: Report) -> bool:
+    """Set a refused record aside, a reply only once its sender is told and none that landed before; False while the
+    store cannot take that."""
+    if entry["op"] == "reply":
+        try:
+            if _landed(store, entry):
+                report.already.append(entry["item"])
+                return True
+            _tell_sender(store, entry, reason)
+        except DuplicateItem:
+            pass
+        except away():
+            return False
+        except Exception as exc:
+            reason = f"{reason}; its sender could not be told: {type(exc).__name__}: {exc}"
+    _set_aside(line, reason)
+    report.rejected.append((entry["item"], reason))
+    return True
+
+
+def _landed(store: Any, entry: dict[str, Any]) -> bool:
+    try:
+        return bool(store.locate_anywhere(entry["item"]))
+    except Gone:
+        return False
+
+
+def _tell_sender(store: Any, entry: dict[str, Any], reason: str) -> None:
+    from scripts.inbox.cli import SWARM
+
+    args = entry["args"]
+    text = (
+        f"Your reply to message {args.get('id')} reached nobody: {reason.split(';')[0]}. It was queued while the message "
+        "store did not answer and is not tried again. If it still matters, send it with agentihooks msg send ADDRESS. "
+        f"Its text:\n{args.get('text')}"
+    )
+    store.send(SWARM, entry["by"], text, item_id=stable_id("reply given up", entry["item"]))
 
 
 def _keep_behind(entry: dict, down: set, held: set) -> bool:
@@ -336,30 +439,25 @@ def _hold(entry: dict, exc: LedgerBusy, down: set, held: set) -> None:
         down.add(lane(entry))
 
 
-def _gave_up(line: str, entry: dict, error: str, count: int, report: Report, cap: int) -> bool:
+def _gave_up(store: Any, line: str, entry: dict[str, Any], error: str, count: int, report: Report, cap: int) -> bool:
     if count < cap:
         print(f"agentihooks msg: outbox replay stopped ({error})", file=sys.stderr)
         return False
-    reason = f"{error} on {count} replays ({ATTEMPTS_ENV})"
-    _set_aside(line, reason)
-    report.rejected.append((entry["item"], reason))
-    return True
+    return _reject(store, line, entry, f"{error} on {count} replays ({ATTEMPTS_ENV})", report)
 
 
-def _attempts() -> dict:
-    return json.loads(attempts_path().read_text()) if attempts_path().exists() else {}
+def _saved(target: Path) -> dict[str, Any]:
+    try:
+        return json.loads(target.read_text())
+    except FileNotFoundError:
+        return {}
 
 
-def _save_attempts(counts: dict) -> None:
+def _save(target: Path, counts: dict[str, Any]) -> None:
     if counts:
-        _replace(attempts_path(), json.dumps(counts))
+        _replace(target, json.dumps(counts))
     else:
-        attempts_path().unlink(missing_ok=True)
-
-
-def _keep(lines: list[str], report: Report) -> None:
-    _rewrite(lines)
-    report.left = len(lines)
+        target.unlink(missing_ok=True)
 
 
 def _set_aside(line: str, reason: str) -> None:

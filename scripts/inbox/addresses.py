@@ -1,6 +1,6 @@
 from hooks.context.broadcast import get_active_sessions
 from scripts.inbox.seats import is_seat, of_swarm
-from scripts.inbox.store import InboxError, InboxStore
+from scripts.inbox.store import Gone, InboxStore
 
 ENDED = frozenset({"dead", "closed", "superseded", "handed_off"})
 
@@ -25,7 +25,7 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
         valid.update(name for name in live if of_swarm(name, slug, inbox.names))
     else:
         valid.update(live)
-    raise InboxError(f"unknown inbox address {address}; valid addresses: {', '.join(sorted(valid))}")
+    raise Gone(f"unknown inbox address {address}; valid addresses: {', '.join(sorted(valid))}")
 
 
 def dispatcher_status(inbox: InboxStore, address: str) -> dict:

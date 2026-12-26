@@ -185,6 +185,23 @@ def test_a_reply_refused_by_a_rule_is_set_aside_at_once_and_its_sender_told(desk
 
 
 @pytest.mark.feature("inbox-outbox-missing-message")
+def test_a_reply_that_landed_is_never_called_lost_though_its_message_was_closed_by_another(
+    desk: Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    asked = desk.store.send("alice", "bob", "can you review")
+    desk.outage.failures = ["after"]
+    assert cli.main(["reply", asked.id, "on it"]) == 0
+    answer = json.loads(capsys.readouterr().out)["id"]
+    desk.store.close(asked.id, "alice", "cancel", "no longer needed")
+
+    report = desk.replay()
+
+    assert (report.already, report.rejected, lines(outbox.path())) == ([answer], [], [])
+    assert [item.id for item in desk.got("alice")] == [answer]
+    assert [item.sender for item in desk.got("bob")] == ["alice"]
+
+
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_that_keeps_failing_unexpectedly_tells_its_sender_when_it_is_set_aside(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,7 +264,7 @@ def test_a_reply_the_channel_queues_names_the_sender_of_the_item_it_showed(
         raise lost("no answer")
 
     monkeypatch.setattr(InboxStore, "reply", away)
-    assert channel.answer(desk.store, "bob", asked.id, "on it", pushed.senders).startswith("queued as message")
+    assert channel.answer(desk.store, "bob", asked.id, "on it", pushed.senders[asked.id]).startswith("queued as")
     assert [entry["args"] for entry in lines(outbox.path())] == [
         {"id": asked.id, "text": "on it", "fyi": False, "to": "alice"}
     ]

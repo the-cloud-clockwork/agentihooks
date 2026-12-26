@@ -1172,7 +1172,7 @@ class InboxStore:
         try:
             answer = self.send(replier, door, text, ref=item.id, fyi=fyi, item_id=answer_id)
         except DuplicateItem:
-            answer = self.get(answer_id)
+            answer = self.locate_anywhere(answer_id)
         self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
         return answer
 
@@ -1201,7 +1201,7 @@ class InboxStore:
         try:
             answer = self.send(replier, item.sender, text, ref=item_id, fyi=fyi, item_id=reply_id)
         except (DuplicateItem, Changed):
-            answer = self.get(reply_id)
+            answer = self.locate_anywhere(reply_id)
             legacy_recipient = not answer.ref and (
                 legacy or self.names.resolve(answer.address) == self.names.resolve(item.sender)
             )
