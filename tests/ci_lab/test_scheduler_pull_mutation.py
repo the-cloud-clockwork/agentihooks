@@ -13,6 +13,7 @@ from scripts.ci_lab.units import Priority
 from scripts.ci_lab.worktrees import Mirror
 from scripts.ci_mutation import scope
 from scripts.dep_manifest import _git
+from scripts.storage.errors import StoreSilent
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, plan, pull_plan, scrape, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -213,18 +214,41 @@ def _admitted(lab: Callable[..., Run], hotfix: bool = False) -> tuple[Run, list[
     run.push(HEAD_M, lane="gh-readonly-queue/dev/pr-3", event="merge_group", action="checks_requested")
     run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
     run.tick(2000)
-    order = [(HEAD_A, linted), (HEAD_B, later), (HEAD_A, stats), (HEAD_A, mutant), (HEAD_M, grouped)]
+    order = [(HEAD_A, linted), (HEAD_B, later), (HEAD_M, grouped), (HEAD_A, stats), (HEAD_A, mutant)]
     return run, [scheduler.job_id(head, item) for head, item in order]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
 @pytest.mark.parametrize("hotfix", [False, True])
-def test_a_pull_request_grade_queues_its_mutation_units_after_every_pull_request_unit_and_before_merge_groups(
+def test_a_pull_request_grade_queues_its_mutation_units_behind_every_unit_of_a_merge_group_or_a_dev_push(
     lab: Callable[..., Run], hotfix: bool
 ) -> None:
     run, order = _admitted(lab, hotfix)
     assert run.engine.queue.pending() == order
+    pushed = run.engine.queue.enqueue([unit(6), unit(7, "mutant")], "dev", {}, rank=Priority.PROMOTION)
+    order[3:3] = pushed
+    assert run.engine.queue.pending() == order
     assert [grant.job for grant in run.lease(slots=4)] == order[:4]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_the_first_pass_that_ends_moves_the_waiting_mutation_units_behind_dev(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, asked = lab({}), list[int]()
+
+    def defer() -> list[str]:
+        asked.append(len(asked))
+        if len(asked) == 1:
+            raise StoreSilent("nats did not answer")
+        return ["old:mutant:m"]
+
+    monkeypatch.setattr(run.engine.queue, "defer", defer)
+    with pytest.raises(StoreSilent):
+        run.tick(1000)
+    assert run.tick(2000)[0] == "moved 1 waiting mutation units of pull requests behind dev"
+    run.tick(3000)
+    assert asked == [0, 1]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
