@@ -282,7 +282,7 @@ def _start_job(
     root: Path, commits: list[str], gate_run: dict[str, Any], promotion: tuple[str, ...] = ()
 ) -> tuple[str, list[str]]:
     """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts.
-    The promotion is how the jobs named promote / promote of that run's check suite ended."""
+    The promotion is how that run's promotion job ended, and is empty when the job was skipped."""
     tools, started = root / "tools", root / "started"
     tools.mkdir()
     answers = {

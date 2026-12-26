@@ -8,12 +8,14 @@ PROMOTED, HEAD = "a" * 40, "b" * 40
 
 
 def _starts(status: str, conclusion: str | None, *promotion: str) -> bool:
-    """Whether the installed start begins a gate for a commit beside its gate run and the ends of its promotion job."""
+    """Whether the installed start begins a new gate for a commit that has one gate run. The promotion is how that run's
+    promotion job ended, and is left out when the job was skipped."""
     from scripts import ci_gate_dispatch
 
     def api(path: str) -> Any:
         if "/check-suites/7/" in path:
-            return {"check_runs": [{"conclusion": ended} for ended in promotion]}
+            ends = promotion if path.endswith("?check_name=promote%20%2F%20promote") else ("skipped",)
+            return {"check_runs": [{"conclusion": ended} for ended in ends]}
         if "/test.yml/" in path:
             held = {"status": status, "conclusion": conclusion, "head_sha": HEAD, "check_suite_id": 7}
             return {"workflow_runs": [held]}
@@ -31,5 +33,7 @@ def _starts(status: str, conclusion: str | None, *promotion: str) -> bool:
 
 def started_again() -> bool:
     """Whether only the green gate that did not promote is started again."""
-    held = _starts("completed", "success", "success") or _starts("in_progress", None)
-    return _starts("completed", "success") and not held
+    unpromoted = _starts("completed", "success")
+    promoted = _starts("completed", "success", "success")
+    running = _starts("in_progress", None)
+    return unpromoted and not promoted and not running

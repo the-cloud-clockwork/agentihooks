@@ -164,7 +164,7 @@ def start(repository: str, head: str) -> str:
     runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
     if any(
         graded_head(run) == head
-        and (run["status"] != "completed" or run["conclusion"] == "success" and promoted(repository, run))
+        and (run["status"] != "completed" or (run["conclusion"] == "success" and promoted(repository, run)))
         for run in runs
     ):
         return f"The gate already has a run for {head}"
