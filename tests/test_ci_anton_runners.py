@@ -170,6 +170,8 @@ MOVED = {
     ("feature-suite.yml", "features"): STANDARD,
     ("worker-resources.yml", "measure"): BATCH,
 }
+if (WORKFLOWS / "image-cleanup.yml").exists():
+    MOVED[("image-cleanup.yml", "clean")] = LIGHT
 if (WORKFLOWS / "actions-storage.yml").exists():
     MOVED[("actions-storage.yml", "prune")] = LIGHT
 if (WORKFLOWS / "lab-check.yml").exists():
