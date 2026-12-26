@@ -2,6 +2,7 @@ import hashlib
 import os
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import replace
 from typing import Any
 
@@ -127,10 +128,11 @@ class InboxWake:
         return True
 
     def _open(self, item_id: str) -> bool:
-        try:
-            return InboxStore(self.store.redis).receiving(item_id).state not in CLOSED
-        except Gone:
-            return False
+        for world in InboxStore(self.store.redis).worlds():
+            with suppress(Gone):
+                if world.get(item_id).state not in CLOSED:
+                    return True
+        return False
 
     def _wake(self, swarm: str, item) -> None:
         request = Envelope(

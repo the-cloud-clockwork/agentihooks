@@ -371,7 +371,6 @@ class InboxStore:
         for kind in ITEM_KEYS:
             pipe.expire(self.key(kind, item_id), OPEN_LIFE_S, xx=True)
         pipe.zrem(self.key(ENDING), _ending(item_id, address))
-        pipe.zrem(self.key(CLOSED_NAMES), _ending(item_id, address))
 
     def note_closed(self, pipe: Any, item_id: str, address: str) -> None:
         """Note an item that closed, for the hub: only its login may remove the item's send name from the bus."""

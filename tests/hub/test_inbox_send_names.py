@@ -5,11 +5,12 @@ import json
 from collections.abc import Callable
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts.events import memory
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.hub.inbox_wake import InboxWake
 from scripts.inbox.bus import Message, SeatInbox
@@ -73,9 +74,9 @@ def test_the_send_name_stays_while_the_message_is_open_and_ends_once_it_closed(
 
 
 @pytest.mark.feature("inbox-send-name-ends")
-def test_a_repeated_receipt_is_refused_after_the_send_name_ended(rig: SimpleNamespace) -> None:
+def test_an_event_that_comes_again_after_the_send_name_ended_is_refused(rig: SimpleNamespace) -> None:
     tick = [0]
-    bus = memory.open_bus(BusConfig(queue=QueuePolicy(ack_wait_ms=10)), clock=lambda: tick[0])
+    bus = cast(Bus, memory.open_bus(BusConfig(queue=QueuePolicy(ack_wait_ms=10)), clock=lambda: tick[0]))
     rig.reactor = InboxWake(bus, store=rig.store, herdr=rig.herdr, ledger=rig.ledger, clock=lambda: rig.clock.now)
     item = _sent(rig)
     reader = SeatInbox(bus, "sw").consumer(SEAT, "session")
@@ -129,9 +130,27 @@ def test_a_message_that_opened_again_keeps_its_name(rig: SimpleNamespace) -> Non
     rig.inbox.close(item.id, "sender", "done", replied("answer"))
     answer = replace(item, id="answer", ref=item.id, sender=SEAT)
     assert rig.inbox.reopen(answer, "ledger", "refused") is not None
-    assert _notes(rig.inbox) == 0
     rig.reactor.flush()
-    assert _names(rig, item.id)[0]
+    assert (_names(rig, item.id)[0], _notes(rig.inbox)) == (True, 0)
+    rig.inbox.close(item.id, "sender", "done", "it is merged")
+    rig.reactor.flush()
+    assert not _names(rig, item.id)[0]
+
+
+@pytest.mark.feature("inbox-send-name-ends")
+def test_a_message_open_in_another_world_than_the_closed_copy_keeps_its_name(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import scope
+
+    item = _sent(rig)
+    monkeypatch.setattr(scope, "member", lambda: "hive")
+    InboxStore(rig.inbox.redis, world="hive").send("sender", SEAT, item.text, item_id=item.id)
+    monkeypatch.setattr(scope, "member", lambda: "")
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    rig.inbox.close(item.id, "sender", "done", "it is merged")
+    rig.reactor.flush()
+    assert (_names(rig, item.id)[0], _notes(rig.inbox)) == (True, 0)
 
 
 @pytest.mark.feature("inbox-send-name-ends")
@@ -187,7 +206,7 @@ def test_a_hub_that_lost_its_lease_removes_no_name(rig: SimpleNamespace) -> None
 
 
 @pytest.mark.feature("inbox-send-name-ends")
-def test_the_name_of_a_message_that_closed_long_ago_is_not_touched(rig: SimpleNamespace) -> None:
+def test_a_refused_repeat_of_a_message_closed_before_this_build_notes_nothing(rig: SimpleNamespace) -> None:
     item = _sent(rig)
     rig.inbox.close(item.id, "sender", "done", "it is merged")
     rig.inbox.redis.delete(rig.inbox.key(CLOSED_NAMES))
