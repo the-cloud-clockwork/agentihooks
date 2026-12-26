@@ -137,12 +137,16 @@ def test_a_read_only_read_of_every_ledger_assembles_them_after_its_transaction(
 
 
 @pytest.mark.feature("ledger-read-commits-before-assembly")
-def test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.feature_checks import ledger_reads_commit_first
     from scripts.swarm import fresh_proof
+    from scripts.swarm_ledger.repository import read_probe
 
     assert fresh_proof.CHECKS["ledger-reads-commit-first"] is ledger_reads_commit_first.ended
     assert ledger_reads_commit_first.ended()
+    assert read_probe.commit_first(tmp_path)
     fetched = sqlite.fetched
 
     def early(connection: sqlite3.Connection, slug: str, keys: tuple[list[Any], ...]) -> Any:

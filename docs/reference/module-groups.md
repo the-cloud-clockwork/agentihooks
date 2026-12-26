@@ -435,7 +435,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Ledger storage
 
 - `scripts/swarm_ledger`: `storage`
-- `scripts/swarm_ledger/repository`: `__init__`, `artifact_files`, `bin_storage`, `entry`, `events`, `folder`, `fragments`, `heap`, `hierarchy`, `host_entries`, `legacy`, `live_rows`, `media_files`, `mutation`, `outbox`, `postgres`, `refresh`, `rows`, `seeds`, `sqlite`, `stamp_retention`, `task_write`, `tracked`, `writer_copy`
+- `scripts/swarm_ledger/repository`: `__init__`, `artifact_files`, `bin_storage`, `entry`, `events`, `folder`, `fragments`, `heap`, `hierarchy`, `host_entries`, `legacy`, `live_rows`, `media_files`, `mutation`, `outbox`, `postgres`, `read_probe`, `refresh`, `rows`, `seeds`, `sqlite`, `stamp_retention`, `task_write`, `tracked`, `writer_copy`
 - `scripts/swarm_v2`: `ledger_writer`
 
 ### Ledger export and import
