@@ -1,0 +1,20 @@
+{
+  "id": "master-loop-duties-short",
+  "origin": "regression",
+  "ordered_at": "2026-12-26",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-loop-duties-short",
+  "behaviour": "The master loop duties message is under forty lines: rows new or changed since the last message come first, urgent tasks without an owner at the top, at most three on lines of their own per section and the others on one line; unchanged rows are a count, except green unqueued pull requests and tasks whose owner is gone, which stay named; focus records whose tasks are all done are a count, and tasks of red dev gates are one line with their count and the newest gate. When the store already held the item of the window with another text, the rows of this pass do not count as told.",
+  "seam": "scripts.swarm.master_loop.text and the tick step master loop",
+  "tests": [
+    "tests/swarm/test_loop_duties_short.py::test_the_first_message_of_the_saved_pass_is_under_forty_lines_and_names_every_unowned_urgent_task",
+    "tests/swarm/test_loop_duties_short.py::test_the_next_message_of_the_same_pass_only_counts",
+    "tests/swarm/test_loop_duties_short.py::test_a_new_and_a_changed_task_come_first_and_the_unowned_one_leads",
+    "tests/swarm/test_loop_duties_short.py::test_a_green_pull_request_and_a_lost_owner_stay_named_in_every_message",
+    "tests/swarm/test_loop_duties_short.py::test_a_flood_of_rows_in_every_section_stays_under_forty_lines_and_names_each_one",
+    "tests/swarm/test_loop_duties_short.py::test_the_newest_gate_is_the_highest_run_and_the_ids_are_those_the_promotion_watch_files",
+    "tests/swarm/test_loop_duties_short.py::test_a_focus_record_counts_its_done_tasks_and_names_the_others",
+    "tests/swarm/test_loop_duties_short.py::test_the_fresh_session_check_fails_once_the_message_lists_everything_again",
+    "tests/tick/steps/test_master_loop.py::test_the_next_window_names_a_new_task_and_counts_the_unchanged_one",
+    "tests/tick/steps/test_master_loop.py::test_a_task_first_seen_while_a_lost_answer_is_retried_is_named_in_the_next_window"
+  ]
+}
