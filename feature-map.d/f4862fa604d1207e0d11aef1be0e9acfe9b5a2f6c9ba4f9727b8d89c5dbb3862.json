@@ -1,0 +1,13 @@
+{
+  "id": "dev-push-legs-share-one-admission",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-legs-one-admission-check",
+  "behaviour": "The test legs of a push to dev start on the one admission of their selection: none starts when it is red, cancelled, refused or missing, and each start asks again who started it before it takes a home machine.",
+  "seam": "the tests job of dev-short.yml and the authoritative output of dev-push/select",
+  "tests": [
+    "tests/contracts/ci_tiers/test_dev_push.py::test_a_leg_starts_only_on_the_good_answer_of_the_one_admission",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_each_start_of_a_leg_asks_again_who_started_it",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_the_selection_passes_on_the_good_answer_only_from_a_home_machine",
+    "tests/contracts/ci_tiers/test_dev_push.py::test_a_leg_runs_the_shared_steps_on_the_pushed_commit_with_a_read_only_token"
+  ]
+}
