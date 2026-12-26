@@ -2106,7 +2106,7 @@ For browser tests, add `-f browser=true` to install Chromium before pytest. Miss
 
 ### Why the trust check has its own job
 
-Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan and once for its verdict. Its legs do not call it: they share the admission of the plan, which returns `authoritative` only from one of our own machines, and no leg starts without it, so a refused proof runs no leg and its verdict is red. Each start of a leg still compares who started it with the trusted logins before it takes a home machine. The test legs of a push to `dev` share the admission of their selection the same way, as `docs/reference/promotion.md` describes. The two jobs stay apart by design, because one job cannot keep these properties:
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once, for its plan. Its legs and its verdict do not call it: they share the admission of the plan, which returns `authoritative` only from one of our own machines. A refused plan is red, and no leg and no verdict starts after it. Each start of a leg or a verdict still compares who started it with the trusted logins before it takes a home machine. The test legs of a push to `dev` share the admission of their selection the same way, as `docs/reference/promotion.md` describes. The two jobs stay apart by design, because one job cannot keep these properties:
 
 | Property | Where it is held |
 |---|---|
@@ -2115,7 +2115,7 @@ Every call of the protected executor runs two jobs: `admission`, then the job th
 | The App key of the check stays out of the job that runs the code of a proof. A job holds a secret only after `admission`. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
 | A refused caller of `tests-docker` never reaches the pool whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
 
-Measured before the legs shared the admission of the plan, on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
+Measured before the legs and the verdict shared the admission of the plan, on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
 
 | Median | Plan | Leg | Verdict |
 |---|---|---|---|
