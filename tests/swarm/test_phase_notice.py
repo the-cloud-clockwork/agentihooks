@@ -4,8 +4,9 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import phases_told_together
 from scripts.inbox.store import InboxStore
-from scripts.swarm import cli, phases
+from scripts.swarm import cli, fresh_proof, phases
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick.steps import tasks
 
@@ -168,3 +169,11 @@ def test_the_message_asks_for_no_work_and_a_swarm_with_no_closed_phase_keeps_not
     swarm.run(TEN_MINUTES)
     assert [item.fyi for item in swarm.inbox.inbox(f"master@{SLUG}")] == [True]
     assert not swarm.store.redis.exists(swarm.store.key(SLUG, "phases-done"))
+
+
+@pytest.mark.feature("phases-told-together")
+def test_the_fresh_session_check_fails_once_a_phase_is_told_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["phases-told-together"] is phases_told_together.once
+    assert phases_told_together.once()
+    monkeypatch.setattr(phases, "COLLECT_MS", 0)
+    assert not phases_told_together.once()

@@ -293,8 +293,11 @@ operator requests into tasks with full specs, rewrite task descriptions, set cap
 talk to agents, and check merged UI work in a real browser, closing the shared browser after.
 
 The master learns what agents do without watching for it: the tick sends it an inbox item for each agent
-follow up, question, blocked task and done task, each phase it ticks or reopens, and each new health finding
-(see [The tick](#the-tick)), and the wake ladder carries every item to it asleep or awake.
+follow up, question, blocked task and done task, each phase it reopens, and each new health finding
+(see [The tick](#the-tick)), and the wake ladder carries every item to it asleep or awake. The phases it ticks are told
+together: one information item goes out ten minutes after the first of them closed, with their count and at most ten
+names. A phase under an operator order or with more than one task is always named, a phase made only to plan one thin
+task is not told, and a phase reopened before the item goes out is left out of it.
 
 The master recycles like any agent: at `AGENTIHOOKS_COMPACT_LIMIT` it writes a handoff document and runs
 `agentihooks swarm <id> handoff <doc>`. The next tick retires it and spawns the next master with the document,

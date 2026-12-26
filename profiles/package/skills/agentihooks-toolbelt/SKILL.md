@@ -144,8 +144,9 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 - The tick tells the master what agents do, through inbox items on the
   wake ladder: each agent follow-up, question, blocked task and done task; a
   follow-up still undecided after 15 minutes (the operator's Priorities at 30);
-  each new health finding; each phase it ticks because all its tasks are done,
-  or reopens for a task that is not. It tells an engineer when its task sits in
+  each new health finding; the phases it ticks because all their tasks are done,
+  in one item ten minutes after the first closed; each phase it reopens for a
+  task that is not. It tells an engineer when its task sits in
   pr 10 minutes after the merge (the master at 20), or its pull request closed
   unmerged or sat red with no push for 20 minutes. A follow-up or question
   item already decided on the ledger closes itself before a wake; a task item
