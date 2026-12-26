@@ -2,12 +2,13 @@
 holds, so a raised count fills its seats and a seat whose master ended is filled again."""
 
 from collections.abc import Callable
+from contextlib import ExitStack
 from typing import Any
 
 from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.swarm import launch_check, launch_lines, master_refusals, master_start, reaper, seat_spawn
+from scripts.swarm import launch_check, launch_lines, master_lock, master_refusals, master_start, reaper, seat_spawn
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import finished_seats, master_seat_alarm, masters
 from scripts.swarm_v2.masters_channel import SWARM
@@ -18,6 +19,8 @@ FILL = "fill-limit"
 SPAWNED = "spawned master {name} in seat {seat}"
 FAILED = "master spawn failed in seat {seat}: {error}"
 LEFT = "master launch skipped in seat {seat}: the seat left the master count"
+TAKEN = "master launch skipped in seat {seat}: another start holds the seat"
+STARTER = "master seat fill"
 
 
 def run(
@@ -106,8 +109,12 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
 def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
     from scripts.swarm import seat_launch
 
-    held = {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}  # pyright: ignore[reportUnknownMemberType]
-    return held | seat_launch.reserved(store, slug)
+    return _recorded_seats(store, slug, live) | seat_launch.reserved(store, slug)
+
+
+def _recorded_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
+    """The seats an unfinished or live agent holds, leaving out those a launch only reserved."""
+    return {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}  # pyright: ignore[reportUnknownMemberType]
 
 
 def place(
@@ -167,10 +174,15 @@ def launch(
     payload: dict[str, Any],
     now_ms: int,
 ) -> str:
-    """The detached child's body: place the master in seat_name with the owned items and count the pass reserved."""
+    """The detached child's body: place the master in seat_name with the owned items and count the pass reserved. It
+    holds the master launch lock from its last look at the seat until the seat is recorded, so the launch itself never
+    holds up another seat."""
     from scripts.swarm import tick
 
+    starting = ExitStack()
+
     def prepare(record: AgentRecord) -> dict[str, Any]:
+        starting.close()
         task = {
             "id": seat_name,
             "handoff": store.handoff(slug, seat_name),  # pyright: ignore[reportUnknownMemberType]
@@ -186,9 +198,14 @@ def launch(
         return LEFT.format(seat=seat["seat"])
     if refused := seat_spawn.placed_elsewhere(runtime, MASTER, seat) or seat_spawn.no_slot(config, runtime, MASTER):
         return master_refusals.record(store, slug, seat_name, refused, now_ms)[0]
-    try:
-        record = place(slug, config, store, runtime, seat_name, now_ms, prepare)
-    except seat_spawn.SeatFailed as failed:
-        master_seat_alarm.failed(store, slug, seat_name, str(failed.error))
-        return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    with starting:
+        if refused := starting.enter_context(master_lock.held(store, slug, STARTER)):
+            return refused
+        if seat["seat"] in _recorded_seats(store, slug, runtime.live_names()):
+            return TAKEN.format(seat=seat["seat"])
+        try:
+            record = place(slug, config, store, runtime, seat_name, now_ms, prepare)
+        except seat_spawn.SeatFailed as failed:
+            master_seat_alarm.failed(store, slug, seat_name, str(failed.error))
+            return FAILED.format(seat=failed.record.seat, error=failed.error)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     return SPAWNED.format(name=record.name, seat=record.seat)  # pyright: ignore[reportUnknownMemberType]

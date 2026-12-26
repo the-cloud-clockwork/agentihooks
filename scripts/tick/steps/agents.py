@@ -21,6 +21,7 @@ from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_
 Get = Callable[[str], Any]
 _IDENTITY_CONFLICT = "stale or changed execution identity"
 ENDED = "ended"
+RESUME_STARTER = "dead master resume"
 _LEFT: dict[str, set[str]] = {}
 
 
@@ -388,13 +389,14 @@ def _end_paneless(judging: _Reaping, agent: AgentRecord) -> list[str]:
         if not lost_pane.ended(agent, runtime, tick.reaper.scratch_homes(slug, agent.task)):
             tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), judging.now_ms)
             return [f"could not retire {agent.name}, retrying next tick"]
-        return [lost_pane.ENDED.format(name=agent.name), *_missing(judging, agent)]
+        return [lost_pane.ENDED.format(name=agent.name), *_missing(judging, agent, locked=True)]
 
 
-def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
+def _missing(judging: _Reaping, agent: AgentRecord, locked: bool = False) -> list[str]:
     """Keep the lease of a local agent with no live process while its recovery is pending, or count it lost past the
     startup grace once its recovery, read again, is still not pending. One whose detached launch still reserves its
-    seat is not lost, however long that launch takes."""
+    seat is not lost, however long that launch takes. A master is lost and resumed under the master launch lock, which
+    a caller that is ``locked`` already holds."""
     from scripts.swarm import seat_launch
 
     slug, store, now_ms = judging.slug, judging.store, judging.now_ms
@@ -406,7 +408,25 @@ def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
         if pending or tick.resume.recovery_pending(store, slug, agent):
             store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
             return []
+        if agent.lane == tick.MASTER and not locked:
+            return _lost_master(judging, agent)
         return tick.timing.timed(tick._lost, slug, store, judging.ledger, judging.runtime, judging.rows, agent, now_ms)
+
+
+def _lost_master(judging: _Reaping, agent: AgentRecord) -> list[str]:
+    """Resume or drop a dead master under the master launch lock, or name the starter that holds it; nothing once
+    another start changed its record."""
+    from scripts.swarm import master_lock
+
+    slug, store = judging.slug, judging.store
+    with master_lock.held(store, slug, RESUME_STARTER) as refused:
+        if refused:
+            return [refused]
+        if agent not in store.agents(slug):
+            return []
+        return tick.timing.timed(
+            tick._lost, slug, store, judging.ledger, judging.runtime, judging.rows, agent, judging.now_ms
+        )
 
 
 def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:
