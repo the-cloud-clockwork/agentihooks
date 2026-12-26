@@ -5,6 +5,7 @@ import os
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 ENDED, RUNNING, GONE = "probe-ended", "probe-running", "probe-gone"
@@ -24,13 +25,13 @@ def forgets() -> bool:
         patch.object(broadcast, "_sessions_path", lambda: Path(folder) / "sessions.json"),
         patch.object(broadcast, "_delivery_state_path", lambda: Path(folder) / "told.json"),
         patch.object(broadcast, "INIT_PID", 0),
-        patch("hooks.context.project_sessions.record_session", lambda *_: None),
+        patch("hooks.context.project_sessions.record_session"),
     ):
 
         def start(session_id: str) -> None:
             broadcast.register_session(session_id, pid=pid, cwd=folder, model="", supersede=False)
 
-        def holders() -> dict[str, object]:
+        def holders() -> dict[str, dict[str, Any]]:
             return broadcast._load_delivery_state()  # pyright: ignore[reportPrivateUsage]
 
         start(ENDED)

@@ -130,7 +130,7 @@ def _ended_state_path() -> Path:
     return _delivery_state_path().with_name("broadcast_delivery_ended.json")
 
 
-def _load_delivery_state(path: Path | None = None) -> dict:
+def _load_delivery_state(path: Path | None = None) -> dict[str, dict[str, Any]]:
     p = path or _delivery_state_path()
     if not p.exists() or p.stat().st_size == 0:
         return {}
@@ -141,7 +141,7 @@ def _load_delivery_state(path: Path | None = None) -> dict:
         return {}
 
 
-def _save_delivery_state(state: dict, path: Path | None = None) -> None:
+def _save_delivery_state(state: dict[str, dict[str, Any]], path: Path | None = None) -> None:
     p = path or _delivery_state_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex}.tmp")
@@ -239,14 +239,15 @@ def _set_ended_aside(sessions: dict[str, dict[str, Any]]) -> None:
     A session absent from the registry may still run, so its record goes only after a day without a delivery."""
     with _file_lock(_delivery_state_path()):
         told, ended, now_ts = _load_delivery_state(), _load_delivery_state(_ended_state_path()), time.time()
-        kept: dict[str, Any] = {}
-        aside: dict[str, Any] = {}
+        kept: dict[str, dict[str, Any]] = {}
+        aside: dict[str, dict[str, Any]] = {}
         for sid, record in {**ended, **told}.items():
             info = sessions.get(sid)
             if info is None and not _told_lately(record, now_ts):
                 continue
             over = info is not None and info.get("status") in ("closed", "dead")
-            (aside if over or sid not in told else kept)[sid] = record
+            already_aside = sid not in told
+            (aside if over or already_aside else kept)[sid] = record
         if aside != ended:
             _save_delivery_state(aside, _ended_state_path())
         if kept != told:
@@ -818,6 +819,7 @@ def acknowledge_broadcast(session_id: str, message_id: str) -> bool:
 SESSION_MAX_AGE_SECONDS = 86400
 SESSION_SUSPECT_SECONDS = 300
 INIT_PID = 1
+_RUNNING = ("alive", "handed_off", "suspect")
 LAUNCHER = "launcher"
 
 
@@ -1020,7 +1022,7 @@ def _silent(info: dict, now_dt: datetime) -> bool:
     return (now_dt - seen).total_seconds() > SESSION_SUSPECT_SECONDS
 
 
-def heartbeat_sessions() -> dict:
+def heartbeat_sessions() -> dict[str, int]:
     """Update last_seen for live PIDs, flip dead ones, prune 24h-old, then set aside what the ended ones were told."""
     with _file_lock(_sessions_path()):
         summary = _heartbeat_locked()
@@ -1038,7 +1040,7 @@ def _pid_alive(pid: object) -> bool:
 
 def _retire_init(info: dict[str, object]) -> bool:
     """Mark a live record that names process one dead; returns whether it did."""
-    if info.get("pid") != INIT_PID or info.get("status", "alive") not in ("alive", "handed_off", "suspect"):
+    if info.get("pid") != INIT_PID or info.get("status", "alive") not in _RUNNING:
         return False
     info["status"] = "dead"
     return True
@@ -1047,7 +1049,7 @@ def _retire_init(info: dict[str, object]) -> bool:
 def _probe(info: dict, now_iso: str) -> str:
     """The status a local liveness probe leaves on the record; empty when the record is not probed."""
     status = info.get("status", "alive")
-    if status not in ("alive", "handed_off", "suspect"):
+    if status not in _RUNNING:
         return ""
     if info.get("pid") and _pid_alive(info["pid"]):
         info["last_seen"] = now_iso
@@ -1059,14 +1061,14 @@ def _probe(info: dict, now_iso: str) -> str:
 
 def _runs_here(info: dict[str, Any], namespace: str) -> bool:
     return (
-        info.get("status", "alive") in ("alive", "handed_off", "suspect")
+        info.get("status", "alive") in _RUNNING
         and info.get("pid") not in (None, 0, INIT_PID)
         and not foreign_session(info, namespace)
         and _pid_alive(info["pid"])
     )
 
 
-def _heartbeat_locked() -> dict:
+def _heartbeat_locked() -> dict[str, int]:
     sessions = _load_sessions()
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat().replace("+00:00", "Z")
