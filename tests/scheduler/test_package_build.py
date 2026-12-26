@@ -17,7 +17,7 @@ import pytest
 
 from scripts.scheduler import service
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-runner-reload-on-package-build")]
+pytestmark = pytest.mark.unit
 
 OLD, NEW = "a" * 40, "b" * 40
 REPO = Path(__file__).resolve().parents[2]
@@ -54,6 +54,7 @@ def _recorded(folder: Path) -> str:
 
 
 @pytest.mark.parametrize("folder", ["site-packages", "dist-packages"])
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_package_names_its_commit_or_its_version_once_its_installer_is_done(tmp_path: Path, folder: str) -> None:
     root = tmp_path / folder
     root.mkdir()
@@ -72,6 +73,7 @@ def test_a_package_names_its_commit_or_its_version_once_its_installer_is_done(tm
     assert service.build(root) == ""
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_package_inside_a_checkout_never_names_the_commit_of_that_checkout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -117,6 +119,7 @@ def _supervised(
     return spawn, probes
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_supervisor_starts_its_runner_from_a_new_package_build_and_names_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packages: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -142,6 +145,7 @@ def test_a_supervisor_starts_its_runner_from_a_new_package_build_and_names_it(
     )
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_new_package_build_that_does_not_answer_yet_leaves_the_old_runner_at_work(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packages: Path
 ) -> None:
@@ -170,6 +174,7 @@ def test_a_new_package_build_that_does_not_answer_yet_leaves_the_old_runner_at_w
     assert _recorded(tmp_path) == NEW
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_new_build_whose_store_refuses_the_credential_still_replaces_the_runner(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packages: Path
 ) -> None:
@@ -183,6 +188,7 @@ def test_a_new_build_whose_store_refuses_the_credential_still_replaces_the_runne
     assert _recorded(tmp_path) == NEW
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_runner_that_ends_while_its_package_is_replaced_starts_again_only_from_the_whole_new_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packages: Path
 ) -> None:
@@ -201,6 +207,7 @@ def test_a_runner_that_ends_while_its_package_is_replaced_starts_again_only_from
     assert _recorded(tmp_path) == NEW
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_supervisor_whose_package_never_comes_back_ends_and_frees_its_lock(
     monkeypatch: pytest.MonkeyPatch, packages: Path
 ) -> None:
@@ -229,6 +236,7 @@ def _held(monkeypatch: pytest.MonkeyPatch, record: dict[str, object]) -> Mock:
     ("changed", "replaced"),
     [({}, True), ({"revision": OLD}, False), ({"root": "/another/site-packages"}, False)],
 )
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_caller_replaces_only_a_supervisor_of_its_own_package_that_names_no_build(
     monkeypatch: pytest.MonkeyPatch, packages: Path, changed: dict[str, object], replaced: bool
 ) -> None:
@@ -241,6 +249,7 @@ def test_a_caller_replaces_only_a_supervisor_of_its_own_package_that_names_no_bu
     assert spawn.call_count == int(replaced)
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_caller_leaves_a_supervisor_that_names_no_build_while_the_package_is_half_replaced(
     monkeypatch: pytest.MonkeyPatch, packages: Path
 ) -> None:
@@ -251,6 +260,7 @@ def test_a_caller_leaves_a_supervisor_that_names_no_build_while_the_package_is_h
     spawn.assert_not_called()
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_successor_waits_until_the_pass_of_the_old_supervisor_is_over(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, packages: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -274,6 +284,7 @@ def test_a_successor_waits_until_the_pass_of_the_old_supervisor_is_over(
     )
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_a_successor_told_to_stop_waits_no_longer(monkeypatch: pytest.MonkeyPatch, packages: Path) -> None:
     _held(monkeypatch, {"pid": 4242, "root": str(packages), "revision": ""})
     drain = Mock(return_value=False)
@@ -317,6 +328,7 @@ def _alive(pid: int) -> bool:
         return False
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
 def test_an_installed_service_takes_over_from_an_old_one_and_follows_the_next_update(tmp_path: Path) -> None:
     """The real processes from a real site-packages folder: the installed service replaces one that names no build, and
     an update moves only its runner, once the update is whole."""
