@@ -747,13 +747,20 @@ SEAT_WAITS = [
 @pytest.mark.parametrize(("command", "reason"), SEAT_WAITS)
 @pytest.mark.parametrize("name", SEATS)
 @pytest.mark.parametrize("caller", [{}, {"agent_id": "a1", "agent_type": "general-purpose"}])
+@pytest.mark.parametrize("tool", ["Bash", "Monitor"])
 def test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_and_keep_it(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, command: str, reason: str, name: str, caller: dict[str, str]
+    gate_log: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    reason: str,
+    name: str,
+    caller: dict[str, str],
+    tool: str,
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    nudge.check_github_watch(_bash(command) | caller)
+    nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}, **caller})
     [row] = _loop_rows()
-    assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("seat-github-wait", "observe", name, "Bash")
+    assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("seat-github-wait", "observe", name, tool)
     assert row["reason"].startswith(reason)
     assert "agentihooks swarm rig wait --on checks <pr url> or <run url>" in row["reason"]
 

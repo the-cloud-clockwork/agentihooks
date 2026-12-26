@@ -5608,7 +5608,7 @@ Independent GitHub watches spend the shared GitHub hourly quota. Use agentihooks
 
 The guard reads the command's own words, so `gh -R owner/repo run watch 1` is refused as well.
 
-An expert or a slave, and a sub agent of either, may still run such a watch or a loop over check status that the next section refuses. Each one leaves a row in the swarm's gate log, gate `seat-github-wait`, kind `observe`, with the text an engineer is refused with. Masters leave no row, because the wait command ends their turn while the operator may write. List the rows with:
+An expert or a slave, and a sub agent of either, may still run such a watch, or one of the loops the [next section](#loops-over-check-status) refuses to engineers. Each one leaves a row in the swarm's gate log, gate `seat-github-wait`, kind `observe`, with the text an engineer is refused with. Masters leave no row. List the rows with:
 
 ```bash
 jq -r 'select(.gate? == "seat-github-wait") | [.at, .agent, .reason] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl
