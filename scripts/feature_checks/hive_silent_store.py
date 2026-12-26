@@ -1,5 +1,5 @@
 """Live check that a presence beat of the installed hive ends in its time when the message server falls silent after an
-answer, says why, and that the next beat covers the known swarms over a new connection."""
+answer, says why, and that the next beat covers the known swarms over a new connection, played over a stand in for the server."""
 
 import asyncio
 import io

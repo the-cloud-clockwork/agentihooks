@@ -15,8 +15,9 @@ NO_RESPONDERS = "no responders for"
 
 @contextmanager
 def calls_within(seconds: float) -> Generator[None, None, None]:
-    """Gives all bus calls this thread makes inside one deadline to share; a call past it is refused unsent."""
-    token = CALLS_UNTIL.set(time.monotonic() + seconds)
+    """Gives all bus calls this thread makes inside one deadline to share, never later than the one around it; a call
+    past it is refused unsent."""
+    token = CALLS_UNTIL.set(min(CALLS_UNTIL.get(), time.monotonic() + seconds))
     try:
         yield
     finally:

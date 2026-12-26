@@ -427,7 +427,8 @@ def _keep_beating(
 
 
 def _beat_each(bus: Any, hive: str, slugs: list[str]) -> None:
-    """Beats the hive once in every swarm, those after a silent one too, then raises for the silent ones."""
+    """Beats the hive once in every swarm, those after a silent one too while the beat's limit lasts, then raises for the
+    silent ones."""
     silent: dict[str, TimeoutError] = {}
     for slug in slugs:
         try:
