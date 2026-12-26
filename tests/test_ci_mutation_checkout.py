@@ -60,6 +60,22 @@ def test_only_the_plan_and_the_statistics_parts_leave_old_file_contents_out_and_
     assert {found for job in filters.values() for found in job} == {None}
 
 
+@pytest.mark.feature("mutation-plan-reads-the-kept-coverage-record")
+def test_the_plan_of_a_dev_gate_restores_the_coverage_record_the_dev_pushes_keep_and_names_its_folder() -> None:
+    steps = _steps("mutation-plan")
+    [restore] = [step for step in steps if step.get("with", {}).get("path") == "~/dep-records"]
+    [plan] = [step for step in steps if step.get("id") == "plan"]
+    selector = yaml.safe_load((_ROOT / ".github/jobs/dev-push/select/action.yml").read_text())["runs"]["steps"]
+    [saved] = [step for step in selector if step.get("uses", "").startswith("actions/cache/save@")]
+    assert restore["with"]["path"] == saved["with"]["path"]
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert restore["with"]["restore-keys"] == "dep-records-"
+    assert [enabled(restore["if"], event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
+    assert not enabled(restore["if"], "workflow_dispatch", {}, ref="refs/heads/feature")
+    assert plan["run"].startswith('DEP_RECORDS="$HOME/dep-records" python ')
+    assert steps.index(restore) < steps.index(plan)
+
+
 @pytest.mark.feature("mutation-plan-leaves-out-old-file-contents")
 def test_a_plan_that_runs_tests_fetches_the_old_file_contents_their_workspace_cannot_fetch() -> None:
     steps = _steps("mutation-plan")

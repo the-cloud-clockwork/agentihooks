@@ -2322,7 +2322,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     step = next(step for step in plan["steps"] if step.get("id") == "plan")
     assert "if" not in step
     assert step["run"] == (
-        'python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- '
+        'DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- '
         "python -m scripts.ci_mutation." + 'plan --base "$BASE" --repository "$GITHUB_REPOSITORY"'
     )
     assert step["env"] == {
