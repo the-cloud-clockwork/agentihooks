@@ -26,7 +26,7 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 
 ## Beside the release
 
-Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. The mutation jobs run in every full gate and keep their own colour: a survivor, a killed shard or a file left over is red in the run.
+Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. A gate on dev starts them in [a run of its own](#in-a-run-of-its-own), where they keep their own colour: a survivor, a killed shard or a file left over is red in that run. The status the promotion posts on `main` says that mutation is not graded there, so a missing or cut mutation run never reads as green.
 
 `Gate — Required` neither needs nor reads the mutation jobs: `mutation-plan`, `mutation-stats` and `mutation` are not among its needs, its summing step sets `MUTATION` to `false` and has no `INLINE` input, and `.github/gate-wiring.json` names the three under `not_gates` with the reason and an owner. It is the grade of the release again: `Promotion ready` and `promote` need it, and `.github/scripts/promote.cjs` reads it. The `EXEMPT` list of that script names the mutation jobs and `test-summary`; every other job holds a release by its name, a new and unknown one too.
 
@@ -46,9 +46,9 @@ The `lint-actions` job of a full gate proves the mutation gate on a small sample
 
 ## In a run of its own
 
-`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`.
+`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
 
-`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. No gate calls it yet: until `Gate — Required` drops the mutation jobs, the full gate runs them itself.
+`python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. In the Tests workflow the eight jobs themselves run only for a dispatch on another branch. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
 
 ## Required gate proof
 
