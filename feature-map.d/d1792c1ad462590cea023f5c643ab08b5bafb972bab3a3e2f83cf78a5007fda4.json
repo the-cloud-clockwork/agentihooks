@@ -7,6 +7,8 @@
   "tests": [
     "tests/hub/test_reconciler.py::test_a_stop_order_during_the_ledger_read_ends_the_pass_as_the_same_exit",
     "tests/test_swarm_v2_proof_swarm.py::test_a_stop_order_during_the_start_check_leaves_it_as_the_same_exit",
-    "tests/test_swarm_v2_proof_swarm.py::test_a_ledger_that_is_down_never_ends_the_start_check"
+    "tests/test_swarm_v2_proof_swarm.py::test_a_ledger_that_is_down_never_ends_the_start_check",
+    "tests/swarm/test_stop_order_places_check.py::test_the_registered_check_ends_both_places_by_their_stop_signal",
+    "tests/swarm/test_stop_order_places_check.py::test_the_check_fails_once_a_place_mixes_up_a_stop_and_a_refusal"
   ]
 }
