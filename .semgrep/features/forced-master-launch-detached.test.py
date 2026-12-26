@@ -28,9 +28,9 @@ def respawn_detached(slug: str, config: object, store: object, runtime: object, 
     return master_tick_launch.start(slug, config, store, runtime, now_ms, forced=True)
 
 
-def launch_as_asked(slug: str, config: object, store: object, runtime: object, now_ms: int, force: dict) -> object:
+def launch_as_asked(slug: str, config: object, store: object, runtime: object, now_ms: int, forced: bool) -> object:
     # ok: feature-forced-master-launch-detached
-    return tick._master(slug, config, store, runtime, now_ms, **force)
+    return tick._master(slug, config, store, runtime, now_ms, forced=forced)
 
 
 def respawn_unforced(slug: str, config: object, store: object, runtime: object, now_ms: int) -> object:
