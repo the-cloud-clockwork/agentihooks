@@ -110,8 +110,8 @@ def _failed_its_check() -> None:
 
 
 def _renewal_refused() -> None:
-    marker = {"login": list(login.order(login.slot_grant(3)))}
-    (login.root(3) / login.REFUSED).write_text(json.dumps(marker))
+    marker = {"login": login.digest(login.slot_grant(3))}
+    (login.root(3) / login.MARK).write_text(json.dumps(marker))
 
 
 def _emptied() -> None:

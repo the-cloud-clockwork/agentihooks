@@ -444,6 +444,20 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
     assert {name: saved.get(name) for name in brain} == brain
 
 
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize("cluster", [True, False])
+def test_the_start_script_tells_the_sessions_of_a_cluster_pod_that_they_run_in_one(tmp_path, monkeypatch, cluster):
+    from dotenv import dotenv_values
+
+    if cluster:
+        monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert saved.get("AGENTIHOOKS_HIVE_CLUSTER_POD") == ("true" if cluster else None)
+    assert "KUBERNETES_SERVICE_HOST" not in saved
+
+
 @pytest.mark.feature("hive-container-env-mcp-keys")
 def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
