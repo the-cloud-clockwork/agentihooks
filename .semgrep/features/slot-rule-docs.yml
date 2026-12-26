@@ -25,6 +25,8 @@ rules:
       - pattern-regex: '\b70/60/50\b'
       - pattern-regex: '(?i)workers\s+stop\s+at\s+\d+%\s+of\s+the\s+week(?!\s+left)'
       - pattern-regex: '\breserved-closed:'
+      - pattern-regex: '(?i)\bstored\s+closure\b'
+      - pattern-regex: '(?i)\bworker\s+ceiling\b'
       - pattern-regex: '(?i)\bfallback\s+auth\b'
       - pattern-regex: '(?i)\btoken\s+fallback\b'
       - pattern-regex: '(?i)\bauth[\s-]+fallback[\s-]+and[\s-]+move[\s-]+back\b'

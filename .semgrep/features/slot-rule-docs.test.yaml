@@ -7,6 +7,10 @@ line: workers stop at 60% of the week
 # ruleid: feature-slot-rule-docs
 key: agentihooks:reserved-closed:claude:home
 # ruleid: feature-slot-rule-docs
+open: the stored closure holds until the week resets
+# ruleid: feature-slot-rule-docs
+table: Worker ceiling of the week used per live master
+# ruleid: feature-slot-rule-docs
 state: "Remote Control: off (fallback auth)"
 # ruleid: feature-slot-rule-docs
 chain: the login chain ended on the subscription token fallback
