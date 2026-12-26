@@ -79,6 +79,96 @@ def test_a_removed_name_reaches_its_readers() -> None:
     assert {"direct", "far"} <= _run([("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3\n", ""))])
 
 
+CLOCK = '"""Waits, and reads json."""\n\nimport os\nimport time\nfrom pathlib import Path\n\nHOME = Path("x")\n\n\ndef wait():\n    return time.sleep(0)\n\n\ndef other():\n    return 1\n'
+CLOCK_TREE = {
+    "scripts/clock.py": CLOCK,
+    "tests/conftest.py": "import json\nimport os\nimport time\n\nfrom scripts import clock\n\n\ndef ready():\n    return clock.other(), time.time()\n",
+    "tests/test_waits.py": "from scripts import clock\n\n\ndef test_waits():\n    clock.wait()\n",
+    "tests/test_other.py": "import time\n\nfrom scripts import clock\n\n\ndef test_other():\n    assert clock.other() and time.time()\n",
+    "tests/test_patched.py": 'def test_patched(monkeypatch):\n    monkeypatch.setattr("scripts.clock.time", None)\n',
+    "tests/test_reached.py": "from scripts import clock\n\n\ndef test_reached():\n    assert clock.time\n",
+    "tests/test_taken.py": "from scripts.clock import time\n\n\ndef test_taken():\n    assert time\n",
+    "tests/test_loads.py": "import importlib\n\n\ndef test_loads():\n    importlib.import_module('scripts.clock')\n",
+}
+CLOCK_RAN = {"waits": [0, 1], "other": [1], "patched": [1], "reached": [1], "taken": [1], "loads": [1, 2]}
+CLOCK_TESTS = {name: f"tests/test_{name}.py::test_{name}" for name in CLOCK_RAN}
+
+
+def _picked(new: str, **files: str) -> set[str]:
+    """The tests the gate runs again for a changed scripts/clock.py, whose other function every test ran."""
+    manifest: dict[str, Any] = {
+        "version": 2,
+        "commit": "base",
+        "units": ["scripts/clock.py::wait", "scripts/clock.py::other", "scripts/clock.py::<module>"],
+        "loading": [],
+        "tests": {CLOCK_TESTS[name]: {"units": ran, "files": [], "escapes": False} for name, ran in CLOCK_RAN.items()},
+    }
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/clock.py", CLOCK, new)]
+    changed += [(path, None, text) for path, text in files.items()]
+    tree = {**CLOCK_TREE, "scripts/clock.py": new, **files}
+    plan = dep_manifest.plan(manifest, changed, "1", lambda: dep_names.readers(manifest, changed, tree))
+    return {name for name, test in CLOCK_TESTS.items() if test not in plan["tests"]}
+
+
+@pytest.mark.feature("gate-follows-changed-imports")
+@pytest.mark.parametrize(
+    ("old", "new", "picked"),
+    [
+        ("import os\n", "import json\nimport os\n", {"loads"}),
+        ("import os\n", "", {"loads"}),
+        ("import os\nimport time\n", "import time\nimport os\n", {"loads"}),
+        ("import time\n", "from time import monotonic as time\n", {"loads", "waits", "patched", "reached", "taken"}),
+    ],
+)
+def test_a_changed_standard_library_import_runs_the_tests_that_load_the_file_or_see_the_name(
+    old: str, new: str, picked: set[str]
+) -> None:
+    assert _picked(CLOCK.replace(old, new)) == picked
+
+
+@pytest.mark.feature("gate-follows-changed-imports")
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("import os\n", "import os\nfrom scripts import limits\n"),
+        ("import os\n", "import os\nfrom . import limits\n"),
+        ("import os\n", "import os\nimport yaml\n"),
+        ("import os\n", "import os, yaml\n"),
+        ("import os\n", "from __future__ import annotations\nimport os\n"),
+        ("import os\n", "import os\nfrom json import *\n"),
+        ("import os\n", "import os\nfrom json import dmps\n"),
+        ("import os\n", "import os\nfrom io import open\n"),
+        ("import os\n", "import os; import json\n"),
+        ("import os\n", "import os\ntry:\n    import json\nexcept ImportError:\n    json = None\n"),
+        ("import os\n", "import os\nimport time as os\n"),
+        ("import os\n", "import os\nimport json as wait\n"),
+        ("import os\n", "import os\nEXTRA = 1\n"),
+        ("from pathlib import Path\n", "from pathlib import PurePath as Path\n"),
+        ("import os\n", "import (\n"),
+    ],
+)
+def test_an_import_that_can_change_what_our_code_loads_or_that_cannot_be_judged_runs_every_test(
+    old: str, new: str
+) -> None:
+    assert _picked(CLOCK.replace(old, new)) == set(CLOCK_TESTS)
+
+
+@pytest.mark.feature("gate-follows-changed-imports")
+@pytest.mark.parametrize("path", ["scripts/queue.py", "scripts/queue/__init__.py"])
+def test_an_import_that_one_of_our_own_files_can_answer_runs_every_test(path: str) -> None:
+    new = CLOCK.replace("import os\n", "import os\nimport queue\n")
+    assert _picked(new) == {"loads"}
+    assert _picked(new, **{path: "X = 1\n"}) == set(CLOCK_TESTS)
+
+
+@pytest.mark.feature("gate-follows-changed-imports")
+def test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file() -> None:
+    new = CLOCK.replace("import os\n", "import json\nimport os\n")
+    units = ["scripts/clock.py::wait", "scripts/clock.py::other"]
+    assert dep_manifest.affected_units(units, [("scripts/clock.py", CLOCK, new)]) == {0, 1}
+    assert dep_manifest.affected_units(units, [("scripts/clock.py", CLOCK, new)], followed=True) == set()
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_bare_call_touches_every_name_of_the_module_it_names() -> None:
     old = TREE["scripts/fills.py"]

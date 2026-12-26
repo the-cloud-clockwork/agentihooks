@@ -1,0 +1,13 @@
+{
+  "id": "gate-follows-changed-imports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stdlib-import-no-full-rerun",
+  "behaviour": "A changed top level import of a standard library name reruns the tests that load the file themselves, those that ran a function that uses the name and those that reach the name through the module, not every test that ran the file. An import that can change what our own code loads, or that cannot be judged, still reruns them all, and so does every caller that follows no names.",
+  "seam": "scripts.dep_manifest.plan, affected_units and scripts.dep_names.readers",
+  "tests": [
+    "tests/test_dep_names.py::test_a_changed_standard_library_import_runs_the_tests_that_load_the_file_or_see_the_name",
+    "tests/test_dep_names.py::test_an_import_that_can_change_what_our_code_loads_or_that_cannot_be_judged_runs_every_test",
+    "tests/test_dep_names.py::test_an_import_that_one_of_our_own_files_can_answer_runs_every_test",
+    "tests/test_dep_names.py::test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file"
+  ]
+}
