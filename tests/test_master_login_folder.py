@@ -104,6 +104,14 @@ def test_the_front_door_launch_runs_in_a_linked_folder_of_its_own(ah: Path, rend
 
 
 @pytest.mark.feature("master-session-linked-folder")
+def test_a_folder_that_is_the_login_folder_of_no_slot_is_refused_by_name(
+    ah: Path, rendered: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(login.LoginRefused, match=f"^{tmp_path} is the login folder of no slot$"):
+        claude_ai.session(_environ(rendered), tmp_path, FOUND)
+
+
+@pytest.mark.feature("master-session-linked-folder")
 def test_what_an_older_version_copied_into_a_slot_is_set_aside_and_never_deleted(
     ah: Path, rendered: Path, tmp_path: Path
 ) -> None:
