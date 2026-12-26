@@ -195,12 +195,11 @@ def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[
             hub = cast(Bus, bus)
             queue: Any = hub.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
             readiness.publish(hub, snapshot(doc(normal[:1])), T0)
-            for number in range(7):
+            for number in range(4):
                 gone = readiness.offer(task(f"gone{number}"), snapshot(doc([])), T0)
                 assert queue.offer(replace(gone, data={**gone.data, "pad": "x" * 900_000}))
             assert len(readiness.publish(hub, snapshot(doc(normal)), T0)) == LINE - 1
-            files = [file for file in (folder / "nats").rglob("*.blk") if queue._stream in file.parts]
-            block = max(files, key=lambda file: int(file.stem))
+            [block] = [file for file in (folder / "nats").rglob("*.blk") if queue._stream in file.parts]
             held = folder / "held"
             held.hardlink_to(block)
             client: Any = cast(Any, bus)._nc
@@ -216,7 +215,8 @@ def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[
             began = time.monotonic()
             readiness.publish(hub, better, T0 + 1)
             seconds = time.monotonic() - began
-            return seconds, deletes, drained(queue), held.samefile(block)
+            kept = held.samefile(block)
+            return seconds, deletes, drained(queue), kept
         finally:
             bus.close()
 
