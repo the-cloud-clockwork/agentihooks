@@ -38,7 +38,9 @@ def _taken(**listed: list[str]) -> str:
     herdr = Mock(_quota_tasks={})
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account("claude", "account", "room", 0, 80, 80, 2)]
-    launcher: Any = launch.HiveLaunch(Mock(), SWARM, Mock(), herdr)
+    store = Mock()
+    store.redis.get.return_value = None
+    launcher: Any = launch.HiveLaunch(store, SWARM, Mock(), herdr)
     request = SpawnRequest(
         SwarmConfig(SWARM, SWARM, 1, 1), "master", "master@probe-0001", {"id": "master", "seat": "master@probe"}
     )

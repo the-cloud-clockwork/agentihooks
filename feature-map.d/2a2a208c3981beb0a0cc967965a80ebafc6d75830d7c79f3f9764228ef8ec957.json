@@ -26,6 +26,7 @@
     "tests/swarm/test_stand_in_holds_launches.py::test_no_session_takes_the_front_seat_away_from_home",
     "tests/swarm/test_stand_in_holds_launches.py::test_a_restore_reopens_the_front_door_only_on_its_beating_home",
     "tests/swarm/test_stand_in_holds_launches.py::test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings_one",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_wait_of_the_held_front_door_raises_no_finding_and_one_of_another_seat_does",
     "tests/swarm/test_stand_in_holds_launches.py::test_with_no_record_open_the_front_door_starts_as_today"
   ]
 }

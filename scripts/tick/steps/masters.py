@@ -128,8 +128,6 @@ def _prompt_stall(tick: Any, get: Get) -> Any:
 
 
 def _master_down_step(tick: Any, get: Get) -> Any:
-    if (record := stand_in.current(get("store").redis, get("slug"))).state:
-        return [STAND_IN_ACTS.format(seat=record.seat)]
     return tick.skip_refused(
         tick._master_down, get("slug"), get("config"), get("store"), get("ledger"), get("runtime"), get("now_ms")
     )
@@ -223,6 +221,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
         return []
     if operator_grace.seats(store, slug, live, now_ms):
         return []
+    if (record := stand_in.current(store.redis, slug)).state:
+        return [STAND_IN_ACTS.format(seat=record.seat)]
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
     waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
     for item in waiting:

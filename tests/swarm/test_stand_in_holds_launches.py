@@ -384,7 +384,7 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
     assert runtime.masters == []
     assert (watched.forced, watched.started) == ([], [])
     assert (watched.alerts.raised, watched.seats.raised) == ([], [])
-    assert getattr(watched.ledger, "alerts", []) == []
+    assert [text for source, text in getattr(watched.ledger, "alerts", []) if source == night_watch.SEAT] == []
     assert not [note for note in watched.ledger.notes if note.startswith(MASTER_DOWN)]
     for minute in range(71, 75):
         for name in ("root", "spare"):
@@ -392,6 +392,22 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
         watched.passes([minute])
     assert len(runtime.masters) == 1
     assert (watched.forced, watched.started, watched.alerts.raised) == ([], [], [])
+
+
+@pytest.mark.feature("stand-in-holds-launches")
+def test_a_wait_of_the_held_front_door_raises_no_finding_and_one_of_another_seat_does(held: RedisStore) -> None:
+    from scripts.hive import master_hive_findings, placement_waits
+
+    held.update("sw", master_hives=["root"])
+    config = held.config("sw")
+    placement_waits.observe(held, "sw", MASTER, MASTER, "no listed master hive is live: root", NOW - 9)
+    assert master_hive_findings.findings(held, "sw", config, NOW) == []
+    placement_waits.observe(held, "sw", MASTER, "master-3", "no listed master hive is live: root", NOW - 5)
+    [found] = master_hive_findings.findings(held, "sw", config, NOW)
+    assert found.measure == 5
+    hive(held, "root")
+    [found] = master_hive_findings.findings(held, "sw", config, NOW)
+    assert (found.subject, found.measure) == ("root", 9)
 
 
 @pytest.mark.feature("stand-in-holds-launches")

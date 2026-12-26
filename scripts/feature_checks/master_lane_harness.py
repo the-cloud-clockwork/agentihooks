@@ -34,7 +34,9 @@ def _chosen(agent: str, *harnesses: str) -> str:
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account(name, name, "room", 0, 80, 80, 2) for name in harnesses]
     config = SwarmConfig("probe", REPO, 1, 1, lanes={"master": {"agent": agent}} if agent else {})
-    launcher: Any = launch.HiveLaunch(Mock(), config.slug, Mock(), herdr)
+    store = Mock()
+    store.redis.get.return_value = None
+    launcher: Any = launch.HiveLaunch(store, config.slug, Mock(), herdr)
     with (
         patch.object(launcher, "hives", return_value=[hive]),
         patch.object(launch.placement_waits, "observe"),

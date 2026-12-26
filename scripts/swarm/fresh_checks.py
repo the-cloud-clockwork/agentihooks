@@ -258,7 +258,7 @@ def master_fence_before_fallback() -> bool:
             return False
         return True
 
-    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked}
+    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked, "get.return_value": None}
     redis: Any = Mock(**writes)
     reads: dict[str, Any] = {
         "redis": redis,
@@ -880,7 +880,7 @@ def tick_master_start_keeps_session() -> bool:
         raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
-        listed: dict[str, Any] = {"agents.return_value": []}
+        listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
         calls: dict[str, Any] = {"live_names.side_effect": [answer]}
         store: Any = Mock(**listed)
         runtime: Any = Mock(**calls)
