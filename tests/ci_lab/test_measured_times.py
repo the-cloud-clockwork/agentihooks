@@ -10,7 +10,7 @@ from scripts.ci_lab.units import Priority
 from scripts.feature_checks import lab_measured_times
 from scripts.swarm import fresh_proof
 from tests.ci_lab import test_scheduler as fixtures
-from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, SLUG, Run, plan, unit
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, SLUG, TREE, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
 
 FIRST, OTHER, SECOND = fixtures.FIRST_TEST, fixtures.OTHER_TEST, fixtures.SECOND_TEST
@@ -220,6 +220,21 @@ def test_a_stored_grade_names_the_times_of_its_plan_and_one_stored_before_names_
     stored = dict(run.lab.client.hgetall(scheduler.GRADES + state.run))
     del stored["times"]
     assert scheduler.parse_grade(stored).times == ""
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_a_push_grade_names_the_times_that_cut_the_units_it_holds(lab: Callable[..., Run]) -> None:
+    queued = scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1, "test"),)})
+    pushed = plan({"unit": (unit(2, "test"),)})
+    run = lab({HEAD_A: replace(queued, times="queue copy"), HEAD_B: replace(pushed, times="push copy")})
+    run.push(HEAD_A, lane="gh-readonly-queue/dev/pr-1", event="merge_group", action="checks_requested")
+    run.tick(1000)
+    run.finish(run.lease()[0], "passed", {})
+    run.tick(1100)
+    run.push(HEAD_B, lane="dev")
+    run.tick(1200)
+    assert run.grade(HEAD_B).gates["unit"] == run.grade(HEAD_A).gates["unit"]
+    assert run.grade(HEAD_B).times == "queue copy"
 
 
 @pytest.mark.feature("lab-grade-names-its-times")

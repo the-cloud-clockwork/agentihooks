@@ -894,21 +894,6 @@ def test_a_framed_push_grade_carries_the_unit_suite_its_merge_group_grade_graded
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, lint)]
 
 
-@pytest.mark.feature("lab-grade-names-its-times")
-def test_a_push_grade_names_the_times_that_cut_the_units_it_holds(lab: Callable[..., Run]) -> None:
-    queued = scheduler.frame(Priority.QUEUE, TREE, BASE, {"unit": (unit(1, "test"),)})
-    pushed = plan({"unit": (unit(2, "test"),)})
-    run = lab({HEAD_A: replace(queued, times="queue copy"), HEAD_B: replace(pushed, times="push copy")})
-    run.push(HEAD_A, lane="gh-readonly-queue/dev/pr-1", event="merge_group", action="checks_requested")
-    run.tick(1000)
-    run.finish(run.lease()[0], "passed", {})
-    run.tick(1100)
-    run.push(HEAD_B, lane="dev")
-    run.tick(1200)
-    assert run.grade(HEAD_B).gates["unit"] == run.grade(HEAD_A).gates["unit"]
-    assert run.grade(HEAD_B).times == "queue copy"
-
-
 def test_a_merge_group_grade_of_a_tree_serves_no_other_tier(lab: Callable[..., Run]) -> None:
     queued, pulled = unit(1), unit(2)
     run = lab(
