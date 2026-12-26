@@ -35,7 +35,7 @@ WORKFLOWS = ".github/workflows/"
 TESTS = f"{WORKFLOWS}test.yml"
 SESSION = ".github/coverage/coverage.ini"
 EXAMPLES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
-UNIT_JOBS = ("unit", "unit-selected", "split", "collect")
+UNIT_JOBS = ("unit", "unit-rerun", "unit-selected", "split", "collect")
 NAMED = re.compile(r"\.github/[\w.-][\w./-]*")
 WHOLE = re.compile(r'(?<!== ")\.github/?(?![\w./-])')
 SHELL = re.compile(r"(?<![\w./-])(?:\./)?(\w[\w./-]*\.sh)\b")
@@ -48,7 +48,7 @@ Change = tuple[str, str | None, str | None]
 
 
 class Changes(list[Change]):
-    """The changed files of a diff, with the files under .github the unit test jobs use, None when undecided."""
+    """The changed files of a diff, with the files under .github the unit test jobs use, None when unread."""
 
     def __init__(self, items: Iterable[Change] = (), executed: frozenset[str] | None = None) -> None:
         super().__init__(items)
@@ -361,11 +361,13 @@ def _used(repo: Path, revision: str) -> frozenset[str] | None:
     return frozenset(used)
 
 
-def _executed_files(repo: Path, base: str, head: str, paths: list[str]) -> frozenset[str] | None:
-    if not any(path.startswith(".github/") for path in paths):
-        return None
+def _executed_files(repo: Path, base: str, head: str, paths: list[str]) -> frozenset[str]:
+    """Return the files the unit test jobs use at either commit, every changed file under .github when undecided."""
+    changed = frozenset(path for path in paths if path.startswith(".github/"))
+    if not changed:
+        return changed
     before, after = (_used(repo, revision) for revision in (base, head))
-    return None if before is None or after is None else before | after
+    return changed if before is None or after is None else before | after
 
 
 def changes(repo: Path, base: str, head: str) -> Changes:
