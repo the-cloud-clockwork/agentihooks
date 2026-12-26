@@ -1,0 +1,15 @@
+name: fixture
+runs:
+  using: composite
+  steps:
+    - name: Start the cluster once
+      shell: bash -e {0}
+      run: |
+        # ruleid: kind-cluster-start-without-second-attempt
+        kind create cluster --name startup --image "$node_image" --wait 120s
+
+    - name: Start the cluster through the shared start
+      shell: bash -e {0}
+      run: |
+        # ok: kind-cluster-start-without-second-attempt
+        bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh startup "$node_image" --wait 120s

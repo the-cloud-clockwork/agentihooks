@@ -665,15 +665,15 @@ if [[ $1 == create ]]; then (( $(grep -c '^create' "$KIND_LOG") > FAILURES )); f
     assert result.stderr.count("did not start") == (1 if failures else 0)
 
 
-def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
+@pytest.mark.feature("kind-cluster-second-start")
+def test_startup_stages_creates_the_cluster_from_the_retried_node_pull() -> None:
     workflow = carried(yaml.safe_load((ROOT / ".github/workflows/startup-stages.yml").read_text()))
-    runs = [step.get("run", "") for step in workflow["jobs"]["measure"]["steps"]]
-    create = next(run for run in runs if "kind create cluster" in run)
+    lines = [line for step in workflow["jobs"]["measure"]["steps"] for line in step.get("run", "").splitlines()]
     pull = 'node_image="$(bash deploy/helm/agentihooks-swarm/ci/pull-kind-node.sh)"'
-    assert f"\n{pull}\n" in f"\n{create}"
-    assert create.index(pull) < create.index("kind create cluster")
-    assert '--image "$node_image"' in create
-    assert '--image "$KIND_NODE_IMAGE"' not in create
+    create = 'bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh startup "$node_image"'
+    config = '--config "$RUNNER_TEMP/kind.yaml" --wait 120s'
+    assert not [line for line in lines if "kind create cluster" in line]
+    assert lines.index(pull) < lines.index(f"{create} {config}")
 
 
 def test_hive_join_pulls_its_images_through_the_bounded_pull_before_starting_them():
