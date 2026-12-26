@@ -7,7 +7,8 @@
   "tests": [
     "tests/test_mcp_changed_code.py::test_a_file_nobody_touched_since_the_start_is_no_change",
     "tests/test_mcp_changed_code.py::test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes",
-    "tests/test_mcp_changed_code.py::test_a_hard_link_is_no_change_of_a_file_the_start_found_and_other_content_is",
+    "tests/test_mcp_changed_code.py::test_a_hard_link_added_to_or_removed_from_a_file_the_start_noted_is_no_change",
+    "tests/test_mcp_changed_code.py::test_other_content_of_a_file_the_start_noted_is_a_change",
     "tests/test_mcp_http.py::test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link",
     "tests/test_mcp_changed_code.py::test_a_restart_that_fails_is_logged_and_the_next_call_tries_again",
     "tests/test_mcp_changed_code.py::test_the_server_restarts_once_and_only_after_the_calls_in_flight",
