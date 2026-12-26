@@ -1,0 +1,106 @@
+import sys
+from collections.abc import Callable
+from dataclasses import replace
+from threading import Thread
+
+import pytest
+
+from scripts.ci_lab import pass_times, scheduler
+from scripts.storage.errors import StoreSilent
+from tests.ci_lab.test_scheduler import HEAD_A, CountingRelay, Run, Stdout, plan, unit
+from tests.ci_lab.test_scheduler import lab as _lab
+
+lab = _lab
+
+
+class Seconds:
+    """The clock of the step times, moved on by the steps of a test."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def spend(self, seconds: float) -> None:
+        self.now += seconds
+
+
+@pytest.fixture
+def seconds(monkeypatch: pytest.MonkeyPatch) -> Seconds:
+    clock = Seconds()
+    monkeypatch.setattr(pass_times, "clock", lambda: clock.now)
+    return clock
+
+
+def slow_lines(out: Stdout) -> list[str]:
+    return [event for event in out.events if event.startswith("pass took ")]
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_serve_names_the_seconds_of_a_slow_pass_and_of_its_steps(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, seconds: Seconds
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=0)
+    run.push(HEAD_A)
+    out = Stdout()
+    monkeypatch.setattr(sys, "stdout", out)
+    hotfixes = run.engine.ports.hotfixes
+
+    def slow() -> frozenset[str]:
+        seconds.spend(40.0)
+        return hotfixes()
+
+    monkeypatch.setattr(run.engine, "ports", replace(run.engine.ports, hotfixes=slow))
+    assert scheduler.serve(run.engine, CountingRelay(out), 0.25, 1, lambda: 2.5, lambda _: None) == 0
+    assert slow_lines(out) == ["pass took 40.0 s: intake 40.0 s in 1"]
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_the_line_orders_the_steps_by_their_seconds_and_counts_a_step_inside_its_caller(
+    capsys: pytest.CaptureFixture[str], seconds: Seconds
+) -> None:
+    inner = pass_times.step("expand")(seconds.spend)
+
+    @pass_times.step("release")
+    def outer() -> None:
+        inner(6.0)
+        inner(5.0)
+        seconds.spend(1.0)
+
+    with pass_times.reported():
+        pass_times.step("survey")(seconds.spend)(0.01)
+        outer()
+    assert capsys.readouterr().out == "pass took 12.0 s: release 12.0 s in 1, expand 11.0 s in 2\n"
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_a_quick_pass_prints_no_line(capsys: pytest.CaptureFixture[str], seconds: Seconds) -> None:
+    with pass_times.reported():
+        pass_times.step("intake")(seconds.spend)(pass_times.SLOW_S - 0.1)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_a_pass_that_ends_on_an_error_still_names_the_step_that_raised(
+    capsys: pytest.CaptureFixture[str], seconds: Seconds
+) -> None:
+    @pass_times.step("admit")
+    def silent() -> None:
+        seconds.spend(30.0)
+        raise StoreSilent("Timeout reading from socket")
+
+    with pytest.raises(StoreSilent), pass_times.reported():
+        silent()
+    assert capsys.readouterr().out == "pass took 30.0 s: admit 30.0 s in 1\n"
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_a_step_on_another_thread_or_after_the_pass_is_not_counted(
+    capsys: pytest.CaptureFixture[str], seconds: Seconds
+) -> None:
+    fetch = pass_times.step("fetch")(seconds.spend)
+    with pass_times.reported():
+        beside = Thread(target=fetch, args=(20.0,))
+        beside.start()
+        beside.join()
+        pass_times.step("intake")(seconds.spend)(1.0)
+    fetch(50.0)
+    assert capsys.readouterr().out == "pass took 21.0 s: intake 1.0 s in 1\n"
