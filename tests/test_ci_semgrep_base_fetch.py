@@ -12,7 +12,6 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 FETCH = "Fetch the base where the history of the head does not hold it"
-FEATURE = "semgrep-jobs-fetch-head-and-base"
 
 
 def _steps(job: str) -> list[dict[str, Any]]:
@@ -64,7 +63,7 @@ def _fetch(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
 @pytest.mark.parametrize("job", ["scan", "gates", "charts"])
 def test_each_job_that_reads_the_base_fetches_the_head_history_then_the_base(job: str) -> None:
     checkout, fetch = _steps(job)[:2]
@@ -74,7 +73,7 @@ def test_each_job_that_reads_the_base_fetches_the_head_history_then_the_base(job
     assert fetch == _steps("scan")[1]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
 def test_a_base_in_the_history_of_the_head_needs_no_download(graded: tuple[Path, dict[str, str]]) -> None:
     repo, commits = graded
     _git(repo, "remote", "set-url", "origin", str(repo / "missing"))
@@ -83,7 +82,7 @@ def test_a_base_in_the_history_of_the_head_needs_no_download(graded: tuple[Path,
     assert _git(repo, "merge-base", commits["fork"], "HEAD") == commits["fork"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
 @pytest.mark.parametrize("named", [True, False])
 def test_a_base_outside_the_history_of_the_head_is_fetched_with_its_merge_base(
     graded: tuple[Path, dict[str, str]], named: bool
@@ -96,7 +95,7 @@ def test_a_base_outside_the_history_of_the_head_is_fetched_with_its_merge_base(
     assert _git(repo, "merge-base", base, "HEAD") == commits["fork"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
 @pytest.mark.parametrize("base", ["origin/gone", "0" * 39 + "1", ""])
 def test_a_base_nobody_can_read_fails_the_job(graded: tuple[Path, dict[str, str]], base: str) -> None:
     repo, _ = graded
