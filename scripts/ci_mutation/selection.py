@@ -679,7 +679,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
     else:
         if mode == "collect":
             output = Path(stats[0])
-            write_part(output, stats[1], (int(stats[2]), int(stats[3])), [])
+            write_part(output, stats[1], (int(stats[2]), int(stats[3])), [], divided=[[]] * int(stats[3]))
             output.with_name(f"flakes-{int(stats[2])}.jsonl").write_text("")
         raise SystemExit(0)
     if mode == "reuse":
@@ -705,7 +705,7 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
             results = collect_stats_with_flake_ledger(
                 runner, test_runner, split[index], workers, Path.cwd(), output, index
             )
-            write_part(output, key, (index, total), results, split_key(split))
+            write_part(output, key, (index, total), results, split_key(split), split)
             raise SystemExit(0)
         shards = stats_shards(Path.cwd(), config.pytest_add_cli_args_test_selection, workers)
         collect_parallel_stats(runner, test_runner, shards, Path.cwd())

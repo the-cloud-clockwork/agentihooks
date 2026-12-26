@@ -471,6 +471,7 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
             "parts": 3,
             "results": [] if mode == "empty" else [result],
             "split": "" if mode == "empty" else split_key(split_files(tmp_path, files, 3)),
+            "divided": [[], [], []] if mode == "empty" else split_files(tmp_path, files, 3),
         }
         assert saved == []
         raise SystemExit(7)

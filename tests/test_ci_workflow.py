@@ -2301,7 +2301,8 @@ MUTATION_EVENTS = (
 MUTATION_SHARD_RUNS = (
     "${{ !cancelled() && needs.mutation-plan.result == 'success'"
     " && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
-    " && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true')"
+    " && (needs.mutation-stats.result == 'success' || needs.mutation-refine.result == 'success'"
+    " || needs.mutation-plan.outputs.collected == 'true')"
     f" && {MUTATION_EVENTS}"
     " && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped'"
     " && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true'))"

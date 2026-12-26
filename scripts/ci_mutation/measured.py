@@ -5,12 +5,13 @@ import math
 import os
 import subprocess
 from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from mutmut.utils.format_utils import get_mutant_name
 
-from scripts.ci_mutation import kept
+from scripts.ci_mutation import kept, lost
 from scripts.ci_mutation.aside import reaching, reason, recorded
 from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
@@ -28,7 +29,7 @@ from scripts.ci_mutation.plan import (
 )
 from scripts.ci_mutation.scope import discover_changes, select_tests
 from scripts.ci_mutation.selection import selected_mutant_names
-from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats import SharedStats, load_parts, lost_parts, stats_key
 
 # Traced test seconds: every unit of a split mutant reruns the fastest tests, where most mutants die, then one slice.
 HEAD_SECONDS = 20.0
@@ -321,25 +322,58 @@ def measured_plan(
     return {**plan, "probe_shards": probe_shard_count(plan)} if plan["splits"] else plan
 
 
+@dataclass
+class LeftOut:
+    """The modules a plan does not grade: with their failing tests, with the lost parts that held a test of theirs, and
+    the mutants of all of them."""
+
+    failing: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    lost: dict[str, list[int]] = field(default_factory=dict[str, list[int]])
+    idle: list[str] = field(default_factory=list[str])
+    parts: set[int] = field(default_factory=set[int])
+
+    def reason(self) -> str:
+        """Tell why no file is left, naming every failing test and every lost part that counts."""
+        failing = sorted(set[str]().union(*self.failing.values()))
+        lost_ones = sorted(set[int]().union(*self.lost.values()))
+        return "; ".join([reason(failing)] * bool(failing) + [lost.reason(lost_ones)] * bool(lost_ones))
+
+    def mark(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """Return the plan with the mutants left out assigned to no shard, and what they are left out for."""
+        for title, modules in (("A selected test fails", self.failing), ("Statistics were lost", self.lost)):
+            if modules:
+                print(f"::warning title=Mutation files not graded::{title}: {', '.join(sorted(modules))}")
+        idle: dict[str, list[int]] = {name: [] for name in self.idle}
+        told = {"failing": self.failing, "lost": self.lost, "lost_parts": sorted(self.parts)}
+        return {
+            **plan,
+            "assignments": {**plan["assignments"], **idle},
+            **{name: found for name, found in told.items() if found},
+        }
+
+
 def graded_names(
-    root: Path, scope: Mapping[str, tuple[set[int], list[str]]], aside: list[str]
-) -> tuple[list[str], dict[str, list[str]], list[str]]:
-    """Return the mutants to grade, the tests set aside per module they are selected for, and those modules' mutants."""
+    root: Path,
+    scope: Mapping[str, tuple[set[int], list[str]]],
+    aside: list[str],
+    gone: Mapping[int, list[str]],
+    left: LeftOut,
+) -> list[str]:
+    """Return the mutants to grade, and note in left each module a test set aside or a lost part is selected for."""
     graded: list[str] = []
-    idle: list[str] = []
-    failing: dict[str, list[str]] = {}
     for path, (lines, tests) in scope.items():
         generated = selected_mutant_names(path, (root / path).read_text(), lines)
         if stopped := reaching(aside, tests):
-            failing[kept.module(path)] = stopped
-        (idle if stopped else graded).extend(get_mutant_name(Path(path), name) for name in generated)
-    return graded, failing, idle
+            left.failing[kept.module(path)] = stopped
+        if parts := lost.reaching(gone, tests):
+            left.lost[kept.module(path)] = parts
+        (left.idle if stopped or parts else graded).extend(get_mutant_name(Path(path), name) for name in generated)
+    return graded
 
 
 def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     measured, keys = [], []
-    failing: dict[str, list[str]] = {}
-    idle: dict[str, list[int]] = {}
+    left = LeftOut()
     selected = {
         path: value
         for path, value in selected.items()
@@ -356,26 +390,23 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
         scope = {path: selected[path] for path in group}
         key = stats_key(stats.head, scope)
         keys.append(key)
-        results, refusal = load_parts(stats.group(index).folder, key)
+        folder = stats.group(index).folder
+        gone = lost_parts(folder)
+        results, refusal = load_parts(folder, key, gone)
         if refusal:
             raise ValueError(refusal)
-        names, stopped, unassigned = graded_names(root, scope, recorded(stats.group(index).folder))
-        failing.update(stopped)
-        idle.update((name, []) for name in unassigned)
-        measured.append((names, results))
-    if failing and not any(names for names, _ in measured):
-        raise ValueError(f"no file is left to grade: {reason(sorted(set().union(*failing.values())))}")
+        left.parts.update(gone)
+        measured.append((graded_names(root, scope, recorded(folder), gone, left), results))
+    if (left.failing or left.lost) and not any(names for names, _ in measured):
+        raise ValueError(f"no file is left to grade: {left.reason()}")
     planned = root / ".mutation-direct.json"
     found: dict[str, list[str]] = json.loads(planned.read_text()) if planned.is_file() else {}
     direct = {get_mutant_name(Path(path), ""): tests for path, tests in found.items()}
     plan = measured_plan(measured, KillMemory(stats.folder / "killers"), direct=direct)
     if (root / kept.PLAN).is_file():
         plan = {**files_together(plan, SHARD_BUDGET), "by_file": True}
-    if failing:
-        plan = {**plan, "assignments": {**plan["assignments"], **idle}, "failing": failing}
-        print(f"::warning title=Mutation files not graded::A selected test fails: {', '.join(sorted(failing))}")
     return {
-        **plan,
+        **left.mark(plan),
         "keys": keys,
         "head": stats.head,
     }
@@ -497,6 +528,8 @@ def main() -> int:
         with Path(output).open("a") as stream:
             stream.write(f"shards={json.dumps(list(range(plan['shards'])))}\n")
             stream.write(f"probe={json.dumps(bool(plan['splits']))}\n")
+            if plan.get("lost_parts"):
+                stream.write(f"lost={json.dumps(plan['lost_parts'])}\n")
             if plan["splits"]:
                 stream.write(f"probe_shards={json.dumps(list(range(plan.get('probe_shards', plan['shards']))))}\n")
     return 0

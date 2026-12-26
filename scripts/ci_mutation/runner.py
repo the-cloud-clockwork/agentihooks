@@ -14,7 +14,7 @@ from typing import Any
 
 import tomlkit
 
-from scripts.ci_mutation import aside, kept
+from scripts.ci_mutation import aside, kept, lost
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.mutant_shards import function_name, holds, split_names, unit_cost
@@ -363,12 +363,15 @@ def timed(
 
 
 def named_by_plan(stats: SharedStats | None) -> dict[str, str]:
-    """Give each module the measured plan does not grade its reason: no room in this gate, or a selected test fails."""
+    """Give each module the measured plan does not grade its reason: no room in this gate, statistics that were lost,
+    or a selected test that fails."""
     path = stats.folder / "plan.json" if stats is not None and stats.part is None else None
     plan: dict[str, Any] = json.loads(path.read_text()) if path is not None and path.is_file() else {}
     failing: dict[str, list[str]] = plan.get("failing", {})
+    missing: dict[str, list[int]] = plan.get("lost", {})
     return {
         **dict.fromkeys(plan.get("left", ()), kept.LEFT),
+        **{module: lost.reason(parts) for module, parts in missing.items()},
         **{module: aside.reason(tests) for module, tests in failing.items()},
     }
 
@@ -425,7 +428,7 @@ def mutate_files(
             stats_args = ["collect", str(stats.folder / f"part-{stats.part[0]}.json"), key, *map(str, stats.part)]
         else:
             shared = work / "shared-stats.json"
-            if reason := write_shared(stats.folder, key, shared):
+            if reason := write_shared(stats.folder, key, shared, lost.planned(stats.folder.parent)):
                 return {}, reason
             if reason := seed_measured_shard(stats, key, work):
                 shared.unlink()

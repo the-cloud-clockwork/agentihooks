@@ -138,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     kept.save(Path.cwd(), args.output / kept.RECORD, reports, whole)
     beside.summarize(beside.describe(merged))
     print(f"Merged {args.shards - len(missing)} of {args.shards} mutation shard reports")
+    left = {entry["path"] for entry in merged["not_mutated"]}
+    if left and (graded := sorted(whole.keys() - left)):
+        print(f"Mutation files graded beside those left out: {', '.join(graded)}")
     if missing:
         print(f"missing mutation shard reports: {', '.join(missing)}")
     if short:
