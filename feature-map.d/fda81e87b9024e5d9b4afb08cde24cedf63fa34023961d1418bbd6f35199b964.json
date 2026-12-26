@@ -30,6 +30,6 @@
     "tests/hub/test_record_sweep.py::test_the_sweep_runs_in_the_hubs_detached_lane",
     "tests/hive/test_record_sweep_thread.py::test_the_endpoint_sweeps_the_login_records_only_with_a_nats_login",
     "tests/swarm/test_fresh_checks.py::test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_its_place",
-    "tests/swarm/test_fresh_checks.py::test_the_record_sweep_check_fails_once_a_page_waits_for_more_than_the_leader_held"
+    "tests/swarm/test_record_sweep_pages.py::test_the_record_sweep_check_fails_once_a_page_waits_for_more_than_the_leader_held"
   ]
 }
