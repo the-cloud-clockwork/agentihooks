@@ -44,7 +44,10 @@ UNFOLLOWED = {
     "absent": ("child(\"import os; os.path.exists('absent.json')\")", "read.failed:absent.json"),
     "refused": ("child(\"try: open('absent.json')\\nexcept OSError: pass\")", "read.failed:absent.json"),
     "outside": ("child(\"open('../outside.txt').read()\")", "read.outside"),
-    "descriptor": ("child(\"import os; os.listdir(os.open('pkg', os.O_RDONLY))\")", "listing"),
+    "spawn": (
+        "child(\"import multiprocessing as m; m.get_context('spawn').Process(target=print).start()\")",
+        "unstarted",
+    ),
 }
 
 
@@ -160,12 +163,16 @@ def test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at(tmp_path
         "def test_lists():\n    start(sys.executable, '-c', \"import os; os.listdir('pages')\")\n"
         "def test_looks():\n    start(sys.executable, '-c', \"import os; os.path.exists('seen.json')\")\n"
         "def test_removes():\n"
-        "    code = 'import shutil, tempfile; shutil.rmtree(tempfile.mkdtemp())'\n"
-        "    start(sys.executable, '-c', code)\n"
+        "    code = 'import os, shutil, tempfile; made = tempfile.mkdtemp(); os.makedirs(made + \"/a/b\")'\n"
+        "    start(sys.executable, '-c', code + '; shutil.rmtree(made)')\n"
+        "def test_descriptor():\n"
+        '    code = \'import os; pages = os.open("pages", os.O_RDONLY); os.chdir("/"); os.listdir(pages)\'\n'
+        "    start(sys.executable, '-c', code + '; os.open(\"one.md\", os.O_RDONLY, dir_fd=pages)')\n"
     )
     rows = recorded(tmp_path, script)
     assert {name: (row["files"], row["escapes"]) for name, row in rows.items()} == {
         "test_lists": (["pages/"], False),
         "test_looks": (["seen.json"], False),
         "test_removes": ([], False),
+        "test_descriptor": (["pages/", "pages/one.md"], False),
     }
