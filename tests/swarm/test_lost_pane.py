@@ -51,6 +51,7 @@ class Seat:
     runtime: ResumingRuntime
     master: AgentRecord
     herdr: Herdr
+    beside: list[terminate_agent.Session]
 
     def reap(self, minute: float) -> list[str]:
         """The actions of one reap pass that name the master, ``minute`` minutes after its pane closed."""
@@ -66,23 +67,28 @@ class Seat:
         return recorded and untouched and self.master.name in self.runtime.live
 
 
+def _session(name: str, pid: int) -> terminate_agent.Session:
+    process = Process(pid, 1, pid, pid, 7, "S", "claude", ("claude",))
+    return terminate_agent.Session("original-conversation", "claude", name, process, "/repo", "alive")
+
+
 @pytest.fixture
 def seat(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Seat:
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path / "activity")
     monkeypatch.delenv("AGENTIHOOKS_MASTER_DOWN_MINUTES", raising=False)
     ledger, runtime, _ = _dying_engineer(store, monkeypatch, lane="master")
     master = next(agent for agent in store.agents("sw") if agent.lane == "master")
-    process = Process(4242, 1, 4242, 4242, 7, "S", "claude", ("claude",))
-    session = terminate_agent.Session("original-conversation", "claude", master.name, process, "/repo", "alive")
-    herdr = Herdr()
-    monkeypatch.setattr(terminate_agent, "sessions", lambda: [session] if master.name in runtime.live else [])
+    herdr, beside = Herdr(), list[terminate_agent.Session]()
+    session = _session(master.name, 4242)
+    panes = {4242: master.pane_id}
     monkeypatch.setattr(
-        terminate_agent,
-        "herdr_pane",
-        lambda pid: (master.pane_id, os.environ["HERDR_SOCKET_PATH"]) if pid else ("", ""),
+        terminate_agent, "sessions", lambda: [*([session] if master.name in runtime.live else []), *beside]
+    )
+    monkeypatch.setattr(
+        terminate_agent, "herdr_pane", lambda pid: (panes.get(pid, ""), os.environ["HERDR_SOCKET_PATH"])
     )
     monkeypatch.setattr(herdr_host, "_cli", herdr)
-    return Seat(store, ledger, runtime, master, herdr)
+    return Seat(store, ledger, runtime, master, herdr, beside)
 
 
 @pytest.mark.feature("master-without-pane-resumes")
@@ -195,6 +201,49 @@ def test_a_process_that_does_not_end_never_gets_a_second_master_beside_it(seat: 
     assert seat.reap(5) == [f"could not retire {seat.master.name}, retrying next tick"]
     assert seat.runtime.resumed == []
     assert seat.master.name in {agent.name for agent in seat.store.agents("sw")}
+
+
+@pytest.mark.feature("master-without-pane-resumes")
+def test_a_second_process_of_the_same_name_keeps_both(seat: Seat) -> None:
+    seat.beside.append(_session(seat.master.name, 4343))
+    assert [seat.reap(minute) for minute in (0, 5, 60)] == [[]] * 3
+    assert seat.kept()
+
+
+@pytest.mark.feature("master-without-pane-resumes")
+def test_a_process_of_that_name_seen_after_the_end_stops_the_resume(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aimed: list[int] = []
+
+    def retire(agent: AgentRecord, homes: Any = ()) -> bool:
+        aimed.append(agent.profile_decision["validation"]["pid"])
+        seat.runtime.live.discard(agent.name)
+        seat.beside.append(_session(agent.name, 4343))
+        return True
+
+    monkeypatch.setattr(seat.runtime, "retire", retire)
+    seat.reap(0)
+    assert seat.reap(5) == [f"could not retire {seat.master.name}, retrying next tick"]
+    assert aimed == [4242]
+    assert seat.runtime.resumed == []
+
+
+@pytest.mark.feature("master-without-pane-resumes")
+def test_a_tool_call_begun_just_before_the_end_still_keeps_the_master(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = master_lock.held
+
+    def held_late(*given: Any) -> Any:
+        environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": seat.master.name}
+        activity.record("Bash", {"command": "ls"}, environ, None, GONE_AT, call_id="toolu_late")
+        return held(*given)
+
+    monkeypatch.setattr(master_lock, "held", held_late)
+    seat.reap(0)
+    assert seat.reap(5) == []
+    assert seat.kept()
 
 
 @pytest.mark.feature("master-without-pane-resumes")

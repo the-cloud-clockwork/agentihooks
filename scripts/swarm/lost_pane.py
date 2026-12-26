@@ -3,11 +3,12 @@ seat saw it. Only what herdr answers counts: a server that is down, slow or anot
 
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from hooks.proc import Process
-from scripts import herdr_host
+from scripts import herdr_host, terminate_agent
 from scripts.gates import quiet
 from scripts.swarm import elapsed, live_binding, operator_grace
 from scripts.swarm import runtime as runtime_module
@@ -25,13 +26,18 @@ activity: Any = activity_module
 
 def orphan(agent: AgentRecord) -> Process | None:
     """The process of ``agent`` on this host once herdr says the pane it was started in is gone and no other pane holds
-    its name, else None. An agent recorded with no pane is never one."""
-    if not agent.pane_id or live_binding.managed(agent):
+    its name, else None. An agent recorded with no pane, or whose name a second process carries, is never one."""
+    if not agent.pane_id or live_binding.managed(agent) or _carrying(agent.name) != 1:
         return None
     found: Process | None = runtime._pane_process(agent)
     if found is None or not herdr_host.gone(agent.pane_id, dict(os.environ)):
         return None
     return None if _shown(agent.name) else found
+
+
+def _carrying(name: str) -> int:
+    """How many agent processes on this host carry ``name``."""
+    return sum(session.name == name for session in terminate_agent.sessions())
 
 
 def _shown(name: str) -> bool:
@@ -68,6 +74,11 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
 
 
 def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
-    """End the process left over of ``agent`` with its session kept: True only once it is seen gone, because a retire
-    that finds no process to end answers True too."""
-    return bool(calls.retire(agent, homes=homes)) and runtime._pane_process(agent) is None
+    """End the process left over of ``agent``, the one ``orphan`` finds, with its session kept: True only once no
+    process carries the name, because a retire that finds no process to end answers True too."""
+    left = orphan(agent)
+    if left is None:
+        return False
+    validation = {**agent.profile_decision.get("validation", {}), "pid": left.pid}
+    aimed = replace(agent, profile_decision={**agent.profile_decision, "validation": validation})
+    return bool(calls.retire(aimed, homes=homes)) and _carrying(agent.name) == 0

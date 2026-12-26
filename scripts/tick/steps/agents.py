@@ -383,6 +383,8 @@ def _end_paneless(judging: _Reaping, agent: AgentRecord) -> list[str]:
     with master_lock.held(store, slug, lost_pane.STARTER) as refused:
         if refused:
             return [refused]
+        if lost_pane.holds(store, slug, agent, judging.now_ms):
+            return []
         if not lost_pane.ended(agent, runtime, tick.reaper.scratch_homes(slug, agent.task)):
             tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), judging.now_ms)
             return [f"could not retire {agent.name}, retrying next tick"]
