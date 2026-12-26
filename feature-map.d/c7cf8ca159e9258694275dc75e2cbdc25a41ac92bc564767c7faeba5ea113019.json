@@ -1,0 +1,12 @@
+{
+  "id": "lab-sandbox-daily",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3230",
+  "behaviour": "Once a day the tests that prove a lab unit cannot write into the grader or base tree run under real bubblewrap on the newest dev head, with the steps of the writer lock workflow's lab sandbox job, and no landing or gate waits for them. The master of the swarm that works on agentihooks hears once, by name and link, of each scheduled run of this repository that failed or timed out.",
+  "seam": ".github/workflows/lab-sandbox.yml and scripts.swarm.dev_push_watch.refresh",
+  "tests": [
+    "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_tests_run_once_a_day_and_nothing_waits_for_them",
+    "tests/test_ci_lab_sandbox_pr.py::test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev",
+    "tests/swarm/test_dev_push_watch.py::test_the_master_hears_once_of_a_failed_scheduled_run_of_this_repository"
+  ]
+}
