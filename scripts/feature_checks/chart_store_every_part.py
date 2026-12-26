@@ -5,7 +5,7 @@ import re
 
 from scripts.feature_checks import chart_refuses_redis
 
-PARTS = frozenset({"controller", "hub", "ledger", "api", "hive-join"})
+PARTS = {"controller", "hub", "ledger", "api", "hive-join"}
 HELD = {"AGENTIHOOKS_BUS_URL": "probe-address", "AGENTIHOOKS_BUS_CREDENTIALS": "probe-login"}
 COMPONENT = re.compile(r"app\.kubernetes\.io/component: (\S+)")
 ON = "nats.enabled=false,hub.enabled=true,api.enabled=true,hive.join.enabled=true,hive.join.tlsSecretName=probe"
