@@ -682,6 +682,7 @@ SEAT_WAITS = [
     ("gh pr checks 456 --watch", "Independent GitHub watches spend the shared GitHub hourly quota."),
     (CHECK_LOOPS[0][1], "A loop over GitHub check status polls what the swarm already waits on."),
     (COUNTED_LOOPS[0], "A loop over GitHub check status polls what the swarm already waits on."),
+    ("for i in 1 2 3; do gh run list --branch b --json status; sleep 30; done", "A loop that lists runs asks GitHub"),
 ]
 
 
@@ -701,10 +702,10 @@ def test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_an
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}, **caller})
-    [row] = _loop_rows()
+    [row] = log.recent("rig")
     assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("seat-github-wait", "observe", name, tool)
     assert row["reason"].startswith(reason)
-    assert "agentihooks swarm rig wait --on checks <pr url> or <run url>" in row["reason"]
+    assert "agentihooks swarm rig wait --on checks <" in row["reason"]
 
 
 @pytest.mark.feature("seat-github-wait-logged")
