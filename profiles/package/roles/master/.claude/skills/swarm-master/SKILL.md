@@ -190,8 +190,7 @@ Remote Control under its seat number, a Codex master none.
   A swarm below one step behaves exactly as a single master swarm.
 - The front door, `master@<slug>` or the lowest numbered live master while
   that seat is empty, alone receives page chat and every operator write and
-  holds Priorities. A
-  backend master's page chat write is refused; ask the front door instead.
+  holds Priorities. A backend master's page chat write is refused; ask the front door instead.
 - Sync with the other masters, never with workers:
   `agentihooks swarm <slug> masters-channel say "<text>"` posts, and
   `agentihooks swarm <slug> masters-channel read` prints the posts you have

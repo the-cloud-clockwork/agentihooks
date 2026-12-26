@@ -586,9 +586,9 @@ agentihooks claude login --master
 ```
 
 The login is always on for every swarm on the machine. Each Claude master forces the `claudeai` login and
-receives `--remote-control "master <n> · <id>"` with its own seat number, 1 for the front door. Workers
-receive neither. A slave of a Claude master uses the login of its master, or waits. A login that is expired, drained or held is passed over for the next one, and the launch
-is refused when none is left. See
+receives `--remote-control "master <n> · <id>"` with its own seat number, 1 for the front door. Workers receive
+neither. A slave of a Claude master uses the login of its master, or waits. A login that is expired, drained or held is
+passed over for the next one, and the launch is refused when none is left. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
 

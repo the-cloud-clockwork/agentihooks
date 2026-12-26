@@ -38,7 +38,7 @@ def off_reason(route_kind: str, login: bool) -> str:
     return "" if route_kind == "interactive" else GATEWAY
 
 
-def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool, seat: str = "") -> dict[str, str]:
+def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool, seat: str) -> dict[str, str]:
     if lane != MASTER or harness != "claude":
         return {}
     reason = off_reason(route_kind, login)
