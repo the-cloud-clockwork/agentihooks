@@ -12,13 +12,14 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.connectors.settings import settings
-from scripts.profiles import brain_server, connectors
+from hooks.mcp._session import header
+from scripts.profiles import binding, brain_server, connectors
 from scripts.swarm import brain_binding
 from scripts.targets import get_adapter
 from scripts.targets._common import (
     MCP_SERVER_NAME,
     _install_module,  # pyright: ignore[reportPrivateUsage]
-    home_header,
+    claude_home_header,
     managed_mcp_names,
 )
 
@@ -30,10 +31,9 @@ def _installer() -> Any:
 
 
 def _shared(target: str, home: Path, direct: Mapping[str, Any] | None) -> tuple[dict[str, Any], bool]:
-    """The entry of the shared server that names this home, and whether it takes the place of the direct brain."""
+    """The entry of the shared server, and whether it takes the place of the direct brain in this home."""
     _i = _installer()
     entry = _i._build_mcp_config(target)["mcpServers"][MCP_SERVER_NAME]
-    entry["headers"].update(home_header(target, home))
     if direct is None or brain_server.NAME not in settings(home):
         return entry, False
     servers = {MCP_SERVER_NAME: entry, brain_binding.SERVER: dict(direct)}
@@ -64,25 +64,30 @@ def _claude(home: Path) -> None:
     entry, served = _shared("claude", home, direct)
     doc = _i.load_json(_i._CLAUDE_JSON)
     plain = {key: value for key, value in entry.items() if key not in connectors.CODEX_ONLY}
+    plain["headers"].update(claude_home_header(home))
     _settle(doc["mcpServers"], plain, served, "Claude")
     _i.save_json(_i._CLAUDE_JSON, doc)
 
 
 def _codex(home: Path) -> None:
+    """Codex expands no default, so the home goes out as a fixed header, which the variable's own header replaces in a
+    session that sets it."""
     from scripts.targets.codex_target import CodexAdapter, codex_mcp_entry
 
     adapter: Any = CodexAdapter()
     path, ours = home / "config.toml", managed_mcp_names("codex")
-    doc = adapter._load_toml(path)
-    servers: Any = doc.get("mcp_servers") or {}
-    if MCP_SERVER_NAME not in servers or MCP_SERVER_NAME not in ours:
+    written: Servers = adapter._load_toml(path).get("mcp_servers") or {}
+    if MCP_SERVER_NAME not in written or MCP_SERVER_NAME not in ours:
         return
-    direct = servers.get(brain_binding.SERVER) if brain_binding.SERVER in ours else None
+    direct = written.get(brain_binding.SERVER) if brain_binding.SERVER in ours else None
     entry, served = _shared("codex", home, direct)
     mounted, _ = codex_mcp_entry(MCP_SERVER_NAME, entry)
-    if mounted is not None:
-        _settle(servers, mounted, served, "Codex")
-        adapter._dump_toml(path, doc)
+    if mounted is None:
+        return
+    mounted["http_headers"][header(binding.HOMES["codex"])] = str(home)
+    doc = adapter._load_toml(path)
+    _settle(doc["mcp_servers"], mounted, served, "Codex")
+    adapter._dump_toml(path, doc)
 
 
 def finish(target: str) -> None:

@@ -314,7 +314,6 @@ def trust_hooks(home: Path) -> int:
 
 _TOOL_FILTERS = ("enabled_tools", "disabled_tools")
 _WHOLE_REFERENCE = re.compile(r"\$\{(\w+)(?::-)?\}|\$(\w+)")
-_DEFAULTED = re.compile(r"\$\{(\w+):-([^${}]+)\}")
 
 
 _NATIVE_KEYS = (
@@ -356,7 +355,6 @@ def _codex_stdio(name: str, spec: dict) -> dict:
 def _codex_http(name: str, spec: dict) -> dict:
     """
     Claude expands ${VAR} in header values; codex sends them literally (gateway 401 on the raw placeholder).
-    A default goes out as a fixed header, which codex replaces with the variable's value once that is set.
     """
     from hooks.secrets import scan as _scan_secrets
 
@@ -372,8 +370,6 @@ def _codex_http(name: str, spec: dict) -> dict:
             entry["bearer_token_env_var"] = bearer.group(1)
         elif whole:
             env_headers[hk] = whole.group(1) or whole.group(2)
-        elif (defaulted := _DEFAULTED.fullmatch(hv_s)) and not _scan_secrets(defaulted.group(2), mode="strict"):
-            env_headers[hk], clean_headers[hk] = defaulted.groups()
         elif has_env_reference(hv_s):
             _i._cprint(
                 f"  [!!] MCP '{name}' header '{hk}' uses a ${{VAR}}/$VAR reference inside a longer value — "

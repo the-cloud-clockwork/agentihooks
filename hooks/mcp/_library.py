@@ -29,7 +29,7 @@ HOMES_KEPT = 16
 SKILL = "skill/"
 SKILL_FILE = "SKILL.md"
 PACKAGES = "node_modules"
-OWN_HOME = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES, strict=True))
+OWN_HOME: dict[str, str] = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES, strict=True))
 UNREADABLE = (LookupError, OSError, TypeError, ValueError)
 Stamp = frozenset[tuple[str, int, int]]
 

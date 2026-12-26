@@ -23,6 +23,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 CLAUDE, CODEX = "x-agentihooks-claude-config-dir", "x-agentihooks-codex-home"
 
 
+@pytest.fixture(autouse=True)
+def _log_inside_the_test(serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The servers of the module log beside themselves, where the installer of a test may not write."""
+    monkeypatch.setattr("hooks.common.LOG_FILE", str(tmp_path / "hooks.log"))
+
+
 def _servers(target: str) -> dict[str, Any]:
     if target == "claude":
         return json.loads((Path.home() / ".claude.json").read_text())["mcpServers"]
@@ -111,12 +117,11 @@ def test_an_install_of_another_harness_keeps_the_direct_brain_out_of_claude(
 def test_an_install_that_lost_its_record_knows_its_entry_that_names_the_home(
     machine: Any, brain: dict[str, Path], serve: Serve
 ) -> None:
-    serve("off")
+    serve("on")
     _install(machine, "claude")
     state = machine._load_state()
     state["managed_mcp_servers"] = []
     machine._save_state(state)
-    serve("on")
     _install(machine, "claude")
 
     assert "agentibrain" not in _servers("claude") and _names_the_installed_home("claude")

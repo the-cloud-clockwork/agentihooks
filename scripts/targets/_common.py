@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from scripts.profiles.doctrine import Plan
@@ -195,22 +195,23 @@ MCP_SERVER_NAME = "agentihooks"
 LEGACY_MCP_SERVER_NAMES = ("hooks-utils",)
 
 
-def home_header(target: str, home: Path | None) -> dict[str, str]:
-    """The header of this harness's own home variable, with the installed home where the variable is not set."""
+def claude_home_header(home: Path | None) -> dict[str, str]:
+    """The header of Claude's home variable, with the installed home where a session does not set the variable."""
     from hooks.mcp._session import header
     from scripts.profiles import binding
 
-    variable = binding.HOMES[target]
+    variable = binding.HOMES["claude"]
     return {header(variable): f"${{{variable}:-{home or ''}}}"}
 
 
-def as_registered(entry: Any) -> Any:
+def as_registered(entry: object) -> object:
     """Claude's entry of the shared server as the install writes it at first, before its end names the home in it."""
-    headers = entry.get("headers") if isinstance(entry, dict) else None
-    named = home_header("claude", _install_module().CLAUDE_HOME)
-    if not isinstance(headers, dict) or not named.items() <= headers.items():
+    found = cast(dict[str, Any], entry) if isinstance(entry, dict) else dict[str, Any]()
+    headers: dict[str, str] = found.get("headers") or {}
+    named = claude_home_header(cast(Any, _install_module)().CLAUDE_HOME)
+    if not named.items() <= headers.items():
         return entry
-    return {**entry, "headers": {**headers, **home_header("claude", None)}}
+    return {**found, "headers": {**headers, **claude_home_header(None)}}
 
 
 def is_own_mcp_entry(entry, own_url: str | None = None) -> bool:
