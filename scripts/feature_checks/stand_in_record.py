@@ -36,12 +36,17 @@ def acting() -> list[list[str]]:
     return seen
 
 
+def one_acts() -> bool:
+    """Whether the front door, the stand in, its successor and the front door again act in turn, each alone."""
+    turns = ("master", "master-2", "master-3", "master-3", "master")
+    return acting() == [[f"{seat}@{SLUG}"] for seat in turns]
+
+
 def main() -> int:
-    seen = acting()
-    if seen == [[f"{seat}@{SLUG}"] for seat in ("master", "master-2", "master-3", "master-3", "master")]:
+    if one_acts():
         print("one master seat acts as front door at every step of a stand in")
         return 0
-    print(f"FAIL: the seats that acted at each step were {seen}")
+    print(f"FAIL: the seats that acted at each step were {acting()}")
     return 1
 
 

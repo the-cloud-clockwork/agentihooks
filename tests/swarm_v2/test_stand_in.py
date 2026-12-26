@@ -290,7 +290,9 @@ def test_the_live_check_plays_a_stand_in_and_fails_once_an_old_epoch_wins(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.feature_checks import stand_in_record
+    from scripts.swarm import fresh_proof
 
+    assert fresh_proof.CHECKS["stand-in-record"] is stand_in_record.one_acts
     assert stand_in_record.main() == 0
     write = stand_in._write
 
