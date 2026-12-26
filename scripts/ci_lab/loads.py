@@ -171,11 +171,12 @@ def ask(scheduler: Scheduler, states: Sequence[State]) -> int:
             return 0
         oldest = min(closed, key=lambda name: asked[name]["since"])
         _forget(client, oldest, asked[oldest])
-    graded = [commit for state in states for commit in (state.head, state.graded_commit, state.base)]
-    commits = dict.fromkeys(filter(None, graded))
+    commits = dict.fromkeys(commit for state in states for commit in (state.head, state.graded_commit) if commit)
     caches = source(first.repo, first.head, first.ref, list(commits))
     if not caches:
         return 0
+    bases = dict.fromkeys(state.base for state in states)
+    caches = {**source(first.repo, first.head, first.ref, list(bases)), **caches}
     entry = {"repo": first.repo, "head": first.head, "tries": tries + 1, "since": 0, "open": True, "runs": runs}
     _keep(client, {**entry, "caches": caches})
     return tries + 1

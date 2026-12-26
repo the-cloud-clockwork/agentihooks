@@ -6036,17 +6036,19 @@ background child a hook leaves in that group does not outlive the command.
 
 #### Packages only the base needs
 
-A unit of the `test-count` job collects the base's tests beside the head's, on the venv of the head's lock. When the two
-trees hold different locks, `venvs.lend_base` first installs each package the base's lock names and the head's lock
-dropped, at the pin of the base and without its dependencies. It runs `.github/scripts/base-only-deps.sh`, the script the GitHub jobs run, from
-the copy the worker image holds at `/opt/ci-lab/base-only-deps.sh`, so a head cannot change what is installed. The
-install runs like a venv build, from the base tree and from the node cache loaded for the base's lock when there is one.
+A unit of the `test-count` job collects the base's tests beside the head's, on the venv of the head's lock.
+When the two trees hold different locks, `venvs.lend_base` first installs each package the base's lock names
+and the head's lock dropped, at the pin of the base and without its dependencies. It runs
+`.github/scripts/base-only-deps.sh`, the script the GitHub jobs run, from the copy the worker image holds at
+`/opt/ci-lab/base-only-deps.sh`, so a head cannot change what is installed. The install runs like a venv
+build, from the base tree and from the node cache loaded for the base's lock when there is one.
 
-The packages land in the folder `base-packages` of the unit's own view of the venv, removed with it. A start file in the view adds that
-folder last to the import path of a Python process whose working folder is inside the base tree. The head's
-collection starts in the head tree, so a head that still imports a package it dropped stays red. A package the node
-cache lacks refuses the unit by name, and [the load that follows](#the-lab-loads-the-packages-and-grades-the-head-again)
-asks for the base's lock too. `tests/ci_lab/test_base_packages.py` covers this as `lab-count-base-only-packages`.
+The packages land in the folder `base-packages` of the unit's own view of the venv, removed with it. A start
+file in the view adds that folder last to the import path of a Python process whose working folder is inside
+the base tree. The head's collection starts in the head tree, so a head that still imports a package it
+dropped stays red. A package the node cache lacks refuses the unit by name, and [the load that
+follows](#the-lab-loads-the-packages-and-grades-the-head-again) asks for the base's lock too.
+`tests/ci_lab/test_base_packages.py` covers this as `lab-count-base-only-packages`.
 
 #### Offline builds from the node uv cache
 
