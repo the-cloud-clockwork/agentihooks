@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.events import memory, nats
-from scripts.events.bus import Bus
+from scripts.events.bus import Bus, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.feature_checks import waiting_line_kept
@@ -115,3 +115,57 @@ def test_a_hive_that_takes_during_a_hub_pass_gets_the_task_opened_again_not_a_la
         better = snapshot(doc([*waiting, task("urgent", rank="urgent")]))
         assert f"ready:{SLUG}:urgent:0" in readiness.publish(bus, better, T0 + WINDOW)
     assert taken == ["task"]
+
+
+def drained(queue: WorkQueue) -> list[str]:
+    taken: list[str] = []
+    while (delivery := queue.take(500)) is not None:
+        taken.append(delivery.event.key)
+        delivery.ack()
+    return taken
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+@pytest.mark.parametrize("kind", ["memory", "nats"])
+def test_a_better_task_goes_ahead_of_offers_placed_inside_the_dedupe_window_and_each_is_taken_once(
+    kind: str, tmp_path: Path
+) -> None:
+    normal = [task("n1"), task("n2")]
+    with backend(kind, tmp_path) as opened:
+        bus = cast(Bus, opened)
+        queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+        assert readiness.publish(bus, snapshot(doc(normal)), T0) == [f"ready:{SLUG}:n1:0", f"ready:{SLUG}:n2:0"]
+        better = snapshot(doc([*normal, task("urgent", rank="urgent")]))
+        assert readiness.publish(bus, better, T0 + 1)[0] == f"ready:{SLUG}:urgent:0"
+        assert readiness.publish(bus, better, T0 + 2) == []
+        assert drained(queue) == ["urgent", "n1", "n2"]
+        assert readiness.publish(bus, better, T0 + 3) == []
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_second_hive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    normal = [task("n1"), task("n2")]
+    with backend("nats", tmp_path) as opened:
+        bus = cast(Bus, opened)
+        queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+        readiness.publish(bus, snapshot(doc(normal)), T0)
+        withdrawn = nats.NatsWorkQueue._withdrawn
+        held: list[Any] = []
+
+        def take_before_the_move(self: nats.NatsWorkQueue, sequence: int, stale: Any) -> bool:
+            def named(event: Envelope) -> bool:
+                moves = stale(event)
+                if moves and event.key == "n1":
+                    held.append(queue.take(1000))
+                return moves
+
+            return withdrawn(self, sequence, named)
+
+        monkeypatch.setattr(nats.NatsWorkQueue, "_withdrawn", take_before_the_move)
+        better = snapshot(doc([*normal, task("urgent", rank="urgent")]))
+        placed = readiness.publish(bus, better, T0 + 1)
+        assert [delivery.event.key for delivery in held] == ["n1"]
+        assert placed == [f"ready:{SLUG}:urgent:0", f"ready:{SLUG}:n2:0"]
+        assert drained(queue) == ["urgent", "n2"]
