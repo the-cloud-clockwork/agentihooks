@@ -382,10 +382,21 @@ LEFT = {"path": "scripts/a.py", "reason": "left for the next gate"}
         ({"mutation-report-0": {"not_mutated": [LEFT], "shard": {"total": 1}}}, 0),
         ({"mutation-report-0": {"not_mutated": [], "shard": {"total": 2}}}, 0),
         ({"mutation-report": {"not_mutated": [LEFT]}, "mutation-report-0": {"not_mutated": []}}, 0),
+        ({"mutation-report": {"not_mutated": [], "missing_shards": ["0"]}}, 0),
         ({"mutation-report": {}}, 0),
         ({}, 0),
     ],
-    ids=["all", "left", "inline-all", "inline-left", "one-shard-of-two", "merged-wins", "malformed", "no-report"],
+    ids=[
+        "all",
+        "left",
+        "inline-all",
+        "inline-left",
+        "one-shard-of-two",
+        "merged-wins",
+        "lost-shard",
+        "malformed",
+        "no-report",
+    ],
 )
 def test_a_red_mutation_run_that_left_a_file_is_taken_again_from_its_base(
     commits: list[str], monkeypatch: pytest.MonkeyPatch, reports: dict[str, Any], since: int
