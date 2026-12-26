@@ -11,6 +11,7 @@
     "tests/ci_lab/test_mutation_reason.py::test_a_unit_stopped_at_its_time_limit_names_the_limit",
     "tests/ci_lab/test_mutation_reason.py::test_a_unit_with_a_living_mutant_names_it_and_keeps_its_rows",
     "tests/ci_lab/test_mutation_reason.py::test_the_reason_keeps_the_end_of_a_long_output",
-    "tests/ci_lab/test_mutation_reason.py::test_a_passed_unit_s_report_stays_as_it_was"
+    "tests/ci_lab/test_mutation_reason.py::test_a_passed_unit_s_report_stays_as_it_was",
+    "tests/ci_lab/test_mutation_reason.py::test_the_registered_check_fails_once_the_reason_is_lost_or_shows_a_value"
   ]
 }

@@ -203,3 +203,19 @@ def test_a_passed_unit_s_report_stays_as_it_was(
 
     assert outcome == PASSED
     assert record == {**answers[kind], "seconds": 2.5, "caches": CACHED_WITH_GRADER}
+
+
+@pytest.mark.feature("lab-failed-mutation-unit-reason")
+@pytest.mark.parametrize("fault", ["", "reason lost", "value shown"])
+def test_the_registered_check_fails_once_the_reason_is_lost_or_shows_a_value(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_failed_unit_reason
+    from scripts.swarm import fresh_proof
+
+    if fault == "reason lost":
+        monkeypatch.setattr(executors, "_reason", lambda *_: "")
+    if fault == "value shown":
+        monkeypatch.setattr(executors, "_without_values", lambda text, _env: text)
+    assert fresh_proof.CHECKS["lab-failed-unit-names-reason"] is lab_failed_unit_reason.named
+    assert lab_failed_unit_reason.named() is not bool(fault)
