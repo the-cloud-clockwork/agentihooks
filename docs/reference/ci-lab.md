@@ -21,7 +21,7 @@ worker's PriorityClass is a cluster object outside that module;
 |---|---|---|
 | `agentihooks ci lab flakes --out FOLDER [--hours N] [--objects ROOT]` | none | Copies the flake rows the lab stored in the window into `FOLDER/lab-flakes.jsonl` for the flake budget (see [Export the lab flake rows](#export-the-lab-flake-rows)) |
 | `agentihooks ci-lab-scheduler --self-test` | `python -m scripts.ci_lab scheduler --self-test` | Checks the scheduler contract offline and prints it as JSON |
-| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
+| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics`, `/capacity` and `/grades/<sha>` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
 | `agentihooks ci-lab-worker --self-test` | `python -m scripts.ci_lab worker --self-test` | Refuses any GitHub App variable, checks the worker contract offline and prints it as JSON |
 | `agentihooks ci-lab-worker` | `python -m scripts.ci_lab worker` | Runs the worker service: builds the pod from the worker environment, leases units from the scheduler and runs each through the adapter of its kind (see [Worker executors](#worker-executors)) until SIGTERM, then lets running units drain; serves `/metrics` on 9108 from its own registry until the drain ends, and exits at start when it cannot bind 9108 |
 | none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the lab's records in NATS and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
@@ -249,7 +249,7 @@ address and the sample sha with the full commit you want to inspect:
 ```bash
 curl -fsS http://lab:8800/capacity \
   | jq '{slots, pull_request: .classes.pull_request}'
-curl -fsS http://lab:8800/grades/0123456789abcdef0123456789abcdef01234567 \
+curl -fsS http://lab:9108/grades/0123456789abcdef0123456789abcdef01234567 \
   | jq '{head, grades}'
 curl -fsS http://lab:9108/metrics \
   | grep --line-buffered -E '^ci_lab_(slots_total|slots_busy|queue_wait_seconds)'
@@ -258,7 +258,8 @@ curl -fsS http://lab:9108/metrics \
 `/capacity` returns the [capacity document](#capacity-document). Ports 8800 and 9108 share the
 last load built from queue, lease, live grade and recent worker offer state.
 Port 9108 answers `/metrics` and `/capacity` from that same snapshot, refreshed by its serve
-loop, and `ci_lab_load_age_seconds` gives that load's age at each metrics port read.
+loop, and `ci_lab_load_age_seconds` gives that load's age at each metrics port read. It answers
+`/grades/<sha>` as port 8800 does.
 Without recent worker
 offers and leased jobs, a running scheduler can report zero total slots. Offers expire after
 60 seconds, and unit estimates remain fixed at 60 seconds per slot.
@@ -330,7 +331,7 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 |---|---|---|
 | `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle`, `POST /stats-urls` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
 | `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes`, and nothing else |
-| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
+| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document), [`/grades/<sha>`](#grades-of-a-commit) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
 ## Control routes
 
@@ -361,7 +362,7 @@ release of an automatic panic, resume the lab only when that swarm's panic pause
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
 orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
 `CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
-any port and path it names, so one `lab-url`, whatever port it names, serves these orders and the [capacity read](#how-the-swarm-reads-it). Each order times out after 3 seconds, the flake read after 60.
+any port and path it names, so one `lab-url`, whatever port it names, serves these orders, the [capacity read](#how-the-swarm-reads-it) and the [grade reads](#grades-of-a-commit). Each order times out after 3 seconds, the flake read after 60.
 An object store that cannot be read ends a `/flakes` request with no answer, which the swarm reads as a lab it cannot
 reach.
 
@@ -2012,7 +2013,8 @@ the url before it pushes origin; see [Publishing through the lab](../pillars/swa
 [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) covers where the `lab`
 remote comes from.
 
-The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The envelope carries the
+The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The swarm reads it on port `9108` of
+its host, whatever port it names. The envelope carries the
 pushed `ref` and the `branch` push option, which becomes the head's scheduler lane when the
 envelope names no `lane`. Its id covers
 both, so the same head pushed again with another branch or to another grade ref is a new head
@@ -4261,15 +4263,21 @@ completes when every part is final and fails when any part fails.
 
 ### Grades of a commit
 
-`GET /grades/<sha>` on port 8800 answers every grade of one commit, open or closed, ordered by
+`GET /grades/<sha>` on ports 8800 and 9108 answers every grade of one commit, open or closed, ordered by
 run: the live grades of that head and the closed grades its evidence markers
 (`lab/heads/<sha>/<run>`) name. The sha is 40 or 64 lowercase hex characters; anything else
 answers `400` with `{"error": "a grade lookup names one full commit sha"}`. A commit the lab
 never graded answers an empty list.
 
 ```bash
-curl -s http://lab:8800/grades/0123456789abcdef0123456789abcdef01234567 | jq '.grades[] | {class, conclusion, units}'
+curl -s http://lab:9108/grades/0123456789abcdef0123456789abcdef01234567 | jq '.grades[] | {class, conclusion, units}'
 ```
+
+The swarm asks port 9108, since a network policy can keep the lease port, 8800, closed to it.
+`scripts.swarm.lab_wait.address` moves every grade url there, dropping the port and path prefix it names: the
+lookup after a push to a grade ref, a wait on a
+lab grade url and [`publish --via lab`](../pillars/swarm.md#publishing-through-the-lab) read a url printed or saved on port 8800 that way, and keep its text. A lab that does not
+answer holds the wait. `tests/swarm/test_lab_grades_port.py` covers this as `lab-grades-on-metrics-port`.
 
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 
@@ -4281,9 +4289,9 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
-| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
+| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished`. Secrets in it are redacted |
 | `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
-| `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
+| `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`, secrets redacted. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
 | `timing` | Only on the closed grade of a gate run on dev: the seconds of each part, `to start` from the gate run's ask to the start of the grade, `for a worker` until a worker took the unit that finished last, `running` while that unit ran, and `preparing or waiting to be read` for the rest: the preparation of the unit's tree and the wait for the pass that read its result |
 
 The pass that closes a gate run's grade also prints those seconds and names the longest part:

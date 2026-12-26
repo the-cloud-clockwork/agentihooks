@@ -2552,7 +2552,8 @@ merge queue check run first, as for any publish. Then publish:
    to standard error, so the publish log shows the lab's `remote: lab grade: <url>` line before any
    push to origin. A failed push, or one whose output
    names no grade url, refuses.
-3. Without `--direct`, reads the grade url at once and then every 15 seconds, each read with a 10
+3. Without `--direct`, reads the grade url at once and then every 15 seconds, on the lab's
+   [metrics port](../reference/ci-lab.md#grades-of-a-commit) whatever port the url names, each read with a 10
    second timeout, until the newest grade it lists has a conclusion. The wait gives up after 1800
    seconds. Only `success` lets publish continue.
 4. Pushes `HEAD` to `origin` and sends the [lab head notice](../reference/ci-lab.md#send-a-head-notice)

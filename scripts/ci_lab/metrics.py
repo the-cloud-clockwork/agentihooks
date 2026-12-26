@@ -425,18 +425,27 @@ def _unstored(path: str) -> bytes | None:
     return None
 
 
+def _ungraded(path: str) -> tuple[int, dict[str, Any]] | None:
+    """The grades of a port that serves none."""
+    return None
+
+
 def respond(
     snapshot: Callable[[], Load | None],
     registry: Registry,
     method: str,
     target: str,
     stored: Callable[[str], bytes | None] = _unstored,
+    graded: Callable[[str], tuple[int, dict[str, Any]] | None] = _ungraded,
 ) -> tuple[int, str, bytes]:
-    """Answer GET /capacity with the capacity document, GET /metrics with the exposition and GET of a stored object's
-    path with the object; before the first load snapshot is built, capacity answers 503 and metrics answers the
-    registry alone."""
+    """Answer GET /capacity with the capacity document, GET /metrics with the exposition, GET of a path graded answers
+    with that answer and GET of a stored object's path with the object; before the first load snapshot is built,
+    capacity answers 503 and metrics answers the registry alone."""
     path = urlsplit(target).path
     if path not in ROUTES:
+        found = graded(path) if method == "GET" else None
+        if found is not None:
+            return found[0], JSON, json.dumps(found[1]).encode()
         data = stored(path.removeprefix("/")) if method == "GET" else None
         return (404, JSON, b'{"error": "not found"}') if data is None else (200, TEXT, data)
     if method != "GET":
@@ -492,10 +501,11 @@ def serve(
     registry: Registry,
     actions: Callable[[], None] = _idle,
     stored: Callable[[str], bytes | None] = _unstored,
+    graded: Callable[[str], tuple[int, dict[str, Any]] | None] = _ungraded,
 ) -> ThreadingHTTPServer:
-    """Bind the capacity, metrics and stored object routes on host and port, running actions between requests; the
-    caller runs serve_forever."""
-    return _bind(host, port, partial(respond, snapshot, registry, stored=stored), actions)
+    """Bind the capacity, metrics, grade and stored object routes on host and port, running actions between requests;
+    the caller runs serve_forever."""
+    return _bind(host, port, partial(respond, snapshot, registry, stored=stored, graded=graded), actions)
 
 
 def expose(

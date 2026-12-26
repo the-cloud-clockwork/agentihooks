@@ -11,11 +11,22 @@ from urllib.parse import urlsplit
 from scripts.ci_lab import lease_api, loads
 from scripts.ci_lab.capacity import Load, document
 
-__all__ = ["GRADES", "Routes", "serve"]
+__all__ = ["GRADES", "Routes", "graded", "serve"]
 
 CAPACITY = "/capacity"
 GRADES = "/grades/"
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+def graded(grades: Callable[[str], Sequence[Mapping[str, Any]]], path: str) -> lease_api.Reply | None:
+    """Answer GET /grades/<sha> with every grade of that commit, on the scheduler port and the metrics port alike; None
+    for any other path."""
+    if not path.startswith(GRADES):
+        return None
+    head = path.removeprefix(GRADES)
+    if not SHA.fullmatch(head):
+        return 400, {"error": "a grade lookup names one full commit sha"}
+    return 200, {"head": head, "grades": list(grades(head))}
 
 
 @dataclass(frozen=True)
@@ -40,12 +51,8 @@ class Routes:
             if load is None:
                 return 503, {"error": "the load snapshot is not built yet"}
             return 200, document(load)
-        if method == "GET" and path.startswith(GRADES):
-            head = path.removeprefix(GRADES)
-            if not SHA.fullmatch(head):
-                return 400, {"error": "a grade lookup names one full commit sha"}
-            return 200, {"head": head, "grades": list(self.grades(head))}
-        return self.lease(method, target, raw, authorization)
+        found = graded(self.grades, path) if method == "GET" else None
+        return self.lease(method, target, raw, authorization) if found is None else found
 
 
 def serve(host: str, port: int, routes: Routes) -> ThreadingHTTPServer:

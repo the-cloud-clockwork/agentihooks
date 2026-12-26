@@ -38,6 +38,7 @@ from uuid import uuid4
 import jsonschema
 import yaml
 
+from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
     caches,
@@ -784,9 +785,14 @@ def summary(state: State) -> dict[str, Any]:
     final, its conclusion once it closed, each check run's last post, and, for a pull request grade that resolved
     the test merge GitHub built for it or gave up waiting for one, the graded commit or the fallback flag; every
     other grade carries neither key, as it did before either existed. A grade with a completed check run GitHub
-    answered as invalid carries each such check's conclusion and refusal text."""
+    answered as invalid carries each such check's conclusion and refusal text. Secrets in an error or a refusal text
+    are redacted."""
     checks = {
         check: {"status": status, "conclusion": conclusion} for check, (status, conclusion) in state.posted.items()
+    }
+    refused = {
+        check: {name: redact(text, mode="strict") for name, text in refusal.items()}
+        for check, refusal in state.refused_checks.items()
     }
     return {
         "run": state.run,
@@ -803,9 +809,9 @@ def summary(state: State) -> dict[str, Any]:
         "checks": checks,
         **({"graded_commit": state.graded_commit} if state.graded_commit else {}),
         **({"merge_fallback": True} if state.merge_fallback else {}),
-        **({"error": state.error} if state.error else {}),
+        **({"error": redact(state.error, mode="strict")} if state.error else {}),
         **({"refusal": state.refusal} if state.refusal else {}),
-        **({"refused_checks": state.refused_checks} if state.refused_checks else {}),
+        **({"refused_checks": refused} if refused else {}),
         **({"timing": state.timing} if state.timing else {}),
     }
 
@@ -2765,10 +2771,11 @@ def listen(
 
     port = service.Routes(lease, capacity, scheduler.grades_of, asked)
     stored = partial(unit_reports.read, scheduler.objects)
+    graded = partial(service.graded, scheduler.grades_of)
     servers = (
         service.serve("", api, port),
         lease_api.serve_control("", steering, replace(routes, flakes=partial(flakes.week, scheduler.objects, clock))),
-        metrics.serve("", exposition, scrape, scheduler.registry, latest.refresh, stored),
+        metrics.serve("", exposition, scrape, scheduler.registry, latest.refresh, stored, graded),
     )
     latest.start()
     return servers
