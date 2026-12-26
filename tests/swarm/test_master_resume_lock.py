@@ -1,13 +1,16 @@
 """A dead master resumed by the tick and a numbered master seat filled by it, each beside a start by hand: both take
 the master launch lock and read the seat again inside it, so one seat never gets a second session."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from hooks.context import context_recycle
-from scripts.swarm import master_launch, master_lock
+from scripts.feature_checks import master_resume_lock
+from scripts.swarm import fresh_proof, master_launch, master_lock
 from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 from scripts.swarm_v2 import master_fill
 from scripts.tick.steps import agents as agent_steps
@@ -161,3 +164,23 @@ def test_a_numbered_seat_gives_the_lock_back_once_its_record_is_written(
     during = once(monkeypatch, swarm.runtime, "spawn", seen)
     assert len(swarm.fill()) == 1
     assert during == [(None, ["master@sw", "master-2@sw"])]
+
+
+@contextmanager
+def unlocked(*_given: Any) -> Generator[str]:
+    yield ""
+
+
+@pytest.mark.feature("master-resume-takes-lock")
+@pytest.mark.parametrize("fault", ["", "resume unlocked", "fill unlocked", "seat not read again"])
+def test_the_registered_check_fails_once_a_path_leaves_the_lock_or_the_second_look(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    if fault == "resume unlocked":
+        monkeypatch.setattr(agent_steps, "_lost_master", lambda *_given: agent_steps.tick._lost())
+    elif fault == "fill unlocked":
+        monkeypatch.setattr(master_fill, "master_lock", SimpleNamespace(held=unlocked))
+    elif fault:
+        monkeypatch.setattr(master_fill, "_recorded_seats", lambda *_given: set[str]())
+    assert fresh_proof.CHECKS["master-resume-takes-lock"] is master_resume_lock.locked
+    assert fresh_proof._observe("master-resume-takes-lock") is not bool(fault)

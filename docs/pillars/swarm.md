@@ -515,6 +515,21 @@ own conversation and seat, as it does for one whose process died.
 | Another starter holds the master launch lock | Nothing is ended; the next pass tries again. |
 | A process of that name still runs after the end | The seat keeps its master and nothing starts beside it; the next pass tries again. |
 
+### One seat, one session
+
+Every path of the tick that starts a master takes the swarm's master launch lock first, as `master up` does, and then
+reads again whether the seat still needs one:
+
+- Resuming a dead master holds the lock until its session is recorded.
+- Filling a numbered master seat, by the tick or by a revive of that seat, holds it until the seat is recorded, so the
+  launch that follows never holds up the front door.
+
+While another start holds the lock, the path starts nothing and prints
+`the master launch lock of swarm <id> is held by <starter>, so no second master starts`; the next pass tries again.
+When the other start took the numbered seat, the fill prints
+`master launch skipped in seat master-2@<id>: another start holds the seat`. The lock of a starter that died ends by
+itself after five minutes.
+
 ### Adopting a live master with no agent record
 
 A master pane can keep running after its agent record is gone, for example when the record was dropped while the

@@ -11,6 +11,7 @@
     "tests/swarm/test_master_resume_lock.py::test_a_seat_a_start_by_hand_took_after_the_pass_read_it_is_not_filled_again",
     "tests/swarm/test_master_resume_lock.py::test_the_fill_is_refused_while_a_start_by_hand_takes_the_seat",
     "tests/swarm/test_master_resume_lock.py::test_both_paths_are_refused_while_another_start_runs_and_pass_right_after",
-    "tests/swarm/test_master_resume_lock.py::test_a_numbered_seat_gives_the_lock_back_once_its_record_is_written"
+    "tests/swarm/test_master_resume_lock.py::test_a_numbered_seat_gives_the_lock_back_once_its_record_is_written",
+    "tests/swarm/test_master_resume_lock.py::test_the_registered_check_fails_once_a_path_leaves_the_lock_or_the_second_look"
   ]
 }
