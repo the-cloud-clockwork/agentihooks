@@ -10,13 +10,11 @@ NOW_MS = 1_800_000_000_000
 def acting() -> list[list[str]]:
     """The seats that act before a stand in, after its open, after it passed on, while its duties return and after its
     close; a write at an old epoch is tried before each one that counts."""
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.swarm import fresh_proof
     from scripts.swarm_v2 import stand_in
 
-    records = cast(Any, fresh_proof)._LabRecords()
-    records.put(GATE, ON_RECORDS.encode())
-    redis = StoreClient(lambda: records)
+    lab = cast(Any, fresh_proof)
+    redis = lab._lab_client(lab._LabRecords())
     second, third = (stand_in.Candidate(f"master-{number}@{SLUG}", f"hive-{number}") for number in (2, 3))
 
     def seats() -> list[str]:
