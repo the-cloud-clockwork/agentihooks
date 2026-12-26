@@ -1,12 +1,14 @@
 """Live check that a stored master login signs in again under a live holder, asked of the installed code over a made up
 login in a folder of its own, a stand in native claude and a record in memory. It opens no page and reads no store."""
 
+import io
 import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.request import Request
 
 EMAIL, OTHER = "probe@example.com", "other@example.com"
 OLD: dict[str, object] = {"accessToken": "a", "refreshToken": "b", "refreshTokenExpiresAt": 1000, "expiresAt": 1}
@@ -34,14 +36,13 @@ def renewed() -> bool:
     from scripts import master_claude_login as login
     from scripts import master_login_browser, master_login_renewal, openbao_kv
 
-    record: dict[str, str] = {}
+    records: dict[str, dict[str, str]] = {}
 
-    def read(bao: object, path: str) -> tuple[dict[str, str], int]:
-        return (dict(record) if path == login.creds(1) else {}), 1
-
-    def merge(bao: object, path: str, entries: Mapping[str, str], stale: object = ()) -> int:
-        record.update(entries if path == login.creds(1) else {})
-        return len(record)
+    def answer(request: Request, timeout: float) -> io.BytesIO:
+        name = request.full_url.partition("/data/")[2]
+        if isinstance(request.data, bytes):
+            records[name] = json.loads(request.data)["data"]
+        return io.BytesIO(json.dumps({"data": {"data": records.get(name, {}), "metadata": {"version": 1}}}).encode())
 
     with TemporaryDirectory() as folder:
         home = Path(folder)
@@ -50,6 +51,7 @@ def renewed() -> bool:
         native.chmod(0o700)
         (home / "grant").write_text(json.dumps({login.GRANT: NEW}))
         path = f"{home}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        store = openbao_kv.OpenBao("https://probe.invalid", "probe", answer)
 
         def click(link: str, account: str, environ: Mapping[str, str]) -> master_login_browser.Outcome:
             (home / "clicked").touch()
@@ -65,9 +67,7 @@ def renewed() -> bool:
 
         with (
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home / "ah"),
-            patch.object(openbao_kv, "from_env", return_value=openbao_kv.OpenBao("https://probe.invalid", "")),
-            patch.object(openbao_kv, "read", read),
-            patch.object(openbao_kv, "merge", merge),
+            patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(master_login_browser, "authorize", click),
             patch.dict(os.environ, {"PATH": path}),
         ):
@@ -76,9 +76,10 @@ def renewed() -> bool:
             (login.home(1) / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": EMAIL}}))
             with login.holding("master@probe", os.getpid(), alone=False, number=1):
                 before = _files(login.root(1))
-                refused = not signed_in(OTHER) and _files(login.root(1)) == before and not record
+                refused = not signed_in(OTHER) and _files(login.root(1)) == before and not records
                 taken = signed_in(EMAIL)
                 kept = list(login.holders(login.root(1))) == ["master@probe"]
             held = json.loads((login.home(1) / login.CREDENTIALS).read_text())[login.GRANT]
             gone = not (login.root(1) / master_login_renewal.FOLDER).exists()
-    return refused and taken and kept and gone and held == NEW == json.loads(record.get("grant", "{}"))
+    stored = {name: json.loads(record["grant"]) for name, record in records.items()}
+    return refused and taken and kept and gone and held == NEW and stored == {login.creds(1): NEW}
