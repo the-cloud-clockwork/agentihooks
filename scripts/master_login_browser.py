@@ -163,7 +163,7 @@ def _browser(account: str) -> Browser | None:
 
 def _found(command: str, environ: Mapping[str, str]) -> str | None:
     """Where ``command`` is: on the path, or in the Windows folder, which no service of this machine has on its path."""
-    return shutil.which(command, path=environ.get("PATH")) or shutil.which(command, path=WINDOWS)
+    return shutil.which(command, path=environ.get("PATH", "")) or shutil.which(command, path=WINDOWS)
 
 
 def _command(browser: Browser, snapshots: str, environ: Mapping[str, str]) -> list[str]:

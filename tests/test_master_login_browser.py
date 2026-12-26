@@ -201,6 +201,7 @@ def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"})
     )
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(root)}})
+    monkeypatch.setattr(browser, "WINDOWS", str(tmp_path / "no-windows"))
     return {"PATH": path, TOKEN: "value-of-the-token"}
 
 
@@ -459,7 +460,7 @@ def test_the_browser_of_an_account_is_here_only_with_its_row_its_token_and_its_c
 
 
 @pytest.fixture
-def windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def windows(environ: Environ, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "System32"
     folder.mkdir()
     command = folder / "npx"
@@ -481,6 +482,7 @@ def test_what_the_browser_of_an_account_lacks_is_named_and_an_account_without_a_
 ) -> None:
     bare = _bare(tmp_path)
     assert browser.missing(ACCOUNT, bare) == [TOKEN, "npx"]
+    assert browser.missing(ACCOUNT, {}) == [TOKEN, "npx"]
     assert browser.missing(ACCOUNT, {**bare, TOKEN: "value-of-the-token"}) == ["npx"]
     assert browser.missing("lost@example.com", bare) == ["nowhere"]
     assert browser.missing("unknown@example.com", bare) == []

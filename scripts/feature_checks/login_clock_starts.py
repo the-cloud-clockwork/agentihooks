@@ -29,7 +29,7 @@ def _bundle(folder: Path) -> None:
     (profile / ".claude").mkdir(parents=True)
     rows = {f"probe{number}@example.com": SERVER for number in (NEAR, FAR)}
     (profile / "login-browsers.json").write_text(json.dumps(rows))
-    entry = {"command": COMMAND, "args": [], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
+    entry: dict[str, object] = {"command": COMMAND, "args": [], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
     (profile / ".claude" / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry}}))
 
 
@@ -88,7 +88,7 @@ def started() -> bool:
             patch.object(login_schedule.store, "connect", return_value=SimpleNamespace(slugs=list)),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(profile_chain, "read_state", return_value={"bundle": {"path": str(home / "bundle")}}),
-            patch.object(master_login_browser, "WINDOWS", str(windows), create=True),
+            patch.object(master_login_browser, "WINDOWS", str(windows)),
             patch.object(master_login_renewal, "by_browser", sign_in),
             patch.object(master_login_renewal, "time", time),
             patch.object(login_clock, "time", time),
