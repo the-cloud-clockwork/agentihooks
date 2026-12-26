@@ -10,10 +10,13 @@ import pytest
 from hooks.context import swarm_refocus
 from scripts.handoff import envelope
 from scripts.hub import admission
+from scripts.storage.errors import StoreGone
 from scripts.swarm import admission_view, hook_redis, lane_lines, ledger_client, ledger_read, prompt, runtime
+from scripts.swarm.health import focus_check
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
 from tests.helpers.narrow_ledger import DocLedger
+from tests.hub.test_admission import claimant_only
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_readiness import doc, task
 from tests.swarm.test_take_master import taker  # noqa: F401
@@ -33,7 +36,7 @@ AGENT_LINE = "Swarm lane 2: faster builds"
 
 def lanes(**given: int) -> dict[str, Any]:
     """A ledger with one open task for each name, in the swarm lane given; 0 leaves the lane unset."""
-    return doc([task(name, **({"swarm_lane": lane} if lane else {})) for name, lane in given.items()])
+    return doc([{**task(name), **({"swarm_lane": lane} if lane else {})} for name, lane in given.items()])
 
 
 def three() -> dict[str, Any]:
@@ -164,56 +167,54 @@ def test_a_master_envelope_says_nothing_of_lanes_when_only_lane_1_holds_work(sto
     assert handed(store, one()) == {"ledger": SLUG, "orders": []}
 
 
-def admitted(store: RedisStore, ledger: dict[str, Any], whole: Any, task_id: str) -> dict[str, Any]:
-    """The task a hub admission hands the hive, its narrow reads answered from ledger and its whole read by whole."""
+def admitted(store: RedisStore, ledger: dict[str, Any], task_id: str) -> dict[str, Any]:
+    """The task a hub admission hands the hive, from the narrow reads of ledger alone."""
+
+    def unread(slug: str) -> dict[str, Any]:
+        raise AssertionError("the whole ledger was read")
+
     reads: Any = DocLedger(ledger)
-    source: Any = SimpleNamespace(slugs=lambda: [SLUG], state=whole)
+    reads.state = unread
+    source: Any = SimpleNamespace(slugs=lambda: [SLUG], state=unread)
     admitter = admission.Admission(store, reads, source, clock=lambda: 7_000)
-    admitter.view = admission_view.Narrow(
-        lambda: store, reads, source, claims=lambda held, slug: lambda each: held.claimant(slug, each) is not None
-    )
+    admitter.view = admission_view.Narrow(lambda: store, reads, source, claims=claimant_only)
     answer = admitter.admit(SLUG, {"hive": "hive-a", "task": task_id, "lane": "eng", "generation": 0})
     assert answer is not None
     found: dict[str, Any] = answer["task"]
     return found
 
 
-def unread(slug: str) -> dict[str, Any]:
-    raise AssertionError("the whole ledger was read")
-
-
 @pytest.mark.feature("swarm-lane-intent-lines")
-def test_an_admitted_lane_2_task_carries_its_line_without_a_whole_read(store: RedisStore) -> None:
-    assert admitted(store, lanes(t1=2), unread, "t1")[lane_lines.WORK] == AGENT_LINE
+def test_an_admitted_lane_2_task_carries_its_line_and_reads_it_in_its_prompt(store: RedisStore) -> None:
+    found = admitted(store, lanes(t1=2), "t1")
+    assert found[lane_lines.WORK] == AGENT_LINE
+    assert f"\n{AGENT_LINE}\n" in prompt.build(SLUG, "/repo", "eng", found["claimed_by"], found)
 
 
 @pytest.mark.feature("swarm-lane-intent-lines")
 def test_an_admitted_lane_1_task_carries_the_line_of_the_lane_that_waits_on_it(store: RedisStore) -> None:
     ledger = doc([task("t1"), task("t2", swarm_lane=2, depends_on=["t1"])])
-    assert admitted(store, ledger, lambda slug: ledger, "t1")[lane_lines.WORK] == AGENT_LINE
+    assert admitted(store, ledger, "t1")[lane_lines.WORK] == AGENT_LINE
 
 
 @pytest.mark.feature("swarm-lane-intent-lines")
-def test_an_admitted_lane_1_task_carries_no_line_and_its_prompt_is_the_same_without_lanes(store: RedisStore) -> None:
-    found = admitted(store, one(), lambda slug: one(), "t1")
+def test_an_admitted_task_of_a_lane_without_an_intent_carries_no_line(store: RedisStore) -> None:
+    assert lane_lines.WORK not in admitted(store, lanes(t1=3), "t1")
+
+
+@pytest.mark.feature("swarm-lane-intent-lines")
+def test_an_admitted_lane_1_task_carries_no_line_beside_open_lanes(store: RedisStore) -> None:
+    found = admitted(store, three(), "t1")
     assert lane_lines.WORK not in found
-    text = prompt.build(SLUG, "/repo", "eng", found["claimed_by"], found)
-    assert "Swarm lane" not in text
+    assert "Swarm lane" not in prompt.build(SLUG, "/repo", "eng", found["claimed_by"], found)
 
 
 @pytest.mark.feature("swarm-lane-intent-lines")
-def test_an_admission_reads_no_whole_ledger_when_no_open_lane_has_an_intent(store: RedisStore) -> None:
-    store.update(SLUG, lane_intents={1: "the main order"})
-    assert lane_lines.WORK not in admitted(store, lanes(t1=0, t2=2), unread, "t1")
-    assert lane_lines.WORK not in admitted(store, lanes(t1=0, t2=2), unread, "t2")
-
-
-@pytest.mark.feature("swarm-lane-intent-lines")
-def test_a_whole_read_that_fails_never_stops_an_admission(store: RedisStore) -> None:
-    def down(slug: str) -> dict[str, Any]:
-        raise SwarmError("unreachable")
-
-    assert lane_lines.WORK not in admitted(store, one(), down, "t1")
+def test_a_claim_gate_verdict_names_only_a_lane_beyond_the_first() -> None:
+    ledger = doc([task("t1"), task("t2", swarm_lane=2, depends_on=["t3"]), task("t3")])
+    rows = focus_check.target("phases/p1", focus_check.view(ledger, ""))["tasks"]
+    assert [row.get("swarm_lane") for row in rows] == [None, 2, 2]
+    assert "swarm_lane" not in rows[0]
 
 
 class Reached(Exception):
@@ -302,7 +303,7 @@ def test_a_store_that_is_down_keeps_the_refocus_block_without_lanes(
     ledgers: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def down(environ: Any = None) -> Any:
-        raise SwarmError("unreachable")
+        raise StoreGone("unreachable")
 
     legacy_page.store(ledgers, SLUG, three())
     monkeypatch.setattr(swarm_refocus, "STATE_DIR", ledgers / "refocus")
