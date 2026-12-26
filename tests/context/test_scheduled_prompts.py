@@ -9,11 +9,13 @@ import pytest
 from hooks import hook_manager
 from hooks.context import operator_mode, operator_words, scheduled_prompts
 from hooks.context.scheduled_prompts import AUTOMATED
+from hooks.targets import emitter
 from scripts.swarm import delivery
 
 pytestmark = pytest.mark.unit
 
 MASTER = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": "master@a1-1"}
+AGAIN = "Automated prompt, not the operator: act on it, write nothing to the operator."
 PRESENT = "Operator present in this pane during the quiet window. Answer his message."
 NUDGE = "Safety Nudge: In case the main tick or controller is down. Read the swarm status and act on what is stale."
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +67,7 @@ def test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_pre
     schedule("m1", NUDGE, tool)
     out = prompt(capsys, "m1", NUDGE)
     assert PRESENT not in out
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert not operator_mode.present("m1", MASTER)
     assert operator_mode._load("m1").get("pane_at") is None
 
@@ -84,7 +86,7 @@ def test_a_cron_prompt_never_switches_presence_on_or_off(
     schedule("m1", "Reminder: operator off at noon")
     out = prompt(capsys, "m1", "Reminder: operator off at noon")
     assert operator_mode.OFF_NOTICE not in out
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert operator_mode.present("m1", MASTER)
     assert operator_mode.OFF_NOTICE in prompt(capsys, "m1", "operator off")
     assert not operator_mode.present("m1", MASTER)
@@ -97,7 +99,7 @@ def test_a_swarm_delivered_nudge_is_told_it_is_automated(
     bind(monkeypatch)
     opened(capsys, "m1")
     out = prompt(capsys, "m1", delivery.marked(NUDGE))
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert PRESENT not in out
     assert not operator_mode.present("m1", MASTER)
 
@@ -124,7 +126,7 @@ def test_the_hourly_safety_nudge_as_sent_to_a_master_pane_is_automated(
     bind(monkeypatch)
     opened(capsys, "m1")
     out = prompt(capsys, "m1", sent[0])
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert PRESENT not in out
     assert not operator_mode.present("m1", MASTER)
 
@@ -139,6 +141,7 @@ def test_a_typed_operator_message_opens_a_reply_and_is_never_called_automated(
     out = prompt(capsys, "m1", "Why is the hub slow?")
     assert PRESENT in out
     assert AUTOMATED not in out
+    assert AGAIN not in out
     assert operator_mode.present("m1", MASTER)
 
 
@@ -151,7 +154,7 @@ def test_a_cron_inside_the_quiet_window_is_still_automated(
     schedule("m1", NUDGE)
     prompt(capsys, "m1", "Why is the hub slow?")
     out = prompt(capsys, "m1", NUDGE)
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert PRESENT not in out
 
 
@@ -166,7 +169,7 @@ def test_a_swarm_worker_starts_off_and_a_cron_keeps_it_off(
     schedule("w1", NUDGE)
     out = prompt(capsys, "w1", NUDGE)
     assert operator_mode.WORKER_ROUTE in first
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert operator_mode.WORKER_ROUTE not in out
     assert not operator_mode.present("w1", worker)
 
@@ -178,7 +181,67 @@ def test_a_standalone_session_keeps_the_operator_present_and_gets_no_automated_n
     schedule("solo", NUDGE)
     out = prompt(capsys, "solo", NUDGE)
     assert AUTOMATED not in out
+    assert AGAIN not in out
     assert operator_mode.present("solo", {"LEDGER_DIR": os.environ["LEDGER_DIR"]})
+
+
+@pytest.mark.feature("operator-presence-automated-prompts")
+def test_the_whole_automated_note_comes_once_then_one_short_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bind(monkeypatch)
+    first = prompt(capsys, "m1", delivery.marked(NUDGE))
+    assert AUTOMATED in first
+    assert AGAIN not in first
+    for _ in range(2):
+        later = prompt(capsys, "m1", delivery.marked(NUDGE))
+        assert AGAIN in later
+        assert AUTOMATED not in later
+    assert AUTOMATED in prompt(capsys, "m2", delivery.marked(NUDGE))
+
+
+@pytest.mark.feature("operator-presence-automated-prompts")
+@pytest.mark.parametrize("source", ["compact", "startup"])
+def test_the_first_automated_prompt_after_a_compaction_or_a_start_carries_the_whole_note(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    bind(monkeypatch)
+    opened(capsys, "m1")
+    operator_mode.reset({"session_id": "m1", "source": source})
+    typed = prompt(capsys, "m1", "Why is the hub slow?")
+    assert AUTOMATED not in typed
+    assert AGAIN not in typed
+    assert AUTOMATED in prompt(capsys, "m1", delivery.marked(NUDGE))
+    assert AGAIN in prompt(capsys, "m1", delivery.marked(NUDGE))
+
+
+@pytest.mark.feature("operator-presence-automated-prompts")
+def test_an_operator_who_was_present_does_not_bring_the_whole_note_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bind(monkeypatch)
+    opened(capsys, "m1")
+    for words in ("operator on", "operator off"):
+        typed = prompt(capsys, "m1", words)
+        assert AUTOMATED not in typed
+        assert AGAIN not in typed
+        assert AGAIN in prompt(capsys, "m1", delivery.marked(NUDGE))
+
+
+@pytest.mark.feature("operator-presence-automated-prompts")
+def test_a_note_that_never_left_the_hook_comes_whole_with_the_next_prompt(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bind(monkeypatch)
+    monkeypatch.setattr(emitter, "_forced", True)
+    monkeypatch.setattr(emitter, "_plain", True)
+    monkeypatch.setattr(emitter, "_buffer", [])
+    prompt(capsys, "m1", delivery.marked(NUDGE))
+    assert AUTOMATED in emitter.drain()
+    for note in (AUTOMATED, AGAIN):
+        prompt(capsys, "m1", delivery.marked(NUDGE))
+        emitter.flush("UserPromptSubmit")
+        assert note in capsys.readouterr().out
 
 
 @pytest.mark.feature("operator-presence-automated-prompts")
@@ -246,7 +309,7 @@ def test_a_cleared_session_in_the_same_agent_still_finds_its_crons(
     hook_manager.on_session_end({"session_id": "before", "reason": "clear"})
     opened(capsys, "after")
     out = prompt(capsys, "after", NUDGE)
-    assert AUTOMATED in out
+    assert AGAIN in out
     assert PRESENT not in out
     monkeypatch.setattr(scheduled_prompts, "_agent", lambda: "agent-8")
     assert not scheduled_prompts.fired("after", NUDGE)
@@ -328,8 +391,9 @@ def test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_on
         },
     )
     cron = run_hook(env, {**base, "hook_event_name": "UserPromptSubmit", "prompt": NUDGE})
-    assert AUTOMATED in cron
+    assert AGAIN in cron
     assert PRESENT not in cron
     typed = run_hook(env, {**base, "hook_event_name": "UserPromptSubmit", "prompt": "Why is the hub slow?"})
     assert PRESENT in typed
     assert AUTOMATED not in typed
+    assert AGAIN not in typed

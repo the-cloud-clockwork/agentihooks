@@ -26,6 +26,7 @@ from typing import Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import (
     agent_list_changes,
+    automated_note,
     backend_master_attach,
     better_offer_first,
     brain_proxy_session,
@@ -1138,6 +1139,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "agent-list-reads-changes": agent_list_changes.followed,
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
+    "automated-note-sent-once": automated_note.sent_once,
     "backend-master-attach": backend_master_attach.attached,
     "better-offer-first": better_offer_first.taken_first,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
