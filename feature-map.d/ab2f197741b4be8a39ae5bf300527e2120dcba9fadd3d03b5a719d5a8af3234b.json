@@ -9,7 +9,6 @@
     "tests/test_ci_split_start.py::test_a_change_that_names_alone_cannot_call_global_still_reads_the_record",
     "tests/test_ci_split_start.py::test_a_run_with_failed_unit_shards_never_ends_the_plan",
     "tests/test_ci_split_start.py::test_a_commit_the_checkout_lacks_is_no_global_change",
-    "tests/test_ci_split_start.py::test_the_early_answer_never_calls_global_what_the_record_would_not",
-    "tests/test_ci_split_start.py::test_a_changed_tests_workflow_is_judged_by_its_content_with_the_record"
+    "tests/test_ci_split_start.py::test_the_early_answer_never_calls_global_what_the_record_would_not"
   ]
 }

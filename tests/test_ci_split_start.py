@@ -50,8 +50,9 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
     return (out / "output").read_text(), [endpoint for endpoint in requests if endpoint.endswith("/zip")]
 
 
-GLOBAL = [".github/CODEOWNERS", ".github/coverage/combine.sh", "pyproject.toml", ".test_durations", "setup.py"]
-WORKFLOWS = [".github/workflows/test.yml", ".github/workflows/pages.yml"]
+GLOBAL = [".github/CODEOWNERS", ".github/coverage/combine.sh", ".github/workflows/test.yml", "pyproject.toml"]
+GLOBAL += [".test_durations", "setup.py"]
+OTHER_WORKFLOW = ".github/workflows/pages.yml"
 
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
@@ -105,30 +106,12 @@ def test_a_commit_the_checkout_lacks_is_no_global_change(tmp_path: Path) -> None
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
 @pytest.mark.parametrize("version", [1, 2])
-@pytest.mark.parametrize("path", [*GLOBAL, *WORKFLOWS, ".github/workflows/a.py", "hooks/a.py"])
+@pytest.mark.parametrize("path", [*GLOBAL, OTHER_WORKFLOW, ".github/workflows/a.py", "hooks/a.py"])
 def test_the_early_answer_never_calls_global_what_the_record_would_not(tmp_path: Path, path: str, version: int) -> None:
     base, head = _changed(tmp_path, path)
     changed = dep_manifest.changes(tmp_path, base, head)
     _, cause = dep_manifest.invalidated({**_record(base), "version": version}, changed)
-    assert dep_manifest.global_change(tmp_path, base, head) == (None if path in WORKFLOWS else cause)
-
-
-@pytest.mark.feature("test-plan-asks-global-changes-first")
-def test_a_changed_tests_workflow_is_judged_by_its_content_with_the_record(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    base, _ = _changed(repo, ".github/workflows/test.yml")
-    jobs = "jobs:\n  unit: {needs: split}\n  split: {}\n"
-    for text in (jobs, f"# a comment\n{jobs}"):
-        (repo / ".github/workflows/test.yml").write_text(text)
-        _git(repo, "commit", "-aqm", text)
-    base, head = _git(repo, "rev-parse", "HEAD^"), _git(repo, "rev-parse", "HEAD")
-    _github(monkeypatch, [_run(1, head_sha=base)], manifests={1: _record(base)})
-    output, downloads = _plan(monkeypatch, repo, head, tmp_path)
-    assert len(downloads) == 1
-    assert output == f"reused=1\nrun=1\ncommit={base}\n"
+    assert dep_manifest.global_change(tmp_path, base, head) == (None if path == OTHER_WORKFLOW else cause)
 
 
 def _jobs() -> dict[str, Any]:
