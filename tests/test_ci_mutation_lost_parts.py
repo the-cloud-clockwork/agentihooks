@@ -13,7 +13,7 @@ from scripts.feature_checks import mutation_lost_part
 from scripts.swarm import fresh_proof
 from tests.test_ci_mutation_kept import Gate, gate, store
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-run-grades-beside-lost-statistics")]
+pytestmark = pytest.mark.unit
 
 __all__ = ["gate", "store"]
 
@@ -36,6 +36,7 @@ def parts(folder: Path, key: str, arrived: list[int], divided: list[list[str]] |
         )
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 @pytest.mark.parametrize(
     ("held", "entry", "found"),
     [
@@ -58,6 +59,7 @@ def test_a_lost_part_reaches_an_entry_that_holds_or_lies_in_one_of_its_tests(
     assert lost.reaching({4: [held], 7: ["tests/z.py"]}, [entry, "tests/other.py"]) == ([4] if found else [])
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_parts_that_arrived_tell_what_the_lost_ones_held_and_load_without_them(tmp_path: Path) -> None:
     parts(tmp_path, "k", [0, 2])
     assert lost_parts(tmp_path) == {1: DIVIDED[1]}
@@ -67,18 +69,21 @@ def test_the_parts_that_arrived_tell_what_the_lost_ones_held_and_load_without_th
     assert load_parts(tmp_path, "k", [0]) == ([], refusal)
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_no_part_and_every_part_leave_none_lost(tmp_path: Path) -> None:
     assert lost_parts(tmp_path / "absent") == {}
     parts(tmp_path, "k", [0, 1, 2])
     assert lost_parts(tmp_path) == {}
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_part_that_does_not_tell_the_division_keeps_a_lost_one_refused(tmp_path: Path) -> None:
     parts(tmp_path, "k", [0, 1], [])
     assert lost_parts(tmp_path) == {}
     assert load_parts(tmp_path, "k", lost_parts(tmp_path))[1].startswith("mutation stats missing")
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_shard_takes_the_parts_the_plan_went_without_and_refuses_a_further_gap(tmp_path: Path) -> None:
     folder = tmp_path / "stats/group-0"
     parts(folder, "k", [0, 2])
@@ -105,6 +110,7 @@ def refined(root: Path, monkeypatch: pytest.MonkeyPatch, arrived: list[int], fai
     return measured.refine_plan(root, SELECTED, stats)
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_measured_plan_leaves_out_only_the_files_a_lost_part_held_a_test_of(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -117,16 +123,19 @@ def test_the_measured_plan_leaves_out_only_the_files_a_lost_part_held_a_test_of(
     assert "Mutation files not graded::" in capsys.readouterr().out
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_plan_with_every_part_names_no_lost_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert not {"lost", "lost_parts", "failing"} & refined(tmp_path, monkeypatch, [0, 1, 2], []).keys()
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_plan_with_no_file_left_is_refused_with_both_reasons(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     told = r"no file is left to grade: .*test_y.*no statistics from gate-mutation-stats \(1\)"
     with pytest.raises(ValueError, match=told):
         refined(tmp_path, monkeypatch, [0, 2], ["tests/test_b.py::test_y"])
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 @pytest.mark.parametrize("arrived", [[0, 1, 2], [0]])
 def test_the_refinement_hands_the_lost_parts_to_the_shards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arrived: list[int]
@@ -143,6 +152,7 @@ def test_the_refinement_hands_the_lost_parts_to_the_shards(
     assert ("lost=" in output.read_text()) is (len(arrived) == 1)
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red(
     gate: Gate, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -169,6 +179,7 @@ def test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red(
     assert runner.named_by_plan(SharedStats(gate.root / "stats", "head")) == {"scripts.b": told}
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_merge_that_graded_every_file_names_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     shard = tmp_path / "mutation-report-0"
     shard.mkdir()
@@ -179,6 +190,7 @@ def test_a_merge_that_graded_every_file_names_none(tmp_path: Path, capsys: pytes
     assert "graded beside" not in capsys.readouterr().out
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_arrival_check_expects_no_part_the_plan_went_without(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -190,6 +202,7 @@ def test_the_arrival_check_expects_no_part_the_plan_went_without(
     assert "no part from gate-mutation-stats (2) reached" in capsys.readouterr().out
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_fresh_session_check_fails_on_a_run_that_refuses_or_grades_all(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["mutation-lost-part"] is mutation_lost_part.graded
     assert mutation_lost_part.graded() is True
@@ -197,5 +210,6 @@ def test_the_fresh_session_check_fails_on_a_run_that_refuses_or_grades_all(monke
     assert mutation_lost_part.graded() is False
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_a_module_name_is_what_the_plan_and_the_report_share() -> None:
     assert [kept.module(path) for path in SELECTED] == ["scripts.a", "scripts.b"]
