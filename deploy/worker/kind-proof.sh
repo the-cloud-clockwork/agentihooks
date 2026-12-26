@@ -17,10 +17,10 @@ cleanup() {
   fi
   if [[ "$status" != 0 && ${cluster_ready:-false} != true ]]; then
     timeout 60 python3 -m scripts.cluster_log < "$out/cluster.log" > "$out/cluster.txt" || echo "the log of the cluster start could not be saved" >&2
-    { timeout 20 docker logs "$cluster-control-plane" || true; timeout 40 docker exec "$cluster-control-plane" journalctl --no-pager || true; } 2>&1 \
-      | timeout 100 python3 -m scripts.cluster_log > "$out/node.txt" || echo "the log of the cluster node could not be saved" >&2
     echo "the log of the cluster start:" >&2
     cat "$out/cluster.txt" >&2 || true
+    { timeout 20 docker logs "$cluster-control-plane" || true; timeout 40 docker exec "$cluster-control-plane" journalctl --no-pager || true; } 2>&1 \
+      | timeout 100 python3 -m scripts.cluster_log > "$out/node.txt" || echo "the log of the cluster node could not be saved" >&2
   fi
   kill ${init_pid:-} ${tools_pid:-} ${browser_pid:-} 2>/dev/null || true
   if [[ ${HIVE_REGISTRY_KEEP:-false} != true ]]; then
