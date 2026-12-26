@@ -33,3 +33,22 @@ def _write(path, doc):
     # ok: feature-master-session-linked-folder
     staged.write_text(json.dumps(doc))
     staged.replace(path)
+
+
+def restored_over_an_older_copy(login, number, copy):
+    with login._locked(login.root(number)) as folder:
+        if login.holders(folder):
+            return
+        # ruleid: feature-master-session-linked-folder
+        login.restore(copy, login.home(number))
+
+
+def restored_after_setting_the_older_copy_aside(login, number, copy, name):
+    with login._locked(login.root(number)) as folder:
+        target = login.home(number)
+        if target.is_dir() and not login._inside(folder, name):
+            login._aside(folder, target)
+        if login.holders(folder):
+            return
+        # ok: feature-master-session-linked-folder
+        login.restore(copy, target)

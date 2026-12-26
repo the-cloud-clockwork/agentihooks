@@ -6,17 +6,30 @@ rules:
       A master login folder holds the login and nothing of the profile. A master's session reads a linked folder of
       its own, built by claude_ai.session from the profile its launch reads. Copy nothing into the login folder, and
       write its files through _write, which replaces a file whole so a session sharing the slot never reads half of one.
+      A start that restores a stored login into a slot first sets aside, under the same lock, what an older version
+      copied there, and only after _inside names nobody running in the slot.
     patterns:
       - pattern-either:
-          - pattern: shutil.copytree(...)
-          - pattern: shutil.copyfile(...)
-          - pattern: shutil.copy(...)
-          - pattern: shutil.copy2(...)
-          - pattern: $PATH.write_text(json.dumps(...), ...)
-      - pattern-not-inside: |
-          def _write(...):
-              ...
+          - patterns:
+              - pattern-either:
+                  - pattern: shutil.copytree(...)
+                  - pattern: shutil.copyfile(...)
+                  - pattern: shutil.copy(...)
+                  - pattern: shutil.copy2(...)
+                  - pattern: $PATH.write_text(json.dumps(...), ...)
+              - pattern-not-inside: |
+                  def _write(...):
+                      ...
+          - patterns:
+              - pattern: $LOGIN.restore(...)
+              - pattern-not-inside: |
+                  with $LOCK as $FOLDER:
+                      ...
+                      if <... $LOGIN._inside(...) ...>:
+                          $LOGIN._aside(...)
+                      ...
     paths:
       include:
         - /scripts/master_claude_login.py
+        - /scripts/routing/claude_ai.py
         - '*.test.py'

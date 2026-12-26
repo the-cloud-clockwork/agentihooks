@@ -11,7 +11,7 @@ from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
 from scripts import master_login_chain as chain
 from scripts.claude_config import ROUTE_FOLDER
-from scripts.profiles import binding, render
+from scripts.profiles import binding, homes, render
 from scripts.routing import claude_ai, login_folder_check, native_login
 
 ACCOUNT = {"emailAddress": "master@example.com"}
@@ -139,6 +139,47 @@ def test_a_slot_another_master_still_runs_in_is_left_as_it_is(ah: Path, rendered
     assert (slot / "CLAUDE.md").read_text() == "the persona a running master reads"
     assert not list(login.root().glob("copy-*"))
     assert (Path(child["CLAUDE_CONFIG_DIR"]), child[STORE]) == (_folder(ah), str(slot))
+
+
+def _process_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: Path, store: Path) -> None:
+    listed = tmp_path / "proc" / "41"
+    listed.mkdir(parents=True)
+    (listed / "environ").write_bytes(f"CLAUDE_CONFIG_DIR={config}\0{STORE}={store}\0".encode())
+    monkeypatch.setattr(homes, "PROC", tmp_path / "proc")
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_start_that_is_no_front_door_sets_an_older_copy_aside_too(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    (slot / "CLAUDE.md").write_text("copied persona")
+    (slot / "skills").mkdir()
+    _process_table(tmp_path, monkeypatch, _folder(ah), slot)
+    child, found, number = claude_ai.prepare(_environ(rendered, "slave@a-1"), tmp_path, 1)
+    assert (found, number, child[STORE]) == (FOUND, 1, str(slot))
+    assert _entries(slot) == LOGIN_FILES
+    assert json.loads((slot / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
+    (aside,) = login.root().glob("copy-*")
+    assert (aside / "CLAUDE.md").read_text() == "copied persona"
+    assert (aside / "skills").is_dir()
+
+
+@pytest.mark.feature("master-session-linked-folder")
+@pytest.mark.parametrize("front_door", [True, False])
+def test_a_slot_a_live_process_runs_in_without_a_claim_is_left_as_it_is_by_every_start(
+    front_door: bool, ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    (slot / "CLAUDE.md").write_text("the persona a running session reads")
+    _process_table(tmp_path, monkeypatch, slot, slot)
+    if front_door:
+        child, _, _ = claude_ai._front(_environ(rendered), tmp_path)
+    else:
+        child, _, _ = claude_ai.prepare(_environ(rendered, "slave@a-1"), tmp_path, 1)
+    assert (slot / "CLAUDE.md").read_text() == "the persona a running session reads"
+    assert not list(login.root().glob("copy-*"))
+    assert child[STORE] == str(slot)
 
 
 @pytest.mark.feature("master-session-linked-folder")
