@@ -2654,8 +2654,8 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
-   promotion, backfill) and, within a class, a release gate head first and then the head that has
-   waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
+   promotion, backfill) and, within a class, a release gate head or the promotion pull request into
+   `main` first and then the head that has waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
    put back for its manifest fetch, pending or unanswered, takes one of the twenty four but none of
    the eight, so the pass moves on to the next waiting head instead of stalling on it. A head whose
    mutation units are already being prepared beside the pass takes neither. The other heads wait for a later pass, so every
@@ -2698,7 +2698,8 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
    negative mark (`Queue.enqueue`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
    its sequence number, so it leases before the Semgrep and other units earlier branches still wait
-   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
+   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head and
+   of the promotion pull request into `main`, which grades in this class too, is placed
    `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
    reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
    order. The mutation units of a hotfix or pull request grade enter the pull request class
@@ -2718,7 +2719,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, except a release gate's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   that was not reaped, except a release gate's or a promotion's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
    number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
