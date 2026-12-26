@@ -503,21 +503,28 @@ def global_input(
     return _global(path)
 
 
+def _openers(tests: dict[str, Any], opened: Callable[[Iterable[str]], bool]) -> set[str]:
+    """Return the tests with a list of opened files the question holds for, asked once for a list many tests share."""
+    asked: dict[int, bool] = {}
+    hit: set[str] = set()
+    for test, found in tests.items():
+        for files in (found["files"], found.get("outside", ())):
+            if id(files) not in asked:
+                asked[id(files)] = opened(files)
+            if asked[id(files)]:
+                hit.add(test)
+    return hit
+
+
 def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
     """Return the test modules where a test read the path or, for one that appeared or went, any file like it. The
     whole module counts, since a cached helper's read is recorded for its first caller only."""
     like = ".github/" if path.startswith(".github/") else ".semgrep"
-    named: dict[int, bool] = {}
-    modules: set[str] = set()
-    for test, found in tests.items():
-        for files in (found["files"], found.get("outside", ())):
-            if id(files) not in named:
-                named[id(files)] = path in files or (
-                    moved and any(name.startswith(like) and name != SESSION for name in files)
-                )
-            if named[id(files)]:
-                modules.add(test.split("::", 1)[0])
-    return modules
+
+    def read(files: Iterable[str]) -> bool:
+        return path in files or moved and any(name.startswith(like) and name != SESSION for name in files)
+
+    return set(map(_module, _openers(tests, read)))
 
 
 def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
@@ -561,19 +568,6 @@ def _rerun_modules(loaded: dict[str, list[str] | None], modules: set[str], path:
     return {module for module in modules if reruns(loaded.get(module))}
 
 
-def _openers(tests: dict[str, Any], paths: set[str]) -> set[str]:
-    """Return the tests that opened one of the paths. Many tests share one files list, so each list is looked at once."""
-    opened: dict[int, bool] = {}
-    hit: set[str] = set()
-    for test, found in tests.items():
-        for files in (found["files"], found.get("outside", ())):
-            if id(files) not in opened:
-                opened[id(files)] = not paths.isdisjoint(files)
-            if opened[id(files)]:
-                hit.add(test)
-    return hit
-
-
 def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
     tests = manifest["tests"]
     executed = changed.executed if isinstance(changed, Changes) else None
@@ -581,7 +575,8 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
         if global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
     units = affected_units(manifest["units"], changed)
-    hit = _openers(tests, {path for path, _, _ in changed})
+    paths = {path for path, _, _ in changed}
+    hit = _openers(tests, lambda files: not paths.isdisjoint(files))
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     modules = {_module(test) for test in tests}
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
