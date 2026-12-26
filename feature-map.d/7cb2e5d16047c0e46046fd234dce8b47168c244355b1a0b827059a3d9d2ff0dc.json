@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_status_quiet_member.py::test_a_member_names_no_stale_claim_for_an_agent_of_another_hive",
     "tests/swarm/test_status_quiet_member.py::test_a_member_measures_its_own_agent_from_its_last_push",
-    "tests/swarm/test_status_quiet_member.py::test_the_controller_still_counts_the_quiet_agents_of_every_hive"
+    "tests/swarm/test_status_quiet_member.py::test_the_controller_still_counts_the_quiet_agents_of_every_hive",
+    "tests/swarm/test_status_quiet_member.py::test_the_live_check_fails_once_a_member_measures_agents_it_finds_no_marks_of"
   ]
 }
