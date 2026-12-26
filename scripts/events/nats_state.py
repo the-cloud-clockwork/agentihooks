@@ -59,7 +59,7 @@ class ScopedStateStore:
                 subjects=[f"{subject(self._swarm, 'state', self._bucket)}.>"],
                 max_msgs_per_subject=HISTORY,
                 metadata={IMPORT_PENDING: "true"} if importing else None,
-                num_replicas=self._root._config.replicas,
+                num_replicas=self._root._config.new_replicas(self._bucket),
             )
 
     async def _may_own(self, state: StreamState) -> bool:

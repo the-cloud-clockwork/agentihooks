@@ -12,6 +12,8 @@ BIND_ENV = "AGENTIHOOKS_BUS_BIND"
 SCOPED_ENV = "AGENTIHOOKS_BUS_SCOPED"
 SWARMS_ENV = "AGENTIHOOKS_BUS_SWARMS"
 REPLICAS_ENV = "AGENTIHOOKS_BUS_REPLICAS"
+COPIED_STORES_ENV = "AGENTIHOOKS_BUS_COPIED_STORES"
+COPIES = 3
 OPENBAO_SCHEME = "openbao:"
 CREDENTIALS_FIELD = "credentials"
 INLINE_CREDENTIALS = "-----BEGIN NATS USER JWT-----"
@@ -76,6 +78,7 @@ class BusConfig:
     replicas: int = 1
     connect_s: float | None = None
     tls_first: bool = False
+    copied: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.backend, str) or not self.backend:
@@ -98,7 +101,12 @@ class BusConfig:
             provision=environ.get(BIND_ENV) != "1",
             scoped=environ.get(SCOPED_ENV) == "1",
             replicas=int(environ.get(REPLICAS_ENV) or 1),
+            copied=frozenset(environ.get(COPIED_STORES_ENV, "").replace(",", " ").split()),
         )
+
+    def new_replicas(self, store: str) -> int:
+        """The replica count a missing store is created at; one that exists is only ever raised to ``replicas``."""
+        return max(self.replicas, COPIES) if store in self.copied else self.replicas
 
 
 def names_redis(environ: Mapping[str, str] = os.environ) -> bool:

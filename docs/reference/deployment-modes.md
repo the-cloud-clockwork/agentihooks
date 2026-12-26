@@ -226,6 +226,7 @@ column, the probe command names `test -f /tmp/hub.serving`, and the last command
 | `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. |
 | `AGENTIHOOKS_BUS_BIND` | `1` binds to streams and buckets the hub created, without creating any itself. |
 | `AGENTIHOOKS_BUS_REPLICAS` | Replica count of every stream and bucket a provisioning bus creates; default `1`. At start it raises each stream holding fewer replicas in place and keeps a higher count. Set it to the server count of a NATS cluster; a single server refuses more than one. |
+| `AGENTIHOOKS_BUS_COPIED_STORES` | Names of the stores a provisioning bus creates with three replicas, separated by commas; default empty. `inbox` is the inbox of each swarm; a plain bucket goes by its own name, such as `names` or `hub-leases`. A store that exists is never changed by it. Fewer than three servers refuse to create a listed store. |
 
 A hive gets these settings from its invite. The hub operator runs `agentihooks hive invite <label> --bus-url <url>`.
 On the hive, `agentihooks hive join <invite>` writes `AGENTIHOOKS_BUS=nats` and the URL into `hive.env`. When the

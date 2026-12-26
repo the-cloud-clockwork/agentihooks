@@ -6,6 +6,7 @@ import pytest
 from nats.js.errors import APIError, NotFoundError
 
 from scripts.events.bus import StateConflict, StateEntry
+from scripts.events.config import BusConfig
 from scripts.events.nats_state import IMPORT_PENDING, LAST_SUBJECT_SEQUENCE, REVISION, REVISION_BASE, ScopedStateStore
 from scripts.events.subjects import stream_name
 
@@ -31,7 +32,7 @@ def root(metadata=None, provision=False):
         get_msg=AsyncMock(side_effect=NotFoundError()),
     )
     return SimpleNamespace(
-        _config=SimpleNamespace(provision=provision, replicas=1),
+        _config=BusConfig(provision=provision),
         _loop=SimpleNamespace(run=asyncio.run),
         _js=js,
         _nc=client,

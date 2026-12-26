@@ -600,11 +600,11 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
     return await js.key_value(bucket)
 
 
-async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1) -> KeyValue:
+async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, new_replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
     try:
-        return await _create_sealed(js, bucket, replicas, limits)
+        return await _create_sealed(js, bucket, max(replicas, new_replicas), limits)
     except APIError as exc:
         if exc.err_code != nats_replicas.NAME_IN_USE:
             raise
@@ -709,13 +709,15 @@ class NatsStateStore:
         replicas: int = 1,
         refusals: Refusals | None = None,
         chunked: bool = True,
+        new_replicas: int = 1,
     ) -> None:
         self._loop = loop
         self._js = js
         self._bucket = bucket
         self._refusals = refusals
         self._chunked = chunked
-        self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
+        opened = provision_state(js, bucket, replicas, new_replicas) if provision else js.key_value(bucket)
+        self._kv = self._run(opened)
 
     def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         since = time.monotonic()
@@ -960,18 +962,16 @@ class NatsBus:
         with self._lock:
             store = self._buckets.get(bucket)
             if store is None:
-                store = self._buckets[bucket] = (
-                    NatsStateStore(
-                        self._loop,
-                        self._js,
-                        bucket,
-                        self._config.provision,
-                        self._config.replicas,
-                        self._refusals,
-                        purges(self._config.credentials, bucket),
-                    )
-                    if fleet
-                    else NatsStateStore(self._loop, self._js, bucket, self._config.provision, self._config.replicas)
+                config = self._config
+                store = self._buckets[bucket] = NatsStateStore(
+                    self._loop,
+                    self._js,
+                    bucket,
+                    config.provision,
+                    config.replicas,
+                    self._refusals if fleet else None,
+                    purges(config.credentials, bucket) if fleet else True,
+                    config.new_replicas(bucket),
                 )
             return store
 

@@ -23,6 +23,7 @@ STORE_NAMES = frozenset(
         config.SCOPED_ENV,
         config.SWARMS_ENV,
         config.REPLICAS_ENV,
+        config.COPIED_STORES_ENV,
         "AGENTIHOOKS_STATE_BACKEND",
         "AGENTIHOOKS_STATE_BUS_BUCKETS",
     }

@@ -117,6 +117,7 @@ edit its marker.
 | `AGENTIHOOKS_BUS_SCOPED=1` | `hive invite` and `hive join`, when the grant is scoped | Routes every queue, dead letter and event call to the swarm's own streams; state is reached through `for_swarm(<swarm>)`, and the root bus opens no state bucket |
 | `AGENTIHOOKS_BUS_BIND=1` | hive members | Binds existing streams and consumers instead of creating them; members hold no stream create grant |
 | `AGENTIHOOKS_BUS_REPLICAS` | the hub, on a NATS cluster | Creates every stream and bucket at this replica count (default 1) and raises existing streams below it in place at start, never lowering one |
+| `AGENTIHOOKS_BUS_COPIED_STORES` | the hub and every process that creates a store, on a cluster of three servers or more | Creates the named stores, such as `inbox,names`, with three replicas (default none); one that exists keeps its count |
 
 The hub reads the same variables. Set `AGENTIHOOKS_BUS_SCOPED=1` on the hub, without `AGENTIHOOKS_BUS_BIND`, once
 any member is scoped: it then creates each swarm's streams and reads the legacy ones beside them. Without it the hub
