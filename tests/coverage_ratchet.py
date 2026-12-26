@@ -170,10 +170,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--base-baseline", type=Path, help="exact base measurement restored from the Actions cache")
     parser.add_argument("--beside-red", type=Path, help="reports of a run with a red unit shard, which never passes")
-    parser.add_argument("--base-record", type=Path, default=Path("packed.json"), help="the base's per test record")
+    parser.add_argument("--base-record", type=Path, help="the base's per test record")
     args = parser.parse_args(argv)
-    if args.beside_red and not args.head_summaries:
-        parser.error("--beside-red reads --head-summaries")
+    if args.beside_red and not (args.head_summaries and args.base_record):
+        parser.error("--beside-red needs --head-summaries and --base-record")
     red, unjudged = [], []
     if args.head_summaries:
         head_files = [args.head_summaries / f"executed-lines-3.12-{n}" / SUMMARY for n in range(1, args.shards + 1)]

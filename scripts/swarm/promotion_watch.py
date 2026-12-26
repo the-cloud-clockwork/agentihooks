@@ -304,7 +304,7 @@ def test_causes(
 
 def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
     name = job.split(" (")[0]
-    shards = {match[1] for name in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", name))}
+    shards = {match[1] for unit in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", unit))}
     if name == "coverage-ratchet":
         missing = {shard for listed in UNPROVEN_LOSS.findall(why) for shard in listed.split(", ")}
         allowed = {"Name the lost lines beside the red shards"}
