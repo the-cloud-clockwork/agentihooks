@@ -73,6 +73,7 @@ def _store(
     agents: list[AgentRecord] | None = None,
     occupant: str = "",
     occupants: dict[str, AgentRecord] | None = None,
+    get: Callable[[str], Any] | None = None,
 ) -> Any:
     """Return a store holding ``agents`` whose writes are recorded."""
     redis = SimpleNamespace(
@@ -82,7 +83,7 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
-        get=lambda key: None,
+        get=get or (lambda key: None),
         pexpire=calls.fn("pexpire"),
     )
     seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))
@@ -239,14 +240,18 @@ def _seats(
     host: str = "",
     place: Callable[..., Any] | None = None,
     room: bool = False,
+    may_live: Callable[..., bool] | None = None,
 ) -> None:
     """Patch the seat spawn module with the given refusals and placement."""
+    from scripts.swarm import seat_spawn as real_seat_spawn
+
     spawn = SimpleNamespace(
         placed_elsewhere=_given(lambda runtime, lane, held: elsewhere),
         no_slot=_given(lambda config, runtime, lane: slot),
         host_hold=_given(lambda slug, store, now_ms, lane: host),
         place=_given(place) if place else None,
         room_refused=_given(lambda exc: room),
+        may_live=may_live or real_seat_spawn.may_live,
         SeatFailed=tick.seat_spawn.SeatFailed,
     )
     monkeypatch.setattr(tick, "seat_spawn", spawn)
@@ -361,6 +366,80 @@ def test_a_failed_master_spawn_marks_the_transfer_and_affinity_failed(monkeypatc
         ("affinity failed", (store, "sw", "herdr down")),
     ]
     assert starts == [("start failed", (store, "sw", "master spawn failed: herdr down", NOW))]
+
+
+def _placement_failure(
+    monkeypatch: pytest.MonkeyPatch, calls: Calls, pending: dict[str, Any], record: AgentRecord, error: Exception
+) -> None:
+    """Patch a placement whose spawn call raises after preparing the master task, as a real spawn that opened a
+    session before failing would."""
+    _starts(monkeypatch, pending)
+
+    def place(slug: str, config: Any, store: Any, runtime: Any, lane: str, now_ms: int, prepare: Any) -> Any:
+        prepare(record)
+        raise tick.seat_spawn.SeatFailed(record, error)
+
+    _seats(monkeypatch, place=place)
+    monkeypatch.setattr(
+        tick,
+        "transfers",
+        SimpleNamespace(
+            attach=_given(lambda store, slug, record: f"transfer {record.name}"),
+            failed=calls.fn("transfer failed"),
+            detach=calls.fn("detach"),
+        ),
+    )
+    monkeypatch.setattr(
+        tick,
+        "affinity",
+        SimpleNamespace(
+            handed_off=calls.fn("handed_off"), placed=calls.fn("affinity placed"), failed=calls.fn("affinity failed")
+        ),
+    )
+    monkeypatch.setattr(
+        tick,
+        "master_move",
+        SimpleNamespace(
+            pinned=_given(lambda store, slug, task, transfer: {**task, "pinned": transfer}),
+            placed=calls.fn("move placed"),
+            account_moved=_given(lambda slug, launched, record: [f"moved {launched['id']}"]),
+        ),
+    )
+    monkeypatch.setattr(tick, "primed", _given(lambda store, slug, seat, task: {**task, "primed": seat}))
+    monkeypatch.setattr(tick, "launch_check", SimpleNamespace(begin=calls.fn("launch check")))
+    monkeypatch.setattr("scripts.swarm.master_launch._filled", _given(lambda task, config: {**task, "filled": True}))
+
+
+@pytest.mark.feature("swarm-tick-master-placement")
+def test_a_front_door_spawn_that_opened_a_session_before_a_stale_report_is_kept_not_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = Calls()
+    record = replace(_master_record(), hive="m1")
+    _placement_failure(
+        monkeypatch, calls, {"task": {"id": MASTER}}, record, RuntimeError("the message store timed out")
+    )
+    store = _store(calls)
+    config = SimpleNamespace(state="running")
+    runtime = _runtime(calls, live=set())
+    assert masters._master("sw", config, store, runtime, NOW) == [
+        f"the start of master {record.name} failed while its session may be running, so its record stays starting: "
+        "the message store timed out"
+    ]
+    assert "drop_agent" not in calls.names()
+
+
+@pytest.mark.feature("swarm-tick-master-placement")
+def test_a_newer_hive_report_leaving_the_front_door_out_lets_the_retry_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = Calls()
+    record = replace(_master_record(), hive="m1")
+    report = json.dumps({"names": ["other-master"], "observed_at": NOW})
+    _placement_failure(monkeypatch, calls, {}, record, RuntimeError("the message store timed out"))
+    store = _store(calls, get=lambda key: report)
+    config = SimpleNamespace(state="running")
+    runtime = _runtime(calls, live=set())
+    assert masters._master("sw", config, store, runtime, NOW) == ["master start failed"]
+    assert ("drop_agent", ("sw", record.name)) in calls
 
 
 def _placement(monkeypatch: pytest.MonkeyPatch, calls: Calls, pending: dict[str, Any]) -> tuple[Calls, list[Any]]:

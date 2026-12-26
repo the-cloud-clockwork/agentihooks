@@ -45,12 +45,24 @@ def room_refused(error: BaseException) -> bool:
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 
 
-def may_live(runtime: Any, name: str) -> bool:
-    """Whether a session of this name is alive after its spawn raised; a runtime that cannot say counts as alive."""
+def may_live(store: Any, runtime: Any, record: AgentRecord, after_ms: int) -> bool:
+    """Whether a session whose spawn call raised may still be running. The runtime's own live names answer at once.
+    Missing from there, the name is proven dead only by this host's own process list for a session with no named
+    hive, or by a report of the hive it names, observed after the launch call ended, that names others but not it.
+    Anything else, including a runtime that cannot tell, counts as may be alive."""
     try:
-        return name in runtime.live_names()
+        if record.name in runtime.live_names():
+            return True
+        host = record.runtime_target.get("host_id") or record.hive
+        if not host:
+            from scripts.terminate_agent import sessions
+
+            return any(session.name == record.name for session in sessions())
+        from scripts.hive.reports import Reports
+
+        return not Reports(store.redis).leaves_out(record, after_ms)
     except Exception as exc:
-        print(f"could not tell whether {name} is alive: {exc}", file=sys.stderr)
+        print(f"could not tell whether {record.name} is alive: {exc}", file=sys.stderr)
         return True
 
 

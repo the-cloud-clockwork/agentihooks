@@ -137,6 +137,28 @@ def test_a_backend_master_that_may_live_keeps_its_transfer_until_it_is_retired_a
 
 
 @pytest.mark.feature("backend-master-transfer")
+def test_a_master_up_resume_whose_new_master_opened_a_local_session_before_raising_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm.store import SwarmError
+
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
+    runtime = FakeRuntime()
+
+    def opened(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
+        monkeypatch.setattr("scripts.terminate_agent.sessions", lambda *a, **k: [SimpleNamespace(name=name)])
+        raise SpawnError("the message store timed out")
+
+    monkeypatch.setattr(runtime, "spawn", opened)
+    with pytest.raises(SwarmError, match="may be running"):
+        master_launch._new(store, SLUG, runtime, 5, False)
+    assert [a.lane for a in store.agents(SLUG)] == [MASTER]
+
+
+@pytest.mark.feature("backend-master-transfer")
 @pytest.mark.parametrize("fault", ["", "fill", "beside", "settle"])
 def test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer(
     monkeypatch: pytest.MonkeyPatch, fault: str
@@ -151,5 +173,5 @@ def test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer(
     if fault == "beside":
         monkeypatch.setattr(master_launch, "_beside", untaken)
     if fault == "settle":
-        monkeypatch.setattr(master_fill.seat_spawn, "may_live", lambda runtime, name: True)
+        monkeypatch.setattr(master_fill.seat_spawn, "may_live", lambda store, runtime, record, after_ms: True)
     assert fresh_proof.CHECKS["backend-master-attach"]() is not bool(fault)

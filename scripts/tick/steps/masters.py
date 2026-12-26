@@ -546,7 +546,7 @@ def _launch_failed(
 
     exc, record = failure.error, failure.record
     no_room = tick.seat_spawn.room_refused(exc)
-    if spawning and not no_room and tick.seat_spawn.may_live(runtime, record.name):
+    if spawning and not no_room and tick.seat_spawn.may_live(store, runtime, record, now_ms):
         store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
         return [master_launch.KEPT.format(name=record.name, error=exc)]
     store.drop_agent(slug, record.name)

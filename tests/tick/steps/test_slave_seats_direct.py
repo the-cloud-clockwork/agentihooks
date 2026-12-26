@@ -369,7 +369,7 @@ def test_place_hands_the_swarm_config_to_the_launch_assignment(
     def fake_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     assert assignment_calls == [(master_agent, config)]
@@ -392,7 +392,7 @@ def test_place_carries_the_real_handoff_value_into_the_task_dict(
         tasks.append(task)
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     assert tasks[0]["handoff"] == "earlier handoff notes"
@@ -420,7 +420,7 @@ def test_place_builds_the_seat_with_the_slave_lane_and_its_bare_label(
     def fake_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave-9", master_agent, 777)
 
     assert calls == [("slave", "slave-9")]
@@ -456,7 +456,7 @@ def test_place_passes_the_real_config_and_runtime_through_to_place_seat(
     def fake_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> tick.Placed:
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=fake_spawn, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     assert calls == [(SLUG, config, swarm, runtime, seat_spawn.Seat("slave", "slave"), 777)]
@@ -473,7 +473,7 @@ def test_place_reports_the_occupied_seat_when_spawn_fails(swarm: RedisStore) -> 
     def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
         raise RuntimeError("no room on the host")
 
-    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None, live_names=lambda: set())
     message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     assert message == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
@@ -505,7 +505,7 @@ def test_place_uses_the_known_occupant_record_for_the_seat_it_placed(
     monkeypatch.setattr(swarm, "execution_occupants", lambda slug: {SLAVE_FRONT: known})
     monkeypatch.setattr(seat_crons, "on_slave_placed", lambda *args: None)
 
-    runtime = SimpleNamespace(retire=lambda agent: None)
+    runtime = SimpleNamespace(retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
     record = next(a for a in swarm.agents(SLUG) if a.name == "sw-slave-9")
@@ -530,7 +530,7 @@ def _spawn_through_the_prompt_builder(
         texts.append(prompt.build(cfg.slug, cfg.repo, lane, name, task, autonomy=cfg.autonomy))
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=building_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=building_spawn, retire=lambda agent: None, live_names=lambda: set())
     message, _ = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
     return message, tasks, texts
 
@@ -670,7 +670,7 @@ def test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure(swarm: 
     def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
         raise refusal
 
-    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None, live_names=lambda: set())
     result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     assert result == (f"slave seat {SLAVE_FRONT} waits: {refusal}", False)
@@ -690,7 +690,7 @@ def test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_lin
     def refused(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
         raise refusal
 
-    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=refused, retire=lambda agent: None, live_names=lambda: set())
     result = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     assert result == (
@@ -716,7 +716,7 @@ def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_ret
 
     monkeypatch.setattr(codex, "admit_legacy", broken_admission)
     placed = tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
-    runtime = SimpleNamespace(spawn=lambda *args: placed, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=lambda *args: placed, retire=lambda agent: None, live_names=lambda: set())
     message, failed = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     kept = transfers.get(swarm, SLUG, row["id"])
@@ -745,7 +745,7 @@ def test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer(
     monkeypatch.setattr(seat_spawn, "place_seat", unmarked)
     row = _slave_transfer(swarm)
     master_agent = _slave_master(swarm)
-    runtime = SimpleNamespace(spawn=broken, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=broken, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     assert transfers.get(swarm, SLUG, row["id"])["binding"]["state"] == "absent"
@@ -769,7 +769,7 @@ def _place_after_one_failed_spawn(
             raise error
         return tick.Placed("local:pane", "claude", account="acc-1", model="opus", effort="high")
 
-    runtime = SimpleNamespace(spawn=failing_once, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=failing_once, retire=lambda agent: None, live_names=lambda: set())
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
     slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 888)
     return spawns[1]

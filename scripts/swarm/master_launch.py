@@ -171,7 +171,7 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
         store.revive_agent(slug, record)
     except Exception:
         runtime.retire(replace(agent, pane_id=placed.pane_id))
-        if not seat_spawn.may_live(runtime, agent.name):
+        if not seat_spawn.may_live(store, runtime, agent, at):
             store.seats.record_exit(agent.name, seat, "its resumed record was refused")
             store.drop_agent(slug, agent.name)
         raise
@@ -226,7 +226,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         spawning = True
         placed = runtime.spawn(config, MASTER, name, task)
     except Exception as exc:
-        if spawning and seat_spawn.may_live(runtime, name):
+        if spawning and seat_spawn.may_live(store, runtime, record, at):
             store.redis.hdel(store.key(slug, "launch-assignments"), MASTER)
             raise SwarmError(KEPT.format(name=name, error=exc)) from exc
         transfers.failed(store, slug, record)

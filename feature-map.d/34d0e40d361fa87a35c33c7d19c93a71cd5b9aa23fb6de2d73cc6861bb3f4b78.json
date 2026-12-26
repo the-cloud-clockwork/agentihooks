@@ -10,6 +10,7 @@
     "tests/swarm/test_backend_master_attach.py::test_a_failed_backend_launch_fails_its_transfer_and_the_next_launch_takes_the_retry",
     "tests/swarm/test_backend_master_attach.py::test_a_backend_launch_with_no_room_gives_its_transfer_back",
     "tests/swarm/test_backend_master_attach.py::test_a_backend_master_that_may_live_keeps_its_transfer_until_it_is_retired_as_stuck",
+    "tests/swarm/test_backend_master_attach.py::test_a_master_up_resume_whose_new_master_opened_a_local_session_before_raising_is_kept",
     "tests/swarm/test_backend_master_attach.py::test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer",
     "tests/swarm/test_master_launch.py::test_a_new_master_beside_a_live_front_door_confirms_the_handoff_left_in_its_seat"
   ]
