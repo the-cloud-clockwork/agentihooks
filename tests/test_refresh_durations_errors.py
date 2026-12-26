@@ -46,7 +46,7 @@ def test_a_refresh_leaves_out_names_shaped_like_a_credential_measured_or_not(
 
 
 def test_a_refresh_leaves_out_every_token_shape_the_docs_check_makes_up() -> None:
-    (rows,) = (mark for mark in docs_shapes.pytestmark if mark.name == "parametrize")
+    (rows,) = (mark for mark in vars(docs_shapes)["pytestmark"] if mark.name == "parametrize")
     names = {f"tests/test_docs_sanity.py::test_each[{rule}-{sample}]": rule for rule, sample in rows.args[1]}
     assert {"google-api-key", "jwt", "private-key"} < set(names.values())
     kept = refresh_durations.without_credential_names({**dict.fromkeys(names, 1.0), "t.py::plain": 2.0})
