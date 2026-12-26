@@ -25,7 +25,8 @@ LOOP_WORD_RE = re.compile(
     r"|(?P<other>while|until)\s)|[;&)}\n]\s*(?P<done>done)\b"
 )
 READ_ITEM_RE = re.compile(
-    r"""\s*(?:IFS=(?:\$?'[^']*'|"[^"]*"|[^\s;'"]*)\s+)?read\s+(?:-r\s+)?([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)[ \t]*[;\n]"""
+    r"""\s*(?:IFS=(?:\$?'[^']*'|"[^"]*"|[^\s;'"]*)\s+)?read\s+(?:-r\s+)?"""
+    r"([A-Za-z_]\w*(?:[ \t]+[A-Za-z_]\w*)*)[ \t]*[;\n]"
 )
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
 RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
