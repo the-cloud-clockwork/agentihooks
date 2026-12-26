@@ -6790,12 +6790,18 @@ static gates pass, since its twin carries that commit's tree.
 When `GITHUB_STEP_SUMMARY` is set, the command also appends one row per plant: green and red GitHub check links, which
 remain usable outside the cluster, or `not proven` with the reason.
 
-Both plants were graded on the deployed lab on 24 December 2026, each from the dev commit its row names:
+These plants were graded on the deployed lab, `lint` and `gate-script` on 24 December 2026 and the two `unit` plants on
+26 December 2026, each from the dev commit its row names:
 
 | Plant | Gate | Named reason | Dev commit | Proofs run | Green twin | Red plant |
 |---|---|---|---|---|---|---|
 | `lint` | lint | `I001`: import block is unsorted | `59e0ff766ea497001c27ccc0f7a0a47fb3d64af2` | [51523478891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523478891) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159220000309) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159225673708) |
 | `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
+| `unit.broken-batch` | unit, test-count | `no worker finished collecting`: the planted file kills its worker at import | `affb5d511f7b46da9f885981ce04cc613893ce40` | [51920882691](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51920882691) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/160469307236) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/160498251063) |
+| `unit.fail-once` | unit | None: its green check names a test that `passed only on its retry`, the twin's names none | `8be09ab304d9ee2126dbd21b9bc89f2e04f5dec9` | [51929699904](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51929699904) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/160558521362) | [green, retry named](https://github.com/the-cloud-clockwork/agentihooks/runs/160564777425) |
 
-Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
-seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.
+The Proofs runs of `lint` and `gate-script` show as failed, because the job of the plant not listed beside the run
+exceeded the 1500 seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.
+The run of `unit.broken-batch` shows as failed too: it also read a `unit.fail-once` grade from a scheduler older than the
+retry line, and refused it with `plant grade names no retry`. Grades are final for their base, so `unit.fail-once` was
+graded again from a newer dev commit once the scheduler ran a newer image.
