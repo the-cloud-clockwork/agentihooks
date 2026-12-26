@@ -362,6 +362,17 @@ def _nats_trust(args: argparse.Namespace) -> str:
     return "\n".join([*lines, f"wrote the public operator trust to {args.values}"])
 
 
+def _nats_remove_server(args: argparse.Namespace) -> str:
+    from scripts.hive import server_removal
+
+    signer = _signer()
+    if signer is None:
+        raise auth.HiveError("AGENTIHOOKS_NATS_SIGNER must name the hub NATS signer, which holds the system login")
+    backups = tuple(server_removal.Backup(name, schedule) for name, schedule in args.backup)
+    kept = server_removal.kept(args.name, args.values, args.released)
+    return server_removal.run(signer, server_removal.Asked(args.name, kept, backups), args.confirm)
+
+
 def _root_signer(hive: str, named: list[str]) -> tuple["Signer", list[str]]:
     from scripts import openbao_kv
     from scripts.hive import member_swarms, nats_grant
@@ -621,6 +632,24 @@ def _parser() -> argparse.ArgumentParser:
     )
     trust.add_argument("--url", required=True, help="NATS address the hive join endpoint pushes account updates to")
     trust.add_argument("--values", required=True, help="Helm values file to write the public operator trust to")
+    removal = sub.add_parser(
+        "nats-remove-server",
+        help="Print whether a stopped NATS server can leave the group for good; remove it only with --confirm",
+    )
+    removal.add_argument("name", help="The stopped server's name")
+    removal.add_argument("--values", required=True, help="Helm values file of the servers on the dev branch")
+    removal.add_argument(
+        "--released", required=True, help="The same file on the released branch; the two must be equal"
+    )
+    removal.add_argument(
+        "--backup",
+        required=True,
+        action="append",
+        nargs=2,
+        metavar=("NAME", "SCHEDULE"),
+        help="A backup's service user or connection name and its schedule in UTC; none may run. Repeat for each",
+    )
+    removal.add_argument("--confirm", default="", metavar="NAME", help="The same name again: remove the server")
     sub.add_parser("show", help="Print a hive's record as JSON").add_argument("id")
     sub.add_parser("list", help="One line per hive with its liveness")
     sub.add_parser("run", help="Publish hive telemetry every fifteen seconds")
@@ -941,8 +970,14 @@ def _run(args: argparse.Namespace) -> int:
             _registry(args)
         elif args.command == "bundle-origin":
             print(bundle_origin.publish(os.environ, args.path))
-        elif args.command in ("setup", "nats-trust", "root-bus"):
-            print({"setup": _setup, "nats-trust": _nats_trust, "root-bus": _root_bus}[args.command](args))
+        elif args.command in ("setup", "nats-trust", "nats-remove-server", "root-bus"):
+            run = {
+                "setup": _setup,
+                "nats-trust": _nats_trust,
+                "nats-remove-server": _nats_remove_server,
+                "root-bus": _root_bus,
+            }[args.command]
+            print(run(args))
         else:
             return _serve(args)
     except auth.HiveError as exc:
