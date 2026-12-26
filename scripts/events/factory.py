@@ -1,18 +1,28 @@
-import importlib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from .bus import Bus
 from .config import BusConfig
 
-BACKENDS = {
-    "memory": ("scripts.events.memory", "open_bus"),
-    "nats": ("scripts.events.nats", "open_bus"),
-}
+Opener = Callable[[BusConfig], Bus]
 
 
-def open_bus(config: BusConfig, registry: Mapping[str, tuple[str, str]] = BACKENDS) -> Bus:
-    target = registry.get(config.backend)
-    if target is None:
+def _memory(config: BusConfig) -> Bus:
+    from .memory import open_bus
+
+    return open_bus(config)
+
+
+def _nats(config: BusConfig) -> Bus:
+    from .nats import open_bus
+
+    return open_bus(config)
+
+
+BACKENDS: dict[str, Opener] = {"memory": _memory, "nats": _nats}
+
+
+def open_bus(config: BusConfig, registry: Mapping[str, Opener] = BACKENDS) -> Bus:
+    opener = registry.get(config.backend)
+    if opener is None:
         raise ValueError(f"unknown bus backend {config.backend!r}; known: {', '.join(sorted(registry))}")
-    module, function = target
-    return getattr(importlib.import_module(module), function)(config)
+    return opener(config)

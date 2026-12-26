@@ -20,6 +20,7 @@ from functools import cache
 from itertools import islice
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 import pytest
 
@@ -113,9 +114,46 @@ def unmatched(tree: ast.AST) -> Iterator[ast.AST]:
         )
 
 
+def handing_on(tree: ast.AST) -> set[ast.AST]:
+    """The mentions of the import function in code that only wraps it: a name holds it and is used for nothing but a
+    call that hands on, whole and unread, the arguments of the function around it, and setattr puts a function in its
+    place. Such a wrapper asks for no module of its own."""
+    nodes = list(ast.walk(tree))
+    passed: set[ast.AST] = set()
+    for function in nodes:
+        if not isinstance(function, ast.FunctionDef) or not (function.args.vararg and function.args.kwarg):
+            continue
+        given = function.args.vararg.arg, function.args.kwarg.arg
+        inside = list(ast.walk(function))
+        used = [node.id for node in inside if isinstance(node, ast.Name)]
+        if all(used.count(name) == 1 for name in given):
+            passed.update(
+                node.func
+                for node in inside
+                if isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and ast.unparse(node) == f"{node.func.id}(*{given[0]}, **{given[1]})"
+            )
+    found: set[ast.AST] = set()
+    for node in nodes:
+        if isinstance(node, ast.Assign) and ast.unparse(node.value) == "builtins.__import__":
+            held = [name for name in nodes if isinstance(name, ast.Name) and name not in node.targets]
+            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
+            if len(names) == len(node.targets) and all(name in passed for name in held if name.id in names):
+                found.update(ast.walk(node.value))
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setattr":
+            if [ast.unparse(part) for part in node.args[:2]] == ["builtins", "'__import__'"]:
+                found.update((node, *node.args[:2]))
+    if found:
+        found.update(node for node in nodes if isinstance(node, ast.alias) and node.name == "builtins")
+    return found
+
+
 def dynamic_importer(text: str) -> bool:
     if "__import__" not in text:
         return False
+    tree = ast.parse(text)
+    wrapped = handing_on(tree)
     return any(
         isinstance(node, ast.Name)
         and node.id in {"__import__", "builtins", "__builtins__"}
@@ -128,7 +166,8 @@ def dynamic_importer(text: str) -> bool:
             isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
             for part in unmatched(node)
         )
-        for node in unmatched(ast.parse(text))
+        for node in unmatched(tree)
+        if node not in wrapped
     )
 
 
@@ -307,6 +346,13 @@ class DepInputs:
             if original in os.supports_follow_symlinks:
                 supported = os.supports_follow_symlinks | {recorded}
                 self.metadata_patches.setattr(os, "supports_follow_symlinks", supported)
+        opened = partial(self.opening, os.open)
+        self.metadata_patches.setattr(os, "open", opened)
+        self.metadata_patches.setattr(os, "supports_dir_fd", os.supports_dir_fd | {opened})
+
+    def opening(self, operation: Callable[..., int], *args: Any, **options: Any) -> int:
+        """Open a file as os.open does; its frame tells the audit hook the folder the path starts from."""
+        return operation(*args, **options)
 
     def exists(self, path: str) -> bool:
         try:
@@ -469,7 +515,12 @@ class DepInputs:
 
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
-            self.read(args[0], args[1], sys._getframe(1))
+            path, frame = args[0], sys._getframe(1)
+            if frame.f_code is DepInputs.opening.__code__:
+                with suppress(OSError):
+                    path = placed(path, frame.f_locals["options"].get("dir_fd"))
+                frame = frame.f_back
+            self.read(path, args[1], frame)
         elif event in LISTINGS:
             self.listed(args[0], sys._getframe(1))
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
