@@ -26,7 +26,6 @@ KNOWN_GAPS = {
     "a job composite cannot hold the deadline of .github/actions/await-download",
     "proofs.yml/mutation-plan: output docker is not one the executor returns",
     "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
-    "dev-push.yml/reserve: job key continue-on-error has no carrier",
     "dev-push.yml/short-set: output publish is not one the executor returns",
     "dev-short.yml/tests: step 1: action ./.github/jobs/proofs/focused-tests has no carrier",
     "proofs.yml/tests-leg: step 1: action ./.github/jobs/proofs/focused-tests has no carrier",
