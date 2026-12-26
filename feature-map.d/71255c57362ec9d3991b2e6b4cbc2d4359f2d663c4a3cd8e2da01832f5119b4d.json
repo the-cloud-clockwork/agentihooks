@@ -30,6 +30,7 @@
     "tests/inbox/test_stand_in_mail.py::test_a_notice_for_the_life_of_the_lost_master_stays_with_it",
     "tests/inbox/test_stand_in_mail.py::test_with_no_stand_in_no_item_moves",
     "tests/inbox/test_stand_in_mail.py::test_no_cron_row_changes_while_a_stand_in_acts",
-    "tests/inbox/test_stand_in_mail.py::test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind"
+    "tests/inbox/test_stand_in_mail.py::test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind",
+    "tests/tick/steps/test_stand_in_mail.py::test_stand_in_mail"
   ]
 }
