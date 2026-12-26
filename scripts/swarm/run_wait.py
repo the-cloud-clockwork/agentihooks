@@ -155,7 +155,7 @@ def _record(entry: dict[str, object]) -> None:
 
 def _holds(job: dict[str, Any]) -> bool:
     """Whether a static job of the type proof failed for a new finding, not for a lost runner or a failed download."""
-    steps = job.get("steps") or []
+    steps: list[dict[str, Any]] = job.get("steps") or []
     return any(step.get("name") == HOLD_STEP and step.get("conclusion") == "failure" for step in steps)
 
 
@@ -174,9 +174,10 @@ def _proof_result(
     stands at itself. A finished run is judged by its jobs as GitHub has them now, never by a cached read."""
     fetch = _api if run.get("status") == "completed" else read
     try:
-        jobs = fetch(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller).get("jobs", [])
+        listed: dict[str, Any] = fetch(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller)
     except Unreachable:
         return run, []
+    jobs: list[dict[str, Any]] = listed.get("jobs", [])
     finished = [job for job in jobs if job.get("name") == TYPE_GATE and job.get("status") == "completed"]
     gate = next((job for job in finished if job.get("conclusion") != "skipped"), None)
     if gate is None:
@@ -191,7 +192,7 @@ def _proof_result(
 def _findings(repo: str, held: list[dict[str, Any]], caller: str) -> list[tuple[str, str]]:
     """The file and the text, which names file, line and rule, of each finding the ``held`` static jobs annotated."""
     endpoints = [f"repos/{repo}/check-runs/{job['id']}/annotations?per_page={JOB_PAGE}" for job in held]
-    notes = [note for endpoint in endpoints for note in _api(endpoint, caller)]
+    notes: list[dict[str, Any]] = [note for endpoint in endpoints for note in _api(endpoint, caller)]
     named = [note for note in notes if note.get("annotation_level") == "failure" and note.get("title")]
     return [(note["path"], note["message"][:FINDING_CHARS]) for note in named]
 
@@ -202,7 +203,8 @@ def static_findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]
     if not (named := RUN_URL.fullmatch(target)):
         return "", []
     repo, number = named.groups()
-    jobs = _api(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller)["jobs"]
+    endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
+    jobs: list[dict[str, Any]] = _api(endpoint, caller)["jobs"]
     held = [job for job in jobs if _holds(job)]
     if not held and any(job.get("name") in STATIC_JOBS and job.get("status") != "completed" for job in jobs):
         raise Unfinished(target)
@@ -212,12 +214,13 @@ def static_findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]
 def _held_by(repo: str, held: list[dict[str, Any]], caller: str) -> str:
     if not held:
         return ""
+    texts: list[str] = []
     try:
-        texts = [text for _, text in _findings(repo, held, caller)]
+        texts += [text for _, text in _findings(repo, held, caller)]
     except RateLimited:
         raise
     except (Unreachable, KeyError, TypeError, AttributeError):
-        texts = []
+        pass
     return f"; new findings: {' | '.join(texts)}" if texts else "; its findings could not be read"
 
 
