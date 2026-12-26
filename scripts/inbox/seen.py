@@ -5,7 +5,7 @@ Whichever path shows a write first marks it; the others skip it, so each write r
 
 import contextlib
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from scripts.inbox.store import (
     MOVE_ATTEMPTS,
@@ -72,6 +72,12 @@ class SeenMarks:
 
     def seen(self, name, ref):
         return bool(self.redis.sismember(self.key(NameRegistry(self.redis).resolve(name)), ref))
+
+    def forget(self, name: str, ref: str, worlds: Iterable[str]) -> None:
+        """Drop the mark that name was shown the write, in each hive world that can hold it."""
+        resolved = NameRegistry(self.redis).resolve(name)
+        for world in worlds:
+            self.redis.srem(f"{prefix(world)}:seen:{resolved}", ref)
 
     def seen_many(self, pairs: list[tuple[str, str]]) -> set[tuple[str, str]]:
         if not pairs:
