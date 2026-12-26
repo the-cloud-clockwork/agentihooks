@@ -109,8 +109,10 @@ process per processor, so a node with more of them needs a new reading. A worker
 GiB and so runs up to three lint units at a time. The 254 Semgrep units read live in one hour of 26 December 2026 held
 at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
 measured figure, and a worker runs two of them, or one beside two lint units. The own rules scan starts about one
-process per processor too, so a node with more than 32 needs a new reading. The test count held 1985 MiB at most, over
-only 16 readings, too few for a charge of its own.
+process per processor too, so a node with more than 32 needs a new reading. The test count held 1995 MiB at most in
+about 41 units read over three hours of that day, so its 3 GiB leave a margin of 1077 MiB, about half the measured
+figure as for lint; a charge of 2.5 GiB would only let one lint unit run beside it. Whole worker pods held at most 2958
+MiB resident of their 4096 in the 90 minutes to 19:26 UTC, with two Semgrep units allowed on one.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
@@ -2699,6 +2701,14 @@ printing of the actions. Inside `test_units`, and inside
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
+`settled` asks for each live grade whether it has anything to advance (`Queue.stand`). The pass reads the pending order
+once, under `order`, after it admitted units, and each grade with open units reads the leased jobs. A
+waiting unit stands where the grade left it while it is pending, a started one while it is pending or leased. One in
+neither finished, was lost or is gone, so its grade is read and advanced. A unit leased and finished between the two
+reads moves its grade in the next pass. A record lost while its unit
+still waits or runs changes neither read, so `order` also reads the state of the next `queue.CHECKED` (200) of those
+units each pass (`Queue.places`) and moves the grade of one that has none.
+
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
 on the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
 waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes
@@ -3731,7 +3741,8 @@ group or plant head joins nothing, since it picks units by the files they hold. 
 beside its tests, measured on 111 units of 26 December 2026 ([issue
 17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
 tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
-many files are missing from them.
+many files are missing from them. Leave out the test names shaped like a credential, which `tests/test_shards.py`
+refuses in a stored file.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
@@ -5006,6 +5017,12 @@ What those facts mean in a tree is worked out on every walk. A line that cannot 
 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
 (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+
+Keying the tests of a head reads the hashes of the functions, the class names and the imports of every source file the
+manifest names (`scripts.ci_lab.sources`). The scheduler keeps them the same way, as lines of `sources.facts` in the
+`walks` folder below, under the file's content, the package its imports are resolved in, the code that reads it and the
+Python version. The pass and the child processes beside it share the file, so a head hashes the bytes of every file
+but parses only those whose text no head of the last seven days held.
 
 The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
 facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod
@@ -6395,7 +6412,9 @@ Python, still resolves its real prefix through the interpreter link and runs as 
 `venvs.grade` then takes the venv's own `hooks`, `scripts` and `profiles` out of the view and adds an
 import finder, loaded by a `.pth` file, that looks them up in the graded tree after the import path,
 as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
-copy of the project, imports the graded code and never the copy the worker image was built with. A static
+copy of the project, imports the graded code and never the copy the worker image was built with. The finder answers
+`hooks`, `scripts`, `profiles` and what lies directly under them, the names the editable install's own finder answers, so
+a module missing from a nested package of a partial copy stays missing. A static
 unit runs on such a view too, `venv` in the unit's own folder, which `venvs.graded` makes for the tree the unit grades and
 removes when its gate ends, so a type checker that reads the view's `site-packages` finds no installed copy of
 the project. Mutation units run on the shared venv unchanged. A write that opens an existing file, or creates

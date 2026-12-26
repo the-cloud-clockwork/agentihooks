@@ -121,10 +121,11 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
+from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -778,13 +779,10 @@ def _revision(revisions: Mapping[str, str], run: str) -> int:
     return int(revisions.get(run, 0))
 
 
-def _still(quiet: _Quiet, states: Sequence[str | None], now_ms: int, repo_hold: int) -> bool:
-    """Return whether advancing a grade would change nothing: no open job is gone or finished and none waiting to
-    start is leased, given their states in waiting then started order, and either a moved check run waits out its
-    hold or nothing moved and the grade cannot close."""
+def _still(quiet: _Quiet, now_ms: int, repo_hold: int) -> bool:
+    """Return whether advancing a grade whose open jobs stand where it left them would change nothing: either a moved
+    check run waits out its hold or nothing moved and the grade cannot close."""
     if quiet.required != _frame_required(quiet.tier, quiet.scope):
-        return False
-    if any(state is None or state in FINISHED for state in states) or "leased" in states[: len(quiet.waiting)]:
         return False
     if quiet.moved:
         return not quiet.relayed and now_ms < max(quiet.hold, repo_hold)
@@ -896,10 +894,12 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
+        with pass_times.part("order"):
+            places = self.queue.places()
         with pass_times.part("live"):
             live = sorted(self.client.smembers(LIVE))
         for run in live:
-            actions.extend(self._advance(run, tiers, now_ms))
+            actions.extend(self._advance(run, tiers, places, now_ms))
         return swept + actions
 
     def grade(self, run: str) -> State | None:
@@ -1051,10 +1051,10 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
+    def _settled(self, quiet: _Quiet, places: Places, now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
-        states = self.queue.states([*quiet.waiting, *quiet.started])
-        return _still(quiet, states, now_ms, self.held[quiet.repo])
+        still = _still(quiet, now_ms, self.held[quiet.repo])
+        return still and self.queue.stand(quiet.waiting, quiet.started, places)
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1845,13 +1845,13 @@ class Scheduler:
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], places: Places, now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, places, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
@@ -2434,7 +2434,8 @@ class MirrorExpander:
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
+            with kept_in(self.builds.walks):
+                suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
@@ -2596,7 +2597,7 @@ class MirrorExpander:
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
-        with self._checkout(mirror, reading) as root:
+        with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
             found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
@@ -2635,7 +2636,7 @@ class MirrorExpander:
         mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            with self._checkout(mirror, reading) as root:
+            with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
                 with pass_times.part("manifest search"):
