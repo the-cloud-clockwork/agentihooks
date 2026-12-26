@@ -1107,6 +1107,14 @@ class _LabRecords:
             self.put(key, write.value)
 
 
+def _lab_client(records: _LabRecords) -> Any:
+    """Return a store client over the lab's records in memory."""
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records.put(GATE, ON_RECORDS.encode())
+    return StoreClient(lambda: cast(Any, records))
+
+
 def _lab_queue_reads_changes() -> bool:
     """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
     claimed one, and the whole queue is read again once the connection was lost."""
@@ -1138,11 +1146,9 @@ def _lab_load_reads_changes() -> bool:
     one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
     from scripts.ci_lab import scheduler
     from scripts.ci_lab.units import Priority, Unit
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 
     records, waiting = _LabRecords(), 450
-    records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(lambda: cast(Any, records))
+    client = _lab_client(records)
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
     units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
     names = engine.queue.enqueue(units, "head", {})

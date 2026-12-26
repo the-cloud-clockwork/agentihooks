@@ -8,12 +8,10 @@ from typing import Any, cast
 def ended() -> bool:
     from scripts.ci_lab import merged_retirement, scheduler
     from scripts.ci_lab.units import Priority, Unit
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.swarm import fresh_proof
 
-    records, repo, old = cast(Any, fresh_proof)._LabRecords(), "https://github.com/example/repo", "a" * 40
-    records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(lambda: records)
+    proof, repo, old = cast(Any, fresh_proof), "https://github.com/example/repo", "a" * 40
+    client = proof._lab_client(proof._LabRecords())
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
     units = [Unit(kind, f"{kind}-v1-1", ("tests/a.py",), "") for kind in ("static", "stats", "mutant")]
     names = engine.queue.enqueue(units, old, {})
