@@ -3,6 +3,7 @@
 import json
 import time
 import warnings
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -177,9 +178,14 @@ def test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_s
         assert drained(queue) == ["urgent", "n2"]
 
 
+async def erased(self: Any, sequence: int) -> None:
+    """The delete the hub asked for before: the client's own, which has the server erase the message."""
+    await self._js.delete_msg(self._stream, sequence)
+
+
 def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[dict[str, Any]], list[str]]:
-    """Puts an urgent task before LINE waiting ones on a server that stores on disk: the seconds the hub needs, the
-    deletes it asks for and the line it leaves."""
+    """Puts an urgent task before LINE waiting ones on a server that stores on disk, in a storage block that offers since
+    gone have filled: the seconds the hub needs, the deletes it asks for and the line it leaves."""
     normal = [task(f"n{number:02}") for number in range(LINE)]
     deletes: list[dict[str, Any]] = []
     with nats_server.running(folder / "nats", on_disk=True) as url:
@@ -187,7 +193,11 @@ def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[
         try:
             hub = cast(Bus, bus)
             queue = hub.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
-            assert len(readiness.publish(hub, snapshot(doc(normal)), T0)) == LINE
+            readiness.publish(hub, snapshot(doc(normal[:1])), T0)
+            for number in range(7):
+                gone = readiness.offer(task(f"gone{number}"), snapshot(doc([])), T0)
+                assert queue.offer(replace(gone, data={**gone.data, "pad": "x" * 900_000}))
+            assert len(readiness.publish(hub, snapshot(doc(normal)), T0)) == LINE - 1
             client: Any = cast(Any, bus)._nc
             request = client.request
 
@@ -217,24 +227,17 @@ def test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one(
     assert line == in_order
     assert [asked.get("no_erase") for asked in deletes] == [True] * LINE, f"{LINE} offers rebuilt in {after:.3f} s"
     assert after < REBUILD_S
-
-    async def erased(self: Any, sequence: int) -> None:
-        await self._js.delete_msg(self._stream, sequence)
-
     monkeypatch.setattr(nats.NatsWorkQueue, "_delete", erased)
     (tmp_path / "before").mkdir()
     before, deletes, line = rebuilt(tmp_path / "before", monkeypatch)
     assert line == in_order
     assert [asked.get("no_erase") for asked in deletes] == [None] * LINE
+    assert after < before
     warnings.warn(f"{LINE} offers rebuilt in {before:.3f} s before and {after:.3f} s after", stacklevel=1)
 
 
 def test_the_registered_check_fails_once_a_removed_offer_is_erased(monkeypatch: pytest.MonkeyPatch) -> None:
     assert fresh_proof.CHECKS["offer-removed-unerased"] is offer_removed_unerased.marked
     assert offer_removed_unerased.marked()
-
-    async def erased(self: Any, sequence: int) -> None:
-        await self._js.delete_msg(self._stream, sequence)
-
     monkeypatch.setattr(nats.NatsWorkQueue, "_delete", erased)
     assert not offer_removed_unerased.marked()

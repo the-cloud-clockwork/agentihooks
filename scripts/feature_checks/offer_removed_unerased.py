@@ -25,7 +25,8 @@ def marked() -> bool:
         data={"lane": "eng"},
     )
     state = {"messages": 1, "bytes": 1, "first_seq": 7, "last_seq": 7, "consumer_count": 1}
-    stored = {"subject": "work", "seq": 7, "data": base64.b64encode(offer.encode()).decode()}
+    data = base64.b64encode(offer.encode()).decode()
+    stored = {"subject": "work", "seq": 7, "data": data, "time": "2026-01-01T00:00:00Z"}
     answers: dict[str, dict[str, Any]] = {
         "STREAM.INFO": {"config": {"name": "line"}, "state": state},
         "STREAM.MSG.GET": {"message": stored},
