@@ -154,11 +154,42 @@ At 98% of the week the quota policy hands the master's seat off, and the success
 runs the same chain on the next slot with room. The five hour window never moves a
 seat.
 
-Each claim takes an epoch above the one stored in OpenBao. With `--openbao`, and
-at each master launch and Stop where `OPENBAO_URL` and `OPENBAO_TOKEN` are set,
-the latest grant native Claude saved is copied to that slot's record with its
-owner epoch, never replacing a newer copy; a launch whose home has no login
-restores it from there.
+### One login in OpenBao
+
+The record of a slot in OpenBao is the login of that slot for every machine. Two
+logins are ordered by their own dates: the end date of the sign in first, which
+only a new sign in moves, then the end of the access, which each renewal moves.
+The holder epoch of a claim is kept in the record for the provenance file and
+orders nothing: a newer login of any machine is published, and an older login
+never replaces a newer one, in the record or in a slot folder, forced or not.
+
+The record names its `renewer`, the machine that published the login. That
+machine holds the login whole. Every other machine holds it without the renewal
+key, so its Claude Code cannot renew, cannot be refused and cannot empty the
+login file; a record that names no renewer is restored whole.
+
+With `OPENBAO_URL` and `OPENBAO_TOKEN` set, a slot and its record are brought to
+one login at each master launch, at each Stop of a session on the slot, and by:
+
+```bash
+agentihooks claude login --master --sync --slot 1 --read
+agentihooks claude login --master --sync --slot 1
+```
+
+The sync publishes a newer local login that carries its renewal key, or takes
+the stored one this machine should hold, also while masters and slaves hold the
+slot: the file is replaced in one step and a running session reads it again.
+`--read` changes nothing. Each prints one line with the way, `publish`, `take`
+or `current`, and for the slot here and for the record a short digest of the
+access key and the time that access ends, never a key:
+
+```text
+master login slot 1 (operatoratexample_com): publish, read only; here 3f9a1c0b77d2 access ends 2026-12-26T22:58:08Z; stored 914479f125bb access ends 2026-12-26T15:03:06Z
+```
+
+Exit 1 with the way `not published` means the record could not be written.
+Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
+login file on the machine is left alone; a launch restores it from the record.
 
 ### Warning before a login ends
 
