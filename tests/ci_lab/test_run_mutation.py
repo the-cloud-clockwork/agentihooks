@@ -1,4 +1,5 @@
 import contextlib
+import gc
 import json
 import os
 import shutil
@@ -496,9 +497,11 @@ def test_a_trace_child_leaves_this_process_as_it_was() -> None:
 
     def trace(_: list[str]) -> list[dict[str, Any]]:
         seen.append(1)
-        return [{"status": 0, "pid": os.getpid(), "seen": len(seen)}]
+        return [{"status": 0, "pid": os.getpid(), "seen": len(seen), "frozen": gc.get_freeze_count()}]
 
+    frozen = gc.get_freeze_count()
     [(_, [answer])] = run_mutation.side_by_side(trace, [["tests/test_a.py"]])
+    assert answer["frozen"] > frozen == gc.get_freeze_count()
     assert (answer["seen"], seen) == (1, [])
     assert answer["pid"] != os.getpid()
 

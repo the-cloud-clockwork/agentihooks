@@ -260,13 +260,14 @@ def collect(tree: Path, options: Sequence[str], chosen: list[str]) -> list[dict[
 
 def begin(trace: Callable[[], list[dict[str, Any]]]) -> tuple[int, IO[str]]:
     """Trace in a forked child, so a batch meets no module another batch imported, and return the child's pid with the
-    file its answer goes to."""
+    file its answer goes to. The child's collector skips what the parent held, or it would copy all that memory."""
     sys.stdout.flush()
     sys.stderr.flush()
     answer = TemporaryFile("w+")
 
     def answered() -> int:
         """Write what trace answers for the parent."""
+        freeze()
         json.dump(trace(), answer)
         answer.flush()
         return 0
