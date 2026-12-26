@@ -788,6 +788,24 @@ def test_a_plan_without_a_record_prints_the_steps_it_took_and_no_limit_where_the
     ]
 
 
+@pytest.mark.feature("test-planner-names-its-seconds")
+def test_a_record_that_cannot_be_unpacked_counts_its_seconds_as_unpacking(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(data: bytes) -> dict[str, Any]:
+        raise ci_test_plan.UnusableRecord("broken")
+
+    taking = _driven_clock(monkeypatch)
+    _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
+    monkeypatch.setattr(ci_test_plan, "_manifest", taking(6, broken))
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    out = tmp_path / "reused-tests.json"
+    assert ci_test_plan.main(["--repository", REPOSITORY, "--head", HEAD, "--before", LATER, "--out", str(out)]) == 0
+    lines = capsys.readouterr().err.splitlines()
+    assert "The test planner spent 6.0 s to unpack the record" in lines
+    assert "The test planner spent 0.0 s to end the search" in lines
+
+
 def test_a_search_for_a_record_outside_the_planner_prints_no_seconds(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
