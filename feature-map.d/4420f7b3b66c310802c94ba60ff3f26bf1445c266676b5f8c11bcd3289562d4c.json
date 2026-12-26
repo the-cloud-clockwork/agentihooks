@@ -2,8 +2,8 @@
   "id": "gate-statistics-leave-runners-to-dev-pushes",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
-  "behaviour": "The mutation statistics parts of a gate run at most twelve at a time, so a push to dev finds runners for its short checks while a gate runs.",
-  "seam": "the mutation-stats job of .github/workflows/test.yml",
+  "behaviour": "The statistics parts of the mutation run take at most twelve runners at a time, so a push to dev finds runners for its short checks while it goes on.",
+  "seam": "the gate-mutation-stats job of .github/workflows/proofs.yml",
   "tests": [
     "tests/contracts/ci_tiers/test_dev_push.py::test_the_gates_statistics_parts_take_at_most_twelve_runners_at_once"
   ]

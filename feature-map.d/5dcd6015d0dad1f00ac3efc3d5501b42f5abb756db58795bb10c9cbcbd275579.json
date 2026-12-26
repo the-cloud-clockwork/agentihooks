@@ -10,7 +10,7 @@
     "tests/test_ci_gate_dispatch.py::test_the_next_mutation_run_covers_the_commits_no_run_took",
     "tests/test_ci_gate_dispatch.py::test_a_last_mutation_run_outside_the_history_leaves_the_base_of_the_gate",
     "tests/test_ci_mutation_kept.py::test_a_mutation_run_of_its_own_on_dev_hands_its_rows_on",
-    "tests/contracts/ci_tiers/test_workflow.py::test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free",
+    "tests/contracts/ci_tiers/test_workflow.py::test_the_stages_of_the_mutation_run_wait_only_on_each_other_and_leave_runners_free",
     "tests/contracts/ci_tiers/test_workflow.py::test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_chosen",
     "tests/contracts/ci_tiers/test_workflow.py::test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade",
     "tests/contracts/ci_tiers/test_workflow.py::test_the_closing_mutation_job_runs_and_says_not_graded_when_the_statistics_did_not_end",

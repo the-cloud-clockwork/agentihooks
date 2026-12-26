@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from scripts import ci_test_plan
 from scripts.ci_mutation import kept, measured, merge, plan, runner
 from scripts.ci_mutation.regrade import regrade
 from scripts.ci_mutation.stats import SharedStats
+from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 
@@ -712,16 +712,12 @@ def test_a_run_without_the_switch_keeps_nothing_and_plans_every_file(
     assert not (tmp_path / "merged/kept.json").exists()
 
 
-def jobs() -> dict[str, Any]:
-    return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-
-
 DEV_GATE = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
 def test_only_the_gate_on_dev_plans_with_kept_results() -> None:
-    steps = {step.get("name"): step for step in jobs()["mutation-plan"]["steps"]}
+    steps = {step.get("name"): step for step in mutation_run.jobs()["mutation-plan"]["steps"]}
     assert steps["Size mutation shards from stored timings"]["env"]["MUTATION_KEPT"] == f"${{{{ {DEV_GATE} }}}}"
     assert ".mutation-kept.json" in steps["Upload planned mutation test selection"]["with"]["path"].split()
 
@@ -735,7 +731,7 @@ def test_only_the_gate_on_dev_plans_with_kept_results() -> None:
     ],
 )
 def test_a_red_gate_uploads_the_kept_files(job: str, before: str, path: str) -> None:
-    steps = {step.get("name"): step for step in jobs()[job]["steps"]}
+    steps = {step.get("name"): step for step in mutation_run.jobs()[job]["steps"]}
     upload = steps["Upload the graded files for the next gate"]
     names = list(steps)
     assert names.index(before) < names.index(upload["name"])

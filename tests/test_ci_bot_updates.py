@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import mutation_run
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -139,7 +141,7 @@ MEASURED = (
 @pytest.mark.feature("gate-mutation-splits-on-measured-durations")
 @pytest.mark.parametrize("name", ["mutation-plan", "mutation-shard"])
 def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(name: str) -> None:
-    steps = _workflow("test.yml")["jobs"][name]["steps"]
+    steps = mutation_run.jobs()[name]["steps"]
     names = [step.get("name") for step in steps]
     restore = steps[names.index("Restore latest dev durations")]
     adopt = steps[names.index("Adopt latest dev durations")]
@@ -159,7 +161,7 @@ def test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record(
 
 @pytest.mark.feature("gate-mutation-splits-on-measured-durations")
 def test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched() -> None:
-    jobs = _workflow("test.yml")["jobs"]
+    jobs = mutation_run.jobs()
     plan = jobs["mutation-plan"]["steps"]
     lookup = next(step for step in plan if step.get("name") == "Restore latest dev durations")
     assert lookup["id"] == "durations"

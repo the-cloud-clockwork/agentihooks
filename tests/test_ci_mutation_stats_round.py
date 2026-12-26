@@ -10,7 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import yaml
+
+from tests import mutation_run
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,7 +34,7 @@ def test_tests_that_run_the_docker_cli_directly_or_through_a_helper_need_docker(
 def test_mutation_stats_takes_the_docker_pool_when_the_plan_selects_docker_tests() -> None:
     from tests.test_ci_anton_runners import event, resolve
 
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     assert jobs["mutation-plan"]["outputs"]["docker"] == "${{ steps.plan.outputs.docker }}"
     runs_on = jobs["mutation-stats"]["runs-on"]
     trusted = event("workflow_dispatch", ref="refs/heads/dev")

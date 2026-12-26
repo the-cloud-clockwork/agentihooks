@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import mutation_run
 from tests.test_ci_hosted_lanes import _resolve
 
 pytestmark = pytest.mark.unit
@@ -33,13 +34,6 @@ PULL_REQUEST = (
         "semgrep",
         "sonar",
         "sonar-prepare",
-        "mutation-plan",
-        "mutation-stats",
-        "mutation-refine",
-        "mutation-probe",
-        "mutation-replan",
-        "mutation-shard",
-        "mutation",
         "writer-lock",
         "lab-verdict",
         "lab-authority",
@@ -47,8 +41,7 @@ PULL_REQUEST = (
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
 SELECTED = PULL_REQUEST - {"unit", "shard-check"} | {"unit-selected"}
-MUTATION = {name for name in PULL_REQUEST if name.startswith("mutation")} | {"mutation-stats-seed"}
-PROMOTION = (PULL_REQUEST - {"sonar-prepare"} - MUTATION) | {
+PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "split",
     "admission",
     "type-gate",
@@ -110,6 +103,7 @@ def enabled(
                         )
                     ),
                 ),
+                "inputs": SimpleNamespace(proof="mutation-gate"),
                 "contains": lambda values, value: value in values,
                 "results": [need.result for need in needs.values()],
                 "needs": needs,
@@ -122,11 +116,21 @@ def enabled(
     )
 
 
-def jobs_for(
-    event: str, base_ref: str = "dev", scope: str = "full", collected: str = "false", authoritative: str = ""
-) -> set[str]:
+def jobs_for(event: str, base_ref: str = "dev", scope: str = "full", authoritative: str = "") -> set[str]:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    completed = {}
+    return started(jobs, event, base_ref, scope, authoritative=authoritative)
+
+
+def started(
+    jobs: dict[str, Any],
+    event: str,
+    base_ref: str = "dev",
+    scope: str = "full",
+    collected: str = "false",
+    authoritative: str = "",
+) -> set[str]:
+    """Return the jobs that run for the event when every job that starts ends green."""
+    completed: dict[str, SimpleNamespace] = {}
     pending = dict(jobs)
     while pending:
         ready = False
@@ -179,9 +183,12 @@ def test_each_event_runs_only_its_tier_jobs(event: str, expected: set[str]) -> N
     assert jobs_for(event) == expected
 
 
+@pytest.mark.feature("one-mutation-run")
 def test_a_plan_that_collected_the_stats_skips_the_stats_and_refine_jobs() -> None:
-    expected = (PULL_REQUEST | _planned_jobs("pull_request")) - {"mutation-stats", "mutation-refine"}
-    assert jobs_for("pull_request", collected="true") == expected
+    jobs = mutation_run.jobs()
+    assert started(jobs, "workflow_dispatch") == set(mutation_run.JOBS)
+    collected = started(jobs, "workflow_dispatch", collected="true")
+    assert collected == set(mutation_run.JOBS) - {"mutation-stats", "mutation-refine"}
 
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
@@ -226,7 +233,6 @@ LAB_GATES = (
     "unit",
     "shard-check",
     "sonar",
-    "mutation",
 )
 
 
@@ -253,51 +259,30 @@ def test_every_lab_gate_needs_the_quick_authority_job_and_reads_its_authority() 
 
 
 def test_main_pull_requests_keep_their_nonmutation_checks() -> None:
-    expected = PULL_REQUEST | _planned_jobs("pull_request")
-    assert jobs_for("pull_request", "main") == expected - {
-        "mutation-plan",
-        "mutation-stats",
-        "mutation-refine",
-        "mutation-probe",
-        "mutation-replan",
-        "mutation-shard",
-        "mutation",
-    }
-
-
-TAKEN = {"mutation": "gate-mutation", "mutation-stats": "gate-mutation-stats"}
-
-
-def _beside() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """The mutation jobs of the gate, those of Proofs under the names of the gate, and the whole Proofs workflow."""
-    folder = ROOT / ".github/workflows"
-    jobs = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
-    gate = {name: job for name, job in jobs.items() if name in MUTATION}
-    text = (folder / "proofs.yml").read_text()
-    renamed = yaml.safe_load(text.replace("needs.gate-mutation", "needs.mutation"))["jobs"]
-    return gate, {name: renamed[TAKEN.get(name, name)] for name in gate}, yaml.safe_load(text)
+    assert jobs_for("pull_request", "main") == PULL_REQUEST | _planned_jobs("pull_request")
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
-def test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free() -> None:
-    gate, beside, _ = _beside()
-    assert len(beside) == 8
-    outside = {"needs", "if", "strategy"}
-    for name, job in beside.items():
-        assert {key: value for key, value in job.items() if key not in outside} == {
-            key: value for key, value in gate[name].items() if key not in outside
-        }
-        needed = gate[name].get("needs", [])
-        kept = {TAKEN.get(need, need) for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
-        assert set(job.get("needs", [])) == (set() if name == "mutation-stats-seed" else kept)
-        strategy = {key: value for key, value in job.get("strategy", {}).items() if key != "max-parallel"}
-        assert strategy.items() <= gate[name].get("strategy", {}).items()
-    assert beside["mutation-shard"]["strategy"]["max-parallel"] == 8
+def test_the_stages_of_the_mutation_run_wait_only_on_each_other_and_leave_runners_free() -> None:
+    jobs = mutation_run.jobs()
+    stages = ("mutation-plan", "mutation-stats", "mutation-refine", "mutation-probe", "mutation-replan")
+    assert {name: job["needs"] for name, job in jobs.items()} == {
+        "mutation-stats-seed": [],
+        "mutation-plan": [],
+        "mutation-stats": ["mutation-plan"],
+        "mutation-refine": ["mutation-plan", "mutation-stats"],
+        "mutation-probe": ["mutation-plan", "mutation-refine"],
+        "mutation-replan": ["mutation-refine", "mutation-probe"],
+        "mutation-shard": [*stages],
+        "mutation": [*stages, "mutation-shard"],
+    }
+    assert jobs["mutation-shard"]["strategy"]["max-parallel"] == 8
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
 def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_chosen() -> None:
-    _, beside, proofs = _beside()
+    proofs = mutation_run.workflow()
+    beside = proofs["jobs"]
     assert proofs["concurrency"]["group"] == "${{ format('focused-proof-{0}', github.run_id) }}"
     assert not [name for name, job in beside.items() if "concurrency" in job]
     roots = {name: job["if"] for name, job in beside.items() if not job.get("needs")}
@@ -317,9 +302,8 @@ def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_c
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
 def test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade() -> None:
-    assert len(MUTATION) == 8
-    assert not MUTATION & jobs_for("workflow_dispatch")
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    assert [name for name in jobs if name.startswith("mutation")] == ["mutation-start"]
     start = jobs["mutation-start"]
     assert set(start["needs"]) == {"admission", "gate-required", "promote"}
     for grade in ("success", "failure", "cancelled", "skipped"):
@@ -344,8 +328,7 @@ def test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_g
 def test_the_closing_mutation_job_runs_and_says_not_graded_when_the_statistics_did_not_end(
     stats: str, collected: str
 ) -> None:
-    _, beside, _ = _beside()
-    closing = beside["mutation"]
+    closing = mutation_run.jobs()["mutation"]
     outputs = SimpleNamespace(shards="[0, 1]", stats_parts="[0, 1]", collected=collected, forwarded="false")
     needs = {
         "mutation-plan": SimpleNamespace(result="success", outputs=outputs),
