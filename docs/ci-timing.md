@@ -2363,6 +2363,20 @@ A shard listed with `success` stalled once and recovered; one listed with `failu
 | A checkout step runs for minutes with no abort | the low speed settings were removed from that step | restore the `env` block; `tests/test_ci_workflow.py` fails without it |
 | A checkout fails within seconds on both attempts | the error is not a stall: a bad ref, permissions or a missing commit | read the first error in the step log; a retry does not fix it |
 
+## Stalled downloads on every runner
+
+The runner image of the home runner sets carries the same limit for every job, in its system git settings: `http.lowSpeedLimit` 1000 and `http.lowSpeedTime` 60, set in `k8s/charts/arc-runners/Dockerfile` of antoncore. Any git download that stays under 1000 bytes a second for 60 seconds ends there, with no `env` block in the step. The `env` blocks described here win over the image and hold the same values. Jobs on GitHub's own machines have only their `env` block.
+
+`actions/checkout` tries a fetch three times but its `git checkout` once. The git script of the image, `checkout-git.sh`, runs that checkout command once more when it fails, so a clone without file contents recovers too.
+
+The reason is run [51843890460](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51843890460) of 25 December 2026: the fetch of `mutation-plan`, with no limit, sat silent for 795 seconds until the server ended it with `curl 92`, and the second try took 59 seconds. In run [51849467763](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849467763) the same fetch with the limit moved slowly for 884 seconds and was not cut.
+
+`tests/ci_checkout_stall_probe.py` runs the installed action with no limit in its environment against a local server that stalls once in the fetch, stalls once in the late file download, or sends 2000 bytes a second for over 75 seconds. It needs a runner:
+
+```bash
+gh workflow run proofs.yml --ref dev -f proof=tests -f tests=tests/ci_checkout_stall_probe.py
+```
+
 ## Protected provenance checkout
 
 On `pull_request` and `merge_group` events the first step of the Tests workflow's `select` job checks out the protected base commit into `provenance-grader`, so the grader that judges the pull request comes from the protected branch, never from the head under test. The step keeps full provenance history and never stores the token in the checkout:
