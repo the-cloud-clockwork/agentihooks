@@ -1,0 +1,16 @@
+{
+  "id": "hive-spoke-leaves-offers-in-expert-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-kept-slot-offers-not-taken",
+  "behaviour": "When the hub refuses an offer because a running hold keeps the last measured room of the hive for a waiting expert, it marks that on the hive record, and its 40 second count renews or clears the mark by the same measured room without starting a hold. A lane spoke takes no offer while the mark is fresh and an expert still waits, with or without a max agents, so the offer stays on the queue for a hive that has room. A mark that cannot be written changes no answer of the hub.",
+  "seam": "Spoke._room before the take, over a scoped memory bus with the hub admission",
+  "tests": [
+    "tests/hive/test_hive_cap.py::test_a_hive_whose_last_measured_room_is_kept_for_an_expert_leaves_the_offer_to_a_hive_with_room",
+    "tests/hive/test_hive_cap.py::test_a_hive_takes_offers_again_once_the_hub_counts_room_beside_the_waiting_expert",
+    "tests/hive/test_hive_cap.py::test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends",
+    "tests/hive/test_hive_cap.py::test_the_count_of_the_expert_room_starts_no_hold",
+    "tests/hive/test_hive_cap.py::test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room",
+    "tests/hive/test_hive_cap.py::test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated",
+    "tests/hive/test_hive_cap.py::test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses"
+  ]
+}
