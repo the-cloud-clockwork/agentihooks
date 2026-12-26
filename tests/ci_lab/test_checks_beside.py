@@ -11,7 +11,7 @@ from scripts.ci_lab import inbox as intake
 from scripts.ci_lab.inbox import BusInbox
 from scripts.ci_lab.webhooks import GATE_JOB, HeadEvent, envelope
 from scripts.storage.errors import StoreSilent
-from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Delivery, Run, plan, unit
+from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, Delivery, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 from tests.ci_lab.test_scheduler_intake import Pages, head
 from tests.ci_lab.test_scheduler_shadow import completed_check, read_name
@@ -44,8 +44,8 @@ def checks(count: int) -> list[Delivery]:
 
 @pytest.mark.feature("lab-completed-checks-beside-the-pass")
 def test_a_new_commit_behind_slow_check_records_is_taken_in_and_graded_once(lab: Callable[..., Run]) -> None:
-    run, recorder = lab({HEAD_A: plan({"lint": (unit(1),)})}), Recorder()
-    event = HeadEvent("push", REPO, HEAD_A, BASE, ACTOR, "pushed")
+    run, recorder = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}), Recorder()
+    event = HeadEvent("pull_request", REPO, HEAD_A, BASE, ACTOR, "synchronize")
     before, pushed = checks(3), Delivery(envelope(event))
     inbox = BusInbox(Pages([*before, pushed]), observe=recorder, beside=True)
     run.engine.ports = replace(run.engine.ports, inbox=inbox)
@@ -114,7 +114,9 @@ def test_a_check_whose_record_fails_stays_unacknowledged_and_the_next_one_is_rec
         settle(inbox)
     assert (first.acked, first.termed, second.acked) == (False, False, True)
     assert seen == ["failed", "job 1"]
-    assert [line.getMessage() for line in caplog.records] == ["lab check 0 is not recorded: StoreSilent: no answer"]
+    assert [line.getMessage() for line in caplog.records if line.name == intake.LOGGER_NAME] == [
+        "lab check 0 is not recorded: StoreSilent: no answer"
+    ]
 
 
 @pytest.mark.feature("lab-completed-checks-beside-the-pass")
@@ -140,20 +142,9 @@ def test_an_inbox_not_set_beside_records_in_the_pass() -> None:
 
 @pytest.mark.feature("lab-completed-checks-beside-the-pass")
 def test_the_observer_takes_one_check_at_a_time_while_the_pass_reads_a_gate_check() -> None:
-    entered, overlapped, busy = threading.Event(), threading.Event(), threading.Lock()
-
-    def record(check: Mapping[str, Any]) -> None:
-        if not busy.acquire(blocking=False):
-            overlapped.set()
-            return
-        entered.set()
-        overlapped.wait(0.2)
-        busy.release()
-
-    inbox = BusInbox(Pages([*checks(1)]), observe=record, beside=True)
-    assert inbox.heads() == []
-    assert entered.wait(WAIT_S)
-    inbox.consumer = Pages([Delivery(completed_check(GATE_JOB, "success"))])
+    held: list[tuple[str, bool]] = []
+    inbox = BusInbox(Pages([Delivery(completed_check(GATE_JOB, "success")), *checks(1)]), beside=True)
+    inbox.observe = lambda check: held.append((read_name(check), inbox.observing.locked()))
     assert len(inbox.heads()) == 1
     settle(inbox)
-    assert not overlapped.is_set()
+    assert sorted(held) == [("job 0", True), (GATE_JOB, True)]
