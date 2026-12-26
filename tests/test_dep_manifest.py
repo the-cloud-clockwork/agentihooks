@@ -415,6 +415,7 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
         "commit": "fixture",
         "environment": "py3.12-fixture",
         "units": ["hooks/sample.py::double", "hooks/sample.py::increment"],
+        "loading": [],
         "tests": {
             first: {"units": [0], "files": ["docs/input.json"], "escapes": False},
             second: {"units": [1], "files": ["docs/input.json"], "escapes": False},

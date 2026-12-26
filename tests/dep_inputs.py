@@ -7,6 +7,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import linecache
 import os
 import stat
 import sys
@@ -14,6 +15,8 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from functools import cache
+from itertools import islice
 from pathlib import Path
 from types import FrameType
 
@@ -64,17 +67,33 @@ def extending(frame: FrameType | None) -> bool:
     return frame is not None and frame.f_code.co_name == "extend_path" and frame.f_code.co_filename.endswith(PKGUTIL)
 
 
+@cache
+def calls(filename: str) -> dict[tuple[int | None, ...], ast.Call]:
+    """Each call written in a file, by the position the interpreter reports while it runs."""
+    try:
+        tree = ast.parse("".join(linecache.getlines(filename)))
+    except (SyntaxError, ValueError):
+        return {}
+    return {
+        (node.lineno, node.end_lineno, node.col_offset, node.end_col_offset): node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+    }
+
+
 def spelled(name: object, frame: FrameType) -> bool:
-    """Whether the code that asks for a module holds its name as written text, alone or before a further name."""
-    pending: list[object] = list(frame.f_code.co_consts)
-    while pending:
-        constant = pending.pop()
-        if isinstance(constant, (tuple, frozenset)):
-            pending.extend(constant)
-        elif isinstance(constant, str) and isinstance(name, str):
-            if constant == name or constant.startswith((f"{name}.", f"{name}:")):
-                return True
-    return False
+    """Whether the call that runs in the frame has the asked name as a written argument, alone or before a further
+    name. A call that cannot be found counts as computed."""
+    position = next(islice(frame.f_code.co_positions(), frame.f_lasti // 2, None), ())
+    call = calls(frame.f_code.co_filename).get(position)
+    if call is None or not isinstance(name, str):
+        return False
+    written = [
+        value.value
+        for value in (*call.args, *(keyword.value for keyword in call.keywords))
+        if isinstance(value, ast.Constant) and isinstance(value.value, str)
+    ]
+    return any(text == name or text.startswith((f"{name}.", f"{name}:")) for text in written)
 
 
 def unmatched(tree: ast.AST) -> Iterator[ast.AST]:

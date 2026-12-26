@@ -22,7 +22,7 @@ from scripts import dep_manifest
 TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
-Function = ast.FunctionDef | ast.AsyncFunctionDef
+NO_NAME: frozenset[str] = frozenset()
 
 
 class Statement(NamedTuple):
@@ -51,7 +51,7 @@ def _bound(node: ast.AST) -> set[str]:
                 root = root.value
             if isinstance(root, ast.Name):
                 found.add(root.id)
-        elif isinstance(part, (Function, ast.ClassDef)):
+        elif isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             found.add(part.name)
         elif isinstance(part, ast.alias):
             found.add((part.asname or part.name).split(".")[0])
@@ -60,7 +60,7 @@ def _bound(node: ast.AST) -> set[str]:
 
 @cache
 def read(text: str) -> Module:
-    lines = text.splitlines()
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     statements: list[Statement] = []
     functions: dict[str, frozenset[str]] = {}
 
@@ -68,18 +68,18 @@ def read(text: str) -> Module:
         return "\n".join(lines[first - 1 : last])
 
     def visit(node: ast.stmt, prefix: str, owner: str) -> None:
-        first = min([node.lineno, *(mark.lineno for mark in getattr(node, "decorator_list", ()))])
         if isinstance(node, (ast.Import, ast.ImportFrom)):
-            module = getattr(node, "module", None) or ""
+            origin = f"{node.level} {node.module or ''}" if isinstance(node, ast.ImportFrom) else "0"
             for alias in node.names:
                 name = owner or (alias.asname or alias.name).split(".")[0]
-                text = f"{getattr(node, 'level', 0)} {module} {alias.name} {alias.asname or ''}"
+                text = f"{origin} {alias.name} {alias.asname or ''}"
                 statements.append(Statement(frozenset({name}), text, _words(text)))
             return
-        if isinstance(node, (Function, ast.ClassDef)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            first = min([node.lineno, *(mark.lineno for mark in node.decorator_list)])
             head = source(first, max(node.lineno, node.body[0].lineno - 1))
             statements.append(Statement(frozenset({owner or node.name}), head, _words(head)))
-            if isinstance(node, Function):
+            if not isinstance(node, ast.ClassDef):
                 name = prefix + node.name
                 functions[name] = functions.get(name, frozenset()) | _words(source(first, node.end_lineno or first))
                 return
@@ -90,7 +90,7 @@ def read(text: str) -> Module:
             isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
         ):
             return
-        text = source(first, node.end_lineno or first)
+        text = source(node.lineno, node.end_lineno or node.lineno)
         statements.append(Statement(frozenset({owner} if owner else _bound(node)), text, _words(text)))
 
     for node in ast.parse(text).body:
@@ -113,8 +113,8 @@ def changed_statements(old: str | None, new: str | None) -> list[Statement]:
     one, other = texts(before), texts(after)
     changed = {binds for binds in one.keys() | other.keys() if one.get(binds) != other.get(binds)}
     names = set[str]().union(*changed)
-    bare = [] if old is None else [found for found in after if not found.binds and frozenset() in changed]
-    return [found for found in before if (found.binds & names if found.binds else frozenset() in changed)] + bare
+    bare = [] if old is None else [found for found in after if not found.binds and NO_NAME in changed]
+    return [found for found in before if (found.binds & names if found.binds else NO_NAME in changed)] + bare
 
 
 def sources(repo: Path, revision: str) -> dict[str, str]:

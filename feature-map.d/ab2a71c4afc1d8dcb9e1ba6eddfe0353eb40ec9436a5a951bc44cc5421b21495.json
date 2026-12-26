@@ -13,6 +13,7 @@
     "tests/ci/test_dep_marks.py::test_a_test_that_reads_outside_the_repository_keeps_its_mark",
     "tests/ci/test_dep_marks.py::test_a_test_that_lists_a_repository_folder_keeps_its_mark",
     "tests/ci/test_dep_marks.py::test_a_failed_look_at_a_file_the_harness_writes_marks_nothing",
-    "tests/ci/test_dep_marks.py::test_a_pattern_that_only_names_the_import_function_marks_nothing"
+    "tests/ci/test_dep_marks.py::test_a_pattern_that_only_names_the_import_function_marks_nothing",
+    "tests/ci/test_dep_marks.py::test_a_name_written_beside_a_computed_load_does_not_hide_its_mark"
   ]
 }

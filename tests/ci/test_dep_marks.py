@@ -89,6 +89,22 @@ def test_each_test_that_loads_a_module_by_a_computed_name_keeps_its_mark(tmp_pat
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_name_written_beside_a_computed_load_does_not_hide_its_mark(tmp_path: Path) -> None:
+    modules = {
+        "target.py": "VALUE = 1\n",
+        "test_sample.py": (
+            "import importlib\nfrom unittest import mock\n"
+            "def loaded(name):\n"
+            "    label = 'target.VALUE'\n"
+            "    return label and importlib.import_module(name)\n"
+            "def test_beside():\n    assert loaded('target')\n"
+            "def test_patched():\n    with mock.patch('target.VALUE', 2):\n        pass\n"
+        ),
+    }
+    assert marks(tmp_path, modules) == {"test_beside": [("importlib", "test_sample.py")], "test_patched": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
 def test_a_computed_load_at_import_marks_the_importers_of_that_module_alone(tmp_path: Path) -> None:
     modules = {
         "target.py": "VALUE = 1\n",
