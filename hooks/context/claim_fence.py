@@ -123,7 +123,7 @@ def count(payload: dict[str, Any]) -> None:
         log.append(os.environ[SWARM], row)
 
 
-def check(payload: dict) -> str | None:
+def check(payload: dict[str, Any]) -> str | None:
     raw = os.environ.get(VARIABLE)
     if not raw or not os.environ.get(SWARM) or payload.get("hook_event_name") == "SessionEnd":
         return None
@@ -140,7 +140,7 @@ def check(payload: dict) -> str | None:
     return REVOKED
 
 
-def enforce(payload: dict) -> None:
+def enforce(payload: dict[str, Any]) -> None:
     from hooks.hook_manager import BlockAction
 
     message = check(payload)
