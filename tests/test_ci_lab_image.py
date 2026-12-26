@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
-from scripts.ci_lab import executors
+from scripts.ci_lab import executors, venvs
 from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
@@ -121,6 +121,15 @@ def test_the_build_context_carries_the_lock_the_digest_names() -> None:
     allowed = (ROOT / "docker/ci-lab/Dockerfile.dockerignore").read_text().splitlines()
     assert allowed[0] == "**"
     assert {"!.github/test-requirements.lock", "!.github/test-excludes.txt", "!pyproject.toml"} <= set(allowed)
+
+
+@pytest.mark.feature("lab-count-base-only-packages")
+def test_the_image_carries_the_script_that_picks_what_only_the_base_needs() -> None:
+    script = ".github/scripts/base-only-deps.sh"
+    assert ("COPY", f"{script} {venvs.BASE_ONLY}") in _instructions()
+    assert f"!{script}" in (ROOT / "docker/ci-lab/Dockerfile.dockerignore").read_text().splitlines()
+    assert script in _workflow()[True]["push"]["paths"]
+    assert f"bash {venvs.BASE_ONLY} " in SMOKE.read_text()
 
 
 def test_the_image_runs_the_lab_worker_as_the_runner_user() -> None:

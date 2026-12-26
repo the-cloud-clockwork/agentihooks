@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import loads, outcomes, scheduler, worktrees
-from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, pull_plan, ref, unit
+from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, Run, pull_plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as _runs
 from tests.ci_lab.test_unbuilt_head import PACKAGES, crashed, summaries
 
@@ -70,7 +70,7 @@ def test_a_refused_head_is_graded_again_once_every_node_holds_its_packages(runs:
     run = start(runs, source)
     first = run.grade(HEAD_A).run
     miss(run, 1001)
-    assert source.asked == [(HEAD_A, "", [HEAD_A])]
+    assert source.asked == [(HEAD_A, "", [HEAD_A, BASE])]
     assert "asked its node cache to load them, try 1 of 2" in summaries(run, HEAD_A)["lint"]
 
     assert wanted(run, "node-1", 1002) == [{"load": f"{HEAD_A}-1", "digest": DIGEST, **TEXTS}]
