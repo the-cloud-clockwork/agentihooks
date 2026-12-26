@@ -18,6 +18,7 @@
 /tests/type-baseline/ @nestorcolt
 /scripts/ci_reuse_job.yml @nestorcolt
 /scripts/ci_gate_summary_steps.yml @nestorcolt
+/scripts/ci_release.sh @nestorcolt
 /scripts/release_changelog.py @nestorcolt
 /scripts/release_changelog_seed.py @nestorcolt
 /scripts/gates/ @nestorcolt
@@ -96,6 +97,7 @@
 /tests/ledger_load/hierarchy_paired.py @nestorcolt
 /tests/ledger_load/shard.py @nestorcolt
 /tests/ledger_load/budget.py @nestorcolt
+/tests/ledger_load/streams.py @nestorcolt
 /tests/ledger_load/load_ratio_history.json @nestorcolt
 /tests/ledger_load/record_pairs.py @nestorcolt
 /tests/test_count_floor.py @nestorcolt

@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE_ROOTS = [".github", "scripts/gates", "scripts/ci_mutation", "mutation-clearances"]
 GATE_FILES = [
     "mutation-cleared.txt",
-    "scripts/ci_release.sh",
     "tests/test_codeowners.py",
     "tests/test_rulesets.py",
     "tests/test_ci_gate_workflow.py",
@@ -18,6 +17,7 @@ GATE_FILES = [
     "deploy/helm/agentihooks-swarm/charts/nats-2.15.4.tgz",
     "deploy/helm/agentihooks-swarm-deps.sha256",
 ]
+SCRIPTS_THAT_DECIDE_OR_PUBLISH_A_RELEASE = ["scripts/ci_release.sh"]
 PLANNED_GATE_FILES = [
     "delivery.yaml",
     ".semgrep/agentihooks-rules.yml",
@@ -78,7 +78,7 @@ def test_every_file_under_a_gate_root_has_a_code_owner(root: str) -> None:
     assert [path for path in files if not owners_of(rules, path)] == []
 
 
-@pytest.mark.parametrize("path", GATE_FILES + _workflow_modules())
+@pytest.mark.parametrize("path", GATE_FILES + SCRIPTS_THAT_DECIDE_OR_PUBLISH_A_RELEASE + _workflow_modules())
 def test_gate_path_has_a_code_owner(path):
     assert (ROOT / path).is_file(), path
     assert _owners(path), f"{path} has no code owner in .github/CODEOWNERS"
