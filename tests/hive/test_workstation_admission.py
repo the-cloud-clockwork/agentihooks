@@ -216,15 +216,20 @@ def test_a_local_spawn_reserves_its_own_machine_and_task_once(setup, monkeypatch
 
 @pytest.mark.parametrize("route", ["subscription", "api"])
 @pytest.mark.parametrize("hive_limit", [1, 8])
-def test_an_explicit_route_master_ignores_worker_caps_but_reserves_resources(setup, monkeypatch, route, hive_limit):
+def test_an_explicit_route_codex_master_ignores_worker_caps_but_reserves_resources(
+    setup, monkeypatch, route, hive_limit
+):
     from scripts.hive import admission
     from scripts.hive.launch import Selection
     from scripts.swarm import local_slots
+    from scripts.swarm.capacity import Account
     from scripts.swarm.profile_choice import ProfileDecision
 
     monkeypatch.setattr(commands, "hive_id", lambda: "workstation")
-    write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=hive_limit)
-    config = setup.store.update(setup.config.slug, local_max_agents=1)
+    slots = [{"harness": "codex", "account": "account", "kind": route}]
+    write_hive(setup, id="workstation", ui="yes", excluded=[], max_agents=hive_limit, slots=slots)
+    config = setup.store.update(setup.config.slug, local_max_agents=1, lanes={"master": {"agent": "codex"}})
+    setup.herdr._quota_accounts = [Account("codex", "account", "room", 0, 80, 80, 6)]
     local_agents(setup, 1)
     setup.herdr._profile_decision.return_value = ProfileDecision("master", "task", "master")
     task = {"id": "master", "hive": "workstation", "route_kind": route}

@@ -455,7 +455,7 @@ def test_a_local_machine_swarm_with_hive_placement_sends_eng_to_a_joined_hive_an
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    write_hive(setup, id="workstation", ui="yes", excluded=[])
+    write_hive(setup, id="workstation", ui="yes", excluded=[], master_login={"claude": "login"})
     config = setup.store.update(setup.config.slug, hive_placement=True)
     deployment = controller.deployment_for(config, {"AGENTIHOOKS_DEPLOYMENT": "local"})
     routed = RoutedRuntime(setup.herdr, RuntimeRouter([]))
@@ -477,7 +477,7 @@ def test_a_master_pinned_to_a_hive_is_placed_there_through_the_hive_runtime(setu
 
     setup.herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     for hive in ("first", "second"):
-        write_hive(setup, id=hive, ui="yes", excluded=[])
+        write_hive(setup, id=hive, ui="yes", excluded=[], master_login={"claude": "login"})
     pinned = {"id": "master", "hive": "second"}
     assert setup.launcher.select(setup.config, "master", {"id": "master"}).hive == "first"
     assert setup.launcher.select(setup.config, "master", pinned).hive == "second"

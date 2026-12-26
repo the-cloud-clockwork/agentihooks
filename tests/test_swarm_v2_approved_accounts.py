@@ -715,7 +715,7 @@ def test_fleet_launch_picker_cannot_restore_a_reserved_account_as_a_fallback(
 
 @pytest.mark.feature("fleet-master-login-reservation")
 @pytest.mark.usefixtures("unavailable_live_masters")
-def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
+def test_fleet_launch_picker_seats_neither_a_worker_nor_a_claude_master_on_the_reserved_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.routing import reservation
@@ -728,7 +728,8 @@ def test_fleet_launch_picker_keeps_the_reserved_account_for_the_master_lane(
         lambda env: (reservation.master_account.MasterAccount("claude", "reserved-key"),),
     )
     routes = approved.HarnessRoutes({"claude": route})
-    assert routes.choose(2, None, None, "claude", "master") == "reserved-key"
+    assert [seat.account for seat in route.seats(2, lane="eng")] == []
+    assert routes.choose(2, None, None, "claude", "master") is None
     assert routes.choose(2, None, None, "claude", "dispatch") is None
 
 
