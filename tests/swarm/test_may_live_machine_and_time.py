@@ -42,7 +42,7 @@ def _admits_then_raises(store: RedisStore, hive: str, error: Exception) -> Any:
 
     def spawn(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
         current = next(agent for agent in store.agents(SLUG) if agent.name == name)
-        store.put_agent(SLUG, replace(current, hive=hive, runtime_target={"host_id": hive}, state="working"))
+        store.start_execution(SLUG, replace(current, hive=hive, runtime_target={"host_id": hive}, state="working"))
         raise error
 
     return spawn

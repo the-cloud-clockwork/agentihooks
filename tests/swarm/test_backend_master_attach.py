@@ -155,7 +155,7 @@ def test_a_backend_launch_drops_a_remote_session_once_a_report_after_the_call_en
 
     def spawn(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
         current = next(a for a in swarm.agents(SLUG) if a.name == name)
-        swarm.put_agent(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        swarm.start_execution(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
         raise StoreSilent("nats did not answer")
 
     monkeypatch.setattr(runtime, "spawn", spawn)
@@ -183,7 +183,7 @@ def test_a_new_master_whose_spawn_opened_a_session_on_another_hive_with_no_repor
 
     def opened(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
         current = next(a for a in store.agents(SLUG) if a.name == name)
-        store.put_agent(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        store.start_execution(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
         raise StoreSilent("nats did not answer")
 
     monkeypatch.setattr(runtime, "spawn", opened)
