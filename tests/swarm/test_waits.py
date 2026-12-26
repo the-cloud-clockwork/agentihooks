@@ -876,6 +876,40 @@ def test_inbox_wait_timeout_and_failure_clear_the_declared_wait(started, monkeyp
     assert held(store) is None
 
 
+@pytest.mark.feature("inbox-wait-tries-again")
+@pytest.mark.parametrize("misses", [1, 100])
+def test_an_inbox_wait_goes_on_after_a_missed_answer_and_names_a_store_silent_to_the_end(
+    started: tuple[RedisStore, Any], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], misses: int
+) -> None:
+    from scripts.inbox import receive
+    from scripts.storage.errors import StoreSilent
+
+    store, _ = started
+    item = InboxStore(store.redis).send("operator", ME, "inspect the result")
+    capsys.readouterr()
+    times, pending_mail = [0.0], InboxStore.pending_mail
+    asked: list[str] = []
+
+    def missing(self: InboxStore, me: str) -> list[Item]:
+        asked.append(me)
+        if len(asked) <= misses:
+            raise StoreSilent("no answer")
+        return pending_mail(self, me)
+
+    monkeypatch.setattr(InboxStore, "pending_mail", missing)
+    monkeypatch.setattr(receive, "monotonic", lambda: times[-1])
+    monkeypatch.setattr(receive, "sleep", lambda seconds: times.append(times[-1] + seconds))
+    if misses == 1:
+        assert run("sw", "--as", ME, "wait", "--inbox") == 0
+        result = json.loads(capsys.readouterr().out)
+        assert ([entry["id"] for entry in result["items"]], result["timed_out"]) == ([item.id], False)
+    else:
+        with pytest.raises(StoreSilent, match="no answer"):
+            run("sw", "--as", ME, "wait", "--inbox")
+        assert capsys.readouterr().out == "" and times[-1] == 60
+    assert held(store) is None
+
+
 @pytest.mark.parametrize(
     "command, action",
     [

@@ -1,0 +1,15 @@
+{
+  "id": "inbox-wait-tries-again",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-inbox-wait-tries-again",
+  "behaviour": "A wait on the inbox goes on when the message server misses an answer in any of its steps: the check for a replaced master, opening the subscription, subscribing and reading the pending mail. It listens again after a pause until its own time is over and gives mail sent meanwhile once. A server still silent at the deadline ends the wait with its own error, never with an empty answer. A replaced master and every other error still end the wait at once.",
+  "seam": "scripts.inbox.receive.receive over the store double, agentihooks swarm SLUG wait --inbox, and fresh_proof.CHECKS",
+  "tests": [
+    "tests/inbox/test_receive.py::test_a_step_the_store_missed_once_is_tried_again_and_its_mail_is_given_once",
+    "tests/inbox/test_receive.py::test_a_store_silent_to_the_end_is_named_at_the_deadline_and_never_read_as_no_mail",
+    "tests/inbox/test_receive.py::test_a_step_that_goes_unanswered_past_the_deadline_is_the_last_try",
+    "tests/inbox/test_receive.py::test_any_other_error_of_a_step_reaches_the_caller_at_once_also_after_a_missed_answer",
+    "tests/inbox/test_wait_retry_check.py::test_the_check_fails_once_a_missed_answer_ends_the_wait_or_reads_as_no_mail",
+    "tests/swarm/test_waits.py::test_an_inbox_wait_goes_on_after_a_missed_answer_and_names_a_store_silent_to_the_end"
+  ]
+}
