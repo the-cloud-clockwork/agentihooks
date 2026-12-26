@@ -1,4 +1,4 @@
-"""Live check that the release tag of the lab worker, worker and swarm images holds the newest published release."""
+"""Live check that the release tag of the lab worker, worker, swarm and hive worker images holds the newest release."""
 
 import http.client
 import re
@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 LATEST = "https://github.com/the-cloud-clockwork/agentihooks/releases/latest"
-IMAGES = tuple(f"ghcr.io/the-cloud-clockwork/agentihooks-{name}" for name in ("ci-lab-worker", "worker", "swarm"))
+NAMES = ("ci-lab-worker", "worker", "swarm", "hive-worker")
+IMAGES = tuple(f"ghcr.io/the-cloud-clockwork/agentihooks-{name}" for name in NAMES)
 TIMEOUT_S = 5
 
 
