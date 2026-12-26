@@ -5,6 +5,7 @@ from collections.abc import Callable
 import pytest
 
 from hooks.context import operator_mode
+from scripts.feature_checks import automated_note
 from scripts.swarm import fresh_proof
 
 CHECK = "automated-note-sent-once"
@@ -24,7 +25,8 @@ def _never(session_id: str) -> str:
 
 @pytest.mark.feature("operator-presence-automated-prompts")
 def test_the_check_passes_on_the_installed_code() -> None:
-    assert fresh_proof.CHECKS[CHECK]() is True
+    assert fresh_proof.CHECKS[CHECK] is automated_note.sent_once
+    assert automated_note.sent_once() is True
 
 
 @pytest.mark.parametrize(
@@ -35,4 +37,4 @@ def test_the_check_fails_when_the_whole_note_repeats_or_stays_away(
     monkeypatch: pytest.MonkeyPatch, name: str, fault: Callable[..., object]
 ) -> None:
     monkeypatch.setattr(operator_mode, name, fault)
-    assert fresh_proof.CHECKS[CHECK]() is False
+    assert automated_note.sent_once() is False
