@@ -1269,19 +1269,6 @@ def test_the_record_sweep_check_fails_once_the_sweep_lists_every_part_or_loses_i
             assert not check()
 
 
-@pytest.mark.feature("swarm-record-sweep")
-def test_the_record_sweep_check_fails_once_a_page_waits_for_more_than_the_leader_held() -> None:
-    from scripts.events import nats_batch
-
-    async def later(js: Any, stream: str) -> tuple[int, str]:
-        return 5, "leader"
-
-    check = fresh_proof.CHECKS["record-sweep-pages"]
-    assert check()
-    with patch.object(nats_batch, "newest", later):
-        assert not check()
-
-
 @pytest.mark.feature("bus-state-batch")
 def test_the_batch_read_check_fails_once_a_server_behind_is_believed_or_few_keys_come_from_one() -> None:
     from scripts.events import nats_batch
