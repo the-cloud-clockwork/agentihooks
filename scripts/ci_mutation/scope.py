@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -244,7 +244,8 @@ def moved_lines(root: Path, comparison: str) -> dict[str, set[int]]:
     return moved
 
 
-def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
+def changes_since(root: Path, base: str, head: str, only: Collection[str] | None = None) -> dict[str, set[int]]:
+    """Map each Python file the gate mutates, or each of only among them, to the lines head changed since it left base."""
     comparison = f"{base}...{head}"
     names = (
         subprocess.check_output(
@@ -270,7 +271,7 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
     changes = {}
     for name in names:
         path = Path(name)
-        if path.suffix != ".py" or not (root / path).is_file():
+        if path.suffix != ".py" or not (root / path).is_file() or (only is not None and name not in only):
             continue
         if bare_tree(blob(root, fork, name)) == bare_tree(blob(root, head, name)):
             continue
@@ -397,9 +398,10 @@ def read_tests(root: Path) -> dict[Path, str]:
 
 
 @contextmanager
-def held_tests(root: Path) -> Generator[None]:
-    """Read root's tests folder once and reuse it, and each selection made from it, until the block ends."""
-    HELD[root] = (read_tests(root), {})
+def held_tests(root: Path, texts: dict[Path, str] | None = None) -> Generator[None]:
+    """Read root's tests folder once, or take the given texts for it, and reuse it, and each selection made from it,
+    until the block ends."""
+    HELD[root] = (read_tests(root) if texts is None else texts, {})
     try:
         yield
     finally:
