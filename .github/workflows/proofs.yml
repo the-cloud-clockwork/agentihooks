@@ -380,6 +380,7 @@ jobs:
         continue-on-error: true
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Python
         continue-on-error: true
         uses: actions/setup-python@v5
@@ -387,15 +388,9 @@ jobs:
           python-version: '3.12'
       - name: Check out dev's grader and the merge base with dev
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
-          base="${compared% *}"
-          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
-          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
       - name: Install vulture
         continue-on-error: true
         run: python -m pip install --constraint .github/ci-tools/lint-tools.lock vulture==2.14
@@ -438,6 +433,7 @@ jobs:
         continue-on-error: true
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Python
         continue-on-error: true
         uses: actions/setup-python@v5
@@ -445,15 +441,9 @@ jobs:
           python-version: '3.12'
       - name: Check out dev's grader and the merge base with dev
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
-          base="${compared% *}"
-          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
-          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
       - name: Install Semgrep
         continue-on-error: true
         env:
