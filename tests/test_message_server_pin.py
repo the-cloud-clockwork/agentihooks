@@ -1,5 +1,6 @@
 import re
 import subprocess
+import tarfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -11,7 +12,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ".github/actions/nats-server/action.yml"
 RELEASE = re.compile(r"^ *NATS_SERVER_RELEASE: v(\d+\.\d+\.\d+)$", re.MULTILINE)
-NAMED = r"nats(-server)?[-: ]v?[0-9]+\.[0-9]+\.[0-9]+"
+NAMED = r"nats(-server)?[-:/_@ ]v?[0-9]+\.[0-9]+\.[0-9]+"
 RECORDS = (":!evidence", ":!changelog.d", ":!CHANGELOG.md", ":!.test_durations*")
 
 
@@ -23,12 +24,12 @@ def _pinned() -> str:
 
 @pytest.mark.feature("message-server-one-version")
 def test_every_tracked_file_names_the_message_server_version_of_the_server_action() -> None:
-    command = ["git", "grep", "-zIoE", NAMED, "--", ".", *RECORDS]
+    command = ["git", "grep", "-zIioE", NAMED, "--", ".", *RECORDS]
     listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
     named: defaultdict[str, set[str]] = defaultdict(set)
     for line in listed.splitlines():
         name, found = line.split("\0", 1)
-        named[name].add(re.split(r"[-: ]v?(?=\d)", found)[-1])
+        named[name].add(re.split(r"[-:/_@ ]v?(?=\d)", found)[-1])
     pinned = _pinned()
     assert {name: found for name, found in named.items() if found != {pinned}} == {}
     assert {"compose.yaml", ".github/input-keys.json", "scripts/packaging/pull-runtime-image.sh"} <= set(named)
@@ -36,8 +37,11 @@ def test_every_tracked_file_names_the_message_server_version_of_the_server_actio
 
 @pytest.mark.feature("message-server-one-version")
 def test_the_bundled_chart_runs_the_message_server_version_of_the_server_action() -> None:
-    chart = yaml.safe_load((ROOT / "deploy/helm/agentihooks-swarm/Chart.yaml").read_text(encoding="utf-8"))
-    assert [one["version"] for one in chart["dependencies"] if one["name"] == "nats"] == [_pinned()]
+    archives = sorted((ROOT / "deploy/helm/agentihooks-swarm/charts").glob("nats-*.tgz"))
+    with tarfile.open(archives[0]) as bundle:
+        chart = bundle.extractfile("nats/Chart.yaml")
+        assert chart is not None
+        assert yaml.safe_load(chart)["appVersion"] == _pinned()
 
 
 @pytest.mark.feature("message-server-one-version")
