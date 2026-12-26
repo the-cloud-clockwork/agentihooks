@@ -511,9 +511,17 @@ own conversation and seat, as it does for one whose process died.
 |---|---|
 | The pane is found again, or herdr does not answer | The minutes start again at the next pass that finds it gone. |
 | The master is inside a tool call or a declared wait, or the operator talks to it | It is ended at the first pass after that is over. |
-| The master is starting, has no pane on its record or runs on another hive | This rule does not judge it. |
+| The master is starting or has no pane on its record | This rule does not judge it. |
 | Another starter holds the master launch lock | Nothing is ended; the next pass tries again. |
 | A process of that name still runs after the end | The seat keeps its master and nothing starts beside it; the next pass tries again. |
+
+A master placed on another hive gets the same minutes. The tick reads from the report of that hive that its process
+runs and its pane is gone. Once the minutes are over it sends the hive a resume order and prints
+`ordered <name> resumed on its hive: its process ran on after its pane was gone`. That hive then judges the master by
+the table above, open tool calls and pane included, ends the process left over and reopens the conversation in the
+seat. A hive that does not answer ends nobody, and the seat stays taken while the order is open. When something holds
+the master, the hive refuses and is asked again about every two minutes. When it fails for another reason the tick
+prints `could not resume <name> on its hive, retrying next tick: <reason>`.
 
 ### Adopting a live master with no agent record
 

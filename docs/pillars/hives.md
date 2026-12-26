@@ -4682,7 +4682,8 @@ The report keeps the claim when it cannot prove the pane gone:
 
 A lane worker whose task is still active and whose own heartbeat is no older than ten minutes keeps its claim
 no matter which of these reasons the tick finds: the tick refreshes its claim lease and judges it again next tick. A master
-is never kept this way.
+is not kept by its heartbeat: while its hive still reports its process, it gets the minutes and the resume order of
+[a live master whose pane is gone](swarm.md#a-live-master-whose-pane-is-gone). With no process left it is retired as below.
 
 Retiring the worker:
 
