@@ -8,6 +8,7 @@ from typing import Any
 
 from scripts.ci_gate_dispatch import graded_head, named_base
 from scripts.ci_lab.manifests import Actions, FetchUnanswered
+from scripts.ci_lab.pass_times import step
 
 DISPATCHED = "workflow_dispatch"
 GITHUB = "https://github.com/"
@@ -27,6 +28,7 @@ class Runs:
         """Ask GitHub again for the runs it did not answer for."""
         self.unanswered.clear()
 
+    @step("graded")
     def graded(self, delivery: Mapping[str, Any]) -> Mapping[str, Any]:
         """Return a recorded completed check on the commit the title of its dispatched run names, with the base that
         title names as `base_sha`. A check of any other run, or recorded without a link to its run, keeps its own head

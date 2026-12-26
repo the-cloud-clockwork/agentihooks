@@ -9,6 +9,7 @@ from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
 from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
 from scripts.events.bus import Consumer, Delivery
 
@@ -66,6 +67,7 @@ class BusInbox:
         self.runs = gate_runs.Runs()
         self.unconfirmed: list[Delivery] = []
 
+    @step("inbox heads")
     def heads(self) -> list[Head]:
         """Return heads from successive batches until a short fetch or the intake deadline. A head's lane is the lane
         its envelope names, else its branch, else the head itself, and its ref the grade ref a lab remote notice names.
@@ -101,11 +103,13 @@ class BusInbox:
                 break
         return heads
 
+    @step("inbox confirm")
     def confirm(self) -> None:
         """Acknowledge the events of the heads the last call returned."""
         for delivery in self.unconfirmed:
             delivery.ack()
 
+    @step("inbox observe")
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
         acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
