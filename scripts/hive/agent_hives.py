@@ -82,7 +82,7 @@ def unsaid(member: str, slug: str, named: str) -> Lock:
 def refused(member: str, slug: str, name: str, placed: str | None) -> None:
     """Say once per process that the member is refused the agent's token. A member may write any text as an agent's name
     in its record, so only a name the swarm gives is printed."""
-    named = name if naming.parse(name) else "an agent with a malformed name"
+    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
     if not unsaid(member, slug, named).acquire(blocking=False):
         return
     where = f"its placement names {placed}" if placed else "no placement names its hive"
