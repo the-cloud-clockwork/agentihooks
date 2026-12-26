@@ -2,7 +2,7 @@
   "id": "dep-tail-finalization",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-shard-tail-tracer-overhead",
-  "behaviour": "Dependency recorder finalization preserves incremental and complete input records, live filesystem changes, child reads, fixture inputs and escape reasons while bypassing its own metadata tracing and checking each overlapping path once per final flush. Recorded base and head workloads preserve dependency and coverage outputs.",
+  "behaviour": "Dependency recorder finalization preserves incremental and complete input records, live filesystem changes, child reads, fixture inputs and escape reasons while bypassing its own metadata tracing and checking each overlapping path once per final flush.",
   "seam": "DepInputs relative path checks, per test finish and session finalization",
   "tests": [
     "tests/ci/test_dep_tail.py::test_finalization_keeps_complete_and_incremental_records",
