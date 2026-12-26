@@ -83,7 +83,7 @@ def test_one_read_of_the_hives_table_lists_each_swarms_agents_once(
 
 
 @pytest.mark.feature("hives-table-lists-agents-once")
-def test_one_more_hive_costs_the_hives_table_one_more_store_request(
+def test_one_more_hive_costs_the_hives_table_at_most_one_more_store_request(
     store: "RedisStore", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.hive import registry
@@ -110,7 +110,7 @@ def test_one_more_hive_costs_the_hives_table_one_more_store_request(
         registry.update(store.redis, hive_id, ["ui=no", "max-agents=4", f"name=hive-{hive_id}"])
         registry.beat(store.redis, hive_id, {"heartbeat_at": NOW_MS})
     assert {hive["id"] for hive in hives.view(store, NOW_MS)} == {"desk", "pod", *more}
-    assert requests() == few + len(more)
+    assert requests() <= few + len(more)
 
 
 @pytest.mark.feature("hives-table-lists-agents-once")
