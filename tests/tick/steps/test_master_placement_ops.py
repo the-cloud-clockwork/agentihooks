@@ -369,17 +369,24 @@ def test_a_failed_master_spawn_marks_the_transfer_and_affinity_failed(monkeypatc
 
 
 def _placement_failure(
-    monkeypatch: pytest.MonkeyPatch, calls: Calls, pending: dict[str, Any], record: AgentRecord, error: Exception
+    monkeypatch: pytest.MonkeyPatch,
+    calls: Calls,
+    pending: dict[str, Any],
+    record: AgentRecord,
+    error: Exception,
+    after_ms: int,
+    may_live: Callable[..., bool] | None = None,
 ) -> None:
-    """Patch a placement whose spawn call raises after preparing the master task, as a real spawn that opened a
-    session before failing would."""
+    """Patch a placement whose spawn call raises after preparing the master task, carrying the record and the
+    after_ms a real failed seat_spawn.place_seat call would carry in its SeatFailed, as a real spawn that opened a
+    session before failing and asked the store's clock when it caught the exception would."""
     _starts(monkeypatch, pending)
 
     def place(slug: str, config: Any, store: Any, runtime: Any, lane: str, now_ms: int, prepare: Any) -> Any:
         prepare(record)
-        raise tick.seat_spawn.SeatFailed(record, error)
+        raise tick.seat_spawn.SeatFailed(record, error, after_ms=after_ms)
 
-    _seats(monkeypatch, place=place)
+    _seats(monkeypatch, place=place, may_live=may_live)
     monkeypatch.setattr(
         tick,
         "transfers",
@@ -411,31 +418,43 @@ def _placement_failure(
 
 
 @pytest.mark.feature("swarm-tick-master-placement")
-def test_a_front_door_spawn_that_opened_a_session_before_a_stale_report_is_kept_not_dropped(
+def test_the_front_door_asks_may_live_with_the_failures_own_record_error_and_after_ms(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The front door settles a failed launch from may_live's verdict on the SeatFailed it caught: its own record,
+    which a hive's admission may have grown, its own error, and the after_ms the store's clock gave when the
+    launch call ended, never the tick pass's own now_ms."""
     calls = Calls()
-    record = replace(_master_record(), hive="m1")
-    _placement_failure(
-        monkeypatch, calls, {"task": {"id": MASTER}}, record, RuntimeError("the message store timed out")
-    )
+    record = _master_record()
+    error = RuntimeError("the message store timed out")
+    after_ms = NOW + 999
+    seen: list[tuple[Any, ...]] = []
+
+    def spying_may_live(store: Any, runtime: Any, given_record: Any, given_error: Any, given_after_ms: int) -> bool:
+        seen.append((given_record, given_error, given_after_ms))
+        return True
+
+    _placement_failure(monkeypatch, calls, {"task": {"id": MASTER}}, record, error, after_ms, spying_may_live)
     store = _store(calls)
     config = SimpleNamespace(state="running")
     runtime = _runtime(calls, live=set())
-    assert masters._master("sw", config, store, runtime, NOW) == [
+    outcome = masters._master("sw", config, store, runtime, NOW)
+    assert seen == [(record, error, after_ms)]
+    assert outcome == [
         f"the start of master {record.name} failed while its session may be running, so its record stays starting: "
         "the message store timed out"
     ]
-    assert "drop_agent" not in calls.names()
 
 
 @pytest.mark.feature("swarm-tick-master-placement")
-def test_a_newer_hive_report_leaving_the_front_door_out_lets_the_retry_start(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_front_door_drops_and_retries_once_may_live_says_the_session_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls = Calls()
-    record = replace(_master_record(), hive="m1")
-    report = json.dumps({"names": ["other-master"], "observed_at": NOW})
-    _placement_failure(monkeypatch, calls, {}, record, RuntimeError("the message store timed out"))
-    store = _store(calls, get=lambda key: report)
+    record = _master_record()
+    error = RuntimeError("the message store timed out")
+    _placement_failure(monkeypatch, calls, {}, record, error, NOW, lambda *args: False)
+    store = _store(calls)
     config = SimpleNamespace(state="running")
     runtime = _runtime(calls, live=set())
     assert masters._master("sw", config, store, runtime, NOW) == ["master start failed"]

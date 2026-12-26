@@ -471,12 +471,12 @@ def test_place_reports_the_occupied_seat_when_spawn_fails(swarm: RedisStore) -> 
     config = swarm.config(SLUG)
 
     def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
-        raise RuntimeError("no room on the host")
+        raise tick.SpawnError("the host refused the launch")
 
     runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None, live_names=lambda: set())
     message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert message == f"slave spawn failed in seat {SLAVE_FRONT}: no room on the host"
+    assert message == f"slave spawn failed in seat {SLAVE_FRONT}: the host refused the launch"
     assert failed
 
 
@@ -623,7 +623,7 @@ def test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_t
 ) -> None:
     row = _slave_transfer(swarm)
     raw = "clone of https://deploy@git.example/repo.git failed with API_KEY=" + "k" * 16 + " set"
-    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, RuntimeError(raw))
+    name, task = _place_after_one_failed_spawn(swarm, monkeypatch, tick.SpawnError(raw))
 
     confirmed = transfers.confirm(swarm, SLUG, task["transfer"]["id"], _placed_slave(swarm), "Read the inbox.", 900)
 
@@ -703,9 +703,11 @@ def test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_lin
 
 
 @pytest.mark.feature("slave-successor-transfer")
-def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry(
+def test_a_failure_after_the_slave_spawned_is_kept_with_its_transfer_for_the_retry(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A failure after the real spawn already returned a session, in an unrelated admission step, says nothing about
+    that session, so the record and its transfer are kept instead of dropping a session that may still be running."""
     from scripts.swarm_v2.runtime import codex
 
     row = _slave_transfer(swarm)
@@ -720,11 +722,12 @@ def test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_ret
     message, failed = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
     kept = transfers.get(swarm, SLUG, row["id"])
-    assert (message, failed) == (f"slave spawn failed in seat {SLAVE_FRONT}: admission broke", True)
-    assert kept["successor"] == ""
+    assert "may be running" in message
+    assert not failed
+    assert kept["successor"] != ""
     assert kept["binding"] == {"state": "pending"}
     assert len(transfers.list_transfers(swarm, SLUG)) == 1
-    assert slave_seats.respawn_records(swarm, SLUG)[SLAVE_FRONT]["failures"] == 1
+    assert slave_seats.respawn_records(swarm, SLUG) == {}
 
 
 @pytest.mark.feature("slave-successor-transfer")
@@ -740,7 +743,7 @@ def test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer(
             raise seat_spawn.SeatFailed(failed.record, failed.error) from failed.error
 
     def broken(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
-        raise RuntimeError("the launch broke")
+        raise tick.SpawnError("the launch broke")
 
     monkeypatch.setattr(seat_spawn, "place_seat", unmarked)
     row = _slave_transfer(swarm)

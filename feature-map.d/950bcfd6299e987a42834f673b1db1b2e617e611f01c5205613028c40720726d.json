@@ -20,6 +20,7 @@
     "tests/swarm/test_slave_seats.py::test_taken_slave_seats_excludes_a_non_slave_lane_agent",
     "tests/swarm/test_dead_resume.py::test_owns_resumes_a_slave_seat_the_same_as_a_master",
     "tests/swarm/test_slave_seats.py::test_a_slave_spawn_that_opened_a_session_before_raising_is_kept_not_dropped",
+    "tests/swarm/test_slave_seats.py::test_a_slave_spawn_on_another_hive_with_no_report_since_is_kept_not_dropped",
     "tests/swarm/test_slave_seats.py::test_place_primes_the_slave_and_clears_its_retired_report_cron",
     "tests/swarm/test_slave_seats.py::test_place_drops_the_record_and_reports_the_error_when_spawn_fails",
     "tests/swarm/test_slave_seats.py::test_place_redacts_a_token_like_launch_error_in_message_and_record"
