@@ -2722,9 +2722,11 @@ Each lease call of a worker prints one line on stderr once it is answered (`scri
 the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
 pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
 themselves. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
-capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim. The call
-ends on full slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name
-of the error it raised.
+capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim; `room`
+counts the walks that stopped at a large unit the worker keeps room for. A call that granted units names them at its end
+by class, kind, the job of a static one and charge: `granted 2: 2 promotion test at 1024 MiB`. The call ends on full
+slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name of the error
+it raised.
 
 Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
 queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand over between threads took 4 ms, a store

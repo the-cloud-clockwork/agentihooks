@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import lease_api, leases, pass_times, queue
+from scripts.ci_lab import lease_api, leases, pass_times, queue, requirements
 from scripts.ci_lab.units import Unit
 from tests.ci_lab.test_lease_api import Clock, Signer
 from tests.store_double import StoreDouble
@@ -64,7 +64,7 @@ def test_a_call_names_what_was_asked_and_granted(lab: Lab) -> None:
     assert lab.line() == (
         "lease call of 'w1' took 0.0 s, N s on the processor: no step named; "
         "walks 1, past 2 units, left out none, ended on full slots; "
-        "asked with 2 slots, 4096 MiB and 0 ms to wait, granted 2"
+        "asked with 2 slots, 4096 MiB and 0 ms to wait, granted 2: 2 promotion test at 1024 MiB"
     )
 
 
@@ -85,7 +85,24 @@ def test_a_walk_to_the_end_counts_why_it_left_units_out(lab: Lab) -> None:
 def test_a_walk_that_keeps_room_says_so(lab: Lab) -> None:
     lab.add(heavy("m1"), *small("a"))
     assert lab.ask(free=2 * GIB) == []
-    assert "walks 1, past 1 units, left out none, ended on room for a large unit;" in lab.line()
+    assert "walks 1, past 1 units, left out room 1, ended on room for a large unit;" in lab.line()
+
+
+@pytest.mark.feature("lab-lease-call-line")
+def test_every_walk_that_keeps_room_is_counted(lab: Lab) -> None:
+    lab.add(heavy("m1"), *small("a"))
+    assert lab.ask(free=2 * GIB, wait_ms=100) == []
+    assert "walks 3, past 3 units, left out room 3, ended on room for a large unit;" in lab.line()
+
+
+@pytest.mark.feature("lab-lease-call-line")
+def test_a_grant_names_the_class_the_job_and_the_charge(lab: Lab) -> None:
+    lab.jobs.enqueue([solo("t1")], "h2", {}, rank=PROMOTION - 2)
+    lab.add(*small("a"))
+    assert len(lab.ask(slots=2)) == 2
+    charge = requirements.memory_for("static", (TYPE_GATE,)) // 1024**2
+    named = f"granted 2: 1 promotion test at 1024 MiB, 1 pull_request static/type-gate at {charge} MiB"
+    assert lab.line().endswith(named)
 
 
 @pytest.mark.feature("lab-lease-call-line")
@@ -147,4 +164,4 @@ def test_a_call_that_raises_after_a_claim_still_counts_the_grant(lab: Lab, monke
     monkeypatch.setattr(lab.leases, "pods", broken)
     with pytest.raises(ConnectionError):
         lab.ask(slots=1)
-    assert lab.line().endswith("granted 1")
+    assert lab.line().endswith("granted 1: 1 promotion test at 1024 MiB")
