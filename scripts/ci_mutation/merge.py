@@ -8,6 +8,7 @@ from scripts.ci_mutation import beside, kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.report import evaluate, survivor_text
 
+SELECTION = ".mutation-selection.json"
 LISTS = ("failures", "untouched_survivors", "cleared")
 
 
@@ -93,7 +94,7 @@ def unreported(
     root: Path, reports: list[dict[str, Any]], whole: Collection[str], missing: list[str], short: list[str]
 ) -> list[dict[str, str]]:
     """Name each planned file a lost or short shard left without all its rows, with the reason; with no report at all
-    the plan of the run also names the files it left."""
+    the plan of the run also names the files it left and the changed files that hold no function."""
     if missing:
         reason = f"no report from mutation shards {', '.join(missing)}"
     elif short:
@@ -102,9 +103,13 @@ def unreported(
         return []
     path = root / kept.PLAN
     plan: dict[str, Any] = json.loads(path.read_text()) if not reports and path.is_file() else {"keys": {}, "left": []}
+    chosen = root / SELECTION
+    changed: set[str] = set(json.loads(chosen.read_text())) if plan["keys"] and chosen.is_file() else set()
+    bare = sorted(changed - plan["keys"].keys() - set(plan["left"]))
     planned = {*plan["keys"], *(name for report in reports for name in report.get("keys", {}))}
     lost = [{"path": name, "reason": reason} for name in sorted(planned - set(whole))]
-    return lost + [{"path": name, "reason": kept.LEFT} for name in plan["left"]]
+    left = [{"path": name, "reason": kept.LEFT} for name in plan["left"]]
+    return lost + left + [{"path": name, "reason": kept.note({}, name)} for name in bare]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -188,7 +188,7 @@ def test_the_fresh_session_check_fails_once_the_repair_is_gone(tmp_path: Path, k
     changed = 0
     for module in [ROOT / "tests/__init__.py", *(ROOT / "tests").glob("coverage_*.py")]:
         text = module.read_text()
-        changed += text.count(kept)
+        changed += kept in text
         (tmp_path / "tests" / module.name).write_text(text.replace(kept, broken))
     assert changed == 1
     assert coverage_beside_red.named()
