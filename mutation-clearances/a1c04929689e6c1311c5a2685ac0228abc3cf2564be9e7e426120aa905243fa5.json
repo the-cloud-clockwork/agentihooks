@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x__write:215c2be83192b3e6129bbe683ccf10a28d1538c186ee570ad03076a2f53fb14d": {
+    "reader": "standards-reader",
+    "reason": "json.dumps writes the row with its default ensure_ascii, so the stored line is always ASCII, and ASCII gives the same bytes in utf-8 and in any ASCII compatible locale encoding."
+  }
+}

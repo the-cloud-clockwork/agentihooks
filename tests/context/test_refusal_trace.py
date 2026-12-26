@@ -450,7 +450,7 @@ def test_a_record_that_breaks_is_logged_with_what_broke_it(
 
     monkeypatch.setattr(refusal_trace, "_write", broken)
     refusal_trace.block("PreToolUse", _blocked())
-    [record] = caplog.records
+    [record] = [record for record in caplog.records if record.name == "hooks.context.refusal_trace"]
     assert record.getMessage() == "refusal trace record failed"
     assert record.exc_info and str(record.exc_info[1]) == "the record broke"
 

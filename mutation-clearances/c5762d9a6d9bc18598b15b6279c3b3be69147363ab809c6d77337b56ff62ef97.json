@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x__write:11d2a17a380685be89941c3931e33e04f7ae881d30dfb7e5d1248b803fcadbe4": {
+    "reader": "standards-reader",
+    "reason": "_get_patterns in hooks/secrets.py treats only off, memory and strict apart; every other mode, standard and this string alike, returns the standard patterns. The mode is passed, so the configured mode is not read."
+  }
+}

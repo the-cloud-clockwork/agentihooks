@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x_condition:60caef18aa89a6967c6e6a613efdf16278875d1a15283ffcbffc052e8543b561": {
+    "reader": "standards-reader",
+    "reason": "_write takes 'event or' the event of the payload. The empty string and None are both false there, so both store the event of the payload, and the event is read nowhere else."
+  }
+}
