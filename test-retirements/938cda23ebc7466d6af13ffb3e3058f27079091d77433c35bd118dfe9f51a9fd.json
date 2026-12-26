@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_reuse_currency.py::test_currency_extraction_executes_the_protected_base_instead_of_the_tested_head": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the unit steps only a queue run could start, and this case held one of them."
+  }
+}
