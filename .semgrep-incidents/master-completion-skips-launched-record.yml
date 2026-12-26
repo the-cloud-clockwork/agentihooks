@@ -1,0 +1,16 @@
+rules:
+  - id: master-completion-skips-launched-record
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The completion of a front door master's record passes over a record that holds a launch time. A master started
+      by master up through herdr gets a pane and a launch time but no execution, so the hive that runs it never binds
+      it and it keeps no hive, no process target and no execution for its whole life. Judge an unfinished record by
+      its missing execution alone.
+    paths:
+      include:
+        - /scripts/swarm/master_start.py
+        - master-completion-skips-launched-record.py
+    pattern-either:
+      - pattern: not ($AGENT.execution_id or $AGENT.launched_at)
+      - pattern: not ($AGENT.launched_at or $AGENT.execution_id)
