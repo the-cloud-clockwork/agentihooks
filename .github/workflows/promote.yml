@@ -35,7 +35,8 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-metadata: read
           permission-actions: read
-          permission-statuses: write
+          permission-checks: read
+          permission-statuses: read
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
