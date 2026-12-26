@@ -2,7 +2,6 @@
 with no linked brain runs the command it always ran. The uv commands are read, never run."""
 
 import importlib
-import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -29,18 +28,17 @@ def _reinstall() -> list[str]:
     return list(run.call_args.args[0])
 
 
-def _commands(state: Path, linked: list[dict[str, str]]) -> list[list[str]]:
-    state.write_text(json.dumps({"linked_profiles": linked}))
-    with patch.object(profile_chain, "state_path", return_value=state):
+def _commands(linked: list[dict[str, str]]) -> list[list[str]]:
+    with patch.object(profile_chain, "read_state", return_value={"linked_profiles": linked}):
         return [_reinstall(), updater.upgrade_command("uv-tool")]
 
 
 def kept() -> bool:
     with TemporaryDirectory() as folder:
-        checkout, state = Path(folder, "checkout"), Path(folder, "state.json")
+        checkout = Path(folder)
         profile = checkout / "profiles" / "brain"
         profile.mkdir(parents=True)
         (checkout / "pyproject.toml").write_text(PROJECT)
         extra = ["--with-editable", str(checkout)]
-        with_brain = _commands(state, [{"name": "brain", "path": str(profile)}])
-        return with_brain == [REINSTALL + extra, UPGRADE + extra] and _commands(state, []) == [REINSTALL, UPGRADE]
+        with_brain = _commands([{"name": "brain", "path": str(profile)}])
+    return with_brain == [REINSTALL + extra, UPGRADE + extra] and _commands([]) == [REINSTALL, UPGRADE]
