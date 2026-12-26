@@ -511,7 +511,7 @@ def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads
     repo, base, _ = origin
     _, head = released(repo)
 
-    def refuse(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+    def refuse(self: scheduler.MirrorExpander, repo: str, head: str, named: str) -> str:
         raise error
 
     monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", refuse)
@@ -535,11 +535,11 @@ def failing(monkeypatch: pytest.MonkeyPatch, error: Exception, times: int) -> li
     asked: list[str] = []
     answer = scheduler.MirrorExpander.gate_base
 
-    def read(self: scheduler.MirrorExpander, repo: str, head: str, *named: str) -> str:
+    def read(self: scheduler.MirrorExpander, repo: str, head: str, named: str) -> str:
         asked.append(head)
         if len(asked) <= times:
             raise error
-        return answer(self, repo, head, *named)
+        return answer(self, repo, head, named)
 
     monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", read)
     return asked
@@ -666,8 +666,8 @@ class Bases:
     def merge_base(self, repo: str, head: str) -> str:
         return self._answer("merge", repo, head, MERGE_BASE)
 
-    def gate_base(self, repo: str, head: str) -> str:
-        return self._answer("gate", repo, head, GATE_BASE)
+    def gate_base(self, repo: str, head: str, named: str) -> str:
+        return self._answer("gate", repo, head, named or GATE_BASE)
 
 
 @pytest.mark.feature("lab-gate-head-grade")
@@ -676,9 +676,10 @@ class Bases:
     [
         (replace(REQUEST, plant=True), MERGE_BASE, [("merge", REPO, HEAD_A)]),
         (replace(REQUEST, gate=True), GATE_BASE, [("gate", REPO, HEAD_A)]),
+        (replace(REQUEST, gate=True, named_base=NAMED), NAMED, [("gate", REPO, HEAD_A)]),
         (REQUEST, NAMED, []),
     ],
-    ids=["plant", "gate", "named-by-its-event"],
+    ids=["plant", "gate", "gate-named-by-its-run", "named-by-its-event"],
 )
 def test_each_head_takes_the_base_of_its_own_kind(
     asking: GradeRequest, base: str, asked: list[tuple[str, str, str]]
@@ -748,6 +749,27 @@ def test_the_registered_check_fails_once_a_gate_head_or_its_verdict_takes_anothe
         monkeypatch.setattr(shadow_report, "gate_checks", lambda run: lambda check: fault == "every verdict")
     assert gate_head_base.matched() is not bool(fault)
     assert fresh_proof.CHECKS["lab-gate-head-base"] is gate_head_base.matched
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("fault", ["", "title unread", "base of main", "base of the event"])
+def test_the_registered_check_fails_once_a_gate_head_takes_another_base_than_its_run_names(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import gate_head_base
+    from scripts.swarm import fresh_proof
+
+    answer = scheduler.MirrorExpander.gate_base
+    if fault == "title unread":
+        monkeypatch.setattr(gate_runs, "named_base", lambda run: "")
+    if fault == "base of main":
+        monkeypatch.setattr(
+            scheduler.MirrorExpander, "gate_base", lambda self, repo, head, named: answer(self, repo, head, "")
+        )
+    if fault == "base of the event":
+        monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: request)
+    assert gate_head_base.followed() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-gate-named-base"] is gate_head_base.followed
 
 
 @pytest.mark.feature("lab-gate-head-grade")

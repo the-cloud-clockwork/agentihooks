@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -23,6 +24,7 @@ SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
+SINCE = re.compile(r"Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
 PROOFS = "proofs.yml"
 MUTATED = re.compile(r"Mutation of ([0-9a-f]{40}) since ([0-9a-f]{40})")
 CANDIDATES = 100
@@ -105,6 +107,12 @@ def graded_head(run: dict[str, Any]) -> str:
     """The commit a gate run grades: the one its title names, else the commit it started on."""
     named = GRADED.match(str(run.get("display_title") or ""))
     return named[1] if named else str(run["head_sha"])
+
+
+def named_base(run: Mapping[str, Any]) -> str:
+    """The base commit the title of a gate run names, empty when it names no full commit."""
+    named = SINCE.fullmatch(str(run.get("display_title")))
+    return named[1] if named else ""
 
 
 def workflow_files(repository: str, commit: str) -> str:

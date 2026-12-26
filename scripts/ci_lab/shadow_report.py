@@ -15,7 +15,6 @@ lab-verdict job, counted from the start of that job, and a row that holds both e
 import argparse
 import json
 import math
-import re
 import subprocess
 import sys
 from collections import deque
@@ -29,7 +28,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.rate_limit
-from scripts.ci_gate_dispatch import graded_head
+from scripts.ci_gate_dispatch import graded_head, named_base
 from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
 from scripts.ci_lab.webhooks import CHECK_PREFIX, DEV
@@ -82,7 +81,6 @@ HEADS = 50
 PRESENT = 48
 FIRST = 45
 INSIDE = 48
-SINCE = re.compile("Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
 
 Fetch = Callable[[str], Mapping[str, Any]]
 
@@ -366,8 +364,8 @@ def queued(check: Mapping[str, Any]) -> bool:
 def gate_checks(run: Mapping[str, Any]) -> Callable[[Mapping[str, Any]], bool]:
     """Return whether a check run was graded against the base the gate run's title names; a run whose title names none
     counts no check."""
-    named = SINCE.fullmatch(str(run.get("display_title")))
-    return lambda check: named is not None and graded_base(check) == named[1]
+    named = named_base(run)
+    return lambda check: named != "" and graded_base(check) == named
 
 
 def graded_run(

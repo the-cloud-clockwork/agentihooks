@@ -1781,13 +1781,16 @@ check's sender is the actor the trust list judges. The check's `details_url` nam
 is terminated and the gate gets no lab grade. An event recorded without a link to
 its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
 a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler
-reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
-the dev revision `main` names as promoted.
+reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails. The
+same title names the base, and the lab grades against it whatever `main` promoted since. The waiting head keeps
+it as `named_base`, and a second gate of a waiting head that names another base replaces the first. A title
+that names no full commit as base, or an event without a link to its run, takes the dev revision `main`
+names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
 promoted revision lists, against the same base the gate run compares with. It builds no mutation
-unit. A head `dev` does not reach, the promoted revision itself, or a `main` that names no graded
-revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`. When
+unit. A head `dev` does not reach, a head that does not follow its base or is that base, or, when the run
+names no base, a `main` that names no graded revision gets no grade, and the scheduler prints `cannot resolve the promoted base of gate head`. When
 git or the App token cannot answer the read of that base, the gate waits with an empty base and each
 start reads it again, under the limit of [unanswered fetches](#test-units), whose tenth in a row
 refuses the gate with that same line as its reason.

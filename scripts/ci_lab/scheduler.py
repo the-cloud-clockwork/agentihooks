@@ -598,6 +598,7 @@ def _request(data: Mapping[str, Any]) -> GradeRequest:
         promotion=str(data.get("promotion", "")),
         gate=bool(data.get("gate", False)),
         asked_ms=int(data.get("asked_ms", 0)),
+        named_base=str(data.get("named_base", "")),
     )
 
 
@@ -1075,17 +1076,18 @@ class Scheduler:
 
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
-        held head arriving again with a grade ref keeps its window and takes that ref. A request that names a pull
-        request first drops the waiting notice of its head, and a request that names none, as a signed notice does,
-        is not held while a pull request of its head waits or a grade of its head on a resolved merge is live: the
-        pull request grades that head on its merge."""
+        held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
+        that names another base replaces it. A request that names a pull request first drops the waiting notice of its
+        head, and a request that names none, as a signed notice does, is not held while a pull request of its head waits
+        or a grade of its head on a resolved merge is live: the pull request grades that head on its merge."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
         name = f"{request.repo}|{lane}|{int(request.tier)}"
         held = self.client.hget(WAITING, name)
         waiting = None if held is None else json.loads(held)
-        if waiting is not None and waiting["request"]["head"] == request.head:
+        held_bases = () if waiting is None else ("", waiting["request"].get("named_base", ""))
+        if waiting is not None and waiting["request"]["head"] == request.head and request.named_base in held_bases:
             if ref:
                 self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
             return f"holding {request.head}"
@@ -2158,10 +2160,13 @@ class MirrorExpander:
         mirror.fetch(head)
         return self._git(mirror, "merge-base", head, dev).strip()
 
-    def gate_base(self, repo: str, head: str) -> str:
-        """Return the dev revision main names as promoted, refusing a head that is no later dev commit."""
+    def gate_base(self, repo: str, head: str, named: str) -> str:
+        """Return the base a gate run named, or the dev revision main names as promoted when it named none, refusing a
+        head that is no later dev commit."""
         mirror = self._mirror(repo)
-        base = head_bases.promoted(self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main")))
+        base = named or head_bases.promoted(
+            self._git(mirror, "show", "-s", "--format=%B", self._dev_head(repo, mirror, "main"))
+        )
         mirror.fetch(base)
         if head == base or not (self.dev_reaches(repo, head) and self.descends(repo, base, head)):
             raise ValueError(f"{head} is no dev head after the promoted revision {base}")

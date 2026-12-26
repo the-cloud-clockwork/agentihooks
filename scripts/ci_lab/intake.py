@@ -43,7 +43,7 @@ class GradeRequest:
     request head carries its pull request number, 0 for every other event, and, once resolved, the test merge
     GitHub built for it, empty until then. A promotion pull request into main names the graded dev revision it
     carries, empty for every other head. A gate request is the head of a gate run on dev and keeps when that run asked
-    for it, 0 for every other head."""
+    for it, 0 for every other head, and the base that run names, empty for every other head and when it names none."""
 
     repo: str
     head: str
@@ -57,6 +57,7 @@ class GradeRequest:
     promotion: str = ""
     gate: bool = False
     asked_ms: int = 0
+    named_base: str = ""
 
 
 def request_from(event: HeadEvent) -> GradeRequest:
@@ -71,6 +72,7 @@ def request_from(event: HeadEvent) -> GradeRequest:
         plant=event.event == "plant",
         pull_number=event.pull_number,
         gate=event.event == GATE,
+        named_base=event.base if event.event == GATE else "",
     )
 
 

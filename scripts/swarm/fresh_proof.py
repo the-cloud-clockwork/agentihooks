@@ -1248,6 +1248,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "gate-keeps-newest-proven": gate_newest_proven.kept,
     "gate-record-outlives-owners": gate_record_kept.kept,
     "lab-gate-head-base": gate_head_base.matched,
+    "lab-gate-named-base": gate_head_base.followed,
     "lab-gate-head-steps": gate_steps_kept.held,
     "lab-gate-stored-first": gate_stored_first.kept,
     "lab-grade-skipped-only": lab_grade_skipped_only.kept,
