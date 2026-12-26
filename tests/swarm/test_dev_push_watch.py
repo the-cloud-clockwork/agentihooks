@@ -56,6 +56,7 @@ class GitHub:
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         path = argv[2]
         self.asked.append(path)
+        jq = argv[argv.index("--jq") + 1] if "--jq" in argv else ""
         rows: list[Any] = []
         if path.endswith("/logs"):
             job = int(path.split("/")[-2])
@@ -69,15 +70,16 @@ class GitHub:
             rows = [run for run in self.scheduled if f"event={run['event']}&" in path]
         elif "/jobs?" in path:
             run_id = int(path.split("/")[-2])
-            rows = [{"id": SELECT_JOB + run_id}] if "/ select /" in argv[-1] else self.failed[run_id]
+            rows = [{"id": SELECT_JOB + run_id}] if "/ select /" in jq else self.failed[run_id]
         elif "/runs?" in path:
-            rows = [run for run in self.runs if f'"{run["conclusion"] or run["status"]}"' in argv[-1]]
+            rows = [run for run in self.runs if f'"{run["conclusion"] or run["status"]}"' in jq]
         elif "/compare/" in path:
             base = path.split("/compare/")[1].split("...")[0]
             commits = self.commits[self.landed.get(base, 0) :] if self.ranged else self.commits
             shas = {commit["sha"] for commit in commits}
             files = [name for name, by in self.touching.items() if not self.ranged or shas.intersection(by)]
-            rows = [*commits, *({"filename": name} for name in files if "filename" in argv[-1])]
+            commits = commits if "--paginate" in argv else commits[:1]
+            rows = [*commits, *({"filename": name} for name in files if "filename" in jq)]
         else:
             rows = [{"sha": sha} for sha in self.touching.get(path.split("path=")[1].split("&")[0], [])]
         return subprocess.CompletedProcess(argv, 0, "\n".join(json.dumps(row) for row in rows), "")
@@ -236,12 +238,14 @@ def _landed_first(text: str, first: str, *others: str) -> bool:
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
-def test_the_lander_of_a_page_in_a_cancelled_round_hears_of_the_red_round_after_it(ranged: Swarm) -> None:
+@pytest.mark.parametrize("page", ["docs/page.md", "README.md"])
+def test_the_lander_of_a_page_in_a_cancelled_round_hears_of_the_red_round_after_it(ranged: Swarm, page: str) -> None:
+    ranged.github.touching[page] = ["a"]
     ranged.github.round(900, {})
     mine = ranged.lander("a", "t-one")
     ranged.github.round(901, {}, conclusion="cancelled")
     other = ranged.lander("b", "t-two")
-    ranged.github.round(902, {7: PAGE_LOG})
+    ranged.github.round(902, {7: PAGE_LOG.replace("docs/page.md", page)})
     ranged.refresh()
     (text,) = ranged.mail(mine)
     assert TEST_ERROR in text and "one of the 1" in text and _landed_first(text, "t-one", "t-two")
@@ -290,6 +294,24 @@ def test_the_search_ends_at_a_green_round_that_ran_the_test_or_hides_its_selecti
     ranged.github.round(901, {7: PAGE_LOG})
     ranged.refresh()
     assert ranged.mail(before) == [] and len(ranged.mail(after)) == 1
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_each_failed_test_is_looked_for_since_the_green_round_that_ran_its_own_file(ranged: Swarm) -> None:
+    ranged.github.round(898, {})
+    mine = ranged.lander("a", "t-one")
+    ranged.github.round(899, {})
+    ranged.github.selected[899] = "2026-12-24T12:00:00Z files_3=tests/test_two.py::test_it tests/test_two.py::test_b\n"
+    ranged.github.round(900, {})
+    ranged.github.selected[900] = "2026-12-24T12:00:00Z files_1=tests/test_one.py\n"
+    other = ranged.lander("b", "t-two")
+    ranged.github.round(901, {7: PAGE_LOG, 8: PAGE_LOG.replace("tests/test_two.py", "tests/test_three.py")})
+    ranged.github.selected[898] = "2026-12-24T12:00:00Z files_1=tests/test_three.py\n"
+    ranged.refresh()
+    (text,) = ranged.mail(mine)
+    assert "tests/test_three.py::test_it" in text and TEST_ERROR not in text
+    (text,) = ranged.mail(other)
+    assert TEST_ERROR in text and "tests/test_three.py" not in text
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")

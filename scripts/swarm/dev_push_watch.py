@@ -62,7 +62,7 @@ TEXT = (
     "Dev push round {url} is red on errors it added: {errors}. {why}{landed} Repair yours on dev now: no image and no "
     "full gate comes out until a round is green."
 )
-LANDED = " Landed since the check was last green, cancelled rounds included, likeliest first: {tasks}."
+LANDED = " The landings looked at, cancelled rounds included, likeliest first: {tasks}."
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
 UNNAMED = "a landing that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
@@ -141,7 +141,8 @@ def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tup
 def _named(text: str, files: Iterable[str]) -> list[str]:
     """The files among the given ones that a failure text names, by path or, for a module, by dotted name."""
     text = CHECKOUT.sub("", text)
-    return [path for path in files if "/" in path and re.search(rf"(?<![\w./-])(?:{_names(path)})(?!\w)", text)]
+    files = [path for path in files if "/" in path or not path.endswith(".py")]
+    return [path for path in files if re.search(rf"(?<![\w./-])(?:{_names(path)})(?!\w)", text)]
 
 
 def _names(path: str) -> str:
@@ -180,18 +181,27 @@ def _ran(repo: str, green: dict[str, Any], tests: set[str], run: Callable[..., A
         ]
     except dev_red.READ_ERRORS:
         return tests
-    listed = {test for log in logs for files in SELECTED.findall(log) for test in files.split()}
+    listed = {unit.split("::")[0] for log in logs for units in SELECTED.findall(log) for unit in units.split()}
     return tests & listed if logs else tests
 
 
-def _proven(repo: str, greens: list[dict[str, Any]], tests: set[str], run: Callable[..., Any]) -> dict[str, Any] | None:
-    """The newest green round by which each of the test files ran in a green round, else the last one looked at."""
-    looked = None
-    for looked in greens[:GREENS_A_PASS]:
-        tests = tests - _ran(repo, looked, tests, run)
-        if not tests:
+def _proven(
+    repo: str, greens: list[dict[str, Any]], errors: Iterable[str], run: Callable[..., Any]
+) -> dict[str, list[str]]:
+    """The failed tests by the head of the newest green round that ran their file, else of the last one looked at."""
+    files = {error: error.split("::")[0] for error in errors}
+    proven: dict[str, str] = {}
+    head = ""
+    for green in greens[:GREENS_A_PASS]:
+        unproven = set(files.values()) - proven.keys()
+        if not unproven:
             break
-    return looked
+        head = green["head_sha"]
+        proven |= dict.fromkeys(_ran(repo, green, unproven, run), head)
+    starts: dict[str, list[str]] = {}
+    for error, file in files.items():
+        starts.setdefault(proven.get(file, head), []).append(error)
+    return starts
 
 
 def _since(
@@ -212,17 +222,18 @@ def _blame(
     for since the last green round that ran it."""
     head = last["head_sha"]
     greens = [before for before in earlier if before["conclusion"] == "success"]
-    start = (greens or earlier[-1:] or [{"head_sha": f"{head}^"}])[0]
-    pointed, everyone = _since(repo, start["head_sha"], head, found, run)
-    suspects = {error: tasks or everyone for error, tasks in pointed.items()}
-    lost = {error: found[error] for error, tasks in pointed.items() if not tasks and "::" in error}
-    proven = _proven(repo, greens, {error.split("::")[0] for error in lost}, run) if lost else None
-    if proven and proven is not start:
-        again, everyone = _since(repo, proven["head_sha"], head, lost, run)
-        pointed |= again
-        suspects |= {error: tasks or everyone for error, tasks in again.items()}
+    start = (greens or earlier[-1:] or [{"head_sha": f"{head}^"}])[0]["head_sha"]
+    pointed, landed = _since(repo, start, head, found, run)
+    suspects = {error: tasks or landed for error, tasks in pointed.items()}
+    lost = [error for error, tasks in pointed.items() if not tasks and "::" in error]
+    for base, errors in (_proven(repo, greens, lost, run) if greens else {}).items():
+        if base != start:
+            again, older = _since(repo, base, head, {error: found[error] for error in errors}, run)
+            suspects |= {error: tasks or older for error, tasks in again.items()}
+            pointed |= again
+            landed = landed | older
     likely = {task for tasks in pointed.values() for task in tasks}
-    return suspects, [*sorted(likely), *sorted(everyone - likely)]
+    return suspects, [*sorted(likely), *sorted(landed - likely)]
 
 
 def _tell(
