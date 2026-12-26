@@ -1,6 +1,7 @@
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
 from unittest.mock import Mock
@@ -591,8 +592,52 @@ def test_a_pass_takes_no_renewal_of_a_login_the_record_no_longer_holds(monkeypat
 
 
 @pytest.mark.feature("master-login-one-store")
-def test_the_time_of_one_request_outlasts_the_probe_that_sends_the_key() -> None:
-    assert login.REQUEST_S > native_login.PROBE_TIMEOUT_S
+def test_the_time_of_one_request_covers_the_start_of_the_probe_and_the_whole_probe() -> None:
+    assert login.SEND_WITHIN_S + native_login.PROBE_TIMEOUT_S <= login.REQUEST_S
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_pass_that_waited_too_long_for_the_slot_sends_no_key_and_the_request_time_is_read_at_the_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    clock = [DUE]
+    locked = login._locked
+
+    @contextmanager
+    def waits(folder: Path) -> Iterator[Path]:
+        clock[0] += 100
+        with locked(folder) as held:
+            yield held
+
+    monkeypatch.setattr(login.time, "time", lambda: clock[0])
+    monkeypatch.setattr(login, "_locked", waits)
+    assert login.tend({}, 1) == "current"
+    assert asked == []
+    assert store.record["asked"].startswith(f"{int(DUE) + 100}:")
+    assert store.leases == 1
+    monkeypatch.setattr(login, "_locked", locked)
+    assert login.tend({}, 1) == "publish"
+    assert len(asked) == 1
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize(
+    ("taken", "sent"),
+    [("inf", 1), ("nan", 1), ("soon", 1), (str(int(DUE) + 500), 1), (str(int(DUE) + 60), 0), (str(int(DUE) - 60), 0)],
+)
+def test_a_request_time_that_is_no_time_or_lies_far_ahead_holds_no_renewal_back(
+    monkeypatch: pytest.MonkeyPatch, taken: str, sent: int
+) -> None:
+    Store(monkeypatch, {**_record(NEW, renewer="workstation"), "asked": taken})
+    _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    login.tend({}, 1, now=DUE)
+    assert len(asked) == sent
 
 
 @pytest.mark.feature("master-login-one-store")
@@ -664,9 +709,12 @@ def test_a_refused_login_is_marked_in_the_record_beside_its_digest_and_no_machin
 
 
 @pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize("pod", [False, True])
 def test_the_keeper_mirrors_the_mark_of_the_record_so_the_clock_takes_a_slot_refused_on_another_machine(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pod: bool
 ) -> None:
+    if pod:
+        monkeypatch.setenv(*POD[1])
     later: dict[str, object] = {**NEW, "refreshTokenExpiresAt": 4_000_000_000_000}
     held = {key: value for key, value in later.items() if key != "refreshToken"}
     marked = hashlib.sha256(b"new-access").hexdigest()[:12]
@@ -812,6 +860,24 @@ def test_the_hive_keeper_tends_every_slot_that_holds_a_login_file(monkeypatch: p
     monkeypatch.setattr(master_login_recovery, "_snapshot", (0.0, {}))
     master_login_recovery.refresh({})
     assert tended == [1]
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_fault_on_one_slot_leaves_the_keeper_pass_to_the_other_slots(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Store(monkeypatch, _record(NEW, renewer="workstation"))
+    for number in (1, 2, 3):
+        _slot(NEW, number)
+
+    def tend(environ: Mapping[str, str], number: int) -> str:
+        if number == 2:
+            raise PermissionError("read only folder")
+        return "current"
+
+    monkeypatch.setattr(login, "tend", tend)
+    assert login.tend_all({}) == {1: "current", 2: "pass failed", 3: "current"}
+    assert "slot 2" in capsys.readouterr().err
 
 
 def _refused_slot(monkeypatch: pytest.MonkeyPatch, slugs: list[str]) -> tuple[Store, Mock, str]:
