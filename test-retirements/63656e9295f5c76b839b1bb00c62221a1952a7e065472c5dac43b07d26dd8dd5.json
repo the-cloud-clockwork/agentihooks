@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_feature_suite_pr.py::test_every_module_the_feature_suite_imports_directly_selects_it": {
+    "reader": "Standards reader",
+    "reason": "The writer lock job or selection step this case held started only on a pull request run and leaves the workflow; no event starts the Tests workflow for a pull request."
+  }
+}

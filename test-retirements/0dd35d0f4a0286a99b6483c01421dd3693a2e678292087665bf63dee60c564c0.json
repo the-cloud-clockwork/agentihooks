@@ -1,0 +1,6 @@
+{
+  "tests/test_dep_manifest.py::test_the_deselect_command_reads_every_plan_and_the_collection": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

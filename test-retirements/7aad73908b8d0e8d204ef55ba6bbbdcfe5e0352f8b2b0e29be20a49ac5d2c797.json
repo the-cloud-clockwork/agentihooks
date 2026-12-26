@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_anton_runners.py::test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors[hive-join.yml-smoke]": {
+    "reader": "Standards reader",
+    "reason": "The hive join smoke workflow leaves with its only caller; the swarm smoke plays the same join scenario before main."
+  }
+}

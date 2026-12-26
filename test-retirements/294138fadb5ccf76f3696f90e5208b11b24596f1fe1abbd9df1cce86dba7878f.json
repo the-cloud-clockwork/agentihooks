@@ -1,0 +1,6 @@
+{
+  "tests/test_shard_check.py::test_an_unreadable_pull_request_plan_is_red_and_named": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

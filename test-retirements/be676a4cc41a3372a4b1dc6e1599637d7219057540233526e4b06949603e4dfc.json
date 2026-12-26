@@ -1,0 +1,6 @@
+{
+  "tests/test_shard_check.py::test_a_test_reused_from_a_pull_request_run_that_ran_is_red": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

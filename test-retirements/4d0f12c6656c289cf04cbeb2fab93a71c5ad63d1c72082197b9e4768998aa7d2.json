@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_runtime_pulls.py::test_hive_join_job_pulls_every_dockerfile_base_before_building": {
+    "reader": "Standards reader",
+    "reason": "The hive join smoke workflow leaves with its only caller; the swarm smoke plays the same join scenario before main."
+  }
+}

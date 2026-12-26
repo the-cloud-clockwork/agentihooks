@@ -1,0 +1,6 @@
+{
+  "tests/test_deselect_branch.py::test_a_branch_plan_alone_names_every_test_it_deselects": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

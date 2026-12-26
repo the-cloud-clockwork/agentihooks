@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_selected_bundle.py::test_branch_planning_accepts_bundles_and_historical_records": {
+    "reader": "Standards reader",
+    "reason": "The scripts that planned and carried the results of earlier pull request runs leave, and this case held them."
+  }
+}
