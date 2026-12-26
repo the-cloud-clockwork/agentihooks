@@ -2081,9 +2081,9 @@ agentihooks bus-backup check NAME    # restore the named copy again
 | `SWARM_BACKUP_BUCKET`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY_ID`, `MINIO_SECRET_ACCESS_KEY` | The object store |
 
 The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>`. With
-`$JS.API.CONSUMER.CREATE.<stream>`, `$JS.API.CONSUMER.DELETE.<stream>.*` and `$JS.FC.<stream>.>` as well, a stream comes
-through one short lived reader instead of one request for each message, which a stream of more than about 100,000
-messages needs. Consumers are not copied.
+`$JS.API.CONSUMER.CREATE.<stream>` and `$JS.FC.<stream>.>` as well, a stream comes through one short lived reader instead
+of one request for each message, which a stream of more than about 100,000 messages needs. The server drops that reader a
+second after the read, so the login needs no right to remove one. Consumers are not copied.
 The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `KV_hive-credentials`, are refused.
 Each copy has a folder of its own under `message-server/`, named after its UTC time.
 
