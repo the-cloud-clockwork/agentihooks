@@ -9,6 +9,8 @@
     "tests/test_install_record_lock_check.py::test_the_registered_check_passes_in_a_new_process",
     "tests/test_install_record_lock_check.py::test_the_check_passes_in_this_process_too",
     "tests/test_install_record_lock_check.py::test_the_check_fails_once_an_uninstall_takes_no_lock",
-    "tests/test_install_record_lock_check.py::test_the_check_refuses_a_home_that_is_not_the_one_of_its_process"
+    "tests/test_install_record_lock_check.py::test_the_check_refuses_a_home_that_is_not_the_one_of_its_process",
+    "tests/test_install_record_lock_check.py::test_each_command_writes_once_the_install_beside_it_was_refused_the_lock",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_on_an_uninstall_without_the_lock_beside_a_slow_install"
   ]
 }
