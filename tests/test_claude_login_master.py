@@ -174,7 +174,7 @@ def test_master_mode_stores_the_recovery_copy_when_asked(ah, monkeypatch, capsys
             "bao" if (choice, environ, console, opener) == (True, {"A": "1"}, deps.console, "opener") else None
         ),
     )
-    monkeypatch.setattr(login, "publish", lambda bao, target, epoch: stored.append((bao, target, epoch)))
+    monkeypatch.setattr(login, "publish", lambda bao, target, epoch, replace: stored.append((bao, target, epoch)))
     assert claude_login.master(True, {"A": "1"}, deps) == 0
     assert stored == [("bao", login.home(), 1)]
     assert "Storing the master login recovery copy in OpenBao" in capsys.readouterr().out
@@ -188,7 +188,7 @@ def test_master_mode_reports_a_refused_or_failed_store(ah, monkeypatch, capsys):
     assert claude_login.master(True, {}, _deps(ah, [])) == 1
     assert "needs both" in capsys.readouterr().err
 
-    def failed(*_):
+    def failed(*_, **__):
         raise openbao_kv.OpenBaoError(503, "sealed")
 
     monkeypatch.setattr(openbao_step, "target", lambda *_: "bao")

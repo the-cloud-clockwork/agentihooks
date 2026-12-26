@@ -27,7 +27,7 @@ def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[
     return [(number, login.login_account(number, copy), copy) for number, copy in offered.items()]
 
 
-def _restored(number: int, copy: Mapping[str, str], name: str) -> None:
+def _restored(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, str], name: str) -> None:
     with login._locked(login.root(number)) as folder:
         if login._inside(folder, name):  # pyright: ignore[reportPrivateUsage]
             return
@@ -35,7 +35,7 @@ def _restored(number: int, copy: Mapping[str, str], name: str) -> None:
         target.mkdir(mode=login.PRIVATE_DIR, exist_ok=True)
         login._aside(folder, target)  # pyright: ignore[reportPrivateUsage]
         if not login.holders(folder):
-            login.restore(login.for_launch(openbao_kv.from_env(os.environ), number, copy), target)
+            login.restore(login.for_launch(bao, number, copy), target)
 
 
 def _home(environ: Mapping[str, str], number: int) -> Path:
@@ -90,7 +90,8 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     refused = login.refusal(claude_home(environ), cwd)
     if refused:
         raise login.LoginRefused(refused)
-    candidates = _candidates(openbao_kv.from_env(environ))
+    bao = openbao_kv.from_env(environ)
+    candidates = _candidates(bao)
     if slot is not None:
         candidates = [found for found in candidates if found[0] == slot]
         if not candidates:
@@ -103,7 +104,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
         candidates.sort(key=lambda candidate: order.index(candidate[0]))
     spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
     for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
-        _restored(number, copy, environ.get("AGENTIHOOKS_AGENT_NAME", ""))
+        _restored(bao, number, copy, environ.get("AGENTIHOOKS_AGENT_NAME", ""))
         child = session(environ, login.home(number), found)
         try:
             native_login.check(child, found)
