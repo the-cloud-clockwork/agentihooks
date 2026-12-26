@@ -76,10 +76,10 @@ h1, p, .item-title, .text, .desc, textarea { overflow-wrap: anywhere; }
 .task-meta .claimed { color: var(--accent); }
 .task-meta a { color: inherit; }
 .task-meta a:hover, .task-meta a:focus-visible { color: var(--accent); }
-.task-meta .rank-pick { padding: 0; background: transparent; border: 0; border-bottom: 1px solid transparent; color: var(--muted); font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; field-sizing: content; cursor: pointer; }
-.task-meta .rank-pick option { background: var(--panel); color: var(--text); text-transform: none; }
-.task-meta .rank-pick:hover, .task-meta .rank-pick:focus { outline: none; border-bottom-color: var(--accent); }
-.task-meta .rank-pick:disabled { cursor: default; border-bottom-color: transparent; }
+.task-meta .rank-pick, .task-meta .lane-pick { padding: 0; background: transparent; border: 0; border-bottom: 1px solid transparent; color: var(--muted); font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; field-sizing: content; cursor: pointer; }
+.task-meta .rank-pick option, .task-meta .lane-pick option { background: var(--panel); color: var(--text); text-transform: none; }
+.task-meta .rank-pick:hover, .task-meta .rank-pick:focus, .task-meta .lane-pick:hover, .task-meta .lane-pick:focus { outline: none; border-bottom-color: var(--accent); }
+.task-meta .rank-pick:disabled, .task-meta .lane-pick:disabled { cursor: default; border-bottom-color: transparent; }
 .task-meta .rank-urgent { color: var(--signal); }
 .task-meta .rank-high { color: var(--warn); }
 .task-meta .difficulty { font-weight: 700; letter-spacing: .1em; text-transform: uppercase; cursor: help; }
