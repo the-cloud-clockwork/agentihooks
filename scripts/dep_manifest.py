@@ -181,6 +181,7 @@ def _loaded_nodes(node: ast.AST) -> Iterator[ast.AST]:
         yield node
 
 
+@cache
 def _resolves(module: str, name: str) -> bool:
     try:
         if hasattr(importlib.import_module(module), name or "__name__"):
