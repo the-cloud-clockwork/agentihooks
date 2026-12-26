@@ -959,6 +959,7 @@ def served(world):
     from scripts.swarm_v2.api.server import serve
 
     server = serve(world.api, "127.0.0.1", 0)
+    server.daemon_threads = False
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server.server_address[1]
