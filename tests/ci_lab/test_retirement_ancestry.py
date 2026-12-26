@@ -38,9 +38,8 @@ def test_missing_head_reachability_keeps_a_bounded_quiet_git_check(
     expander = _mirror(tmp_path)
     monkeypatch.setattr(expander, "_mirror", Mock(return_value=Mock(store=tmp_path)))
     monkeypatch.setattr(expander, "_dev_head", Mock(return_value=HEAD_B))
-    runner = Mock(
-        side_effect=[subprocess.CompletedProcess[str]([], 0, stdout=""), subprocess.CompletedProcess[str]([], 1)]
-    )
+    listing = subprocess.CompletedProcess[str]([], 0, stdout=f"{HEAD_B}\trefs/heads/dev\n")
+    runner = Mock(side_effect=[listing, subprocess.CompletedProcess[str]([], 1)])
     monkeypatch.setattr(subprocess, "run", runner)
     assert expander.reachable(REPO, HEAD_A) is False
     assert runner.call_args.kwargs["timeout"] == 30.0
