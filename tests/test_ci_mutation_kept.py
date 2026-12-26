@@ -789,7 +789,11 @@ def test_a_gate_without_any_report_names_every_file_it_planned_and_left(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-def test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard(tmp_path: Path) -> None:
+def test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path, FILES)
+    monkeypatch.chdir(tmp_path)
     keys, planned = {"scripts/a.py": "1", "scripts/b.py": "2"}, {"scripts/a.py": 1, "scripts/b.py": 2}
     rows = {"scripts/a.py": [row("a1")], "scripts/b.py": [row("b1")]}
     report = shard_report(rows, keys=keys, planned=planned, shard={"expected": 2, "graded": 2})
@@ -802,7 +806,11 @@ def test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard(tmp_path
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-def test_a_file_a_shard_graded_in_part_is_named_with_that_shard(tmp_path: Path) -> None:
+def test_a_file_a_shard_graded_in_part_is_named_with_that_shard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(tmp_path, FILES)
+    monkeypatch.chdir(tmp_path)
     keys, planned = {"scripts/a.py": "1"}, {"scripts/a.py": 2}
     report = shard_report({"scripts/a.py": [row("a1")]}, keys=keys, planned=planned, shard={"expected": 2, "graded": 1})
     folder = tmp_path / "mutation-report-0"
