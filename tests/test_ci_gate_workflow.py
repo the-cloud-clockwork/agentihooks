@@ -619,12 +619,60 @@ def test_the_released_grader_alone_can_pass_the_ratchet() -> None:
     assert "--beside-red" not in hold["run"]
     assert '--beside-red "$GITHUB_WORKSPACE/red-shards"' in beside["run"]
     reports = _step("coverage-ratchet", "Download the red shards' reports")
-    record = _step("coverage-ratchet", "Download the base's per test record")
+    record = _step("coverage-ratchet", "Fetch the base's per test record")
     token = _step("coverage-ratchet", "Mint the token that reads the base's per test record")
     assert reports["if"] == record["if"] == token["if"] == red
     assert reports["with"]["pattern"] == "{durations,red-executed-lines}-3.12-*"
-    assert record["with"]["run-id"] == "${{ needs.select.outputs.base_run }}"
-    assert _workflow()["jobs"]["select"]["outputs"]["base_run"] == "${{ steps.base-run.outputs.id }}"
+    assert record["env"]["BASE"] == beside["env"]["BASE"] == "${{ steps.base.outputs.commit }}"
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("kept", "fetched"),
+    [
+        ({"41": ["dep-manifest-packed"], "42": ["coverage-baseline", "dep-manifest-packed"]}, "42"),
+        ({"41": ["dep-manifest-packed"], "42": ["coverage-baseline"]}, None),
+        ({"41": [], "42": []}, None),
+    ],
+    ids=["measured-run", "record-expired", "nothing-kept"],
+)
+def test_the_per_test_record_comes_only_from_a_run_of_the_base_that_measured_it(
+    tmp_path: Path, kept: dict[str, list[str]], fetched: str | None
+) -> None:
+    base = "a" * 40
+    runs = [
+        {"id": 40, "display_title": f"Tests of {'b' * 40} since {base}", "head_sha": base},
+        {"id": 41, "display_title": f"Tests of {base} since {'c' * 40}", "head_sha": "d" * 40},
+        {"id": 42, "display_title": f"Tests since {'c' * 40}", "head_sha": base},
+    ]
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}))
+    for run, names in {"40": ["coverage-baseline", "dep-manifest-packed"], **kept}.items():
+        for name in ("coverage-baseline", "dep-manifest-packed"):
+            listed = [{"id": f"{run}0", "name": name, "expired": name not in names}]
+            (tmp_path / f"{run}-{name}.json").write_text(json.dumps({"artifacts": listed}))
+        with zipfile.ZipFile(tmp_path / f"{run}0.zip", "w") as archive:
+            archive.writestr("packed.json", run)
+    (tmp_path / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'case "$2" in\n'
+        '  */workflows/test.yml/runs\\?*) body=$(cat "$FAKE/runs.json") ;;\n'
+        '  */artifacts/*/zip) id=${2%/zip}; cat "$FAKE/${id##*/}.zip"; exit 0 ;;\n'
+        '  */artifacts\\?name=*) run=${2#*/runs/}; body=$(cat "$FAKE/${run%%/*}-${2##*name=}.json") ;;\n'
+        '  *) echo "unexpected API endpoint: $2" >&2; exit 1 ;;\n'
+        "esac\n"
+        "while [[ $1 != --jq ]]; do shift; done\n"
+        'jq -r "$2" <<< "$body"\n'
+    )
+    (tmp_path / "gh").chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", FAKE=str(tmp_path), BASE=base)
+    env |= {"GITHUB_REPOSITORY": "o/r", "RUNNER_TEMP": str(tmp_path)}
+    step = _step("coverage-ratchet", "Fetch the base's per test record")
+    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    record = tmp_path / "base-record/packed.json"
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (record.read_text() if record.is_file() else None) == fetched
+    assert ("::warning::" in result.stdout) == (fetched is None)
 
 
 @pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
@@ -1016,6 +1064,9 @@ def test_coverage_ratchet_refuses_a_base_without_its_grader(tmp_path):
         for step in job.get("steps", [])
         if re.search(r"-m (tests\.(coverage_ratchet|count_floor)|scripts\.ci_dependency_audit)\b", step.get("run", ""))
     ]
+    beside_red = [run for run in graders if "--beside-red" in run]
+    assert len(beside_red) == 1 and beside_red[0].rstrip().endswith("\nexit 1")
+    graders = [run for run in graders if run not in beside_red]
     assert len(graders) >= 3
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "init", "-q"], check=True)

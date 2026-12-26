@@ -9086,6 +9086,7 @@
         "tests/test_coverage_beside_red.py::test_a_run_without_any_executed_lines_cannot_be_graded",
         "tests/test_ci_queue_ratchet.py::test_a_dispatched_run_with_a_red_shard_is_graded_and_never_passes",
         "tests/test_ci_gate_workflow.py::test_the_released_grader_alone_can_pass_the_ratchet",
+        "tests/test_ci_gate_workflow.py::test_the_per_test_record_comes_only_from_a_run_of_the_base_that_measured_it",
         "tests/test_ci_gate_workflow.py::test_a_red_shard_uploads_its_executed_lines_under_a_name_no_reader_of_a_passed_shard_matches",
         "tests/swarm/test_promotion_watch.py::test_a_ratchet_that_proved_no_lost_line_folds_into_the_failed_test",
         "tests/swarm/test_promotion_watch.py::test_a_ratchet_that_names_a_lost_line_beside_a_failed_test_files_its_own_fixer",
