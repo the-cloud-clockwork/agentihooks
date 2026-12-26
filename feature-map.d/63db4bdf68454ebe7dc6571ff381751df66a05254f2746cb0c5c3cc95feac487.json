@@ -1,0 +1,13 @@
+{
+  "id": "master-login-order-by-dates",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
+  "behaviour": "Two master claude ai logins of one slot are ordered by their own dates: the end date of the sign in first, which only a new sign in moves, then the end of the access, which each renewal moves. The holder epoch orders nothing, so the machine that claimed last no longer refuses a newer login of another machine, and a new sign in wins over a later renewal of the sign in before it.",
+  "seam": "scripts.master_claude_login.order and publish",
+  "semgrep_rule": "feature-master-login-order-by-dates",
+  "tests": [
+    "tests/test_master_login_one_store.py::test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher",
+    "tests/test_master_login_one_store.py::test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is_higher",
+    "tests/test_master_login_one_store.py::test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it"
+  ]
+}
