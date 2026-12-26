@@ -1,0 +1,10 @@
+{
+  "id": "lab-offers-outside-turn",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "A lab worker's note of its free slots, a record of its own, does not wait for the turn that the queue's other writes take, so the two notes of each lease call hold up no claim, heartbeat or finished unit.",
+  "seam": "scripts.ci_lab.queue.Queue.offer over the store double",
+  "tests": [
+    "tests/ci_lab/test_lease_claims.py::test_a_worker_offers_its_slots_while_another_write_holds_the_turn_of_the_queue"
+  ]
+}

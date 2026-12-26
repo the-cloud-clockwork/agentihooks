@@ -1,6 +1,7 @@
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -128,6 +129,16 @@ def test_a_worker_that_filled_its_memory_gives_its_room_to_the_next(jobs: queue.
     jobs.enqueue([unit("b")], "h1", {})
     assert lab.lease("w1", 1, frozenset(), 0, GIB // 2, 4 * GIB) == []
     assert lab.lease("w3", 1, frozenset(), 0, 2 * GIB, 4 * GIB) == []
+
+
+@pytest.mark.feature("lab-offers-outside-turn")
+def test_a_worker_offers_its_slots_while_another_write_holds_the_turn_of_the_queue(jobs: queue.Queue) -> None:
+    offering = Thread(target=jobs.offer, args=("w1", 3, 1000), daemon=True)
+    with jobs.turn:
+        offering.start()
+        offering.join(5)
+        assert not offering.is_alive()
+        assert jobs.offers(0) == {"w1": (3, 1000)}
 
 
 @pytest.mark.feature("lab-scheduler-switch-interval")
