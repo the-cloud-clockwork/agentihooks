@@ -157,6 +157,7 @@ from scripts.feature_checks import (
     lab_start_branches,
     lab_stats_lanes,
     lab_type_check_order,
+    lab_ungraded_jobs,
     landed_branch_leaves,
     landed_commits,
     landing_new_proof,
@@ -1185,6 +1186,24 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
+def _lab_keep_reads_changes() -> bool:
+    """Whether the lab scheduler stores a changed grade of many units from the copy its pass read, sent a few records,
+    and another scheduler reads that grade whole."""
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.grade_state import Slot, State
+
+    records, units = _LabRecords(), {f"test:{number}": Slot("test", str(number), []) for number in range(450)}
+    lab: Any = scheduler.Scheduler
+    engine, other = (lab(_lab_client(records), None, None, None) for _ in range(2))
+    state = State("run", "o/r", "a" * 40, "b" * 40, 0, "lane", "", "", scheduler.Flags(), {}, [], units=units)
+    engine.save(state)
+    engine.grade("run")
+    before = records.sent
+    state.hold = 7
+    engine._keep(state)
+    return records.sent - before < 40 and other.grade("run") == state
+
+
 def _lab_load_reads_changes() -> bool:
     """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
     one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
@@ -1435,6 +1454,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-plant-test-pair": plant_test_pair.proven,
     "lab-plant-unknown-name-refused": plant_name_refused.refused_by_name,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-keep-reads-changes": _lab_keep_reads_changes,
     "lab-load-reads-changes": _lab_load_reads_changes,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-release-lists-refs-once": lab_shared_listing.once,
@@ -1459,6 +1479,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-type-check-leases-ahead": lab_type_check_order.kept,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
+    "lab-names-ungraded-jobs": lab_ungraded_jobs.named,
     "late-store-receipt": _late_store_receipt,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,

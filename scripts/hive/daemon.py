@@ -155,6 +155,7 @@ def _kept_login(redis: "StoreClient", local_id: str) -> dict[str, Any]:
 
 def _master_login_inventory() -> list[dict[str, Any]]:
     from scripts import master_logins
+    from scripts.routing import login_clock
 
     offered, now = _offered_logins(), time.time()
     return [
@@ -163,6 +164,7 @@ def _master_login_inventory() -> list[dict[str, Any]]:
             "account": offered[number],
             "slot": number,
             "week_left": master_logins.left(offered[number], now),
+            **login_clock.shown(number),
         }
         for number in master_claude_login.in_order(offered, now)
     ]

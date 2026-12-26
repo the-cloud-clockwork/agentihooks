@@ -8,7 +8,9 @@ import pytest
 
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.grade_hash import grade_fields
+from scripts.ci_lab.grade_state import Slot, State
 from scripts.storage.errors import StoreGone
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_grade_rewrite import records as records
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -159,3 +161,59 @@ def test_a_keep_on_records_counts_the_calls_of_its_read_and_of_its_write(
     met = calls(capsys)
     assert raced
     assert met[1] > alone[1]
+
+
+@pytest.fixture
+def large(records: list[Any], grading: Run) -> State:
+    state = grading.grade(HEAD_A)
+    slots = {f"test:{number}": Slot("test", str(number), [f"tests/a.py::t{number}" * 20]) for number in range(600)}
+    grown = replace(state, units=slots, gates={"lint": [*slots]})
+    grading.engine.client = records[0]
+    grading.engine.save(grown)
+    assert grading.engine.grade(grown.run) == grown
+    return grown
+
+
+@pytest.mark.feature("lab-keep-reads-changes")
+def test_a_keep_reads_no_field_its_scheduler_already_holds(records: list[Any], grading: Run, large: State) -> None:
+    received = records[0].store.records.bus._nc.stats
+    whole = size(grade_fields(asdict(large)))
+    for hold in (77, 78):
+        before = received["in_bytes"]
+        grading.engine._keep(replace(large, hold=hold))
+        assert received["in_bytes"] - before < whole / 10
+    assert records[1].hgetall(scheduler.GRADES + large.run) == grade_fields(asdict(replace(large, hold=78)))
+
+
+@pytest.mark.feature("lab-keep-reads-changes")
+@pytest.mark.parametrize("late", [False, True])
+def test_a_keep_stores_its_grade_whole_when_another_writer_changed_it_meanwhile(
+    records: list[Any], grading: Run, large: State, monkeypatch: pytest.MonkeyPatch, late: bool
+) -> None:
+    read, raced = scheduler.stored_grade, list[str]()
+
+    def write() -> None:
+        if not raced:
+            raced.append(large.run)
+            records[1].hset(scheduler.GRADES + large.run, "unit:test:5", json.dumps({"other": True}))
+
+    def racing(client: Any, key: str) -> scheduler.StoredGrade | None:
+        if not late:
+            write()
+        found = read(client, key)
+        write()
+        return found
+
+    monkeypatch.setattr(scheduler, "stored_grade", racing)
+    grading.engine._keep(replace(large, hold=77))
+    monkeypatch.undo()
+    assert raced
+    assert records[1].hgetall(scheduler.GRADES + large.run) == grade_fields(asdict(replace(large, hold=77)))
+
+
+@pytest.mark.feature("lab-keep-reads-changes")
+def test_the_registered_check_fails_once_a_keep_reads_the_whole_grade(monkeypatch: pytest.MonkeyPatch) -> None:
+    check, stage = fresh_proof.CHECKS["lab-keep-reads-changes"], scheduler.stage_grade
+    assert check()
+    monkeypatch.setattr(scheduler, "stage_grade", lambda pipe, document, reader=None: stage(pipe, document))
+    assert not check()

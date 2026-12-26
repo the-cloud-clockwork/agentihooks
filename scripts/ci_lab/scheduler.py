@@ -565,14 +565,16 @@ def _document(client: Any, run: str) -> StoredGrade | None:
     return stored_grade(client, GRADES + run)
 
 
-def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
+def stage_grade(pipe: Any, document: dict[str, Any], reader: Any = None) -> int | None:
     """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
     grade_fields, or of closed_fields once it is closed, writing only those that differ from the fields the key holds,
     and, while the grade is live, its next revision and the demand record of that revision, or for a closed grade the
-    removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade."""
+    removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade. A reader
+    reads the stored grade in place of the pipeline, which reads all of it again while it watches; the read begins after
+    the watch, so a grade it finds changed since fails the transaction."""
     run = document["run"]
     keep_times.tried()
-    stored = stored_grade(pipe, GRADES + run)
+    stored = stored_grade(pipe if reader is None else reader, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
     keep_times.lap("read")
     pipe.multi()
@@ -1002,7 +1004,7 @@ class Scheduler:
         """Store a grade the pass changed, as save does, and keep a live grade's summary at the revision it stored; a
         closed grade's summary goes with the next survey, which keeps live grades only."""
         with keep_times.reported(state.run, len(state.units)):
-            stage = partial(stage_grade, document=asdict(state))
+            stage = partial(stage_grade, document=asdict(state), reader=self.client)
             keep_times.lap("document")
             revision = self.client.transaction(stage, GRADES + state.run, value_from_callable=True)
         if revision is not None:

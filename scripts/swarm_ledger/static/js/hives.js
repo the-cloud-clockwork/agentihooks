@@ -1,6 +1,7 @@
 import { $, h } from "./dom.js";
 import { readHives, writeHive } from "./api.js";
 import { showNote } from "./controls.js";
+import { renderLogins } from "./logins.js";
 import { unchanged } from "./render_cycle.js";
 import { UNNAMED, label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
 
@@ -84,6 +85,7 @@ export function renderHives(force) {
   $("hives-count").textContent = hivesFailed ? "—" : `${list.filter((hive) => hive.live).length} live · ${list.length} ${list.length === 1 ? "hive" : "hives"}`;
   $("swarm-hives").replaceChildren(...(list.length ? list.map(hiveRow)
     : [h("tr", { class: "sw-empty" }, h("td", { colspan: "9", text: hivesFailed ? "Could not read hives." : hives ? "No hives registered." : "Reading hives…" }))]));
+  renderLogins(list);
 }
 
 function value(input) {

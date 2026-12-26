@@ -116,12 +116,13 @@ def beat_at(store: RedisStore, slug: str, agent: AgentRecord) -> int:
 
 
 def unfinished(slug: str, agent: AgentRecord) -> bool:
-    """A front door master whose launch never wrote the last part of its record: no execution and no launch time."""
+    """A front door master whose record holds no execution: a hand start wrote nothing more, and ``master up`` through
+    herdr wrote a pane and a launch time."""
     return (
         bool(agent.seat)
         and master_seats.is_lead(slug, agent)  # pyright: ignore[reportUnknownMemberType]
         and agent.state in ("starting", "working")
-        and not (agent.execution_id or agent.launched_at)
+        and not agent.execution_id
     )
 
 
@@ -164,7 +165,7 @@ def _bind(store: RedisStore, slug: str, agent: AgentRecord, runtime: Any, hive: 
         state="working",
         pane_id=pane,
         conversation_id=session.session_id,
-        launched_at=agent.started_at,
+        launched_at=agent.launched_at or agent.started_at,
         route_kind=take_master.pid_route(pid, take_master.PROC),
     )
     take_master.placed(store, slug, found, hive, pid)  # pyright: ignore[reportUnknownMemberType]

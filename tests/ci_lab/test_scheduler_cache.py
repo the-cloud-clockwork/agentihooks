@@ -58,6 +58,21 @@ def startup_environments(
     return requested, resolved
 
 
+def _packs(store: Path) -> set[Path]:
+    return set(store.glob("objects/pack/pack-*.pack"))
+
+
+def test_the_pack_search_skips_a_temporary_pack_and_sees_a_second_finished_one(tmp_path: Path) -> None:
+    folder = tmp_path / "objects/pack"
+    folder.mkdir(parents=True)
+    first, second = folder / "pack-a.pack", folder / "pack-b.pack"
+    first.touch()
+    (folder / ".tmp-2519-pack-b.pack").touch()
+    assert _packs(tmp_path) == {first}
+    second.touch()
+    assert _packs(tmp_path) == {first, second}
+
+
 @pytest.mark.feature("lab-scheduler-cache-policy")
 @pytest.mark.parametrize("empty", [False, True])
 def test_disabled_policy_preserves_mapping_identity_and_callback_result(empty: bool) -> None:
@@ -354,8 +369,11 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
 def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
-    policy: dict[str, str], origin: tuple[Path, str, str]
+    policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "maintenance.auto")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
     repo, _base, head = origin
     held: list[bool] = []
 
@@ -368,7 +386,7 @@ def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_i
     def old(found: Mapping[str, str]) -> int:
         store = fetch(found)
         subprocess.run(["git", "-C", str(store), "repack", "-adq"], check=True)
-        (pack,) = store.glob("objects/pack/*.pack")
+        (pack,) = _packs(store)
         pack.chmod(0o600)
         pack.write_bytes(pack.read_bytes()[:-30])
         return 0

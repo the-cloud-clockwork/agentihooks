@@ -2695,12 +2695,13 @@ beside the pass is not counted. Steps under 0.1 seconds are left out. Inside `te
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
-Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s on
-the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
+Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
+on the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
 waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes
-the stored grade, `fields` compares it with the new one and `write` stores the difference. A call is one question to the
-record store, which may take many requests. A `changed` count as large as the grade means it was written anew. `tries`
-counts the tries of the write, 1 when no other writer met it, and `ended on` names the error that ended the keep.
+the stored grade, from the copy the pass already holds while nobody changed it, `fields` compares it with the new one
+and `write` stores the difference. A call is one question to the record store, which may take many requests. A `changed`
+count as large as the grade means it was written anew. `tries` counts the tries of the write, 1 when no other writer met
+it, and `ended on` names the error that ended the keep.
 
 Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
 'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory 120, ended on
@@ -3778,9 +3779,10 @@ the lab's GitHub App scopes to actions read (`manifests.Actions`, one per reposi
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
 unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
-however many heads expand on it. A kept manifest holds each repeated number, file path and escape
-reason once and leaves out the lines each test ran, which no expansion reads; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
-one packed manifest take. An expired artifact, an archive GitHub answers is gone (410), an artifact of a fork or
+however many heads expand on it. A kept manifest holds each repeated number, file path and escape reason once and
+leaves out the lines each test ran, which no expansion reads; `python -m scripts.ci_lab.manifest_measure` prints the
+memory repeated expansions of one packed manifest take. An expired artifact, an archive GitHub answers is gone (410),
+an artifact of a fork or
 of another branch and a manifest recorded for another commit are passed over. With none nearer, or when GitHub refuses
 or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
@@ -3797,13 +3799,13 @@ less than `JOIN_S` (300) seconds ago, and starts its own when there is none, so 
 a search are still graded and a search that never ends holds them no longer than that. While a search runs the call raises
 `manifests.FetchPending`, and the scheduler puts the head back in its lane with its quiet window
 unchanged, so the next pass reads the finished fetch and a manifest request GitHub never answers
-holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the
-head's expansion up to the manifest, its git reads included; the mirror's `git fetch` of a missing
-sha still runs on the pass. So a head waits for one search, however far back its manifest lies. A failed search answers
-once; one that found a manifest answers every call for `FRESH_S` (300 seconds) after the search started, but lets the
-downloaded file go as soon as the lab store holds it, and one that
-found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept 7 days, so a commit older
-than that is answered only from the store. A head that needs test units and finds none fails with
+holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the head's expansion
+up to the manifest, its git reads included; the mirror's `git fetch` of a missing sha still runs on the pass. So a
+head waits for one search, however far back its manifest lies. A failed search answers once; one that found a manifest
+answers every call for `FRESH_S` (300 seconds) after the search started, but lets the downloaded file go as soon as
+the lab store holds it, and one that found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept
+7 days, so a commit older than that is answered only from the store. A head that needs test units and finds none fails
+with
 `no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
 never folds green on an empty unit job.
 

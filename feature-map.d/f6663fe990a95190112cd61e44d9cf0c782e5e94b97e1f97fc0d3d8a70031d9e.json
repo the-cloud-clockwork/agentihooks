@@ -1,0 +1,10 @@
+{
+  "id": "lab-names-what-it-did-not-grade-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3233",
+  "behaviour": "The fresh session check lab-names-ungraded-jobs builds the required check of the installed CI lab for a grade that ran lint alone under a gate that needs lint and sonar. It passes when the title counts sonar, the text names it apart from the job the gate does not need, and the lab decides a release only once sonar is left to GitHub's own run with a reason. It fails when the text passes over the job or the lab decides without it, and prints nothing.",
+  "seam": "scripts.feature_checks.lab_ungraded_jobs.named, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_ungraded_jobs.py::test_the_fresh_session_check_fails_once_an_ungraded_job_is_passed_over"
+  ]
+}
