@@ -31,7 +31,8 @@ def test_the_live_check_passes_in_a_session_without_the_test_packages() -> None:
         "from scripts.feature_checks import mutation_traces_reaching\n"
         "print(mutation_traces_reaching.picked(), 'pytest' in sys.modules)\n"
     )
-    done = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    root = ROOT.parent if ROOT.name == "mutants" else ROOT
+    done = subprocess.run([sys.executable, "-c", script], cwd=root, capture_output=True, text=True, timeout=60)
     assert done.stdout == "True False\n", done.stderr
 
 
