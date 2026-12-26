@@ -48,6 +48,12 @@ def look(store: Any, slug: str) -> dict[str, Any]:
     }
 
 
+def sits(master: Mapping[str, Any]) -> bool:
+    """Whether the record shows a master at work in a pane. A master that ``master up`` starts whole on this computer
+    names no hive and no execution, so ``hand_start_smoke.whole`` is not asked of it."""
+    return master["state"] == "working" and bool(master["pane_id"])
+
+
 class Swarm(ABC):
     """The throwaway swarm of one run: how its master is started and ended, and what it shows."""
 
@@ -112,7 +118,7 @@ class Play:
         """Whether one whole master and one slave with a pane stand now."""
         seen = self.see()
         masters, slaves = seen[MASTER], seen[SLAVE]
-        return len(masters) == 1 and cut.whole(masters[0]) and len(slaves) == 1 and bool(slaves[0]["pane_id"])
+        return len(masters) == 1 and sits(masters[0]) and len(slaves) == 1 and bool(slaves[0]["pane_id"])
 
     def woken(self, dead: Mapping[str, Any]) -> dict[str, Any]:
         """The down record of the seat once its wake item stands in the slave's inbox; Red when another master came
@@ -129,7 +135,7 @@ class Play:
         """The one master in the seat once it is whole and not the dead one; Red when it started at or after the two
         minutes that end the slave's turn."""
         masters: list[dict[str, Any]] = self.see()[MASTER]
-        if len(masters) != 1 or masters[0]["name"] == dead["name"] or not cut.whole(masters[0]):
+        if len(masters) != 1 or masters[0]["name"] == dead["name"] or not sits(masters[0]):
             return {}
         (found,), late = masters, masters[0]["started_at"] - since_ms
         self.revived.update(dead=dead["name"], back=found["name"], harness=found["harness"], seconds=late // 1000)
@@ -147,7 +153,7 @@ class Play:
     def holds(self, master: Mapping[str, Any], slave: Mapping[str, Any]) -> None:
         """Red when the seat holds another master, the woken slave left its seat or the page counts another hive."""
         masters, slaves, page = self.last[MASTER], self.last[SLAVE], self.last["page"]
-        if [one["name"] for one in masters] != [master["name"]] or not cut.whole(masters[0]):
+        if [one["name"] for one in masters] != [master["name"]] or not sits(masters[0]):
             raise Red("the next master did not stay whole in the seat")
         if [(one["name"], one["seat"]) for one in slaves] != [(slave["name"], slave["seat"])] or not slaves[0][
             "pane_id"
