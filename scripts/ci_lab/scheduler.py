@@ -1617,6 +1617,7 @@ class Scheduler:
             left_out=list(plan.left_out),
             elsewhere=list(plan.elsewhere),
             ungraded=dict(plan.ungraded),
+            unlisted=plan.unlisted,
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -1977,6 +1978,8 @@ class Scheduler:
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
         summary += head_steps.line(name for unit in units if unit.kind == STATIC for name in unit.members)
         summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check) + named
+        if check in (REQUIRED, UNIT_JOBS[0]):
+            summary += expand_tests.unlisted_line(state.unlisted, state.manifest)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2379,7 +2382,7 @@ class MirrorExpander:
                 gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
-        commit = ""
+        commit, unlisted = "", 0
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
@@ -2393,6 +2396,7 @@ class MirrorExpander:
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
             if request.tier >= Priority.PROMOTION:
+                unlisted = len(tests) - len(suite)
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
@@ -2417,7 +2421,8 @@ class MirrorExpander:
         )
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        plan = replace(plan, manifest=commit, unlisted=unlisted)
+        return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
@@ -2490,13 +2495,14 @@ class MirrorExpander:
         contents: Mapping[str, bytes],
         toolchain: Toolchain,
     ) -> tuple[Unit, ...]:
-        """Return every test batch of the head, or for a merge group head the batches that hold a test its entries
-        invalidate, unless the interaction rule sends the group to the whole suite, and one unit per test module its
-        entries change that the manifest lists no test of."""
+        """Return every test batch of the head and one unit per test module of its tree that the manifest lists no test
+        of, or for a merge group head the batches that hold a test its entries invalidate, unless the interaction rule
+        sends the group to the whole suite, and one unit per such module its entries change."""
         if request.tier == Priority.PULL_REQUEST:
             return self._plant_tests(mirror, request, manifest, suite, contents, toolchain)
         if request.tier != Priority.QUEUE:
-            return suite
+            with kept_in(self.builds.walks):
+                return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
         cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}

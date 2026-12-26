@@ -28,8 +28,9 @@ class Plan:
     class, the merge base of the head and its base that its static units diff against, empty when the base is
     that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
     named none or none was resolved, whether its required check posts as `Gate — Required`, the base's steps it
-    leaves out because the graded commit removed them with their scripts, the steps only GitHub's own run grades, and
-    the jobs of the Tests workflow it holds no unit of, each with whether the gate needs it."""
+    leaves out because the graded commit removed them with their scripts, the steps only GitHub's own run grades,
+    the jobs of the Tests workflow it holds no unit of, each with whether the gate needs it, and how many test files
+    of the tree got a unit because the manifest names none of their tests."""
 
     tree: str
     grader: str
@@ -47,6 +48,7 @@ class Plan:
     left_out: tuple[str, ...] = ()
     elsewhere: tuple[str, ...] = ()
     ungraded: Mapping[str, bool] = field(default_factory=dict[str, bool])
+    unlisted: int = 0
 
 
 @dataclass
@@ -80,8 +82,9 @@ class State:
     the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
     conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
     0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, the
-    steps of its base it leaves out, the steps only GitHub's own run grades, and the jobs of the Tests workflow it
-    holds no unit of, each with whether the gate needs it."""
+    steps of its base it leaves out, the steps only GitHub's own run grades, the jobs of the Tests workflow it holds
+    no unit of, each with whether the gate needs it, and how many test files it added that its manifest does not
+    name."""
 
     run: str
     repo: str
@@ -123,3 +126,4 @@ class State:
     left_out: list[str] = field(default_factory=list[str])
     elsewhere: list[str] = field(default_factory=list[str])
     ungraded: dict[str, bool] = field(default_factory=dict[str, bool])
+    unlisted: int = 0

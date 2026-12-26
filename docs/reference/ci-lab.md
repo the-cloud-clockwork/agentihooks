@@ -3832,7 +3832,13 @@ count as a kill. A test that opens the browser in its own body is caught only wh
 | Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there, and not at all when the head changes no function mutants come from |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
-| Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
+| Promotion, backfill | Every batch, and one unit per test file of the tree that the manifest does not name and no batch holds; the verdict store is not consulted for the choice |
+
+A push to `dev` is graded as a promotion. When the manifest its plan reads misses test files, because a unit shard of
+that gate gave no part or because the files are newer, the text of its `unit` and `required` checks says how many:
+`<count> test files are in the tree and not in the test list of <commit>, so each runs in a unit of its own.` A deleted
+file gets no unit, and neither does a file whose every test needs Docker or the network. A manifest that names every
+file adds nothing and says nothing.
 
 The [mutation units](#mutation-units) of a promotion or backfill head are built from the same
 manifest and test fingerprints.
