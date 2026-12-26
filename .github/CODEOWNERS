@@ -42,6 +42,7 @@
 /tests/TICK_PATTERN_ALLOWLIST.json @nestorcolt
 /tests/test_tick_pattern.py @nestorcolt
 /scripts/dead_code.py @nestorcolt
+/scripts/sonar_findings.py @nestorcolt
 /scripts/swallowed_exceptions.py @nestorcolt
 /scripts/locked_tests.py @nestorcolt
 /scripts/design_rules.py @nestorcolt
