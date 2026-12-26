@@ -165,8 +165,8 @@ def test_the_wait_ends_on_the_restored_times_or_on_a_selection_that_ended_withou
     for at, (status, conclusion, step) in enumerate(polls, start=1):
         listed = [] if step == "absent" else [{"name": wait["env"]["TIMES_STEP"], "conclusion": step}]
         job = {"name": "select", "status": status, "conclusion": conclusion, "steps": listed}
-        decoy = {"name": "collect (3.12)", "status": "completed", "conclusion": "success"}
-        decoy["steps"] = [{"name": wait["env"]["TIMES_STEP"], "conclusion": "success"}]
+        marked = [{"name": wait["env"]["TIMES_STEP"], "conclusion": "success"}]
+        decoy = {"name": "collect (3.12)", "status": "completed", "conclusion": "success", "steps": marked}
         (tmp_path / f"{at}.json").write_text(json.dumps({"jobs": [decoy, job]}))
     binary = tmp_path / "bin"
     binary.mkdir()

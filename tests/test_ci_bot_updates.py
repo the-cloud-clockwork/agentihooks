@@ -105,7 +105,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     assert restore["with"]["key"] == "${{ needs." + producer + ".outputs.key }}"
     assert restore["if"] == f"needs.{producer}.outputs.key != ''"
     assert restore["with"]["fail-on-cache-miss"] is True
-    assert jobs["split"]["needs"] == ["admission", "queue-order"]
+    assert jobs["split"]["needs"] == ["admission"]
     lookup = next(s for s in jobs.get("durations", jobs["select"])["steps"] if s.get("id") == "stored")
     assert {key: jobs.get("durations", jobs["select"])["outputs"][key] for key in ("key", "queued", "base")} == {
         "key": "${{ steps.stored.outputs.cache-matched-key }}",
