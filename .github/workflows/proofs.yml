@@ -43,11 +43,6 @@ on:
         type: boolean
         required: false
         default: false
-      recipe_commit:
-        description: Admitted source commit for the native recipe proof
-        type: string
-        required: false
-        default: ''
       head:
         description: Commit of dev the mutation gate grades; empty grades the commit the run starts on
         type: string
@@ -247,7 +242,7 @@ jobs:
     if: inputs.proof == 'executor-recipes'
     uses: ./.github/workflows/executor-recipes-proof.yml
     with:
-      commit: ${{ inputs.recipe_commit || github.sha }}
+      commit: ${{ github.sha }}
       base: ${{ inputs.base }}
 
   github-access:
