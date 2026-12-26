@@ -132,6 +132,25 @@ def test_a_part_divides_the_tests_as_every_part_does_and_then_leaves_the_failing
     assert seen == {"divided": ["-q"], "run": ["-q", f"--deselect={FAILING}"]}
 
 
+@pytest.mark.feature("mutation-gate-sets-failing-tests-aside")
+@pytest.mark.parametrize(
+    ("entry", "reached"),
+    [
+        ("tests/test_p.py", True),
+        ("tests/test_p.py::test_parse", True),
+        ("tests/test_p.py::test_parse[a - b]", True),
+        ("tests/test_p.py::test_parse_error", True),
+        ("tests/test_p.py::test_other", False),
+        ("tests/test_q.py", False),
+    ],
+)
+def test_a_file_is_reached_by_every_test_the_deselection_takes_from_it(entry: str, reached: bool) -> None:
+    for failing in ("tests/test_p.py::test_parse", "tests/test_p.py::test_parse[a"):
+        whole = failing.endswith("parse")
+        expected = reached and (whole or entry != "tests/test_p.py::test_parse_error")
+        assert aside.reaching([failing], [entry]) == ([failing] if expected else [])
+
+
 def refined(root: Path, monkeypatch: pytest.MonkeyPatch, failing: list[str]) -> dict[str, Any]:
     monkeypatch.chdir(root)
     monkeypatch.setattr("mutmut.configuration._config", None)

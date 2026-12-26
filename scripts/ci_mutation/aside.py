@@ -4,8 +4,6 @@ import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from scripts.ci_mutation.scope import selects
-
 
 def record(folder: Path, part: int) -> Path:
     return folder / f"aside-{part}.json"
@@ -35,9 +33,10 @@ def recorded(folder: Path) -> list[str]:
 
 
 def reaching(tests: Iterable[str], selected: Iterable[str]) -> list[str]:
-    """Return the tests that a file's selected entries hold."""
+    """Return the tests set aside that take a test from a file's selected entries. pytest deselects every test whose id
+    begins with the given one, so an entry that begins with it counts as well as one that holds it."""
     entries = list(selected)
-    return [test for test in tests if any(selects(entry, test) for entry in entries)]
+    return [test for test in tests if any(entry.startswith(test) or test.startswith(entry) for entry in entries)]
 
 
 def reason(tests: Iterable[str]) -> str:

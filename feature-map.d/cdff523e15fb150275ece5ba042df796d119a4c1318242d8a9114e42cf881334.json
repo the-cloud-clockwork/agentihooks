@@ -9,6 +9,7 @@
     "tests/test_ci_mutation_stats_failing.py::test_a_part_that_passes_or_names_no_new_test_keeps_its_status_and_records_nothing",
     "tests/test_ci_mutation_stats_failing.py::test_only_a_part_of_a_gate_that_keeps_results_runs_again",
     "tests/test_ci_mutation_stats_failing.py::test_a_part_divides_the_tests_as_every_part_does_and_then_leaves_the_failing_one_out",
+    "tests/test_ci_mutation_stats_failing.py::test_a_file_is_reached_by_every_test_the_deselection_takes_from_it",
     "tests/test_ci_mutation_stats_failing.py::test_the_measured_plan_assigns_no_mutant_of_a_file_whose_selected_test_fails",
     "tests/test_ci_mutation_stats_failing.py::test_a_plan_whose_every_file_selects_a_failing_test_is_refused_by_name",
     "tests/test_ci_mutation_stats_failing.py::test_a_file_set_aside_stays_unassigned_after_the_early_stage_and_after_files_are_left",
