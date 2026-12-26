@@ -448,6 +448,67 @@ def test_statistics_select_only_contexts_executing_the_edited_branch(tmp_path, m
     ]
 
 
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pyproject.toml",
+        ".github/test-requirements.lock",
+        ".github/workflows/test.yml",
+        ".github/coverage/report.py",
+        "tests/conftest.py",
+        "tests/__init__.py",
+    ],
+)
+def test_a_shared_input_edit_traces_only_covering_tests_and_the_files_the_record_does_not_know(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    target = tmp_path / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text((target.read_text() if target.is_file() else "") + "\n# edited\n")
+    _commit(tmp_path, "edited branch beside a shared input")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection == {
+        "scripts/core.py": [
+            "tests/test_core.py::test_g",
+            "tests/test_edited.py",
+            "tests/test_fresh.py",
+            "tests/test_helper.py::test_helper",
+        ]
+    }
+
+
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+@pytest.mark.parametrize("edited", ["tests/test_core.py", "tests/helpers.py"])
+def test_a_changed_test_file_or_its_changed_helper_stays_whole_beside_a_shared_input_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: str
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    core = tmp_path / "tests/test_core.py"
+    core.write_text("from tests.helpers import H\n" + core.read_text())
+    (tmp_path / "tests/helpers.py").write_text("H = 1\n")
+    (tmp_path / "scripts/uses.py").write_text("from tests.helpers import H\n")
+    (tmp_path / "tests/test_helper.py").write_text(
+        "from scripts.helper import f\nfrom scripts import uses\n\ndef test_helper():\n    pass\n"
+    )
+    manifest["commit"] = _commit(tmp_path, "recorded helpers")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    (tmp_path / "pyproject.toml").write_text((tmp_path / "pyproject.toml").read_text() + "\n# edited\n")
+    (tmp_path / edited).write_text((tmp_path / edited).read_text() + "\n# edited\n")
+    _commit(tmp_path, "edited branch beside a shared input")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection["scripts/core.py"] == [
+        "tests/test_core.py",
+        "tests/test_edited.py",
+        "tests/test_fresh.py",
+        "tests/test_helper.py::test_helper",
+    ]
+
+
 @pytest.mark.parametrize("shift", [0, 2])
 def test_the_plan_names_the_tests_whose_recorded_lines_reach_each_changed_line(tmp_path, monkeypatch, shift):
     manifest, source = _line_project(tmp_path, monkeypatch, "line")
