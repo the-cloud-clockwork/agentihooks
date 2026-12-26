@@ -98,7 +98,7 @@ class _Pending:
         source: Callable[[], Iterable[Envelope]],
         dead: EventLog | None,
         identity: str,
-    ):
+    ) -> None:
         self._runtime = runtime
         self._policy = policy
         self._source = source
