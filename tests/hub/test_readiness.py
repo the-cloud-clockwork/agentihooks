@@ -256,7 +256,7 @@ def test_a_swarms_readiness_failure_does_not_block_a_later_swarms_offers(
     provider.slugs.return_value = ["broken", "rig"]
     provider.snapshot.side_effect = lambda slug: views[slug]
 
-    def publish(bus, view, now_ms):
+    def publish(bus: Bus, view: readiness.Snapshot, now_ms: int, clock: Any = None) -> list[str]:
         if view is views["broken"]:
             raise NotFoundError(code=404, err_code=10059, description="stream not found")
         return ["offer-1"]
