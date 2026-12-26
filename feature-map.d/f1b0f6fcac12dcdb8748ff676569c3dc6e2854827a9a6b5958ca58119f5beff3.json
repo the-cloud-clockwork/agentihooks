@@ -28,6 +28,7 @@
     "tests/swarm/test_limit_expert.py::test_the_status_names_the_running_expert_on_a_limit_marked_before_limits_kept_a_name",
     "tests/swarm/test_limit_expert.py::test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_the_deadline",
     "tests/swarm/test_limit_expert.py::test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline",
+    "tests/swarm/test_limit_expert.py::test_an_expert_start_succeeds_and_says_so_when_the_limits_cannot_be_saved",
     "tests/swarm/test_limit_expert.py::test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts"
   ]
 }

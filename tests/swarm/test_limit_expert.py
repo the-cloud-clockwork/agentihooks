@@ -130,13 +130,29 @@ def test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_th
 
 
 @pytest.mark.feature("order-time-limits")
-def test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline() -> None:
+@pytest.mark.parametrize(
+    "name,who", [("--name doc-expert", "doc-expert"), ("--name='doc-expert'", "doc-expert"), ("", "")]
+)
+def test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline(
+    name: str, who: str
+) -> None:
     now = datetime.now(UTC)
     limits.hold("sw", ORDER, now + timedelta(hours=1), now - timedelta(hours=1))
-    command = f"agentihooks init-agent --profile expert --prompt '{ORDER}'"
+    command = f"agentihooks init-agent {name} --profile expert --prompt '{ORDER}'"
     assert guard.deny_reason({"tool_name": "Bash", "tool_input": {"command": command}, "session_id": "s"}) == ""
-    [(who, since)] = names()
-    assert who == "" and since
+    [(found, since)] = names()
+    assert found == who and since
+
+
+@pytest.mark.feature("order-time-limits")
+def test_an_expert_start_succeeds_and_says_so_when_the_limits_cannot_be_saved(
+    monkeypatch: pytest.MonkeyPatch, mission_file: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    limits.hold("sw", ORDER, DUE, SET)
+    with patch.object(limits, "save", side_effect=OSError("disk full")):
+        start(monkeypatch, mission_file, ON_ORDER, EARLY)
+    told = expert_commands.UNNAMED.format(lineage="expert-1", slug="sw", error="disk full")
+    assert told in capsys.readouterr().err and names() == [("", "")]
 
 
 @pytest.mark.feature("order-time-limits")
