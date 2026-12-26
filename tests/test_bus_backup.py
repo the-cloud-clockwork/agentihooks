@@ -74,8 +74,10 @@ async def _seed(url: str) -> None:
 
 @pytest.fixture
 def source(tmp_path: Path) -> Iterator[str]:
-    """A server whose backup user may do the two calls on the two named streams alone; yields its address and port."""
-    allowed = [f"$JS.API.STREAM.{call}.{name}" for call in ("INFO", "MSG.GET") for name in NAMES]
+    """A server whose backup user may only read the two named streams; yields its address and port."""
+    calls = ("$JS.API.STREAM.INFO.{}", "$JS.API.STREAM.MSG.GET.{}", "$JS.API.CONSUMER.CREATE.{}")
+    calls = (*calls, "$JS.API.CONSUMER.DELETE.{}.*", "$JS.FC.{}.>")
+    allowed = [call.format(name) for call in calls for name in NAMES]
     permissions = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX_BACKUP.>"]}}
     users = [{"user": "admin", "password": LOGIN}, {"user": "backup", "password": LOGIN, "permissions": permissions}]
     settings = {
