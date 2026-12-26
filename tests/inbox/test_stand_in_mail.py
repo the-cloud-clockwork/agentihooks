@@ -1,6 +1,8 @@
 """While another master stands in for the front door, every cron and item for the front door seat or its slave seat
 reaches the acting pair; with no stand in all of it goes where it always did."""
 
+import asyncio
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -359,3 +361,34 @@ def test_no_cron_row_changes_while_a_stand_in_acts(
     seat_crons.ensure(on, swarm.config(SLUG), tmp_path)
     seat_crons.on_slave_retired(SLUG, SECOND_SLAVE)
     assert rows() != before
+
+
+@pytest.mark.feature("stand-in-seat-mail")
+def test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.events import state
+    from scripts.feature_checks import stand_in_mail
+    from scripts.swarm import fresh_proof
+
+    def nothing(store: RedisStore, slug: str) -> list[str]:
+        return []
+
+    def shared(*_: object, **__: object) -> str:
+        return "bus"
+
+    def refused(bucket: str) -> None:
+        raise AssertionError(f"the check opened the live store {bucket}")
+
+    def outside(*_: object, **__: object) -> None:
+        raise AssertionError("the check opened an outside connection")
+
+    monkeypatch.setattr(state, "backend", shared)
+    monkeypatch.setattr(state, "open_state", refused)
+    monkeypatch.setattr(socket.socket, "connect", outside)
+    monkeypatch.setattr(asyncio.BaseEventLoop, "create_connection", outside)
+    assert fresh_proof.CHECKS["stand-in-seat-mail"] is stand_in_mail.moved
+    assert stand_in_mail.main() == 0
+    monkeypatch.setattr(stand_in, "take_mail", nothing)
+    assert stand_in_mail.main() == 1
+    assert "FAIL" in capsys.readouterr().out
