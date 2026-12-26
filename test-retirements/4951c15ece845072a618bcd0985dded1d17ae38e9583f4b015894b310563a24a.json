@@ -1,0 +1,6 @@
+{
+  "tests/test_dep_manifest.py::test_a_torn_shard_download_is_caught_and_downloaded_again_before_the_build[database]": {
+    "reader": "Standards reader",
+    "reason": "The merge job no longer downloads or reads any coverage database, only small part files checked as JSON, so a torn coverage database can no longer surface at that job; each shard's own check of its coverage database stays."
+  }
+}
