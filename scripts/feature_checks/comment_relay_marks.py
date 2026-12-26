@@ -31,7 +31,7 @@ def _stored(op: dict[str, Any]) -> list[dict[str, Any]]:
 
     core = cast(Any, ledger_core)
     task: dict[str, Any] = {"id": "probe", "state": "pr", "comments": []}
-    meta = {"rev": 0, "stamps": {}, "events": [], "members": {MASTER: {"role": "orchestrator"}}}
+    meta: dict[str, Any] = {"rev": 0, "stamps": {}, "events": [], "members": {MASTER: {"role": "orchestrator"}}}
     try:
         core.check_body({"ops": [op]})
     except ValueError:
