@@ -97,7 +97,6 @@ CLOSABLE = ("open", "blocked")
 WORKING = ("claimed", "pr")
 CLEARED = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
 REPLACED = "Dev gate run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
-PROMOTE_JOB = "promote"
 HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
 NEWER_RUNS = (
     f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
@@ -141,7 +140,7 @@ def jobs(repo_dir: str, run_id: int, run: Callable = subprocess.run) -> list[dic
 
 def _jobs(repo_dir: str, run_id: int, jq: str, run: Callable[..., Any]) -> list[dict[str, Any]]:
     url = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}"
-    found = _read(repo_dir, f"{url}/jobs?per_page=100", jq, run)
+    found = _read(repo_dir, f"{url}/jobs?per_page={ci_jobs.PAGE}", jq, run)
     return ci_jobs.logical(found, lambda: _read(repo_dir, url, CALLED_JQ, run, pages=())[0])
 
 
@@ -331,7 +330,7 @@ def failed_jobs(found: list[dict]) -> list[str]:
 
 
 def promoted(found: list[dict]) -> bool:
-    runs = [j["conclusion"] for j in found if j["name"].split(" / ")[0] == PROMOTE_JOB]
+    runs = [j["conclusion"] for j in found if j["name"].split(" / ")[0] == dev_red.PROMOTE_JOB]
     return bool(runs) and all(conclusion == "success" for conclusion in runs)
 
 
@@ -508,7 +507,7 @@ def _refresh(
             return []
         found = jobs(repo, last["id"], run)
         red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
-        released = promoted(found) and all(name == GATE or dev_red.beside(name) for name in red_names)
+        released = dev_red.released(red_names, promoted(found))
         failed = [] if released else failed_jobs(found)
         stale = bool(failed) and all(superseded(repo, j, run) for j in found if j["name"] in failed)
         named = {j["name"]: j for j in found}
