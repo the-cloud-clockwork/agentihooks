@@ -39,6 +39,7 @@ MOVED = {
     ("publish-pypi.yml", "verify"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
+    ("dev-push.yml", "reserve"): LIGHT,
     ("dev-push.yml", "short-set"): LIGHT,
     ("dev-short.yml", "base"): LIGHT,
     ("executor-recipes-proof.yml", "admission"): LIGHT,

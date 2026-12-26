@@ -16,6 +16,8 @@ from scripts import ci_gate_dispatch as gate
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "o/r"
+CI = {"login": "tcc-main-ci[bot]"}
+STARTED: dict[str, Any] = {"id": 1, "run_attempt": 2, "actor": CI}
 
 
 def _git(root: Path, *args: str) -> str:
@@ -42,16 +44,17 @@ def _title(head: str) -> str:
 def _answers(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    runs: list[str] | None = None,
+    runs: list[str] | dict[str, str] | None = None,
     succeeded: list[str] | None = None,
     green: set[str] | None = None,
     message: str = "",
     tip: str = "",
     gates: list[dict[str, Any]] | None = None,
 ) -> list[str]:
-    """Answer GitHub: the short runs' heads newest first, the heads whose short set passed, main and dev, the gates."""
+    """Answer GitHub: the short runs' heads newest first, ended unless a state is given, the heads whose short set
+    passed, main and dev, and the gate runs, started by CI and past their reservation unless they say otherwise."""
     asked: list[str] = []
-    listed = runs or []
+    listed = runs if isinstance(runs, dict) else dict.fromkeys(runs or [], "completed")
 
     def api(path: str) -> Any:
         asked.append(path)
@@ -63,8 +66,8 @@ def _answers(
         if "/dev-push.yml/" in path:
             return {
                 "workflow_runs": [
-                    {"head_sha": sha, "run_number": len(listed) - place, "status": "completed"}
-                    for place, sha in enumerate(listed)
+                    {"head_sha": sha, "run_number": len(listed) - place, "status": status}
+                    for place, (sha, status) in enumerate(listed.items())
                 ]
             }
         if "/compare/" in path:
@@ -73,11 +76,49 @@ def _answers(
         if "/git/trees/" in path:
             return {"tree": [{"path": "README.md", "sha": path}, {"path": ".github", "sha": "same"}]}
         if "/test.yml/" in path:
-            return {"workflow_runs": gates or []}
+            return {"workflow_runs": [{**STARTED, **run} for run in gates or []]}
         return {"commit": {"message": message}} if path.endswith("/commits/main") else {"sha": tip}
 
     monkeypatch.setattr(gate, "_api", api)
     return asked
+
+
+def _moves(monkeypatch: pytest.MonkeyPatch, commit: str) -> None:
+    """Give the commit other workflow files than the rest."""
+    answer = gate._api
+    moved = {"tree": [{"path": ".github", "sha": "moved"}]}
+    monkeypatch.setattr(gate, "_api", lambda path: moved if path.endswith(f"/git/trees/{commit}") else answer(path))
+
+
+def _reservation(number: int, head: str, tip: str, base: str = "0" * 40, **given: Any) -> dict[str, Any]:
+    ended = {"status": "completed", "conclusion": "skipped", "run_attempt": 1}
+    return {**ended, "id": number, "head_sha": tip, "display_title": f"Tests of {head} since {base}", **given}
+
+
+def _github(
+    monkeypatch: pytest.MonkeyPatch, gates: list[dict[str, Any]], tip: str, number: int = 90
+) -> list[tuple[str, ...]]:
+    """Keep the commands sent to GitHub; a gate run sent to it is listed as an ended reservation on the tip of dev."""
+    ran: list[tuple[str, ...]] = []
+
+    def run(*command: str) -> str:
+        ran.append(command)
+        if command[:3] == ("gh", "workflow", "run"):
+            base, head = (command[at].partition("=")[2] for at in (-3, -1))
+            gates.insert(0, _reservation(number, head, tip, base))
+        return ""
+
+    monkeypatch.setattr(gate, "_run", run)
+    return ran
+
+
+def _sent(base: str, head: str) -> tuple[str, ...]:
+    command = ("gh", "workflow", "run", "test.yml", "--repo", REPOSITORY, "--ref", "dev")
+    return (*command, "-f", "gate_plant=true", "-f", f"base={base}", "-f", f"head={head}")
+
+
+def _rerun(number: int) -> tuple[str, ...]:
+    return ("gh", "api", "-X", "POST", f"repos/{REPOSITORY}/actions/runs/{number}/rerun")
 
 
 @pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
@@ -145,24 +186,157 @@ def test_an_older_push_publishes_no_image_after_a_newer_one_passed(monkeypatch: 
 def test_the_gate_grades_the_green_commit_while_dev_has_moved_on(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ran: list[tuple[str, ...]] = []
     message = f"Promote green dev to main\n\nGraded dev revision: {commits[1]}\n\nTests: https://example.com"
     red = {"status": "completed", "conclusion": "failure", "head_sha": commits[2]}
     other = {"status": "queued", "conclusion": None, "head_sha": commits[2], "display_title": _title(commits[3])}
-    asked = _answers(monkeypatch, message=message, tip=commits[3], gates=[red, other])
-    monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
+    gates = [red, other]
+    asked = _answers(monkeypatch, message=message, tip=commits[3], gates=gates)
+    ran = _github(monkeypatch, gates, commits[3])
     assert gate.start(REPOSITORY, commits[2]) == f"Started the gate on {commits[2]} for everything since {commits[1]}"
+    listed = "repos/o/r/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
     assert asked == [
         "repos/o/r/commits/main",
-        "repos/o/r/commits/dev",
-        f"repos/o/r/git/trees/{commits[3]}",
-        f"repos/o/r/git/trees/{commits[2]}",
-        "repos/o/r/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100",
+        listed,
         f"repos/o/r/compare/{commits[2]}...{commits[3]}?per_page=1",
         f"repos/o/r/commits/{commits[3]}/check-runs?check_name=Short%20set",
+        f"repos/o/r/git/trees/{commits[2]}",
+        "repos/o/r/commits/dev",
+        f"repos/o/r/git/trees/{commits[3]}",
+        listed,
     ]
-    command = ("gh", "workflow", "run", "test.yml", "--repo", REPOSITORY, "--ref", "dev")
-    assert ran == [(*command, "-f", "gate_plant=true", "-f", f"base={commits[1]}", "-f", f"head={commits[2]}")]
+    assert ran == [_sent(commits[1], commits[2]), _rerun(90)]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+@pytest.mark.parametrize("reserved_on", [2, 3], ids=["its-own-commit", "a-later-commit-with-the-same-files"])
+def test_a_green_round_gets_its_gate_after_dev_changed_its_workflow_files(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, reserved_on: int
+) -> None:
+    tip = "f" * 40
+    gates = [_reservation(7, commits[2], commits[reserved_on], commits[0])]
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=tip, gates=gates)
+    _moves(monkeypatch, tip)
+    ran = _github(monkeypatch, gates, tip)
+    assert gate.start(REPOSITORY, commits[2]) == f"Started the gate on {commits[2]} for everything since {commits[0]}"
+    assert ran == [_rerun(7)]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+@pytest.mark.parametrize("again", [True, False])
+def test_a_reservation_on_other_workflow_files_starts_nothing(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, again: bool
+) -> None:
+    gates = [_reservation(7, commits[2], commits[3])]
+    _answers(
+        monkeypatch,
+        runs=[commits[3], commits[2]],
+        green={commits[2], *([commits[3]] if again else [])},
+        message=f"Graded dev revision: {commits[1]}",
+        tip=commits[3],
+        gates=gates,
+    )
+    _moves(monkeypatch, commits[3])
+    ran = _github(monkeypatch, gates, commits[3])
+    if again:
+        assert gate.start(REPOSITORY, commits[2]).endswith("; the round of a newer push starts the gate")
+    else:
+        with pytest.raises(SystemExit, match="no newer push is left to start a gate$"):
+            gate.start(REPOSITORY, commits[2])
+    assert ran == []
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_reservation_on_moved_files_is_replaced_once_dev_holds_the_files_of_the_head_again(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gates = [_reservation(7, commits[2], commits[3])]
+    message = f"Graded dev revision: {commits[1]}"
+    _answers(monkeypatch, message=message, tip="f" * 40, gates=gates)
+    _moves(monkeypatch, commits[3])
+    ran = _github(monkeypatch, gates, "f" * 40)
+    gate.start(REPOSITORY, commits[2])
+    assert ran == [_sent(commits[1], commits[2]), _rerun(90)]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_reservation_is_started_only_once_it_has_ended(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, ends: bool
+) -> None:
+    gates = [_reservation(7, commits[2], commits[2], status="queued", conclusion=None)]
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[2], gates=gates)
+    ran = _github(monkeypatch, gates, commits[2])
+    waits: list[int] = []
+
+    def sleep(seconds: int) -> None:
+        waits.append(seconds)
+        if ends:
+            gates[0] = _reservation(7, commits[2], commits[2])
+
+    monkeypatch.setattr(gate.time, "sleep", sleep)
+    if ends:
+        gate.start(REPOSITORY, commits[2])
+        assert (waits, ran) == ([5], [_rerun(7)])
+    else:
+        with pytest.raises(SystemExit, match=f"^the reserved gate of {commits[2]} did not end"):
+            gate.start(REPOSITORY, commits[2])
+        assert (sum(waits), ran) == (120, [])
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_only_a_first_attempt_ci_started_that_ran_no_job_is_run_again(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gates = [
+        _reservation(5, commits[2], commits[2], actor={"login": "nestorcolt"}),
+        _reservation(6, commits[2], commits[2], conclusion="failure"),
+        _reservation(7, commits[1], commits[2]),
+        _reservation(8, commits[2], commits[2], run_attempt=2, conclusion="cancelled"),
+    ]
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[2], gates=gates)
+    ran = _github(monkeypatch, gates, commits[2])
+    gate.start(REPOSITORY, commits[2])
+    assert ran == [_sent(commits[1], commits[2]), _rerun(90)]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_push_reserves_its_gate_and_drops_the_reservations_of_red_rounds_only(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    red, green, running, unknown = "a" * 40, "b" * 40, "c" * 40, "e" * 40
+    gates = [
+        _reservation(10, unknown, commits[2]),
+        _reservation(11, running, commits[2]),
+        _reservation(12, green, commits[2]),
+        _reservation(13, red, commits[2]),
+        _reservation(14, red, commits[2], run_attempt=2),
+        _reservation(15, red, commits[2], actor={"login": "nestorcolt"}),
+        _reservation(16, red, commits[2], conclusion="failure"),
+        _reservation(17, red, commits[2], status="queued", conclusion=None),
+    ]
+    _answers(
+        monkeypatch,
+        runs={commits[2]: "in_progress", running: "in_progress", green: "completed", red: "completed"},
+        green={green},
+        message=f"Graded dev revision: {commits[1]}",
+        gates=gates,
+    )
+    ran = _github(monkeypatch, gates, commits[2])
+    assert gate.main(["reserve", "--repository", REPOSITORY, "--head", commits[2]]) == 0
+    assert capsys.readouterr().out == f"Reserved the gate on {commits[2]} for everything since {commits[1]}\n"
+    dropped = ("gh", "api", "-X", "DELETE", f"repos/{REPOSITORY}/actions/runs/13")
+    assert ran == [_sent(commits[1], commits[2]), dropped]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_promoted_or_already_held_head_is_not_reserved(commits: list[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    gates = [_reservation(7, commits[2], commits[2])]
+    ran = _github(monkeypatch, gates, commits[2])
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[2]}", gates=gates)
+    assert gate.reserve(REPOSITORY, commits[2]) == f"{commits[2]} is already promoted; no gate run is due"
+    _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", gates=gates)
+    assert gate.reserve(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
+    assert ran == []
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
@@ -218,7 +392,7 @@ def test_an_older_commit_takes_no_place_from_a_gate_of_a_newer_proven_one(
         green={commits[1], commits[2]},
         message=f"Graded dev revision: {commits[0]}",
         tip=commits[3],
-        gates=[newer],
+        gates=[newer, _reservation(7, commits[1], commits[1])],
     )
     assert gate.start(REPOSITORY, commits[1]) == (
         f"The gate of the newer commit {commits[2]} is not finished, so none starts for {commits[1]}"
@@ -234,8 +408,6 @@ def test_an_older_commit_takes_no_place_from_a_gate_of_a_newer_proven_one(
 def test_no_other_gate_holds_a_proven_commit_back(
     commits: list[str], monkeypatch: pytest.MonkeyPatch, graded: int, status: str, green: set[int]
 ) -> None:
-    ran: list[tuple[str, ...]] = []
-    monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
     other = {
         "status": status,
         "conclusion": "failure" if status == "completed" else None,
@@ -247,10 +419,11 @@ def test_no_other_gate_holds_a_proven_commit_back(
         green={commits[number] for number in green},
         message=f"Graded dev revision: {commits[0]}",
         tip=commits[3],
-        gates=[other],
+        gates=[other, _reservation(7, commits[2], commits[2])],
     )
+    ran = _github(monkeypatch, [], commits[3])
     assert gate.start(REPOSITORY, commits[2]).startswith(f"Started the gate on {commits[2]}")
-    assert [command[-1] for command in ran] == [f"head={commits[2]}"]
+    assert ran == [_rerun(7)]
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
@@ -277,19 +450,25 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
 
 
 def _start_job(root: Path, commits: list[str], gate_run: dict[str, Any]) -> tuple[str, list[str]]:
-    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts."""
+    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts. A
+    run it sends is listed as an ended reservation."""
     tools, started = root / "tools", root / "started"
     tools.mkdir()
+    before = {"head_sha": commits[3], **STARTED, **gate_run}
+    after = _reservation(90, commits[2], commits[3], commits[1], actor=CI)
     answers = {
         "*/commits/main": {"commit": {"message": f"Graded dev revision: {commits[1]}"}},
         "*/commits/dev": {"sha": commits[3]},
         "*/git/trees/*": {"tree": [{"path": ".github", "sha": "same"}]},
-        "*/workflows/test.yml/runs*": {"workflow_runs": [{"head_sha": commits[3], **gate_run}]},
     }
     cases = "\n".join(f"  {path}) echo {shlex.quote(json.dumps(answer))};;" for path, answer in answers.items())
+    lists = [shlex.quote(json.dumps({"workflow_runs": runs})) for runs in ([after, before], [before])]
+    kept = shlex.quote(str(started))
     scripts = {
-        "gh": f'[[ "$1" == api ]] || {{ echo "$*" >> {shlex.quote(str(started))}; exit; }}\n'
-        f'case "$2" in\n{cases}\n  *) exit 9;;\nesac',
+        "gh": f'[[ "$1 $2" == "api repos/"* ]] || {{ echo "$*" >> {kept}; exit; }}\n'
+        f'case "$2" in\n{cases}\n'
+        f"  */workflows/test.yml/runs*) if [[ -e {kept} ]]; then echo {lists[0]}; else echo {lists[1]}; fi;;\n"
+        "  *) exit 9;;\nesac",
         "python": f'exec {shlex.quote(sys.executable)} "$@"',
     }
     for name, body in scripts.items():
@@ -311,9 +490,7 @@ def test_the_start_job_run_again_after_a_red_gate_starts_a_new_one(
     red = {"status": "completed", "conclusion": conclusion, "display_title": _title(commits[2])}
     said, started = _start_job(tmp_path, commits, red)
     assert said == f"Started the gate on {commits[2]} for everything since {commits[1]}"
-    assert started == [
-        f"workflow run test.yml --repo {REPOSITORY} --ref dev -f gate_plant=true -f base={commits[1]} -f head={commits[2]}"
-    ]
+    assert started == [" ".join(command[1:]) for command in (_sent(commits[1], commits[2]), _rerun(90))]
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")

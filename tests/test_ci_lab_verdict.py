@@ -484,8 +484,9 @@ def jobs() -> dict[str, Any]:
 def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     job = jobs()["lab-verdict"]
     assert job["if"] == (
-        "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
-        " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+        " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')"
+        " && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1)"
     )
     assert "needs" not in job
     assert job["permissions"] == {"contents": "read"}

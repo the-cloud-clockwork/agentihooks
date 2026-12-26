@@ -79,6 +79,7 @@ def enabled(
     needs: dict[str, SimpleNamespace],
     base_ref: str = "dev",
     ref: str = "refs/heads/dev",
+    attempt: int = 2,
 ) -> bool:
     if isinstance(condition, bool):
         return condition
@@ -96,6 +97,7 @@ def enabled(
                     event_name=event,
                     base_ref=base_ref,
                     ref=ref,
+                    run_attempt=attempt,
                     repository="the-cloud-clockwork/agentihooks",
                     event=SimpleNamespace(
                         pull_request=SimpleNamespace(
@@ -425,12 +427,15 @@ def test_the_shard_time_budget_grades_pull_requests_and_reports_on_promotion():
     )
 
 
-def _concurrency(event, run_id, number=None):
+def _concurrency(event: str, run_id: int, number: int | None = None, attempt: int = 2) -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     return _resolve(
         workflow["concurrency"],
         event_name=event,
         ref="refs/heads/dev",
+        actor="tcc-main-ci[bot]",
+        triggering_actor="tcc-main-ci[bot]",
+        run_attempt=attempt,
         run_id=run_id,
         event={"pull_request": {"number": number}},
     )
@@ -439,6 +444,12 @@ def _concurrency(event, run_id, number=None):
 def test_gate_runs_share_one_group_without_cancelling_the_running_one() -> None:
     expected = {"group": "promotion-dev", "queue": "single", "cancel-in-progress": False}
     assert all(_concurrency("workflow_dispatch", run_id) == expected for run_id in (1000, 1061, 1004, 1009))
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_reserved_gate_waits_in_no_shared_group() -> None:
+    expected = {"group": "gate-own-1000", "queue": "single", "cancel-in-progress": False}
+    assert _concurrency("workflow_dispatch", 1000, attempt=1) == expected
 
 
 @pytest.mark.parametrize("event,number", [("merge_group", None), ("pull_request", 7)])

@@ -43,6 +43,7 @@ def _gated(job: dict[str, Any]) -> dict[str, Any]:
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    getattr(ci_gate_queue, "_unreserved")(workflows["test.yml"]["jobs"])
     job = _lab(workflows)
     if job["if"] == _GATE_EVENTS:
         job["if"] = _EVENTS
