@@ -48,7 +48,7 @@ CLASS_POOLS = {
     "light": "anton-oss-light",
     "standard": "anton-oss",
     "batch": "anton-oss-batch",
-    "queue": "anton-oss-queue",
+    "queue": "anton-oss",
 }
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
 PROVEN_EVENTS = ACTOR_EVENTS | {"merge_group", "pull_request", "pull_request_target", "workflow_call"}
@@ -638,10 +638,7 @@ def admit(source: Source, pool: str, api: Api, actors: Collection[str]) -> Admis
     refusal = _refusal(source, pool, _budgeted(api), actors)
     if refusal:
         return Admission(HOSTED, source.repository, source.sha, refusal)
-    runner = CLASS_POOLS[pool]
-    if source.event == "merge_group":
-        runner = QUEUE_POOLS.get(runner, runner)
-    return Admission(runner, source.repository, source.sha, "admitted")
+    return Admission(CLASS_POOLS[pool], source.repository, source.sha, "admitted")
 
 
 def _github(token: str) -> Api:

@@ -154,8 +154,7 @@ of the three `hosted-lane-*` groups with `queue: max`, as described in
 For trusted executions, the four current hierarchy pairs and five load pairs
 use `anton-oss-batch`; `grade` uses `anton-oss-light`. Other executions fall back
 to `ubuntu-latest` under the workflow's actor and repository trust checks.
-These jobs never select the pull request `anton-oss` or queue
-`anton-oss-queue` runner pools. Redis starts inside each pair job, using the
+These jobs never select the `anton-oss` runner pool. Redis starts inside each pair job, using the
 runner's installed binary when available; see
 [Redis acquisition](ledger-load-gate.md#hierarchy-cpu-redis-acquisition).
 Runner pool isolation does not imply zero waits or independent physical hosts.
@@ -561,7 +560,9 @@ The manifest lists only the tests of the `dev` commit it was stored for, so `scr
 
 ## Queue shard sizing
 
-A merge group runs its unit suite as one wave of shards on the `anton-oss-queue` runner pool. The queue shard planner, `tests.queue_shards`, never plans more shards than that pool holds, so no shard waits for another shard's runner to free up.
+A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no job sends work to the separate `anton-oss-queue` pool any more; only the frozen `writer-lock.yml` still names it. The merge queue of agentibrain-kernel `dev` follows the same admission.
+
+agentihooks `dev` has no merge queue, so the shard sizing below is unused until one returns. Its numbers describe the `anton-oss-queue` pool of 48 runners; `MAX_SHARDS` in `tests/queue_shards.py` is 28 today, under the 37 runners of `anton-oss`. The queue shard planner, `tests.queue_shards`, never plans more shards than the pool holds, so no shard waits for another shard's runner to free up.
 
 ### How the plan is built
 
