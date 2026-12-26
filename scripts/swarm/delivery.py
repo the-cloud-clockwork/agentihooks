@@ -13,7 +13,7 @@ from typing import Any
 from scripts.inbox import links, outbox
 from scripts.inbox.seats import master_of
 from scripts.inbox.seen import SeenMarks
-from scripts.inbox.store import CLOSED, DuplicateItem, InboxError, InboxStore, Item
+from scripts.inbox.store import CLOSED, DuplicateItem, Gone, InboxError, InboxStore, Item, replied
 from scripts.swarm.ledger_client import LedgerUnreachable
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_v2 import master_fence
@@ -158,6 +158,7 @@ def relay_to_page(inbox: Any, slug: str, agents: list[Any], ledger: Any) -> int:
             break
         if not posted:
             continue
+        close_line(inbox, item)
         inbox.close(item.id, OPERATOR, "done", "shown on the ledger page")
         shown += 1
     return shown
@@ -192,7 +193,7 @@ def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> boo
     except SwarmError as exc:
         refused = exc
     if refused:
-        acting = acting_for(inbox, item) if item.ref else ""
+        acting = acting_for(inbox, item) if item.ref and item.address == OPERATOR else ""
         if not may_cancel(inbox, item, refused, acting):
             return False
         closed = inbox.settle(item.id, item.address, "cancel", f"refused by the ledger page: {refused}")
@@ -257,6 +258,14 @@ def hand_over(inbox: InboxStore, answer: Item, acting: str, reason: str) -> None
     inbox.settle_everywhere(outbox.stable_id(line.ref, acting), acting, "done", "the line itself came to this seat")
     SeenMarks(inbox.redis).forget(inbox.seats.occupant(acting).occupant, line.ref, [world.world for world in worlds])
     held.redirect(line.id, BY, acting, reason)
+
+
+def close_line(inbox: InboxStore, answer: Item) -> None:
+    """Close the operator's line the page now shows this answer to, which a handover that stopped halfway left open."""
+    for world in inbox.worlds() if answer.ref else ():
+        with contextlib.suppress(Gone):
+            if world.get(answer.ref).sender == OPERATOR:
+                world.settle(answer.ref, OPERATOR, "done", replied(answer.id))
 
 
 def migrate_outbox(store, slug, inbox):

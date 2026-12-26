@@ -636,6 +636,29 @@ def test_a_handover_that_stopped_halfway_ends_on_the_next_pass(late: Late, monke
 
 
 @pytest.mark.feature("stand-in-refused-line")
+def test_a_line_left_open_halfway_closes_with_the_answer_the_page_then_shows(
+    late: Late, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    late.stand_in_starts()
+    with monkeypatch.context() as busy:
+        busy.setattr(late.box, "redirect", Mock(side_effect=InboxError("the message changed meanwhile")))
+        assert late.relay() == 0
+    assert stand_in.close_record(late.world.redis, SLUG, 1, 2)
+    assert late.relay() == 1
+    assert late.held()[:2] == (LEAD, "done")
+    assert late.answers() == [(late.front, "the deploy is on its way", OPERATOR_LINE)]
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_refused_alert_about_an_unread_message_leaves_the_operators_line_alone(late: Late) -> None:
+    unread = late.box.send(late.front, SECOND, "please look at this", ref=late.line.id)
+    late.stand_in_starts()
+    assert delivery.post(late.box, unread, lambda: False) is False
+    assert late.held()[:2] == (LEAD, "done")
+    assert late.box.open_mail(late.second) == []
+
+
+@pytest.mark.feature("stand-in-refused-line")
 @pytest.mark.parametrize("read", [False, True], ids=["copy-waiting", "copy-read"])
 def test_the_acting_master_receives_the_line_it_had_an_information_copy_of(late: Late, read: bool) -> None:
     ref = late.line.ref
