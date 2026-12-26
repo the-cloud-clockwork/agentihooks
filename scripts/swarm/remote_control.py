@@ -38,15 +38,15 @@ def off_reason(route_kind: str, login: bool) -> str:
     return "" if route_kind == "interactive" else GATEWAY
 
 
-def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool) -> dict[str, str]:
+def decision(lane: str, harness: str, route_kind: str, slug: str, login: bool, seat: str = "") -> dict[str, str]:
     if lane != MASTER or harness != "claude":
         return {}
     reason = off_reason(route_kind, login)
     if reason:
         return {"state": "off", "detail": reason}
-    from scripts.swarm_v2 import front_door, masters
+    from scripts.swarm_v2 import masters
 
-    return {"state": "on", "detail": masters.title(slug, front_door.seat(slug))}
+    return {"state": "on", "detail": masters.title(slug, seat)}
 
 
 def arguments(decided: Mapping) -> list[str]:

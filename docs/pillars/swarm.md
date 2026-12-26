@@ -579,16 +579,15 @@ All masters of a hive share its current login slot. They keep it until 98% of it
 `AGENTIHOOKS_HANDOFF_WEEK_PCT` when that is lower, or until the primary login is down to its reserve. The quota policy
 then hands each seat off, and the successor takes the next numbered slot with room.
 
-For the Claude masters to start, and for the front door to appear in the Claude
-app, the operator signs in from their own terminal:
+For the Claude masters to start and to appear in the Claude app, the operator signs in from their own terminal:
 
 ```bash
 agentihooks claude login --master
 ```
 
-The login is always on for every swarm on the machine. Each Claude master forces the `claudeai` login; the front door
-alone also receives `--remote-control "master 1 · <id>"`. Workers receive neither. A slave of a Claude master uses the
-login of its master, or waits. A login that is expired, drained or held is passed over for the next one, and the launch
+The login is always on for every swarm on the machine. Each Claude master forces the `claudeai` login and
+receives `--remote-control "master <n> · <id>"` with its own seat number, 1 for the front door. Workers
+receive neither. A slave of a Claude master uses the login of its master, or waits. A login that is expired, drained or held is passed over for the next one, and the launch
 is refused when none is left. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
@@ -617,7 +616,7 @@ recorded launch decision:
 
 | Status or finding | Meaning |
 |---|---|
-| `Remote Control: on (master 1 · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
+| `Remote Control: on (master <n> · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
 | `Remote Control: off (flag), phone access unavailable` | The master did not launch on the master login route. |
 | `Remote Control: off (gateway), phone access unavailable` | The recorded route of the master is not its claude ai login. |
 | `master-fallback-auth/<seat>` | The record of the front door names another route than its claude ai login: phone access is lost. Hand the seat off; the successor starts on a stored login, which removes this finding. |
@@ -850,7 +849,7 @@ never takes a token.
 
 Masters scale with the swarm so no single master drowns in inbox items. Claude and Codex masters behave
 identically: the same seats, pool, channel and duties, and both read the same master role text and swarm-master
-skill. Every Claude master runs on a stored claude ai login; only the front door gets Remote Control. A swarm below one step behaves exactly as a single master swarm.
+skill. Every Claude master runs on a stored claude ai login and gets Remote Control under its seat number. A swarm below one step behaves exactly as a single master swarm.
 
 - **Sizing.** With no `master-per` rule, the wanted count is one plus the unfinished engineer, CI and planner agents
   divided by `masters-step` (default 12), masters not counted: 0 to 11 agents one master, 12 two, 24 three. Every
@@ -876,10 +875,9 @@ skill. Every Claude master runs on a stored claude ai login; only the front door
   the same id. Items from the operator bypass the pool and go to the front door. Master inbox pool below gives
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
-  operator: it receives page chat and every operator write, holds Priorities and,
-  on Claude, gets Remote Control. A backend master's page chat write is refused
-  naming the front door, and its launch carries no Remote Control. Codex masters take neither the login nor Remote Control. The operator reaches a backend
-  master through its herdr pane, or through the front door.
+  operator: it receives page chat and every operator write and holds Priorities. A backend master's page chat write is refused
+  naming the front door. Codex masters take neither the login nor Remote Control. The operator reaches a backend
+  master through its herdr pane, through Remote Control when it runs on Claude, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
   `agentihooks swarm <id> masters-channel read`; only master seats send and read, and engineer, CI and planner
   sessions are refused. It carries sync only: an item that arrived without context, or a fact another master holds.
