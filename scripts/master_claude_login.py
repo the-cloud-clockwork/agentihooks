@@ -37,6 +37,7 @@ RENDERS = "renders.json"
 OWNER = "owner.json"
 LINKED = "linked"
 FAILED = "failed.json"
+MARK = "renewal-refused.json"
 LOCK = "owner.lock"
 CREDS = "agentihooks/master-claude-login"
 SLOT_ENV = "AGENTIHOOKS_MASTER_LOGIN_SLOT"
@@ -558,7 +559,7 @@ def _silent(grant: Mapping[str, object], now: float) -> bool:
     return order(grant)[1] <= (now + TAKEOVER_AHEAD_S) * 1000
 
 
-def refused(stored: Mapping[str, str]) -> bool:
+def marked(stored: Mapping[str, str]) -> bool:
     """Whether the service refused the renewal key of the login this record holds. The mark is the digest of that
     login, so every machine reads it and a new sign in, which is another login, clears it by itself."""
     found = stored.get(REFUSED)
@@ -588,7 +589,7 @@ def renewal(
         if refused_login is not None:
             return {REFUSED: digest(refused_login)} if grant == refused_login else {}
         left = current.get("renewer") in (None, "", machine()) or _silent(grant, now)
-        asks = renews() and bool(grant) and left and not _resting(current, now) and not refused(current)
+        asks = renews() and bool(grant) and left and not _resting(current, now) and not marked(current)
         return {"renewer": machine(), ASKED: str(int(now))} if asks else {}
 
     try:
@@ -646,7 +647,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
     record = stored(bao, number)
     full = stored_grant(record)
     ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
-    if not full or refused(record) or _grant(target) != _wanted(record) or order(full)[1] > (now + ahead) * 1000:
+    if not full or marked(record) or _grant(target) != _wanted(record) or order(full)[1] > (now + ahead) * 1000:
         return found
     asked = renewal(bao, number, now)
     if asked.get("renewer") != machine() or asked.get(ASKED) == record.get(ASKED):
@@ -954,9 +955,14 @@ def failed(number: int) -> bool:
     return _read(root(number) / FAILED).get("credentials") == _stamp(number)
 
 
+def _refused(number: int, grant: Mapping[str, object]) -> bool:
+    found = digest(grant)
+    return bool(found) and _read(root(number) / MARK).get("login") == found
+
+
 def refused(number: int) -> bool:
-    """Whether the login of slot ``number`` was refused on this machine, whatever its end date says: it failed its
-    check, its renewal was refused, or Claude Code emptied its file."""
+    """Whether the login slot ``number`` holds on this machine was refused, whatever its end date says: it failed its
+    check, the mark kept beside it names its digest, or Claude Code emptied its file."""
     grant = slot_grant(number)
     return failed(number) or _refused(number, grant) or not grant.get("accessToken")
 
