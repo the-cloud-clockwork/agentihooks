@@ -19,10 +19,13 @@ def _memory() -> Any:
     """A store that keeps its keys in this process."""
     kept: dict[str, str] = {}
 
-    def put(key: str, value: str, ex: int) -> None:
-        kept[key] = value
+    def put(name: str, value: str, ex: int) -> None:
+        kept[name] = value
 
-    return SimpleNamespace(key=lambda *parts: ":".join(parts), redis=SimpleNamespace(set=put, get=kept.get))
+    def key(*parts: str) -> str:
+        return ":".join(parts)
+
+    return SimpleNamespace(key=key, redis=SimpleNamespace(set=put, get=kept.get))
 
 
 def _machines(root: Path) -> tuple[Callable[..., None], Callable[[str, str], bool]]:
