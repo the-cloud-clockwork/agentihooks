@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from hooks.context import profile_chain
+from hooks.proc import processes
 from scripts import master_login_browser as browser
 from scripts.headless import claude
 
@@ -271,9 +272,9 @@ def test_the_time_limit_ends_the_session_and_all_it_started(environ: Environ, pa
 
 
 def _gone(pid: int) -> bool:
-    status = Path(f"/proc/{pid}/stat")
     for _ in range(50):
-        if not status.exists() or status.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+        found = processes().get(pid)
+        if found is None or found.state == "Z":
             return True
         time.sleep(0.1)
     return False
