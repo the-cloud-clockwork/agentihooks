@@ -1,6 +1,6 @@
 {
   "id": "changed-helper-reruns-its-loaders",
-  "origin": "feature",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3155",
   "behaviour": "A gate that reads a changed Python file under tests that is no test module runs again only the tests of the modules that loaded it and those of every module whose record is not whole. A changed conftest.py and the recorder's own files run every test again. A new file also runs again the modules that loaded a file of the same name, and every test when it is named like a standard library module. A changed test module runs again the modules that loaded it. The record names, per test module, the files under tests it loads: by an import at the top or inside a function, by a written name, through another helper or a conftest, as a plugin of the module or of the command line, and after the module left sys.modules.",
   "seam": "scripts.dep_manifest invalidated, build and merge, and a nested pytest session under tests.dep_inputs",

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.feature("changed-helper-reruns-its-loaders")
 
 
 def loads(root: Path, files: dict[str, str], *options: str) -> dict[str, set[str]]:
@@ -43,6 +42,7 @@ def loads(root: Path, files: dict[str, str], *options: str) -> dict[str, set[str
 PACKAGE = {"tests/__init__.py": "", "tests/kit.py": "VALUE = 1\n", "tests/other_kit.py": "VALUE = 2\n"}
 
 
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
 @pytest.mark.parametrize(
     "script",
     [
@@ -63,6 +63,7 @@ def test_a_test_module_names_the_helper_it_loads_and_no_other(tmp_path: Path, sc
     }
 
 
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
 def test_a_helper_reached_through_a_helper_or_a_conftest_is_named(tmp_path: Path) -> None:
     files = {
         **PACKAGE,
@@ -84,6 +85,7 @@ def test_a_helper_reached_through_a_helper_or_a_conftest_is_named(tmp_path: Path
     }
 
 
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
 def test_a_helper_beside_a_test_module_without_a_package_is_named(tmp_path: Path) -> None:
     files = {
         "tests/loose/near.py": "VALUE = 1\n",
@@ -92,6 +94,7 @@ def test_a_helper_beside_a_test_module_without_a_package_is_named(tmp_path: Path
     assert loads(tmp_path, files) == {"tests/loose/test_a.py": {"tests/loose/near.py", "tests/loose/test_a.py"}}
 
 
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
 def test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module(tmp_path: Path) -> None:
     files = {
         **PACKAGE,
