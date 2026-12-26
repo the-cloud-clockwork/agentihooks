@@ -2,24 +2,30 @@ rules:
   - id: feature-master-login-one-writer
     languages: [python]
     severity: ERROR
-    message: The OpenBao record of a master claude ai login is written only by publish, renewal and remove of scripts.master_claude_login. A second writer brings back the login lost on 26 December 2026.
-    patterns:
-      - pattern-either:
-          - pattern: openbao_kv.merge($BAO, $LOGIN.creds(...), ...)
+    message: The OpenBao record of a master claude ai login is written only by publish, renewal and remove of scripts.master_claude_login, and publish compares and writes in one check-and-set update, never a read followed by a merge. A second writer or a blind write brings back the login lost on 26 December 2026.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: openbao_kv.merge($BAO, $LOGIN.creds(...), ...)
+              - pattern: openbao_kv.merge($BAO, creds(...), ...)
+              - pattern: openbao_kv.update($BAO, $LOGIN.creds(...), ...)
+              - pattern: openbao_kv.update($BAO, creds(...), ...)
+              - pattern: openbao_kv.create($BAO, $LOGIN.creds(...), ...)
+              - pattern: openbao_kv.create($BAO, creds(...), ...)
+          - pattern-not-inside: |
+              def publish(...):
+                  ...
+          - pattern-not-inside: |
+              def renewal(...):
+                  ...
+          - pattern-not-inside: |
+              def remove(...):
+                  ...
+      - patterns:
           - pattern: openbao_kv.merge($BAO, creds(...), ...)
-          - pattern: openbao_kv.update($BAO, $LOGIN.creds(...), ...)
-          - pattern: openbao_kv.update($BAO, creds(...), ...)
-          - pattern: openbao_kv.create($BAO, $LOGIN.creds(...), ...)
-          - pattern: openbao_kv.create($BAO, creds(...), ...)
-      - pattern-not-inside: |
-          def publish(...):
-              ...
-      - pattern-not-inside: |
-          def renewal(...):
-              ...
-      - pattern-not-inside: |
-          def remove(...):
-              ...
+          - pattern-inside: |
+              def publish(...):
+                  ...
     paths:
       include:
         - scripts/**

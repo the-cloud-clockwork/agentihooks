@@ -628,34 +628,38 @@ def tend_all(environ: Mapping[str, str]) -> dict[int, str]:
 def publish(
     bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None, replace: bool = False
 ) -> bool:
-    """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one. A
-    login of another account goes in only with ``replace``, which the sign in command passes."""
+    """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one,
+    compared and written in one check-and-set step. A login of another account goes in only with ``replace``, which
+    the sign in command passes."""
     grant = _grant(target)
     generation = order(grant)[1]
     if not grant.get(RENEWAL):
         master_login_provenance.publication(target.parent, "missing_refresh", epoch, generation)
         return False
+    entries = {
+        "grant": json.dumps(grant),
+        "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
+        "epoch": str(epoch),
+        "generation": str(generation),
+        "renewer": machine(),
+    }
+    refusals: list[str] = []
+
+    def change(current: dict[str, str]) -> dict[str, str]:
+        other = "" if replace else other_account(current, target)
+        newer = not current.get("grant") or after(grant, stored_grant(current))
+        refusals[:] = [] if newer and not other else [other]
+        return {} if refusals else entries
+
     try:
-        stored, _ = openbao_kv.read(bao, creds(number))
-        refused = "" if replace else other_account(stored, target)
-        if refused or (stored.get("grant") and not after(grant, stored_grant(stored))):
-            if refused:
-                print(refused, file=sys.stderr)
-            master_login_provenance.publication(target.parent, "superseded", epoch, generation)
-            return False
-        entries = {
-            "grant": json.dumps(grant),
-            "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
-            "epoch": str(epoch),
-            "generation": str(generation),
-            "renewer": machine(),
-        }
-        openbao_kv.merge(bao, creds(number), entries)
+        openbao_kv.update(bao, creds(number), change)
     except openbao_kv.OpenBaoError:
         master_login_provenance.publication(target.parent, "failed", epoch, generation)
         raise
-    master_login_provenance.publication(target.parent, "published", epoch, generation)
-    return True
+    if refusals and refusals[0]:
+        print(refusals[0], file=sys.stderr)
+    master_login_provenance.publication(target.parent, "superseded" if refusals else "published", epoch, generation)
+    return not refusals
 
 
 def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> bool:
