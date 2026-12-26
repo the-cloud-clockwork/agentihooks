@@ -25,7 +25,13 @@ PRICED = re.compile(r"mutants priced at (\d+) seconds")
 
 def _record(figures: dict[str, float]) -> bytes:
     """Pack the kept results of an earlier run, whose rows hold these figures, under a key the file has no more."""
-    row = {"name": "scripts.core.x_near__mutmut_1", "status": "killed", "lines": [], "fingerprint": "", **figures}
+    graded: dict[str, Any] = {
+        "name": "scripts.core.x_near__mutmut_1",
+        "status": "killed",
+        "lines": [],
+        "fingerprint": "",
+    }
+    row = {**graded, **figures}
     packed = BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
         archive.writestr("kept.json", json.dumps({"earlier key": {"path": SOURCE, "rows": [row]}}))
