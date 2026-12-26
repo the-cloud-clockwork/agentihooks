@@ -2319,7 +2319,7 @@ named in one line, `cannot list the open pull requests of <repo>: <error>` or `c
 <head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
 the next reconciliation.
 
-The search runs on one thread beside the pass, one search at a time, so a slow GitHub answer holds no
+The service runs the search on one thread beside the pass, one search at a time, so a slow GitHub answer holds no
 pass. The first pass after it ended takes in what it found and asks once more whether the lab knows each
 head, since its event may have arrived meanwhile. A newer head of the same lane stays. The two minutes
 count from the start of a search, and none starts while one runs.
