@@ -5,7 +5,7 @@ import re
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from email.message import Message
 from pathlib import Path
 from typing import Any
@@ -18,8 +18,14 @@ from scripts import ci_image_cleanup as cleanup
 
 pytestmark = pytest.mark.unit
 
-NOW = datetime.now(UTC)
+NOW = datetime(2026, 12, 26, 12, tzinfo=UTC)
 APP = "agentihooks-worker"
+
+
+class Clock(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> "Clock":
+        return cls.fromisoformat(NOW.isoformat())
 
 
 def digest(number: int) -> str:
@@ -122,6 +128,7 @@ def github(monkeypatch: pytest.MonkeyPatch) -> GitHub:
     fake = GitHub()
     monkeypatch.setattr(cleanup, "fetch", fake.fetch)
     monkeypatch.setattr(cleanup, "gh", fake.gh)
+    monkeypatch.setattr(cleanup, "datetime", Clock)
     monkeypatch.setattr(cleanup, "PACKAGES", (APP,))
     monkeypatch.setenv("READ_TOKEN", "reader")
     monkeypatch.setenv("GITHUB_TOKEN", "writer")
