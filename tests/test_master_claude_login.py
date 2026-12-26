@@ -85,37 +85,25 @@ def test_the_private_home_lives_under_the_agentihooks_home(ah):
     assert login.home() == ah / "master-login" / "claude"
 
 
-def test_build_copies_the_rendered_master_home_without_the_shared_credential_link(ah, rendered):
-    login.root().mkdir(mode=0o700, parents=True)
-    (login.root() / "staging").mkdir()
-    (login.root() / "staging" / "left-over").write_text("old")
+def test_build_makes_a_folder_for_the_login_and_takes_nothing_of_the_profile(ah, rendered):
     target = login.build(rendered)
-    assert not (target / "left-over").exists()
     assert target == login.home()
-    assert not (target / login.CREDENTIALS).exists() and not (target / login.CREDENTIALS).is_symlink()
-    assert (target / "settings.json").read_bytes() == (rendered / "settings.json").read_bytes()
-    assert (target / "skills" / "one.md").read_text() == "skill"
-    assert (target / "projects").is_symlink() and (target / "projects").readlink() == (rendered / "projects").readlink()
+    assert [path.name for path in target.iterdir()] == [login.CONFIG]
     assert json.loads((target / login.CONFIG).read_text()) == {"mcpServers": {"a": {}}}
-    assert json.loads((target / binding.FILE).read_text()) == {"profile": "master", "home": str(target.resolve())}
-    assert (login.root() / "claude.sources.json").read_text() == "[]"
-    assert (login.root() / "claude.mounts.json").read_text() == "{}"
+    assert sorted(path.name for path in login.root().iterdir()) == ["claude", login.LOCK]
     assert target.stat().st_mode & 0o777 == login.root().stat().st_mode & 0o777 == 0o700
     assert (target / login.CONFIG).stat().st_mode & 0o777 == 0o600
-    assert not (login.root() / "staging").exists()
     assert (rendered / login.CREDENTIALS).is_symlink()
     assert (rendered / login.CREDENTIALS).read_text() == "operator login"
 
 
-def test_a_rebuild_keeps_the_master_login_and_takes_new_rendered_files(ah, rendered):
+def test_a_rebuild_keeps_the_master_login(ah, rendered):
     _login(login.build(rendered))
-    (rendered / "settings.json").write_text('{"hooks": {}}')
     target = login.build(rendered)
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
-    assert (target / login.CREDENTIALS).stat().st_mode & 0o777 == 0o600
     assert not (target / login.CREDENTIALS).is_symlink()
     assert json.loads((target / login.CONFIG).read_text())[login.ACCOUNT] == MASTER_ACCOUNT
-    assert (target / "settings.json").read_text() == '{"hooks": {}}'
+    assert not list(login.root().glob("copy-*"))
     assert (rendered.parent.parent.parent / "operator" / ".credentials.json").read_text() == "operator login"
 
 
@@ -125,20 +113,10 @@ def test_a_rebuild_never_keeps_a_symlinked_credential_file(ah, rendered, tmp_pat
     assert not (login.build(rendered) / login.CREDENTIALS).exists()
 
 
-def test_build_rehomes_the_launch_report_and_only_when_one_is_given(ah, rendered, monkeypatch):
-    seen = []
-    monkeypatch.setattr(binding, "rehome", lambda report, home: seen.append((report, home)))
-    login.build(rendered)
-    assert seen == []
-    target = login.build(rendered, "/run/report")
-    assert seen == [(Path("/run/report"), target)]
-
-
-def test_build_without_manifests_or_binding_still_builds(ah, tmp_path):
+def test_build_from_a_bare_folder_still_builds(ah, tmp_path):
     out = tmp_path / "bare" / "claude"
     out.mkdir(parents=True)
     target = login.build(out)
-    assert json.loads((target / binding.FILE).read_text()) == {"home": str(target.resolve())}
     assert json.loads((target / login.CONFIG).read_text()) == {}
     assert sorted(path.name for path in login.root().iterdir()) == ["claude", login.LOCK]
     assert login.root().stat().st_mode & 0o777 == 0o700
@@ -517,14 +495,22 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
 
 
-def test_checked_retries_the_native_check_against_the_recovered_target(tmp_path, monkeypatch):
+def _slot_home(grant=GRANT):
+    target = login.home()
+    target.mkdir(parents=True)
+    (target / login.CONFIG).write_text("{}")
+    _login(target, grant=grant)
+    return target
+
+
+def test_checked_retries_the_native_check_against_the_recovered_target(ah, monkeypatch):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     seen = []
 
     def check(environ, account):
-        seen.append((environ["CLAUDE_CONFIG_DIR"], account))
+        seen.append((environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"], account))
         if len(seen) == 1:
             raise native_login.LoginError(native_login.EXPIRED)
 
@@ -547,7 +533,7 @@ def test_recover_refuses_a_home_outside_every_slot(ah, tmp_path):
     assert login.recover(tmp_path / "elsewhere", {}) is False
 
 
-def test_checked_fails_when_the_recovered_login_is_still_refused(tmp_path, monkeypatch):
+def test_checked_fails_when_the_recovered_login_is_still_refused(ah, monkeypatch):
     from scripts.routing import native_login
 
     def check(environ, account):
@@ -555,19 +541,19 @@ def test_checked_fails_when_the_recovered_login_is_still_refused(tmp_path, monke
 
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(login, "recover", lambda found, environ: True)
-    assert login.checked(_home(tmp_path), {}, "masteratexample_com") is False
+    assert login.checked(_slot_home(), {}, "masteratexample_com") is False
 
 
 @pytest.mark.parametrize("recovered", [True, False])
-def test_checked_refuses_a_signed_in_login_the_provider_revoked(tmp_path, monkeypatch, recovered):
+def test_checked_refuses_a_signed_in_login_the_provider_revoked(ah, monkeypatch, recovered):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     probed = []
     monkeypatch.setattr(native_login, "check", lambda environ, account: dict(native_login.PROOF))
 
     def rejected(environ, account):
-        probed.append((environ["CLAUDE_CONFIG_DIR"], account))
+        probed.append((environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"], account))
         return True
 
     monkeypatch.setattr(native_login, "rejected", rejected)
@@ -576,10 +562,10 @@ def test_checked_refuses_a_signed_in_login_the_provider_revoked(tmp_path, monkey
     assert probed == [(str(target), "masteratexample_com")] * (2 if recovered else 1)
 
 
-def test_checked_passes_a_login_the_recovered_copy_restored(tmp_path, monkeypatch):
+def test_checked_passes_a_login_the_recovered_copy_restored(ah, monkeypatch):
     from scripts.routing import native_login
 
-    target = _home(tmp_path)
+    target = _slot_home()
     answers = iter([True, False])
     monkeypatch.setattr(native_login, "check", lambda environ, account: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", lambda environ, account: next(answers))
