@@ -48,6 +48,15 @@
     "tests/test_master_login_one_store.py::test_the_live_check_passes_a_machine_with_no_stored_login",
     "tests/test_master_login_one_store.py::test_taking_the_stored_login_keeps_what_else_the_login_file_holds",
     "tests/test_master_login_one_store.py::test_a_record_that_cannot_be_read_changes_nothing_and_is_named",
-    "tests/test_master_login_one_store.py::test_the_sync_command_refuses_a_reading_without_a_sync_a_sync_without_master_and_a_slot_out_of_range"
+    "tests/test_master_login_one_store.py::test_the_sync_command_refuses_a_reading_without_a_sync_a_sync_without_master_and_a_slot_out_of_range",
+    "tests/test_master_login_one_store.py::test_a_hive_in_a_cluster_pod_never_takes_the_renewal_though_a_login_file_lies_there",
+    "tests/test_master_login_one_store.py::test_a_renewal_request_with_no_answer_marks_nothing_and_is_sent_again_after_the_time_of_one_request",
+    "tests/test_master_login_one_store.py::test_after_a_refusal_a_record_that_holds_another_login_by_then_is_taken_and_nothing_is_marked",
+    "tests/test_master_login_one_store.py::test_a_refused_login_is_marked_in_the_record_beside_its_digest_and_no_machine_sends_its_key_again",
+    "tests/test_master_login_one_store.py::test_a_new_sign_in_clears_the_mark_of_a_refused_login_by_itself",
+    "tests/test_master_login_one_store.py::test_two_machines_that_want_one_idle_slot_in_the_same_second_send_its_key_once",
+    "tests/test_master_login_one_store.py::test_the_failed_mark_of_a_slot_keeps_its_own_file_beside_the_outcomes_of_a_sync",
+    "tests/test_master_login_one_store.py::test_the_keeper_tells_the_front_door_of_each_swarm_once_of_a_login_whose_renewal_key_was_refused",
+    "tests/test_master_login_one_store.py::test_a_hive_member_and_a_mark_of_another_login_tell_nobody_and_an_undelivered_item_is_sent_again"
   ]
 }
