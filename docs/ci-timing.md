@@ -1968,7 +1968,7 @@ Removed on 24 December 2026, because nothing on `dev` started or called them and
 
 Browser jobs share the [verified Chromium cache](reference/browser-cache.md): restore is attempted on every ref when no verified baked browser is available, while only `dev` pushes save after a miss and successful installation. The guide covers workflow setup, GitHub cache scope, recovery and cache inventory checks.
 
-Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `hosted-lane-b` and `hosted-lane-c`. A run picks its lane from the last digit of its run id: 0 to 2 is lane a, 3 to 5 lane b and 6 to 9 lane c. Each lane runs one run at a time and queues the rest (`queue: max`), so at most three such runs hold hosted runners at once. The table lists each lane user and the runs of it that take a lane, and `tests/test_ci_hosted_lanes.py` fails when the lane users in the table differ from the ones it pins. Every `proofs.yml` dispatch, whatever its proof, stays off the lanes in its own `focused-proof-<run id>` group, so a short proof never waits behind a full Tests dispatch on its lane. The Gate Required status workflow stays off them as well: each run joins `gate-required-status-<head sha>`, the group of the head its Tests run reports, with `queue: max` and no cancelling, so the status posts as soon as Tests ends while runs of one head still post in order.
+Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `hosted-lane-b` and `hosted-lane-c`. A run picks its lane from the last digit of its run id: 0 to 2 is lane a, 3 to 5 lane b and 6 to 9 lane c. Each lane runs one run at a time and queues the rest (`queue: max`), so at most three such runs hold hosted runners at once. A Tests run started by hand on a branch waits in three lanes of its own, `tests-dispatch-lane-a`, `tests-dispatch-lane-b` and `tests-dispatch-lane-c`, picked by the same digits, so a job of a few seconds never waits behind a full Tests run. The table lists each lane user and the runs of it that take a lane, and `tests/test_ci_hosted_lanes.py` fails when the lane users in the table differ from the ones it pins. Every `proofs.yml` dispatch, whatever its proof, stays off the lanes in its own `focused-proof-<run id>` group, so a short proof never waits behind a full Tests dispatch on its lane. The Gate Required status workflow stays off them as well: each run joins `gate-required-status-<head sha>`, the group of the head its Tests run reports, with `queue: max` and no cancelling, so the status posts as soon as Tests ends while runs of one head still post in order.
 
 | Lane user | Workflow file | Runs on a lane |
 |---|---|---|
@@ -1995,7 +1995,6 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Swarm worker image | `swarm-node-image.yml` | `workflow_dispatch` runs |
 | Swarm worker image smoke | `swarm-node-smoke.yml` | runs under its own name |
 | Test leaks | `test-leaks.yml` | `workflow_dispatch` runs |
-| Tests | `test.yml` | `workflow_dispatch` runs |
 | Tick equivalence | `tick-equivalence.yml` | runs under its own name |
 | VM release | `vm-release.yml` | every run except a push to `dev` |
 | Worker hive pod | `hive-worker.yml` | every run except a push to `dev` |
@@ -2059,8 +2058,8 @@ It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
 and a dispatch on any other branch stays on a hosted lane.
 The grader also admits every gate block with `hosted-lane` renamed to
-`tests-dispatch-lane`, so a dispatch on a branch can wait in three lanes of its
-own. The Tests workflow may take that form once a release carries the grader.
+`tests-dispatch-lane`, the form the Tests workflow uses: a dispatch on a branch
+waits in three lanes of its own.
 
 To diagnose the branch grade, inspect its push run:
 
