@@ -1213,6 +1213,21 @@ class TestCodexEntry:
         entry, _ = codex_mcp_entry("gw", {"url": "https://g.example/mcp", "headers": {"X-Proxy": "Bearer ${P}"}})
         assert entry == {"url": "https://g.example/mcp"}
 
+    @pytest.mark.feature("brain-server-installed-home")
+    def test_a_header_with_a_default_is_sent_fixed_until_its_variable_is_set(self, said):
+        from scripts.targets.codex_target import codex_mcp_entry
+
+        dummy = "AKIA" + "TESTDUMMY0000000"
+        headers = {"X-Home": "${CODEX_HOME:-/home/me/.codex}", "X-Key": f"${{K:-{dummy}}}"}
+        entry, _ = codex_mcp_entry("gw", {"url": "https://g.example/mcp", "headers": headers})
+
+        assert entry == {
+            "url": "https://g.example/mcp",
+            "http_headers": {"X-Home": "/home/me/.codex"},
+            "env_http_headers": {"X-Home": "CODEX_HOME"},
+        }
+        assert len(said) == 1 and "X-Key" in said[0] and dummy not in said[0]
+
     def test_filters_copy_and_empty_filters_stay_out(self, said):
         from scripts.targets.codex_target import codex_mcp_entry
 

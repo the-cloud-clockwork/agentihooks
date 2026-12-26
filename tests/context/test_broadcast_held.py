@@ -62,6 +62,56 @@ def test_the_same_text_under_a_new_id_is_not_sent_again(prompt: Callable[..., st
     assert not broadcast.get_pretool_context(SID)
 
 
+TICK = "[last-tick-diff]\nrecalled state\n\n## Tick Diff — 2026-12-26 {}\n\nEdges added: {}"
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_feed_text_whose_heading_carries_a_new_date_is_not_sent_again(prompt: Callable[..., str]) -> None:
+    _publish(TICK.format("18:07 UTC", 1))
+    assert "18:07" in prompt()
+    created = _publish(TICK.format("20:07 UTC", 1))
+    assert created and broadcast.get_broadcast_context(SID, created) is None
+    assert prompt() == ""
+    _publish(TICK.format("22:07 UTC", 2))
+    assert "Edges added: 2" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_date_below_the_heading_or_outside_a_feed_is_news(prompt: Callable[..., str]) -> None:
+    _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 18:07 UTC")
+    assert "18:07" in prompt()
+    _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 20:07 UTC")
+    assert "20:07" in prompt()
+
+    first, second = ({"message": f"# Freeze {day}", "severity": "alert"} for day in ("2026-12-26", "2026-12-27"))
+    assert broadcast._msg_hash(first) != broadcast._msg_hash(second)
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_feed_text_that_is_only_its_dated_heading_is_not_sent(prompt: Callable[..., str]) -> None:
+    created = _publish("[Active Signals]\n## Signals — 2026-12-26")
+    assert broadcast.get_broadcast_context(SID, created) is None
+    assert prompt() == "" and not broadcast.get_pretool_context(SID)
+    _publish("[Active Signals]\n## Signals — 2026-12-26\n\n### nuclear: stop every deploy")
+    assert "stop every deploy" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_heading_without_a_date_or_from_no_feed_is_sent(prompt: Callable[..., str]) -> None:
+    _publish("[Active Signals]\n## Deploy freeze")
+    assert "Deploy freeze" in prompt()
+    broadcast.create_broadcast("# Freeze until 2026-12-27", severity="alert", source="operator")
+    assert "Freeze until 2026-12-27" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_broadcast_is_sent_as_plain_lines(prompt: Callable[..., str]) -> None:
+    _publish()
+    said = prompt()
+    assert "=== BROADCAST [WARNING] ===\nFrom: brain-adapter\n" in said and SIGNALS in said
+    assert not set("╔║╠╚═") & set(said)
+
+
 @pytest.mark.feature("standing-broadcast-sent-once")
 def test_changed_text_is_sent_at_once_and_so_is_the_text_that_returns(
     prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch
