@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 
 from scripts import cli_delegates, openbao_kv
 from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import operator_setup_no_redis
 from scripts.gates.base import Who
 from scripts.swarm import fresh_proof
 from scripts.swarm.store import SwarmError
@@ -957,6 +958,7 @@ def test_setup_command_reads_no_redis_field_from_openbao_and_writes_no_redis_fil
 @pytest.mark.parametrize("fault", ["reads-the-password", "writes-the-address", "names-the-address"])
 def test_the_live_check_fails_once_the_setup_asks_for_redis_again(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     check = fresh_proof.CHECKS["operator-setup-no-redis"]
+    assert check is operator_setup_no_redis.completes
     assert check() is True
     place = operator_setup.place
 
