@@ -1,0 +1,29 @@
+{
+  "id": "swarm-lane-intent-lines",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-prompts",
+  "behaviour": "An agent whose task works in swarm lane 2 or 3 reads one line in its opening prompt, Swarm lane N and the intent of that lane; lane 1 work and a lane without an intent add nothing, and the prompt is then byte equal to one without lanes. A master reads one line for each open lane, with its weight, its unfinished task count and its intent, in its opening prompt, in the handoff envelope beside the operator orders and in its refocus block above the plan; none of them says anything when only lane 1 holds work. A ledger or store that cannot be read leaves the lines out and never stops a claim, a launch, a handoff or a hook, and the whole ledger is read only when a lane can matter.",
+  "seam": "scripts.swarm.lane_lines, carried on the task by the hub admission, the master launch and take master to scripts.swarm.prompt, on the envelope by scripts.handoff.envelope with_orders, and read by hooks.context.swarm_refocus",
+  "tests": [
+    "tests/swarm/test_prompt_lanes.py::test_each_lane_with_unfinished_work_is_one_line_with_weight_count_and_intent",
+    "tests/swarm/test_prompt_lanes.py::test_nothing_is_listed_when_only_lane_1_holds_work",
+    "tests/swarm/test_prompt_lanes.py::test_a_lane_1_task_lane_2_waits_on_counts_in_lane_2_and_an_empty_lane_1_is_not_listed",
+    "tests/swarm/test_prompt_lanes.py::test_an_agent_on_lane_2_work_reads_the_intent_under_its_task",
+    "tests/swarm/test_prompt_lanes.py::test_a_master_prompt_lists_the_open_lanes_and_is_unchanged_without_any",
+    "tests/swarm/test_prompt_lanes.py::test_the_open_lanes_are_read_from_the_stored_ledger",
+    "tests/swarm/test_prompt_lanes.py::test_a_ledger_with_every_row_in_lane_1_is_never_read_whole",
+    "tests/swarm/test_prompt_lanes.py::test_a_ledger_that_cannot_be_read_lists_no_lane",
+    "tests/swarm/test_prompt_lanes.py::test_a_master_envelope_carries_the_open_lanes_and_the_successor_reads_them_after_the_orders",
+    "tests/swarm/test_prompt_lanes.py::test_a_master_envelope_says_nothing_of_lanes_when_only_lane_1_holds_work",
+    "tests/swarm/test_prompt_lanes.py::test_an_admitted_lane_2_task_carries_its_line_without_a_whole_read",
+    "tests/swarm/test_prompt_lanes.py::test_an_admitted_lane_1_task_carries_the_line_of_the_lane_that_waits_on_it",
+    "tests/swarm/test_prompt_lanes.py::test_an_admitted_lane_1_task_carries_no_line_and_its_prompt_is_the_same_without_lanes",
+    "tests/swarm/test_prompt_lanes.py::test_an_admission_reads_no_whole_ledger_when_no_open_lane_has_an_intent",
+    "tests/swarm/test_prompt_lanes.py::test_a_whole_read_that_fails_never_stops_an_admission",
+    "tests/swarm/test_prompt_lanes.py::test_every_master_launch_carries_the_open_lanes_to_its_prompt",
+    "tests/swarm/test_prompt_lanes.py::test_a_session_that_takes_the_master_seat_reads_the_open_lanes",
+    "tests/swarm/test_prompt_lanes.py::test_the_master_refocus_block_names_the_open_lanes_above_the_plan",
+    "tests/swarm/test_prompt_lanes.py::test_the_refocus_reads_the_lanes_only_when_a_master_is_due_its_block",
+    "tests/swarm/test_prompt_lanes.py::test_a_store_that_is_down_keeps_the_refocus_block_without_lanes"
+  ]
+}
