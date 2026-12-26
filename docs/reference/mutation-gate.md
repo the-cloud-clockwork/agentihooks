@@ -557,9 +557,11 @@ alone do not establish equal mutant grading or a shorter job wall time.
 ### Line contexts in the dependency manifest
 
 The line rule depends on the dev dependency manifest that the full-scope Tests
-run records. Python 3.12 unit shards run with `--cov-context=test`; the
-`Build the test dependency manifest` step combines their coverage and runs
-`python -m scripts.dep_manifest build`. The `dep-manifest` artifact holds
+run records. Python 3.12 unit shards run with `--cov-context=test`;
+each shard builds its part of the record with
+`python -m scripts.dep_manifest build --partial`, and the
+`Build the test dependency manifest` step merges the parts with
+`python -m scripts.dep_manifest merge`. The `dep-manifest` artifact holds
 `manifest.json`, which is also cached under `dep-manifest-<sha>` when Gate
 Required passes. Mutation planning reads that record through the
 `--repository` lookup described above.
