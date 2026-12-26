@@ -1373,6 +1373,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "gate-jobs-hold-slow-checkout": gate_checkout_room.held,
     "gate-keeps-newest-proven": gate_newest_proven.kept,
     "unpromoted-gate-starts-again": gate_unpromoted_again.started_again,
+    "gate-record-outlives-deciding-jobs": gate_record_kept.kept_past_deciding_jobs,
     "gate-record-outlives-owners": gate_record_kept.kept,
     "gate-reuses-unmarked-tests": gate_reuse_marks.precise,
     "lab-gate-head-base": gate_head_base.matched,
