@@ -158,8 +158,8 @@ class Sweep:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         retired: list[tuple[str, int, list[str]]] = []
         for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self.ports.drop_pending(head, engine.queue.drop)
             refused = retired_checks.cancel(engine, run, reason(repo, head), gone)
+            dropped = [] if head in kept else self.ports.drop_pending(head, engine.queue.drop)
             self.ports.forget(run)
             retired.append((run, len(dropped), refused))
         return retired
