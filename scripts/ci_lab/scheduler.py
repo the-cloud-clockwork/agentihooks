@@ -845,7 +845,7 @@ class Scheduler:
         self._quiets: dict[str, _Quiet] = {}
         self._expiry = grade_expiry.Backfill(client, objects, GRADES, LIVE)
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
-        self._reconciliation = reconciliation.Reconciliation()
+        self.reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
         self.reap_hold = ReapHold()
         self.image: Callable[[], str] = str
@@ -1087,7 +1087,7 @@ class Scheduler:
         reader, served = self.ports.open_pulls, self.settings.served
         if reader is None or served is None:
             return [], []
-        events, lines = self._reconciliation.run(reader, now_ms, served, self._known)
+        events, lines = self.reconciliation.run(reader, now_ms, served, self._known)
         return [Head(event, event.lane or event.head) for event in events], lines
 
     def _known(self, repo: str, head: str) -> bool:
@@ -2713,6 +2713,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     scheduler.reach = reach.Reach(beside=True)
+    scheduler.reconciliation.beside = True
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
