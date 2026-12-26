@@ -18,13 +18,16 @@ from scripts.swarm import brain_binding
 
 def _served(status: str) -> bool:
     """Whether a session started with this binding is served the brain that its home names."""
-    started = {brain_binding.VARIABLE: json.dumps({"status": status})} if status else {}
+    started: dict[str, str] = {brain_binding.VARIABLE: json.dumps({"status": status})} if status else {}
+
+    def launched_with(_name: str) -> dict[str, str]:
+        return started
 
     async def home() -> Any:
         return SimpleNamespace(root=Path(folder), connectors={brain.NAME})
 
     with TemporaryDirectory() as folder, patch.object(visibility, "_home", home):
-        with patch.object(_session, "launched_with", lambda _name: started):
+        with patch.object(_session, "launched_with", launched_with):
             return asyncio.run(visibility.names_connector(brain.NAME))
 
 
