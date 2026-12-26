@@ -1,4 +1,5 @@
 import argparse
+import gc
 import io
 import itertools
 import json
@@ -282,4 +283,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    gc.disable()
     raise SystemExit(main())

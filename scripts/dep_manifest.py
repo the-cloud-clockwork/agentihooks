@@ -135,18 +135,17 @@ def ambient_units(source: str | None) -> set[str]:
 
 
 def affected_units(units: list[str], changed: list[tuple[str, str | None, str | None]]) -> set[int]:
+    recorded: dict[str, list[tuple[int, str]]] = {}
+    for index, unit in enumerate(units):
+        path, _, name = unit.partition("::")
+        recorded.setdefault(path, []).append((index, name))
     affected: set[int] = set()
     for path, old, new in changed:
-        if not path.endswith(".py"):
+        if path not in recorded or not path.endswith(".py"):
             continue
         names = changed_units(old, new)
-        ambient = ambient_units(old) | ambient_units(new)
-        affected.update(
-            index
-            for index, unit in enumerate(units)
-            if unit.partition("::")[0] == path
-            and (bool(unit_dependencies(unit.partition("::")[2]) & names) or bool(names & ambient))
-        )
+        ambient = bool(names & (ambient_units(old) | ambient_units(new)))
+        affected.update(index for index, name in recorded[path] if ambient or unit_dependencies(name) & names)
     return affected
 
 
@@ -459,9 +458,15 @@ def _global(path: str) -> bool:
     return path.endswith(".py") and not path.startswith(MEASURED + ("tests/",))
 
 
+def _reruns_every_test(path: str) -> bool:
+    return path in RECORDERS or path.startswith("tests/") and path.endswith("/conftest.py")
+
+
 def global_change(repo: Path, base: str, head: str) -> str | None:
     try:
         paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
+        if every := next(filter(_reruns_every_test, paths), None):
+            return every
         executed = _executed_files(repo, base, head, paths)
     except subprocess.SubprocessError:
         return None
@@ -547,7 +552,7 @@ def _rerun_modules(loaded: dict[str, list[str] | None], modules: set[str], path:
     name = path.rsplit("/", 1)[-1]
     if name.startswith("test_"):
         return {path} | {module for module in modules if path in (loaded.get(module) or ())}
-    if name == "conftest.py" or path in RECORDERS or new and name.removesuffix(".py") in sys.stdlib_module_names:
+    if _reruns_every_test(path) or new and name.removesuffix(".py") in sys.stdlib_module_names:
         return modules
 
     def reruns(held: list[str] | None) -> bool:
@@ -569,7 +574,6 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
     source_changed = False
     for path, old, new in changed:
-        hit.update(test for test, found in tests.items() if path in found["files"] or path in found.get("outside", ()))
         if path.startswith(MEASURED):
             source_changed = True
             if path.endswith(".py"):
@@ -582,7 +586,14 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
             rerun |= _reader_modules(tests, path, old is None or new is None)
         if path.startswith(("tests/", ".github/", *EXAMPLES)):
             source_changed = True
+    paths = {path for path, _, _ in changed}
+    opened: dict[int, bool] = {}
     for test, found in tests.items():
+        for files in (found["files"], found.get("outside", ())):
+            if id(files) not in opened:
+                opened[id(files)] = not paths.isdisjoint(files)
+            if opened[id(files)]:
+                hit.add(test)
         if (source_changed and found["escapes"]) or _module(test) in rerun or units.intersection(found["units"]):
             hit.add(test)
     return hit, None
@@ -616,9 +627,9 @@ def plan(
     readers: Callable[[], set[str]] = set,
 ) -> dict[str, Any]:
     """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which is
-    asked only when no global file already invalidates every test."""
+    asked only while a test is left."""
     hit, cause = invalidated(manifest, changed)
-    if cause is None:
+    if len(hit) < len(manifest["tests"]):
         hit |= readers()
     reused = sorted({node(test) for test in manifest["tests"] if test not in hit})
     return {"run": run, "commit": manifest["commit"], "global": cause, "invalidated": len(hit), "tests": reused}

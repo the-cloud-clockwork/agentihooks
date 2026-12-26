@@ -21,6 +21,7 @@ TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
 NO_NAME: frozenset[str] = frozenset()
+TOP = "tests/conftest.py"
 
 
 class Statement(NamedTuple):
@@ -199,9 +200,13 @@ class Names:
         self.follow(path, {unit.split(".")[0] for unit in bodies if f"{path}::{unit}" in self.loading})
 
     def spread(self) -> None:
-        while self.pending:
-            path, names = self.pending.popitem()
-            for user, words in self.users(path, names).items():
+        while self.pending and TOP not in self.tests:
+            pending, self.pending = self.pending, defaultdict(set)
+            wanted: defaultdict[str, set[str]] = defaultdict(set)
+            for path, names in pending.items():
+                for user, words in self.users(path, names).items():
+                    wanted[user] |= words
+            for user, words in wanted.items():
                 self.use(user, words)
 
 
