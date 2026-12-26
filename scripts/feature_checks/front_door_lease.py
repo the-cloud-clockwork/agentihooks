@@ -58,7 +58,8 @@ def stops_and_returns() -> bool:
     """Whether the hooks run the gate and it stops the front door at the end of its lease and while another acts."""
     from hooks.context import swarm_gates
 
-    return "front door lease" in dict(swarm_gates.GATES) and answers() == [True, True, False, True, False, True]
+    run: dict[str, Any] = dict(cast(Any, swarm_gates).GATES)
+    return "front door lease" in run and answers() == [True, True, False, True, False, True]
 
 
 def main() -> int:
