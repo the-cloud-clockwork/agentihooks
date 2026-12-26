@@ -3857,9 +3857,10 @@ expansion still reads the mirror with `git ls-tree` and `git show`.
 
 The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
-a time on its own thread, the most urgent class first, and computes the stats keys in a child process
-(`python -m scripts.ci_lab.mutation_build`), whose memory, about 1.2 GiB at its peak, is given back
-when it ends. Until the units are there the head keeps waiting and each pass prints
+a time on its own thread, the most urgent class first, and does the work in two child processes of
+`python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
+file unparsed and names the mutant units, `stats` computes the stats keys, about 1.2 GiB at its peak,
+and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
 `holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
 merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished

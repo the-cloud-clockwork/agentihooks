@@ -15,6 +15,7 @@ import time
 import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
+from threading import Lock
 from typing import Any, Protocol
 
 import requests
@@ -231,25 +232,27 @@ class Background:
         self.absent_s = absent_s
         self.clock = clock
         self.pool = ThreadPoolExecutor(workers)
+        self.lock = Lock()
         self.fetches: dict[tuple[str, str], tuple[float, Future[bytes | None]]] = {}
 
     def __call__(self, slug: str, commit: str) -> bytes | None:
         """Return the finished fetch of a dev commit of the owner/name repository, or raise FetchPending while it runs
         and its error once it failed."""
-        now = self.clock()
-        self.fetches = {
-            key: (started, future)
-            for key, (started, future) in self.fetches.items()
-            if not future.done() or now - started < self._kept_s(future)
-        }
         key = (slug, commit)
-        if key not in self.fetches:
-            self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commit))
-        future = self.fetches[key][1]
-        if not future.done():
-            raise FetchPending(f"{slug} manifest of {commit} is still fetching")
-        if future.exception() is not None:
-            del self.fetches[key]
+        with self.lock:
+            now = self.clock()
+            self.fetches = {
+                each: (started, future)
+                for each, (started, future) in self.fetches.items()
+                if not future.done() or now - started < self._kept_s(future)
+            }
+            if key not in self.fetches:
+                self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commit))
+            future = self.fetches[key][1]
+            if not future.done():
+                raise FetchPending(f"{slug} manifest of {commit} is still fetching")
+            if future.exception() is not None:
+                del self.fetches[key]
         return future.result()
 
     def _kept_s(self, future: Future[bytes | None]) -> float:
