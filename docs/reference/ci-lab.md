@@ -5362,6 +5362,12 @@ Missing or incomplete inputs, lost execution and absent reports fail. `--timeout
 in seconds, defaulting to 3600. The command is an explicit invocation; automatic promotion
 invocation remains a separate integration.
 
+`python -m scripts.ci_lab audit-compare` runs only the first part of the audit, with the same settings: it cuts the
+commit again with the times the grade names and compares the units. It takes the newest finished grade of a push to dev,
+or the one `--run` names, queues and stores nothing and leaves reuse on. It prints the run, head, unit counts, the copy
+of the times and how many times `moved` since the cut, and exits zero; a refused grade exits two with the audit's own
+words.
+
 Daily sampling still requires a recorded history of actual cache hits. The production adapter's
 `hits(day)` reports that history as unavailable. It never substitutes grade membership or an empty
 sample for missing history.

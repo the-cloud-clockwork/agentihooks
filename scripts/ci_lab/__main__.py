@@ -1,7 +1,8 @@
 """The CI lab command line: python -m scripts.ci_lab cutover --grader-root PATH, evidence --grade RUN,
 shadow report --since REVISION, shadow report --gate GATE [--heads N] [--event merge_group], scheduler
 [--interval S] [--passes N] to run the scheduler service, worker to run the worker service,
-scheduler|worker --self-test, verdict-buckets to create the bus buckets of the verdict index, or folders to name
+scheduler|worker --self-test, audit-compare [--run RUN] to cut a push grade's commit again and compare its units,
+verdict-buckets to create the bus buckets of the verdict index, or folders to name
 each expiry rule of the lab's bucket that expires no folder of the lab."""
 
 import os
@@ -12,7 +13,7 @@ from scripts.ci_lab import contract, delivery, evidence, shadow, shadow_report
 
 SERVICES = {contract.SCHEDULER.name: contract.SCHEDULER, contract.WORKER.name: contract.WORKER}
 SELF_TEST = "--self-test"
-NEED_STORE = frozenset({contract.SCHEDULER.name, "audit"})
+NEED_STORE = frozenset({contract.SCHEDULER.name, "audit", "audit-compare"})
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
@@ -31,6 +32,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         from scripts.ci_lab import audit_command
 
         return audit_command.main(argv[1:], environ)
+    if argv and argv[0] == "audit-compare":
+        from scripts.ci_lab import audit_compare
+
+        return audit_compare.main(argv[1:], environ)
     if argv and argv[0] == "grade":
         from scripts.ci_lab import plant_grade
 
