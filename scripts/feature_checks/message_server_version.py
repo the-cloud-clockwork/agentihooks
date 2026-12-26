@@ -17,6 +17,6 @@ def started() -> bool:
         stack_init.materialize(home)
         command = stack_init.compose(home, "up")
         files = [Path(value) for flag, value in zip(command, command[1:]) if flag == "--file"]
-        named = [yaml.safe_load(file.read_text(encoding="utf-8"))["services"].get("nats") or {} for file in files]
-    images = [service["image"] for service in named if "image" in service]
+        stacks = [yaml.safe_load(file.read_text(encoding="utf-8"))["services"] for file in files]
+    images: list[str] = [services["nats"]["image"] for services in stacks if "image" in services.get("nats", {})]
     return bool(images) and images[-1] == IMAGE
