@@ -5,6 +5,9 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
   "behaviour": "A live front door master whose record holds no execution, however it was started, gets it completed by the hive that runs its session in one heartbeat: state working, harness, model, effort, profile, account, pane and hive, bound to an execution, so its slave pairs with it. That covers a hand start, whose record is bare, and master up, whose launch through herdr leaves a pane and a launch time, which is kept. A launch still holding the master launch lock, a master with no beat since its start, no live session, no pane or a lost seat, and a record that holds an execution are left alone.",
   "seam": "scripts.hive.daemon.execution_report through scripts.swarm.master_start.complete",
+  "rules": [
+    "master-completion-skips-launched-record"
+  ],
   "tests": [
     "tests/hive/test_master_hand_start.py::test_a_live_master_with_a_bare_record_is_completed_in_one_heartbeat",
     "tests/hive/test_master_hand_start.py::test_a_value_the_record_already_holds_is_kept",
