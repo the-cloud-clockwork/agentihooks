@@ -1596,6 +1596,7 @@
         "tests/ci_lab/test_queue.py::test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_missing_job_reads_none",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_many_grades_wait",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_same_pass",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_and_finished_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_next_pass",
         "tests/ci_lab/test_queue.py::test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone"
       ]
     },
