@@ -274,6 +274,21 @@ def test_relayed_check_runs_carry_the_grade_run_its_units_and_the_lab_grade_page
     assert required.summary == f"2 units of required on {HEAD} against {BASE}, relayed from the lab grade"
 
 
+@pytest.mark.feature("lab-names-what-it-did-not-grade")
+def test_a_relayed_required_check_names_each_job_the_lab_did_not_grade() -> None:
+    calls = Calls()
+    state = grade("success")
+    state.ungraded = {"sonar": True, "promote": False}
+    relay.relay(state, BRANCH, calls.ports(), LAB)
+    lint, _, required = calls.outputs
+    assert "Not graded" not in lint.summary
+    assert required.title == "pull_request grade relayed, needed jobs not graded: 1"
+    assert required.summary.endswith(
+        "\nNot graded by the lab, though Gate — Required needs them (1): sonar."
+        "\nNot graded by the lab, other jobs (1): promote."
+    )
+
+
 @pytest.mark.feature("lab-skipped-authoritative-gates")
 def test_a_relayed_grade_posts_each_authoritative_gate_it_ran_no_unit_of_as_skipped() -> None:
     calls = Calls()

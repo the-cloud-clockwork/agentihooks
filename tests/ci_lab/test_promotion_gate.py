@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 import requests
 
-from scripts.ci_lab import checks, delivery, release_gate, scheduler, static_exclusions
+from scripts.ci_lab import checks, delivery, outcomes, release_gate, scheduler, static_exclusions
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.units import Unit
@@ -32,6 +32,7 @@ from tests.ci_lab.test_scheduler import (
     fake_redis,
     github,
     plan,
+    pull_plan,
     restarted,
     unit,
 )
@@ -50,13 +51,22 @@ SCAN, NETWORK = "semgrep/scan", "semgrep/network"
 UNSUPPLIED = "needs.other.outputs.value"
 EXCLUDED = json.dumps({NETWORK: {"needs": ["network"], "reason": "fetches its rules"}})
 
+TESTS = ".github/workflows/test.yml"
+
 Origin = tuple[Path, str, str]
+
+
+def workflow(*needs: str) -> str:
+    """Return a Tests workflow whose gate needs the named jobs, or that has no gate when none is named."""
+    jobs: dict[str, dict[str, object]] = {job: {} for job in ("promote", "sonar", "semgrep", "lint")}
+    return json.dumps({"jobs": {**jobs, **({"gate-required": {"needs": list(needs)}} if needs else {})}})
 
 
 @pytest.fixture
 def origin(unlisted: Origin) -> Origin:
     repo = unlisted[0]
-    main = _commit(repo, {"delivery.yaml": json.dumps({"lab": LISTED}), static_exclusions.PATH: EXCLUDED})
+    delivered = {"delivery.yaml": json.dumps({"lab": LISTED}), static_exclusions.PATH: EXCLUDED}
+    main = _commit(repo, {**delivered, TESTS: workflow("lint")})
     return repo, main, _commit(repo, {"src/a.py": "a = 5\n"})
 
 
@@ -192,6 +202,84 @@ def test_a_listed_group_the_lab_cannot_grade_whole_never_decides_the_gate_of_mai
 def test_a_step_the_lab_cannot_run_is_named_as_left_to_github() -> None:
     steps = [_gate("lint/size", "lint", (), ()), replace(_gate("docs/links", "docs", (), ()), reads=(UNSUPPLIED,))]
     assert release_gate.share(steps, {"lint": 1, "docs": 2}, (), None) == ({"lint": 1, "docs": 2}, ("docs/links",))
+
+
+NOT_GRADED = (
+    "\nNot graded by the lab, though Gate — Required needs them (1): sonar."
+    "\nNot graded by the lab, other jobs (2): promote, semgrep."
+)
+
+
+@pytest.mark.feature("lab-names-what-it-did-not-grade")
+def test_the_required_check_names_each_job_the_lab_cannot_grade_and_says_not_graded(
+    engine: Engine, origin: Origin
+) -> None:
+    repo = origin[0]
+    main = _commit(repo, {TESTS: workflow("lint", "sonar")})
+    head = _commit(repo, {"src/a.py": "a = 3\n"})
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(head, main, "feature", ACTOR))
+    lab.tick(1000)
+    shown = {gate: output for _, gate, _, _, output, _ in engine.poster.posts}
+    assert shown[scheduler.REQUIRED].summary.endswith(NOT_GRADED)
+    assert shown[scheduler.REQUIRED].title == "pull_request grade queued, needed jobs not graded: 1"
+    assert "Not graded" not in shown["lint"].summary
+    assert shown["lint"].title == "pull_request grade queued"
+
+
+@pytest.mark.feature("lab-names-what-it-did-not-grade")
+def test_a_check_whose_units_all_passed_stays_green_and_still_names_what_it_did_not_grade(
+    lab: Callable[..., Run],
+) -> None:
+    named = replace(pull_plan({"lint": (unit(1),)}), ungraded={"promote": False, "sonar": True, "semgrep": False})
+    run = lab({HEAD_A: named})
+    run.push(HEAD_A, event="pull_request", action="synchronize")
+    run.tick(1000)
+    run.finish(run.lease()[0], outcomes.PASSED, {"seconds": 1.0})
+    run.tick(1100)
+    [(status, conclusion, output)] = [
+        (status, conclusion, output)
+        for _, gate, status, conclusion, output, _ in run.lab.poster.posts
+        if (gate, status) == (scheduler.REQUIRED, "completed")
+    ]
+    assert (status, conclusion) == ("completed", "success")
+    assert output.summary.endswith(NOT_GRADED)
+    assert output.title == "pull_request grade completed, needed jobs not graded: 1"
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+@pytest.mark.parametrize(
+    ("base", "own", "left", "name"),
+    [
+        (("lint", "sonar"), ("lint", "sonar"), {}, SHADOW),
+        (("lint", "sonar"), ("lint", "sonar"), {"sonar": "the gate run holds it"}, GATE),
+        (("lint",), ("lint", "sonar"), {}, SHADOW),
+        (("lint", "sonar"), ("lint",), {}, SHADOW),
+        ((), ("lint",), {}, SHADOW),
+        (("lint",), (), {}, SHADOW),
+    ],
+    ids=["not-graded", "left-with-a-reason", "needed-by-the-head", "needed-by-the-base", "no-gate", "gate-removed"],
+)
+def test_the_lab_decides_no_release_while_a_job_the_gate_needs_is_neither_graded_nor_left_to_github(
+    engine: Engine,
+    origin: Origin,
+    capsys: pytest.CaptureFixture[str],
+    base: tuple[str, ...],
+    own: tuple[str, ...],
+    left: dict[str, str],
+    name: str,
+) -> None:
+    repo = origin[0]
+    main = _commit(repo, {TESTS: workflow(*base)})
+    flagged = json.dumps({"lab": {**LISTED, "gate_required": True, "left_to_gate_run": left}})
+    graded = _commit(repo, {"delivery.yaml": flagged, TESTS: workflow(*own), "src/a.py": "a = 3\n"})
+    lane = f"promotion/{graded}"
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(snapshot(repo, graded, main, lane), main, lane))
+    lab.tick(1000)
+    assert engine.required() == [name]
+    told = "the lab does not decide the release" in capsys.readouterr().out
+    assert told is (name == SHADOW)
 
 
 @pytest.mark.feature("lab-posts-gate-required")
