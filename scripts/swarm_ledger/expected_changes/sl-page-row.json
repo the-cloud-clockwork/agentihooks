@@ -1,0 +1,10 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "added": [
+    {
+      "selector": ".lane-pick",
+      "order": "Operator, 26 December 2026: i need to start to plan a feature for the swarm to put on the ledger and prioritise. The plan of issue 17005 puts a lane pick on each task row.",
+      "matches": 5
+    }
+  ]
+}

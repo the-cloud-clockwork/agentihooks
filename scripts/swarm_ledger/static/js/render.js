@@ -1,7 +1,7 @@
 import { readBlank, readNotice } from "./read_state.js";
 import { $, closedText, excerpt, h, headCount, newId } from "./dom.js";
 import { forget, kept, place, rebuildAll, renderCycle } from "./render_cycle.js";
-import { hiddenDone, itemState, pendingOf, sourceOf, taskBlockers, taskRank, taskRanks, workOrder } from "./state.js";
+import { hiddenDone, itemState, pendingOf, sourceOf, swarmLane, taskBlockers, taskRank, taskRanks, workOrder } from "./state.js";
 import { checks, closedLeft, closedLeftIn, doc, ops, queue, renderSync, toggle } from "./sync.js";
 import { openStates } from "./seed.js";
 import { renderArtifacts } from "./artifacts.js";
@@ -243,6 +243,15 @@ function rankPick(key, item) {
   return pick;
 }
 
+function lanePick(key, item) {
+  const sending = pendingOf(doc, key), lane = sending && sending.op === "swarm_lane_set" ? sending.lane : swarmLane(item, doc.phases);
+  const pick = h("select", { class: `lane-pick${sending ? " pending" : ""}`, "aria-label": `Swarm lane of ${item.title}`, "data-focus": `lane:${key}`,
+    disabled: sending || item.state === "done" ? "" : false, on: { change: () => queue({ op: "swarm_lane_set", id: newId("lane"), item: key, lane: Number(pick.value) }) } },
+    ...[1, 2, 3].map((n) => h("option", { value: String(n), text: `lane ${n}` })));
+  pick.value = String(lane);
+  return pick;
+}
+
 function difficultyLabel(item) {
   if (!["S", "M", "L"].includes(item.difficulty)) return null;
   const confidence = typeof item.difficulty_confidence === "number" ? `, confidence ${Math.round(item.difficulty_confidence * 100)}%` : "";
@@ -258,7 +267,7 @@ function taskRow(item, tasks) {
   const key = `tasks/${item.id}`;
   const waits = taskBlockers(item, tasks || []);
   const link = (url, label) => /^https?:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener", text: label }) : null;
-  const meta = h("div", { class: "task-meta" }, rankPick(key, item), difficultyLabel(item), h("span", { text: item.lane }), item.kind ? h("span", { class: "kind", text: item.kind }) : null,
+  const meta = h("div", { class: "task-meta" }, rankPick(key, item), lanePick(key, item), difficultyLabel(item), h("span", { text: item.lane }), item.kind ? h("span", { class: "kind", text: item.kind }) : null,
     h("span", { text: item.state }), awaitingLabel(item),
     item.phase ? h("span", { text: item.phase }) : null,
     item.claimed_by ? h("span", { class: "claimed", text: `claimed by ${item.claimed_by}` }) : null,
@@ -335,7 +344,7 @@ export function render(focusKey, cooperative = false, live = false, first = "") 
       ["tasks", () => {
         setText($("tasks-count"), taskCounts(doc.tasks) + viewCount("tasks", doc.tasks));
         const known = [...doc.tasks, ...hiddenStubs()];
-        groupedWork("tasks", viewItems("tasks", doc.tasks), kept("tasks", (t) => [...rowInputs(`tasks/${t.id}`, t), taskBlockers(t, known)], (t) => taskRow(t, known)));
+        groupedWork("tasks", viewItems("tasks", doc.tasks), kept("tasks", (t) => [...rowInputs(`tasks/${t.id}`, t), taskBlockers(t, known), swarmLane(t, doc.phases)], (t) => taskRow(t, known)));
       }],
       ["questions", () => {
         setText($("questions-count"), stateCounts("questions", { open: "open", done: "answered" }));
