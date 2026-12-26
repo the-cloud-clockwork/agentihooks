@@ -1044,7 +1044,10 @@ last typed command in a private journal under
 `~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
 each herdr server. The journal holds the command line, its folder, whether it
 is still running and its exit status. A Claude or Codex session started in the
-pane adds its conversation id at every session start.
+pane adds its conversation id at every session start. Only the agent the pane
+shell itself started does: a session another agent starts in the same pane, a
+one shot run of a tool or a background session, carries the pane's environment
+and leaves both the journal and the command herdr holds alone.
 
 ```bash
 agentihooks pane last                     # the last command of this pane and what a restore would run

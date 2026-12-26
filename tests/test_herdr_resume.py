@@ -496,6 +496,15 @@ HERE = ["--pane", PANE["HERDR_PANE_ID"]]
 RESTORE = ["agentihooks", "pane", "restore", "--agent", "claude", "--conversation", SESSION, *HERE]
 
 
+@pytest.fixture(autouse=True)
+def started_by_the_pane_shell(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The session under test is the pane's own agent: the pane shell started it. A test empties the list to say
+    that another process did."""
+    shells: list[int] = [4242]
+    monkeypatch.setattr(herdr_resume, "started_by", lambda pid: pid in shells)
+    return shells
+
+
 def _typed(home: Path, **more: str) -> dict[str, str]:
     return {
         **PANE,
@@ -623,3 +632,43 @@ def test_a_journal_that_cannot_be_written_never_stops_the_kick(tmp_path: Path, m
     assert herdr_resume.kick({"session_id": SESSION}, _typed(tmp_path, AH_CC_TOKEN_work="token-value")) is True
     assert len(jobs) == 1
     assert logged == ["pane restore journal failed"]
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_session_another_agent_started_in_the_pane_neither_writes_nor_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started_by_the_pane_shell: list[int]
+) -> None:
+    jobs = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: jobs.append(args))
+    path = _typed_run(tmp_path)
+    environ = _typed(tmp_path, AH_CC_TOKEN_work="token-value")
+    assert herdr_resume.kick({"session_id": SESSION, "source": "startup"}, environ) is True
+    before = path.read_text()
+    started_by_the_pane_shell.clear()
+    assert herdr_resume.holds_pane(environ) is False
+    assert herdr_resume.resume_argv(environ, "another-session", "claude") is None
+    assert herdr_resume.kick({"session_id": "another-session", "source": "resume"}, environ) is False
+    assert (path.read_text(), len(jobs)) == (before, 1)
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_session_outside_a_recording_pane_shell_holds_no_pane(started_by_the_pane_shell: list[int]) -> None:
+    assert herdr_resume.holds_pane(PANE) is False
+    assert herdr_resume.holds_pane({**PANE, "AGENTIHOOKS_PANE_SHELL": "garbage"}) is False
+
+
+@pytest.mark.feature("pane-restore")
+def test_the_hook_settles_who_holds_the_pane_for_the_detached_reporter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started_by_the_pane_shell: list[int]
+) -> None:
+    jobs = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: jobs.append(args))
+    _typed_run(tmp_path)
+    inherited = {herdr_resume.HELD: "0"}
+    assert herdr_resume.kick({"session_id": SESSION}, _typed(tmp_path, AH_CC_TOKEN_work="token-value", **inherited))
+    handed = jobs[0][1]
+    assert handed[herdr_resume.HELD] == "1"
+    started_by_the_pane_shell.clear()
+    command = herdr_resume.report_command({"session_id": SESSION}, handed)
+    assert command is not None
+    assert command[-len(RESTORE) :] == RESTORE

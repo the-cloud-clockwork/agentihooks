@@ -1,8 +1,8 @@
 {
   "id": "pane-restore",
   "origin": "inventory",
-  "behaviour": "With AGENTIHOOKS_PANE_RESTORE on, the first interactive bash of a herdr pane records each typed command in a private journal of that pane and a Claude or Codex session adds its conversation to it; agentihooks pane last shows the record and agentihooks pane restore runs the command again on that conversation, on another route when one is named; the first prompt after a herdr restart reruns an agent launch or an approved command that was still running, names any other command, does nothing when text was typed ahead, never reruns a pane a launcher started and reruns nothing in a pane herdr did not bring back from its saved session; and a session a typed command started reports the pane restore command to herdr.",
-  "seam": "scripts.pane_restore journal, read, shapes, compose, note_agent, typed_pane, shell_line and main through the agentihooks pane command; scripts/shell/pane_restore.bash in an interactive bash on a pseudo terminal; hooks.lifecycle.herdr_resume resume_argv and kick; scripts.install._update_bashrc_block",
+  "behaviour": "With AGENTIHOOKS_PANE_RESTORE on, the first interactive bash of a herdr pane records each typed command in a private journal of that pane and a Claude or Codex session adds its conversation to it; agentihooks pane last shows the record and agentihooks pane restore runs the command again on that conversation, on another route when one is named; the first prompt after a herdr restart reruns an agent launch or an approved command that was still running, names any other command, does nothing when text was typed ahead, never reruns a pane a launcher started and reruns nothing in a pane herdr did not bring back from its saved session; and a session a typed command started reports the pane restore command to herdr, while a session another agent started in the same pane neither writes to the journal nor reports.",
+  "seam": "scripts.pane_restore journal, read, shapes, compose, note_agent, typed_pane, shell_line and main through the agentihooks pane command; scripts/shell/pane_restore.bash in an interactive bash on a pseudo terminal; hooks.lifecycle.herdr_resume resume_argv, holds_pane and kick; hooks.context.account_sessions.started_by; scripts.install._update_bashrc_block",
   "tests": [
     "tests/test_pane_restore.py::test_the_switch_reads_the_usual_words",
     "tests/test_pane_restore.py::test_the_journal_of_a_pane_sits_in_the_agentihooks_home_under_its_socket_and_pane",
@@ -75,6 +75,10 @@
     "tests/test_herdr_resume.py::test_a_typed_pane_without_a_route_and_without_the_hook_still_reports_nothing",
     "tests/test_herdr_resume.py::test_the_kick_writes_the_agent_line_with_the_command_reported_before",
     "tests/test_herdr_resume.py::test_the_kick_writes_the_agent_line_even_when_nothing_is_reported_to_herdr",
-    "tests/test_herdr_resume.py::test_a_journal_that_cannot_be_written_never_stops_the_kick"
+    "tests/test_herdr_resume.py::test_a_journal_that_cannot_be_written_never_stops_the_kick",
+    "tests/test_herdr_resume.py::test_a_session_another_agent_started_in_the_pane_neither_writes_nor_reports",
+    "tests/test_herdr_resume.py::test_a_session_outside_a_recording_pane_shell_holds_no_pane",
+    "tests/test_herdr_resume.py::test_the_hook_settles_who_holds_the_pane_for_the_detached_reporter",
+    "tests/context/test_account_sessions.py::test_an_agent_is_started_by_a_shell_when_only_shells_sit_between_them"
   ]
 }

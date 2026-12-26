@@ -240,6 +240,12 @@ def typed_pane(environ: Mapping[str, str]) -> bool:
     return enabled(environ) and not environ.get(LAUNCHED) and bool(_life(environ))
 
 
+def shell_pid(environ: Mapping[str, str]) -> int:
+    """The process id of the pane shell this process descends from by its marker; 0 without one."""
+    pid = _life(environ).partition(".")[0]
+    return int(pid) if pid.isdigit() else 0
+
+
 def note_agent(
     payload: Mapping[str, object], environ: Mapping[str, str], agent: str, resume: Sequence[str] | None
 ) -> bool:
