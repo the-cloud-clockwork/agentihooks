@@ -1,5 +1,6 @@
 """Withdrawn ready offers leave the lane stream before the hub publishes fresh ones."""
 
+import time
 from pathlib import Path
 from typing import cast
 
@@ -100,6 +101,28 @@ def test_recall_names_a_copy_only_for_an_offer_no_hive_has_taken(kind: str, tmp_
             assert delivery is not None and delivery.event == offered(key, 1)
             delivery.ack()
         assert queue.take(1) is None
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+@pytest.mark.parametrize("kind", ["memory", "nats"])
+def test_an_offer_a_hive_handed_back_counts_as_free_again(kind: str, tmp_path: Path) -> None:
+    with backend(kind, tmp_path) as bus:
+        queue = bus.queue(readiness.queue_name("rig", "eng"), QueuePolicy())
+        assert queue.offer(offered("a", 1))
+        held = queue.take(1000)
+        assert held is not None
+        queue.release(held, 0)
+        asked: list[bool] = []
+
+        def look(event: Envelope, taken: bool) -> bool:
+            asked.append(taken)
+            return False
+
+        until = time.monotonic() + 10
+        while asked != [False] and time.monotonic() < until:
+            asked.clear()
+            assert queue.recall(look) == {}
+        assert asked == [False]
 
 
 @pytest.mark.feature("hub-withdraws-stale-offers")
