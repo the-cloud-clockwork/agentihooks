@@ -454,17 +454,34 @@ class Consumer:
 
     def resume(self, order: CommandOrder) -> Ack:
         """Reopen a dead agent's own conversation in its seat while its execution still carries the launch and pane the
-        hub judged and it still holds its task claim, then record the new pane; the hub checked the ledger claim,
-        generation and seat first. The pods of a pair have a home each, so an agent of a pod that is gone is answered
-        failed and the hub hands its task to a fresh agent; only the new pod of a one pod hive has the home of the old
-        one."""
-        runtime: Any = self.runtime
-        store: Any = self.store
+        hub judged and it still holds its task claim, or a master its seat, then record the new pane; the hub checked
+        the ledger claim, generation and seat first. The pods of a pair have a home each, so an agent of a pod that is
+        gone is answered failed and the hub hands its task to a fresh agent; only the new pod of a one pod hive has the
+        home of the old one."""
         held = self._holding(order)
         if held is None:
             return FOREIGN
-        if pod_owner.named_other(held.member) and not pod_owner.took_over(store.redis, self.hive):
+        if pod_owner.named_other(held.member) and not pod_owner.took_over(self.store.redis, self.hive):
             return Ack(FAILED, {"host_id": self.hive}, f"pod {held.member} holds its conversation and is gone")
+        return self._resume_master(order, held) if held.lane == MASTER else self._reopen(order, held)
+
+    def _resume_master(self, order: CommandOrder, held: AgentRecord) -> Ack:
+        """Reopen a master whose process ran on here after its pane was gone, once this hive ended that process under
+        the launch lock of the swarm; it judges the pane and the open tool calls itself, as nobody else can."""
+        from scripts.swarm import lost_pane, master_lock
+
+        store, slug, homes = self.store, order.slug, reaper.scratch_homes(order.slug, held.task)
+        with master_lock.held(store, slug, lost_pane.STARTER) as locked:
+            if self._holding(order) is None:
+                return FOREIGN
+            kept = locked and lost_pane.KEPT
+            refused = kept or lost_pane.cleared(store, slug, held, self.runtime.herdr, homes, lease.now_ms(store))
+            return Ack(FAILED, {"host_id": self.hive}, refused) if refused else self._reopen(order, held)
+
+    def _reopen(self, order: CommandOrder, held: AgentRecord) -> Ack:
+        """Reopen the conversation of ``held`` in a new pane once no process carries its name, and record that pane."""
+        runtime: Any = self.runtime
+        store: Any = self.store
         reopened = expert_lineage.resumed(store, order.slug, held)
         reaped = runtime.reap(held.name)
         if not reaped.ok:
@@ -482,7 +499,7 @@ class Consumer:
             return FOREIGN
         launched = relaunched_at(current, placed.launched_at or lease.now_ms(store))
         try:
-            from scripts.swarm import spawn_counts
+            from scripts.swarm import dead_resume, spawn_counts
 
             spawn_counts.record(store, order.slug, current.harness, current.name, launched)
             moved: dict[str, Any] = {
@@ -491,7 +508,8 @@ class Consumer:
                 "idle_ticks": 0,
                 **pod_identity.own(),
             }
-            store.put_agent(order.slug, replace(current, **moved))
+            relaunched = dead_resume.relaunched(current, placed, launched) if current.lane == MASTER else current
+            store.put_agent(order.slug, replace(relaunched, **moved))
         except Exception:
             runtime.terminate(replace(held, pane_id=placed.pane_id))
             raise
@@ -525,7 +543,7 @@ class Consumer:
 
     def _holding(self, order: CommandOrder) -> AgentRecord | None:
         """The order's execution record while it runs on this hive with the generation, launch and pane the hub judged
-        and its agent still holds its task claim, else None."""
+        and its agent still holds its task claim, or its seat for a master, which claims no task; else None."""
         try:
             current = self.store.execution_registry.get(order.slug, order.execution_id)
         except SwarmError:
@@ -536,7 +554,11 @@ class Consumer:
         judged = (order.name, order.generation, order.launched_at, order.pane_id, self.hive)
         host = target.get("host_id") or current.hive
         found = (current.name, current.generation, current.launched_at, current.pane_id, host)
-        return current if found == judged and store.claimant(order.slug, current.task) == order.name else None
+        if current.lane == MASTER:
+            owner = store.seats.occupant(current.seat).occupant
+        else:
+            owner = store.claimant(order.slug, current.task)
+        return current if found == judged and owner == order.name else None
 
     def reap_execution(self, order: CommandOrder, agent: AgentRecord) -> Ack:
         receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)

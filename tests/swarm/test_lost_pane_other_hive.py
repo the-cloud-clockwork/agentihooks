@@ -14,7 +14,7 @@ from hooks.proc import Process
 from scripts import herdr_host, terminate_agent
 from scripts.hive import registry, reports
 from scripts.hive.orders import FAILED, CommandOrder, Consumer, Orders
-from scripts.swarm import idle, lease, master_lock, reaper
+from scripts.swarm import deliberate_exit, idle, lease, master_lock, reaper
 from scripts.swarm.health import activity
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -25,7 +25,7 @@ from tests.swarm.test_dead_resume import store as store
 from tests.swarm.test_lost_pane import GONE_AT, HELD_MINUTES, MINUTE, Herdr
 from tests.swarm.test_tick import tasks
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("remote-master-without-pane-resumes")]
+pytestmark = pytest.mark.unit
 HERE, THERE = "controller", "remote"
 PANE, REOPENED = "w1:p1", "w2:p1"
 CONVERSATION = "original-conversation"
@@ -56,10 +56,18 @@ class Hives:
 
     def report(self, minute: float) -> None:
         """What the other hive publishes about the master at ``minute``, beside one more agent it runs."""
-        names = ["other@sw", *([self.master.name] if self.machine.running else [])]
-        body = {"names": names, "panes": {}, "executions": {}, "pane_ids": list(self.machine.herdr.panes)}
-        at = GONE_AT + int(minute * MINUTE)
-        body |= {"process_namespace": "theirs", "observed_at": at, "started_at": 0}
+        running = [self.master.name] if self.machine.running else []
+        pane = {"state": "working" if self.machine.herdr.panes else "unknown"}
+        entry = {"name": self.master.name, "generation": self.master.generation, "reported": True, "pane": pane}
+        body: dict[str, Any] = {
+            "names": ["other@sw", *running],
+            "panes": {},
+            "executions": {self.master.execution_id: entry},
+            "pane_ids": list(self.machine.herdr.panes),
+            "process_namespace": "theirs",
+            "observed_at": GONE_AT + int(minute * MINUTE),
+            "started_at": 0,
+        }
         self.store.redis.set(reports.key(THERE), json.dumps(body))
 
     def reap(self, minute: float) -> list[str]:
@@ -155,11 +163,12 @@ def hives(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setattr(terminate_agent, "herdr_pane", pane_of)
     monkeypatch.setattr(herdr_host, "_cli", machine.herdr)
     store.redis.sadd(registry.INDEX, THERE)
-    runtime = HerdrRuntime(herdr=Mock(side_effect=RuntimeError("the pane is on another hive")))
+    runtime: Any = HerdrRuntime(herdr=Mock(side_effect=RuntimeError("the pane is on another hive")))
     runtime.hive = reports.Reports(store.redis)
     return Hives(store, tasks(("t1", "eng")), runtime, master, machine, monkeypatch)
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_master_of_another_hive_is_held_five_minutes_and_resumes_there_in_its_own_conversation(hives: Hives) -> None:
     assert hives.passes(*range(HELD_MINUTES)) == [[]] * HELD_MINUTES
     assert hives.kept()
@@ -177,6 +186,7 @@ def test_a_master_of_another_hive_is_held_five_minutes_and_resumes_there_in_its_
     assert (hives.machine.ended, len(hives.machine.resumed)) == ([4242], 1)
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_the_seat_is_kept_while_the_hive_reopens_the_master(hives: Hives) -> None:
     hives.passes(0)
     hives.report(HELD_MINUTES)
@@ -187,6 +197,7 @@ def test_the_seat_is_kept_while_the_hive_reopens_the_master(hives: Hives) -> Non
     assert hives.recorded() == [(hives.master.name, PANE)]
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 @pytest.mark.parametrize("why", ["silent hive", "unread pane list", "pane found again"])
 def test_a_master_whose_hive_does_not_say_its_pane_is_gone_stays(hives: Hives, why: str) -> None:
     if why == "pane found again":
@@ -203,6 +214,7 @@ def test_a_master_whose_hive_does_not_say_its_pane_is_gone_stays(hives: Hives, w
     assert hives.kept()
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_pane_that_comes_back_starts_the_minutes_again(hives: Hives) -> None:
     hives.passes(0)
     hives.machine.herdr.panes[PANE] = hives.master.name
@@ -214,6 +226,7 @@ def test_a_pane_that_comes_back_starts_the_minutes_again(hives: Hives) -> None:
     assert len(hives.machine.resumed) == 1
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_hive_that_never_takes_the_order_ends_nobody(hives: Hives) -> None:
     for minute in (0, 5, 6, 60):
         hives.report(minute)
@@ -222,6 +235,7 @@ def test_a_hive_that_never_takes_the_order_ends_nobody(hives: Hives) -> None:
     assert hives.store.redis.xlen(Orders(hives.store.redis).commands(THERE)) == 1
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_tool_call_only_its_own_hive_can_see_keeps_the_master_until_it_is_over(hives: Hives, tmp_path: Path) -> None:
     environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": hives.master.name}
     activity.record("Bash", {"command": "ls"}, environ, tmp_path / THERE, GONE_AT, call_id="toolu_1")
@@ -233,6 +247,7 @@ def test_a_tool_call_only_its_own_hive_can_see_keeps_the_master_until_it_is_over
     assert len(hives.machine.resumed) == 1
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_declared_wait_keeps_the_master_until_it_is_over(hives: Hives) -> None:
     idle.declare_wait(hives.store.redis, "sw", hives.master.name, GONE_AT + 30 * MINUTE, "checks", GONE_AT)
     assert hives.passes(0, 5, 29) == [[]] * 3
@@ -241,6 +256,7 @@ def test_a_declared_wait_keeps_the_master_until_it_is_over(hives: Hives) -> None
     assert len(hives.machine.resumed) == 1
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_master_the_operator_talks_to_is_kept(hives: Hives) -> None:
     hives.passes(0)
     idle.prompted(hives.store.redis, "sw", hives.master.name, GONE_AT + 4 * MINUTE)
@@ -250,6 +266,7 @@ def test_a_master_the_operator_talks_to_is_kept(hives: Hives) -> None:
     assert len(hives.machine.resumed) == 1
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 @pytest.mark.parametrize("why", ["launch lock", "herdr down", "pane there"])
 def test_what_the_hive_sees_when_it_takes_the_order_still_keeps_the_master(hives: Hives, why: str) -> None:
     hives.passes(0)
@@ -265,6 +282,7 @@ def test_what_the_hive_sees_when_it_takes_the_order_still_keeps_the_master(hives
     assert hives.kept()
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_process_that_does_not_end_gets_no_second_master_beside_it(hives: Hives) -> None:
     hives.machine.stuck = True
     hives.passes(0, 5)
@@ -274,6 +292,7 @@ def test_a_process_that_does_not_end_gets_no_second_master_beside_it(hives: Hive
     assert hives.recorded() == [(hives.master.name, PANE)]
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_master_its_hive_ended_but_could_not_reopen_frees_the_seat(hives: Hives) -> None:
     hives.machine.reopens = False
     hives.passes(0, 5)
@@ -282,6 +301,7 @@ def test_a_master_its_hive_ended_but_could_not_reopen_frees_the_seat(hives: Hive
     assert hives.recorded() == []
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 @pytest.mark.parametrize("why", ["no process", "finished"])
 def test_a_master_that_runs_no_more_goes_at_once_as_before(hives: Hives, why: str) -> None:
     if why == "finished":
@@ -294,6 +314,7 @@ def test_a_master_that_runs_no_more_goes_at_once_as_before(hives: Hives, why: st
     assert hives.recorded() == []
 
 
+@pytest.mark.feature("remote-master-without-pane-resumes")
 def test_a_resume_order_for_a_master_whose_seat_went_on_is_refused(hives: Hives) -> None:
     hives.store.seats.occupy("master@sw", "master@999", GONE_AT)
     master = hives.master
@@ -306,3 +327,51 @@ def test_a_resume_order_for_a_master_whose_seat_went_on_is_refused(hives: Hives)
         ack = Consumer(hives.store.redis, THERE, _runtime(hives.machine, master.name)).command(order)
     assert ack.status == FAILED
     assert hives.kept()
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_report_that_ends_while_the_pass_judges_the_master_ends_nobody(
+    hives: Hives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_steps.tick, "_remote_gone_reason", lambda *_given: "its hive pane is gone")
+    assert hives.reap(0) == []
+    assert hives.kept()
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_master_whose_hive_is_lost_goes_as_before(hives: Hives) -> None:
+    hives.store.redis.hset(registry.key(THERE), "heartbeat_at", GONE_AT)
+    [said] = hives.reap(61)
+    assert said.startswith(f"retired {hives.master.name}: its hive stopped reporting")
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_master_terminated_on_purpose_after_the_order_is_not_reopened(hives: Hives) -> None:
+    hives.passes(0)
+    hives.report(5)
+    hives.reap(5)
+    deliberate_exit.record(hives.store, "sw", hives.master.name, GONE_AT)
+    hives.machine.running.clear()
+    hives.beat(5)
+    assert hives.machine.resumed == []
+    hives.report(6)
+    [said] = hives.reap(6)
+    assert said.startswith(f"retired {hives.master.name}: its hive pane is gone")
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+@pytest.mark.parametrize("fault", ["", "dropped at once", "order refused", "tool call unseen"])
+def test_the_registered_check_fails_once_a_master_of_another_hive_is_dropped_or_ended_early(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import remote_paneless_master
+    from scripts.swarm import fresh_proof, lost_pane
+
+    if fault == "dropped at once":
+        monkeypatch.setattr(lost_pane, "away", lambda *_given: None)
+    elif fault == "order refused":
+        monkeypatch.setattr(Consumer, "_holding", lambda *_given: None)
+    elif fault:
+        monkeypatch.setattr(lost_pane, "holds", lambda *_given: False)
+    assert fresh_proof.CHECKS["remote-master-without-pane-resumes"] is remote_paneless_master.resumed
+    assert fresh_proof._observe("remote-master-without-pane-resumes") is not bool(fault)

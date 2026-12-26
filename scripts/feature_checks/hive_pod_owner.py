@@ -172,7 +172,7 @@ def _resumed(wanted: int, quiet_ms: int) -> bool:
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
     members = {OWNER: {"heartbeat_at": NOW - quiet_ms}, READER: {"heartbeat_at": NOW}}
-    held = SimpleNamespace(name=AGENT, member=OWNER)
+    held = SimpleNamespace(name=AGENT, member=OWNER, lane="eng")
     runtime: Any = MagicMock()
     runtime.recover.return_value = Outcome("recover", Status.REFUSED, "local")
     with (
