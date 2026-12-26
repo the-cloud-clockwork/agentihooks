@@ -144,6 +144,7 @@ def test_past_ten_thousand_waiting_rows_a_new_event_id_is_dropped_with_a_warning
     with caplog.at_level(logging.WARNING, logger=memory_sink.__name__):
         sink.append(TABLE, full)
         sink.append(TABLE, [row("late"), row("0", "tests"), row("later")])
+        logging.getLogger("nats.aio.client").error("nats: encountered error")
     sink.flush()
     assert caplog.record_tuples == [
         (memory_sink.__name__, logging.WARNING, "dropped 2 lab_shadow rows past 10000 waiting")
@@ -178,6 +179,7 @@ def test_an_error_a_flush_raises_is_logged_with_its_traceback_and_raised_to_end_
     clickhouse = ClickHouse(monkeypatch)
     sink = memory_sink.MemorySink(SETTINGS)
     sink.append(TABLE, [{**row("a"), "gate": object()}])
+    logging.getLogger("nats.aio.client").error("nats: encountered error")
     with caplog.at_level(logging.ERROR, logger=memory_sink.__name__), pytest.raises(TypeError):
         sink.flush()
     [record] = caplog.records
