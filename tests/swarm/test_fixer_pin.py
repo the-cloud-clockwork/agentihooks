@@ -198,7 +198,7 @@ def test_a_green_run_closes_a_fixer_whose_commit_changed_a_test(store: RedisStor
     commits = [(FIX, f"Repair the chart; {named}"), (SHA, "The red one")]
     actions = green(store, ledger, github(commits, {FIX: [changed("tests/swarm/test_b.py")]}))
     assert task["state"] == "done"
-    assert [text for _, _, text, _ in ledger.comments] == [watch.CLEARED]
+    assert [text for _, _, text, _ in ledger.comments] == [f"{watch.CLEARED} {GREEN['html_url']}"]
     assert actions[0] == "closed promo-900-0, dev gate run 901 passed"
     assert filed(store) == {}
 
