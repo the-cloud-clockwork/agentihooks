@@ -12,12 +12,13 @@ from unittest.mock import patch
 from hooks.connectors import brain
 from hooks.context import tool_matcher
 from hooks.mcp import _session
-from scripts.mcp_serving import visibility
 from scripts.swarm import brain_binding
 
 
 def _served(status: str) -> bool:
     """Whether a session started with this binding is served the brain that its home names."""
+    from scripts.mcp_serving import visibility
+
     started: dict[str, str] = {brain_binding.VARIABLE: json.dumps({"status": status})} if status else {}
 
     def launched_with(_name: str) -> dict[str, str]:

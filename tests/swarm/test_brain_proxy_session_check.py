@@ -6,7 +6,6 @@ import pytest
 
 from hooks.connectors import brain
 from scripts.feature_checks import brain_proxy_session
-from scripts.mcp_serving import visibility
 from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -25,7 +24,7 @@ def test_the_registered_check_fails_once_a_refused_session_is_served(monkeypatch
     def never(_home: Path) -> bool:
         return False
 
-    monkeypatch.setattr(visibility, "_refused_a_brain", never)
+    monkeypatch.setattr("scripts.mcp_serving.visibility._refused_a_brain", never)
     assert not brain_proxy_session.kept()
 
 
