@@ -30,7 +30,8 @@ from scripts.hub.admission_keys import claiming as claiming_key
 from scripts.inbox import store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
-from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
+from scripts.storage.errors import StoreError
+from scripts.swarm import admission_view, effort_range, lane_lines, offer_quota, readiness, successor_fill
 from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -76,6 +77,17 @@ NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 SIBLING_MS = 60_000
 READS_ASIDE = 16  # pragma: no mutate
+
+
+LANE_LINE_S = 5.0
+
+
+def _in_time(line: Future[dict[str, str]]) -> dict[str, str]:
+    """The swarm lane line of a claimed task; nothing when its read failed or outlasts the wait, so a claim never does."""
+    try:
+        return line.result(LANE_LINE_S)
+    except (SwarmError, StoreError, OSError):
+        return {}
 
 
 def release_key(text: str) -> Version | None:
@@ -780,6 +792,7 @@ class Admission:
         placed = self._aside(partial(agent_hives.place, self.store, slug, name, request["hive"]))
         memory = self._aside(partial(place.seat_memory, self.store, slug, agent.seat))
         seeds = self._aside(partial(self._seeds, slug, row, doc, name))
+        lane_line = self._aside(partial(self._lane_line, slug, row, doc))
         asking = {"hive": request["hive"], **pod_owner.field(request.get("member", ""))}
         live = self._mark(slug, request, row, name)
         timer.mark("ledger")
@@ -796,7 +809,8 @@ class Admission:
         try:
             beside = timer, heads.result(), seeds.result(), memory.result()
             placed.result()
-            handed = partial(self._handed, slug, request, agent, {**row, **live}, rows, doc, beside)
+            read = {**row, **live, **_in_time(lane_line)}
+            handed = partial(self._handed, slug, request, agent, read, rows, doc, beside)
             admitted = as_one(
                 redis, handed, admission_keys.handed(self.store, slug, task_id, agent.seat, name, offer), checked=False
             )
@@ -956,6 +970,22 @@ class Admission:
             resolved = continuation.resolve(repo, task, rows, lives, saved, reclaim, origin)
             return {"handoff": handoff, "handoff_envelope": resolved}
         return {"reclaim": continuation.resolve(repo, task, rows, lives, {}, reclaim, origin)}
+
+    def _lane_line(self, slug: str, task: dict[str, Any], doc: dict[str, Any]) -> dict[str, str]:
+        """The line its opening prompt has for the swarm lane the task works in. The whole ledger is read only when a
+        lane beyond the first has an intent and the rows at hand do not settle the lane: a lane 1 task may work in the
+        lane of a task that waits on it, and a review in that of the task it reviews."""
+        from scripts.swarm import swarm_lanes
+        from scripts.swarm_ledger import ledger_swarm_lane
+
+        intents = self.store.config(slug).lane_intents
+        if not intents.keys() - {ledger_swarm_lane.DEFAULT}:
+            return {}
+        lane = ledger_swarm_lane.effective(task, doc)
+        if lane == ledger_swarm_lane.DEFAULT or task.get("kind") == ledger_swarm_lane.REVIEW:
+            lane = swarm_lanes.work_lanes(self.source.state(slug)).get(task["id"], lane)
+        line = lane_lines.work(lane, intents)
+        return {lane_lines.WORK: line} if line else {}
 
     def _seeds(self, slug: str, task: dict[str, Any], doc: dict[str, Any], name: str) -> dict[str, str]:
         """The files the hive writes into the task's work folder before the launch: steering from the task and the

@@ -12,6 +12,7 @@
     "tests/swarm/test_prompt_lanes.py::test_a_master_prompt_lists_the_open_lanes_and_is_unchanged_without_any",
     "tests/swarm/test_prompt_lanes.py::test_the_open_lanes_are_read_from_the_stored_ledger",
     "tests/swarm/test_prompt_lanes.py::test_a_ledger_with_every_row_in_lane_1_is_never_read_whole",
+    "tests/swarm/test_prompt_lanes.py::test_the_open_lanes_of_a_hosted_ledger_come_from_its_whole_read",
     "tests/swarm/test_prompt_lanes.py::test_a_ledger_that_cannot_be_read_lists_no_lane",
     "tests/swarm/test_prompt_lanes.py::test_a_master_envelope_carries_the_open_lanes_and_the_successor_reads_them_after_the_orders",
     "tests/swarm/test_prompt_lanes.py::test_a_master_envelope_says_nothing_of_lanes_when_only_lane_1_holds_work",
