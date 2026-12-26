@@ -17,6 +17,7 @@
     "tests/test_ci_prepush_docs_words.py::test_the_step_runs_isolated_with_the_interpreter_of_the_check",
     "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_once_its_hold_is_retired",
     "tests/test_prepush_docs_words_check.py::test_the_check_fails_once_the_step_is_gone_or_refuses_none_or_every_line",
+    "tests/test_prepush_docs_words_check.py::test_the_check_needs_the_refused_word_and_the_compared_number",
     "tests/test_prepush_docs_words_check.py::test_the_registered_docs_words_check_answers_with_the_refusal"
   ]
 }
