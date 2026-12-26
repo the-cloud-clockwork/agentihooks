@@ -79,7 +79,7 @@ def test_the_live_check_is_registered_and_fails_on_a_second_copy_or_a_lost_job(
     assert fresh_proof.CHECKS["one-mutation-run"] is one_mutation_run.single
     assert one_mutation_run.misplaced() == []
     table = dict.fromkeys(one_mutation_run.HELD | {one_mutation_run.START}, "light")
-    monkeypatch.setattr(pages_from_home, "read", lambda url: json.dumps(table))
+    monkeypatch.setattr(pages_from_home, "read", lambda url: {pages_from_home.CLASSES: json.dumps(table)}[url])
     assert one_mutation_run.single(tmp_path)
     table["test.yml/mutation-plan"] = "standard"
     del table["proofs.yml/gate-mutation"]
