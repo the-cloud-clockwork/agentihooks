@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import queue, scheduler
+from scripts.feature_checks import lab_newer_push
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -42,7 +43,8 @@ def test_the_load_check_fails_once_a_build_reads_every_unit_miscounts_or_trusts_
 
 @pytest.mark.feature("lab-newer-push-ends-mutation")
 def test_the_newer_push_check_fails_once_the_mutation_units_stay_or_the_static_unit_goes() -> None:
-    check = fresh_proof.CHECKS["lab-newer-push-ends-mutation"]
+    check = lab_newer_push.ended
+    assert fresh_proof.CHECKS["lab-newer-push-ends-mutation"] is check
     assert check()
     with patch.object(queue.Queue, "retire", return_value=[]):
         assert not check()
