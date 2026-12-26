@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_feature_suite_pr.py::test_feature_suite_selection[scripts/handoff/envelope.py-true]": {
+    "reader": "Standards reader",
+    "reason": "The writer lock job or selection step this case held started only on a pull request run and leaves the workflow; no event starts the Tests workflow for a pull request."
+  }
+}
