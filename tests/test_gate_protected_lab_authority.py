@@ -254,8 +254,8 @@ def test_a_base_wiring_the_cut_job_holds_the_head_to_the_cut() -> None:
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
 def test_the_merge_group_rendering_cut_grades_green_beside_a_pull_request_lab_verdict_job() -> None:
     workflows, _, wiring, actors = _forms()
-    workflows, wiring = dead_jobs.with_dead_jobs(workflows, wiring)
     config: Any = wiring
+    workflows, config = dead_jobs.with_dead_jobs(workflows, config)
     _unwire(workflows, config)
     head = copy.deepcopy(workflows)
     jobs = head["test.yml"]["jobs"]
