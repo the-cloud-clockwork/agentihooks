@@ -1,0 +1,16 @@
+{
+  "id": "claim-check-answers-in-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-check-reads-in-time",
+  "behaviour": "The check that a worker still holds its claim starts TLS at once, so it does not wait for the message server's greeting, and goes the usual way where the server greets first. A check that gets no answer lets the call pass, ends nobody and leaves one row of the kind count under claim-fence in the swarm's gate log. An answered check leaves none, and a home that cannot be written fails nothing.",
+  "seam": "hooks.context.claim_fence.owned over a real nats-server with TLS, and hooks.context.claim_fence.check read back through scripts.gates.log.recent",
+  "tests": [
+    "tests/inbox/test_hook_connections_nats.py::test_the_claim_check_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first",
+    "tests/test_claim_fence.py::test_a_check_without_an_answer_leaves_one_count_row",
+    "tests/test_claim_fence.py::test_an_answered_check_leaves_no_count_row",
+    "tests/test_claim_fence.py::test_a_count_row_that_cannot_be_written_fails_nothing",
+    "tests/swarm/test_claim_check_count_check.py::test_the_registered_check_passes_on_the_claim_check_as_it_is",
+    "tests/swarm/test_claim_check_count_check.py::test_the_check_fails_once_nothing_is_counted",
+    "tests/swarm/test_claim_check_count_check.py::test_the_check_fails_once_the_claim_check_waits_for_the_greeting"
+  ]
+}

@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
@@ -129,6 +130,53 @@ def test_unreachable_authority_lets_actions_pass_without_killing_the_agent(monke
     assert connect.call_count == 3
     assert pause.call_args_list == [((claim_fence.DELAY,), {}), ((claim_fence.DELAY,), {})]
     kill.assert_not_called()
+
+
+def _rows(monkeypatch: pytest.MonkeyPatch, home: Path, opens: Any) -> list[dict[str, Any]]:
+    """The gate log rows one check leaves in ``home`` when its bus opens as ``opens`` does, and it ends nobody."""
+    from hooks.context import claim_fence
+    from scripts.gates import log
+
+    gates: Any = log
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t-one")
+    with (
+        patch.object(claim_fence, "open_bus", side_effect=opens),
+        patch.object(claim_fence, "sleep"),
+        patch.object(claim_fence, "terminate") as kill,
+    ):
+        assert claim_fence.check({"hook_event_name": "PreToolUse", "tool_name": "Bash"}) is None
+    kill.assert_not_called()
+    return gates.recent("rig")
+
+
+@pytest.mark.feature("claim-check-answers-in-time")
+def test_a_check_without_an_answer_leaves_one_count_row(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 1}))
+    [row] = _rows(monkeypatch, tmp_path, RuntimeError("offline"))
+    named = {field: row[field] for field in ("gate", "kind", "agent", "task", "tool")}
+    assert named == {
+        "gate": "claim-fence",
+        "kind": "count",
+        "agent": "engineer@a1b2c3-0004",
+        "task": "t-one",
+        "tool": "Bash",
+    }
+    assert row["reason"] == "no answer at PreToolUse, so the call passed"
+
+
+@pytest.mark.feature("claim-check-answers-in-time")
+def test_an_answered_check_leaves_no_count_row(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    bus = _held_claim(monkeypatch)
+    assert _rows(monkeypatch, tmp_path, lambda config: bus) == []
+
+
+@pytest.mark.feature("claim-check-answers-in-time")
+def test_a_count_row_that_cannot_be_written_fails_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.write_text("")
+    monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 1}))
+    assert _rows(monkeypatch, home, RuntimeError("offline")) == []
 
 
 def test_a_launch_prompt_passes_when_one_bus_read_fails_before_an_owned_claim(monkeypatch):
