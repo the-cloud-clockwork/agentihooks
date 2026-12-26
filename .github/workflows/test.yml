@@ -122,18 +122,31 @@ jobs:
   reuse:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       reused: ${{ steps.decision.outputs.reused || 'false' }}
       run: ${{ steps.decision.outputs.run }}
       attempt: ${{ steps.decision.outputs.attempt }}
       grader: ${{ steps.grader.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - name: Check out dev without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: &low-speed
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with: &dev-checkout
           ref: dev
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
           persist-credentials: false
+
+      - name: Check out dev without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *dev-checkout
 
       - name: Record the protected grader revision
         id: grader
@@ -1081,9 +1094,7 @@ jobs:
         id: checkout
         continue-on-error: true
         uses: actions/checkout@v4
-        env: &low-speed
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
-          GIT_HTTP_LOW_SPEED_TIME: "60"
+        env: *low-speed
         with: &count-checkout-depth
           ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
