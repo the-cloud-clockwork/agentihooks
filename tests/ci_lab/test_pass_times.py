@@ -1,6 +1,7 @@
 import sys
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import count
 from threading import Thread
 
 import pytest
@@ -104,3 +105,21 @@ def test_a_step_on_another_thread_or_after_the_pass_is_not_counted(
         pass_times.step("intake")(seconds.spend)(1.0)
     fetch(50.0)
     assert capsys.readouterr().out == "pass took 21.0 s: intake 1.0 s in 1\n"
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_the_line_names_every_part_of_collecting_a_finished_unit(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=0)
+    run.push(HEAD_A)
+    run.tick(1000)
+    [grant] = run.lease()
+    run.finish(grant, "passed", {"seconds": 1.0})
+    seconds = count()
+    monkeypatch.setattr(pass_times, "clock", lambda: float(next(seconds)))
+    with pass_times.reported():
+        run.tick(1100)
+    line = capsys.readouterr().out
+    parts = ["uploaded", "tally", "observe unit", "unserved", "rerun", "remember", "unit record", "rerun ended"]
+    assert [part for part in parts if f" {part} 1.0 s in 1" not in line] == []
