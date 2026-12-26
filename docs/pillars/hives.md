@@ -4132,7 +4132,8 @@ The wait between beats asks the store nothing: it is at most 14 seconds, and the
 The master moves when its hive's heartbeat is older than the grace and the runtime does not see the master live,
 so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A hive that
 never beat, or whose record is gone, never moves its master. Set the grace with
-`agentihooks swarm <id> set master-move-grace=SECONDS`.
+`agentihooks swarm <id> set master-move-grace=SECONDS`. The least grace is 150 seconds, so that the
+[front door lease](#front-door-lease) outlasts a few beats.
 
 The steps of the move are in [Automatic failover](#automatic-failover).
 
@@ -4174,6 +4175,36 @@ agentihooks swarm rig-grade-swarm set master-move-grace=600
 
 A hive that pauses longer than the grace, such as a laptop asleep, loses its master; a shorter grace replaces a
 lost master sooner. The default is 300 seconds.
+
+#### Front door lease
+
+A workstation that is cut off keeps running, so its front door master has to stop before another master takes over.
+The hive that runs `master@<id>` therefore renews a lease at each beat, every ten seconds:
+
+- It reads its machine's boot clock, writes the lease to the store, and once the store confirmed it, writes
+  `~/.agentihooks/swarm/<id>/front-door-lease.json` with the epoch of the stand in record, the acting seat and that
+  clock reading.
+- The lease lasts the grace less 60 seconds, 240 seconds at the defaults. The store drops its copy after the same time.
+- While another seat acts, the lease is not renewed and the file names that seat.
+
+The `front-lease` gate reads that file before each tool call of the front door master and its slave, and needs no
+store. When the lease has run out, when the machine started again since the last beat, or when another seat acts, it
+judges these calls as refused:
+
+| Call | What it stops |
+|---|---|
+| a tool whose name ends in `send_email` | any mail to the operator |
+| `agentihooks progress-email due`, `lock`, `renew` | the status mail |
+| `agentihooks duty-state claim` | a new round of a master's duty |
+| `agentihooks ledger` or `api` with `say`, `question`, `priority` | page chat and lines to the operator |
+
+`agentihooks progress-email sent` stays open, so a mail that already left is always recorded. An answer to an inbox item
+stays open too. With no file, on a hive of an older release, the stand in record in the store decides.
+
+The gate ships in log only mode: it writes each such call to the swarm's gate log and lets it through. Its mode is the
+default in the code, not a swarm setting, because a setting lives in the store. Text the operator types is never
+blocked. Once the gate refuses, one line beside his text tells the master that it does not act now. The next beat lifts
+all of it with no step by anyone.
 
 #### Master move code preload
 
