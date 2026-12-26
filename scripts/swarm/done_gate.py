@@ -30,7 +30,8 @@ READY = (
 )
 CHART_CI = "deploy/helm/agentihooks-swarm/ci/"
 RULES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
-UNSEEN = ("tests/", "docs/", "changelog.d/", "feature-map.d/", ".github/", "test-retirements/", *RULES, CHART_CI)
+RECORDS = ("changelog.d/", "feature-map.d/", "test-retirements/", "mutation-clearances/")
+UNSEEN = ("tests/", "docs/", ".github/", *RECORDS, *RULES, CHART_CI)
 FEATURES = "feature-map.json"
 PROSE = (".md", ".rst")
 INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
@@ -73,8 +74,8 @@ def names_task(task: dict[str, Any], message: str) -> bool:
 
 def visible(path: str) -> bool:
     """Whether a change to the file can change behaviour an agent or the operator sees: everything but tests, docs,
-    release notes, feature records, GitHub workflows, Semgrep rules, test retirements, the chart's CI scripts and prose
-    that is no agent instruction."""
+    release notes, feature records, GitHub workflows, Semgrep rules, test retirements, rulings on mutants, the chart's
+    CI scripts and prose that is no agent instruction."""
     folder, _, name = path.rpartition("/")
     if path.startswith(UNSEEN) or path == FEATURES or "/tests/" in path:
         return False

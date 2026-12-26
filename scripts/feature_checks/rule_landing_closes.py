@@ -1,5 +1,6 @@
-"""Live check that a landing of only Semgrep rules and test retirements closes without a fresh session check, and that
-one which also changes code a session runs does not, asked of the installed done gate over a made up pull request."""
+"""Live check that a landing of only Semgrep rules, test retirements and rulings on mutants closes without a fresh
+session check, and that one which also changes code a session runs does not, asked of the installed done gate over a
+made up pull request."""
 
 from typing import Any
 
@@ -8,6 +9,7 @@ RULES = (
     ".semgrep-guards/probe.yml",
     ".semgrep-incidents/probe.py",
     "test-retirements/probe.json",
+    "mutation-clearances/probe.json",
 )
 RUN = ("hooks/probe.py", "scripts/ci_mutation/scope.py")
 
