@@ -12073,7 +12073,7 @@
       "id": "docs-sanity-scan",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-public-docs-lan-scrub",
-      "behaviour": "The docs sanity scanner flags private IPv4 and IPv6 addresses, real looking emails, private host name suffixes, cloud host names, home lab names, password and token like values, token and key shapes and caller supplied private keywords in public files, prints each hit beyond a shrink only baseline of lab name and keyword counts as file, line and rule without the matched text, and exits 1 on any such hit.",
+      "behaviour": "The docs sanity scanner flags private IPv4 and IPv6 addresses, real looking emails, private host name suffixes, cloud host names, home lab names, password and token like values, token and key shapes and caller supplied private keywords in public files, prints each hit beyond a shrink only baseline of lab name and keyword counts as file, line and rule without the matched text, and exits 1 on any such hit. Asked for stale numbers, it names every baseline number above the hits of the given pages instead and exits 1 on any.",
       "seam": "scripts.docs_sanity.main",
       "tests": [
         "tests/test_docs_sanity.py::test_the_red_fixture_fails_with_every_hit_as_file_line_rule",
@@ -12094,6 +12094,7 @@
         "tests/test_docs_sanity.py::test_a_placeholder_reference_or_version_is_not_a_secret",
         "tests/test_docs_sanity.py::test_a_baseline_holds_existing_lab_names_and_fails_only_on_growth",
         "tests/test_docs_sanity.py::test_a_baseline_never_holds_addresses_or_secrets",
+        "tests/test_docs_sanity.py::test_the_stale_flag_names_every_number_above_the_hits_of_the_given_pages",
         "tests/test_docs_sanity.py::test_the_public_docs_pass_and_the_baseline_matches_them_exactly",
         "tests/test_docs_sanity.py::test_a_written_baseline_sorts_rules_and_indents_two_spaces"
       ]

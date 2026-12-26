@@ -2,7 +2,7 @@
   "id": "prepush-docs-words",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-docs-words-before-push",
-  "behaviour": "The prepush check refuses a push that adds or changes a public page or a changelog line with a word, address or secret the docs sanity scanner refuses, and names file, line and rule. It reads only the touched files under docs, evidence and changelog.d and the root README.md, with the scanner and the baseline of the merge base, so a push cannot raise its own allowance, and the step is left out of a push that touches none.",
+  "behaviour": "The prepush check refuses a push that adds or changes a public page or a changelog line with a word, address or secret the docs sanity scanner refuses, and names file, line and rule. It reads only the touched files under docs, evidence and changelog.d and the root README.md, with the scanner and the baseline of the merge base, so a push cannot raise its own allowance, and the step is left out of a push that touches none. It also compares the touched pages, deleted and renamed ones included, with the baseline of the push and names the number to lower or remove.",
   "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.run with scripts.docs_sanity.main on a temporary git repository",
   "tests": [
     "tests/test_ci_prepush_docs_words.py::test_a_refused_word_in_a_changelog_line_stops_the_check_and_a_clean_line_passes",
@@ -10,6 +10,9 @@
     "tests/test_ci_prepush_docs_words.py::test_only_the_pages_the_push_adds_or_changes_are_read",
     "tests/test_ci_prepush_docs_words.py::test_a_hit_the_baseline_holds_passes_and_a_push_cannot_raise_its_own_allowance",
     "tests/test_ci_prepush_docs_words.py::test_a_private_keyword_of_the_environment_is_refused",
+    "tests/test_ci_prepush_docs_words.py::test_a_held_word_that_leaves_a_page_is_refused_until_the_baseline_is_lowered",
+    "tests/test_ci_prepush_docs_words.py::test_a_page_that_is_gone_keeps_no_number_in_the_baseline",
+    "tests/test_ci_prepush_docs_words.py::test_only_the_touched_pages_are_compared_with_the_baseline",
     "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_without_a_changed_page_or_without_the_scanner_or_its_baseline",
     "tests/test_ci_prepush_docs_words.py::test_the_step_runs_isolated_with_the_interpreter_of_the_check",
     "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_once_its_hold_is_retired",
