@@ -16,7 +16,11 @@
     "tests/swarm/test_every_master_route.py::test_a_backend_master_reopens_only_while_a_stored_login_has_room",
     "tests/swarm/test_every_master_route.py::test_only_a_launch_with_an_agent_name_claims_the_master_slot",
     "tests/swarm/test_every_master_route.py::test_a_live_backend_master_on_no_stored_login_fails_the_live_check",
-    "tests/swarm/test_interactive_routes.py::test_every_claude_master_seat_takes_the_login_route"
+    "tests/swarm/test_interactive_routes.py::test_every_claude_master_seat_takes_the_login_route",
+    "tests/swarm/test_every_master_route.py::test_a_quota_handoff_leaves_a_launch_bound_to_the_login_where_it_is",
+    "tests/swarm/test_every_master_route.py::test_a_master_profile_on_another_lane_resumes_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_master_with_no_open_account_still_starts_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_no_other_lane_gets_a_harness_it_was_not_given"
   ],
   "semgrep_rule": "feature-master-no-token-route",
   "live_check": [

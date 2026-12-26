@@ -1,12 +1,13 @@
 """Every Claude master is placed on a hive's stored claude ai login or waits; no hive or pod gives one a token seat."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.hive import launch, placement
-from scripts.swarm import seat_spawn
+from scripts.swarm import lease, seat_spawn
 from scripts.swarm.capacity import Account
 from scripts.swarm.tick import SpawnError
 from scripts.swarm_v2.kubernetes import approved
@@ -98,6 +99,34 @@ def test_the_hold_names_each_login_at_the_master_floor(setup: Any, seat: str) ->
         "spare is at the master floor with 1% of its week left"
     )
     assert seat_spawn.room_refused(SpawnError(waited.reason, "unavailable"))
+
+
+@pytest.mark.feature("hive-master-no-token-seat")
+@pytest.mark.parametrize(
+    ("facts", "hosted"),
+    [
+        ({"master_login": {"claude": "login"}, "master_login_enabled": "yes"}, True),
+        ({"master_login": {"claude": "login"}, "master_login_enabled": "yes", "draining": "yes"}, False),
+        ({"interactive": {"claude": "native"}}, True),
+        ({"interactive": {"claude": "native"}, "draining": "yes"}, False),
+        ({"interactive": {"claude": "native"}, "master_login_enabled": "yes"}, False),
+        ({"interactive": {"codex": "native"}}, False),
+        ({"interactive": None}, False),
+    ],
+)
+def test_a_hive_hosts_a_master_login_only_while_it_is_open_and_offers_one(facts: dict[str, Any], hosted: bool) -> None:
+    assert placement.hosts_login({"master_login": {}, **facts}) is hosted
+
+
+@pytest.mark.feature("hive-master-no-token-seat")
+@pytest.mark.parametrize(("harness", "host"), [("claude", "vm"), ("codex", "root")])
+def test_only_a_claude_master_passes_a_listed_hive_without_a_login(setup: Any, harness: str, host: str) -> None:
+    task = {**master(setup), "seat": "master@fixture"}
+    write_hive(setup, id="root", excluded=[], ui="yes", master_login={}, master_login_enabled="yes")
+    write_hive(setup, id="vm", excluded=[], ui="yes", master_login={"claude": "login"}, master_login_enabled="yes")
+    config = replace(setup.config, master_hives=["root", "vm"], lanes={"master": {"agent": harness}})
+    hosts, waiting = setup.launcher._placeable(config, "master", task, lease.now_ms(setup.store))
+    assert ([found["id"] for found in hosts], waiting) == ([host], None)
 
 
 @pytest.mark.feature("hive-master-no-token-seat")

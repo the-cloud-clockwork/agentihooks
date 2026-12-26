@@ -16,7 +16,9 @@
     "tests/hive/test_master_no_token_seat.py::test_the_hold_names_each_login_at_the_master_floor",
     "tests/hive/test_master_no_token_seat.py::test_a_worker_still_takes_the_token_slot_of_the_same_hive",
     "tests/hive/test_master_no_token_seat.py::test_approved_pod_accounts_seat_every_lane_but_a_claude_master",
-    "tests/test_swarm_v2_master_placement.py::test_a_claude_master_seat_gets_no_pod_because_a_pod_holds_no_login"
+    "tests/test_swarm_v2_master_placement.py::test_a_claude_master_seat_gets_no_pod_because_a_pod_holds_no_login",
+    "tests/hive/test_master_no_token_seat.py::test_a_hive_hosts_a_master_login_only_while_it_is_open_and_offers_one",
+    "tests/hive/test_master_no_token_seat.py::test_only_a_claude_master_passes_a_listed_hive_without_a_login"
   ],
   "semgrep_rule": "feature-hive-master-no-token-seat",
   "live_check": [

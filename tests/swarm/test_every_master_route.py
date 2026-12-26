@@ -4,13 +4,13 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import front_door_route
-from scripts.swarm import resume
+from scripts.swarm import resume, runtime
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord
 from tests.swarm.test_runtime import _passed, _resuming, validated
@@ -121,6 +121,59 @@ def test_a_master_with_no_harness_named_runs_claude_only_where_a_login_is_stored
     placed = runner.spawn(config, "master", "master@a1b2c3-0002", {"id": "master", "seat": seat})
     assert placed.harness == harness
     assert ("claude-ai" in _passed(seen[0])) is bool(stored)
+
+
+@pytest.mark.feature("every-master-claude-ai-route")
+@pytest.mark.parametrize(
+    ("lane", "name", "seat"),
+    [("eng", "engineer@a1b2c3-0002", "eng-1@proof"), ("slave", "slave@a1b2c3-0002", "slave@proof")],
+)
+def test_a_quota_handoff_leaves_a_launch_bound_to_the_login_where_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lane: str, name: str, seat: str
+) -> None:
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "main"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
+    runner, config, seen = _runner(tmp_path, _no_token, lane)
+    monkeypatch.setattr(runner, "_quota_transfer", lambda *_: pytest.fail("a login launch was moved for quota"))
+    launch = {"profile": "master", "harness": "claude", "account": "main", "model": "opus", "effort": "high"}
+    task: dict[str, Any] = {"id": lane, "title": "proof", "seat": seat, "launch_assignment": launch}
+    task |= {"handoff": "Continue.", "handoff_envelope": {"reason": "quota", "launch": launch}}
+    placed = runner.spawn(config, lane, name, task)
+    assert _passed(seen[0])[:2] == ["--route", "claude-ai"]
+    assert placed.route_kind == "interactive"
+
+
+@pytest.mark.feature("every-master-claude-ai-route")
+def test_a_master_profile_on_another_lane_resumes_on_the_login(tmp_path: Path) -> None:
+    runner, config, agent, seen = _resuming(tmp_path, "c0ffee", "claude")
+    placed = runner.resume(config, replace(agent, profile="master", route_kind="subscription"), "resume")
+    assert _passed(seen["runs"][0])[:2] == ["--route", "claude-ai"]
+    assert placed.route_kind == "interactive"
+
+
+@pytest.mark.feature("every-master-claude-ai-route")
+@pytest.mark.parametrize("seat", ["master@proof", *BACKEND])
+def test_a_master_with_no_open_account_still_starts_on_the_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seat: str
+) -> None:
+    from scripts import master_claude_login
+    from scripts.profiles import plugins
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {})
+    monkeypatch.setattr(plugins, "claude_only", lambda name: False)
+    runner, config, seen = _runner(tmp_path, lambda *_: ("", "no account is open"))
+    config.lanes = {"master": {}}
+    placed = runner.spawn(config, "master", "master@a1b2c3-0002", {"id": "master", "seat": seat})
+    assert _passed(seen[0])[:2] == ["--route", "claude-ai"]
+    assert (placed.harness, placed.route_kind) == ("claude", "interactive")
+
+
+@pytest.mark.feature("every-master-claude-ai-route")
+def test_no_other_lane_gets_a_harness_it_was_not_given() -> None:
+    asked = cast(Any, runtime)
+    assert (asked._unchosen("eng"), asked._login_harness("eng", {})) == ("", "")
 
 
 @pytest.mark.feature("every-master-claude-ai-route")
