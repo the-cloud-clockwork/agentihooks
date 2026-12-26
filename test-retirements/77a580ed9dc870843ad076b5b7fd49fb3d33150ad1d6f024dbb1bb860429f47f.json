@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_no_mutation_stage_waits_for_a_check_that_ends_after_it_could_start[mutation-probe]": {
+    "reader": "Standards reader",
+    "reason": "The exact needs dict in tests/contracts/ci_tiers/test_workflow.py::test_the_stages_of_the_mutation_run_wait_only_on_each_other_and_leave_runners_free fails on any added check need of a mutation stage, and GitHub needs-context references need a declared need, so it covers the guard."
+  }
+}

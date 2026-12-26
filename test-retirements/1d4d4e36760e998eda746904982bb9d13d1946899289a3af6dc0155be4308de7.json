@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_red_gate_mutation.py::test_a_pull_request_and_a_branch_gate_mutate_beside_a_red_check[github0-mutation-shard]": {
+    "reader": "Standards reader",
+    "reason": "Tests holds no mutation job, so no pull request runs mutation beside a red check, and the Proofs run has no check needs to test on a branch gate."
+  }
+}
