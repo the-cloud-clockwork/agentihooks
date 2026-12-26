@@ -2,12 +2,19 @@ import json
 from collections.abc import Collection
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
 import scripts.swarm_ledger.repository  # noqa: F401  puts the ledger folder on sys.path before ledger_core loads
 from scripts.gates import log
+from scripts.hive import scope
+from scripts.inbox import seen
+from scripts.inbox.outbox import stable_id
+from scripts.inbox.store import Gone, InboxError, InboxStore, replied
+from scripts.swarm import delivery, ledger_client
+from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import api_service
 from scripts.swarm_ledger import ledger_core as core
@@ -548,3 +555,136 @@ def test_the_live_check_plays_a_stand_in_and_fails_once_the_old_front_door_still
         monkeypatch.setattr(InboxStore, "front_door_of", front)
     assert check.main() == 1
     assert "FAIL" in capsys.readouterr().out
+
+
+class Late:
+    """The front door answered the operator's page chat line and the page has not shown that answer yet."""
+
+    def __init__(self, world: cases.World) -> None:
+        self.world, self.box = world, InboxStore(world.redis)
+        self.front, self.second = (world.store.names.next(SLUG, "master") for _ in range(2))
+        world.seat(self.front, LEAD)
+        world.seat(self.second, SECOND)
+        operator_says(world)
+        self.line = self.box.send("operator", LEAD, "how is the deploy going", ref=f"{SLUG}:1:{OPERATOR_LINE}")
+        self.answer = self.box.reply(self.line.id, self.front, "the deploy is on its way")
+
+    def stand_in_starts(self) -> None:
+        to_second = stand_in.Candidate(SECOND, "spare")
+        assert stand_in.open_record(self.world.redis, SLUG, 0, to_second, "root", "root is silent", 1)
+
+    def relay(self) -> int:
+        return delivery.relay_to_page(self.box, SLUG, self.world.store.agents(SLUG), LedgerClient())
+
+    def held(self) -> tuple[str, str, str, str]:
+        line = self.box.get(self.line.id)
+        return line.address, line.state, line.text, line.ref
+
+    def answers(self) -> list[tuple[str, str, str]]:
+        chat = self.world.doc()["chat"]
+        return [(entry["by"], entry["text"], entry["reply_to"]) for entry in chat if entry["by"] != "operator"]
+
+
+@pytest.fixture
+def late(world: cases.World, monkeypatch: pytest.MonkeyPatch) -> Late:
+    def call(slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        state, rejected = core.sync(slug, ops=ops, gate=front_door.Door(slug, connect=lambda: world.redis))
+        return {**state, "rejected": rejected}
+
+    monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call))
+    return Late(world)
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_line_whose_answer_was_refused_goes_to_the_acting_master_once(late: Late) -> None:
+    late.stand_in_starts()
+    assert late.relay() == 0
+    assert late.held() == (SECOND, "pending", late.line.text, late.line.ref)
+    assert late.box.get(late.answer.id).state == "cancelled"
+    assert [item.id for item in late.box.open_mail(late.second)] == [late.line.id]
+    [notice] = late.box.pending_mail(late.front)
+    assert (notice.text, notice.fyi) == (delivery.HANDED.format(id=late.answer.id, door=SECOND), True)
+    history = late.box.history(late.line.id)
+    assert late.relay() == 0 and late.box.history(late.line.id) == history
+    late.box.reply(late.line.id, late.second, "the deploy is done")
+    assert late.relay() == 1
+    assert late.answers() == [(late.second, "the deploy is done", OPERATOR_LINE)]
+    assert late.held()[:2] == (SECOND, "done")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_line_whose_answer_the_page_already_shows_stays_answered(late: Late, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as lost:
+        lost.setattr(late.box, "close", Mock(side_effect=ConnectionError("lost close acknowledgement")))
+        with pytest.raises(ConnectionError, match="lost close acknowledgement"):
+            late.relay()
+    late.stand_in_starts()
+    assert late.relay() == 1
+    assert late.answers() == [(late.front, "the deploy is on its way", OPERATOR_LINE)]
+    assert late.held()[:2] == (LEAD, "done")
+    assert late.box.get(late.answer.id).state == "done"
+    assert late.box.open_mail(late.second) == []
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_only_the_repeat_of_the_shown_answer_passes_the_acting_seat(late: Late) -> None:
+    assert late.relay() == 1
+    late.stand_in_starts()
+    shown = {**chat(late.front, text="the deploy is on its way"), "id": late.answer.id}
+    refused = [front_door.refusal(SLUG, LEAD, SECOND)]
+    assert write(late.world, shown) == (True, [])
+    assert write(late.world, {**shown, "id": "m-9"}) == (False, refused)
+    assert write(late.world, {**shown, "op": "edit", "text": "the deploy failed"}) == (False, refused)
+    assert late.answers() == [(late.front, "the deploy is on its way", OPERATOR_LINE)]
+
+
+@pytest.mark.feature("stand-in-refused-line")
+@pytest.mark.parametrize("opened", [False, True], ids=["never-opened", "closed-again"])
+def test_with_no_stand_in_open_the_late_answer_shows(late: Late, opened: bool) -> None:
+    if opened:
+        late.stand_in_starts()
+        assert stand_in.close_record(late.world.redis, SLUG, 1, 2)
+    assert late.relay() == 1
+    assert late.answers() == [(late.front, "the deploy is on its way", OPERATOR_LINE)]
+    assert late.held()[:2] == (LEAD, "done")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_handover_that_stopped_halfway_ends_on_the_next_pass(late: Late, monkeypatch: pytest.MonkeyPatch) -> None:
+    late.stand_in_starts()
+    with monkeypatch.context() as busy:
+        busy.setattr(late.box, "redirect", Mock(side_effect=InboxError("the message changed meanwhile")))
+        assert late.relay() == 0
+    assert (late.held()[:2], late.box.get(late.answer.id).state) == ((LEAD, "read"), "pending")
+    assert late.relay() == 0
+    assert (late.held()[:2], late.box.get(late.answer.id).state) == ((SECOND, "pending"), "cancelled")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+@pytest.mark.parametrize("read", [False, True], ids=["copy-waiting", "copy-read"])
+def test_the_acting_master_receives_the_line_it_had_an_information_copy_of(late: Late, read: bool) -> None:
+    ref = late.line.ref
+    copy = late.box.send("operator", SECOND, "for your awareness", ref, True, item_id=stable_id(ref, SECOND))
+    if read:
+        assert [item.id for item in seen.claim(late.box, late.second)] == [copy.id]
+    late.stand_in_starts()
+    assert late.relay() == 0
+    assert [item.id for item in seen.claim(late.box, late.second)] == [late.line.id]
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_line_kept_in_a_hives_own_inbox_reaches_the_acting_master(
+    late: Late, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hive = InboxStore(late.world.redis, world="hive")
+    with monkeypatch.context() as member:
+        member.setattr(scope, "member", lambda: "hive")
+        line = hive.send("operator", LEAD, "is the backup done", ref=f"{SLUG}:2:{OPERATOR_LINE}")
+        hive.close(line.id, late.front, "done", replied("a-2"))
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    late.box.send(late.front, "operator", "the backup is done", ref=line.id, item_id="a-2")
+    late.stand_in_starts()
+    assert late.relay() == 0
+    assert (late.box.get(line.id).address, late.box.get(line.id).state) == (SECOND, "pending")
+    with pytest.raises(Gone):
+        hive.get(line.id)
