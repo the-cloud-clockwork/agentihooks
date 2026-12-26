@@ -653,7 +653,7 @@ def job_id(head: str, unit: Unit) -> str:
 
 def _spare(tier: int, kind: str) -> bool:
     """Whether a unit of a grade of the tier takes only capacity no authoritative unit waits for: a mutation unit of a
-    hotfix or pull request grade, which queues after every other unit of those classes and loads as backfill."""
+    hotfix or pull request grade, which queues behind every unit of a merge group or dev push and loads as backfill."""
     return tier < Priority.QUEUE and kind in MUTATION_KINDS
 
 
@@ -869,6 +869,7 @@ class Scheduler:
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self.reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
+        self._deferred = False
         self.reap_hold = ReapHold()
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
@@ -885,18 +886,19 @@ class Scheduler:
         )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: retire the merge group grades whose merge group was ejected, intake, end the pending mutation
-        units of a dev grade a newer push waits behind, and every pending unit once it is old, release quiet lanes, reap
-        expired leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries,
-        enqueue the held units the budget admits, then advance every live grade, counting each finished job in the most
-        urgent tier of the live grades holding it, and last look at the next old grades until each was looked at
-        once."""
+        """Run one pass: move the mutation units that waited before dev behind it, in the first pass alone, retire the
+        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
+        push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
+        of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
+        budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
+        grades holding it, and last look at the next old grades until each was looked at once."""
         self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
         replayed = merged_retirement.replay(retirement)
         actions = [
+            *self._defer(),
             *self._retire_groups(),
             *self._intake(now_ms),
             *merged_retirement.overtake(retirement, now_ms),
@@ -916,6 +918,15 @@ class Scheduler:
         for run in live:
             actions.extend(self._advance(run, tiers, places, now_ms))
         return [*replayed, *actions, *self._old.part()]
+
+    @pass_times.step("defer")
+    def _defer(self) -> list[str]:
+        """Move the waiting mutation units of pull requests behind dev, once in the life of a scheduler."""
+        if self._deferred:
+            return []
+        moved = self.queue.defer()
+        self._deferred = True
+        return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -1782,7 +1793,7 @@ class Scheduler:
                     needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
                     enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
-                    priority = int(Priority.PULL_REQUEST)
+                    priority = int(Priority.BACKFILL)
                     enqueue(spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit)
                 if (state.repo, state.head) in self._reached:
                     with pass_times.part("demote"):

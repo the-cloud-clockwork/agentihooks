@@ -2846,10 +2846,11 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    of the promotion pull request into `main`, which grades in this class too, is placed
    `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
    reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
-   order. The mutation units of a hotfix or pull request grade enter the pull request class
-   with the mark `queue.LAG` in the atomic enqueue (`Queue.enqueue`), so they lease after every
-   unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
-   the mark. A unit that a more urgent grade enqueues
+   order. The mutation units of a hotfix or pull request grade enter the backfill class, so they
+   lease behind every check of a branch, a merge group and a dev push, and a dev push grade that
+   asks for one takes it into its own class. The first pass of a scheduler moves those that still
+   wait in the hotfix or pull request class there (`Queue.defer`), a leased one for its next try.
+   A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
    number, dropping any demote mark unless it is a mutation job entering the pull request class;
    that job takes the mutation lag atomically. A leased job is left alone,
@@ -4137,7 +4138,7 @@ fixture it reads rekeys the mutant units as well.
 
 | Head | Mutation jobs |
 |---|---|
-| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, no dependency manifest is found for it, or building them raises an error that would leave any other head unexpanded; the scheduler log names the cause and the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease after every other hotfix and pull request unit and load as backfill |
+| Pull request, hotfix | Both, unless the head changes no Python line under `hooks/` or `scripts/`, no dependency manifest is found for it, or building them raises an error that would leave any other head unexpanded; the scheduler log names the cause and the head's other gates expand either way. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`; the pull request's mutation jobs keep running on Actions, as [Pull request mutation gate](mutation-gate.md) describes. They lease and load as backfill, behind every check of a merge group or dev push |
 | Plant pull request | Both, beside its test units, unless the head changes no Python line under `hooks/` or `scripts/` or building them raises an error that would leave any other head unexpanded. They diff against the dev merge base the plant is graded on and reuse the manifest and files its test units read, so a plant waits for its manifest as its test units already do and has no mutation skip of its own for it. They post as `lab-shadow/mutation` and `lab-shadow/mutation-stats` until `lab.authoritative` lists `mutation`. The [mutation gate's both ways plants](mutation-gate.md#required-gate-proof), pushed under `diffcheck/lab-plant-`, grade on the lab this way |
 | Merge group | None. The merge group `Gate — Required` rules require no mutation job and the test workflow runs none on `merge_group` |
 | Promotion, backfill | Both, unless the head changes no Python line under `hooks/` or `scripts/` |
