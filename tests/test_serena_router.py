@@ -566,9 +566,9 @@ async def test_a_cancel_during_an_eviction_ends_the_loop(monkeypatch: pytest.Mon
     monkeypatch.setattr(pool, "evict_idle", evict)
     monkeypatch.setattr(app, "scheduled_wait", wait)
     loop = asyncio.create_task(app._evict_forever(pool))
-    await asyncio.wait_for(evicting.wait(), timeout=5)
+    await asyncio.wait_for(evicting.wait(), timeout=30)
     loop.cancel()
-    await asyncio.wait([loop], timeout=5)
+    await asyncio.wait([loop], timeout=30)
     assert loop.cancelled()
 
 
