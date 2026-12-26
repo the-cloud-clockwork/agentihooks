@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FILE = "test.yml"
 OLD = "equivalence.yml"
 INVENTORY = "The early queue gate must preserve the reviewed graded inventory"
+SUMMARY = "The test summary must use the reviewed reporting job."
 Tree = tuple[dict[str, Any], dict[str, Any]]
 
 
@@ -69,6 +70,17 @@ def test_a_dead_job_that_stays_keeps_its_place_in_the_gate() -> None:
     workflows, config = _tree()
     workflows[FILE]["jobs"]["gate-required"]["needs"].remove("unit-selected")
     assert "The head's Gate — Required drops the base need unit-selected." in _graded((workflows, config))
+
+
+@pytest.mark.feature("protected-grader-lets-dead-jobs-leave")
+@pytest.mark.parametrize("needs", [[], ["unit-selected"], ["unit", "unit-selected"]])
+def test_the_test_summary_still_waits_for_the_test_shards_alone(needs: list[str]) -> None:
+    workflows, config = _without("unit-selected")
+    summary = workflows[FILE]["jobs"]["test-summary"]
+    assert summary["needs"] == ["unit"]
+    assert SUMMARY not in _graded((workflows, config))
+    summary["needs"] = needs
+    assert SUMMARY in _graded((workflows, config))
 
 
 @pytest.mark.feature("protected-grader-lets-dead-jobs-leave")

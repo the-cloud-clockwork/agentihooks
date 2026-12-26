@@ -2102,6 +2102,7 @@ def test_a_separate_summary_cannot_change_its_reviewed_job(change, declared_on_b
         "env": {"EXTRA": "value"},
     }[change]
     head["jobs"]["test-summary"] = summary
+    head["jobs"]["unit-selected"] = {"runs-on": "ubuntu-latest"}
     config = {"not_gates": {"test.yml/test-summary": _entry()}}
     problems = _grade(
         {"test.yml": head},
@@ -2123,6 +2124,8 @@ def test_the_separate_summary_ignores_the_protected_declaration_date() -> None:
         "timeout-minutes": 5,
         "steps": ci_reuse.summary_steps(),
     }
+    head["jobs"]["unit-selected"] = {"runs-on": "ubuntu-latest"}
+    head["jobs"]["gate-required"]["needs"].append("unit-selected")
     key = "test.yml/test-summary"
     problems = _grade(
         {"test.yml": head},

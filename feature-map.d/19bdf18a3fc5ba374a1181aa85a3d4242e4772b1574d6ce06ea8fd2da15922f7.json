@@ -2,12 +2,13 @@
   "id": "protected-grader-lets-dead-jobs-leave",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-workflow-out",
-  "behaviour": "The protected grader accepts a head without the old ledger equivalence workflow, the selected tests job and the Sonar preparation job, which no event starts. It still refuses a head that drops a job that grades, drops the gate's need of a job that stays, or drops the select output such a job reads.",
+  "behaviour": "The protected grader accepts a head without the old ledger equivalence workflow, the selected tests job and the Sonar preparation job, which no event starts. The test summary then waits for the test shards alone. It still refuses a head that drops a job that grades, drops the gate's need of a job that stays, or drops the select output such a job reads.",
   "seam": "gate_protected.grade over this repository's workflows with the dead jobs taken out",
   "tests": [
     "tests/test_gate_protected_dead_jobs.py::test_the_dead_jobs_and_the_old_equivalence_workflow_may_leave_together",
     "tests/test_gate_protected_dead_jobs.py::test_a_job_that_still_grades_may_not_leave_with_them",
     "tests/test_gate_protected_dead_jobs.py::test_a_dead_job_that_stays_keeps_its_place_in_the_gate",
+    "tests/test_gate_protected_dead_jobs.py::test_the_test_summary_still_waits_for_the_test_shards_alone",
     "tests/test_gate_protected_dead_jobs.py::test_the_output_only_the_selected_tests_read_stays_while_that_job_does"
   ]
 }
