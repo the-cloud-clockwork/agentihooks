@@ -166,7 +166,7 @@ def output(state: State, check: str, lab: str) -> Output:
     refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
     units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in (state.units[ref] for ref in refs))
     summary = f"{len(units)} units of {check} on {state.head} against {state.base}, relayed from the lab grade"
-    details = f"{lab}/grades/{state.head}"
+    details = contract.grade_url(lab, state.head)
     return Output(f"{CLASSES[state.tier]} grade relayed", summary, units, state.run, state.grader, details)
 
 
@@ -193,7 +193,7 @@ def relay(state: State, branch: str, ports: Ports, lab: str) -> list[str]:
             )
             ports.save(state)
             actions.append(f"posted {relayed} {conclusion} on {state.head}")
-    body = f"Relayed by the CI lab from grade {state.run}: {lab}/grades/{state.head}"
+    body = f"Relayed by the CI lab from grade {state.run}: {contract.grade_url(lab, state.head)}"
     actions.append(ports.pulls(slug).open(branch, branch, body))
     return actions
 

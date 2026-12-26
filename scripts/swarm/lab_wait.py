@@ -20,7 +20,7 @@ PASSED = ("success", "neutral", "skipped")
 def address(url: str) -> str:
     """Where a grade url is read: on the metrics port of the host it names, without its own port and path prefix, since
     a hosted lab closes the lease port its urls name to the swarm; a url naming no valid port raises ValueError."""
-    return f"{contract.at_port(url, contract.METRICS_PORT)}/grades/{url.rsplit('/', 1)[-1]}"
+    return contract.grade_url(url, url.rsplit("/", 1)[-1])
 
 
 def grades(url: str) -> list[dict[str, Any]]:

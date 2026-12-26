@@ -2589,14 +2589,14 @@ its grade url. The lab still grades the head, and the relay acts on that grade a
 A publish log through the lab, with the result's lab field:
 
 ```text
-remote: lab grade: <CI_LAB_URL>/grades/<sha>
+remote: lab grade: http://<lab host>:9108/grades/<sha>
 To http://<lab host>/agentihooks.git
  * [new reference]   HEAD -> refs/grade/<task>
 ```
 
 ```json
 {
-  "lab_grade": "<CI_LAB_URL>/grades/<sha>"
+  "lab_grade": "http://<lab host>:9108/grades/<sha>"
 }
 ```
 

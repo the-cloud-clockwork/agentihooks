@@ -120,6 +120,12 @@ def at_port(url: str, port: int) -> str:
     return urlunsplit((parts.scheme, f"{host}:{port}", "", "", ""))
 
 
+def grade_url(lab: str, sha: str) -> str:
+    """The link to a commit's grades: on the metrics port of the lab url's host, since only lab workers reach the lease
+    port the url may name; a url naming no valid port raises ValueError."""
+    return f"{at_port(lab, METRICS_PORT)}/grades/{sha}"
+
+
 SCHEDULER = Service(
     name="scheduler",
     ports=(SCHEDULER_PORT, CONTROL_PORT, METRICS_PORT),

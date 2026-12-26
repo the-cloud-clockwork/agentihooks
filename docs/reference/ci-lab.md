@@ -176,7 +176,7 @@ export CI_LAB_REPOSITORY=https://github.com/the-cloud-clockwork/agentihooks.git
 agentihooks ci-lab-scheduler
 ```
 
-`CI_LAB_URL` is the address consumers can reach; the relay uses it in grade links. It is
+`CI_LAB_URL` is the address consumers can reach; the relay takes the host of its grade links from it. It is
 required at startup and does not change the listener's bind address.
 
 The deployment must also inject `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY`, the
@@ -300,7 +300,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets of its own instead of the lab's records; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
-| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>`; check runs link stored unit reports on port `9108` of its host |
+| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `/grades/<sha>` on port `9108` of its host, whatever port it names; check runs link stored unit reports on port `9108` of its host |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
 | `CI_LAB_SLOTS` | no | yes | Number of units the worker runs at once |
 | `CI_LAB_GIT_MIRROR` | yes | yes | Path of the shared git mirror the worker cuts worktrees from and the scheduler borrows objects from |
@@ -2011,7 +2011,7 @@ covers where it runs, how it authenticates, its token and the client settings. I
 
 ```text
 $ git push -o branch=<branch> lab HEAD:refs/grade/<task>
-remote: lab grade: <CI_LAB_URL>/grades/<sha>
+remote: lab grade: http://<lab host>:9108/grades/<sha>
 ```
 
 A swarm agent makes this push with `agentihooks swarm <slug> publish --via lab`, which then waits on
@@ -2019,7 +2019,8 @@ the url before it pushes origin; see [Publishing through the lab](../pillars/swa
 [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) covers where the `lab`
 remote comes from.
 
-The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The swarm reads it on port `9108` of
+The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route on the metrics port of the host of
+`CI_LAB_URL`, built by `scripts.ci_lab.contract.grade_url` as every grade link the lab prints. The swarm reads it on port `9108` of
 its host, whatever port it names. The envelope carries the
 pushed `ref` and the `branch` push option, which becomes the head's scheduler lane when the
 envelope names no `lane`. Its id covers
@@ -2074,7 +2075,7 @@ gh api "repos/<owner>/<repo>/commits/<sha>/check-runs?check_name=lab/<gate>" --j
 |---|---|
 | `CI_LAB_REPOSITORY` | The repository URL the head belongs to, in the `https://github.com/<owner>/<repo>` form GitHub deliveries use |
 | `CI_LAB_REMOTE_ACTOR` | The actor every pushed head is recorded under. It must be on the trust list, or the scheduler records the head without grading it |
-| `CI_LAB_URL` | The lab scheduler address a hive and the workstation can reach, used as the base of the grade url |
+| `CI_LAB_URL` | The lab scheduler address a hive and the workstation can reach, whose host the grade url names on port `9108` |
 | `AGENTIHOOKS_BUS`, `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_CREDENTIALS` | The bus the hook publishes on, opened with provisioning off |
 
 ### Workspaces that carry the lab remote

@@ -3,9 +3,9 @@
 git runs the hook after a push lands, with one `<old> <new> <ref>` line per updated ref on stdin and the push options
 in GIT_PUSH_OPTION_COUNT and GIT_PUSH_OPTION_<n>. Each pushed grade ref is published on the bus as a
 `ci.lab.head.notice` envelope, which the scheduler's inbox grades, carrying the ref and the `branch=<name>` push option
-for the relay. Its base is the `base=<sha>` push option, else the head's first parent. The hook prints the grade url
-`<CI_LAB_URL>/grades/<sha>`, which git shows the pusher as a `remote:` line. A deleted grade ref, a grade head with no
-base and any other ref are not graded, each with a line.
+for the relay. Its base is the `base=<sha>` push option, else the head's first parent. The hook prints the grade url,
+`/grades/<sha>` on the metrics port of the host of CI_LAB_URL, which git shows the pusher as a `remote:` line. A deleted
+grade ref, a grade head with no base and any other ref are not graded, each with a line.
 """
 
 import hashlib
@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import TextIO
 
-from scripts.ci_lab.contract import LAB_URL
+from scripts.ci_lab.contract import LAB_URL, grade_url
 from scripts.ci_lab.webhooks import NOTICE, PUSHED, HeadEvent, Publisher, envelope, head_data
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
@@ -65,7 +65,6 @@ def run(
     is not graded either.
     """
     options = push_options(environ)
-    lab = environ[LAB_URL].rstrip("/")
     for line in lines:
         if not line.strip():
             continue
@@ -75,10 +74,11 @@ def run(
         if not base:
             out.write(f"lab remote: {ref} is not graded, only a pushed refs/grade/* head with a base is\n")
             continue
+        link = grade_url(environ[LAB_URL], new)
         event = HeadEvent(NOTICE, environ[REPOSITORY], new, base, environ[ACTOR], PUSHED)
         head = grade(event, ref, options.get(BRANCH, ""))
         events.publish(head.type, head)
-        out.write(f"lab grade: {lab}/grades/{new}\n")
+        out.write(f"lab grade: {link}\n")
     return 0
 
 
