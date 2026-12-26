@@ -73,5 +73,6 @@ def _replaces(shared: dict[str, Any], own: dict[str, Any]) -> bool:
 
 def _ruled(record: dict[str, Any], coverage_only: bool) -> int:
     """Return when the newest ruling ``record`` was judged on was made, 0 for one without a time, -1 for none."""
-    covered, scope = (record.get("covered") or {}).get("at"), record.get("ruled")
-    return max((at for at in (covered, None if coverage_only else scope) if at is not None), default=-1)
+    covered: dict[str, Any] = record.get("covered") or {}
+    times: list[int | None] = [covered.get("at"), None if coverage_only else record.get("ruled")]
+    return max((at for at in times if at is not None), default=-1)
