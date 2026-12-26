@@ -18,7 +18,7 @@ from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quiet-records-outlive-roll")]
+pytestmark = pytest.mark.unit
 SLUG, ME, OTHER = "demo", "engineer@100001-0001", "engineer@100001-0002"
 MIN = 60_000
 DAY = 24 * 60 * MIN
@@ -51,6 +51,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     return found
 
 
+@pytest.mark.feature("quiet-records-outlive-roll")
 def test_a_new_controller_reads_the_flag_line_the_old_one_wrote(rig: SimpleNamespace) -> None:
     rig.tick()
     [written] = log.recent(SLUG)
@@ -66,6 +67,7 @@ def test_a_new_controller_reads_the_flag_line_the_old_one_wrote(rig: SimpleNames
     )
 
 
+@pytest.mark.feature("quiet-records-outlive-roll")
 def test_a_line_is_kept_seven_days_and_no_longer(rig: SimpleNamespace) -> None:
     rig.tick()
     rig.hold(OTHER, "t2", rig.now + 6 * DAY)
@@ -78,6 +80,7 @@ def test_a_line_is_kept_seven_days_and_no_longer(rig: SimpleNamespace) -> None:
     assert 0 < rig.store.redis.pttl(rig.store.key(SLUG, gate.RAISED)) <= 7 * DAY
 
 
+@pytest.mark.feature("quiet-records-outlive-roll")
 def test_a_store_that_refuses_the_line_costs_only_the_line(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -95,6 +98,7 @@ def test_a_store_that_refuses_the_line_costs_only_the_line(
     assert "store away" in capsys.readouterr().err
 
 
+@pytest.mark.feature("quiet-records-outlive-roll")
 def test_the_gate_answers_a_call_without_a_write_to_the_store(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,6 +114,7 @@ def test_the_gate_answers_a_call_without_a_write_to_the_store(
     assert [row["kind"] for row in gate.raised(rig.store, SLUG, 0)] == ["count"]
 
 
+@pytest.mark.feature("quiet-records-outlive-roll")
 def test_the_command_prints_the_lines_of_the_hours_it_is_given(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
