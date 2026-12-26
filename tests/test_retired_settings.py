@@ -58,10 +58,21 @@ def test_a_second_install_changes_nothing_and_names_no_retired_setting(
     env_file.write_text(f"CUSTOM=1\n{RETIRED}=true\n")
     install._seed_user_env_file()
     first = env_file.read_bytes()
+    assert RETIRED.encode() not in first
     capsys.readouterr()
     assert install._seed_user_env_file() == []
     assert env_file.read_bytes() == first
     assert RETIRED not in capsys.readouterr().out
+
+
+@pytest.mark.feature("retired-settings-leave")
+def test_a_write_that_fails_midway_leaves_the_env_file_whole(env_file: Path) -> None:
+    text = f"CUSTOM=1\n{RETIRED}=true\n"
+    env_file.write_text(text)
+    with patch("os.replace", side_effect=OSError("disk full")), pytest.raises(OSError, match="disk full"):
+        install._seed_user_env_file()
+    assert env_file.read_text() == text
+    assert [path.name for path in env_file.parent.iterdir()] == [env_file.name]
 
 
 def workstation(home: Path) -> dict[str, str]:

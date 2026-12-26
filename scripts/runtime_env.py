@@ -51,12 +51,13 @@ def without(body: str, names: frozenset[str]) -> tuple[str, list[str]]:
 
 def drop_retired(path: Path) -> str:
     """Take the retired settings out of the env file, name them without a value, and return the text it holds now."""
+    from scripts.aicode_tokens import atomic_write
+
     if not path.exists():
         return ""
     body, dropped = without(path.read_text(encoding="utf-8"), retired())
     if dropped:
-        path.write_text(body, encoding="utf-8")
-        path.chmod(0o600)
+        atomic_write(path.resolve(), body.encode("utf-8"), 0o600)
         print(f"  [OK] Removed retired settings from {path}: {', '.join(dropped)}")
     return body
 
