@@ -869,8 +869,9 @@ class Scheduler:
         merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
         push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
         of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
-        budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
-        grades holding it."""
+        budget admits, then read the states of all their open jobs at once and advance every live grade, counting each
+        finished job in the most urgent tier of the live grades holding it. A job that finishes after that read is
+        collected in the next pass."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
@@ -888,8 +889,10 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        for run in sorted(self.client.smembers(LIVE)):
-            actions.extend(self._advance(run, tiers, now_ms))
+        runs = sorted(self.client.smembers(LIVE))
+        states = self._open_states(runs)
+        for run in runs:
+            actions.extend(self._advance(run, tiers, states, now_ms))
         return swept + actions
 
     def grade(self, run: str) -> State | None:
@@ -1041,10 +1044,22 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
-        """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
-        states = self.queue.states([*quiet.waiting, *quiet.started])
-        return _still(quiet, states, now_ms, self.held[quiet.repo])
+    def _job_states(self, jobs: Sequence[str]) -> dict[str, str | None]:
+        return dict(zip(jobs, self.queue.states(jobs)))
+
+    def _open_states(self, runs: Sequence[str]) -> dict[str, str | None]:
+        """Return the state of each open job of the summarised grades among the runs, all read at once."""
+        quiets = [self._quiets[run] for run in runs if run in self._quiets]
+        jobs = [*{job: None for quiet in quiets if quiet.revision for job in (*quiet.waiting, *quiet.started)}]
+        return self._job_states(jobs) if jobs else {}
+
+    def _settled(self, quiet: _Quiet, states: Mapping[str, str | None], now_ms: int) -> bool:
+        """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now. A job the
+        shared read does not hold, because its grade changed after it, is read now."""
+        jobs = [*quiet.waiting, *quiet.started]
+        if unread := [job for job in jobs if job not in states]:
+            states = {**states, **self._job_states(unread)}
+        return _still(quiet, [states[job] for job in jobs], now_ms, self.held[quiet.repo])
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1832,13 +1847,13 @@ class Scheduler:
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], states: Mapping[str, str | None], now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, states, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
