@@ -6666,7 +6666,7 @@ calling job filter for pull requests and merge groups. A missing catalog preserv
 and malformed policy refuses expansion. The protected catalog records the reason
 for each exclusion.
 
-The command creates an unchanged twin and its planted child from `origin/dev`, with fixed
+The command creates a twin, unchanged unless the plant has `twin` edits, and its planted child from `origin/dev`, with fixed
 commit identity and dates. It preserves the checkout, HEAD and normal index. `--base`
 selects another protected revision; `--repository` overrides the GitHub URL inferred from
 `origin`; `--timeout` bounds each grade wait in seconds, with a default of 900.
@@ -6674,6 +6674,16 @@ selects another protected revision; `--repository` overrides the GitHub URL infe
 Each edit names a file of the base and an old text found there exactly once. A path missing in the
 base and an empty old text are refused. The one exception is a single edit with an empty old text that
 adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+
+A plant grade runs only the test modules its head adds or changes, so an unchanged twin gets no `unit` check. Two
+optional keys let a pair prove a test fault, as `unit.broken-batch` does:
+
+| Key | Holds | Effect |
+|---|---|---|
+| `twin` | Edits in the same form as `edits` | They make up the twin commit, and the plant's own edits apply on top of them. Together they add at most one module |
+| `also` | Names of further jobs, such as `test-count` | The plant must turn each of them red beside the job of its `gate`, and no other; the twin must pass each of them |
+
+A twin without a passing check of every named job is refused.
 
 Both commits use a branch under `diffcheck/lab-plant-`, derived from the plant and base.
 The twin is pushed and must pass before the plant is pushed. A rerun on the same base
@@ -6685,7 +6695,7 @@ Proofs runners hold no lab notice secret and make no request to the receiver. An
 promotion grade cannot satisfy this proof: its grade identity and grader differ.
 
 Only checks carrying the exact grade key are read. The twin's required check must pass;
-the plant's required check must fail with `lint` as its only failing static gate. Failed
+the plant's required check must fail with the jobs the plant names as its only failing ones. Failed
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
 `forbidden comment`. A check title or summary cannot satisfy that requirement.

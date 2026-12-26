@@ -69,13 +69,13 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
         raise ValueError(f"{pair.name} grade has ambiguous gate checks")
     required = checks.pop("required")
     gate = pair.gate.partition("/")[0]
+    named = {gate, *pair.also}
     expected = "failure" if planted else "success"
     failed = {gate for gate, check in checks.items() if check["conclusion"] not in NOT_FAILED}
     if (
         required["conclusion"] != expected
-        or gate not in checks
-        or failed != ({gate} if planted else set())
-        or checks[gate]["conclusion"] != expected
+        or failed != (named if planted else set())
+        or any(name not in checks or checks[name]["conclusion"] != expected for name in named)
     ):
         raise ValueError(f"{pair.name} {'plant' if planted else 'twin'} grade has the wrong verdict: {failed}")
     if planted:

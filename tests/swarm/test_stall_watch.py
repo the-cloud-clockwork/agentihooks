@@ -496,11 +496,15 @@ def test_ntfy_signs_in_with_the_access_audit_credentials_and_reports_a_refusal()
     env = {"NTFY_USER": "alerts", "NTFY_PASS": "pw"}
     assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", env, opener) == ""
     request, timeout = sent[0]
-    assert request.headers == {"Title": "Stall", "Authorization": "Basic YWxlcnRzOnB3"}
+    assert request.headers == {
+        "Title": "Stall",
+        "User-agent": "agentihooks",
+        "Authorization": "Basic YWxlcnRzOnB3",
+    }
     assert request.get_method() == "POST" and request.data == b"body" and timeout == 10
     for partial in ({}, {"NTFY_USER": "alerts"}, {"NTFY_PASS": "pw"}):
         assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", partial, opener) == ""
-        assert sent[-1][0].headers == {"Title": "Stall"}
+        assert sent[-1][0].headers == {"Title": "Stall", "User-agent": "agentihooks"}
 
     def refused(request, timeout):
         raise OSError("HTTP Error 401: Unauthorized")
