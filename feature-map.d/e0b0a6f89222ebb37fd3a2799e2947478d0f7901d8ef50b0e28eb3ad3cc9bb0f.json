@@ -1,0 +1,13 @@
+{
+  "id": "first-read-long-lines",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reuse-twice-in-a-row",
+  "behaviour": "The first read gate judges a command with a long run of spaces at once, and a profile check with an echo of its exit status behind it still passes while any other tail is refused.",
+  "seam": "scripts.gates.first_read EXIT_ECHO and EXEC_PROGRAM",
+  "tests": [
+    "tests/gates/test_first_read_long_lines.py::test_a_long_line_of_spaces_is_refused_as_a_profile_check_at_once",
+    "tests/gates/test_first_read_long_lines.py::test_a_long_program_of_spaces_is_no_sole_call_and_is_judged_at_once",
+    "tests/gates/test_first_read_long_lines.py::test_a_profile_check_passes_with_an_echo_of_its_exit_status_only",
+    "tests/gates/test_first_read_long_lines.py::test_only_a_sole_call_is_a_program"
+  ]
+}
