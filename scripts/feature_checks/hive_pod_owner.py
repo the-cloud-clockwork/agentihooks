@@ -1,6 +1,6 @@
 """Live check that a hive pod leaves the stops and orders of an agent to the live sibling pod that owns it, settles them
-once that pod is quiet, clears the fence of an agent once its pod is gone, and acts as the only pod of its hive while pod
-identity is switched off."""
+once that pod is quiet, clears the fence of an agent once its pod is gone, resumes the agents of the pod it replaced in a
+hive of one pod, and acts as the only pod of its hive while pod identity is switched off."""
 
 import json
 import os
@@ -122,3 +122,78 @@ def gone_pod_fence() -> bool:
         _fence_left("true", OWNER),
         _fence_left("false", READER),
     ] == [[True, False], [True, True], [False, False], [True, True]]
+
+
+def _exit_reason(wanted: int) -> str | None:
+    """The reason the hub gives the exit of an agent whose pod went quiet while the reader pod beats the hive."""
+    from scripts.events.config import BusConfig
+    from scripts.events.envelope import Envelope
+    from scripts.events.memory import open_bus
+    from scripts.hive import pod_identity, presence, registry
+    from scripts.hub.hive_loss import GAP_MS, HiveLoss
+
+    claim = {"claim_key": "claim", "claim_revision": 1}
+    data = {**claim, "name": AGENT, "task": "task", "hive": HIVE, pod_identity.FIELD: OWNER}
+    started = Envelope("started", "execution.started", SWARM, "execution", "execution", 1, 0, HIVE, data)
+    clock, exits = [0], list[Envelope]()
+    bus: Any = open_bus(BusConfig())
+    with (
+        patch.dict(os.environ, {pod_identity.SETTING: "true"}),
+        patch.object(registry, "show", return_value={registry.WANTED: wanted}),
+        patch.object(HiveLoss, "_observe"),
+        patch.object(HiveLoss, "_judged", return_value=True),
+        patch.object(HiveLoss, "_report"),
+    ):
+        loss: Any = HiveLoss(bus, lambda: clock[0], MagicMock())
+        loss._emit = lambda _bus, event: exits.append(event)
+        bus.for_swarm(SWARM).state("spoke-work").create("claim", json.dumps({**claim, "state": "started"}).encode())
+        loss.handle(started)
+        for pod, at in ((OWNER, 0), (READER, presence.TTL_MS), (READER, presence.TTL_MS + GAP_MS)):
+            clock[0] = at
+            with patch.object(registry, "member_name", return_value=pod):
+                presence.beat(bus, HIVE, at)
+            loss.poll()
+    bus.close()
+    [exited] = exits
+    return exited.data.get("reason")
+
+
+def _resumed(wanted: int, quiet_ms: int) -> bool:
+    """Whether the reader pod reopens an agent the owner pod, silent for ``quiet_ms``, had."""
+    from scripts.hive import orders, pod_identity, registry
+    from scripts.swarm import expert_lineage
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    members = {OWNER: {"heartbeat_at": NOW - quiet_ms}, READER: {"heartbeat_at": NOW}}
+    held = SimpleNamespace(name=AGENT, member=OWNER)
+    runtime: Any = MagicMock()
+    runtime.recover.return_value = Outcome("recover", Status.REFUSED, "local")
+    with (
+        patch.dict(os.environ, {pod_identity.SETTING: "true"}),
+        patch.object(registry, "member_name", return_value=READER),
+        patch.object(registry, "wall_ms", return_value=NOW),
+        patch.object(registry, "show", return_value={registry.WANTED: wanted, "members": members}),
+        patch.object(orders.Consumer, "_holding", return_value=held),
+        patch.object(expert_lineage, "resumed", return_value=held),
+        patch.object(RedisStore, "config", return_value=SwarmConfig(SWARM, ".", 1, 0)),
+    ):
+        order = orders.CommandOrder("resume:execution:1:1", "resume", SWARM, AGENT, "execution", 1, "go on")
+        orders.Consumer(MagicMock(), HIVE, runtime).resume(order)
+    return bool(runtime.recover.called)
+
+
+def one_pod_resume() -> bool:
+    """Whether the agent of a replaced pod exits without a reason and is reopened by the new pod in a hive of one pod
+    only, and never while its own pod still beats."""
+    from scripts.hive import registry
+    from scripts.hub.hive_loss import REASON
+
+    quiet = registry.LIVE_MS + 1
+    return [_exit_reason(1), _exit_reason(2), _resumed(1, quiet), _resumed(2, quiet), _resumed(1, 0)] == [
+        None,
+        REASON,
+        True,
+        False,
+        False,
+    ]

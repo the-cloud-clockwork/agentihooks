@@ -1264,6 +1264,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-image-claude-names-opus": hive_image_claude.named,
     "hive-image-release": fresh_checks.hive_image_release,
     "hive-members-without-redis": hive_members_without_redis.holds,
+    "hive-one-pod-resume": hive_pod_owner.one_pod_resume,
     "hive-pod-identity": _hive_pod_identity,
     "hive-pod-order": hive_pod_order.in_order,
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,

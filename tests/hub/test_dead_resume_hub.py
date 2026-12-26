@@ -236,6 +236,7 @@ def test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off
         rig.store.put_handoff("rig", "task", "what is left", seat=rig.agent.seat)
     loss = HiveLoss(rig.bus, rig.clock, rig.store)
     loss._emit = lambda _bus, event: rig.life.handle(event)
+    loss._report = Mock()
     loss.handle(replace(rig.started, data={**rig.started.data, "member": "pod-old"}))
 
     def beat() -> None:
@@ -252,6 +253,7 @@ def test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off
     consumer, runtime = _hive(rig, _resumed())
     consumer.poll_commands()
 
+    assert not any(call.args[0] for call in loss._report.call_args_list)
     assert runtime.recover.called is not handed
     assert [agent.member for agent in rig.store.agents("rig")] == ([] if handed else ["pod-new"])
     assert len(rig.returned) == int(handed)

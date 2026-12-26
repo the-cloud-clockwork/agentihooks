@@ -37,6 +37,17 @@ def alone(redis: Any, hive: str) -> bool:
     return not siblings(redis, hive)
 
 
+def one_place(redis: Any, hive: str) -> bool:
+    """Whether the hive's record wants one pod, so a new pod replaces the one before it and has its home."""
+    record: dict[str, Any] = registry.show(redis, hive) or {}
+    return record.get(registry.WANTED) == 1
+
+
+def took_over(redis: Any, hive: str) -> bool:
+    """Whether this pod holds the one place of its hive and no pod before it is still live."""
+    return one_place(redis, hive) and alone(redis, hive)
+
+
 def here(runtime: Any, name: str) -> bool:
     """Whether this pod runs the named agent."""
     found = runtime.find(name)
