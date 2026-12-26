@@ -1,0 +1,17 @@
+{
+  "id": "herdr-bundle-record-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-herdr-bundle-install-lock",
+  "behaviour": "The herdr setup and the bundle link and unlink hold the lock every install takes from their read of the install record to their last write, so an install that starts beside them waits and the record then holds the entry of that install and their own change. A herdr or bundle command that only reads waits for no install, and the lock of a killed process holds no command.",
+  "seam": "scripts.herdr_setup.main and scripts.profiles.bundles.cmd_bundle beside scripts.install.install_project on one state.json",
+  "tests": [
+    "tests/profiles/test_native_install.py::test_a_herdr_choice_beside_an_install_loses_no_entry",
+    "tests/profiles/test_native_install.py::test_a_herdr_apply_beside_an_install_loses_no_entry",
+    "tests/profiles/test_native_install.py::test_a_herdr_status_waits_for_no_install",
+    "tests/profiles/test_native_install.py::test_a_bundle_link_beside_an_install_loses_no_entry",
+    "tests/profiles/test_native_install.py::test_a_bundle_unlink_beside_an_install_loses_no_entry",
+    "tests/profiles/test_native_install.py::test_a_bundle_command_that_only_reads_waits_for_no_install",
+    "tests/profiles/test_native_install.py::test_the_lock_of_a_killed_install_holds_no_command",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_one_command_takes_no_lock"
+  ]
+}

@@ -69,8 +69,7 @@ def test_the_check_fails_once_an_update_takes_no_lock(monkeypatch: pytest.Monkey
     assert install_record_lock.played(Path.home()) is False
 
 
-@pytest.mark.feature("herdr-record-lock")
-@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 @pytest.mark.parametrize("name", ["_herdr_choice", "_herdr_apply", "_bundle_link", "_bundle_unlink"])
 def test_the_check_fails_once_one_command_takes_no_lock(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
     command, runner = getattr(install_record_lock, name), threading.current_thread()

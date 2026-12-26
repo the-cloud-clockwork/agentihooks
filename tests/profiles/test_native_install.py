@@ -515,7 +515,7 @@ def _state_after(
     return state
 
 
-@pytest.mark.feature("herdr-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_a_herdr_choice_beside_an_install_loses_no_entry(
     machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -526,7 +526,7 @@ def test_a_herdr_choice_beside_an_install_loses_no_entry(
     assert state["herdr"]["enabled"] is False
 
 
-@pytest.mark.feature("herdr-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_a_herdr_apply_beside_an_install_loses_no_entry(
     machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -539,7 +539,7 @@ def test_a_herdr_apply_beside_an_install_loses_no_entry(
     assert state["herdr"]["resume_released"]
 
 
-@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_a_bundle_link_beside_an_install_loses_no_entry(
     machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -551,7 +551,7 @@ def test_a_bundle_link_beside_an_install_loses_no_entry(
     assert state["user_bundle"]["path"] == str(mine)
 
 
-@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_a_bundle_unlink_beside_an_install_loses_no_entry(
     machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -570,14 +570,14 @@ def _ends(command: Callable[[], object]) -> bool:
     return not running.is_alive()
 
 
-@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 @pytest.mark.parametrize("action", ["list", "layer"])
 def test_a_bundle_command_that_only_reads_waits_for_no_install(machine: Any, action: str) -> None:
     with machine._sync_lock():
         assert _ends(lambda: bundles.cmd_bundle(action))
 
 
-@pytest.mark.feature("herdr-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_a_herdr_status_waits_for_no_install(machine: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(herdr_setup, "binary", lambda: None)
     with machine._sync_lock():
@@ -593,8 +593,7 @@ with file_lock(Path(sys.argv[1])):
 """
 
 
-@pytest.mark.feature("herdr-record-lock")
-@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.feature("herdr-bundle-record-lock")
 def test_the_lock_of_a_killed_install_holds_no_command(machine: Any, tmp_path: Path) -> None:
     killed = subprocess.run(
         [sys.executable, "-c", KILLED_INSTALL, str(machine._SYNC_LOCK_FILE)],
