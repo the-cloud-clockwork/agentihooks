@@ -8,8 +8,9 @@ every name of its own module and of each module it names. Code that names a modu
 name of it.
 
 A Reach holds the words by which code can name something of another file, each with the base it is looked up on: a dotted
-name, ANYWHERE when the file's imports do not tell, FIXTURE for a parameter, which only a test file can fill, or all the
-words of the text it stands in.
+name the file's imports give, with leading dots for a relative one, ANYWHERE when they do not tell, or all the words of
+the text it stands in. Loose holds the dotted names code hands around as values, so that something else can be looked up
+on them out of sight.
 """
 
 import ast
@@ -25,38 +26,67 @@ from scripts import dep_manifest
 
 TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
+IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import\s+([^\n;]*))")
+COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
+BY_TEXT = frozenset({"setattr", "getattr", "hasattr", "delattr", "object"})
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
-
-
 Base = str | frozenset[str]
 Reach = frozenset[tuple[str, Base]]
 ANYWHERE = ""
-FIXTURE = "()"
+
+
+class Body(NamedTuple):
+    reach: Reach
+    loose: frozenset[str]
 
 
 class Statement(NamedTuple):
     binds: frozenset[str]
     text: str
     words: frozenset[str]
-    reach: Reach
-    kind: str
+    body: Body
+    imports: bool = False
 
 
 class Function(NamedTuple):
     words: frozenset[str]
-    reach: Reach
+    texts: tuple[str, ...]
 
 
 class Module(NamedTuple):
     statements: tuple[Statement, ...]
     functions: dict[str, Function]
+    imported: dict[str, str]
+    loose: frozenset[str]
     starred: bool
 
 
-def _words(text: str) -> frozenset[str]:
+def words(text: str) -> frozenset[str]:
     return frozenset(WORD.findall(text))
+
+
+def _under(home: str, name: str) -> str:
+    return f"{home}{name}" if home.endswith(".") else f"{home}.{name}"
+
+
+def _home(node: ast.ImportFrom) -> str:
+    return "." * node.level + (node.module or "")
+
+
+@cache
+def taken(text: str) -> dict[str, frozenset[str]]:
+    """Return the dotted names behind each name a file's import lines bind, those inside its texts and comments
+    included, without parsing it."""
+    found: defaultdict[str, set[str]] = defaultdict(set)
+    for home, names, whole in IMPORT.findall(text):
+        for part in re.sub(r"#[^\n]*|[()\\]", " ", names or whole).split(","):
+            if given := part.split():
+                first = given[0] if home or "as" in given[1:2] else given[0].split(".")[0]
+                known = given[2] if "as" in given[1:2] and len(given) > 2 else first
+                found[known].add(_under(home, given[0]) if home else given[0])
+    return {name: frozenset(origins) for name, origins in found.items()}
 
 
 def _binding(node: ast.AST) -> list[tuple[str, str]]:
@@ -65,23 +95,13 @@ def _binding(node: ast.AST) -> list[tuple[str, str]]:
         roots = [alias.name if alias.asname else alias.name.split(".")[0] for alias in node.names]
         return [(alias.asname or root, root) for alias, root in zip(node.names, roots)]
     if isinstance(node, ast.ImportFrom):
-        home = ANYWHERE if node.level else f"{node.module}."
-        return [(alias.asname or alias.name, home and home + alias.name) for alias in node.names]
+        return [(alias.asname or alias.name, _under(_home(node), alias.name)) for alias in node.names]
     if isinstance(node, ast.arg):
         return [(node.arg, ANYWHERE)]
     if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
         return [(node.id, ANYWHERE)]
     named = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
     return [(node.name, ANYWHERE)] if isinstance(node, named) and node.name else []
-
-
-def _imported(tree: ast.Module) -> dict[str, str]:
-    """Return the dotted name behind each name a file binds by one import only and by nothing else."""
-    found: defaultdict[str, set[str]] = defaultdict(set)
-    for node in ast.walk(tree):
-        for name, origin in _binding(node):
-            found[name].add(origin)
-    return {name: min(origins) for name, origins in found.items() if len(origins) == 1}
 
 
 def _base(node: ast.expr, imported: dict[str, str]) -> str:
@@ -95,36 +115,66 @@ def _base(node: ast.expr, imported: dict[str, str]) -> str:
 
 
 def _named(node: ast.AST, imported: dict[str, str]) -> set[tuple[str, Base]]:
-    """Return the words one node can name something of another file by. A bare name is one of its own file, so only
-    ANY_NAME counts among those, on its first argument when it has one."""
+    """Return the words one node can name something of another file by. A bare name is one of its own file."""
     if isinstance(node, ast.Attribute):
         return {(node.attr, _base(node.value, imported))}
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        words = _words(node.value)
-        return {(word, ANYWHERE if len(words) == 1 else words) for word in words}
+        found = words(node.value)
+        return {(word, ANYWHERE if len(found) == 1 else found) for word in found}
     if isinstance(node, ast.ImportFrom):
-        return {(alias.name, ANYWHERE if node.level else node.module or ANYWHERE) for alias in node.names}
-    if isinstance(node, ast.arg):
-        return {(node.arg, FIXTURE)}
+        return {(alias.name, _home(node)) for alias in node.names}
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "multiple":
-        return {(given.arg, ANYWHERE) for given in node.keywords if given.arg}
+        base = _base(node.args[0], imported) if node.args else ANYWHERE
+        return {(given.arg, base) for given in node.keywords if given.arg}
     if isinstance(node, ast.Name) and node.id in ANY_NAME:
         return {(node.id, ANYWHERE)}
     return set()
 
 
-def _reach(nodes: Iterable[ast.AST], imported: dict[str, str]) -> Reach:
+def _looked_up(node: ast.AST) -> tuple[ast.AST, str, ast.expr] | None:
+    """Return the part of a call that names something, the word and what it is looked up on: the function for one of
+    ANY_NAME, the text for a call such as setattr."""
+    if not isinstance(node, ast.Call) or not node.args:
+        return None
+    called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+    if called in ANY_NAME:
+        return node.func, called, node.args[0]
+    given = node.args[1] if called in BY_TEXT and len(node.args) > 1 else None
+    if isinstance(given, ast.Constant) and isinstance(given.value, str):
+        return given, given.value, node.args[0]
+    return None
+
+
+def _silent(node: ast.AST) -> list[ast.AST]:
+    """Return the parts of a node that name nothing of another file at run time: a docstring and an annotation."""
+    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+        return [node.value]
+    kept = (getattr(node, "annotation", None), getattr(node, "returns", None))
+    parts = [part for start in kept if isinstance(start, ast.expr) for part in ast.walk(start)]
+    return [part for part in parts if isinstance(part, (ast.Constant, ast.Name))]
+
+
+def scan(nodes: Iterable[ast.AST], imported: dict[str, str]) -> Body:
+    """Read nodes given with every parent before its children."""
     found: set[tuple[str, Base]] = set()
-    looked: set[int] = set()
-    for node in (part for start in nodes for part in ast.walk(start)):
-        if isinstance(node, ast.Call) and node.args:
-            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-            if called in ANY_NAME:
-                looked.add(id(node.func))
-                found.add((called, _base(node.args[0], imported)))
-        if id(node) not in looked:
-            found |= _named(node, imported)
-    return frozenset(found)
+    loose: set[str] = set()
+    silent: set[int] = set()
+    held: set[int] = set()
+    for node in nodes:
+        silent.update(id(part) for part in _silent(node))
+        if known := _looked_up(node):
+            part, word, base = known
+            silent.add(id(part))
+            held.add(id(base))
+            found.add((word, _base(base, imported)))
+        if isinstance(node, ast.Attribute):
+            held.add(id(node.value))
+        if id(node) in silent:
+            continue
+        found |= _named(node, imported)
+        if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and id(node) not in held:
+            loose.add(_base(node, imported))
+    return Body(frozenset(found), frozenset(loose - {ANYWHERE}))
 
 
 def _bound(node: ast.AST) -> set[str]:
@@ -151,13 +201,19 @@ def read(text: str) -> Module:
     statements: list[Statement] = []
     functions: dict[str, Function] = {}
     tree = ast.parse(text)
-    imported = _imported(tree)
+    nodes = list(ast.walk(tree))
+    origins: defaultdict[str, set[str]] = defaultdict(set)
+    for name, origin in (pair for node in nodes for pair in _binding(node)):
+        origins[name].add(origin)
+    imported = {name: min(found) for name, found in origins.items() if len(found) == 1}
+    unsure = {origin for found in origins.values() if len(found) > 1 for origin in found}
 
     def source(first: int, last: int) -> str:
         return "\n".join(lines[first - 1 : last])
 
-    def state(binds: frozenset[str], text: str, parts: Iterable[ast.AST], kind: str = "value") -> None:
-        statements.append(Statement(binds, text, _words(text), _reach(parts, imported), kind))
+    def state(binds: frozenset[str], text: str, parts: Iterable[ast.AST], imports: bool = False) -> None:
+        body = scan((node for part in parts for node in ast.walk(part)), imported)
+        statements.append(Statement(binds, text, words(text), body, imports))
 
     def visit(node: ast.stmt, prefix: str, owner: str) -> None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -165,7 +221,7 @@ def read(text: str) -> Module:
             for alias in node.names:
                 name = owner or (alias.asname or alias.name).split(".")[0]
                 parts = [ast.ImportFrom(node.module, [alias], node.level)] if isinstance(node, ast.ImportFrom) else []
-                state(frozenset({name}), f"{origin} {alias.name} {alias.asname or ''}", parts, "import")
+                state(frozenset({name}), f"{origin} {alias.name} {alias.asname or ''}", parts, imports=True)
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             first = min([node.lineno, *(mark.lineno for mark in node.decorator_list)])
@@ -176,11 +232,10 @@ def read(text: str) -> Module:
                     visit(child, f"{prefix}{node.name}.", owner or node.name)
                 return
             parts = [*node.decorator_list, node.args, *([node.returns] if node.returns else [])]
-            state(frozenset({owner or node.name}), head, parts, "value" if owner else "function")
-            name = prefix + node.name
-            words, reach = functions.get(name, Function(frozenset(), frozenset()))
-            words |= _words(source(first, node.end_lineno or first))
-            functions[name] = Function(words, reach | _reach([node], imported))
+            state(frozenset({owner or node.name}), head, parts)
+            name, body = prefix + node.name, source(first, node.end_lineno or first)
+            held, texts = functions.get(name, Function(frozenset(), ()))
+            functions[name] = Function(held | words(body), (*texts, body))
             return
         if (isinstance(node, ast.If) and "__main__" in ast.unparse(node.test)) or (
             isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
@@ -191,8 +246,15 @@ def read(text: str) -> Module:
 
     for node in tree.body:
         visit(node, "", "")
-    starred = any(isinstance(node, ast.ImportFrom) and node.names[0].name == "*" for node in ast.walk(tree))
-    return Module(tuple(statements), functions, starred)
+    starred = any(isinstance(node, ast.ImportFrom) and node.names[0].name == "*" for node in nodes)
+    loose = scan(nodes, imported).loose | frozenset(unsure - {ANYWHERE})
+    return Module(tuple(statements), functions, imported, loose, starred)
+
+
+def body(found: Function, imported: dict[str, str]) -> Body:
+    """Read a function from its text, which is done only once a word of it is looked for."""
+    trees = [ast.parse(f"if True:\n{text}" if text[:1].isspace() else text) for text in found.texts]
+    return scan((node for tree in trees for node in ast.walk(tree)), imported)
 
 
 def changed_statements(old: str | None, new: str | None) -> list[Statement]:
@@ -238,6 +300,10 @@ def _called(path: str) -> str:
     return file.parent.name if file.name == "__init__.py" else file.stem
 
 
+def _dotted(path: str) -> str:
+    return path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+
+
 class Names:
     """The changed names each file of a tree can see, and the functions and test files that use one."""
 
@@ -249,11 +315,15 @@ class Names:
         self.followed: defaultdict[str, set[str]] = defaultdict(set)
         self.pending: defaultdict[str, set[str]] = defaultdict(set)
         self.units: set[str] = set()
-        self.known: dict[tuple[Base, str], bool] = {}
+        self.direct: dict[tuple[str, str], bool] = {}
+        self.led: dict[tuple[str, str], bool] = {}
+        self.given: dict[tuple[str, str], bool] = {}
+        self.held: dict[tuple[str, str], bool] = {}
+        self.bodies: dict[tuple[str, str], Body] = {}
         self.tests: set[str] = set()
         for path, text in tree.items():
             self.homes[_called(path)].add(path)
-            for word in _words(text):
+            for word in words(text):
                 self.named[word].add(path)
 
     def follow(self, path: str, names: set[str] | frozenset[str]) -> None:
@@ -262,11 +332,31 @@ class Names:
             self.pending[path] |= fresh
 
     def touch(self, path: str, statement: Statement) -> None:
-        if statement.binds:
+        """Follow the names a statement can change. One that binds none, such as a call, can change what it mentions in
+        its own file, through the functions and classes there too, and every name of the modules it mentions."""
+        if statement.binds or path not in self.tree:
             self.follow(path, statement.binds)
             return
-        for home in {path}.union(*(self.homes[word] for word in statement.words)) & self.tree.keys():
-            self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
+        module = read(self.tree[path])
+        self.follow(path, self.mentioned(module, statement.words))
+        for word in statement.words:
+            target = self.full(module.imported.get(word, ANYWHERE), path)
+            homes = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())} - {path}
+            for home in homes:
+                if self.same(target, home) if target else self.imports(path, home):
+                    self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
+
+    @staticmethod
+    def mentioned(module: Module, given: frozenset[str]) -> set[str]:
+        names = set[str]().union(*(found.binds for found in module.statements))
+        bodies: defaultdict[str, set[str]] = defaultdict(set)
+        for unit, found in module.functions.items():
+            bodies[unit.split(".")[0]] |= found.words
+        seen, fresh = set[str](), names & given
+        while fresh:
+            seen |= fresh
+            fresh = (names & set[str]().union(*(bodies[name] for name in fresh))) - seen
+        return seen
 
     def users(self, path: str, names: set[str]) -> dict[str, set[str]]:
         """Return the files that can use one of the names, each with the words that say so."""
@@ -275,56 +365,148 @@ class Names:
         whole &= set[str]().union(*(self.named[name] for name in ANY_NAME))
         found = dict.fromkeys(near & set[str]().union(*(self.named[name] for name in names)), names)
         found.update(dict.fromkeys(whole, names | ANY_NAME))
+        found = {user: used for user, used in found.items() if self.obtains(user, path)}
         found.update(dict.fromkeys({path} & self.tree.keys(), names))
         return found
 
-    def stands(self, base: Base, origin: str) -> bool:
-        """Whether a base can stand for a file of the tree or for something in it."""
-        if (known := self.known.get((base, origin))) is None:
-            if not isinstance(base, str):
-                known = _called(origin) in base
-            elif base == FIXTURE:
-                known = origin.startswith("tests/")
-            elif base == ANYWHERE or base.split(".")[0] not in TREES:
-                known = base == ANYWHERE or base.split(".")[0] in self.homes
-            else:
-                dotted = origin.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-                same = f"{dotted}.".startswith(f"{base}.") or f"{base}.".startswith(f"{dotted}.")
-                known = same or self.passes_on(base.split("."))
-            self.known[base, origin] = known
-        return known
+    def full(self, base: str, path: str) -> str:
+        """The dotted name behind a relative one of a file."""
+        name = base.lstrip(".")
+        if name == base:
+            return base
+        parts = PurePosixPath(path).parent.parts
+        return ".".join([*parts[: len(parts) - (len(base) - len(name)) + 1], *([name] if name else [])])
 
-    def passes_on(self, parts: list[str]) -> bool:
-        """Whether a dotted name can lead out of the file it starts in: unless that file is the whole name or defines
-        its next part as a function, and does not answer for names it lacks."""
+    def same(self, base: str, origin: str) -> bool:
+        """Whether a dotted name is a file, a folder around it or something in it."""
+        if base.split(".")[0] not in TREES:
+            return base.split(".")[0] == _called(origin)
+        return f"{_dotted(origin)}.".startswith(f"{base}.") or f"{base}.".startswith(f"{_dotted(origin)}.")
+
+    def around(self, base: str, origin: str) -> bool:
+        """Whether a dotted name is a whole file or a folder around it."""
+        return base == _called(origin) or f"{_dotted(origin)}.".startswith(f"{base}.")
+
+    def home(self, target: str) -> tuple[str, str]:
+        """The file a dotted name starts in, empty when none does, and the name looked up in it."""
+        parts = target.split(".")
         for end in range(len(parts), 0, -1):
             stem = "/".join(parts[:end])
-            for home in {f"{stem}.py", f"{stem}/__init__.py"} & self.tree.keys():
-                held = read(self.tree[home])
-                replaced = any({"modules", "__name__"} <= found.words for found in held.statements)
-                if replaced or "__getattr__" in held.functions:
-                    return True
-                kinds = {found.kind for found in held.statements if end < len(parts) and parts[end] in found.binds}
-                return end < len(parts) and kinds != {"function"}
-        return True
+            for path in (f"{stem}.py", f"{stem}/__init__.py", *(sorted(self.homes.get(stem, ())) if end == 1 else ())):
+                if path in self.tree:
+                    return path, parts[end] if end < len(parts) else ""
+        return "", ""
 
-    def use(self, path: str, words: dict[str, set[str]]) -> None:
+    def imports(self, path: str, origin: str) -> bool:
+        """Whether a file names another one's module itself: by an import, by its path or by a computed import."""
+        if (known := self.direct.get((path, origin))) is None:
+            text, called = self.tree[path], _called(origin)
+            folder = PurePosixPath(origin.removesuffix("/__init__.py")).parent.name
+            known = self.direct[path, origin] = (
+                any(self.same(self.full(target, path), origin) for found in taken(text).values() for target in found)
+                or re.search(rf"\b{re.escape(folder)}[./]{re.escape(called)}\b", text) is not None
+                or (called in words(text) and COMPUTED.search(text) is not None)
+            )
+        return known
+
+    def obtains(self, path: str, origin: str) -> bool:
+        """Whether a file can hold another one's module, told without parsing it: it names that module itself, or takes
+        in something of a file that does."""
+        return self.imports(path, origin) or any(
+            self.leads(self.full(target, path), origin) for found in taken(self.tree[path]).values() for target in found
+        )
+
+    def leads(self, target: str, origin: str) -> bool:
+        if (known := self.led.get((target, origin))) is None:
+            self.led[target, origin] = False
+            path, name = self.home(target)
+            known = self.led[target, origin] = bool(path) and (
+                self.imports(path, origin)
+                or any(self.leads(self.full(further, path), origin) for further in taken(self.tree[path]).get(name, ()))
+            )
+        return known
+
+    def stands(self, base: Base, path: str, origin: str) -> bool:
+        """Whether a base a file looks something up on can be another one's module."""
+        if not isinstance(base, str):
+            return _called(origin) in base
+        if base == ANYWHERE:
+            return self.holds(path, origin)
+        target = self.full(base, path)
+        return self.same(target, origin) or self.gives(target, origin)
+
+    def gives(self, target: str, origin: str) -> bool:
+        """Whether a dotted name of another file can be the module of a third one."""
+        if (known := self.given.get((target, origin))) is None:
+            self.given[target, origin] = False
+            path, name = self.home(target)
+            known = self.given[target, origin] = bool(path) and self.hands_on(path, name, origin)
+        return known
+
+    def hands_on(self, path: str, name: str, origin: str) -> bool:
+        """Whether a file imports another one's module under a name, hands it around in what it binds to the name, or
+        answers for names it lacks."""
+        module, text = read(self.tree[path]), self.tree[path]
+        if module.starred or "__getattr__" in module.functions or "sys.modules[__name__]" in text:
+            return self.imports(path, origin)
+        if not name:
+            return False
+        if further := module.imported.get(name):
+            target = self.full(further, path)
+            return self.around(target, origin) or self.gives(target, origin)
+        bodies = [found.body for found in module.statements if name in found.binds]
+        bodies += [self.body(path, unit) for unit in module.functions if unit.split(".")[0] == name]
+        return any(self.around(self.full(target, path), origin) for found in bodies for target in found.loose) or (
+            COMPUTED.search(text) is not None and _called(origin) in words(text)
+        )
+
+    def holds(self, path: str, origin: str) -> bool:
+        """Whether something a file looks a name up on out of sight can be another one's module: it hands that module
+        around, computes an import, or takes in something of a file that gives it."""
+        if (known := self.held.get((path, origin))) is None:
+            text = self.tree[path]
+            targets = {self.full(target, path) for found in taken(text).values() for target in found}
+            known = self.held[path, origin] = (
+                any(self.around(self.full(target, path), origin) for target in read(text).loose)
+                or (_called(origin) in words(text) and COMPUTED.search(text) is not None)
+                or any(self.gives(target, origin) or self.returns(target, origin) for target in targets)
+            )
+        return known
+
+    def returns(self, target: str, origin: str) -> bool:
+        """Whether a whole module hands another one around, so that a call of it can return that one."""
+        path, name = self.home(target)
+        loose = read(self.tree[path]).loose if path and not name else ()
+        return any(self.around(self.full(found, path), origin) for found in loose)
+
+    def body(self, path: str, unit: str) -> Body:
+        if (path, unit) not in self.bodies:
+            module = read(self.tree[path])
+            self.bodies[path, unit] = body(module.functions[unit], module.imported)
+        return self.bodies[path, unit]
+
+    def use(self, path: str, given: dict[str, set[str]]) -> None:
         """Follow the words a file uses, each set under the file its names belong to."""
         module, in_tests = read(self.tree[path]), path.startswith("tests/")
-        own = set[str]().union(*(found for origin, found in words.items() if origin == path or module.starred))
+        own = set[str]().union(*(found for origin, found in given.items() if origin == path or module.starred))
+        away: defaultdict[str, list[str]] = defaultdict(list)
+        for origin, names in given.items():
+            for word in names if origin != path else ():
+                away[word].append(origin)
         if module.starred:
             self.follow(path, own - ANY_NAME)
 
-        def uses(found: Statement | Function) -> bool:
-            return not own.isdisjoint(found.words) or any(
-                word in names and origin != path and self.stands(base, origin)
-                for word, base in found.reach
-                for origin, names in words.items()
-            )
+        def uses(found: Statement | Function, unit: str = "") -> bool:
+            if not own.isdisjoint(found.words):
+                return True
+            if found.words.isdisjoint(away):
+                return False
+            reach = self.body(path, unit).reach if isinstance(found, Function) else found.body.reach
+            return any(self.stands(base, path, origin) for word, base in reach for origin in away.get(word, ()))
 
-        own.update(*(found.binds for found in module.statements if found.kind == "import" and uses(found)))
+        own.update(*(found.binds for found in module.statements if found.imports and uses(found)))
         statements = [found for found in module.statements if uses(found)]
-        functions = {name for name, found in module.functions.items() if uses(found)}
+        functions = {name for name, found in module.functions.items() if uses(found, name)}
         self.units.update(f"{path}::{name}" for name in functions)
         if in_tests:
             self.follow(path, {name.split(".")[0] for name in functions}.union(*(found.binds for found in statements)))
@@ -346,10 +528,10 @@ class Names:
             pending, self.pending = self.pending, defaultdict(set)
             wanted: defaultdict[str, dict[str, set[str]]] = defaultdict(dict)
             for path, names in pending.items():
-                for user, words in self.users(path, names).items():
-                    wanted[user][path] = words
-            for user, words in wanted.items():
-                self.use(user, words)
+                for user, used in self.users(path, names).items():
+                    wanted[user][path] = used
+            for user, given in wanted.items():
+                self.use(user, given)
 
 
 def readers(
