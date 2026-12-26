@@ -1,0 +1,11 @@
+{
+  "id": "lab-preparation-parts-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-preparation-parts-timed",
+  "behaviour": "A mutation preparation beside the pass of the CI lab scheduler that takes ten seconds or more prints one line with its seconds and the seconds and calls of each part, those of its child processes included, also when it fails; a quicker one prints none.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over scripts.ci_lab.mutation_build.Builds beside the pass, and scripts.ci_lab.pass_times",
+  "tests": [
+    "tests/ci_lab/test_mutation_build.py::test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children",
+    "tests/ci_lab/test_mutation_build.py::test_a_preparation_that_fails_still_names_its_seconds"
+  ]
+}

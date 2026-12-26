@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import expand_mutation, mutation_build, scheduler
+from scripts.ci_lab import expand_mutation, mutation_build, pass_times, scheduler
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchPending
 from scripts.ci_lab.objects import LocalObjects
@@ -397,6 +397,64 @@ def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_
     assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".walk"]
     assert kept[1] == kept[0]
     assert len(kept[2]) == 3
+
+
+@pytest.mark.feature("lab-preparation-parts-line")
+@pytest.mark.usefixtures("staticless")
+def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(pass_times, "SLOW_S", 0.0)
+    monkeypatch.setattr(pass_times, "NAMED_S", 0.0)
+    suite, heads = _walking_heads(tmp_path)
+    expander = _building(tmp_path, suite, "beside", mutation_build.Builds(beside=True, walks=tmp_path / "walks"))
+    with pytest.raises(mutation_build.Preparing):
+        expander.expand(heads[0])
+    _settled(expander.builds)
+    [line] = capsys.readouterr().out.splitlines()
+    title, _, parts = line.partition(": ")
+    assert re.fullmatch(rf"preparation of {heads[0].head} took \d+\.\d s", title)
+    named = [re.fullmatch(r"(.+) \d+\.\d s in \d+", part) for part in parts.split(", ")]
+    assert None not in named
+    assert {found[1] for found in named if found} == {
+        "checkout",
+        "changed child",
+        "manifest search",
+        "mutants child",
+        "manifest parse",
+        "file contents",
+        "fingerprints",
+        "covering",
+        "unlisted tests",
+        "mutant units",
+        "stats child",
+        "stats inputs",
+        "closures",
+        "stats keys",
+        "every module",
+        "tree hashes",
+        "kept walk",
+        "module facts",
+        "walk saved",
+        "checkout removed",
+    }
+
+
+@pytest.mark.feature("lab-preparation-parts-line")
+def test_a_preparation_that_fails_still_names_its_seconds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seconds = iter([0.0, 10.0, 50.0, 60.0])
+    monkeypatch.setattr(pass_times, "clock", lambda: next(seconds))
+    builds = mutation_build.Builds(beside=True)
+
+    def broken() -> mutation_build.Gates:
+        with pass_times.part("checkout"):
+            raise RuntimeError("no checkout")
+
+    _begin(builds, _asked(), broken)
+    _settled(builds)
+    assert capsys.readouterr().out == f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1\n"
 
 
 @pytest.mark.feature("lab-scheduler-kept-module-walk")
