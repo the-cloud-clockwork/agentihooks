@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_github_staging.py::test_two_threads_writing_one_cache_entry_each_move_their_own_body",
     "tests/swarm/test_github_staging.py::test_two_threads_holding_the_backoff_each_move_their_own_record",
-    "tests/swarm/test_github_staging.py::test_a_failed_move_leaves_no_staging_file"
+    "tests/swarm/test_github_staging.py::test_a_failed_move_leaves_no_staging_file",
+    "tests/swarm/test_github_staging_check.py::test_the_registered_check_fails_once_a_staging_file_is_shared_or_left"
   ]
 }
