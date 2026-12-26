@@ -595,6 +595,14 @@ test('never reads the jobs of a newer first attempt run still queued', async () 
   assert.equal(f.outputs.superseded, undefined);
 });
 
+test('a newer gate run whose first attempt ran no job is no green grade', async () => {
+  const f = batchFixture({ marker: { conclusion: 'skipped' },
+    candidate: { status: 'completed', conclusion: 'skipped', run_attempt: 1 } });
+  await promote(f);
+  assert.equal(f.outputs.graded, f.context.sha);
+  assert.equal(f.outputs.superseded, undefined);
+});
+
 test('still reads a queued rerun that keeps its finished readiness job', async () => {
   const f = batchFixture({ candidate: { status: 'queued', run_attempt: 2 } });
   await promote(f);
