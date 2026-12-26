@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from scripts import dep_manifest
+from scripts.feature_checks import manifest_parts_merged
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -14,7 +15,8 @@ CHECK = "manifest-parts-merged"
 
 @pytest.mark.feature("manifest-shard-parts")
 def test_the_parts_check_passes_and_prints_nothing(capsys: pytest.CaptureFixture[str]) -> None:
-    assert fresh_proof.CHECKS[CHECK]()
+    assert fresh_proof.CHECKS[CHECK] is manifest_parts_merged.whole_or_none
+    assert manifest_parts_merged.whole_or_none()
     assert capsys.readouterr() == ("", "")
 
 
