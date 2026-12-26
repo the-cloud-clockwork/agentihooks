@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-replayed-reply-never-lost",
   "behaviour": "A reply queued while the message store is away reaches its reader or its sender is told that it did not. A reply that landed in the store of the reader's hive before the answer was lost is known as delivered on replay and closes its question. One whose message or reader the store does not know is tried again at most once a minute, ten times, and meanwhile holds no other record and no live send. Given up, its text goes to the reader its record names as a plain message, else the sender gets one message with the reason and the lost text. A reply the inbox channel queues names the sender of the item it showed.",
-  "seam": "scripts.inbox.outbox.flush, scripts.inbox.cli.main reply and scripts.inbox.channel.answer over the store double",
+  "seam": "scripts.inbox.outbox.flush, scripts.inbox.cli.main reply and scripts.inbox.channel.answer over the store double, and fresh_proof.CHECKS",
   "tests": [
     "tests/inbox/test_outbox_missing.py::test_a_reply_that_landed_on_the_readers_hive_before_the_answer_was_lost_is_known_as_delivered",
     "tests/inbox/test_outbox_missing.py::test_a_reply_waits_for_its_message_while_the_store_comes_back_and_holds_nobody",
@@ -12,9 +12,13 @@
     "tests/inbox/test_outbox_missing.py::test_the_sender_of_a_reply_given_up_is_told_once_what_was_lost_when_no_reader_can_be_reached",
     "tests/inbox/test_outbox_missing.py::test_a_reply_to_a_reader_the_store_does_not_know_waits_until_it_does",
     "tests/inbox/test_outbox_missing.py::test_a_reply_refused_by_a_rule_is_set_aside_at_once_and_its_sender_told",
+    "tests/inbox/test_outbox_missing.py::test_a_reply_that_landed_is_never_called_lost_though_its_message_was_closed_by_another",
     "tests/inbox/test_outbox_missing.py::test_a_reply_that_keeps_failing_unexpectedly_tells_its_sender_when_it_is_set_aside",
     "tests/inbox/test_outbox_missing.py::test_a_store_lost_while_the_sender_is_told_keeps_the_reply_for_the_next_replay",
     "tests/inbox/test_outbox_missing.py::test_an_error_while_the_sender_is_told_holds_no_other_record",
-    "tests/inbox/test_outbox_missing.py::test_a_reply_the_channel_queues_names_the_sender_of_the_item_it_showed"
+    "tests/inbox/test_outbox_missing.py::test_a_reply_the_channel_queues_names_the_sender_of_the_item_it_showed",
+    "tests/inbox/test_queued_reply_check.py::test_the_registered_check_passes_on_the_replay_as_it_is",
+    "tests/inbox/test_queued_reply_check.py::test_the_check_fails_once_a_landed_reply_is_looked_for_in_one_store_alone",
+    "tests/inbox/test_queued_reply_check.py::test_the_check_fails_once_a_lost_reply_reaches_neither_end"
   ]
 }

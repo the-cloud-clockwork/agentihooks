@@ -54,6 +54,7 @@ class Pushed:
     times: list[int] = field(default_factory=list)
     listed: set[str] = field(default_factory=set)
     listed_at: int = 0
+    senders: dict[str, str] = field(default_factory=dict)
 
 
 def launch_args(root: str = ROOT, python: str = "", *, active: bool = True) -> list[str]:
@@ -121,7 +122,10 @@ def backlog(waiting: list[Item], now: int) -> dict[str, Any]:
     return {"method": METHOD, "params": {"content": content, "meta": meta}}
 
 
-def answer(store: InboxStore, me: str, item_id: str, text: str) -> str:
+def answer(store: InboxStore, me: str, item_id: str, text: str, to: str = "") -> str:
+    """Answer an item; to is its sender where the session was shown it, who still gets a queued answer as a plain
+    message once the item itself is gone."""
+
     def reply(live: InboxStore, entry: dict[str, Any]) -> dict[str, Any]:
         refuse_replaced(live, me)
         check_answer(live, item_id, live.get(item_id).sender, text, me)
@@ -130,7 +134,8 @@ def answer(store: InboxStore, me: str, item_id: str, text: str) -> str:
 
     try:
         outbox.flush(store)
-        found = outbox.submit(store, outbox.record("reply", me, {"id": item_id, "text": text, "fyi": False}), reply)
+        args = {"id": item_id, "text": text, "fyi": False} | ({"to": to} if to else {})
+        found = outbox.submit(store, outbox.record("reply", me, args), reply)
     except InboxError as exc:
         return f"not sent: {exc}"
     if found.get("state") == "queued":
@@ -220,6 +225,7 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
                 store.requeue(unsent.id, me, UNSHOWN)
             raise
         pushed.shown.add(item.id)
+        pushed.senders[item.id] = item.sender
         pushed.held.add(item.id)
         if not from_operator(item):
             pushed.times.append(now)
@@ -250,10 +256,12 @@ async def _push(
     write: Any,
     ready: "anyio.Event",
     feed: SeatFeed | None = None,
+    pushed: Pushed | None = None,
 ) -> None:
     import anyio
 
-    pubsub, delay, pushed, beat = None, RETRY_FIRST_S, Pushed(), -math.inf
+    pubsub, delay, beat = None, RETRY_FIRST_S, -math.inf
+    pushed = pushed or Pushed()
     try:
         _log(f"push loop for {me} waiting for the tools list")
         await ready.wait()
@@ -334,7 +342,7 @@ async def run(
     from mcp.server.lowlevel import Server
     from mcp.server.runner import serve_loop
 
-    ready = anyio.Event()
+    ready, pushed = anyio.Event(), Pushed()
 
     async def list_tools(context: object, params: object) -> types.ListToolsResult:
         ready.set()
@@ -345,7 +353,7 @@ async def run(
         if store is None:
             text = "not sent: Redis is unavailable; retry once it returns"
         else:
-            text = answer(store, me, sent["item_id"], sent["text"])
+            text = answer(store, me, sent["item_id"], sent["text"], pushed.senders.get(sent["item_id"], ""))
         return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
 
     server = Server(NAME, instructions=_instructions(me), on_list_tools=list_tools, on_call_tool=call_tool)
@@ -360,7 +368,7 @@ async def run(
                 _log(f"inbox connect failed for {me}; retrying in {delay:g}s\n{traceback.format_exc()}")
                 await anyio.sleep(delay)
                 delay = min(delay * 2, 30.0)
-        await _push(store, me, write, ready, feed if feed is not None else _feed(store, me))
+        await _push(store, me, write, ready, feed if feed is not None else _feed(store, me), pushed)
 
     options = server.create_initialization_options(experimental_capabilities={"claude/channel": {}})
     async with anyio.create_task_group() as group:

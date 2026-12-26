@@ -9936,11 +9936,18 @@ response was lost.
 | `AGENTIHOOKS_INBOX_OUTBOX_MAX_BYTES` | 1048576 bytes (1 MiB) | Refuse an operation that would exceed the limit, with an error; retain everything already queued. |
 | `AGENTIHOOKS_INBOX_OUTBOX_WARN_BYTES` | 786432 bytes (768 KiB) | Warn when the queued bytes reach this threshold. |
 | `AGENTIHOOKS_INBOX_OUTBOX_MAX_ATTEMPTS` | 3 | Set aside a record after this many replays that fail with an unexpected error. |
+| `AGENTIHOOKS_INBOX_OUTBOX_MISSING_TRIES` | 10 | Give a reply up after this many tries, at least a minute apart, that do not find its message or its reader. |
 
 Corrupt records and operations refused during replay are preserved in `inbox-outbox/inbox-outbox.skipped.jsonl`, with
 the reason reported; later valid records can continue. A record whose replay fails with an unexpected error
 stops its lane and is retried on the next replay; its failures are counted in `inbox-outbox/inbox-outbox.attempts.json`,
 and at the attempt limit it is set aside the same way so the records behind it replay.
+
+A reply whose message or reader the store does not know waits, since the store may only just be back. Its tries are
+counted in `inbox-outbox/inbox-outbox.missing.json`, and meanwhile it holds no other record and new operations go
+straight to the store. When it is given up, its text goes as a plain message to the reader its record names, which a
+reply of the inbox channel does. Otherwise its sender gets one message from `swarm` with the reason and the text, as
+for every reply that is set aside. A reply that already landed, also on another hive, counts as delivered.
 `agentihooks swarm <id> status` prints the queued, retrying and set aside counts while any is nonzero, and
 `status --json` carries them under `outbox`. Inspect and resolve those refusals rather than
 treating them as delivered. The outbox depends on the local disk surviving and having space, and its limit
