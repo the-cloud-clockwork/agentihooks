@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from hooks import config
 from hooks.connectors import brain, discovery, lifecycle
@@ -28,23 +28,25 @@ def _installed(stack: ExitStack, root: Path) -> None:
     """The installed code with a home that names a stand-in brain connector, and every file it keeps under *root*."""
     (root / "doctrine").mkdir()
     (root / "doctrine" / "index.json").write_text(json.dumps({"docs": [], "connectors": {brain.NAME: {"every": 1}}}))
-    speaker = SimpleNamespace(every=1, refresh=lambda _event: [Block(TEXT)])
-    stack.enter_context(patch.dict(os.environ, SWARM))
-    for target, name, value in (
+    speaker = SimpleNamespace(every=1, refresh=Mock(return_value=[Block(TEXT)]))
+    replaced: tuple[tuple[object, str, object], ...] = (
         (config, "AGENTIHOOKS_HOME", root),
         (config, "BRAIN_URL", "https://brain.invalid"),
-        (discovery, "load", lambda _name: speaker),
-        (doctrine_triggers, "session_home", lambda: root),
-        (project_cache, "namespace", lambda: SCOPE),
-        (consultation, "runtime_namespace", lambda: SCOPE),
-        (task_context, "binding", lambda *_: BOUND),
-    ):
+        (discovery, "load", Mock(return_value=speaker)),
+        (doctrine_triggers, "session_home", Mock(return_value=root)),
+        (project_cache, "namespace", Mock(return_value=SCOPE)),
+        (consultation, "runtime_namespace", Mock(return_value=SCOPE)),
+        (task_context, "binding", Mock(return_value=BOUND)),
+    )
+    stack.enter_context(patch.dict(os.environ, SWARM))
+    for target, name, value in replaced:
         stack.enter_context(patch.object(target, name, value))
 
 
 def _records(root: Path) -> list[dict[str, Any]]:
     grant = Grant(SESSION, SCOPE.brain, frozenset({SCOPE.project}))
-    return consultation.Metrics(root / "brain" / "consultation.sqlite3", SCOPE).events(grant)
+    metrics: Any = consultation.Metrics(root / "brain" / "consultation.sqlite3", SCOPE)
+    return metrics.events(grant)
 
 
 def counted() -> bool:
