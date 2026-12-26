@@ -20,7 +20,7 @@ DAY_S = 24 * HOUR_S
 NEAR, FAR = 1, 2
 SERVICE_PATH = "/usr/local/bin:/usr/bin:/bin"
 SERVER, COMMAND = "probe-browser", "probe-browser.exe"
-TOKEN, VALUE = "PROBE_BROWSER_TOKEN", "value-of-the-probe"
+NEEDED, VALUE = "PROBE_BROWSER_TOKEN", "value-of-the-probe"
 
 
 def _bundle(folder: Path) -> None:
@@ -29,7 +29,7 @@ def _bundle(folder: Path) -> None:
     (profile / ".claude").mkdir(parents=True)
     rows = {f"probe{number}@example.com": SERVER for number in (NEAR, FAR)}
     (profile / "login-browsers.json").write_text(json.dumps(rows))
-    entry: dict[str, object] = {"command": COMMAND, "args": [], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
+    entry: dict[str, object] = {"command": COMMAND, "args": [], "env": {"EXTENSION_TOKEN": f"${{{NEEDED}}}"}}
     (profile / ".claude" / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry}}))
 
 
@@ -80,7 +80,7 @@ def started() -> bool:
         windows.mkdir()
         (windows / COMMAND).write_text("#!/bin/sh\n")
         (windows / COMMAND).chmod(0o755)
-        (home / ".profile").write_text(f"export {TOKEN}={VALUE}\n")
+        (home / ".profile").write_text(f"export {NEEDED}={VALUE}\n")
         _bundle(home / "bundle")
         with (
             patch.dict(os.environ, {"HOME": folder, "PATH": SERVICE_PATH}, clear=True),
@@ -103,7 +103,7 @@ def started() -> bool:
             (home / ".profile").unlink()
             gone = hour(NOW + DAY_S)
         said = log.getvalue()
-    lacking = [line for line in said.splitlines() if line.endswith(f"{TOKEN}, {COMMAND}")]
+    lacking = [line for line in said.splitlines() if line.endswith(f"{NEEDED}, {COMMAND}")]
     named = [number for number in ends if any(f"slot {number} " in line for line in lacking)]
     started = (early, due, again, refused, gone) == ([], [NEAR], [], [FAR], [])
     return started and quiet and named == [NEAR, FAR] and len(lacking) == len(ends) and VALUE not in said
