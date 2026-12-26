@@ -187,7 +187,7 @@ class StoreClient:
         self.on_records()
         return Lock(self, name, timeout, blocking_timeout)
 
-    def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> "StorePipeline":
+    def pipeline(self, transaction: bool = True) -> "StorePipeline":
         return StorePipeline(self, transaction)
 
     def transaction(self, func: Callable[[Any], Any], *watches: str, **options: Any) -> Any:
@@ -316,7 +316,7 @@ class StorePipeline:
             return self.client.store.transact([call])[0]
         return getattr(self.client, call[0])(*call[1], **call[2])
 
-    def execute(self, raise_on_error: bool = True) -> list[Any]:
+    def execute(self) -> list[Any]:
         try:
             if not self.calls and not self._started:
                 return []

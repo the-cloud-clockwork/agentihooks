@@ -245,7 +245,7 @@ class PipelineDouble(NeverSent, StorePipeline):
             self._double.see(*wire(call))
         return super()._add(call)
 
-    def execute(self, raise_on_error: bool = True) -> list[Any]:
+    def execute(self) -> list[Any]:
         """A published message is seen once the step is stored, when the client publishes it."""
         sent = [wire(call) for call in self.calls if call[0] != "publish"]
         if sent and (self.transaction or self.explicit):
@@ -257,7 +257,7 @@ class PipelineDouble(NeverSent, StorePipeline):
         except BaseException:
             self.reset()
             raise
-        return super().execute(raise_on_error)
+        return super().execute()
 
 
 class StoreDouble(NeverSent, StoreClient, Any):
@@ -285,7 +285,7 @@ class StoreDouble(NeverSent, StoreClient, Any):
         self.see(*wire(call))
         return super()._one(call)
 
-    def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> PipelineDouble:
+    def pipeline(self, transaction: bool = True) -> PipelineDouble:
         return PipelineDouble(self, transaction)
 
     def keys(self, pattern: str = "*") -> list[str]:
