@@ -2692,7 +2692,7 @@ the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ..
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
-keying the tests; `test batches` names the cut into units. A slow pass that a store error ends prints this
+keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow pass that a store error ends prints this
 line too, before the line of the error.
 
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s on
@@ -2736,7 +2736,10 @@ large unit, the end of the list, another image, a stale worker or the name of th
    out its window the pass also lists the refs that carry it ahead (`reach.Reach`), on two threads beside the pass,
    since one listing takes 2 to 3.5 seconds. Those threads fetch nothing into the mirror the pass uses. A yes answers for five minutes (`reach.FRESH_S`), a listing that still runs
    holds the head for the next pass, and a no, a failure or an older answer is checked again in the pass, as is a hotfix
-   head, so a head is only turned away on a check of its own pass. A pass looks at up to
+   head, so a head is only turned away on a check of its own pass. Those checks share one listing of a repository
+   (`ref_listing.shared`), the head of `dev` included: the pass takes in its pushes first, so that listing is never
+   older than the push of a head it judges, and a head pushed later is judged by the next pass. A refused listing, or
+   one that names no ref, is not kept and turns no head away. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, a release gate head or the promotion pull request into
@@ -3473,7 +3476,8 @@ merge `refs/pull/*/merge` GitHub builds and replaces, so a worker's lease API bu
 graded commit reaches a node, and so a
 worker cannot fetch a commit no such ref reaches, such as the head of an ejected merge group whose
 `gh-readonly-queue` branch is gone. Before the scheduler expands a released head it asks
-`MirrorExpander.reachable`, which lists those refs with `git ls-remote` and accepts the head when a
+`MirrorExpander.reachable`, which lists those refs with `git ls-remote`, once for all heads a pass
+releases, and accepts the head when a
 ref names it or when the dev branch head, fetched into the scheduler's mirror, descends from it. It
 never fetches the head itself, since GitHub may no longer serve it. Any non-zero exit of the
 ancestor check reads as not reachable, including the exit 128 git gives for a head the scheduler's

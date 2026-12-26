@@ -70,6 +70,7 @@ from scripts.ci_lab import (
     pass_times,
     reach,
     reconciliation,
+    ref_listing,
     refused_posts,
     release_gate,
     removed_steps,
@@ -183,6 +184,7 @@ TREES = f"{PREFIX}tree:"
 ORIGINS = f"{PREFIX}origins"
 RECONCILED = f"{PREFIX}reconciled:"
 MERGE_GROUPS = "refs/heads/gh-readonly-queue/*"
+CARRYING = ("refs/heads/*", "refs/pull/*/head")
 GROUPS_TIMEOUT_S = 30.0
 FETCH_TIMEOUT_S = 60.0
 NEUTRAL = "neutral"
@@ -1285,6 +1287,7 @@ class Scheduler:
         return origin is not None and origin["head"] != request.head
 
     @pass_times.step("release")
+    @ref_listing.shared()
     def _release(self, now_ms: int) -> list[str]:
         """Look at up to `LOOKED_AT_PER_PASS` held heads whose quiet window ended, except one a pause of its class
         holds: the most urgent class first and the longest waiting first within a class. A head still quiet or paused
@@ -2208,16 +2211,19 @@ class MirrorExpander:
     @pass_times.step("dev_head")
     def _dev_head(self, repo: str, mirror: Mirror, branch: str = DEV) -> str:
         """Return the head of the repository's dev branch, or of the branch named, as the remote lists it, fetched into
-        the mirror; git fails when the remote lists no such branch."""
-        listing = subprocess.run(
-            ["git", "ls-remote", "--exit-code", repo, f"refs/heads/{branch}"],
-            env=mirror.environ,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=GROUPS_TIMEOUT_S,
-        )
-        head = listing.stdout.split()[0]
+        the mirror; git fails when the remote lists no such branch. A release step reads it from the refs it listed."""
+        ref = f"refs/heads/{branch}"
+        head = self._carrying(repo).get(ref) if ref_listing.sharing() else None
+        if head is None:
+            listing = subprocess.run(
+                ["git", "ls-remote", "--exit-code", repo, ref],
+                env=mirror.environ,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=GROUPS_TIMEOUT_S,
+            )
+            head = listing.stdout.split()[0]
         mirror.fetch(head)
         return head
 
@@ -2249,7 +2255,19 @@ class MirrorExpander:
     def carried(self, repo: str, head: str) -> bool:
         """Return whether a branch or pull request head ref of the repository names the head, as the remote lists them
         within GROUPS_TIMEOUT_S. It leaves the mirror alone, so it may run beside a pass that fetches into it."""
-        return head in self._listed(repo, "refs/heads/*", "refs/pull/*/head")
+        return head in self._carrying(repo).values()
+
+    def _carrying(self, repo: str) -> Mapping[str, str]:
+        """Return the head of every branch and pull request head ref by its name, listed once for all heads a release
+        step starts. A listing that names no ref fails like one git refuses, since it says nothing about a head."""
+
+        def read() -> dict[str, str]:
+            refs = self._refs(repo, *CARRYING)
+            if not refs:
+                raise subprocess.CalledProcessError(2, ["git", "ls-remote", repo, *CARRYING], stderr="no ref listed")
+            return refs
+
+        return ref_listing.once(repo, read)
 
     def branches(self, repo: str) -> frozenset[str]:
         """Return the head of every branch the repository lists; git fails when it cannot list them within
@@ -2258,11 +2276,16 @@ class MirrorExpander:
 
     def _listed(self, repo: str, *refs: str) -> frozenset[str]:
         """Return the head of every ref the repository lists under the patterns, within GROUPS_TIMEOUT_S."""
+        return frozenset(self._refs(repo, *refs).values())
+
+    @pass_times.step("listing")
+    def _refs(self, repo: str, *refs: str) -> dict[str, str]:
+        """Return the head of every ref the repository lists under the patterns by its name."""
         argv = ["git", "ls-remote", repo, *refs]
         listing = subprocess.run(
             argv, env=self._environment(repo), capture_output=True, text=True, check=True, timeout=GROUPS_TIMEOUT_S
         )
-        return frozenset(line.split()[0] for line in listing.stdout.splitlines())
+        return {name: head for head, name in map(str.split, listing.stdout.splitlines())}
 
     @pass_times.step("reachable")
     def reachable(self, repo: str, head: str) -> bool:
