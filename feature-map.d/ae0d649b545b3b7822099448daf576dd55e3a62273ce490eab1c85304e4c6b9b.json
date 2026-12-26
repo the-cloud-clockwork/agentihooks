@@ -12,6 +12,7 @@
     "tests/connectors/test_brain_counted.py::test_codex_adds_no_second_record_after_a_tool",
     "tests/connectors/test_brain_counted.py::test_only_a_brain_connector_that_is_on_and_loads_is_counted",
     "tests/connectors/test_brain_counted.py::test_a_count_that_fails_costs_neither_the_text_nor_the_hook",
-    "tests/connectors/test_brain_counted.py::test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter"
+    "tests/connectors/test_brain_counted.py::test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter",
+    "tests/connectors/test_brain_counted_check.py::test_the_registered_check_fails_once_a_delivery_is_not_one_record_or_the_feed_has_no_age"
   ]
 }
