@@ -36,15 +36,16 @@ CONDITION = re.compile(
     r"(?:mcp__agentihooks(?:__|\.)|mcp_agentihooks_|)(?:condition_list|condition_show|condition_set|condition_clear)"
 )
 CANARY_EXIT = ast.dump(ast.parse("sys.exit(main(sys.argv[2]))").body[0])
-EXIT_ECHO = re.compile(r""" *; *echo +(["']?)[\w =:.-]*\$\?\1 *\Z""")
+EXIT_ECHO = re.compile(r"""; *echo (?: *(["'])[\w =:.-]*\$\?\1|[\w =:.-]*\$\?) *\Z""")
 SHELL_META = "$`<>(){}|;&\n"
 NAME_SAFE = "._-"
 LITERAL = re.compile(r"""(?:[A-Za-z0-9_@%+=:,./-]| |'[^']*'|"'")*""")
 EXEC_FIELD = r'\s*"?(?:cmd"?\s*:\s*"(?:[^"\\]|\\.)*"|(?:max_output_tokens|yield_time_ms)"?\s*:\s*\d+)\s*'
-EXEC_CALL = rf"(?:await\s+)?tools\.exec_command\(\s*\{{{EXEC_FIELD}(?:,{EXEC_FIELD})*,?\s*\}}\s*\)"
+EXEC_CALL = rf"(?:await\s+)?tools\.exec_command\(\s*\{{{EXEC_FIELD}(?:,{EXEC_FIELD})*(?:,\s*)?\}}\s*\)"
 EXEC_PROGRAM = re.compile(
     r"(?:[ \t]*// @exec:[^\r\n\u2028\u2029]*\r?\n)?"
-    rf"\s*(?:(?:const\s+\w+\s*=\s*)?{EXEC_CALL}\s*;?(?:\s*text\(\w+\)\s*;?)?|text\(\s*{EXEC_CALL}\s*\)\s*;?)\s*"
+    rf"\s*(?:(?:const\s+\w+\s*=\s*)?{EXEC_CALL}\s*(?:;\s*)?(?:text\(\w+\)\s*(?:;\s*)?)?"
+    rf"|text\(\s*{EXEC_CALL}\s*\)\s*(?:;\s*)?)"
 )
 
 
