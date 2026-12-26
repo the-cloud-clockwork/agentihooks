@@ -395,7 +395,9 @@ test merely to meet a time target.
 |---|---|
 | Candidate test file changed since the manifest, a defined test has no recorded id, a test has no recorded units, or a line manifest lacks that test's line context | Keep that whole candidate test file |
 | A changed function has no recorded unit | Keep candidate files whole for that source path |
-| Manifest has no commit, a shared test helper or conftest changed, dependency inputs or the unit test workflow changed, or a Python module outside the measured roots changed | Disable narrowing; retain candidate files |
+| Manifest has no commit | Disable narrowing; retain candidate files |
+| A shared test helper or a conftest below the root one changed | Keep whole the test files it reaches inside `tests/` |
+| Dependency inputs, a job that collects tests, the root conftest or a Python module outside the measured roots changed | With line contexts narrowing goes on and only the tests that opened the changed file are added. An older manifest without `lines` disables narrowing |
 | Inserted or deleted source cannot map directly | Include tests reaching the affected recorded functions; added or removed modules use their recorded units |
 | Import-time source changes or replaced lines outside a function that change the module shape | Include tests reaching recorded units in that module. Edits that leave the shape unchanged keep line selection; see [Class body edits outside a function](#class-body-edits-outside-a-function) |
 | Changed data file was opened by a recorded test, as one of its `files` or a file in its `outside` list | Retain that test as a covering candidate |

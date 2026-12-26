@@ -58,6 +58,7 @@ COLLECTING_JOBS = {
     TEST_WORKFLOW: ("unit", "unit-selected"),
     ".github/workflows/proofs.yml": ("gate-mutation-stats",),
 }
+SHARED_BY_EVERY_TEST = {"tests/conftest.py", "tests/__init__.py"}
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
 
@@ -172,21 +173,28 @@ def recorded_tests(root: Path, manifest: dict, path: str, lines: set[int]) -> se
 
 
 def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[str]] | None:
+    """Return the test files, units and paths that changed since the record, or nothing when it cannot narrow.
+
+    A record with the lines of each test narrows past a changed shared input; an older one does not.
+    """
     if manifest.get("commit") is None:
         return None
+    by_line = "lines" in manifest
     tests, units, paths = set(), set(), set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
         if path.startswith(".github/workflows/"):
-            if workflow_changed(root, manifest, path):
+            if not by_line and workflow_changed(root, manifest, path):
                 return None
             paths.add(path)
         elif path.startswith("tests/") and path.endswith(".py"):
-            reached = helper_tests(root, path)
+            reached = helper_tests(root, path, by_line)
             if reached is None:
                 return None
             tests.update(reached)
         elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
-            return None
+            if not by_line:
+                return None
+            paths.add(path)
         elif path.endswith(".py"):
             units.update(affected_units(manifest["units"], [(path, old, new)]))
         else:
@@ -227,10 +235,16 @@ def collection_changed(old: str | None, new: str | None, jobs: tuple[str, ...]) 
         return True
 
 
-def helper_tests(root: Path, path: str) -> set[str] | None:
+def helper_tests(root: Path, path: str, by_line: bool = False) -> set[str] | None:
+    """Return the test files a changed file under tests reaches, or nothing when it reaches code outside tests.
+
+    With by_line the walk stays inside tests and passes by the files every test loads.
+    """
     importers = _importers(root)
     reached = [path]
     for current in reached:
+        if by_line and (current in SHARED_BY_EVERY_TEST or not current.startswith("tests/")):
+            continue
         module = current.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
         keys = {module, current}
         if Path(current).name in ("conftest.py", "__init__.py"):
@@ -241,7 +255,7 @@ def helper_tests(root: Path, path: str) -> set[str] | None:
             found = set()
         found.update(name for key in keys for name in importers.get(key, ()))
         reached.extend(sorted(found.difference(reached)))
-    if any(not found.startswith("tests/") for found in reached):
+    if not by_line and any(not found.startswith("tests/") for found in reached):
         return None
     return {found for found in reached if Path(found).name.startswith("test_")}
 
