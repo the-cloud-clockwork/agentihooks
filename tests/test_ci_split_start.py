@@ -25,9 +25,12 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _changed(repo: Path, path: str) -> tuple[str, str]:
-    """A repository whose second commit changes the path, with both commits."""
+    """A repository with a Tests workflow whose second commit changes the path, with both commits."""
     _git(repo, "init", "-q")
     commits: list[str] = []
+    workflow = repo / ".github/workflows/test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(yaml.safe_dump({"jobs": LIVE}))
     for text in ("a = 1\n", "a = 2\n"):
         file = repo / path
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -50,7 +53,15 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
     return (out / "output").read_text(), [endpoint for endpoint in requests if endpoint.endswith("/zip")]
 
 
-GLOBAL = [".github/new-file.json", ".github/coverage/combine.sh", ".github/workflows/test.yml", "pyproject.toml"]
+UPLOAD = ".github/actions/upload/action.yml"
+LIVE: dict[str, Any] = {
+    "unit": {"needs": ["select"]},
+    "split": {},
+    "select": {"steps": [{"uses": "./.github/actions/upload"}]},
+    "collect": {},
+    "lint": {},
+}
+GLOBAL = [UPLOAD, ".github/test-requirements.lock", ".github/workflows/test.yml", "pyproject.toml"]
 GLOBAL += [".test_durations", "setup.py"]
 OTHER_WORKFLOW = ".github/workflows/pages.yml"
 
@@ -73,7 +84,18 @@ def test_a_changed_global_input_ends_the_plan_before_the_record_is_downloaded(
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
 @pytest.mark.parametrize(
-    "path", ["docs/a.md", "scripts/a.py", "tests/test_b.py", ".github/workflows/pages.yml", ".github/CODEOWNERS"]
+    "path",
+    [
+        "docs/a.md",
+        "scripts/a.py",
+        "tests/test_b.py",
+        ".semgrep-incidents/a.py",
+        ".github/workflows/pages.yml",
+        ".github/CODEOWNERS",
+        ".github/new-file.json",
+        ".github/coverage/combine.sh",
+        ".github/actions/protected-job/action.yml",
+    ],
 )
 def test_a_change_that_names_alone_cannot_call_global_still_reads_the_record(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
@@ -114,9 +136,6 @@ def test_the_early_answer_never_calls_global_what_the_record_would_not(tmp_path:
     changed = dep_manifest.changes(tmp_path, base, head)
     _, cause = dep_manifest.invalidated({**_record(base), "version": version}, changed)
     assert dep_manifest.global_change(tmp_path, base, head) == (None if path == OTHER_WORKFLOW else cause)
-
-
-LIVE: dict[str, Any] = {"unit": {"needs": ["select"]}, "split": {}, "select": {}, "collect": {}, "lint": {}}
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")

@@ -1129,7 +1129,8 @@ LISTS = {"tests/test_jobs.py::test_lists"}
 def test_a_github_file_no_unit_job_executes_reruns_its_readers_and_reuses_the_rest(
     path: str, old: str | None, new: str | None, expected: set[str]
 ) -> None:
-    assert dep_manifest.invalidated(_github_record(), [(path, old, new)]) == (expected, None)
+    changed = dep_manifest.Changes([(path, old, new)], frozenset({".github/scripts/pypi-retry.sh"}))
+    assert dep_manifest.invalidated(_github_record(), changed) == (expected, None)
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
@@ -1144,8 +1145,8 @@ def test_an_older_record_keeps_every_github_file_global(version: int | None) -> 
 @pytest.mark.parametrize(
     "path",
     [
+        ".github/CODEOWNERS",
         ".github/new-file.json",
-        ".github/CODEOWNERS.bak",
         ".github/jobs/chaos/chaos/run.py",
         ".github/test-requirements.lock",
         ".github/coverage/coverage.ini",
@@ -1153,33 +1154,212 @@ def test_an_older_record_keeps_every_github_file_global(version: int | None) -> 
         ".test_durations",
     ],
 )
-def test_any_other_github_file_still_runs_every_test(path: str) -> None:
+def test_a_github_file_with_no_workflow_to_judge_it_runs_every_test(path: str) -> None:
     record = _github_record()
     assert dep_manifest.invalidated(record, [(path, "a", "b")]) == (set(record["tests"]), path)
 
 
+UNIT_WORKFLOW = """
+jobs:
+  unit:
+    needs: select
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            /.github/
+      - uses: ./.github/actions/setup
+      - run: bash .github/scripts/retry.sh -- uv pip install --constraint .github/pins.txt
+  unit-selected:
+    steps:
+      - run: bash scripts/ci/start.sh
+      - run: cat .github/data/*.json
+  split: {uses: ./.github/workflows/split.yml}
+  collect: {}
+  select:
+    steps:
+      - uses: ./grader/.github/actions/upload
+      - run: gh api trees --jq '.tree[] | select(.path == ".github") | .sha'
+  protect:
+    steps: [{uses: ./.github/actions/protected-job}, {run: ls .github}]
+"""
+COMPOSITE = "runs:\n  using: composite\n  steps:\n"
+UNIT_TREE = {
+    ".github/workflows/test.yml": UNIT_WORKFLOW,
+    ".github/workflows/split.yml": "jobs: {split: {steps: [{run: bash .github/scripts/split.sh}]}}\n",
+    ".github/actions/setup/action.yml": COMPOSITE
+    + '    - uses: ./.github/actions/nested\n    - run: bash "$GITHUB_ACTION_PATH/find.sh"\n',
+    ".github/actions/setup/find.sh": "echo found\n",
+    ".github/actions/setup/other.sh": "echo no job runs this\n",
+    ".github/actions/nested/action.yaml": COMPOSITE + '    - run: bash "$GITHUB_ACTION_PATH/$NAME"\n',
+    ".github/actions/nested/any.sh": "echo any\n",
+    ".github/actions/upload/action.yml": COMPOSITE + "    - run: echo up\n",
+    ".github/actions/protected-job/action.yml": COMPOSITE + "    - run: echo protected\n",
+    ".github/scripts/retry.sh": '# unlike .github/scripts/comment.sh\nbash "$(dirname "$0")/inner.sh"\n',
+    ".github/scripts/inner.sh": "echo inner\n",
+    ".github/scripts/split.sh": "echo split\n",
+    ".github/scripts/outer.sh": "echo outer\n",
+    ".github/scripts/comment.sh": "echo comment\n",
+    ".github/data/a.json": "{}\n",
+    ".github/pins.txt": "a==1\n",
+    ".github/coverage/combine.sh": "echo combine\n",
+    ".github/test-requirements.lock": "a==1\n",
+    "scripts/ci/start.sh": "bash .github/scripts/outer.sh\n",
+}
+
+
+def _github_changes(
+    root: Path, changed: dict[str, str | None], tree: dict[str, str] = UNIT_TREE
+) -> "dep_manifest.Changes":
+    def commit(files: dict[str, str | None]) -> None:
+        for name, text in files.items():
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text) if text is not None else file.unlink()
+        identity = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        for command in (["add", "-A"], ["commit", "-qm", "c"]):
+            subprocess.run(["git", "-C", str(root), *identity, *command], check=True, capture_output=True)
+
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    commit({**tree})
+    commit(changed)
+    return dep_manifest.changes(root, "HEAD^1", "HEAD")
+
+
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
-def test_the_unit_jobs_reach_no_file_called_unexecuted() -> None:
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/actions/protected-job/action.yml",
+        ".github/actions/setup/other.sh",
+        ".github/scripts/comment.sh",
+        ".github/coverage/combine.sh",
+        ".github/CODEOWNERS",
+        ".github/new-file.json",
+    ],
+)
+def test_a_github_file_the_unit_jobs_never_use_reuses_the_tests_that_never_read_it(tmp_path: Path, path: str) -> None:
+    tree = {**UNIT_TREE, path: UNIT_TREE.get(path, "a\n")}
+    changed = _github_changes(tmp_path, {path: tree[path] + "# changed\n"}, tree)
+    assert dep_manifest.invalidated(_github_record(), changed) == (
+        STARTS | (OWNERS if path == ".github/CODEOWNERS" else set[str]()),
+        None,
+    )
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(
+    "path",
+    [
+        ".github/actions/setup/action.yml",
+        ".github/actions/setup/find.sh",
+        ".github/actions/nested/action.yaml",
+        ".github/actions/nested/any.sh",
+        ".github/actions/upload/action.yml",
+        ".github/workflows/split.yml",
+        ".github/scripts/retry.sh",
+        ".github/scripts/inner.sh",
+        ".github/scripts/split.sh",
+        ".github/scripts/outer.sh",
+        ".github/data/a.json",
+        ".github/pins.txt",
+        ".github/test-requirements.lock",
+    ],
+)
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_github_file_a_unit_job_uses_runs_every_test(tmp_path: Path, path: str, gone: bool) -> None:
+    changed = _github_changes(tmp_path, {path: None if gone else UNIT_TREE[path] + "\n"})
+    record = _github_record()
+    assert dep_manifest.invalidated(record, changed) == (set(record["tests"]), path)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_a_github_file_the_unit_jobs_start_or_stop_using_runs_every_test(tmp_path: Path) -> None:
+    action, started = ".github/actions/setup/action.yml", ".github/coverage/combine.sh"
+    text = UNIT_TREE[action] + "    - run: bash .github/coverage/combine.sh\n"
+    changed = _github_changes(tmp_path, {action: text, started: "echo other\n"})
+    assert changed.executed is not None
+    assert {action, started} <= changed.executed
+    assert ".github/actions/setup/other.sh" not in changed.executed
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        (".github/workflows/test.yml", "jobs: [broken]\n"),
+        (".github/workflows/test.yml", "jobs: {unit: {}}\n"),
+        (".github/workflows/test.yml", "jobs: {unit: {steps: [{run: ls .github}]}, split: {}}\n"),
+        (".github/workflows/test.yml", "jobs: {unit: {steps: [{run: 'cat .github/*'}]}, split: {}}\n"),
+        (".github/workflows/test.yml", "jobs: {unit: {steps: [{run: 'bash .github/$X'}]}, split: {}}\n"),
+        (".github/actions/setup/action.yml", "runs: [\n"),
+        (".github/scripts/retry.sh", 'bash "$(dirname "$0")/../coverage/combine.sh"\n'),
+    ],
+)
+def test_a_use_that_cannot_be_decided_runs_every_test(tmp_path: Path, path: str, text: str) -> None:
+    unused = ".github/actions/protected-job/action.yml"
+    changed = _github_changes(tmp_path, {unused: "runs: {}\n"}, {**UNIT_TREE, path: text})
+    assert changed.executed is None
+    record = _github_record()
+    assert dep_manifest.invalidated(record, changed) == (set(record["tests"]), unused)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_action(tmp_path: Path) -> None:
+    tree = {
+        file.relative_to(ROOT).as_posix(): file.read_text()
+        for file in (ROOT / ".github").rglob("*")
+        if file.is_file() and "__pycache__" not in file.parts
+    }
+    unused = ".github/actions/protected-job/action.yml"
+    changed = _github_changes(tmp_path, {unused: tree[unused] + "# changed\n"}, tree)
+    assert changed.executed is not None
+    assert {
+        ".github/actions/setup-uv/action.yml",
+        ".github/actions/retry-upload/settle.py",
+        ".github/actions/browser-cache/verify.sh",
+        ".github/coverage/coverage.ini",
+        ".github/coverage/flatten.py",
+        ".github/scripts/pypi-retry.sh",
+        ".github/test-excludes.txt",
+    } <= changed.executed
+    assert not changed.executed & {unused, ".github/coverage/combine.sh", ".github/scripts/promote.cjs"}
+    assert dep_manifest.invalidated(_github_record(), changed) == (STARTS, None)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_python_the_unit_jobs_run_names_no_github_file_the_walk_leaves_out() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    pending, producers = ["unit", "unit-selected", "split", "collect"], set[str]()
-    while pending:
-        name = pending.pop()
-        if name not in producers:
-            producers.add(name)
-            needs = jobs[name].get("needs", [])
-            pending.extend([needs] if isinstance(needs, str) else needs)
-    texts, reached = [json.dumps(jobs[name]) for name in producers], set[str]()
-    while texts:
-        for found in re.findall(r"\.github/[\w./-]+", texts.pop()):
-            path = ROOT / found
-            files = [path] if path.is_file() else [file for file in path.glob("*") if file.is_file()]
-            for file in files:
-                relative = file.relative_to(ROOT).as_posix()
-                if relative not in reached and not relative.startswith(".github/workflows/"):
-                    reached.add(relative)
-                    texts.append(file.read_text())
-    assert ".github/actions/setup-uv/action.yml" in reached
-    assert {path for path in reached if path.startswith(dep_manifest.UNEXECUTED)} == set()
+    text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs)])
+    named = {f"{name.replace('.', '/')}.py" for name in re.findall(r"-m ((?:scripts|tests)[\w.]*\w)", text)}
+    named |= set(re.findall(r"(?<![\w./-])(?:scripts|tests)/[\w/]+\.py", text))
+    found: set[str] = set()
+    for path in named - {"scripts/dep_manifest.py"}:
+        for item in ast.walk(ast.parse((ROOT / path).read_text())):
+            if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                found.update(re.findall(r"^\.github/[\w./-]+$", item.value))
+    assert "scripts/ci_select.py" in named
+    compared = {".github/runner-classes.json"}
+    assert {path for path in found if not path.startswith(".github/workflows/")} - dep_manifest.GLOBAL_FILES == compared
+
+
+EXAMPLE = ".semgrep-incidents/slot-restore.py"
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+@pytest.mark.parametrize(("old", "new"), [("a = 1\n", "a = 2\n"), (None, "a = 1\n"), ("a = 1\n", None)])
+def test_a_changed_semgrep_example_reruns_its_readers_and_the_marked_tests_only(
+    old: str | None, new: str | None
+) -> None:
+    record = _github_record()
+    record["tests"]["tests/test_rules.py::test_reads"] = {"units": [], "files": [EXAMPLE], "escapes": False}
+    record["tests"]["tests/test_rules.py::test_cached"] = {"units": [], "files": [], "escapes": False}
+    rules = {"tests/test_rules.py::test_reads", "tests/test_rules.py::test_cached"}
+    assert dep_manifest.invalidated(record, [(EXAMPLE, old, new)]) == (rules | STARTS, None)
+    other = EXAMPLE.replace("slot", "other")
+    assert dep_manifest.invalidated(record, [(other, "a = 1\n", "a = 2\n")]) == (STARTS, None)
+    record["version"] = 1
+    assert dep_manifest.invalidated(record, [(EXAMPLE, old, new)]) == (set(record["tests"]), EXAMPLE)
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")

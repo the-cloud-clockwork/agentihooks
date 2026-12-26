@@ -19,7 +19,7 @@ def test_the_registered_check_sees_the_record_outlive_a_changed_owners_file() ->
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_registered_check_fails_once_every_github_file_voids_the_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(dep_manifest, "UNEXECUTED", ())
+    monkeypatch.setattr(dep_manifest, "global_input", lambda *_: True)
     assert not gate_record_kept.kept()
 
 
@@ -27,5 +27,5 @@ def test_the_registered_check_fails_once_every_github_file_voids_the_record(monk
 def test_the_registered_check_fails_once_an_installed_file_no_longer_voids_the_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(dep_manifest, "UNEXECUTED", (".github/",))
+    monkeypatch.setattr(dep_manifest, "global_input", lambda *_: False)
     assert not gate_record_kept.kept()
