@@ -173,7 +173,7 @@ def test_the_scheduler_prepares_an_agent_branch_without_parsing_its_manifest_in_
         file = fixtures.packed_file(fixtures.SUITE_MANIFEST, suite.base)
         source = scheduler.StoredManifests(
             LocalObjects(tmp_path / "empty"),
-            lambda _slug, _commit: file,
+            lambda _slug, commits: (commits[0], file),
             search=lambda _slug, commits: (commits[0], file),
         )
         expected = _expander(_folder(tmp_path / "fetched"), scheduler.StoredManifests(source.objects, source.fetch))

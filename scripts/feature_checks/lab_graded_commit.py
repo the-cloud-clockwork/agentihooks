@@ -51,13 +51,15 @@ def _fetched() -> bool:
 
     def answer(path: str) -> dict[str, Any]:
         if "/artifacts?" in path:
-            return {"artifacts": [{"id": 9, "expired": False}]}
-        return {"workflow_runs": [] if "head_sha=" in path else [RUN]}
+            source = {"id": RUN["id"], "head_sha": TIP, "head_branch": "dev"}
+            source |= {"repository_id": 1, "head_repository_id": 1}
+            return {"artifacts": [{"id": 9, "expired": False, "workflow_run": source}]}
+        return {"workflow_runs": [RUN]}
 
     github: Any = MagicMock()
     github.json.side_effect = answer
     github.archive.return_value = archive.getvalue()
-    return manifests.fetch(github, PICKED) == packed
+    return manifests.nearest(github, [TIP, PICKED]) == (PICKED, packed)
 
 
 def event(name: str) -> Any:
