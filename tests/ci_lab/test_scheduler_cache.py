@@ -59,7 +59,7 @@ def startup_environments(
 
 
 def _packs(store: Path) -> set[Path]:
-    return set(store.glob("objects/pack/*.pack"))
+    return set(store.glob("objects/pack/pack-*.pack"))
 
 
 def test_the_pack_search_skips_a_temporary_pack_and_sees_a_second_finished_one(tmp_path: Path) -> None:
@@ -369,8 +369,11 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
 def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
-    policy: dict[str, str], origin: tuple[Path, str, str]
+    policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "maintenance.auto")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
     repo, _base, head = origin
     held: list[bool] = []
 
