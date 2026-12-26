@@ -1,0 +1,21 @@
+{
+  "id": "seat-cron-text-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3090",
+  "behaviour": "A session gets the whole text of a seat cron once. While the text is unchanged and the session confirmed it, each later firing arrives as one line with the cron's name, that it is due now, and the agentihooks msg read command that prints the whole text. A compaction, a changed text and a new session bring the whole text again, as does a whole text the session never confirmed or a store that does not answer. The stored item keeps its whole text, and mail of agents and of the operator is never shortened.",
+  "seam": "scripts.inbox.cron_text.shown, scripts.inbox.cron_text.forget, hooks.context.inbox_delivery.pending_context, scripts.inbox.channel._deliver, scripts.inbox.codex.Pump, hooks.hook_manager.on_pre_compact",
+  "tests": [
+    "tests/inbox/test_cron_text.py::test_the_first_firing_is_whole_and_each_later_one_is_one_line_with_the_command_for_the_text",
+    "tests/inbox/test_cron_text.py::test_a_changed_text_is_whole_once_and_the_other_crons_keep_their_line",
+    "tests/inbox/test_cron_text.py::test_a_new_occupant_gets_the_whole_text_first",
+    "tests/inbox/test_cron_text.py::test_a_compaction_brings_the_whole_text_once_more",
+    "tests/inbox/test_cron_text.py::test_a_whole_text_the_session_never_confirmed_is_whole_again",
+    "tests/inbox/test_cron_text.py::test_mail_of_agents_and_of_the_operator_and_a_short_cron_text_are_never_shortened",
+    "tests/inbox/test_cron_text.py::test_a_store_that_fails_on_the_record_gives_the_text_whole",
+    "tests/inbox/test_cron_text.py::test_the_channel_pushes_the_line_for_a_repeated_firing",
+    "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_sees_a_whole_text_then_its_line",
+    "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_fails_once_every_firing_is_whole",
+    "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_fails_once_a_compaction_keeps_the_line",
+    "tests/inbox/test_codex_pump.py::test_a_repeated_seat_cron_reaches_the_thread_as_one_line"
+  ]
+}
