@@ -601,23 +601,22 @@ def _renew(environ: Mapping[str, str], number: int) -> None:
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
-    """One pass of the machine's keeper over slot ``number``: sync it; while sessions here read it, take a renewal
-    no machine holds; and as its renewer let Claude Code renew a login about to end, then publish it."""
+    """One pass of the machine's keeper over slot ``number``, in use or not: sync it; take a renewal no machine
+    holds; and as its renewer let Claude Code renew the stored login when it is about to end, then publish it."""
     now = time.time() if now is None else now
     found = sync(environ, number)
     bao, target = openbao_kv.from_env(environ), home(number)
     if bao is None or _private(target) is None or found in (FAILED, OTHER, UNREAD):
         return found
-    used = in_use(number)
     record = stored(bao, number)
-    if used and record.get("renewer") != machine() and _silent(stored_grant(record), now):
+    if record.get("renewer") != machine() and _silent(stored_grant(record), now):
         record = renewal(bao, number, now)
         with _locked(root(number)):
             restore(record, target)
     local = _grant(target)
-    wanted = used or kept().get("slot") == number
     due = order(local)[1] <= (now + RENEW_AHEAD_S) * 1000
-    if wanted and due and local.get(RENEWAL) and record.get("renewer") == machine() and not _refused(number, local):
+    held = bool(local.get(RENEWAL)) and local == stored_grant(record) and record.get("renewer") == machine()
+    if due and held and not _refused(number, local):
         _renew(environ, number)
         return sync(environ, number)
     return found
