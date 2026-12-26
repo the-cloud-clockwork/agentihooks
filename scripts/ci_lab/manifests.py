@@ -146,8 +146,11 @@ class Integers(dict[str, int]):
 
 
 def load(data: str | bytes) -> dict[str, Any]:
-    """Return a packed manifest file parsed, every mention of a number sharing one object."""
+    """Return a packed manifest file parsed, every mention of a number sharing one object, without the lines each test
+    ran, which no expansion reads."""
     found: dict[str, Any] = json.loads(data, parse_int=Integers().__getitem__)
+    if "lines" in found:
+        found.update(lines={}, spans=[])
     return found
 
 
@@ -241,8 +244,8 @@ class Search:
 class Background:
     """Manifest searches run off the scheduler pass on at most `workers` threads at once, one per first commit of a
     repository. A call starts the search and raises FetchPending until it finished; a failed search then raises its
-    error once. A search that found a manifest answers every call until `fresh_s` after it started, so no manifest
-    stays in memory longer. One that found none answers until `absent_s` after it started."""
+    error once. A search that found a manifest answers every call until `fresh_s` after it started, with an empty file
+    once `let_go` was told the file is stored. One that found none answers until `absent_s` after it started."""
 
     def __init__(
         self,
@@ -280,6 +283,19 @@ class Background:
             if future.exception() is not None:
                 del self.fetches[key]
         return future.result()
+
+    def let_go(self, slug: str, commit: str) -> None:
+        """Drop the file of every finished search of the repository that found the commit's manifest, now stored; the
+        search still answers the commit."""
+        with self.lock:
+            for key, (started, future) in self.fetches.items():
+                if key[0] != slug or not future.done() or future.exception() is not None:
+                    continue
+                found = future.result()
+                if found is not None and found[0] == commit:
+                    light: Future[tuple[str, bytes] | None] = Future()
+                    light.set_result((commit, b""))
+                    self.fetches[key] = (started, light)
 
     def _searched(self, slug: str, commits: Sequence[str], now: float) -> str:
         """Return the first of the commits whose own search answers: the first commit's while it is kept, else one that

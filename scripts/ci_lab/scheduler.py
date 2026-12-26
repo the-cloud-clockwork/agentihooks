@@ -2098,6 +2098,8 @@ class StoredManifests:
         if found is None:
             return None
         commit, file = found
+        if file is not None and isinstance(self.fetch, Background):
+            self.fetch.let_go(slug, commit)
         base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
         return {**base} if file is not None else noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
 
