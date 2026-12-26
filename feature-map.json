@@ -11147,9 +11147,7 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A worker proof case that must checkpoint gets ten seconds or more, inside the time the proof waits for the container, so a slow runner does not end it incomplete; the late, missing and forced cases keep their short budgets and end incomplete.",
       "seam": "checkpoint_seconds of the swarm node proof's container case against SHUTDOWN_WAIT_SECONDS of the supervision proof",
-      "rules": [
-        "test-wait-bound-under-ten-seconds"
-      ],
+      "rules": ["test-wait-bound-under-ten-seconds"],
       "tests": [
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_checkpoint_has_ten_seconds_inside_the_proof_wait",
         "tests/test_worker_supervision_proof.py::test_a_case_that_must_end_incomplete_keeps_its_short_budget"
@@ -11161,9 +11159,7 @@
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
       "behaviour": "A throwaway kind cluster of the chart proofs or the startup stages measurement that does not start is deleted and started once more; a second failure fails the job.",
       "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh, kind-published.sh and the measure job of startup-stages.yml",
-      "rules": [
-        "kind-cluster-start-without-second-attempt"
-      ],
+      "rules": ["kind-cluster-start-without-second-attempt"],
       "tests": [
         "tests/test_ci_runtime_pulls.py::test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more",
         "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull",
