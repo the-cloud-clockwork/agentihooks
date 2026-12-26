@@ -2,6 +2,11 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const promote = require('../../../.github/scripts/promote.cjs');
 
+const LAB_APP = 5243008;
+
+const labCheck = (fields = {}) => ({ id: 950, name: 'Gate — Required', app: { id: LAB_APP }, status: 'completed',
+  conclusion: 'success', html_url: 'https://github.com/owner/repo/runs/950', ...fields });
+
 const pageSize = per_page => Math.min(per_page ?? 30, 100);
 
 const servedPage = (items, { page = 1, per_page }) => {
@@ -32,6 +37,7 @@ function fixture(options = {}) {
     { id: 900, name: 'promote / promote', status: 'in_progress', conclusion: null,
       url: jobs[0].check_run_url, details_url: `${runUrl}/job/71` },
   ];
+  const lab = [labCheck()];
   const statuses = [];
   const pages = [];
   const grades = [];
@@ -45,7 +51,8 @@ function fixture(options = {}) {
       listWorkflowRuns: async args => ({ data: { workflow_runs: servedPage([], args) } }),
       listJobsForWorkflowRun: async args => ({ data: { jobs: servedPage(jobs, args) } }),
     },
-    checks: { listForRef: async args => ({ data: { check_runs: servedPage(checks, args) } }) },
+    checks: { listForRef: async args => ({ data: { check_runs: servedPage(args.ref === 'snapshot' ?
+      lab.filter(run => !args.app_id || run.app.id === args.app_id) : checks, args) } }) },
     git: {
       getRef: async ({ ref }) => {
         if (ref === 'heads/dev') return { data: { object: { sha: ++reads === 1 ? options.dev || 'graded' : options.moved || 'graded' } } };
@@ -67,7 +74,7 @@ function fixture(options = {}) {
       getCommit: async ({ ref }) => ({ data: ref === context.sha ? commit(context.sha, 'tree') :
         ref === 'main' && options.mainMoves && ++mainReads > 1 ? commit('moved', 'old', `Promote green dev to main (#8)\n\nGraded dev revision: ${options.mainMoves}\n`) :
         ref === 'main' ? commit('main', options.already ? 'tree' : 'old', options.promoted ? `Promote green dev to main (#6)\n\nGraded dev revision: ${options.promoted}\n` : '') : commit('rebased', options.wrongTree ? 'wrong' : 'tree') }),
-      listCommitStatusesForRef: async args => ({ data: servedPage(args.ref === 'snapshot' ? [...grades].reverse() : statuses, args) }),
+      listCommitStatusesForRef: async args => ({ data: servedPage(statuses, args) }),
       compareCommits: async args => { refs.push(['compare', args]); return { data: { status: options.orders?.[args.base] || options.order || 'ahead' } }; },
     },
     pulls: {
@@ -103,20 +110,78 @@ function fixture(options = {}) {
   github.graphql = async () => ({ repository: { object: { statusCheckRollup: { contexts: {
     nodes: [], pageInfo: { hasNextPage: false, endCursor: null },
   } } } } });
-  return { github, context, core, writes, refs, outputs, jobs, checks, statuses, pages, grades, infos,
+  return { github, context, core, writes, refs, outputs, jobs, checks, lab, statuses, pages, grades, infos,
     now: () => elapsed, sleep: async ms => { elapsed += ms; } };
 }
 
-test('reports the snapshot grade with the promotion app before merging', async () => {
+test('merges on the required gate the lab posted and posts no status of its own', async () => {
   const f = fixture();
-  f.github.rest.pulls.merge = async () => {
-    assert.deepEqual(f.grades.map(grade => grade.state), ['pending', 'success']);
-    return { data: { merged: true, sha: 'rebased' } };
+  await promote(f);
+  assert.equal(f.now(), 0);
+  assert.equal(f.outputs.main, 'rebased');
+  assert.deepEqual(f.grades, []);
+  assert.ok(f.pages.some(args => args.ref === 'snapshot' && args.app_id === LAB_APP));
+});
+
+for (const conclusion of ['failure', 'neutral', 'skipped', 'cancelled', 'timed_out', 'action_required', 'stale']) {
+  test(`the lab gate refuses the promotion at once when it ended ${conclusion}`, async () => {
+    const f = fixture();
+    f.lab[0].conclusion = conclusion;
+    await assert.rejects(promote(f), new RegExp(`The lab ended Gate — Required ${conclusion} on the snapshot: https://github.com/owner/repo/runs/950$`));
+    assert.equal(f.now(), 0);
+    assert.equal(f.outputs.main, undefined);
+    assert.deepEqual(f.grades, []);
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+  });
+}
+
+test('the lab gate holds the promotion while it still runs', async () => {
+  const f = fixture();
+  Object.assign(f.lab[0], { status: 'in_progress', conclusion: null });
+  const sleep = f.sleep;
+  f.sleep = async ms => {
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+    await sleep(ms);
+    if (f.now() >= 15000) Object.assign(f.lab[0], { status: 'completed', conclusion: 'success' });
   };
   await promote(f);
-  assert.ok(f.grades.every(grade => grade.sha === 'snapshot' && grade.context === 'Gate — Required' &&
-    grade.target_url === 'https://github.com/owner/repo/actions/runs/42'));
+  assert.equal(f.now(), 15000);
+  assert.equal(f.outputs.main, 'rebased');
 });
+
+for (const [name, lab] of [
+  ['the lab posted nothing', []],
+  ['another App posted that name', [labCheck({ app: { id: 15368 } })]],
+  ['the lab posted only another gate', [labCheck({ name: 'lab/lint' })]],
+  ['the shadow grade still runs', [labCheck({ name: 'lab-shadow/required', status: 'in_progress', conclusion: null })]],
+]) {
+  test(`the lab gate is never assumed: ${name}`, async () => {
+    const f = fixture();
+    f.lab.splice(0, 1, ...lab);
+    await assert.rejects(promote(f), /did not become mergeable within thirty minutes/);
+    assert.equal(f.now(), 1800000);
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+  });
+}
+
+for (const conclusion of ['success', 'failure']) {
+  test(`the lab gate is missing for good once the snapshot only got a shadow grade ending ${conclusion}`, async () => {
+    const f = fixture();
+    f.lab.splice(0, 1, labCheck({ name: 'lab-shadow/required', conclusion }));
+    await assert.rejects(promote(f), /The lab graded the snapshot without Gate — Required, its shadow grade ended/);
+    assert.equal(f.now(), 0);
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+  });
+}
+
+for (const [older, newer, merges] of [['failure', 'success', true], ['success', 'failure', false]]) {
+  test(`the lab gate reads its newest check run: ${older} then ${newer}`, async () => {
+    const f = fixture();
+    f.lab.splice(0, 1, labCheck({ id: 951, conclusion: newer }), labCheck({ id: 950, conclusion: older }));
+    await (merges ? promote(f) : assert.rejects(promote(f), /The lab ended Gate — Required failure/));
+    assert.equal(f.outputs.main, merges ? 'rebased' : undefined);
+  });
+}
 
 for (const status of ['queued', 'waiting', 'pending', 'in_progress']) {
   test(`a noncompleted triggering promote job merges on its first poll: ${status}`, async () => {
@@ -125,7 +190,6 @@ for (const status of ['queued', 'waiting', 'pending', 'in_progress']) {
     await promote(f);
     assert.equal(f.now(), 0);
     assert.equal(f.outputs.main, 'rebased');
-    assert.equal(f.grades.at(-1).state, 'success');
     assert.equal(f.writes.find(([kind]) => kind === 'merge')[1].sha, 'snapshot');
   });
 }
@@ -205,27 +269,24 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   assert.equal(f.pages.filter(args => args.run_id === 42).length, 2);
 });
 
-test('keeps the snapshot grade pending until the original grade completes', async () => {
+test('holds a green lab gate until the original grade completes', async () => {
   const f = fixture();
   f.jobs[1].status = 'queued';
   const sleep = f.sleep;
   f.sleep = async ms => {
-    assert.equal(f.grades.at(-1).state, 'pending');
     assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
     await sleep(ms);
     if (f.now() >= 15000) f.jobs[1].status = 'completed';
   };
   await promote(f);
   assert.equal(f.now(), 15000);
-  assert.equal(f.grades.at(-1).state, 'success');
+  assert.equal(f.outputs.main, 'rebased');
 });
 
-test('never reports a passing snapshot grade for a failed original grade', async () => {
+test('never merges a green lab gate over a failed original grade', async () => {
   const f = fixture();
   f.jobs[1].conclusion = 'failure';
   await assert.rejects(promote(f));
-  assert.ok(f.grades.length > 0);
-  assert.ok(f.grades.every(grade => grade.state !== 'success'));
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
 
@@ -236,7 +297,6 @@ for (const conclusion of ['failure', 'cancelled', 'timed_out', 'neutral', 'actio
     await assert.rejects(promote(f), new RegExp(`Graded run jobs did not pass: lint ${conclusion}$`));
     assert.equal(f.now(), 0);
     assert.equal(f.outputs.main, undefined);
-    assert.ok(f.grades.every(grade => grade.state !== 'success'));
     assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
   });
 }
@@ -248,26 +308,21 @@ test('fails at once on a red job of its graded run past the first page of jobs',
   await assert.rejects(promote(f), /Graded run jobs did not pass: lint failure$/);
   assert.equal(f.now(), 0);
   assert.equal(f.outputs.main, undefined);
-  assert.ok(f.grades.every(grade => grade.state !== 'success'));
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
 
-test('waits for the reported snapshot grade to appear before merging', async () => {
+test('waits for the lab gate to appear before merging', async () => {
   const f = fixture();
   const paginate = f.github.paginate;
   f.github.paginate = async (method, args) => args.ref === 'snapshot' && f.now() < 15000 ? [] : paginate(method, args);
   await promote(f);
   assert.equal(f.now(), 15000);
-  assert.equal(f.grades.at(-1).state, 'success');
+  assert.equal(f.outputs.main, 'rebased');
 });
 
-test('finds the reported snapshot grade behind a full first page of newer statuses', async () => {
+test('finds the lab gate behind a full first page of other lab checks', async () => {
   const f = fixture();
-  const createCommitStatus = f.github.rest.repos.createCommitStatus;
-  f.github.rest.repos.createCommitStatus = async args => {
-    await createCommitStatus(args);
-    if (args.state === 'success') f.grades.push(...Array.from({ length: 100 }, (_, id) => ({ ...args, context: `newer-${id}` })));
-  };
+  f.lab.unshift(...Array.from({ length: 100 }, (_, id) => labCheck({ id: 1000 + id, name: `lab/gate-${id}` })));
   await promote(f);
   assert.equal(f.now(), 0);
   assert.equal(f.outputs.main, 'rebased');
@@ -749,7 +804,6 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
 });
 
 const BESIDE = ['mutation-start', 'test-summary'];
-const UNGRADED = 'Mutation is not graded here, only in a run of its own.';
 
 for (const [label, job] of [
   ['a red unit shard', { name: 'unit (3.12, 4)', status: 'completed', conclusion: 'failure' }],
@@ -797,15 +851,13 @@ for (const name of BESIDE) {
   }
 }
 
-for (const [label, jobs, said, red, open] of [
-  ['red exempt jobs', [['mutation-start', 'failure'], ['test-summary', 'cancelled']],
-    `Gate — Required passed. Red beside it: mutation-start, test-summary. ${UNGRADED}`, 'mutation-start, test-summary', 'none'],
-  ['an exempt job that still runs', [['mutation-start', null], ['test-summary', 'success']],
-    `Gate — Required passed. Not finished: mutation-start. ${UNGRADED}`, 'none', 'mutation-start'],
-  ['a gate that started its mutation run', [['mutation-start', 'success']], `Gate — Required passed. ${UNGRADED}`, 'none', 'none'],
-  ['a gate that names no mutation job', [], `Gate — Required passed. ${UNGRADED}`, 'none', 'none'],
+for (const [label, jobs, red, open] of [
+  ['red exempt jobs', [['mutation-start', 'failure'], ['test-summary', 'cancelled']], 'mutation-start, test-summary', 'none'],
+  ['an exempt job that still runs', [['mutation-start', null], ['test-summary', 'success']], 'none', 'mutation-start'],
+  ['a gate that started its mutation run', [['mutation-start', 'success']], 'none', 'none'],
+  ['a gate that names no mutation job', [], 'none', 'none'],
 ]) {
-  test(`the status on main and the promotion summary name ${label}`, async () => {
+  test(`the promotion summary names ${label}`, async () => {
     const f = unstableFixture();
     const tables = [];
     const summary = f.core.summary;
@@ -814,20 +866,12 @@ for (const [label, jobs, said, red, open] of [
     jobs.forEach(([name, conclusion], id) => f.jobs.push({ id: 80 + id, run_id: 42, name,
       status: conclusion ? 'completed' : 'in_progress', conclusion }));
     await promote(f);
-    assert.equal(f.grades.at(-1).state, 'success');
-    assert.equal(f.grades.at(-1).description, said);
+    assert.deepEqual(f.grades, []);
     assert.deepEqual(tables.find(([name]) => name === 'Red beside the release')?.[1], red);
     assert.deepEqual(tables.find(([name]) => name === 'Not finished beside the release')?.[1], open);
+    assert.equal(tables.find(([name]) => name === 'Mutation in this gate')?.[1], 'not graded, only in a run of its own');
   });
 }
-
-test('the status on main stays inside the length GitHub takes when every exempt job is red', async () => {
-  const f = unstableFixture();
-  BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
-  await promote(f);
-  assert.ok(f.grades.at(-1).description.length <= 140);
-  assert.match(f.grades.at(-1).description, /Red beside it: mutation-start, test-summary\./);
-});
 
 for (const [name, alter] of [
   ['missing current job', f => { f.jobs.length = 0; }],
@@ -981,7 +1025,6 @@ test('never promotes past a red promotion check', async () => {
   await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure, coverage-baseline failure$/);
   assert.equal(f.now(), 0);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
-  assert.ok(f.grades.every(grade => grade.state !== 'success'));
 });
 
 const CALLED = [{ path: 'the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main', ref: 'refs/heads/main' }];
