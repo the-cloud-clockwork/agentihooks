@@ -11,7 +11,7 @@
 #   wt.sh tmp  [name] [--repo DIR] [--from REF]  # throwaway detached worktree under <repo>/_tmp/; prints the path
 #   wt.sh ls   [--repo DIR | --all]           # branch, dirty, ahead/behind origin/<base>
 #   wt.sh done <name> [--repo DIR] [--force]  # remove a worktree + its local branch, fast-forward the primary checkout to origin/<base>
-#              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch
+#              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch unless its work is on origin/<base>
 #                                             # (<name> may be a _tmp path printed by 'tmp'; those are removed even if dirty)
 #   wt.sh root                                # print the worktree root
 #
@@ -310,7 +310,8 @@ case "${cmd}" in
                 && git -C "${TARGET}" merge-base --is-ancestor HEAD "refs/remotes/origin/${BASE}" \
                 || die "published branch '${HEAD_BR}' is not on origin/${BASE} and has no confirmed merged pull request — worktree kept"
               git -C "${REPO}" merge-base --is-ancestor "${REMOTE_BRANCH%%[[:space:]]*}" "refs/remotes/origin/${BASE}" 2>/dev/null \
-                || { DROP_REMOTE=0; echo "wt: remote branch '${HEAD_BR}' holds commits that are not on origin/${BASE} — kept" >&2; }
+                || { DROP_REMOTE=0; command -v agentihooks >/dev/null 2>&1 \
+                  || echo "wt: remote branch '${HEAD_BR}' holds commits that are not on origin/${BASE} — kept" >&2; }
             fi
             DEFAULT_BR="$(git -C "${REPO}" ls-remote --symref origin HEAD)" \
               || die "cannot read the default branch of origin — worktree kept"
@@ -340,6 +341,9 @@ case "${cmd}" in
     git -C "${REPO}" worktree prune
     rmdir "${WT_DIR}/_tmp" 2>/dev/null || true
     rmdir "${WT_DIR}" 2>/dev/null || true
+    if [[ "${NAME}" != _tmp/* && "${DROP_REMOTE:-0}" -eq 0 && "${HEAD_BR}" != HEAD ]] && command -v agentihooks >/dev/null 2>&1; then
+      agentihooks gc --landed "${REPO}" --branch "${HEAD_BR}" --enforce >&2 || true
+    fi
     PRIMARY_BR="$(git -C "${REPO}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
     if [[ "${PRIMARY_BR}" != "${BASE}" ]]; then
       echo "wt: primary checkout ${REPO} is on '${PRIMARY_BR}', not ${BASE} — local ${BASE} NOT synced" >&2

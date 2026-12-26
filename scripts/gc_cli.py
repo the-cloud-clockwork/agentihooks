@@ -6,6 +6,7 @@ import sys
 import time
 from pathlib import Path
 
+from hooks.lifecycle import landed
 from hooks.lifecycle.act import ActionError
 from hooks.lifecycle.config import load_roots
 from hooks.lifecycle.evict import make_room
@@ -44,6 +45,10 @@ def _parser() -> argparse.ArgumentParser:
     gc.add_argument(
         "--remove-timer", action="store_true", help="Remove the hourly sweep from the agentihooks scheduler"
     )
+    gc.add_argument(
+        "--landed", default="", metavar="REPO", help="Say which --branch names hold only work on dev; --enforce removes"
+    )
+    gc.add_argument("--branch", action="append", default=[], help="A published branch --landed judges; repeatable")
     lease = sub.add_parser("lease", help="Record the calling agent session as owner of a worktree or scratch dir")
     lease.add_argument("path")
     lease.add_argument("--kind", choices=("worktree", "ephemeral", "scratch"), default="worktree")
@@ -163,6 +168,10 @@ def main(argv: list[str]) -> int:
     if args.install_timer or args.remove_timer:
         root = str(Path(__file__).resolve().parents[1])
         print(install_timer(sys.executable, root) if args.install_timer else remove_timer())
+        return 0
+    if args.landed:
+        for name, said in landed.drop(Path(args.landed), args.branch, args.enforce).items():
+            print(f"{name}: {said}")
         return 0
     if args.make_room:
         root = Root("worktrees", str(Path(args.root).expanduser()), "worktrees")

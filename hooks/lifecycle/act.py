@@ -6,6 +6,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from hooks.lifecycle import landed
 from hooks.lifecycle.gitstate import git
 from hooks.lifecycle.lease import admin_dir
 from hooks.lifecycle.model import Finding
@@ -100,6 +101,16 @@ def remove_worktree(path: Path) -> None:
     _drop_branch(primary, branch)
 
 
+def _drop_published(primary: Path, names: list[str]) -> str:
+    """Remove from GitHub the landed branches the removed worktree published, and name them."""
+    try:
+        free = landed.unshared(primary, names) if names else []
+        said = landed.drop(primary, free, act=True) if free else {}
+    except (landed.Unread, OSError, subprocess.SubprocessError):
+        return ""
+    return "".join(f"; {name}: {outcome}" for name, outcome in said.items() if outcome == landed.REMOVED)
+
+
 def archive_file(path: Path) -> None:
     target_dir = path.parent / "archive"
     target_dir.mkdir(exist_ok=True)
@@ -164,10 +175,12 @@ def apply(item: Finding, journal: Journal) -> str:
         note = ""
         if item.action == "snapshot":
             note = _scratch_snapshot(path) if item.disposable else f"pushed {snapshot(path)}; "
+        admin = admin_dir(path)
+        names = landed.published(path) if admin else []
         journal.begin(item.path, "worktree")
         remove_worktree(path)
         journal.end(item.path)
-        return note + "removed"
+        return note + "removed" + (_drop_published(admin.parent.parent.parent, names) if admin else "")
     if item.action == "archive":
         archive_file(path)
         return "archived"
