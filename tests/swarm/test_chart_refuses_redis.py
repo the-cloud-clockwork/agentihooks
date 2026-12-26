@@ -15,7 +15,6 @@ CHECK = "chart-refuses-redis"
 PLAIN = (
     "- name: AGENTIHOOKS_SWARM_STORE\n  value: records\n"
     '- name: AGENTIHOOKS_SWARM_OLD_VOLUME\n  value: "apps/data-swarm-agentihooks-swarm-redis-0"\n'
-    "    resources: [persistentvolumeclaims]\n"
 )
 REFUSED = "Error: redis.url names a Redis, and the chart keeps its keys in NATS: move the keys with release 2.17.1581"
 SERVICE_CHARTS = [
