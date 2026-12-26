@@ -85,7 +85,14 @@ def test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it(tm
 
 
 @pytest.mark.feature("lab-unit-imports-graded-project")
-def test_the_registered_check_tells_the_depth_the_finder_fills() -> None:
+def test_the_registered_check_tells_the_depth_the_finder_fills_whatever_the_session_adds_to_the_module_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "scripts" / "lab").mkdir(parents=True)
+    (tmp_path / "scripts" / "__init__.py").touch()
+    (tmp_path / "scripts" / "lab" / "__init__.py").touch()
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
     assert fresh_proof.CHECKS["lab-finder-as-editable-install"] is lab_finder_depth.as_an_editable_install
     assert lab_finder_depth.as_an_editable_install()
 
