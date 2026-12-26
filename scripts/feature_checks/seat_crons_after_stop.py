@@ -4,6 +4,7 @@ nothing."""
 
 import time
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock, patch
 
 from scripts.scheduler.slots import InboxSlot
@@ -27,7 +28,11 @@ def cancelled() -> bool:
     for slug, on in shared.items():
         commands.add_cron(on, "probe", InboxSlot(f"master@{slug}"), "probe", expression=YEARLY)
         acquire(state, on.name(seat_crons.LOCK), now=time.time() - LEASE_SECONDS)
-    host.change(lambda kept: kept.update({seat_crons.SERVED: dict.fromkeys(STATES, True)}))
+
+    def serves_both(kept: dict[str, Any]) -> None:
+        kept[seat_crons.SERVED] = dict.fromkeys(STATES, True)
+
+    seat_crons._typed(host).change(serves_both)  # pyright: ignore[reportPrivateUsage]
 
     def config(slug: str) -> SimpleNamespace:
         return SimpleNamespace(state=STATES[slug])
