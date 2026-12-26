@@ -104,6 +104,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         starvation_store,
     )
     from tests.swarm.test_lab_start_check import pod
+    from tests.swarm.test_progress_email_any_machine_check import with_due_check
     from tests.swarm.test_progress_email_doc_copy_check import with_doc_copy
     from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
@@ -119,7 +120,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_plain_profile_check import with_plain_profile
     from tests.test_release_tag_newest_check import public as released
 
-    state = with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle")))
+    state = with_due_check(with_doc_copy(with_email_skill(progress_email_bundle(tmp_path / "bundle"))))
     loaded_bundle(tmp_path / "bundle")
     with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
