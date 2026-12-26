@@ -37,9 +37,9 @@ def completes() -> bool:
         folder.mkdir()
         (folder / FILES[0]).write_text("an earlier release placed this\n")
         with (
-            patch.object(openbao_kv, "from_env", lambda environ: bao),
-            patch.object(operator_setup, "place_policy", lambda placement, antoncore: "probe"),
-            patch.object(operator_setup, "alarm", lambda root, environ, message: None),
+            patch.object(openbao_kv, "from_env", return_value=bao),
+            patch.object(operator_setup, "place_policy", return_value="probe"),
+            patch.object(operator_setup, "alarm"),
             redirect_stdout(StringIO()),
             redirect_stderr(StringIO()),
         ):
