@@ -369,7 +369,8 @@ def test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part(
     assert upload["with"]["path"] == "${{ runner.temp }}/dep-part/part.json"
     assert upload["with"]["if-no-files-found"] == "error"
     merge = _step("dep-manifest", "Build the test dependency manifest")
-    assert merge["env"] == {"LEAST": f"${{{{ needs.unit.result == 'success' && '{len(UNIT_JOBS)}' || '1' }}}}"}
+    assert merge["env"]["LEAST"] == f"${{{{ needs.unit.result == 'success' && '{len(UNIT_JOBS)}' || '1' }}}}"
+    assert merge["env"]["GRADED"] == build["env"]["GRADED"]
     assert '--least "$LEAST"' in merge["run"]
 
 
@@ -418,11 +419,12 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
             line = json.dumps({"test": first, "files": [read], "escapes": False})
             (shard / "dep-inputs" / "inputs.jsonl").write_text(line + "\n")
         build = _step("unit", "Build this shard's part of the test dependency manifest")
-        run(build, shard, GRADED="fixture", ENVIRONMENT="py3.12-fixture")
+        run(build, shard, GRADED="fixture", ENVIRONMENT=f"venv-day-{number}")
         part = merged / ".dep-parts" / f"dep-part-3.12-{number}" / "part.json"
         part.parent.mkdir(parents=True)
         part.write_bytes((shard / "runner" / "dep-part" / "part.json").read_bytes())
-    run(_step("dep-manifest", "Build the test dependency manifest"), merged, LEAST="3")
+    merge = _step("dep-manifest", "Build the test dependency manifest")
+    run(merge, merged, LEAST="3", GRADED="fixture", ENVIRONMENT="py3.12-fixture")
     expected = {
         "version": 2,
         "commit": "fixture",
@@ -495,7 +497,8 @@ def test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard(tmp
     whole.write()
     expected = dep_manifest.build(tmp_path / ".coverage", [report for _, report in shards], tmp_path, "abc", "env")
     parts = [dep_manifest.build(database, [report], tmp_path, "abc", "env") for database, report in shards]
-    merged = dep_manifest.merge([dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(p)))) for p in parts])
+    sent = [dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(part)))) for part in parts]
+    merged = dep_manifest.merge(sent, "abc", "env")
     assert merged == expected
     assert list(merged["tests"]) == list(expected["tests"])
     assert parts[0]["units"] != parts[1]["units"] != expected["units"]
@@ -520,13 +523,12 @@ UNREAD = {"t": {"units": [0], "files": [], "escapes": False}}
     [
         ([], 1, "0 of 1 parts of the dependency manifest"),
         ([PART], 2, "1 of 2 parts of the dependency manifest"),
-        ([PART, {**PART, "commit": "other"}], 2, "name different commits or environments"),
-        ([PART, {**PART, "environment": "other"}], 2, "name different commits or environments"),
+        ([PART, {**PART, "commit": "other"}], 2, "names another commit than c"),
         ([{**PART, "tests": UNREAD}], 1, "No part of the dependency manifest holds the input reports of a test"),
         ([{**PART, "tests": {}}], 1, "No part of the dependency manifest holds the input reports of a test"),
-        ([PART, {**PART, "tests": {}}], 2, ""),
+        ([PART, {**PART, "tests": {}, "environment": "next-day"}], 2, ""),
     ],
-    ids=["none", "too-few", "commits", "environments", "no-inputs", "no-tests", "one-shard-reused-every-test"],
+    ids=["none", "too-few", "commits", "no-inputs", "no-tests", "one-shard-reused-every-test"],
 )
 def test_the_merge_command_refuses_parts_that_make_no_whole_record(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], parts: list[dict[str, Any]], least: int, error: str
@@ -536,8 +538,8 @@ def test_the_merge_command_refuses_parts_that_make_no_whole_record(
     for number, part in enumerate(parts):
         (folder / f"{number}.json").write_text(json.dumps(dep_manifest.pack(part)))
     out, packed = tmp_path / "manifest.json", tmp_path / "packed.json"
-    argv = ["merge", "--parts", str(folder), "--least", str(least), "--out", str(out), "--packed", str(packed)]
-    assert dep_manifest.main(argv) == bool(error)
+    argv = ["merge", "--parts", str(folder), "--least", str(least), "--commit", "c", "--environment", "e"]
+    assert dep_manifest.main([*argv, "--out", str(out), "--packed", str(packed)]) == bool(error)
     captured = capsys.readouterr()
     assert error in captured.err and out.exists() == packed.exists() == (not error)
     if not error:
