@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("message-server-one-version")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTION = ".github/actions/nats-server/action.yml"
@@ -21,6 +21,7 @@ def _pinned() -> str:
     return found[0]
 
 
+@pytest.mark.feature("message-server-one-version")
 def test_every_tracked_file_names_the_message_server_version_of_the_server_action() -> None:
     command = ["git", "grep", "-zIoE", NAMED, "--", ".", *RECORDS]
     listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout
@@ -33,11 +34,13 @@ def test_every_tracked_file_names_the_message_server_version_of_the_server_actio
     assert {"compose.yaml", ".github/input-keys.json", "scripts/packaging/pull-runtime-image.sh"} <= set(named)
 
 
+@pytest.mark.feature("message-server-one-version")
 def test_the_bundled_chart_runs_the_message_server_version_of_the_server_action() -> None:
     chart = yaml.safe_load((ROOT / "deploy/helm/agentihooks-swarm/Chart.yaml").read_text(encoding="utf-8"))
     assert [one["version"] for one in chart["dependencies"] if one["name"] == "nats"] == [_pinned()]
 
 
+@pytest.mark.feature("message-server-one-version")
 def test_the_saved_smoke_images_are_keyed_by_the_message_server_version() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text(encoding="utf-8"))
     keys = [
