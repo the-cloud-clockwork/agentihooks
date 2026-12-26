@@ -266,27 +266,93 @@ def test_a_file_that_can_hold_the_module_some_other_way_is_a_user(text: str) -> 
     assert _uses(text, "run", table="from scripts import limits\n\n\ndef first():\n    return limits\n")
 
 
+SHOW = "def show(given):\n    return given.run\n"
+SHOW_HELD = "def show(given):\n    return given.held.run\n"
+BOTH = "from scripts import limits, reader\n\n"
+ONE = "from scripts import limits\n\n"
+
+
+def _shown(hands: str, reader: str, old: str = "run = 4\n") -> bool:
+    """Whether the test that ran show, whose file never imports the changed module, reruns once a file hands it."""
+    tree = {"scripts/limits.py": old, "scripts/reader.py": reader, "tests/hands.py": hands}
+    manifest = _manifest(units=["scripts/reader.py::show", "scripts/reader.py::Port.show"], loading=[])
+    for test in manifest["tests"].values():
+        test["units"] = []
+    manifest["tests"][TESTS["direct"]]["units"] = [0, 1]
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/limits.py", old, old.replace("= 4", "= 40"))]
+    found = dep_names.readers(manifest, changed, tree)
+    assert found <= {TESTS["direct"]}
+    return bool(found)
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 @pytest.mark.parametrize(
-    "hands",
+    ("hands", "reader"),
     [
-        "from scripts import limits, reader\n\nreader.show(limits)\n",
-        "from types import SimpleNamespace\n\nfrom scripts import limits\n\nPORT = SimpleNamespace(held=limits)\n",
-        "try:\n    from scripts import limits as held\nexcept ImportError:\n    held = None\n",
+        (f"{BOTH}reader.show(limits)\n", SHOW),
+        (f"{BOTH}reader.show(given=limits)\n", SHOW),
+        (f"{BOTH}reader.show(*[limits])\n", SHOW),
+        (f"{BOTH}held = limits\nreader.show(held)\n", SHOW),
+        (f"{BOTH}for one in (limits,):\n    reader.show(one)\n", SHOW),
+        (f"{BOTH}\ndef go(one=limits):\n    reader.show(one)\n", SHOW),
+        (f"{BOTH}reader.first(limits)\n", f"def first(one):\n    show(one)\n\n\n{SHOW}"),
+        (f"from functools import partial\n\n{BOTH}GO = partial(reader.show, limits)\n", SHOW),
+        (
+            f"{ONE}\ndef go(port):\n    port.show(limits)\n",
+            "class Port:\n    def show(self, given):\n        given.run\n",
+        ),
+        (f"from types import SimpleNamespace\n\n{ONE}PORT = SimpleNamespace(held=limits)\n", SHOW_HELD),
+        (f"{ONE}\ndef go(port):\n    port.held = limits\n", SHOW_HELD),
+        (f"{BOTH}reader.Port(limits)\n", f"class Port:\n    held: object\n\n\n{SHOW_HELD}"),
+        (
+            f"{BOTH}reader.Port(limits)\n",
+            f"class Port:\n    def __init__(self, one):\n        self.held = one\n\n\n{SHOW_HELD}",
+        ),
+        (f"{ONE}PORT = {{'held': limits}}\n", "def show(given):\n    return given['held'].run\n"),
+        (f"import pytest\n\n{ONE}\n@pytest.fixture\ndef given():\n    return limits\n", SHOW),
+        (
+            "import importlib\n\nfrom scripts import reader\n\n"
+            "reader.show(importlib.import_module('scripts.' + 'limits'))\n",
+            SHOW,
+        ),
     ],
-    ids=["argument", "attribute-of-an-object", "bound-twice"],
+    ids=[
+        *("argument", "keyword", "starred", "renamed", "loop", "default", "through-two", "partial", "method"),
+        *("object", "attribute", "field", "constructor", "key", "fixture", "computed-import"),
+    ],
 )
-def test_a_module_handed_around_is_looked_for_in_files_that_never_import_it(hands: str) -> None:
-    reader = "def show(given):\n    return given.run\n"
-    text = "from scripts import reader\n\n\ndef test_direct():\n    assert reader.show\n"
-    old = "run = 4\n"
-    tree = {"scripts/limits.py": old, "scripts/reader.py": reader, "tests/test_direct.py": text}
-    manifest = _manifest(units=["scripts/reader.py::show"], loading=[])
-    manifest["tests"][TESTS["direct"]]["units"] = [0]
-    manifest["tests"][TESTS["far"]]["units"] = []
-    changed: list[tuple[str, str | None, str | None]] = [("scripts/limits.py", old, "run = 40\n")]
-    assert dep_names.readers(manifest, changed, tree) == set()
-    assert dep_names.readers(manifest, changed, {**tree, "scripts/hands.py": hands}) == {TESTS["direct"]}
+def test_a_function_that_is_handed_the_module_is_a_user_though_its_file_never_imports_it(
+    hands: str, reader: str
+) -> None:
+    assert _shown(hands, reader)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_module_that_hands_itself_on_is_followed_to_the_function_that_takes_it() -> None:
+    old = "import sys\n\nfrom scripts import reader\n\nrun = 4\n\n\ndef go():\n    reader.show(sys.modules[__name__])\n"
+    assert _shown("", SHOW, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("hands", "reader"),
+    [
+        (f"{BOTH}reader.show(limits.OTHER)\n", SHOW),
+        (f"{BOTH}reader.show(1, limits)\n", "def show(given, other):\n    return given.run, other\n"),
+        (f"{BOTH}reader.first(limits)\n", f"def first(given):\n    return given\n\n\n{SHOW}"),
+        (f"{BOTH}\ndef go(limits):\n    reader.show(limits)\n", SHOW),
+    ],
+    ids=["only-a-value-of-it", "another-parameter", "a-namesake-in-another-function", "a-local-of-the-same-name"],
+)
+def test_a_parameter_nothing_hands_the_module_to_is_no_use_of_its_names(hands: str, reader: str) -> None:
+    assert not _shown(hands, reader)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_file_that_only_passes_itself_on_does_not_stand_in_for_what_it_imports() -> None:
+    text = "from scripts import front\n\n\ndef test_direct():\n    held = str(front)\n    assert held.run\n"
+    front = "import sys\n\nfrom scripts import limits\n\nLOADED = [limits.LIMIT, repr(sys.modules[__name__])]\n"
+    assert not _uses(text, "run", front=front)
 
 
 @pytest.fixture
