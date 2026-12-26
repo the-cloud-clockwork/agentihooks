@@ -1,0 +1,15 @@
+{
+  "id": "every-master-remote-control",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-remote-control",
+  "behaviour": "Every Claude master on the claude ai login, the front door and master 2, 3 and up alike, starts and resumes with Remote Control under the title of its own seat number, and its record says so. A slave on the login of its master, a worker and a Codex master carry no flag and no record, and a master that lands on a token or the API records it off with reason gateway.",
+  "seam": "scripts.swarm.remote_control.decision through scripts.swarm.runtime.HerdrRuntime.spawn and resume",
+  "tests": [
+    "tests/swarm/test_remote_control.py::test_a_numbered_master_spawns_with_remote_control_under_its_own_number",
+    "tests/swarm/test_remote_control.py::test_a_numbered_master_resumes_with_remote_control_under_its_own_number",
+    "tests/swarm/test_remote_control.py::test_a_slave_on_the_login_of_its_master_spawns_without_remote_control",
+    "tests/swarm/test_remote_control.py::test_a_slave_on_the_login_of_its_master_resumes_without_remote_control",
+    "tests/swarm/test_remote_control.py::test_a_decision_is_on_under_the_seat_number_and_off_on_a_token_route",
+    "tests/swarm/test_remote_control.py::test_a_master_placed_on_the_api_route_records_gateway"
+  ]
+}
