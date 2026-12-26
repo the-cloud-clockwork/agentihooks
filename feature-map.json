@@ -19145,6 +19145,11 @@
       "id": "local-master-native-login-without-front-gate",
       "reason": "Every Claude master takes the claude ai login now, so no route choice keeps it for the front door seat; every-master-claude-ai-route holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat"
+    },
+    {
+      "id": "init-master-login-settings",
+      "reason": "A master's session reads its settings through the links of a folder of its own, so no copy in a login folder is left for init to refresh; master-session-linked-folder holds the new rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots"
     }
   ]
 }

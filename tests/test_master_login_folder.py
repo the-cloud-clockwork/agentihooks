@@ -132,6 +132,54 @@ def test_a_slot_another_master_still_runs_in_is_left_as_it_is(ah: Path, rendered
 
 
 @pytest.mark.feature("master-session-linked-folder")
+def test_an_older_copy_is_set_aside_once_every_other_holder_runs_in_a_folder_of_its_own(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    (slot / "CLAUDE.md").write_text("copied persona")
+    login.claim("master@old-1", 1)
+    with monkeypatch.context() as first:
+        first.setattr(login.os, "getpid", os.getppid)
+        claude_ai._front(_environ(rendered, "master@rig-1"), tmp_path)
+    assert (slot / "CLAUDE.md").read_text() == "copied persona"
+    login._drop(login.root(), "master@old-1", 1)
+    claude_ai._front(_environ(rendered, "master@rig-2"), tmp_path)
+    assert login.holders(login.root()) == {"master@rig-1": os.getppid(), "master@rig-2": os.getpid()}
+    assert _entries(slot) == LOGIN_FILES
+    (aside,) = login.root().glob("copy-*")
+    assert (aside / "CLAUDE.md").read_text() == "copied persona"
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_login_in_progress_on_a_slot_keeps_a_joining_master_from_touching_it(
+    ah: Path, rendered: Path, tmp_path: Path
+) -> None:
+    slot = _slot()
+    (slot / "backups").mkdir()
+    login.claim("master@browser-1", os.getppid(), alone=True)
+    claude_ai._front(_environ(rendered), tmp_path)
+    assert (slot / "backups").is_dir()
+    assert not list(login.root().glob("copy-*"))
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_login_file_is_replaced_whole_so_a_reader_never_meets_half_of_it(
+    ah: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    before = (slot / login.CREDENTIALS).read_bytes()
+
+    def torn(path: Path, text: str) -> int:
+        path.write_bytes(text[:5].encode())
+        raise OSError("no space left")
+
+    with monkeypatch.context() as broken, pytest.raises(OSError, match="no space left"):
+        broken.setattr(Path, "write_text", torn)
+        login._write(slot / login.CREDENTIALS, {login.GRANT: {"accessToken": "renewed"}})
+    assert (slot / login.CREDENTIALS).read_bytes() == before
+
+
+@pytest.mark.feature("master-session-linked-folder")
 def test_two_masters_on_one_slot_each_read_their_own_profile(
     ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
