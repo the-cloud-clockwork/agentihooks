@@ -16,6 +16,9 @@ agentihooks trace confirm SOURCE [--quote WORDS]              the operator confi
                                                               runs the sweep with --apply for it
 agentihooks trace release SOURCE [--quote WORDS]              the operator releases a source held whole after
                                                               its second confirmed correction
+agentihooks trace refusals [--hours N]                       each guard that refused, how often, and the time of
+                                                              its last refusal; --hours 0, the default, means all
+                                                              time, otherwise only the last N hours
 
 SESSION defaults to CLAUDE_CODE_SESSION_ID. Layers: bundle, profile,
 enforcement, condition, broadcast, brain, rule, doctrine, culture, recap,
@@ -168,8 +171,16 @@ def release(argv):
 
 
 def refusals(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="agentihooks trace refusals")
-    parser.add_argument("--hours", type=float, default=0.0)
+    parser = argparse.ArgumentParser(
+        prog="agentihooks trace refusals",
+        description="Each guard that refused a call, how often, and the time of its last refusal.",
+    )
+    parser.add_argument(
+        "--hours",
+        type=float,
+        default=0.0,
+        help="only refusals from the last HOURS hours; 0, the default, means all time",
+    )
     args = parser.parse_args(argv)
     found = refusal_trace.counts(refusal_trace.hours_ago(args.hours) if args.hours else "")
     for guard, seen in sorted(found.items(), key=lambda item: (-item[1]["count"], item[0])):

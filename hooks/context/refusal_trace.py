@@ -1,8 +1,12 @@
 """Refusal trace: each refusal a guard made, recorded when it left the hook.
 
 One JSON line per refusal in ~/.agentihooks/refusals/<session>.jsonl. A condition is recorded where it denies, by its
-file. The block or the deny decision that then leaves the hook is recorded by the function that raised or sent it,
-unless a condition of the same event already was, so one refusal is one line.
+file, but only when its answer will really stop or change something that leaves the hook — a start-step answer
+never does, a post-step deny only when the target can rewrite the output, and an ask only when the target cannot
+honor asking. The block or the deny decision that then leaves the hook is recorded by the function that raised or
+sent it, unless a condition of the same event already was, so one refusal is one line. Nothing is written outside a
+real hook process (``scripts.swarm.hook_process.active``), so a filter run from a CLI command never fabricates a
+row with an unknown session and a made-up event.
 """
 
 import json
@@ -40,6 +44,10 @@ def begin(payload: dict[str, Any]) -> None:
 
 
 def _write(payload: dict[str, Any], guard: str, event: str, step: str, reason: object) -> None:
+    from scripts.swarm import hook_process
+
+    if not hook_process.active:
+        return
     try:
         from hooks.secrets import redact
 
@@ -85,9 +93,9 @@ def _never_stops() -> Generator[None, None, None]:
         logger.exception("refusal trace record failed")
 
 
-def condition(payload: dict[str, Any], label: str, step: str, reason: object, decision: str = "deny") -> None:
-    """A condition file answered; only a deny is a refusal."""
-    if decision != "deny":
+def condition(payload: dict[str, Any], label: str, step: str, reason: object, *, refuses: bool = True) -> None:
+    """A condition file answered; only an answer that will really stop or change something is a refusal."""
+    if not refuses:
         return
     _event["carried"] = True
     with _never_stops():
@@ -100,6 +108,12 @@ def block(event: str, error: BaseException) -> None:
         with _never_stops():
             _write(_event["payload"], _raised_in(error), event, "", error)
     _event["left"] = True
+
+
+def unparsed(reason: str) -> None:
+    """A payload that could not be parsed but named a tool-permission event, denied before any event began."""
+    with _never_stops():
+        _write({}, _named(sys._getframe(1).f_code), "Unknown", "", reason)  # pyright: ignore[reportPrivateUsage]
 
 
 def decision(event: str, decision: str | None, reason: str) -> None:

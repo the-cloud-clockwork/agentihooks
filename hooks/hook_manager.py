@@ -2870,13 +2870,15 @@ def main() -> None:
     atexit handlers is safe.
 
     Parse failures fail open, except a garbled payload that names a tool permission event, which is
-    denied, because exiting 0 reads as allowed where the tool gate fails closed on non zero. Only the head
+    denied, because exiting 0 reads as allowed where the tool gate fails closed on non zero; that denial is
+    also recorded, as there is no payload to begin a refusal trace event from. Only the head
     of the payload is searched for that event name, so a marker embedded deep in a garbled non tool event
     cannot deny it. On Copilot the event comes from AGENTIHOOKS_COPILOT_EVENT, trusted only on the Copilot
     target, since a nested hook can inherit it. A block from any call in a Copilot batch denies the whole
-    batch. Codex and Copilot parse stdout as one JSON object, so injected context is buffered and flushed
-    once; on a block that buffered context is folded into the stderr message, and no exit path leaves
-    context buffered for the next event.
+    batch; the refusal trace begins again for each later call of the batch, so its own refusal is recorded
+    under its own payload rather than the first call's. Codex and Copilot parse stdout as one JSON object, so
+    injected context is buffered and flushed once; on a block that buffered context is folded into the
+    stderr message, and no exit path leaves context buffered for the next event.
 
     The blocked event name is bound before the try, so the outer BlockAction handler can name the event
     even when the block fires before dispatch.
@@ -2924,7 +2926,9 @@ def main() -> None:
             if handler:
                 handler(payload)
                 for _call in payload.get("copilot_extra_tool_calls") or []:
-                    handler({**payload, **_call})
+                    _batch_payload = {**payload, **_call}
+                    refusal_trace.begin(_batch_payload)
+                    handler(_batch_payload)
             else:
                 log(f"Unknown event: {event_name}", payload)
 
@@ -2966,12 +2970,12 @@ def main() -> None:
             _raw_stdin[:512],
         ):
             log("Unparseable payload names a tool-permission event — denying", {"bytes": len(_raw_stdin)})
-            print(
+            _unparsed_reason = (
                 "BLOCKED: hook payload was not valid JSON but names a tool-permission "
-                "event — denying rather than silently allowing an unscanned tool call.",
-                file=sys.stderr,
-                flush=True,
+                "event — denying rather than silently allowing an unscanned tool call."
             )
+            refusal_trace.unparsed(_unparsed_reason)
+            print(_unparsed_reason, file=sys.stderr, flush=True)
             leave(2)
         log("Failed to parse JSON payload")
     except KeyboardInterrupt:

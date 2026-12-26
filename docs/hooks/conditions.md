@@ -152,8 +152,12 @@ does not make one. For every other session:
 `agentihooks trace sweep --apply` clears a condition only in a master session.
 
 `agentihooks trace refusals [--hours N]` lists each guard that refused on this machine, a condition by its file and a
-hook by the function that raised the block, with how often and when last. A refusal is recorded once, in
-`~/.agentihooks/refusals/<session>.jsonl`.
+hook by the function that raised the block, with how often and when last; `--hours 0`, the default, means all time.
+A refusal is recorded once, in `~/.agentihooks/refusals/<session>.jsonl`, and only when it really stops or changes
+something that leaves the hook — never for a condition answering a SessionStart call, which can never deny or
+rewrite, and for a PostToolUse deny only when the target can turn it into a block. Nothing is recorded outside a
+real hook process, so a filter check run from the inbox, a ledger write or the judge command never leaves a row.
+Session files under `~/.agentihooks/refusals/` are pruned on the same 14-day schedule as injection-trace records.
 
 The Bash check is a pattern match and cannot see every indirect write.
 
