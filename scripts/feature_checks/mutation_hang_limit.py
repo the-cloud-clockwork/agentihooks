@@ -13,12 +13,8 @@ MULTIPLIER, CONSTANT = 15, 1
 RETRY = 130.0
 
 
-class _Mutants:
-    def register_pid(self, *, pid: int, key: str) -> None:
-        return None
-
-    def stop_children(self) -> None:
-        return None
+def _nothing(_self: object, **_given: object) -> None:
+    return None
 
 
 def limits() -> Any:
@@ -26,7 +22,8 @@ def limits() -> Any:
     spec = importlib.util.find_spec("scripts.ci_mutation.timeouts")
     assert spec is not None and spec.loader is not None
     engine: dict[str, Any] = {name: ModuleType(name) for name in ("mutmut", "mutmut.mutation", "mutmut.mutation.data")}
-    engine["mutmut.mutation.data"].SourceFileMutationData = type("Mutants", (_Mutants,), {})
+    mutants = type("Mutants", (), {"register_pid": _nothing, "stop_children": _nothing})
+    engine["mutmut.mutation.data"].SourceFileMutationData = mutants
     killers: Any = ModuleType("scripts.ci_mutation.killers")
     killers.KillMemory = object
     found = importlib.util.module_from_spec(spec)
