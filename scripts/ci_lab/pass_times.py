@@ -24,7 +24,7 @@ class _Counts(dict[str, list[float]]):
 
     def __init__(self) -> None:
         super().__init__()
-        self.running = 0
+        self.depth = 0
         self.outermost = 0.0
 
 
@@ -38,15 +38,15 @@ def part(name: str) -> Generator[None]:
     if steps is None:
         yield
         return
-    steps.running += 1
+    steps.depth += 1
     began = clock()
     try:
         yield
     finally:
         took = clock() - began
-        steps.running -= 1
+        steps.depth -= 1
         steps.setdefault(name, []).append(took)
-        if not steps.running:
+        if not steps.depth:
             steps.outermost += took
 
 
