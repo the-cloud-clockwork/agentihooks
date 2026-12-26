@@ -67,6 +67,9 @@ elif [[ -n "${HIVE_BUNDLE_URL:-}" ]]; then
     || echo "worker-hive: bundle fast forward failed; init runs on the kept clone" >&2
 fi
 
+if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
+  export AGENTIHOOKS_HIVE_CLUSTER_POD=true
+fi
 python3 - <<'PY'
 import os, re, shlex, sys
 from pathlib import Path
