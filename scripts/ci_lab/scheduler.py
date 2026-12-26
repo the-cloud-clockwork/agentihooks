@@ -57,6 +57,7 @@ from scripts.ci_lab import (
     head_order,
     head_steps,
     interaction,
+    keep_times,
     lab_inputs,
     lease_api,
     loads,
@@ -500,6 +501,7 @@ def stage_fields(pipe: Any, key: str, stored: StoredGrade | None, fields: Mappin
     if isinstance(stored, str | bytes) or held and len(changed) + len(gone) > REWRITTEN:
         pipe.delete(key)
         changed, gone = dict(fields), []
+    keep_times.sized(held, changed, gone)
     if changed:
         pipe.hset(key, mapping=changed)
     if gone:
@@ -568,9 +570,11 @@ def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
     run = document["run"]
     stored = stored_grade(pipe, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
+    keep_times.lap("read")
     pipe.multi()
     fields = closed_fields(document) if revision is None else grade_fields(document)
     stage_fields(pipe, GRADES + run, stored, fields)
+    keep_times.lap("fields")
     if revision is None:
         pipe.hdel(REVISIONS, run)
         pipe.hdel(RECORDS, run)
@@ -993,8 +997,10 @@ class Scheduler:
     def _keep(self, state: State) -> None:
         """Store a grade the pass changed, as save does, and keep a live grade's summary at the revision it stored; a
         closed grade's summary goes with the next survey, which keeps live grades only."""
-        stage = partial(stage_grade, document=asdict(state))
-        revision = self.client.transaction(stage, GRADES + state.run, value_from_callable=True)
+        with keep_times.reported(state.run, len(state.units)):
+            stage = partial(stage_grade, document=asdict(state))
+            keep_times.lap("document")
+            revision = self.client.transaction(stage, GRADES + state.run, value_from_callable=True)
         if revision is not None:
             self._quiets[state.run] = _quiet(state, revision)
 
