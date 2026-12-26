@@ -9,7 +9,7 @@ from scripts.codex_session.binding import CONNECTED, DEGRADED, BindingStore, Tra
 from scripts.inbox import codex, wake
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.receipts import MISMATCH, RELEASED, DispatchError, InboxContention, Receipts, transact
-from scripts.inbox.store import MOVE_ATTEMPTS, InboxStore, owner_key, owner_ttl_s
+from scripts.inbox.store import MOVE_ATTEMPTS, InboxStore, now_ms, owner_key, owner_ttl_s
 from scripts.swarm.execution import ExecutionRegistry
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -1630,3 +1630,21 @@ def test_contention_recording_an_acceptance_leaves_the_delivery_unknown_and_the_
     assert rig.server.methods().count("turn/start") == 1
     assert [d.state for d in deliveries(rig, item.id)] == ["unknown"]
     assert rig.record().state == CONNECTED
+
+
+@pytest.mark.feature("seat-cron-text-once")
+def test_a_repeated_seat_cron_reaches_the_thread_as_one_line(rig: Rig) -> None:
+    text = "Ledger work check (seat cron): " + "read the last tick pass and the held spawns, then act on it. " * 5
+    crons = InboxStore(rig.store.redis, scheduler_cron=True)
+    rig.store.session_id = THREAD
+    items = []
+    rig.pump.start()
+    rig.pump.step()
+    for _ in range(2):
+        items.append(crons.send("master seat crons", ME, text))
+        rig.pump.step()
+        rig.store.confirm_shown(ME, now_ms() + 1)
+    first, second = [entry for turn in rig.server.turns for entry in turn["inputs"]]
+    assert first.endswith(text)
+    assert "Seat cron due now: Ledger work check." in second and "held spawns" not in second
+    assert rig.store.get(items[1].id).text == text
