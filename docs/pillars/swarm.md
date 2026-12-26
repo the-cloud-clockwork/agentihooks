@@ -4414,7 +4414,10 @@ claude ai login, which a throwaway computer must not share with a live master. T
 
 `python -m scripts.swarm.revive_smoke` plays a dead front door master brought back by its slave on the same kind of
 throwaway computer, in eight to nine minutes in its first two runs: `master up` runs whole, the slave sits, then every
-process of that master on that computer is killed and nothing else. The tick has to open the down record of the seat
+process of that master on that computer is killed and nothing else, but only once its launch is over: its launch check
+has passed, no start of it is pending and the two minutes of its start deadline are gone. A master that ends inside its
+launch is a failed launch, which the tick starts again by itself with no word to the slave, so a run that ended it there
+would not show the slave. The tick has to open the down record of the seat
 with its one wake item in the slave's inbox, and one other master has to be at work in a pane of the seat with a start
 earlier than the two minutes after which the tick revives the seat itself; a start at or after them is red and says
 the tick did it. The launch of the next master runs detached, so its record gets its pane as soon as the session sits:
