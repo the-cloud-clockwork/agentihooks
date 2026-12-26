@@ -18,7 +18,7 @@ def answered() -> bool:
     def grades(head: str) -> list[dict[str, Any]]:
         return [GRADE] if head == HEAD else []
 
-    asked = urlsplit(lab_wait.address(f"http://lab:{contract.SCHEDULER_PORT}/grades/{HEAD}"))
+    asked = urlsplit(lab_wait.address(f"https://lab:{contract.SCHEDULER_PORT}/grades/{HEAD}"))
     ask = partial(metrics.respond, lambda: None, metrics.Registry(), graded=partial(service.graded, grades))
     status, _, body = ask("GET", asked.path)
     told = json.loads(body) == {"head": HEAD, "grades": [GRADE]}
