@@ -208,6 +208,29 @@ def test_a_job_finished_after_the_shared_read_of_a_pass_is_collected_once_in_the
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_that_goes_while_another_grade_advances_is_dropped_on_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _two_quiet_grades(lab)
+    first, later = sorted(run.grades(), key=lambda grade: grade.run)
+    gone = next(iter(later.units.values())).job
+    advance = run.engine._advance
+
+    def advanced(name: str, *rest: Any) -> list[str]:
+        actions = advance(name, *rest)
+        if name == first.run:
+            run.lab.client.delete(f"{queue.PREFIX}job:{gone}")
+        return actions
+
+    monkeypatch.setattr(run.engine, "_advance", advanced)
+    assert run.tick(1200) == []
+    assert [slot.outcome for slot in run.grade(later.head).units.values()] == ["", ""]
+    run.tick(1300)
+    assert {slot.job: slot.outcome for slot in run.grade(later.head).units.values()}[gone] == "dropped"
+    assert [slot.outcome for slot in run.grade(first.head).units.values()] == ["", ""]
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_a_job_the_shared_read_of_a_pass_does_not_hold_is_read_by_itself_and_not_taken_as_gone(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
