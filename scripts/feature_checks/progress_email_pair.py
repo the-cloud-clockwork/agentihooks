@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SLUG, REPO = "probe", "probe"
 NOW_MS = 1_800_000_000_000
@@ -38,7 +38,7 @@ def played() -> tuple[list[dict[str, tuple[str, ...]]], str]:
         argv = ["agentihooks", "progress-email", action, REPO]
         with (
             patch.dict(os.environ, {"AGENTIHOOKS_AGENT_NAME": names[seat]}),
-            patch.object(sources, "swarm_seat", lambda environ: session),
+            patch.object(sources, "swarm_seat", Mock(return_value=session)),
         ):
             return cast(Any, progress_email_store)._command(argv, input=json.dumps(given)).stdout.strip()
 
