@@ -7,7 +7,9 @@ lineage and no other, and it alone completes that lineage, on a mission proof th
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,14 +18,18 @@ from scripts.handoff import check
 from scripts.handoff import expert as handoff_expert
 from scripts.handoff.resolve import Resolver
 from scripts.handoff.transfers import now_ms
-from scripts.swarm import clearance, expert_launch, expert_lineage, expert_mission, expert_seat, ledger_events
-from scripts.swarm.store import AgentRecord, SwarmError
+from scripts.swarm import clearance, expert_launch, expert_lineage, expert_mission, expert_seat, ledger_events, limits
+from scripts.swarm.store import AgentRecord, SwarmError, store_errors
 
 VACANT = "no expert yet"
 ORPHAN = "--from names the session a handoff document comes from; give the document with --handoff"
 ONLY = "only the expert that works a running lineage completes it, from its own session"
 LANDS = "{name} lands only from its own session, while it holds the seat of its running lineage"
 REFUSED = "mission proof refused; fix what it names and run the command again:"
+UNNAMED = (
+    "{lineage} started, but the operator's time limits could not be read or saved ({error}); "
+    "`agentihooks swarm {slug} expert status` names it on them"
+)
 SEATED = (
     "{name} works lineage {lineage}, which still runs: an expert leaves its seat by a handoff, "
     "`agentihooks swarm {slug} handoff <doc>`, or by a mission proof, `agentihooks swarm {slug} expert complete <proof>`"
@@ -77,6 +83,10 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
         author = AgentRecord(args.source or by, "", lineage.id, seat=lineage.seat)
         expert_seat.keep_handoff(store, args.slug, lineage, author, handoff_expert.SEED, handed, at)
     print(json.dumps(asdict(lineage)))
+    try:
+        name_limits(store, args.slug)
+    except (OSError, *store_errors()) as exc:
+        print(UNNAMED.format(lineage=lineage.id, slug=args.slug, error=exc), file=sys.stderr)
 
 
 def _start_handoff(store: Any, args: argparse.Namespace) -> str:
@@ -93,10 +103,26 @@ def _start_handoff(store: Any, args: argparse.Namespace) -> str:
     return text
 
 
+def name_limits(store: Any, slug: str) -> None:
+    """Name each running lineage on the operator's open time limits its mission quotes, on the computer that keeps
+    them; a lineage whose saved mission cannot be read is passed over."""
+    if all(limit.who for limit in limits.opened(slug)):
+        return
+    for lineage in expert_lineage.running(store, slug):
+        try:
+            text = expert_lineage.mission(store, slug, lineage)
+        except SwarmError:
+            continue
+        order = check.section(text, expert_mission.HEADINGS[0])
+        limits.staff(slug, order, lineage.id, datetime.fromtimestamp(lineage.started_at // 1000, UTC))
+
+
 def cmd_status(store: Any, args: argparse.Namespace) -> None:
     """Print where each running lineage stands, or the one named, running or ended: its state, its effort, its expert,
-    its mission and, while it runs, its last failed launch and what its launch waits for."""
+    its mission and, while it runs, its last failed launch and what its launch waits for. The time limits the running
+    lineages work on get their names first."""
     store.config(args.slug)
+    name_limits(store, args.slug)
     if args.lineage:
         rows = [expert_lineage.get(store, args.slug, args.lineage)]
     else:
@@ -145,6 +171,7 @@ def cmd_stop(store: Any, args: argparse.Namespace) -> None:
     store.clear_handoff(args.slug, ended.id)
     expert_seat.returned(store, args.slug, ended.seat, ended.id, ended.state)
     print(json.dumps(asdict(ended)))
+    limits.leave(args.slug, ended.id)
 
 
 def cmd_mission(store: Any, args: argparse.Namespace) -> None:

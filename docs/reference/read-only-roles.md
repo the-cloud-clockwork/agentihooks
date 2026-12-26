@@ -53,7 +53,8 @@ The `master` folder carries a second condition, ending in `order_limit.py`. Whil
 limit the operator typed has passed and is not closed, it refuses a master's start of a
 builder, a sub agent that is no plain reader or an `agentihooks init-agent` session, until
 the master has started an expert; the refusal repeats his words and how late the limit is.
-A call that starts an expert passes and opens the builders again. When the limits cannot be
+A call that starts an expert passes and opens the builders again; an expert started before
+the deadline on an order that quotes his words or the limit's id keeps them open. When the limits cannot be
 read, the call passes and the guard says so. The package layer carries the same file for every
 session, because a quick swarm master runs any profile: there it judges only that master and
 ends at once in a session that is no master.
