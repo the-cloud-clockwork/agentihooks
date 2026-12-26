@@ -105,6 +105,7 @@ def test_the_number_of_git_calls_does_not_grow_with_commits_notes_or_tags(
 
 @pytest.mark.feature("dev-log-page")
 def test_a_commit_shows_the_first_note_it_added_and_no_note_it_only_edited(repo: Path) -> None:
+    _git(repo, "config", "log.diffMerges", "first-parent")
     root = _commit(repo, "Root", "2026-12-01T09:00:00Z", "changelog.d/root.md", "- Root.\n")
     (repo / "changelog.d" / "b.md").write_text("### Added\n\n- Second by path.\n")
     _git(repo, "add", "changelog.d/b.md")

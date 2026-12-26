@@ -13,12 +13,12 @@ from pathlib import Path
 
 DAYS_DEFAULT = 31
 FIELD = "\x1f"
-RECORD = "\x1e"
+RECORD = "\0"
 LOG_FORMAT = f"--format=%H{FIELD}%cI{FIELD}%s"
 TAG_FORMAT = (
     f"%(refname:short){FIELD}"
     f"%(if)%(*objectname)%(then)%(*committerdate:short){FIELD}%(*contents)"
-    f"%(else)%(committerdate:short){FIELD}%(contents)%(end){RECORD}"
+    f"%(else)%(committerdate:short){FIELD}%(contents)%(end)%00"
 )
 TITLE_SUFFIX = re.compile(r";\s*(?:task\s+\S+,\s*)?(?:refs|closes)\s+#\d+\s*$")
 HEADING = re.compile(r"^###\s*(\w+)\s*\n+")
@@ -88,8 +88,8 @@ def note_texts(repo: Path, blobs: list[str]) -> dict[str, str]:
 
 def added_fragments(repo: Path, dev_ref: str, since: datetime) -> dict[str, Fragment]:
     """The first changelog.d fragment each commit on ``dev_ref`` at or after ``since`` added, by commit."""
-    shown = ("--format=%H", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=A", "--full-history")
-    window = (f"--since={since.isoformat()}", dev_ref, "--", "changelog.d")
+    shown = ("--format=%H", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=A")
+    window = ("--full-history", "--diff-merges=off", f"--since={since.isoformat()}", dev_ref, "--", "changelog.d")
     added: dict[str, str] = {}
     sha = ""
     for line in git("-c", "log.showRoot=false", "log", *shown, *window, repo=repo).splitlines():
