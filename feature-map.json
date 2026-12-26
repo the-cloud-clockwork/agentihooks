@@ -17345,16 +17345,6 @@
       ]
     },
     {
-      "id": "coverage-stability-installs-locked-coverage-first",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-cipin-coverage-stability",
-      "behaviour": "The compare job of the coverage stability workflow installs coverage with pip under the test requirements lock in a step ahead of its compare step, so the comparison, which imports coverage, always runs on the locked coverage release.",
-      "seam": "the steps of the compare job in .github/workflows/coverage-stability.yml, read in step order",
-      "tests": [
-        "tests/test_coverage_stability.py::test_the_compare_job_installs_locked_coverage_before_it_compares"
-      ]
-    },
-    {
       "id": "execution-put-unchanged-skips-lock",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2797",
@@ -19291,6 +19281,11 @@
       "id": "protected-grader-accepts-equivalence-scm-pin",
       "reason": "The protected grader no longer grades the old ledger equivalence workflow: the gate to main compares the ledger itself, which ledger-equivalence-holds-the-release holds.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-workflow-out"
+    },
+    {
+      "id": "coverage-stability-installs-locked-coverage-first",
+      "reason": "The Coverage stability workflow is gone: it read only the first parts of a merge queue run, so it named lines that did run, and since work lands on dev by direct push no commit has two gate runs to compare. The coverage checks before main read every part.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3214"
     }
   ]
 }
