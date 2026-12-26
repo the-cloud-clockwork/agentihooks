@@ -608,11 +608,11 @@ def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
     fresh_proof.require(store, "s", fix(id="t2"))
     written, refused = store.run_step, list[str]()
 
-    def run_step(body: Any, script: Any) -> Any:
-        if fresh_proof.BUILDS in script.keys:
+    def run_step(body: Any, keys: tuple[str, ...]) -> Any:
+        if fresh_proof.BUILDS in keys:
             refused.append(fresh_proof.BUILDS)
             raise NotPermitted("no")
-        return written(body, script)
+        return written(body, keys)
 
     monkeypatch.setattr(store, "run_step", run_step)
     assert len(fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)) == 2
