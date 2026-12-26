@@ -66,6 +66,7 @@ WORKER_KEYS = (
     "swarm:*:stage-covers",
     "swarm:*:gate-lifts:tasks:*",
     "swarm:*:gate-lift-drops",
+    "swarm:*:plan-verdict:*",
     "swarm:*:expert-lineages",
     "swarm:*:expert-running",
     "swarm:*:expert-proofs",

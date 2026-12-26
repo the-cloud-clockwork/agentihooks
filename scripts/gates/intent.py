@@ -19,12 +19,12 @@ from typing import Any, Callable
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from hooks.classifier.questions import MAX_QUESTIONS
-from scripts.gates import intent_carry, intent_history, lift, log
+from scripts.gates import intent_carry, intent_history, lift, log, plan_verdicts
 from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm import tick_activity, trace_plan
-from scripts.swarm_ledger import ledger_splits, plan_read
+from scripts.swarm_ledger import ledger_kinds, ledger_splits, plan_read
 
 NAME = "intent"
 PURPOSE = "intent-check"
@@ -938,6 +938,20 @@ def _stands(
     return record.get("ruled") == ruled or record.get("missing_work") == pieces
 
 
+def _pull_judged(task: dict[str, Any]) -> bool:
+    """Return whether the tick judges the pull request of ``task`` in place of its plan; a commit link holds none."""
+    url = task.get("pr_url")
+    return bool(url) and not ledger_kinds.COMMIT_LINK.fullmatch(url)
+
+
+def _standing(state: Verdicts, task: str) -> dict[str, Any] | None:
+    """Return the verdict of ``task`` on this machine, a refused plan's only once no shared one replaces it."""
+    record: dict[str, Any] | None = state.read(task)
+    if record and record["verdict"] == FAIL and record.get("planned"):
+        return plan_verdicts.newest(state, task, record)
+    return record
+
+
 def plan_check(
     slug: str,
     doc: dict[str, Any],
@@ -949,10 +963,10 @@ def plan_check(
 ) -> dict[str, str] | None:
     """Judge a traced plan once, and a failed one again on a scope or coverage ruling it was not judged on."""
     task = next((t for t in doc["tasks"] if t.get("id") == task_id), None)
-    if mode == "off" or task is None or task.get("pr_url"):
+    if mode == "off" or task is None or _pull_judged(task):
         return None
     verdicts = Verdicts(slug, NAME, home)
-    previous = verdicts.read(task_id)
+    previous = plan_verdicts.newest(verdicts, task_id, verdicts.read(task_id))
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
@@ -987,7 +1001,9 @@ def plan_check(
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
     }
-    verdicts.write(task_id, verdict, reason, now_ms, **fields)
+    record = verdicts.write(task_id, verdict, reason, now_ms, **fields)
+    if verdict != UNCHECKED:
+        plan_verdicts.share(slug, who, record, home)
     return {"verdict": verdict, "reason": reason}
 
 
@@ -1520,7 +1536,7 @@ class IntentGate:
     def _judge(self, call: Call, who: Who, state: Verdicts, mode: str) -> Decision:
         if not (who.pinned and who.task) or not any(map(_gated, simple_commands(call.command))):
             return Decision()
-        record = state.read(who.task)
+        record = _standing(state, who.task)
         pulls = Verdicts(state.slug, f"{NAME}-pulls", state.home)
         bound = pulls.read(who.task)
         call = self._resolve(call, bound or (record and record.get("split")))
