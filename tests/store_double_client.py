@@ -21,7 +21,7 @@ from scripts.inbox.record_commands import COMMANDS
 from scripts.inbox.record_layout import HEADS
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_store import STEP, Answering, Call, as_redis
-from scripts.inbox.records import LAST, LAST_OF, LIFE, Message
+from scripts.inbox.records import LAST, LAST_OF, LIFE, NAMED, Message
 from tests import redis_key_guard
 
 MAX_PAYLOAD = 1024 * 1024
@@ -122,7 +122,7 @@ class MemoryRecords(Answering):
         names = [name for name in self._stored if name.startswith(wanted.removesuffix(">"))]
         return {name: last for name in names if (last := self._last(name)) is not None}
 
-    async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
+    async def _last_all(self, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
         return [self._last(self._prefix + key) for key in keys], True
 
     async def _by_name(self, names: list[str]) -> dict[str, Last]:

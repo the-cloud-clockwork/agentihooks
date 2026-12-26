@@ -193,8 +193,14 @@ buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of re
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint
-on that of the login keys too, so the record client reads up to 500 keys in one request and lists records without a
-consumer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
+on that of the login keys too, so the record client reads keys in direct requests and lists records without a
+consumer. A plain read names at most eight records beside the gate in one request, and a read of everything below a
+name lists the names at the leader and reads them by name the same way: a server answers one request inside one hold
+of the stream and loads the block of each record it names there, so 64 records at 60 ms a block held every other
+reader and writer 3.9 seconds in one request and one second in requests of eight. Twelve such requests of a connection
+are under way at once, each answer ending at 1 MiB. Only a read that must be of one
+moment names up to 500 keys in one request, and a hook, which asks the leader once, still reads what lies below a
+name in one answer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
 until `agentihooks hive refresh` runs on that hive and its hive service restarts; it reads keys one by one and lists
 records through a consumer. With several filters such a consumer makes the server search the rest of the stream in one
 hold of its lock, once the bucket holds over a million names, and every other read of it waits meanwhile.

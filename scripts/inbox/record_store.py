@@ -80,6 +80,10 @@ class Answering(Records):
         if self.logins is not self:
             self.logins.provision(replicas)
 
+    def many(self, keys: list[str]) -> dict[str, Record]:
+        with as_redis():
+            return super().many(keys)
+
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         with as_redis():
             return super().at_once(keys)

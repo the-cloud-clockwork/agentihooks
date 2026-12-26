@@ -9,6 +9,7 @@ import pytest
 
 from scripts.events.record_names import PARTS as PARTS_ROOT
 from scripts.inbox.record_layout import PIECE
+from scripts.inbox.records import NAMED
 from scripts.swarm import commands
 from scripts.swarm.store import RedisStore
 from tests.store_double_client import MemoryRecords, StoreDouble
@@ -81,10 +82,10 @@ def test_the_parts_of_one_page_load_fetch_a_large_published_value_once(monkeypat
     asked: list[str] = []
     last_all = MemoryRecords._last_all
 
-    async def counted(self: MemoryRecords, keys: list[str]) -> tuple[list[Any], bool]:
+    async def counted(self: MemoryRecords, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
         asked.extend(key for key in keys if key.startswith(f"{PARTS_ROOT}."))
         time.sleep(0.02)
-        return await last_all(self, keys)
+        return await last_all(self, keys, named)
 
     monkeypatch.setattr(MemoryRecords, "_last_all", counted)
     for load in range(2):

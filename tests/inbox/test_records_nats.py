@@ -16,7 +16,7 @@ from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import ANSWERS, WRITTEN, Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import ANSWERS, NAMED, ROOM, WRITTEN, Record, Records, Step, Write, key_of, parts_of
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -203,7 +203,7 @@ def test_records_under_a_key_leave_out_other_keys_and_dropped_ones(records: Reco
     assert parts_of(names[0]) == ["open", address, "a"]
 
 
-def test_many_records_come_in_one_answer_unless_its_server_lags(
+def test_many_records_come_in_answers_of_any_server_unless_it_lags(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     names = [f"r{number}" for number in range(1100)]
@@ -218,7 +218,7 @@ def test_many_records_come_in_one_answer_unless_its_server_lags(
         return await from_leader(keys)
 
     monkeypatch.setattr(records, "_from_leader", noted)
-    found = records.many([*names, "missing"])
+    found = records.many(["missing", *names])
     assert single == []
     assert {name: held.value for name, held in found.items() if held.value is not None} == {
         name: name.encode() for name in names if name != "r7"
@@ -256,7 +256,7 @@ def test_a_page_a_server_answered_from_behind_its_leader_is_asked_for_again_and_
     monkeypatch.setattr(records, "_from_leader", noted)
     found = records.many(names)
     assert {name: held.value for name, held in found.items()} == {name: name.encode() for name in names}
-    assert (len(late), single) == (3, [])
+    assert (len(late), single) == (-(-len(names) // NAMED), [])
     late.clear()
     assert records.at_once(names[:2])[1]
 
@@ -453,7 +453,10 @@ def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("read", "at_once"), [("many", ROOM), ("at_once", ANSWERS)], ids=["pages", "wide answers"])
+def test_two_large_reads_share_the_answers_that_run_at_once(
+    records: Records, monkeypatch: pytest.MonkeyPatch, read: str, at_once: int
+) -> None:
     names = [key_of("row", str(number)) for number in range(3000)]
     records.load(dict.fromkeys(names, Write(b"x")))
     answer, running_now, most = records._answer, [0], [0]
@@ -468,9 +471,10 @@ def test_two_large_reads_share_the_answers_that_run_at_once(records: Records, mo
 
     monkeypatch.setattr(records, "_answer", counted)
     with ThreadPoolExecutor(3) as pool:
-        for found in pool.map(records.many, [names] * 3):
-            assert all(held.value == b"x" for held in found.values())
-    assert most == [ANSWERS]
+        for found in pool.map(getattr(records, read), [names] * 3):
+            held: dict[str, Record] = found if read == "many" else found[0]
+            assert all(one.value == b"x" for one in held.values())
+    assert most == [at_once]
 
 
 @pytest.mark.feature("swarm-record-store")
