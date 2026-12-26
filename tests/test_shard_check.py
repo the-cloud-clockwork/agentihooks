@@ -135,7 +135,7 @@ def test_shard_check_grades_every_unit_shard_before_the_required_gate() -> None:
     assert "shard-check" in jobs["gate-required"]["needs"]
     steps = job["steps"]
     assert all("steps.lookup" not in step.get("if", "") for step in steps)
-    download = next(step for step in steps if step.get("uses", "").startswith("actions/download-artifact"))
+    download = next(step for step in steps if step.get("name") == "Download shard reports")
     if job["needs"][0] == "split":
         collected = next(step for step in steps if step.get("name") == "Download collected tests")
         assert collected["uses"] == "./.github/actions/retry-download"
