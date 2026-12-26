@@ -54,19 +54,26 @@ def take_peak() -> int:
     return peak
 
 
-def _highest(status: Path) -> int:
-    """Return the most resident bytes a live process ever held, 0 for one that ended."""
+def _sizes(table: Path) -> dict[str, int]:
+    """Return the sizes in bytes a process table names, none for a process that ended or that this one may not read."""
     with contextlib.suppress(OSError):
-        for line in status.read_text().splitlines():
-            if line.startswith("VmHWM:"):
-                return int(line.split()[1]) * 1024
-    return 0
+        rows = (line.split() for line in table.read_text().splitlines())
+        return {row[0].rstrip(":"): int(row[1]) * 1024 for row in rows if len(row) == 3 and row[2] == "kB"}
+    return {}
+
+
+def _held(process: Path) -> int:
+    """Return the share a live process has of its resident pages plus what it once held above them, its high water mark
+    when the kernel names no share, and 0 for one that ended."""
+    status = _sizes(process / "status")
+    highest = status.get("VmHWM", 0)
+    share = _sizes(process / "smaps_rollup").get("Pss")
+    return highest if share is None else share + max(0, highest - status.get("VmRSS", 0))
 
 
 def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
-    """Return the sum of the most resident bytes each live process ever held, over those that descend from root or
-    share its session, root included. A peak between two readings still counts and shared pages count once per process,
-    so the figure is never below what they held together at a reading."""
+    """Return the bytes the live processes that descend from root or share its session hold together, root included. A
+    page several processes share counts once, and what a process held between two readings still counts."""
     rows: dict[int, tuple[int, int]] = {}
     for folder in proc.iterdir():
         if folder.name.isdigit():
@@ -76,7 +83,7 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     members = {pid for pid, (_, session) in rows.items() if root in (pid, session)}
     while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
         members |= found
-    return sum(_highest(proc / str(pid) / "status") for pid in members)
+    return sum(_held(proc / str(pid)) for pid in members)
 
 
 def _watch(root: int) -> None:

@@ -118,10 +118,13 @@ budget, never host memory: that worker leases nothing and prints `ci-lab worker:
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
 `ci_lab_unit_peak_memory_bytes`. A gate that runs processes side by side holds more than its largest one, so the report
-also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 seconds, each the sum of the most resident
-memory every live process of the unit's tree ever held. A peak between two readings still counts and shared pages count
-once per process, so the figure errs on the high side. The scheduler publishes the highest of a kind and job since it
-started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two figures a new
+also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 seconds over every live process of the
+unit's tree: the share each has of its resident pages, so pages that forked children share count once, plus what it once
+held above them, so a peak between two readings still counts. On 26 December 2026 the own rules scan of Semgrep ran 34
+processes whose high water marks added up to 3257 MiB while they held 1075 MiB. A process that lives less than one
+reading is missed, and pages shared with processes outside the tree count in part. The scheduler publishes the highest
+of a kind and job since it started as `ci_lab_job_memory_high_bytes` and the units read as
+`ci_lab_job_memory_readings_total`: the two figures a new
 charge is set from. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
