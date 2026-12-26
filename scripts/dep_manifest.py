@@ -205,7 +205,7 @@ def _origins(carried: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
     return {"carried": {origin: sorted(tests) for origin, tests in sorted(carried.items())}} if carried else {}
 
 
-def _ask(asked: dict[str, set[str]], module: str, files: Iterable[str]) -> None:
+def _add_absent(asked: dict[str, set[str]], module: str, files: Iterable[str]) -> None:
     """Add the files a test module asked for while they were missing."""
     if missing := set(files):
         asked.setdefault(module, set()).update(missing)
@@ -237,7 +237,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
                 if "commit" in seen:
                     carried.setdefault(seen["commit"], set()).add(seen["test"])
                 _load(held, _module(seen["test"]), seen.get("loaded"))
-                _ask(asked, _module(seen["test"]), seen.get("absent", ()))
+                _add_absent(asked, _module(seen["test"]), seen.get("absent", ()))
                 test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
                 test["files"] = sorted(set(test["files"]) | set(seen["files"]))
                 test["escapes"] = test["escapes"] or seen["escapes"]
@@ -284,7 +284,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     carried: dict[str, set[str]] = {}
     for part in parts:
         for module, files in part.get("absent", {}).items():
-            _ask(asked, module, files)
+            _add_absent(asked, module, files)
         for origin, held_over in part.get("carried", {}).items():
             carried.setdefault(origin, set()).update(held_over)
         for module in set(map(_module, part["tests"])):
