@@ -149,6 +149,7 @@ class DepInputs:
         self.stat = os.stat
         extra = os.environ.get("DEP_INPUTS_ROOT")
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
+        self.places = self.roots + tuple(os.path.join(os.path.realpath(path), "") for path in self.roots)
         self.fixture_reads = {}
         self.fixture_inputs = {}
         self.shared = [set(), set()]
@@ -391,8 +392,7 @@ class DepInputs:
         failed = min(set(absent) - WRITTEN, default="")
         cause = f"read.failed:{failed}" if failed else unfollowed(found)
         if not cause and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
-            roots = self.roots + tuple(os.path.join(os.path.realpath(root), "") for root in self.roots)
-            cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), roots)
+            cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), self.places)
         if cause != RUNNING:
             self.trees[log] = size, cause
         return cause

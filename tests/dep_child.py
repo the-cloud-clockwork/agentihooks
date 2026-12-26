@@ -32,7 +32,7 @@ ESCAPES = {"os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.
 LISTINGS = {"os.listdir", "os.scandir"}
 RUNNING = "running"
 TRACE = "GIT_TRACE2_EVENT"
-HOMES = {"HOME", "XDG_CONFIG_HOME"}
+INSTALLED = ("/usr/", "/bin/")
 GIT_ALONE = {"init", "clone", "version", "--version"}
 HOOK = f"{os.sep}tests{os.sep}dep_child.py"
 DOUBTS = (OSError, RuntimeError, TypeError, ValueError)
@@ -101,31 +101,43 @@ def placed(path: str | bytes | os.PathLike[Any], folder: int | None) -> str:
     return name if folder is None else os.path.join(os.readlink(f"/proc/self/fd/{folder}"), name)
 
 
-def apart(command: list[str], base: str, environment: Mapping[Any, Any], roots: tuple[str, ...]) -> bool:
-    """Whether a git call starts outside the repository and names nothing in it, by its words or its environment."""
-    values = {os.fsdecode(name): os.fsdecode(value) for name, value in environment.items()}
-    named = [value for name, value in values.items() if name.startswith("GIT_") and name != TRACE or name in HOMES]
-    if any(root.rstrip(os.sep) in text for root in roots for text in (*command, *named)):
+def includes(path: str, roots: tuple[str, ...]) -> bool:
+    """Whether a git configuration file takes in another file or names the repository."""
+    try:
+        with open(path, "rb") as config:
+            text = config.read().lower()
+    except OSError:
         return False
+    return b"[include" in text or any(os.fsencode(root.rstrip(os.sep)).lower() in text for root in roots)
+
+
+def apart(command: list[str], base: str, environment: Mapping[Any, Any], roots: tuple[str, ...]) -> bool:
+    """Whether a git call starts outside the repository and names nothing in it, by its words, its variables or its
+    configuration files, each followed to its real place."""
+    roots = (*roots, *(os.path.join(os.path.realpath(root), "") for root in roots))
+    values = {os.fsdecode(name): os.fsdecode(value) for name, value in environment.items()}
     rest = command[1:]
     while rest and rest[0].startswith("-") and rest[0] not in GIT_ALONE:
         if rest[0] == "-C":
-            base = os.path.join(base, rest[1])
+            base = os.path.join(base, *rest[1:2])
         rest = rest[2 if rest[0] in {"-C", "-c"} else 1 :]
 
     def inside(path: str) -> bool:
-        return os.path.join(os.path.abspath(path), "").startswith(roots)
+        return os.path.join(os.path.realpath(path), "").startswith(roots)
 
-    if inside(base) and (not rest or rest[0] not in GIT_ALONE):
+    if inside(base) and rest[:1] not in ([word] for word in GIT_ALONE):
         return False
-    places = [os.path.join(base, text.rpartition("=")[2]) for text in rest[1:]]
-    return not any(inside(place) and identity(place) for place in places)
-
-
-def native(path: str) -> bool:
-    """Whether a program file is a binary rather than a script."""
-    with open(path, "rb") as program:
-        return program.read(4) == b"\x7fELF"
+    for text in (*command[1:], *(value for name, value in values.items() if name[:4] == "GIT_" and name != TRACE)):
+        places = [os.path.join(base, piece) for piece in (text, *text.replace("=", ":").split(":"))]
+        if any(root.rstrip(os.sep) in text for root in roots) or any(identity(p) and inside(p) for p in places):
+            return False
+    home = values.get("HOME", "")
+    configs = [
+        os.path.join(home, ".gitconfig"),
+        os.path.join(values.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "git", "config"),
+        *(values[name] for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") if name in values),
+    ]
+    return not any(includes(path, roots) for path in configs)
 
 
 def started(args: tuple[Any, ...], frame: FrameType | None, roots: tuple[str, ...]) -> Entry:
@@ -140,9 +152,9 @@ def started(args: tuple[Any, ...], frame: FrameType | None, roots: tuple[str, ..
     places = [os.path.join(base, place) for place in names]
     found = next((place for place in places if posix.access(place, os.X_OK)), None)
     words = [os.fsdecode(part) for part in command]
-    if found and os.path.basename(name) == "git" and native(found):
+    if found and os.path.basename(name) == "git" and found.startswith(INSTALLED):
         if apart(words, base, os.environ if environment is None else environment, roots):
-            return "git", words
+            return "git", ["git", *words[1:]]
     return "start", os.getpid(), identity(found) if found else None, words
 
 

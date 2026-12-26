@@ -21,8 +21,8 @@ def loads(root: Path, files: dict[str, str], *options: str) -> dict[str, set[str
     modules = [name for name in files if Path(name).name.startswith("test_")]
     plugins = ["-p", "suite.dep_inputs", "-p", "no:cacheprovider"]
     (root / "suite").mkdir()
-    for name in ("dep_inputs", "dep_child"):
-        text = (ROOT / "tests" / f"{name}.py").read_text().replace("from tests.dep_child", "from suite.dep_child")
+    for name in ("dep_inputs", "dep_child", "dep_git"):
+        text = (ROOT / "tests" / f"{name}.py").read_text().replace("from tests.dep_", "from suite.dep_")
         (root / "suite" / f"{name}.py").write_text(text)
     done = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", *plugins, *options, *modules],

@@ -33,6 +33,24 @@ KEPT = {
         "start('git', 'log', '-1', cwd=tmp_path, env={**os.environ, 'GIT_DIR': str(ROOT / '.git')})",
         "git",
     ),
+    "relative_folder": (
+        "start('git', '--git-dir=' + os.path.relpath(ROOT / '.git', tmp_path), 'log', '-1', cwd=tmp_path)",
+        "git",
+    ),
+    "relative_variable": (
+        "place = os.path.relpath(ROOT / '.git', tmp_path)\n"
+        "    start('git', 'log', '-1', cwd=tmp_path, env={**os.environ, 'GIT_DIR': place})",
+        "git",
+    ),
+    "linked_folder": (
+        "(tmp_path / 'link').symlink_to(ROOT)\n    start('git', '--git-dir=link/.git', 'log', '-1', cwd=tmp_path)",
+        "git",
+    ),
+    "included": (
+        "(tmp_path / '.gitconfig').write_text('[include]\\n    path = other\\n')\n"
+        "    start('git', '--version', env={**os.environ, 'HOME': str(tmp_path)})",
+        "git",
+    ),
     "linked": (
         "(tmp_path / 'link').symlink_to(ROOT)\n    start('git', 'status', '--short', cwd=tmp_path / 'link')",
         "git:repository",
@@ -90,6 +108,7 @@ def test_a_git_call_that_touches_the_repository_or_starts_another_program_keeps_
         (['{"event": "start", "sid": "a", "argv": ["git", "gc"]}', '{"event": "exit", "sid": "a"}'], ""),
         (['{"event": "start", "sid": "a", "argv": ["git", "gc"]}'], "git:unended"),
         (['{"event": "start", "sid": "a/b", "argv": ["git", "gc"]}', '{"event": "exit", "sid": "a/b"}'], "git"),
+        (['{"event": "start", "sid": "a", "argv": ["/usr/bin/git", "gc"]}', '{"event": "exit", "sid": "a"}'], ""),
         ([], "git"),
         (['{"event": "start", "si'], "git:trace"),
     ],

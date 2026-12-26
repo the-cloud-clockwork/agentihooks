@@ -40,7 +40,8 @@ def untraced(calls: list[tuple[str, ...]], lines: Iterable[str], roots: tuple[st
             return "git:trace"
         if kind == "start":
             open_calls.add(call)
-            begun[tuple(words)] += "/" not in call
+            if "/" not in call:
+                begun[os.path.basename(words[0]), *words[1:]] += 1
         elif kind == "exit":
             open_calls.discard(call)
     if Counter(calls) - begun:
