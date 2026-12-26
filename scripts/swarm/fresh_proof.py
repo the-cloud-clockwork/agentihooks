@@ -85,6 +85,7 @@ from scripts.feature_checks import (
     gate_checkout_room,
     gate_grade_times,
     gate_head_base,
+    gate_missing_helper,
     gate_newest_proven,
     gate_record_kept,
     gate_reports_carried,
@@ -138,6 +139,7 @@ from scripts.feature_checks import (
     lab_grade_skipped_only,
     lab_graded_commit,
     lab_grades_port,
+    lab_joined_units,
     lab_kept_facts,
     lab_kept_sources,
     lab_manifest_search,
@@ -146,6 +148,7 @@ from scripts.feature_checks import (
     lab_native_hang,
     lab_newer_push,
     lab_nothing_to_mutate,
+    lab_quiet_grades,
     lab_report_reads,
     lab_retired_checks,
     lab_rule_packs,
@@ -157,6 +160,7 @@ from scripts.feature_checks import (
     lab_start_branches,
     lab_stats_lanes,
     lab_type_check_order,
+    lab_ungraded_jobs,
     landed_branch_leaves,
     landed_commits,
     landing_new_proof,
@@ -170,6 +174,7 @@ from scripts.feature_checks import (
     ledger_release,
     ledger_stop_order,
     lockdown_typed_words,
+    login_clock_starts,
     login_end_warned,
     login_page_clicked,
     login_renewed,
@@ -269,6 +274,7 @@ from scripts.feature_checks import (
     slot_rule_words,
     smoke_limit,
     snapshots_time_index,
+    sonar_findings_named,
     stack_own_database,
     stall_alert_retry,
     stand_in_record,
@@ -1184,6 +1190,24 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
+def _lab_keep_reads_changes() -> bool:
+    """Whether the lab scheduler stores a changed grade of many units from the copy its pass read, sent a few records,
+    and another scheduler reads that grade whole."""
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.grade_state import Slot, State
+
+    records, units = _LabRecords(), {f"test:{number}": Slot("test", str(number), []) for number in range(450)}
+    lab: Any = scheduler.Scheduler
+    engine, other = (lab(_lab_client(records), None, None, None) for _ in range(2))
+    state = State("run", "o/r", "a" * 40, "b" * 40, 0, "lane", "", "", scheduler.Flags(), {}, [], units=units)
+    engine.save(state)
+    engine.grade("run")
+    before = records.sent
+    state.hold = 7
+    engine._keep(state)
+    return records.sent - before < 40 and other.grade("run") == state
+
+
 def _lab_load_reads_changes() -> bool:
     """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
     one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
@@ -1402,6 +1426,9 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "gate-attempt-shared": gate_attempt_shared.agreed,
     "gate-jobs-hold-slow-checkout": gate_checkout_room.held,
     "gate-keeps-newest-proven": gate_newest_proven.kept,
+    "gate-notices-missing-document": gate_missing_helper.document_noticed,
+    "gate-notices-missing-helper": gate_missing_helper.noticed,
+    "gate-notices-second-missing-file": gate_missing_helper.second_file_noticed,
     "unpromoted-gate-starts-again": gate_unpromoted_again.started_again,
     "gate-record-outlives-deciding-jobs": gate_record_kept.kept_past_deciding_jobs,
     "gate-record-outlives-owners": gate_record_kept.kept,
@@ -1417,6 +1444,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-grades-on-metrics-port": lab_grades_port.answered,
     "lab-carried-jobs-held": lab_carried_jobs.held_only,
     "lab-event-kept": lab_event_kept.kept,
+    "lab-joins-small-test-files": lab_joined_units.joined,
     "lab-manifest-one-search": lab_manifest_search.held_once,
     "lab-mutation-beside": lab_mutation_beside.kept,
     "lab-mutation-names-cause": lab_mutation_cause.named,
@@ -1433,8 +1461,10 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-plant-test-pair": plant_test_pair.proven,
     "lab-plant-unknown-name-refused": plant_name_refused.refused_by_name,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-keep-reads-changes": _lab_keep_reads_changes,
     "lab-load-reads-changes": _lab_load_reads_changes,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
+    "lab-quiet-pass-reads-no-unit-record": lab_quiet_grades.unread,
     "lab-release-lists-refs-once": lab_shared_listing.once,
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
@@ -1458,6 +1488,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-type-check-leases-ahead": lab_type_check_order.kept,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
+    "lab-names-ungraded-jobs": lab_ungraded_jobs.named,
     "late-store-receipt": _late_store_receipt,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
@@ -1470,6 +1501,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lane-refusal-words": lane_refusal_words.holds,
     "local-session-names-one-read": fresh_checks.local_session_names_one_read,
     "lockdown-typed-words-only": lockdown_typed_words.holds,
+    "login-clock-starts-renewal": login_clock_starts.started,
     "login-end-warned": login_end_warned.warned,
     "login-page-clicked": login_page_clicked.clicked,
     "login-quota-account": fresh_checks.login_quota_account,
@@ -1603,6 +1635,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slot-rule-words": slot_rule_words.stated,
     "smoke-job-holds-slow-checkout": smoke_limit.held,
     "snapshots-time-index": snapshots_time_index.born,
+    "sonar-findings-named": sonar_findings_named.named,
     "stack-own-database": stack_own_database.kept,
     "stall-alert-logged-and-retried": stall_alert_retry.kept,
     "stand-in-record": stand_in_record.one_acts,

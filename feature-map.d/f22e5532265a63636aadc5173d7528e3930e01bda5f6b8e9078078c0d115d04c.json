@@ -1,0 +1,12 @@
+{
+  "id": "second-missing-file-reruns-its-asker",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-planner-second-missing-file",
+  "behaviour": "The record of a test names every repository file that a Python process it started looked for and did not find, one mark for each. A gate runs the test again once any of them appears, and no other test for it.",
+  "seam": "a nested pytest session under tests.dep_inputs, read through scripts.dep_manifest build and plan",
+  "tests": [
+    "tests/ci/test_dep_missing_document.py::test_any_missing_file_a_started_process_looked_for_reruns_its_test_alone",
+    "tests/swarm/test_gate_missing_helper_check.py::test_the_registered_second_file_check_sees_the_asker_rerun_for_each_file",
+    "tests/swarm/test_gate_missing_helper_check.py::test_the_registered_second_file_check_fails_once_a_record_keeps_only_the_first_mark"
+  ]
+}

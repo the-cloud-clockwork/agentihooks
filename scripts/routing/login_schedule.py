@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scripts.routing import login_expiry
+from scripts.routing import login_clock, login_expiry
 from scripts.scheduler import service
 from scripts.scheduler.core import Scheduler
 from scripts.swarm import store
@@ -70,6 +70,7 @@ def main() -> int:
     known: list[str] = swarms.slugs()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     running = [slug for slug in known if not PROOF_RE.fullmatch(slug) and swarms.config(slug).state not in ENDED]
     login_expiry.warn_ahead(running)
+    login_clock.start()
     return 0
 
 

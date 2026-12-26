@@ -1,0 +1,11 @@
+{
+  "id": "lab-manifest-memory-let-go",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3223",
+  "behaviour": "The lab scheduler keeps of a dependency manifest only what an expansion reads. A kept manifest leaves out the lines each test ran, whether its file was fetched or stored. A finished search lets the file it downloaded go once the object store holds it, still answers its commit, and keeps the file while the store refused the write.",
+  "seam": "scripts.ci_lab.scheduler.StoredManifests over scripts.ci_lab.objects.LocalObjects, with a fake GitHub client and with scripts.ci_lab.manifests.Background over a counted search",
+  "tests": [
+    "tests/ci_lab/test_manifest_cache.py::test_a_kept_manifest_leaves_out_the_lines_each_test_ran",
+    "tests/ci_lab/test_manifest_cache.py::test_a_finished_search_lets_its_file_go_once_the_file_is_stored_and_not_before"
+  ]
+}

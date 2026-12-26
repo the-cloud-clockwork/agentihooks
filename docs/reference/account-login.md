@@ -94,7 +94,8 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 `$AGENTIHOOKS_HOME/master-login-N/claude`, each with its own OpenBao record,
 `secret/agentihooks/master-claude-login` and
 `secret/agentihooks/master-claude-login-N`. `--list` prints each stored login,
-its account, the live master holding it and its five hour and week usage; `--remove N` deletes a free login
+its account, the live master holding it, its five hour and week usage, the date its
+sign in ends and the last renewal try with its result; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
 `--renew` is the form for a held slot, see [below](#sign-in-again-while-sessions-run).
@@ -255,6 +256,28 @@ agentihooks claude login: master login slot 1 is unchanged: the browser authoriz
 
 One renewal runs at a time on a machine. What a killed one left is removed by the next.
 
+Each renewal, by hand or by the clock, writes its time before the sign in starts and its result after it to
+`$AGENTIHOOKS_HOME/login-tries.json`, one entry a slot and no key. A try that was killed stays there as
+`started, no result yet`.
+
+### Renewal by the clock
+
+The hourly login check starts the renewal by itself, in a process of its own, and waits for nothing. A slot is due:
+
+- from seven days before its sign in ends, and after it ended;
+- at once when its login was refused before that date: it failed the check of a launch, its renewal was refused, or
+  Claude Code emptied its file.
+
+A refused login comes first, then the one that ends first. One slot is renewed at a time on a machine, one in each
+hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
+
+A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
+variable its server refers to, and the command of that server on the `PATH`. Before the sign in the process takes a
+newer login another machine stored, and then leaves the slot alone.
+
+The Swarm page shows the end date, the last try and its result for each slot in the Hives panel, from what each hive
+reports, and `--list` shows them for this machine.
+
 ### One renewer at a time
 
 Claude Code renews a login by itself when its access ends within five minutes,
@@ -316,17 +339,23 @@ The server itself is read from the `.mcp.json` of the same profile, and every
 One short Claude session on a pool token gets that one server and five of its
 tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
 page code or reads a file. It opens the link in one tab, reads the account the page
-shows, clicks authorize when it is the right one, and closes its tab. It never signs
-in or out and solves no CAPTCHA. It reports what it saw, and code decides:
+shows, clicks authorize when it is the right one, and closes its tab. It solves no
+CAPTCHA and never signs out. It reports what it saw, and code decides:
 
 | Outcome | When |
 |---|---|
 | `success` | The page of the right account was clicked and is gone |
 | `captcha` | A CAPTCHA stands in place of the page or came after the click |
-| `signed_out` | The browser shows a sign in or password page |
-| `wrong_account` | The page shows another account, or none |
+| `signed_out` | Claude ai asks to sign in without a Google button, or Google asks for a password, a code, a phone or another proof, or shows the account as signed out |
+| `wrong_account` | The page shows another account, or none, or Google does not list the account |
 | `browser_not_reachable` | No row or token for the account on this machine, or the browser opened no page |
 | `timeout` | The limit of 300 seconds passed, or the page never came to an authorization |
+
+When claude ai asks to sign in and offers Continue with Google, the session clicks
+that button once and follows Google in the tab or in its small window. It picks the
+entry whose address is exactly the one of the login, only while Google shows it as
+signed in, confirms the question to go on to Claude and then works the authorization
+page. It adds and switches no Google account.
 
 `browser_not_reachable` and `timeout` are worth another try later. `captcha` and
 `signed_out` need a person.
@@ -351,13 +380,14 @@ stored on the computer, with no master session needed. Every
 slave runs the same check, and so does one stop a day. A login that ends within
 three days gives one message to the front door master seat of each open
 swarm, a paused one included, and one more once it has ended. No mail is sent. The text names the slot,
-the account, the end date, the command that signs in again and the other stored
-logins.
+the account, the end date, the command that signs in again, the last renewal try with
+its result, and the other stored logins. After a captcha or a signed out browser it
+says that a person is needed.
 
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or
 stored without one, is not announced here: the launch that finds it refused
-sends the existing expiry alert.
+sends the existing expiry alert, and the clock renews it.
 
 A message that could not be sent is tried again at the next check. The record of
 the warnings is `expiry-warning.json` in the slot's folder. Each check writes the

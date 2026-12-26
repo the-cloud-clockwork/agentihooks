@@ -106,9 +106,10 @@ FIELDS = {
     "priority_clear": "by target reason",
     "notification_clear": "target",
     "notice": "by text",
-    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job repository_ids doc_items seams intended_files change repairs fresh_check",
+    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job repository_ids doc_items seams intended_files change repairs fresh_check swarm_lane",
     "task_update": "by item fields if_state if_match if_plan_lines_missing quote",
     "task_rank": "by item rank if_owned",
+    "swarm_lane_set": "by item lane",
     "task_group": "by item members if_match transfers",
     "task_ungroup": "by item if_match",
     "task_split": "by item halves",
@@ -121,7 +122,7 @@ FIELDS = {
     "size_set": "by size",
     "source_add": "by source",
     "watchdog_copy": "by text",
-    "phase_add": "by phase title description depends_on planning release plan_url plan_ref plan not_duplicate",
+    "phase_add": "by phase title description depends_on planning release plan_url plan_ref plan not_duplicate swarm_lane",
     "plan_add": "by plan title artifact url source",
     "slice_add": "by phase anchor",
     "phase_update": "by item fields",
@@ -163,6 +164,7 @@ TYPES = {
     "rev": {"type": "integer", "minimum": 0},
     "unhandled": {"type": "integer", "minimum": 0},
     "gain": {"type": "number", "minimum": 0},
+    "swarm_lane": {"type": "integer", "minimum": 1, "maximum": 3},
     "difficulty_confidence": {"type": "number", "minimum": 0, "maximum": 1},
     "slots": {"type": ["integer", "null"], "minimum": 0},
     "ci_minutes": {"type": ["number", "null"], "minimum": 0},
@@ -189,6 +191,7 @@ KIND_TYPES = {
     },
     "plan_add": {"artifact": {"type": "string", "maxLength": 100000}, "source": {"type": "object"}},
     "task_rank": {"if_owned": {"type": "boolean"}},
+    "swarm_lane_set": {"lane": TYPES["swarm_lane"]},
     "time_left": {"lab": {"type": "object"}},
 }
 for _field in (
@@ -308,7 +311,7 @@ def target(op: dict) -> str:
         return "notifications"
     if kind.startswith("artifact_"):
         return "artifacts"
-    if kind in ("claim", "retext", "relay", "answer", "verdict", "cross_message") or kind.startswith(
+    if kind in ("claim", "retext", "relay", "answer", "verdict", "cross_message", "swarm_lane_set") or kind.startswith(
         ("blocker_", "order_")
     ):
         return op["item"]

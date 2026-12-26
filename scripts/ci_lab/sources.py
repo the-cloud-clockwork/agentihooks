@@ -9,7 +9,9 @@ the scheduler and the child processes beside it parse a file again only when its
 import hashlib
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,10 +19,26 @@ from scripts import dep_manifest
 from scripts.ci_lab.module_walk import KeptFacts
 from scripts.ci_mutation import scope
 
-__all__ = ["READERS", "SOURCES", "Sources"]
+__all__ = ["READERS", "SOURCES", "Sources", "folder", "kept_in"]
 
 SOURCES = "sources.facts"
 READERS = tuple(Path(str(name)) for name in (__file__, dep_manifest.__file__, scope.__file__))
+_folder: ContextVar[Path | None] = ContextVar("folder", default=None)
+
+
+@contextmanager
+def kept_in(walks: Path | None) -> Generator[None]:
+    """Keep what the block reads from source files in walks when it names a folder, on this thread alone."""
+    token = _folder.set(walks)
+    try:
+        yield
+    finally:
+        _folder.reset(token)
+
+
+def folder() -> Path | None:
+    """Return the folder the block around this call keeps the facts of source files in, if any."""
+    return _folder.get()
 
 
 def _text(content: bytes) -> str:

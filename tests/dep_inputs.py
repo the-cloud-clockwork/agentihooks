@@ -20,6 +20,7 @@ from functools import cache
 from itertools import islice
 from pathlib import Path
 from types import FrameType
+from typing import Any
 
 import pytest
 
@@ -52,6 +53,7 @@ SKIPPED = (
 TRACED = ".git-trace"
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
 TESTS = "tests/"
+TREES = ("hooks", "scripts", "tests")
 LOADERS = (
     "<frozen importlib",
     f"{os.sep}importlib{os.sep}",
@@ -112,9 +114,53 @@ def unmatched(tree: ast.AST) -> Iterator[ast.AST]:
         )
 
 
+def handing_on(tree: ast.AST) -> set[ast.AST]:
+    """The mentions of the import function in code that only wraps it: a name holds it for nothing but a call that hands
+    on, whole and unread, the arguments of the function around it, and that function is named once, where setattr puts
+    it in place. Such a wrapper asks for no module of its own."""
+    nodes = list(ast.walk(tree))
+    names = [node for node in nodes if isinstance(node, ast.Name)]
+    placed_by: dict[str, ast.Call] = {}
+    for node in nodes:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setattr":
+            first, wrapper = [ast.unparse(part) for part in node.args[:2]], ast.unparse(node.args[-1])
+            if first == ["builtins", "'__import__'"] and [name.id for name in names].count(wrapper) == 1:
+                placed_by[wrapper] = node
+    passed: set[ast.AST] = set()
+    found: set[ast.AST] = set()
+    for function in nodes:
+        if not isinstance(function, ast.FunctionDef) or function.name not in placed_by:
+            continue
+        given = [part.arg for part in (function.args.vararg, function.args.kwarg) if part]
+        inside = list(ast.walk(function))
+        used = [node.id for node in inside if isinstance(node, ast.Name)]
+        calls = [
+            node.func
+            for node in inside
+            if len(given) == 2
+            and isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and ast.unparse(node) == f"{node.func.id}(*{given[0]}, **{given[1]})"
+        ]
+        if calls and all(used.count(name) == 1 for name in given):
+            passed.update(calls)
+            install = placed_by[function.name]
+            found.update((install, *install.args[:2]))
+    for node in nodes:
+        if isinstance(node, ast.Assign) and ast.unparse(node.value) == "builtins.__import__":
+            held = [name for name in names if name.id == ast.unparse(node.targets[0]) and name is not node.targets[0]]
+            if len(node.targets) == 1 and held and all(name in passed for name in held):
+                found.update(ast.walk(node.value))
+    if found:
+        found.update(node for node in nodes if isinstance(node, ast.alias) and node.name == "builtins")
+    return found
+
+
 def dynamic_importer(text: str) -> bool:
     if "__import__" not in text:
         return False
+    tree = ast.parse(text)
+    wrapped = handing_on(tree)
     return any(
         isinstance(node, ast.Name)
         and node.id in {"__import__", "builtins", "__builtins__"}
@@ -127,7 +173,8 @@ def dynamic_importer(text: str) -> bool:
             isinstance(part, ast.Constant) and isinstance(part.value, str) and "__import__" in part.value
             for part in unmatched(node)
         )
-        for node in unmatched(ast.parse(text))
+        for node in unmatched(tree)
+        if node not in wrapped
     )
 
 
@@ -155,6 +202,19 @@ def read_path(path: str | bytes) -> str | None:
         return None
 
 
+def answered(name: str, root: str) -> bool:
+    """Whether something loaded holds what an import names: the module itself, a value of its package, or for a name
+    outside the trees of the repository the standard library or an installed package."""
+    top, parent = name.partition(".")[0], name.rpartition(".")[0]
+    if top not in TREES and top in sys.modules:
+        first = sys.modules[top]
+        homes = [str(home) for home in (getattr(first, "__file__", None), *getattr(first, "__path__", ()))]
+        if not any(home.startswith(root) and not home[len(root) :].startswith(SKIPPED) for home in homes):
+            return True
+    held = getattr(sys.modules.get(parent), "__dict__", {})
+    return top in sys.stdlib_module_names or sys.modules.get(name) is not None or name.rpartition(".")[2] in held
+
+
 class DepInputs:
     def __init__(self, folder: Path, root: Path) -> None:
         self.folder = folder
@@ -179,7 +239,7 @@ class DepInputs:
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.starts: dict[str, list[tuple]] = {}
-        self.trees: dict[str, tuple[tuple[int, ...], str]] = {}
+        self.trees: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -188,9 +248,9 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
-        self.placed: dict[str, tuple[int, set[str]]] = {}
+        self.placed: dict[str, tuple[int, set[str], dict[str, tuple[str, ...]]]] = {}
         self.preloaded: set[str] = set()
-        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str]]] = {}
+        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str], list[str]]] = {}
         self.named: dict[str, set[str]] = {}
         self.marked: dict[str, set[Reason]] = {}
         machine = (sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), tempfile.gettempdir())
@@ -293,6 +353,13 @@ class DepInputs:
             if original in os.supports_follow_symlinks:
                 supported = os.supports_follow_symlinks | {recorded}
                 self.metadata_patches.setattr(os, "supports_follow_symlinks", supported)
+        opened = partial(self.opening, os.open)
+        self.metadata_patches.setattr(os, "open", opened)
+        self.metadata_patches.setattr(os, "supports_dir_fd", os.supports_dir_fd | {opened})
+
+    def opening(self, operation: Callable[..., int], *args: Any, **options: Any) -> int:
+        """Open a file as os.open does; its frame tells the audit hook the folder the path starts from."""
+        return operation(*args, **options)
 
     def exists(self, path: str) -> bool:
         try:
@@ -395,9 +462,9 @@ class DepInputs:
         lines = log.read_text().splitlines() if log.is_file() else []
         return {line for line in lines if not line.startswith("(")}
 
-    def unfollowed(self, log: str) -> str:
-        """What keeps the processes a test started from being followed whole, asked again once the log, git's trace or
-        the starts grew."""
+    def unfollowed(self, log: str) -> tuple[str, ...]:
+        """What keeps the processes a test started from being followed whole, each missing file they looked for by its
+        name, asked again once the log, git's trace or the starts grew."""
         starts, trace = self.starts.get(log, []), log + TRACED
         size = *(self.stat(path).st_size if self.exists(path) else 0 for path in (log, trace)), len(starts)
         known = self.trees.get(log)
@@ -405,13 +472,15 @@ class DepInputs:
             return known[1]
         found = [*starts, *entries(Path(log).read_text().splitlines() if size[0] else ())]
         absent = self.kept({entry[1] for entry in found if entry[0] == "missing"}).values()
-        failed = min(set(absent) - WRITTEN, default="")
-        cause = f"read.failed:{failed}" if failed else unfollowed(found)
-        if not cause and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
+        causes = tuple(f"read.failed:{path}" for path in sorted(set(absent) - WRITTEN))
+        if not causes and (cause := unfollowed(found)):
+            causes = (cause,)
+        if not causes and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
             cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), self.places)
-        if cause != RUNNING:
-            self.trees[log] = size, cause
-        return cause
+            causes = (cause,) if cause else ()
+        if causes != (RUNNING,):
+            self.trees[log] = size, causes
+        return causes
 
     def settled(self, reasons: set[Reason | Waiting], forget: bool = False) -> set[Reason]:
         """The marks that stand: each process that waited for the reports of its tree goes when they are whole. Forget
@@ -421,13 +490,12 @@ class DepInputs:
             if len(reason) != 4:
                 found.add(reason)
                 continue
-            cause = self.unfollowed(reason[3])
-            mark = (f"{reason[0]}:{cause}", reason[1], reason[2])
-            if cause:
-                found.add(mark)
-            if forget and cause != RUNNING:
+            causes = self.unfollowed(reason[3])
+            marks = {(f"{reason[0]}:{cause}", reason[1], reason[2]) for cause in causes}
+            found.update(marks)
+            if forget and causes != (RUNNING,):
                 reasons.discard(reason)
-                reasons.update({mark} if cause else ())
+                reasons.update(marks)
         return found
 
     def importing(self, frame: FrameType | None) -> str | None:
@@ -455,7 +523,12 @@ class DepInputs:
 
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
-            self.read(args[0], args[1], sys._getframe(1))
+            path, frame = args[0], sys._getframe(1)
+            if frame.f_code is DepInputs.opening.__code__:
+                with suppress(OSError):
+                    path = placed(path, frame.f_locals["options"].get("dir_fd"))
+                frame = frame.f_back
+            self.read(path, args[1], frame)
         elif event in LISTINGS:
             self.listed(args[0], sys._getframe(1))
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
@@ -655,7 +728,7 @@ class DepInputs:
             cached = self.placed.get(path)
             if cached is None or cached[0] != len(asked):
                 names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
-                cached = self.placed[path] = len(asked), self.placed_files(path, names)
+                cached = self.placed[path] = len(asked), self.placed_files(path, names), self.missing(path, names)
         except (OSError, SyntaxError, ValueError):
             return set()
         return cached[1] | {name for name in found if name.startswith(TESTS) and self.file(self.root + name)}
@@ -666,15 +739,29 @@ class DepInputs:
         files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
         return {file for file in files if file.startswith(TESTS) and self.file(self.root + file)}
 
-    def loads(self, path: str) -> list[str]:
+    def missing(self, path: str, names: set[str]) -> dict[str, tuple[str, ...]]:
+        """The files that would hold a module of each name that has none: from the root for a name of the source trees
+        or of tests, else beside the path. Nothing can lie below a module that is a file."""
+        found: dict[str, tuple[str, ...]] = {}
+        for name in names:
+            parts = name.split(".")
+            folder = "" if parts[0] in TREES else f"{os.path.dirname(path)}/"
+            places = [folder + "/".join(parts[:end]) for end in range(1, len(parts) + 1)]
+            files = f"{places[-1]}.py", f"{places[-1]}/__init__.py"
+            held = (*(f"{place}.py" for place in places), files[1])
+            if all(map(str.isidentifier, parts)) and not any(self.file(self.root + file) for file in held):
+                found[name] = files
+        return found
+
+    def loads(self, path: str) -> tuple[list[str], list[str]]:
         """The files under tests that a test module loads: itself, its conftests and packages, the plugins of the
-        command line and every one these reach."""
+        command line and every one these reach. Beside them the files these name that are missing."""
         if not path.startswith(TESTS):
-            return []
+            return [], []
         followed = len(sys.modules), next(reversed(sys.modules), None), sum(map(len, self.named.values()))
         cached = self.loaded.get(path)
         if cached and cached[0] == followed:
-            return cached[1]
+            return cached[1:]
         beside = (
             (parent / name).as_posix() for parent in Path(path).parents for name in ("conftest.py", "__init__.py")
         )
@@ -684,8 +771,10 @@ class DepInputs:
             fresh = self.helpers(pending.pop()) - seen
             pending.extend(fresh)
             seen |= fresh
-        self.loaded[path] = followed, sorted(seen)
-        return self.loaded[path][1]
+        asked = {found for at in seen & self.placed.keys() for found in self.placed[at][2].items()}
+        absent = {file for name, files in asked if not answered(name, self.root) for file in files}
+        self.loaded[path] = followed, sorted(seen), sorted(absent)
+        return self.loaded[path][1:]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_fixture_setup(
@@ -773,8 +862,11 @@ class DepInputs:
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
-        if loaded := self.loads(test.split("::", 1)[0]):
+        loaded, absent = self.loads(test.split("::", 1)[0])
+        if loaded:
             found["loaded"] = loaded
+        if absent:
+            found["absent"] = absent
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:

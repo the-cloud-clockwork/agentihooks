@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable, Iterable, Sequence, Set
 from typing import Any, TypeVar
 
+from scripts.ci_lab import pass_times
 from scripts.ci_lab.evidence import HEADS
 from scripts.ci_lab.objects import Objects
 from scripts.ci_lab.reconciliation import FRESH_MS
@@ -77,6 +78,7 @@ class Backfill:
         self.live = live
         self.left: list[str] | None = None
 
+    @pass_times.step("expiry")
     def step(self) -> list[str]:
         """Expire the next batch of the runs the markers name that are not live, listing the markers on the first
         step unless `DONE` is recorded, record `DONE` once the list is spent, and name a batch that expired any."""

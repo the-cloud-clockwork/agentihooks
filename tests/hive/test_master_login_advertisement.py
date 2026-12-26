@@ -6,6 +6,7 @@ import pytest
 from scripts import claude_quota_balancer as balancer
 from scripts import master_logins
 from scripts.hive import daemon, launch, placement, registry
+from scripts.routing import login_clock
 from scripts.swarm.capacity import Account
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
@@ -45,6 +46,19 @@ def test_beat_advertises_every_stored_login_and_the_best_legacy_account(
     assert record["master_login"] == {"claude": "spare"}
     assert record["master_logins"] == [advertised()[1], advertised()[0]]
     assert record["master_login_enabled"] == "yes"
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_a_login_row_carries_the_end_and_the_last_try_its_slot_has_and_no_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = "the browser authorization ended in captcha"
+    known: dict[int, dict[str, object]] = {4: {"ends": 1_798_804_800_000, "tried": 1_798_200_000_000, "result": result}}
+    monkeypatch.setattr(login_clock, "shown", lambda number: known.get(number, {}))
+    monkeypatch.setattr(daemon, "_offered_logins", lambda: {1: "login", 4: "spare"})
+    monkeypatch.setattr(master_logins, "left", lambda account, now: {"login": 0.0, "spare": 95.0}[account])
+    rows = {row["slot"]: row for row in daemon._master_login_inventory()}
+    assert rows == {1: advertised()[0], 4: {**advertised()[1], **known[4]}}
 
 
 @pytest.mark.feature("hive-all-master-logins")

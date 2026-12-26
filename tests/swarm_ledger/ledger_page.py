@@ -51,6 +51,7 @@ ORDER += (
     "swarm",
     "recovery",
     "context",
+    "logins",
     "hives",
     "status_note",
     "controls",

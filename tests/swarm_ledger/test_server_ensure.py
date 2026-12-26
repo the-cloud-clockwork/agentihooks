@@ -14,6 +14,8 @@ import pytest
 
 from scripts.swarm_ledger import ledger_server as server
 
+START_WAIT_S = 30
+
 
 def server_clock(**replaced: Mock) -> Any:
     """Replace functions of the time name inside the server module; every other thread keeps the real clock."""
@@ -39,6 +41,7 @@ def test_client_waits_for_a_reloading_server_without_starting_another(
     base = f"http://127.0.0.1:{port}"
     monkeypatch.setattr(server, "PORT", port)
     monkeypatch.setattr(server, "BASE", base)
+    monkeypatch.setattr(server, "SERVER_WAIT", START_WAIT_S)
     monkeypatch.setattr(server.core, "LEDGER_DIR", tmp_path)
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server, "LOGFILE", tmp_path / ".server.log")
@@ -63,7 +66,7 @@ def test_client_waits_for_a_reloading_server_without_starting_another(
     with (tmp_path / ".server.log").open("w") as log:
         child = subprocess.Popen([sys.executable, str(script)], env=env, stdout=log, stderr=log)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + START_WAIT_S
             while server.ledger_link.serving(url=base) is None:
                 assert time.monotonic() < deadline
                 time.sleep(0.01)

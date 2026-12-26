@@ -11,6 +11,7 @@ from typing import cast
 
 from hooks import config as hooks_config
 from scripts import master_claude_login as login
+from scripts import master_login_renewal as renewal
 from scripts.inbox import store
 from scripts.storage.errors import StoreError
 
@@ -18,6 +19,7 @@ WARN_MS = 3 * 24 * 3600 * 1000
 WARNING = "expiry-warning.json"
 CHECK = "login-check.json"
 DATE = "%Y-%m-%d %H:%M UTC"
+PERSON = "This needs a person: run that command on a terminal of this computer."
 
 
 def _slot(environ: Mapping[str, str]) -> int | None:
@@ -90,7 +92,7 @@ def _send(text: str, key: str, slug: str) -> bool:
     return True
 
 
-def _date(expires: int | None) -> str:
+def date(expires: int | None) -> str:
     return "unknown" if expires is None else time.strftime(DATE, time.gmtime(expires / 1000))
 
 
@@ -103,11 +105,12 @@ def _warn(number: int, account: str, slugs: Sequence[str]) -> None:
     path = login.root(number) / WARNING
     told = _told(path, key)
     others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
+    person = f" {PERSON}" if renewal.needs_person(number) else ""
     text = (
-        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {_date(expires)}. Using the login "
+        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {date(expires)}. Using the login "
         f"does not move that date: a master can start on it afterwards only after a new sign in with agentihooks "
-        f"claude login --master --slot {number}, while no master holds the slot. Other stored logins: "
-        f"{', '.join(others) or 'none'}."
+        f"claude login --master --slot {number} --renew, also while a master holds the slot. On this computer: "
+        f"{renewal.tried(number)}.{person} Other stored logins: {', '.join(others) or 'none'}."
     )
     for slug in slugs:
         if slug not in told and _send(text, key, slug):
@@ -125,7 +128,7 @@ def warn_ahead(slugs: Sequence[str] | None = None) -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         found = login.logins()
         rows = [
-            {"slot": number, "account": account, "ends": _date(login.refresh_expires(number))}
+            {"slot": number, "account": account, "ends": date(login.refresh_expires(number))}
             for number, account in found.items()
         ]
         at = time.strftime(DATE, time.gmtime(time.time()))

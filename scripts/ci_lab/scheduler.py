@@ -121,10 +121,11 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
+from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -138,6 +139,7 @@ from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox, redis_grace
+from scripts.swarm_ledger.repository import heap
 
 __all__ = [
     "BATCH",
@@ -565,14 +567,16 @@ def _document(client: Any, run: str) -> StoredGrade | None:
     return stored_grade(client, GRADES + run)
 
 
-def stage_grade(pipe: Any, document: dict[str, Any]) -> int | None:
+def stage_grade(pipe: Any, document: dict[str, Any], reader: Any = None) -> int | None:
     """Queue, on a pipeline watching the grade's key, one transaction storing the grade document as the fields of
     grade_fields, or of closed_fields once it is closed, writing only those that differ from the fields the key holds,
     and, while the grade is live, its next revision and the demand record of that revision, or for a closed grade the
-    removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade."""
+    removal of both and the closed grade expiry, and return the revision it stores, None for a closed grade. A reader
+    reads the stored grade in place of the pipeline, which reads all of it again while it watches; the read begins after
+    the watch, so a grade it finds changed since fails the transaction."""
     run = document["run"]
     keep_times.tried()
-    stored = stored_grade(pipe, GRADES + run)
+    stored = stored_grade(pipe if reader is None else reader, GRADES + run)
     revision = None if document.get("conclusion") else int(pipe.hget(REVISIONS, run) or 0) + 1
     keep_times.lap("read")
     pipe.multi()
@@ -775,13 +779,10 @@ def _revision(revisions: Mapping[str, str], run: str) -> int:
     return int(revisions.get(run, 0))
 
 
-def _still(quiet: _Quiet, states: Sequence[str | None], now_ms: int, repo_hold: int) -> bool:
-    """Return whether advancing a grade would change nothing: no open job is gone or finished and none waiting to
-    start is leased, given their states in waiting then started order, and either a moved check run waits out its
-    hold or nothing moved and the grade cannot close."""
+def _still(quiet: _Quiet, now_ms: int, repo_hold: int) -> bool:
+    """Return whether advancing a grade whose open jobs stand where it left them would change nothing: either a moved
+    check run waits out its hold or nothing moved and the grade cannot close."""
     if quiet.required != _frame_required(quiet.tier, quiet.scope):
-        return False
-    if any(state is None or state in FINISHED for state in states) or "leased" in states[: len(quiet.waiting)]:
         return False
     if quiet.moved:
         return not quiet.relayed and now_ms < max(quiet.hold, repo_hold)
@@ -830,6 +831,13 @@ def summary(state: State) -> dict[str, Any]:
         **({"refused_checks": refused} if refused else {}),
         **({"timing": state.timing} if state.timing else {}),
     }
+
+
+def _give_back(started: int) -> None:
+    """Give the memory the started heads of a pass freed back to the system, which the C library keeps otherwise."""
+    if started:
+        with pass_times.part("memory given back"):
+            heap.release()
 
 
 class Unmerged(ValueError):
@@ -886,8 +894,12 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        for run in sorted(self.client.smembers(LIVE)):
-            actions.extend(self._advance(run, tiers, now_ms))
+        with pass_times.part("order"):
+            places = self.queue.places()
+        with pass_times.part("live"):
+            live = sorted(self.client.smembers(LIVE))
+        for run in live:
+            actions.extend(self._advance(run, tiers, places, now_ms))
         return swept + actions
 
     def grade(self, run: str) -> State | None:
@@ -1002,7 +1014,7 @@ class Scheduler:
         """Store a grade the pass changed, as save does, and keep a live grade's summary at the revision it stored; a
         closed grade's summary goes with the next survey, which keeps live grades only."""
         with keep_times.reported(state.run, len(state.units)):
-            stage = partial(stage_grade, document=asdict(state))
+            stage = partial(stage_grade, document=asdict(state), reader=self.client)
             keep_times.lap("document")
             revision = self.client.transaction(stage, GRADES + state.run, value_from_callable=True)
         if revision is not None:
@@ -1039,10 +1051,10 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
+    def _settled(self, quiet: _Quiet, places: Places, now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
-        states = self.queue.states([*quiet.waiting, *quiet.started])
-        return _still(quiet, states, now_ms, self.held[quiet.repo])
+        still = _still(quiet, now_ms, self.held[quiet.repo])
+        return still and self.queue.stand(quiet.waiting, quiet.started, places)
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1308,7 +1320,8 @@ class Scheduler:
         checked and expanded, with the count of starts begun and not finished in it, so a pass stopped inside a
         start finds the head again; a head that already counts `CUT_SHORT_STARTS` such starts is refused instead of
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
-        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
+        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head. After any of them the
+        memory the pass freed is given back to the system."""
         actions: list[str] = []
         started = looked_at = 0
         windowed, due = self._waiting(now_ms)
@@ -1365,6 +1378,7 @@ class Scheduler:
                     raise
             if started == STARTS_PER_PASS or looked_at == LOOKED_AT_PER_PASS:
                 break
+        _give_back(started)
         return actions
 
     def _refuse(self, request: GradeRequest, lane: str, ref: str, error: Exception, now_ms: int) -> list[str]:
@@ -1482,6 +1496,7 @@ class Scheduler:
             self._reached.add((repo, head))
         return True
 
+    @pass_times.step("sweep")
     def _sweep(self) -> list[str]:
         """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
         stale pull request grades when the scheduler holds a listing of the heads still wanted; the listing port is
@@ -1830,13 +1845,13 @@ class Scheduler:
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], places: Places, now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, places, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
@@ -2098,6 +2113,8 @@ class StoredManifests:
         if found is None:
             return None
         commit, file = found
+        if file is not None and isinstance(self.fetch, Background):
+            self.fetch.let_go(slug, commit)
         base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
         return {**base} if file is not None else noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
 
@@ -2416,7 +2433,9 @@ class MirrorExpander:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, self.builds.walks)
+            joins = request.tier >= Priority.PROMOTION
+            with kept_in(self.builds.walks):
+                suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
@@ -2578,9 +2597,8 @@ class MirrorExpander:
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
-        with self._checkout(mirror, reading) as root:
-            stats = stats or self.builds.in_place
-            found = mutation_build.units(root, manifest, contents, since, reading, stats, self.builds.walks)
+        with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
+            found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _pulled_mutation(
@@ -2618,7 +2636,7 @@ class MirrorExpander:
         mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            with self._checkout(mirror, reading) as root:
+            with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
                 with pass_times.part("manifest search"):
@@ -2626,8 +2644,7 @@ class MirrorExpander:
                     held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
                 if held is None:
                     raise ValueError(f"no dependency manifest at or before {request.base}")
-                span = (since, reading)
-                found = mutation_build.units_apart(root, mirror.store, head, held, span, stats, self.builds.walks)
+                found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
         except MUTATION_BUILD_ERRORS as error:
             return _unmutated(request, error)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
@@ -2802,8 +2819,10 @@ def serve(
         try:
             with pass_times.reported():
                 for tick in ticks:
-                    for action in tick():
-                        print(action, flush=True)
+                    actions = tick()
+                    with pass_times.part("print"):
+                        for action in actions:
+                            print(action, flush=True)
             outage.ended()
         except StoreError as error:
             if not outage.tolerated():

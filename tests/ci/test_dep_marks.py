@@ -218,3 +218,95 @@ def test_the_browser_question_of_the_coverage_plugin_is_no_look_of_the_test_that
         "test_first": [],
         "test_look": [("read.failed:tests/absent.json", "tests/test_sample.py")],
     }
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_name_opened_below_a_folder_descriptor_is_judged_by_its_real_place(tmp_path: Path) -> None:
+    root = tmp_path / "repository"
+    script = (
+        "import os, shutil\nimport pytest\n"
+        "def test_removes(tmp_path):\n"
+        "    (tmp_path / 'store' / 'streams' / 'msgs').mkdir(parents=True)\n"
+        "    shutil.rmtree(tmp_path / 'store')\n"
+        "@pytest.fixture\n"
+        "def store(tmp_path):\n"
+        "    (tmp_path / 'store' / 'streams').mkdir(parents=True)\n"
+        "    yield\n    shutil.rmtree(tmp_path / 'store')\n"
+        "def test_removed_after(store):\n    assert os.open in os.supports_dir_fd\n"
+        "def test_reads():\n"
+        "    pages = os.open('pages', os.O_RDONLY)\n"
+        "    os.close(os.open('one.md', os.O_RDONLY, dir_fd=pages))\n"
+        "def test_missing():\n"
+        "    pages = os.open('pages', os.O_RDONLY)\n"
+        "    with pytest.raises(FileNotFoundError):\n        os.open('two.md', os.O_RDONLY, dir_fd=pages)\n"
+    )
+    assert marks(root, {"pages/one.md": "x", "test_sample.py": script}, TMPDIR=str(tmp_path)) == {
+        "test_removes": [],
+        "test_removed_after": [],
+        "test_reads": [],
+        "test_missing": [("read.failed:pages/two.md", "test_sample.py")],
+    }
+    [report] = (root / "inputs").glob("*.jsonl")
+    files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
+    assert (files["test_removes"], files["test_reads"]) == ([], ["pages/one.md"])
+
+
+WRAPPER = (
+    "import builtins\nimport pytest\n"
+    "@pytest.fixture\n"
+    "def counted(monkeypatch):\n"
+    "    real = builtins.__import__\n"
+    "    def counting(*args, **kwargs):\n"
+    "        return real(*args, **kwargs)\n"
+    "    monkeypatch.setattr(builtins, '__import__', counting)\n"
+)
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_a_wrapper_that_hands_each_import_on_unchanged_marks_nothing(tmp_path: Path) -> None:
+    script = "def test_plain():\n    pass\ndef test_counted(counted):\n    import json.tool\n"
+    modules = {"tests/conftest.py": WRAPPER, "tests/test_sample.py": script}
+    assert marks(tmp_path, modules) == {"test_plain": [], "test_counted": []}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+@pytest.mark.parametrize(
+    ("written", "instead"),
+    [
+        ("return real(*args, **kwargs)", "return real('json')"),
+        ("return real(*args, **kwargs)", "return real('js' + 'on', *args[1:], **kwargs)"),
+        ("return real(*args, **kwargs)", "args = ('json', *args[1:]); return real(*args, **kwargs)"),
+        ("return real(*args, **kwargs)", "kwargs['level'] = 0; return real(*args, **kwargs)"),
+        ("    def counting", "    real('json')\n    def counting"),
+        ("    def counting", "    kept = [real]\n    def counting"),
+        ("    def counting", "    other = builtins\n    def counting"),
+        ("    monkeypatch", "    counting('js' + 'on')\n    monkeypatch"),
+        ("'__import__', counting", "'__import__', lambda *args, **kwargs: None"),
+    ],
+)
+def test_a_wrapper_that_can_ask_for_a_module_itself_keeps_the_mark(tmp_path: Path, written: str, instead: str) -> None:
+    assert WRAPPER.count(written) == 1
+    modules = {
+        "tests/conftest.py": WRAPPER.replace(written, instead),
+        "tests/test_sample.py": "def test_plain():\n    pass\n",
+    }
+    assert marks(tmp_path, modules) == {"test_plain": [("__import__", "tests/conftest.py")]}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_the_bus_factory_loads_its_backends_by_written_imports(tmp_path: Path) -> None:
+    backend = "def open_bus(config):\n    return __name__\n"
+    modules = {
+        "events/__init__.py": "",
+        "events/bus.py": "class Bus:\n    pass\n",
+        "events/config.py": "class BusConfig:\n    def __init__(self, backend):\n        self.backend = backend\n",
+        "events/memory.py": backend,
+        "events/nats.py": backend,
+        "events/factory.py": (ROOT / "scripts/events/factory.py").read_text().replace("scripts.events", "events"),
+        "test_sample.py": (
+            "from events import config, factory\n"
+            "def test_memory():\n    assert factory.open_bus(config.BusConfig('memory')) == 'events.memory'\n"
+            "def test_nats():\n    assert factory.open_bus(config.BusConfig('nats')) == 'events.nats'\n"
+        ),
+    }
+    assert marks(tmp_path, modules) == {"test_memory": [], "test_nats": []}

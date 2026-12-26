@@ -23,7 +23,7 @@ MANIFEST: dict[str, Any] = {
 def changed_source_read_again() -> bool:
     """Whether the second head hashes only the file it changed, with the keys a planning that keeps nothing gives."""
     from scripts import dep_manifest
-    from scripts.ci_lab import expand_tests
+    from scripts.ci_lab import expand_tests, sources
 
     hashed: list[str] = []
     read = dep_manifest.unit_hashes
@@ -35,11 +35,11 @@ def changed_source_read_again() -> bool:
 
     later = {**TREE, CHANGED: TEXT.encode()}
     with TemporaryDirectory() as name, patch.object(dep_manifest, "unit_hashes", noted):
-        folder = Path(name)
-        first = expand_tests.fingerprints(MANIFEST, TREE, walks=folder)
-        once = len(hashed) == 2
-        hashed.clear()
-        second = expand_tests.fingerprints(MANIFEST, later, walks=folder)
-        again = list(hashed)
+        with sources.kept_in(Path(name)):
+            first = expand_tests.fingerprints(MANIFEST, TREE)
+            once = len(hashed) == 2
+            hashed.clear()
+            second = expand_tests.fingerprints(MANIFEST, later)
+            again = list(hashed)
         plain = [expand_tests.fingerprints(MANIFEST, tree) for tree in (TREE, later)]
     return once and again == [TEXT] and [first, second] == plain and first != second

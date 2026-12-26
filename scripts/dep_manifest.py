@@ -23,6 +23,7 @@ from typing import Any, cast
 import yaml
 
 MODULE = "<module>"
+MISSED = "read.failed:"
 MEASURED = ("hooks/", "scripts/")
 RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py"}
 GLOBAL_FILES = {
@@ -205,6 +206,17 @@ def _origins(carried: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
     return {"carried": {origin: sorted(tests) for origin, tests in sorted(carried.items())}} if carried else {}
 
 
+def _add_absent(asked: dict[str, set[str]], module: str, files: Iterable[str]) -> None:
+    """Add the files a test module asked for while they were missing."""
+    if missing := set(files):
+        asked.setdefault(module, set()).update(missing)
+
+
+def _absent(asked: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
+    """Return the record's field of missing files by the test module that asked for them, none when none did."""
+    return {"absent": {module: sorted(files) for module, files in sorted(asked.items())}} if asked else {}
+
+
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
     executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
@@ -215,6 +227,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
     }
     shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
     held: dict[str, set[str] | None] = {}
+    asked: dict[str, set[str]] = {}
     unreported = set(tests)
     carried: dict[str, set[str]] = {}
     for report in inputs:
@@ -225,6 +238,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
                 if "commit" in seen:
                     carried.setdefault(seen["commit"], set()).add(seen["test"])
                 _load(held, _module(seen["test"]), seen.get("loaded"))
+                _add_absent(asked, _module(seen["test"]), seen.get("absent", ()))
                 test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
                 test["files"] = sorted(set(test["files"]) | set(seen["files"]))
                 test["escapes"] = test["escapes"] or seen["escapes"]
@@ -240,6 +254,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "units": units,
         "loading": sorted(loading),
         **({"loaded": _loaded(held)} if inputs else {}),
+        **_absent(asked),
         **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
@@ -266,8 +281,11 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
     loads: dict[str, set[str] | None] = {}
+    asked: dict[str, set[str]] = {}
     carried: dict[str, set[str]] = {}
     for part in parts:
+        for module, files in part.get("absent", {}).items():
+            _add_absent(asked, module, files)
         for origin, held_over in part.get("carried", {}).items():
             carried.setdefault(origin, set()).update(held_over)
         for module in set(map(_module, part["tests"])):
@@ -287,6 +305,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
         **({"loaded": _loaded(loads)} if any("loaded" in part for part in parts) else {}),
+        **_absent(asked),
         **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
@@ -531,6 +550,21 @@ def _openers(tests: dict[str, Any], opened: Callable[[Iterable[str]], bool]) -> 
     return hit
 
 
+def _with_folders(path: str) -> list[PurePosixPath]:
+    """Return a path and every folder above it, without the root."""
+    return [PurePosixPath(path), *PurePosixPath(path).parents[:-1]]
+
+
+def _seekers(tests: dict[str, Any], paths: set[str]) -> set[str]:
+    """Return the tests that looked for a missing file or folder which one of the paths is or lies below."""
+    places = {str(place) for path in paths for place in _with_folders(path)}
+    return {
+        test
+        for test, found in tests.items()
+        if any(MISSED in kind and kind.split(MISSED, 1)[1] in places for kind, *_ in found.get("reasons", ()))
+    }
+
+
 def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
     """Return the test modules where a test read the path or, for one that appeared or went, any file like it. The
     whole module counts, since a cached helper's read is recorded for its first caller only."""
@@ -546,7 +580,7 @@ def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
     """Return the names each folder of a revision holds, by the folder's name as a record writes it."""
     held: dict[str, set[str]] = {}
     for path in _git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", revision).split("\0"):
-        for entry in (PurePosixPath(path), *PurePosixPath(path).parents[:-1]) if path else ():
+        for entry in _with_folders(path) if path else ():
             held.setdefault(f"{entry.parent}/", set()).add(entry.name)
     return held
 
@@ -591,10 +625,13 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
             return set(tests), path
     units = affected_units(manifest["units"], changed)
     paths = {path for path, _, _ in changed}
-    hit = _openers(tests, lambda files: not paths.isdisjoint(files))
+    hit = _openers(tests, lambda files: not paths.isdisjoint(files)) | _seekers(tests, paths)
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     modules = {_module(test) for test in tests}
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
+    appeared = {path for path, old, _ in changed if old is None}
+    absent: dict[str, list[str]] = manifest.get("absent", {})
+    rerun |= {module for module, files in absent.items() if not appeared.isdisjoint(files)}
     source_changed = False
     for path, old, new in changed:
         if path.startswith(MEASURED):

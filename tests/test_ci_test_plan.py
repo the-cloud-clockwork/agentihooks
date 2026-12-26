@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 import zipfile
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs
@@ -702,6 +702,98 @@ def test_a_record_plans_the_unchanged_tests(monkeypatch, tmp_path, capsys, cause
         assert plan["tests"] == ["tests/test_a.py::test_a"]
         assert output.read_text() == f"reused=1\nrun=1\ncommit={1:040d}\n"
         assert capsys.readouterr().out == f"Dev run 1 on {1:040d}: 0 of 1 tests invalidated, 1 reused\n"
+
+
+def _driven_clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float, Any], Callable[..., Any]]:
+    """A clock that stands still but for the calls made by the function this returns: each takes its seconds."""
+    now = [100.0]
+    monkeypatch.setattr(ci_test_plan.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ci_test_plan.os, "sched_getaffinity", lambda pid: {0, 1, 2, 3})
+
+    def taking(seconds: float, answer: Any) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            now[0] += seconds
+            return answer(*args, **kwargs) if callable(answer) else answer
+
+        return call
+
+    return taking
+
+
+@pytest.mark.feature("test-planner-names-its-seconds")
+def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whole(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    taking = _driven_clock(monkeypatch)
+    _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
+    listing = f"{ACTIONS}/workflows/"
+    api = ci_test_plan._api
+    slow = taking(1, api)
+    monkeypatch.setattr(ci_test_plan, "_api", lambda path: slow(path) if path.startswith(listing) else api(path))
+    monkeypatch.setattr(ci_test_plan, "_in_history", taking(2, True))
+    monkeypatch.setattr(ci_test_plan, "_artifacts", taking(3, ci_test_plan._artifacts))
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "global_change", taking(4, None))
+    monkeypatch.setattr(ci_test_plan, "_record", taking(5, _zip(_manifest(1))))
+    monkeypatch.setattr(ci_test_plan, "_manifest", taking(6, _manifest(1)))
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "changes", taking(7, []))
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "invalidated", taking(8, (set(), None)))
+    monkeypatch.setattr(ci_test_plan.dep_names, "readers_at", taking(48.25, set()))
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "relisted", taking(9, set()))
+    monkeypatch.setattr("scripts.ci_cpu_quota.quota_cpus", lambda: 1.5)
+    monkeypatch.setattr(ci_test_plan.rate_limit, "calls", 6)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    out = tmp_path / "reused-tests.json"
+    args = ["--repository", REPOSITORY, "--head", HEAD, "--before", LATER, "--out", str(out)]
+    assert ci_test_plan.main(args, gate=True) == 0
+    captured = capsys.readouterr()
+    assert captured.err.splitlines() == [
+        "The test planner spent 1.0 s to list the dev runs",
+        "The test planner spent 2.0 s to look for their commits in the history",
+        "The test planner spent 3.0 s to list the artifacts of a run",
+        "The test planner spent 4.0 s to look for a change that reruns every test",
+        "The test planner spent 5.0 s to read the jobs of a run and download its record",
+        "The test planner spent 6.0 s to unpack the record",
+        "The test planner spent 0.0 s to end the search",
+        "The test planner spent 7.0 s to read the changed files",
+        "The test planner spent 8.0 s to choose the tests",
+        "The test planner spent 48.2 s to read the sources and follow the changed names",
+        "The test planner spent 9.0 s to compare the folder listings",
+        "The test planner spent 0.0 s to write the plan",
+        "The test planner took 93.2 s and saw 4 processors with a limit of 1.5",
+        "The test planner made 6 GitHub API calls",
+    ]
+    assert captured.out == f"Dev run 1 on {1:040d}: 0 of 1 tests invalidated, 1 reused\n"
+    assert json.loads(out.read_text())["tests"] == ["tests/test_a.py::test_a"]
+
+
+@pytest.mark.feature("test-planner-names-its-seconds")
+def test_a_plan_without_a_record_prints_the_steps_it_took_and_no_limit_where_there_is_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    taking = _driven_clock(monkeypatch)
+    _github(monkeypatch, [], manifests={})
+    monkeypatch.setattr(ci_test_plan, "_api", taking(1, ci_test_plan._api))
+    monkeypatch.setattr("scripts.ci_cpu_quota.quota_cpus", lambda: None)
+    monkeypatch.setattr(ci_test_plan.rate_limit, "calls", 1)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    out = tmp_path / "reused-tests.json"
+    assert ci_test_plan.main(["--repository", REPOSITORY, "--head", HEAD, "--before", LATER, "--out", str(out)]) == 0
+    assert capsys.readouterr().err.splitlines() == [
+        "The test planner spent 1.0 s to list the dev runs",
+        "The test planner spent 0.0 s to look for their commits in the history",
+        "The test planner spent 0.0 s to end the search",
+        "The test planner spent 0.0 s to write the plan",
+        "The test planner took 1.0 s and saw 4 processors",
+        "The test planner made 1 GitHub API calls",
+    ]
+
+
+def test_a_search_for_a_record_outside_the_planner_prints_no_seconds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
+    assert ci_test_plan.find_record(REPOSITORY, LATER) is not None
+    assert capsys.readouterr() == ("", "")
 
 
 def test_the_repo_flag_names_the_diffed_checkout(monkeypatch, tmp_path):

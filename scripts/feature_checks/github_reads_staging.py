@@ -14,6 +14,14 @@ RUNS: tuple[dict[str, Any], ...] = ({"status": "queued"}, {"status": "in_progres
 STAGED_S = 10.0
 
 
+def _run(path: Path) -> dict[str, Any]:
+    """The run a file holds, or none of the saved ones when two writes tore the file."""
+    try:
+        return json.loads(path.read_text())["run"]
+    except json.JSONDecodeError:
+        return {}
+
+
 def whole() -> bool:
     """Whether each of the two saves moved its own body and only the entry, one of them whole, is left."""
     from scripts.swarm import github_reads
@@ -26,7 +34,7 @@ def whole() -> bool:
         def replace(source: str | Path, destination: str | Path) -> None:
             if Path(destination).is_relative_to(home):
                 staged.wait()
-                moved.append(json.loads(Path(source).read_text())["run"])
+                moved.append(_run(Path(source)))
                 staged.wait()
             real(source, destination)
 
@@ -40,5 +48,5 @@ def whole() -> bool:
         ):
             for saving in [threads.submit(save, found) for found in RUNS]:
                 saving.result()
-        kept = [json.loads(path.read_text())["run"] for path in (home / "github-reads").iterdir()]
+        kept = [_run(path) for path in (home / "github-reads").iterdir()]
     return sorted(moved, key=len) == list(RUNS) and len(kept) == 1 and kept[0] in RUNS

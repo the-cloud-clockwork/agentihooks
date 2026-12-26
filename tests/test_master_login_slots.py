@@ -6,6 +6,7 @@ import pytest
 
 from scripts import claude_login, master_logins, openbao_kv, openbao_step
 from scripts import master_claude_login as login
+from scripts import master_login_renewal as renewal
 
 WORKER = "AH_CC_TOKEN_workeratexample_com"
 
@@ -166,9 +167,28 @@ def test_listing_names_each_login_and_its_holder(
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], 0 * now))
     assert claude_login.main(["--list"], {}) == 0
     assert capsys.readouterr().out == (
-        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown\n"
-        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown, "
+        "ends unknown, no renewal tried\n"
+        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown, "
+        "ends unknown, no renewal tried\n"
     )
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_listing_shows_the_end_the_last_try_and_its_result_of_each_login(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stored(2, "two@example.com")
+    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": 1_798_804_800_000}
+    (login.home(2) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    result = "the browser authorization ended in captcha"
+    entry = {"at": 1_798_200_000.0, "account": "twoatexample_com", "result": result}
+    (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).write_text(json.dumps({"2": entry}))
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, now))
+    assert claude_login.main(["--list"], {}) == 0
+    out = capsys.readouterr().out
+    assert out.endswith(f", ends 2027-01-01 12:00 UTC, last try 2026-12-25 12:00 UTC: {result}\n")
+    assert "made-up" not in out
 
 
 def _console():

@@ -10,16 +10,18 @@ outside the manifest, is keyed on every file under the measured trees and the te
 import ast
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from functools import lru_cache
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
+from statistics import fmean
 from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.pass_times import part, step
-from scripts.ci_lab.sources import Sources
+from scripts.ci_lab.sources import Sources, folder
 from scripts.ci_lab.units import Unit
 
 LEFT_OUT = ("docker", "network")
@@ -143,19 +145,16 @@ def broad(record: Mapping[str, Any]) -> bool:
 
 
 def fingerprints(
-    manifest: Mapping[str, Any],
-    tree: Mapping[str, bytes],
-    invocation: Sequence[str] = PYTEST_INVOCATION,
-    walks: Path | None = None,
+    manifest: Mapping[str, Any], tree: Mapping[str, bytes], invocation: Sequence[str] = PYTEST_INVOCATION
 ) -> dict[str, str]:
     """Return a content key per manifest test over the repository tree it runs against.
 
     The tree maps every tracked path to its blob content, hashed at most once per call. The invocation is the
     interpreter and pytest arguments the executor runs, without its slot count. Inputs the manifest does not record,
     such as the clock, the network and environment variables, are not keyed. What is read from a source file is kept
-    by its content in walks when it names a folder.
+    where `sources.kept_in` around the call says.
     """
-    sources = Sources(walks)
+    sources = Sources(folder())
     cache: dict[str, str | None] = {}
     shared = _digest(
         {
@@ -336,6 +335,31 @@ def batches(manifest: Mapping[str, Any], durations: Mapping[str, float], target:
     return found
 
 
+def joined(cut: Sequence[tuple[str, ...]], durations: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
+    """Return the batches with whole files joined in order while their seconds fit the target, each at the place of its
+    first file. The parts of a split file and a file over the target stay alone, and the files around them still join.
+
+    A test without a recorded duration counts the mean of the recorded ones; without any, nothing is joined.
+    """
+    if not durations:
+        return list(cut)
+    unknown = fmean(durations.values())
+    parts = Counter(module_of(batch[0]) for batch in cut)
+    found: list[tuple[str, ...]] = []
+    place, load = -1, target
+    for batch in cut:
+        seconds = sum(durations.get(dep_manifest.node(test), unknown) for test in batch)
+        if parts[module_of(batch[0])] > 1 or seconds > target:
+            found.append(batch)
+        elif place >= 0 and load + seconds <= target:
+            found[place] += batch
+            load += seconds
+        else:
+            place, load = len(found), seconds
+            found.append(batch)
+    return found
+
+
 @step("test_units")
 def units(
     manifest: Mapping[str, Any],
@@ -344,13 +368,14 @@ def units(
     durations: Mapping[str, float],
     toolchain: Toolchain,
     former: Mapping[str, str] | None = None,
-    walks: Path | None = None,
+    *,
+    join: bool = False,
 ) -> tuple[Unit, ...]:
     """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
     fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
     the toolchain. Given the blob ids of the manifest's own commit as former, a listed module whose blob changed since
-    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit.
-    What is read from a source file is kept by its content in walks when it names a folder."""
+    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit. With join,
+    small files share a unit."""
     whole: tuple[Unit, ...] = ()
     if former is not None:
         listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
@@ -359,10 +384,11 @@ def units(
         tests = {test: record for test, record in manifest["tests"].items() if module_of(test) in listed - changed}
         manifest = {**manifest, "tests": tests}
     manifest = without_left_out_tests(manifest, tree)
-    keys = fingerprints(manifest, tree, walks=walks)
+    keys = fingerprints(manifest, tree)
     found: list[Unit] = []
     with part("test batches"):
-        for batch in batches(manifest, durations, BATCH_SECONDS):
+        cut = batches(manifest, durations, BATCH_SECONDS)
+        for batch in joined(cut, durations, BATCH_SECONDS) if join else cut:
             outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
             opened = {path: blobs[path] for path in outside if path in blobs}
             inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)

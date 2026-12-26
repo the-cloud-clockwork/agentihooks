@@ -55,7 +55,10 @@ if "scripts.hive.master_google" in sys.orig_argv:
     named = lambda slug, names: [agent] if (slug, names) == ("rig", ["master@1-1"]) else []
     stuck = threading.Event().wait if "WORLD_STUCK" in os.environ else lambda: None
     store.connect = lambda: stuck() or SimpleNamespace(execution_registry=SimpleNamespace(newest=named))
-    factory.BACKENDS["memory"] = ("world_bus", "open_bus")
+    def world(config):
+        import world_bus
+        return world_bus.open_bus(config)
+    factory.BACKENDS["memory"] = world
     gws_credentials.TOKEN_URL = os.environ["WORLD_URL"] + "/google"
     gws_credentials.PROGRAM = Path(os.environ["WORLD_GWS"])
     interval = process_interval.Interval

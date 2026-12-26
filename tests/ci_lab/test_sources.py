@@ -18,7 +18,8 @@ IMPORTING = {**TREE, "tests/test_alpha.py": b"from tests import helpers\n"}
 
 
 def _units(tree: dict[str, bytes], folder: Path | None = None) -> tuple[Unit, ...]:
-    return expand_tests.units(LOADED, tree, {}, {}, TOOLCHAIN, walks=folder)
+    with sources.kept_in(folder):
+        return expand_tests.units(LOADED, tree, {}, {}, TOOLCHAIN)
 
 
 @pytest.fixture

@@ -5,7 +5,9 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import queue, scheduler
-from tests.ci_lab.test_scheduler import HEAD_A, Run, _spend, plan, unit
+from scripts.ci_lab.manifests import FetchPending
+from scripts.swarm_ledger.repository import heap
+from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, _spend, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
@@ -62,3 +64,44 @@ def test_a_load_opens_no_transaction_and_counts_no_job_whose_record_is_gone(
     load = run.engine.load(1001 + int(scheduler.UNIT_ESTIMATE_S * 1000))
     assert opened and all(options == {"transaction": False} for options in opened)
     assert (load.pending_slots, load.slots_busy, load.overdue) == ({"promotion": 97}, 4, 4)
+
+
+@pytest.mark.feature("lab-start-gives-memory-back")
+def test_a_pass_gives_freed_memory_back_once_after_the_heads_it_started_and_never_without_one(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    trims: list[tuple[int, bool]] = []
+
+    def trimmed(pad: int) -> None:
+        trims.append((pad, all(run.engine.grades_of(head) for head in (HEAD_A, HEAD_B))))
+
+    monkeypatch.setattr(heap, "TRIM", trimmed)
+    run.tick(1000)
+    assert trims == []
+    run.push(HEAD_A, lane="first")
+    run.push(HEAD_B, lane="second")
+    run.tick(2000)
+    assert trims == [(0, True)]
+    run.tick(3000)
+    assert trims == [(0, True)]
+
+
+@pytest.mark.feature("lab-start-gives-memory-back")
+def test_a_pass_that_only_holds_a_head_for_its_manifest_gives_nothing_back(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    trims: list[int] = []
+    monkeypatch.setattr(heap, "TRIM", trims.append)
+
+    def pending(request: object) -> None:
+        raise FetchPending("the manifest is still fetching")
+
+    run.push(HEAD_A)
+    with monkeypatch.context() as fetching:
+        fetching.setattr(run.lab.expander, "expand", pending)
+        assert f"holding {HEAD_A}: the manifest is still fetching" in run.tick(1000)
+    assert trims == []
+    run.tick(2000)
+    assert trims == [0]

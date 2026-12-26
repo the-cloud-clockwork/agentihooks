@@ -24,7 +24,7 @@ from threading import Lock
 from typing import Any, BinaryIO
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests, pass_times
+from scripts.ci_lab import expand_tests, pass_times, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
@@ -151,16 +151,10 @@ def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
 
 
 def mutants(
-    root: Path,
-    manifest: dict[str, Any],
-    contents: Mapping[str, bytes],
-    since: str,
-    reading: str,
-    walks: Path | None = None,
+    root: Path, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str, reading: str
 ) -> tuple[list[str], list[Unit]]:
     """Return the test files the mutant units of the commit checked out at root trace and those units, one per
-    function it changes against since; neither when it changes no function of a measured Python file. What keying the
-    tests reads from a source file is kept by its content in walks when it names a folder."""
+    function it changes against since; neither when it changes no function of a measured Python file."""
     from scripts.ci_lab import executors, expand_mutation
     from scripts.ci_mutation import scope
 
@@ -168,7 +162,7 @@ def mutants(
     if not changes:
         return [], []
     with pass_times.part("fingerprints"):
-        keys = expand_tests.fingerprints(manifest, contents, walks=walks)
+        keys = expand_tests.fingerprints(manifest, contents)
     with pass_times.part("covering"):
         covering = expand_mutation.covering(root, manifest, keys, changes)
     changed = expand_mutation.changed_tests(root, since, reading)
@@ -197,18 +191,12 @@ def _both(root: Path, files: list[str], named: list[Unit], stats: Stats) -> tupl
 
 
 def units(
-    root: Path,
-    manifest: dict[str, Any],
-    contents: Mapping[str, bytes],
-    since: str,
-    reading: str,
-    stats: Stats,
-    walks: Path | None = None,
+    root: Path, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str, reading: str, stats: Stats
 ) -> tuple[Sequence[Unit], Sequence[Unit]]:
     """Return the stats and the mutant units of the commit checked out at root against since: one mutant unit per
     function it changes and one stats unit, from stats, per test file those trace; neither when it changes no function
     of a measured Python file."""
-    return _both(root, *mutants(root, manifest, contents, since, reading, walks), stats)
+    return _both(root, *mutants(root, manifest, contents, since, reading), stats)
 
 
 def units_apart(
@@ -216,23 +204,21 @@ def units_apart(
     store: Path,
     files: Mapping[str, str],
     held: tuple[bytes, list[Note]],
-    span: tuple[str, str],
+    since: str,
+    reading: str,
     stats: Stats,
-    walks: Path | None = None,
 ) -> tuple[Sequence[Unit], Sequence[Unit]]:
-    """Return the same units, of the span's second commit against its first, from the packed manifest file and its notes,
-    which a child process parses, with the file contents it reads from the store by blob id, so this process neither
-    parses the manifest nor holds it. That child ended before the stats are asked for, so the memory of the two never
-    adds up."""
+    """Return the same units from the packed manifest file and its notes, which a child process parses, with the file
+    contents it reads from the store by blob id, so this process neither parses the manifest nor holds it. That child
+    ended before the stats are asked for, so the memory of the two never adds up."""
     packed, notes = held
-    since, reading = span
     head = {
         "store": str(store),
         "files": dict(files),
         "notes": notes,
         "since": since,
         "reading": reading,
-        "walks": None if walks is None else str(walks),
+        "walks": str(sources.folder() or ""),
     }
     with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
         json.dump(head, asked)
@@ -360,8 +346,8 @@ def _answer(argv: Sequence[str], given: BinaryIO) -> Any:
         manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
     with pass_times.part("file contents"):
         found = contents(Path(wanted["store"]), wanted["files"])
-    walks = Path(wanted["walks"]) if wanted["walks"] else None
-    files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"], walks)
+    with sources.kept_in(Path(wanted["walks"]) if wanted["walks"] else None):
+        files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
     return [files, _rows(named)]
 
 
