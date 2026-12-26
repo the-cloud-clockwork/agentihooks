@@ -113,14 +113,23 @@ def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_ch
 
 
 @pytest.mark.feature("ledger-equivalence-holds-the-release")
-@pytest.mark.parametrize(("released", "grader"), [(True, "base"), (False, "head")])
-def test_the_head_grades_only_while_the_release_lacks_the_declared_changes(
-    tmp_path: Path, released: bool, grader: str
+@pytest.mark.parametrize(
+    ("declares", "script", "grader"),
+    [
+        (True, '"${BASE_PYTHON:-python}" replay', "base"),
+        (True, "python replay", "head"),
+        (False, '"${BASE_PYTHON:-python}" replay', "head"),
+    ],
+    ids=["complete", "one-environment", "no-declared-changes"],
+)
+def test_the_head_grades_only_while_the_released_copy_cannot(
+    tmp_path: Path, declares: bool, script: str, grader: str
 ) -> None:
-    tool = tmp_path / "base/tests/swarm_ledger/expected_changes.py"
-    tool.parent.mkdir(parents=True)
-    if released:
-        tool.touch()
+    tools = tmp_path / "base/tests/swarm_ledger"
+    tools.mkdir(parents=True)
+    (tools / "equivalence.sh").write_text(script)
+    if declares:
+        (tools / "expected_changes.py").touch()
     [pick] = [step for step in _steps() if step.get("id") == "grader"]
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
@@ -131,4 +140,48 @@ def test_the_head_grades_only_while_the_release_lacks_the_declared_changes(
         text=True,
     )
     assert (tmp_path / "env").read_text() == f"GRADER={tmp_path}/{grader}\n"
-    assert ("::warning::" in result.stdout) != released
+    assert ("::warning::" in result.stdout) == (grader == "head")
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+def test_the_released_side_runs_in_an_environment_from_its_own_lock() -> None:
+    job = load_yaml(WORKFLOWS / "release-equivalence.yml")["jobs"]["compare"]
+    assert job["env"]["BASE_PYTHON"] == "${{ github.workspace }}/base-python/bin/python"
+    head, base = [step["run"] for step in job["steps"] if "pip install" in step.get("run", "")]
+    assert "--system" in head and "./head[" in head and "base" not in head
+    assert "uv venv" in base and "./head" not in base and "--system" not in base
+    installed = next(line for line in base.splitlines() if "./base[" in line)
+    for word in ('--python "$BASE_PYTHON"', "base/.github/test-requirements.lock", "base/.github/test-excludes.txt"):
+        assert word in installed
+
+
+STUB = """#!/usr/bin/env bash
+echo "SIDE $*" >> "$CALLS"
+case "$*" in
+  *expected_changes.py*fault.json) exit 3 ;;
+  *fault-chat*) echo fault > "${!#}" ;;
+  *_replay.py*) echo same > "${!#}" ;;
+esac
+"""
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("own", [True, False], ids=["own-environment", "one-environment"])
+def test_only_the_released_side_replays_in_the_released_environment(tmp_path: Path, own: bool) -> None:
+    for side in ("head", "base"):
+        python = tmp_path / side / "python"
+        python.parent.mkdir()
+        python.write_text(STUB.replace("SIDE", side))
+        python.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path / 'head'}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path)}
+    env |= {"CALLS": str(tmp_path / "calls")} | ({"BASE_PYTHON": str(tmp_path / "base/python")} if own else {})
+    for part in ("store", "page"):
+        script = str(ROOT / "tests/swarm_ledger/equivalence.sh")
+        subprocess.run(["bash", script, part], cwd=tmp_path, env=env, check=True, capture_output=True, text=True)
+    replays = [line for line in (tmp_path / "calls").read_text().splitlines() if "_replay.py" in line]
+    ran = {
+        (line.split()[0], next(Path(word).name for word in line.split()[2:] if word.startswith(str(tmp_path))))
+        for line in replays
+    }
+    released = "base" if own else "head"
+    assert ran == {(released, "base"), ("head", "head"), ("head", "fault-store"), ("head", "fault-chat")}
