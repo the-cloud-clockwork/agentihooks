@@ -54,7 +54,7 @@ class PytestRunner:
         for test in params:
             for plugin in kwargs.get("plugins", []):
                 if hasattr(plugin, "pytest_runtest_logstart"):
-                    plugin.pytest_runtest_logstart(nodeid=test, location=("", None, ""))
+                    plugin.pytest_runtest_logstart(nodeid=test)
             if run(bodies[test]):
                 return 1
         return 0

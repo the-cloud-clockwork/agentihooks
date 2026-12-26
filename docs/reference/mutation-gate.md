@@ -1454,6 +1454,18 @@ On the e2 proof, [run 41605474823](https://github.com/the-cloud-clockwork/agenti
 
 The `replan` log prints `Early mutation kills: K of N split mutants` and `Probed mutation worker seconds: S; probed shards: C`. When the remaining budget cannot hold the slowest shard, `replan` fails with **Mutation plan over budget** and the shards do not start. A plan without split mutants skips `probe` and `replan`, and the shards use the `refine` plan as before. The pull request Tests workflow runs the same two stages as `mutation-probe` and `mutation-replan`, after `mutation-refine` and before `mutation-shard`. `mutation-replan` uploads `mutation-plan-probed`, the shards download it over the measured plan, and the `mutation` job counts shards from it first. A refine plan without split mutants, or a head whose planner predates `probe_shards`, skips both stages. The longest chain of Tests stage budgets to Gate Required runs through the mutation stages and already took the whole fifteen minutes, so the two new stages take their budget from the shard stage: `mutation-probe` 120 seconds, `mutation-replan` 30 seconds and `mutation-shard` 210 seconds, which together keep the former 360. The shards no longer rerun each split mutant's head, so they need less of it.
 
+### Hanging mutants
+
+A mutant that hangs counts as a `timeout`, which is an incomplete result and fails the gate. Three limits end it, whichever comes first:
+
+| Limit | Value | Ends |
+|---|---|---|
+| Processor time of the running test, with the child processes it waited for | 15 times its recorded seconds, at least 30 (`SPIN_SECONDS`) | A loop that never ends. A test that waits uses no processor time, so a slow test keeps its result |
+| Wall time of the whole function | 15 times (the recorded seconds of all its tests plus one) | A test that waits forever |
+| Wall time of the retry | 15 times (the recorded seconds of the tests it still runs plus one), at least 130 (`RETRY_SECONDS`) and never above the limit of the whole function | A second hang |
+
+A timed out mutant whose function has a recorded killer runs once more without that test. It does not when the test that hung is another one, since the retry would meet it again. The limits live in `scripts/ci_mutation/timeouts.py`.
+
 ### Combined grading
 
 A shard grades its unsplit mutants normally and records split results under `units` for the final `mutation` merge job. A successful unit or shard alone does not establish a successful gate.
