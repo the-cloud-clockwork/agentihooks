@@ -26,7 +26,7 @@ from scripts.swarm import (
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
-from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
+from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm, stand_in
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -767,5 +767,26 @@ registry.register(
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox"}),
         feature="master-drain-order",
+    )
+)
+
+
+def _stand_in_mail(tick: Any, get: Get) -> list[str]:
+    """Move what was stored at the front door seats since the last pass to the pair that stands in for them."""
+    moved = stand_in.take_mail(get("store"), get("slug"))
+    return [f"items moved to the pair that stands in for the front door: {len(moved)}"] if moved else []
+
+
+registry.register(
+    CallStep(
+        "stand in mail",
+        MASTERS,
+        _held(_stand_in_mail),
+        needs=RESUMED,
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="stand-in-seat-mail",
     )
 )
