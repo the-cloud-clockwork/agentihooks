@@ -244,10 +244,20 @@ def build(rendered: Path) -> Path:
 
 
 def _rebuild(folder: Path, rendered: Path, config: Path | None = None) -> Path:
-    """The slot's folder with its login and nothing of the profile: whatever else it holds, such as the profile an
-    older version copied there, is set aside whole beside it."""
+    """The slot's folder with its login and its account file, which takes the config of the launch, and nothing of
+    the profile."""
     target = folder / "claude"
     target.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
+    _aside(folder, target)
+    account = _read(target / CONFIG).get(ACCOUNT)
+    shared = {key: value for key, value in _read(config or rendered / CONFIG).items() if key != ACCOUNT}
+    _write(target / CONFIG, {**shared, **({ACCOUNT: account} if account else {})})
+    return target
+
+
+def _aside(folder: Path, target: Path) -> None:
+    """Set whatever the slot's folder holds besides its login and its account file, such as the profile an older
+    version copied there, aside whole in a folder beside it."""
     kept = (_private(target), target / CONFIG)
     extra = [entry for entry in target.iterdir() if entry not in kept]
     if extra:
@@ -255,11 +265,7 @@ def _rebuild(folder: Path, rendered: Path, config: Path | None = None) -> Path:
         aside.mkdir(mode=PRIVATE_DIR)
         for entry in extra:
             entry.rename(aside / entry.name)
-    account = _read(target / CONFIG).get(ACCOUNT)
-    shared = {key: value for key, value in _read(config or rendered / CONFIG).items() if key != ACCOUNT}
-    _write(target / CONFIG, {**shared, **({ACCOUNT: account} if account else {})})
     (folder / RENDERS).unlink(missing_ok=True)
-    return target
 
 
 def slot_profile(target: Path) -> str | None:
@@ -644,7 +650,10 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
     number, epoch, copy = _take(name, bao, skip)
     with _locked(root(number)) as folder:
         target = home(number)
-        if not _inside(folder, name):
+        inside, joined = _inside(folder, name), any(owner != name for owner in holders(folder))
+        if not inside and joined and _private(target):
+            _aside(folder, target)
+        elif not inside:
             target = _rebuild(folder, rendered, config=claude_json(source))
             restore(copy, target)
     found = account(target, environ, number=number)

@@ -10,11 +10,11 @@ from typing import Any
 import pytest
 
 from hooks import config as hooks_config
+from scripts import aicode_tokens, install, master_logins, openbao_kv, terminate_agent
 from scripts import claude_quota_balancer as router
-from scripts import install, master_logins, openbao_kv, terminate_agent
 from scripts import master_claude_login as login
 from scripts import master_login_chain as chain
-from scripts.claude_config import claude_home
+from scripts.claude_config import ROUTE_FOLDER, claude_home
 from scripts.feature_checks import front_door_login, master_login_refused
 from scripts.hive import account_slots, daemon, registry
 from scripts.routing import claude_ai, native_login
@@ -24,6 +24,7 @@ from tests.store_double import StoreDouble
 ACCOUNT = "masteratexample_com"
 WORKER = "AH_CC_TOKEN_workeratexample_com"
 FRONT = "master 1 · rig"
+STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 Executed = list[tuple[list[str], dict[str, str]]]
 
 
@@ -86,13 +87,14 @@ def _environ(rendered: Path, name: str) -> dict[str, str]:
 @pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("name", ["master@rig-1", "master-2@rig-1"])
 def test_every_master_takes_the_slot_login_with_no_pool_token_set(
-    rendered: Path, executed: Executed, tmp_path: Path, name: str
+    ah: Path, rendered: Path, executed: Executed, tmp_path: Path, name: str
 ) -> None:
     _stored()
     report = tmp_path / "route"
     login.launch_claude("/opt/claude", [], _environ(rendered, name), str(report))
     [(_, env)] = executed
-    assert env["CLAUDE_CONFIG_DIR"] == str(login.home(1))
+    assert env["CLAUDE_CONFIG_DIR"] == str(ah / ROUTE_FOLDER / aicode_tokens.slug(name) / "claude")
+    assert env[STORE] == str(login.home(1))
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
     assert report.read_text().splitlines() == ["status=routed", f"account={ACCOUNT}", "placement=forced"]
 

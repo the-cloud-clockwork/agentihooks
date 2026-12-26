@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
-from scripts import openbao_kv
+from scripts.claude_config import ROUTE_FOLDER
 from scripts.profiles import binding
 from scripts.routing import master_account, reservation
 from scripts.routing.master_account import MasterAccount
@@ -16,6 +17,7 @@ OPERATOR_ACCOUNT = {"emailAddress": "operator@example.com"}
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}
 GRANT = {"accessToken": "access", "refreshToken": "refresh", "expiresAt": 2000}
 SHIPPED_MANAGED = login.MANAGED
+STORE = login.SELECTORS[1]
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +57,10 @@ def _login(target, account=MASTER_ACCOUNT, grant=GRANT):
     (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
     config = json.loads((target / login.CONFIG).read_text())
     (target / login.CONFIG).write_text(json.dumps({**config, login.ACCOUNT: account}))
+
+
+def _folder(ah: Path, name: str = "master@a-1") -> Path:
+    return ah / ROUTE_FOLDER / aicode_tokens.slug(name) / "claude"
 
 
 def _refused(environ: dict[str, str], cwd: Path) -> str:
@@ -622,10 +628,10 @@ def test_a_checkpoint_publishes_only_from_the_master_login_home(ah, rendered, mo
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: kept.append((bao, target, epoch)) or True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao" if environ.get("OPENBAO_URL") else None)
     _seed(rendered)
-    master = {"OPENBAO_URL": "u", "CLAUDE_CONFIG_DIR": str(login.home())}
+    master = {"OPENBAO_URL": "u", STORE: str(login.home())}
     assert login.checkpoint(master) is True
     login.claim("master@a-1", 10, lambda pid: False)
-    assert login.checkpoint({"OPENBAO_URL": "u", "CLAUDE_CONFIG_DIR": str(rendered)}) is False
+    assert login.checkpoint({"OPENBAO_URL": "u", STORE: str(rendered)}) is False
     assert login.checkpoint({"OPENBAO_URL": "u"}) is False
     assert login.checkpoint(master) is True
     assert kept == [("bao", login.home(), 0), ("bao", login.home(), 1)]
@@ -652,12 +658,10 @@ def test_prepare_claims_above_the_stored_epoch_builds_restores_and_keeps(ah, ren
     monkeypatch.setattr(login, "stored", lambda bao, number=None: {"epoch": "5"} if bao == "bao" else {})
     monkeypatch.setattr(login, "restore", lambda copy, target: calls.append(("restore", copy, target)))
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: calls.append(("keep", bao, target, epoch)))
-    monkeypatch.setattr(binding, "rehome", lambda report, home, shared: calls.append(("rehome", report, home, shared)))
-    environ = _environ(rendered, OPENBAO_URL="u", AGENTIHOOKS_PROFILE_REPORT="/run/report")
+    environ = _environ(rendered, OPENBAO_URL="u")
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(), "masteratexample_com")
     assert calls == [
-        ("rehome", Path("/run/report"), target, False),
         ("restore", {"epoch": "5"}, target),
         ("keep", "bao", target, 6),
     ]
@@ -732,7 +736,8 @@ def test_launch_execs_native_claude_in_the_private_home_with_the_session_setting
     assert argv == install._claude_command(
         "/opt/claude", ["--settings", '{"forceLoginMethod":"claudeai"}', "--model", "opus"]
     )
-    assert env["CLAUDE_CONFIG_DIR"] == env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(login.home())
+    assert env["CLAUDE_CONFIG_DIR"] == str(_folder(ah))
+    assert env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(login.home())
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env and "AH_CC_TOKEN_workeratexample_com" not in env
     assert env["AH_ROUTE_INTERACTIVE_masteratexample_com"] == "1"
     assert report.read_text().splitlines() == ["status=routed", "account=masteratexample_com", "placement=forced"]
@@ -765,8 +770,9 @@ def test_a_master_launch_into_a_new_folder_trusts_it_in_a_shared_login_home(
     executed = []
     monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, env: executed.append(env))
     login.launch_claude("/opt/claude", [], _environ(rendered), "")
-    assert executed[0]["CLAUDE_CONFIG_DIR"] == str(login.home())
-    projects = json.loads((login.home() / login.CONFIG).read_text())["projects"]
+    linked = _folder(ah)
+    assert executed[0]["CLAUDE_CONFIG_DIR"] == str(linked)
+    projects = json.loads((linked / login.CONFIG).read_text())["projects"]
     assert projects[str(scratch.resolve())] == {"hasTrustDialogAccepted": True}
     assert capsys.readouterr().err == ""
 
@@ -948,7 +954,8 @@ def test_launch_preparation_checks_live_login_then_waits_for_browser(
     def check(environ, account):
         calls.append("current")
         assert account == "masteratexample_com"
-        assert environ["CLAUDE_CONFIG_DIR"] == str(login.home())
+        assert environ["CLAUDE_CONFIG_DIR"] == str(_folder(ah))
+        assert environ[STORE] == str(login.home())
         if not valid and calls.count("current") == 1:
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
@@ -1237,7 +1244,7 @@ def test_launch_moves_to_the_next_stored_slot_when_the_taken_login_fails_its_che
 
     def check(environ: dict[str, str], account: str) -> dict[str, str]:
         checked.append(account)
-        if environ["CLAUDE_CONFIG_DIR"] == str(login.home(1)):
+        if environ[STORE] == str(login.home(1)):
             raise native_login.LoginError(native_login.EXPIRED)
         return dict(native_login.PROOF)
 
@@ -1463,7 +1470,7 @@ def test_browser_success_rechecks_the_same_claimed_slot(ah, rendered, tmp_path, 
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", browser)
     assert login.prepare_launch(_environ(rendered), tmp_path) == (login.home(1), "masteratexample_com")
-    assert checked == [str(login.home(1)), str(login.home(1))]
+    assert checked == [str(_folder(ah))] * 2
     assert login.holders(login.root(1)) == {"master@a-1": os.getpid()}
     assert login.holders(login.root(2)) == {}
 
@@ -1499,7 +1506,9 @@ def test_browser_renewal_keeps_the_slot_epoch_report_and_audit(ah, rendered, tmp
     monkeypatch.setenv(login.SLOT_ENV, "2")
     _seed(rendered)
     target = login.home(2)
+    linked = _folder(ah)
     report = tmp_path / "binding.json"
+    report.write_text(json.dumps({"state": "pending"}))
     env = _environ(rendered, **{binding.REPORT: str(report)})
     bao = object()
     from_env = Mock(return_value=bao)
@@ -1526,12 +1535,12 @@ def test_browser_renewal_keeps_the_slot_epoch_report_and_audit(ah, rendered, tmp
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", browser)
     assert login.prepare_launch(env, tmp_path) == (target, "masteratexample_com")
-    assert checks == [(str(target), "masteratexample_com")] * 2
+    assert checks == [(str(linked), "masteratexample_com")] * 2
     assert from_env.call_args_list == [call(env)] * 4
     assert login.failed(2) is True
     assert checked_account.call_args_list == [call(target, env, number=2)] * 2
     assert keep.call_args_list == [call(bao, target, 1, 2)] * 2
-    assert rehome.call_args_list == [call(report, target, shared=False), call(report, target)]
+    assert rehome.call_args_list == [call(report, linked)] * 2
     assert [json.loads(line) for line in (target.parent / "login-notifications.jsonl").read_text().splitlines()] == [
         {"step": "current", "outcome": "unavailable", "transport": "none"},
         {"step": "current", "outcome": "success", "transport": "none"},
@@ -1589,13 +1598,16 @@ def _plain_shell(tmp_path, monkeypatch):
 
 
 def test_prepare_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_path, monkeypatch):
+    from scripts.routing import claude_ai
+
     operator, environ = _plain_shell(tmp_path, monkeypatch)
     _login(login.build(operator / ".claude"))
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(login, "keep", lambda *_: True)
     target, found = login.prepare(environ, tmp_path)
     assert (target, found) == (login.home(), "masteratexample_com")
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
+    linked = claude_ai.session(environ, target, found)
+    assert (Path(linked["CLAUDE_CONFIG_DIR"]) / "CLAUDE.md").read_text() == "operator persona"
     assert json.loads((target / login.CONFIG).read_text()) == {
         "hasCompletedOnboarding": True,
         login.ACCOUNT: MASTER_ACCOUNT,
@@ -1603,10 +1615,14 @@ def test_prepare_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_
 
 
 def test_browser_home_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_path, monkeypatch):
+    from scripts.routing import claude_ai
+
     _, environ = _plain_shell(tmp_path, monkeypatch)
     target = login.browser_home(environ)
     assert target == login.home()
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
+    assert [path.name for path in target.iterdir()] == [login.CONFIG]
+    linked = claude_ai._home(environ, 1)
+    assert (linked / "CLAUDE.md").read_text() == "operator persona"
     assert json.loads((target / login.CONFIG).read_text()) == {"hasCompletedOnboarding": True}
 
 
@@ -1672,6 +1688,8 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
 def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home(
     ah: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str, built: str
 ) -> None:
+    from scripts.routing import claude_ai
+
     operator, environ = _plain_shell(tmp_path, monkeypatch)
     held = ah / inside
     held.mkdir(parents=True)
@@ -1686,5 +1704,7 @@ def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home
         target, _ = login.prepare(environ, tmp_path)
     else:
         target = getattr(login, built)(environ)
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
     assert "stale" not in json.loads((target / login.CONFIG).read_text())
+    number = next(number for number in login.numbers() if login.home(number) == target)
+    linked = claude_ai._home(environ, number)
+    assert (linked / "CLAUDE.md").read_text() == "operator persona"
