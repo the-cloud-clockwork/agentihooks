@@ -2,8 +2,8 @@
   "id": "ledger-read-commits-before-assembly",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-idle-read-transactions",
-  "behaviour": "A ledger repository read of named parts fetches their stored rows, and the event log rows when the event log is among them, inside one read transaction, gives back its database connection, and only then assembles the rows into the returned parts, so the Postgres connection is never idle in transaction while a large read such as the ledger summary assembles; the read of all task rows and the read only reads of one or of every ledger do the same; the returned parts and the refusal of a ledger that is not stored are unchanged.",
-  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.read and task_rows, inherited by the Postgres ledger repository, and scripts.swarm_ledger.repository.sqlite.read_ledger and read_ledgers",
+  "behaviour": "A ledger repository read of named parts fetches their stored rows, and the event log rows when the event log is among them, inside one read transaction, gives back its database connection, and only then assembles the rows into the returned parts, so the Postgres connection is never idle in transaction while a large read such as the ledger summary assembles; the read of all task rows and the read only reads of one or of every ledger do the same; a whole ledger read, such as an export, holds no transaction open while it waits for another thread's load of the same ledger or builds the rows and events it fetched in one read transaction; the returned parts and the refusal of a ledger that is not stored are unchanged.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.read and task_rows, inherited by the Postgres ledger repository, and scripts.swarm_ledger.repository.sqlite.read_ledger and read_ledgers, and SQLiteLedgerRepository.export_since, current, get_document and encoded_view",
   "tests": [
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_assembles_its_rows_after_giving_back_its_connection",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_of_the_event_log_returns_the_events_table_rows",
@@ -11,6 +11,10 @@
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_of_all_task_rows_assembles_them_after_its_transaction",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_only_read_of_one_ledger_assembles_it_after_its_transaction",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_only_read_of_every_ledger_assembles_them_after_its_transaction",
-    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction"
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_held_export_leaves_no_transaction_open_and_a_row_beside_it_is_read",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_every_whole_read_waits_and_builds_outside_its_transaction",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_write_landing_while_an_export_waits_leaves_the_export_whole",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_whole_read_of_a_ledger_not_stored_is_refused_as_missing"
   ]
 }
