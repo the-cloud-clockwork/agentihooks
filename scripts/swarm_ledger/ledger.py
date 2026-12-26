@@ -1324,7 +1324,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--repositories", help="comma separated absolute local repository paths; defaults to the swarm repository"
     )
     task.add_argument("--rank", help="queue rank: urgent, high, normal (default) or low; next means urgent")
-    task.add_argument("--swarm-lane", type=int, choices=ledger_swarm_lane.LANES, help="task add: its swarm lane")
     task.add_argument(
         "--plan-slice", default="", help="task slice anchor; computes its plan lines; none uses the task description"
     )
@@ -1333,6 +1332,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     task.add_argument("--plan", default="", help="link to the published plan; default the phase's plan link")
     task.add_argument("--difficulty", choices=ledger_tasks.DIFFICULTIES, help="task size: S, M or L")
+    task.add_argument("--swarm-lane", type=int, choices=ledger_swarm_lane.LANES, help="task add: its swarm lane")
     task.add_argument(
         "--not-duplicate", default="", help="why the task differs from the one it resembles; skips the duplicate check"
     )
