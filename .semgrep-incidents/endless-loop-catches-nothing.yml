@@ -35,29 +35,55 @@ rules:
           - pattern: |
               for $ROUND in itertools.count(...) if $FREE else $ROUNDS:
                   ...
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      while $FLAG:
+                          ...
+                  - pattern: |
+                      while not $FLAG:
+                          ...
+              - metavariable-regex:
+                  metavariable: $FLAG
+                  regex: ^(?:\w+\.)*_*(?:running|alive|serving|closed|closing|stop|stopped|stopping|shutdown|shutting_down)$
       - pattern-not: |
           while $WAITING:
               pass
-      # The loop leaves by itself: a return, a break or a yield in the body of an unconditional loop.
+      # An unconditional loop that leaves by itself: a return or a yield of its own function.
       - pattern-not-regex: >-
-          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(?:\1 [^\n]*)?\n)*?\1 +(?:return|break|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
-      # The loop holds a handler that takes more than a cancellation or an end of the process.
+          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:return|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The same with a break of its own; one that only leaves a loop inside it is none.
       - pattern-not-regex: >-
-          ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
+          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class|for|while)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class|for|while)\b)(?:\1 [^\n]*)?\n)*?\1 +break\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The loop holds a handler that takes more than a cancellation or an end of the process and does not only raise.
+      - pattern-not-regex: >-
+          ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b[^\n]*+(?!\n +raise\b)|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
       # The function catches and reports the error around the loop.
       - pattern-not-regex: >-
           ^( *)try:\n(?:(?:\1 [^\n]*)?\n)*(?:\1except[^\n]*\n(?:(?:\1 [^\n]*)?\n)*)*?\1except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b
-      # Another function of the file calls this one inside a handler and starts it again.
-      - pattern-not-inside: |
-          def $LOOP(...):
-              ...
-          ...
-          try:
-              ...
-              $LOOP(...)
-              ...
-          except $ERROR as $CAUGHT:
-              ...
+      # A loop of the file calls this function inside a handler and so starts it again.
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    def $LOOP(...):
+                        ...
+                - pattern: |
+                    async def $LOOP(...):
+                        ...
+            - pattern-inside: |
+                def $LOOP(...):
+                    ...
+                ...
+                while True:
+                    ...
+                    try:
+                        ...
+                        $LOOP(...)
+                        ...
+                    except Exception as $CAUGHT:
+                        ...
+                    ...
       # A loop meant to end its process; the same name started on its own thread is none.
       - pattern-not-inside:
           patterns:
