@@ -735,22 +735,36 @@ def test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_miss
     assert opened == [((), {"transaction": False})] * 2
 
 
-@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone(jobs: queue.Queue) -> None:
     waiting, running, ended = jobs.enqueue([unit("a"), unit("b"), unit("c")], "h1", {})
-    before = frozenset(jobs.pending())
+    before = jobs.places()
     assert jobs.stand([waiting, running, ended], [], before)
     assert jobs.claim(found(jobs, running), "w1", "t1", 900, 0)
     assert jobs.claim(found(jobs, ended), "w1", "t2", 900, 0)
     assert not jobs.stand([running], [], before)
     assert jobs.finish(found(jobs, ended), "t2", "passed")
-    order = frozenset(jobs.pending())
-    assert order == {waiting}
-    assert jobs.stand([waiting], [running], order)
-    assert not jobs.stand([running], [], order)
-    assert not jobs.stand([], [running, ended], order)
-    assert not jobs.stand([waiting, "h1:test:none"], [], order)
-    assert not jobs.stand([], ["h1:test:none"], order)
+    places = jobs.places()
+    assert places == queue.Places(frozenset({waiting}), frozenset())
+    assert jobs.stand([waiting], [running], places)
+    assert not jobs.stand([running], [], places)
+    assert not jobs.stand([], [running, ended], places)
+    assert not jobs.stand([waiting, "h1:test:none"], [], places)
+    assert not jobs.stand([], ["h1:test:none"], places)
     assert jobs.reap(found(jobs, running), 1000, 1) == "pending"
-    assert jobs.stand([], [running], frozenset(jobs.pending()))
-    assert jobs.stand([], [], frozenset())
+    assert jobs.stand([], [running], jobs.places())
+    assert jobs.stand([], [], queue.Places(frozenset(), frozenset()))
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_record_lost_while_its_job_stays_pending_or_leased_is_found_a_few_records_a_time(
+    jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = jobs.enqueue([unit(name) for name in "abcde"], "h1", {})
+    assert jobs.claim(found(jobs, ids[1]), "w1", "t1", 900, 0)
+    jobs.client.delete(f"{queue.PREFIX}job:{ids[1]}", f"{queue.PREFIX}job:{ids[4]}")
+    monkeypatch.setattr(queue, "CHECKED", 2)
+    looks = [jobs.places() for _ in range(4)]
+    assert [places.gone for places in looks] == [{ids[1]}, set(), {ids[4]}, {ids[1]}]
+    assert not jobs.stand([], [ids[1]], looks[0])
+    assert not jobs.stand([ids[4]], [], looks[2])
+    assert jobs.stand([ids[0], ids[2], ids[3]], [], looks[0])

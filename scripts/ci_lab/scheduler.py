@@ -25,7 +25,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
@@ -121,7 +121,7 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
@@ -886,9 +886,9 @@ class Scheduler:
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
         with pass_times.part("order"):
-            pending = frozenset(self.queue.pending())
+            places = self.queue.places()
         for run in sorted(self.client.smembers(LIVE)):
-            actions.extend(self._advance(run, tiers, pending, now_ms))
+            actions.extend(self._advance(run, tiers, places, now_ms))
         return swept + actions
 
     def grade(self, run: str) -> State | None:
@@ -1040,10 +1040,10 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, pending: Container[str], now_ms: int) -> bool:
+    def _settled(self, quiet: _Quiet, places: Places, now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
         still = _still(quiet, now_ms, self.held[quiet.repo])
-        return still and self.queue.stand(quiet.waiting, quiet.started, pending)
+        return still and self.queue.stand(quiet.waiting, quiet.started, places)
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1831,13 +1831,13 @@ class Scheduler:
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], pending: Container[str], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], places: Places, now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, pending, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, places, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
