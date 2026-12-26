@@ -66,10 +66,10 @@ def forget() -> None:
 
 
 def after_fork(drop: Callable[[], None]) -> None:
-    """Has a forked child drop what it inherited, since the thread that runs a connection stays with its parent.
+    """Has a forked child stop using what it inherited, since the thread that runs a connection stays with its parent.
 
-    The live path is the launcher's detached child, ``scripts.init_agent._detach``: a failed launch gives its slot back
-    through the store there. Hooks detach into a fresh interpreter, which inherits no connection.
+    The live path is the child of ``scripts.init_agent._detach``: when its launch failed, ``launch_admission.finish``
+    gives the slot back through the store. Hooks detach into a fresh interpreter, which inherits no connection.
     """
     if hasattr(os, "register_at_fork"):
         os.register_at_fork(after_in_child=drop)
