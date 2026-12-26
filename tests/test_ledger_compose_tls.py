@@ -11,6 +11,9 @@ from uuid import uuid4
 
 import pytest
 
+pytest_plugins = ["tests.compose_images"]
+pytestmark = pytest.mark.usefixtures("compose_images")
+
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = """
 import os
@@ -173,7 +176,7 @@ def front_stack(tmp_path: Path, certificate_pair: tuple[bool, bool], ca_source: 
         compose_file.write_text(json.dumps(stack))
         command = ["docker", "compose", "-p", f"ledger-tls-{uuid4().hex[:12]}", "-f", str(compose_file)]
         try:
-            started = compose(command, "up", "-d", "--wait")
+            started = compose(command, "up", "-d", "--wait", "--pull", "never")
             assert started.returncode == 0, started.stderr
             yield command
         finally:

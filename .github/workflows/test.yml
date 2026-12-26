@@ -22,8 +22,8 @@ on:
         default: ''
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' && 'promotion-dev' || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c')) || format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}
-  queue: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/dev' && (github.actor == 'tcc-main-ci[bot]' && 'promotion-dev' || format('gate-by-hand-{0}', github.run_id)) || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c')) || format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}
+  queue: ${{ github.event_name == 'workflow_dispatch' && (github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -397,7 +397,7 @@ jobs:
   kind-due:
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
     needs: [admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 10
     outputs:
       due: ${{ steps.key.outputs.hit != 'true' }}
@@ -950,7 +950,7 @@ jobs:
   test-count:
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'push' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['test-count'] != true }}
     needs: [admission, lab-authority, queue-order]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 16
     env:
       GIT_CONFIG_COUNT: "1"
@@ -1118,7 +1118,7 @@ jobs:
   collect:
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}
     needs: [admission, queue-order]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 16
     env:
       GIT_CONFIG_COUNT: "1"
@@ -1215,7 +1215,33 @@ jobs:
           ( (set -e; plan); echo "$?" > "$RUNNER_TEMP/plan.status.tmp"; mv "$RUNNER_TEMP/plan.status.tmp" "$RUNNER_TEMP/plan.status" ) > "$RUNNER_TEMP/plan.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/plan.pid"
 
+      # Dev labels a gate run with its newest commit, not the one it grades: the record's identity decides, never the label alone.
+      - name: Take the list the push of this commit made
+        id: known
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RECORD: count-record-${{ matrix.python-version }}
+          COLLECTED: ${{ runner.temp }}/collected.json
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/known" HEAD
+          cd "$RUNNER_TEMP/known"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORD&per_page=100" > "$RUNNER_TEMP/known-records.json" || exit 0
+          ids="$(python -c 'import json, sys; from tests.count_floor import dev_record; print(*(a["id"] for a in json.load(open(sys.argv[1]))["artifacts"] if dev_record({"artifacts": [a]}, sys.argv[2])))' "$RUNNER_TEMP/known-records.json" "$(git rev-parse HEAD)")" || exit 0
+          for id in $ids; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/known.zip" || continue
+            python -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("record.json"))' "$RUNNER_TEMP/known.zip" > "$RUNNER_TEMP/known.json" || continue
+            python -c 'import json, sys; from pathlib import Path; from tests.count_floor import recorded_base; ids = recorded_base(Path(sys.argv[1]), Path.cwd(), "tests/"); ids and Path(sys.argv[2]).write_text(json.dumps(ids)); sys.exit(not ids)' "$RUNNER_TEMP/known.json" "$COLLECTED" || continue
+            echo "taken=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Test list reused::The list comes from the record $id dev kept for this commit"
+            exit 0
+          done
+          echo "Dev kept no list for this commit, so the tests are listed here."
+
       - name: Collect the head's tests
+        if: steps.known.outputs.taken != 'true'
         env:
           COLLECTED: ${{ runner.temp }}/collected.json
         run: python -c 'import json, os; from pathlib import Path; from tests.duration_coverage import collected_tests; Path(os.environ["COLLECTED"]).write_text(json.dumps(collected_tests(Path.cwd())))'
@@ -1300,7 +1326,7 @@ jobs:
   split:
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'pull_request' }}
     needs: [admission, queue-order]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -1509,7 +1535,7 @@ jobs:
     name: unit (${{ matrix.python-version }}, ${{ matrix.shard }})
     if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.queue-order.result == 'success') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full') && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['unit'] != true }}
     needs: [split, select, admission, lab-authority, queue-order]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -1744,13 +1770,15 @@ jobs:
           ARTIFACT: coverage-${{ matrix.python-version }}-${{ matrix.shard }}
           COMMIT: ${{ needs.split.outputs.commit }}
           GRADER: ${{ github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
+          REPORTS: ${{ github.event_name == 'workflow_dispatch' && format('{0}/dep-inputs', github.workspace) || '' }}
         run: |
           git worktree add --detach "$RUNNER_TEMP/grader" "$GRADER"
           cd "$RUNNER_TEMP/grader"
           python -m scripts.reused_coverage --repo "$GITHUB_WORKSPACE" --head HEAD \
             --coverage "$RUNNER_TEMP/dev-coverage/.coverage" --commit "$COMMIT" \
             --reused "$GITHUB_WORKSPACE/reused.json" --out "$GITHUB_WORKSPACE/reused-coverage/.coverage" \
-            --captures "$RUNNER_TEMP/dev-coverage/js-coverage" --captures-out "$GITHUB_WORKSPACE/js-coverage"
+            --captures "$RUNNER_TEMP/dev-coverage/js-coverage" --captures-out "$GITHUB_WORKSPACE/js-coverage" \
+            ${REPORTS:+--inputs "$RUNNER_TEMP/dev-coverage/dep-inputs" --inputs-out "$REPORTS"}
 
       # Page tests drive Chromium; the coverage shards run them so the page JavaScript they reach is measured.
       - name: Install the pinned nats server for the bus backend tests
@@ -1893,6 +1921,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Build this shard's part of the test dependency manifest
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'
+        env:
+          ENVIRONMENT: ${{ steps.day.outputs.key }}
+          GRADED: ${{ github.event.inputs.head || github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dep-part"
+          databases=(.coverage)
+          if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
+          python -m coverage combine --keep --rcfile=.github/coverage/coverage.ini \
+            --data-file="$RUNNER_TEMP/dep-part/.coverage" "${databases[@]}"
+          python -m scripts.dep_manifest build --partial --coverage "$RUNNER_TEMP/dep-part/.coverage" --inputs dep-inputs --root . \
+            --commit "$GRADED" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-part/manifest.json" \
+            --packed "$RUNNER_TEMP/dep-part/part.json"
+
+      - name: Upload this shard's part of the test dependency manifest
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/retry-upload
+        with:
+          name: dep-part-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/dep-part/part.json
+          if-no-files-found: error
+          retention-days: 7
+
       # Sonar merges lines and branches only; the test contexts and dependency inputs are most of the full upload.
       - name: Copy the coverage without test contexts for Sonar
         if: matrix.python-version == '3.12' && github.event_name != 'merge_group'
@@ -2005,7 +2057,7 @@ jobs:
     name: unit rerun (${{ matrix.python-version }}, ${{ matrix.shard }})
     if: ${{ !cancelled() && needs.unit-lost.result == 'success' }}
     needs: [unit-lost, split]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 25
     permissions:
       contents: read
@@ -2040,30 +2092,6 @@ jobs:
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 2
-
-      - name: Start the pinned nats server download
-        id: nats-download
-        continue-on-error: true
-        run: |
-          action=.github/actions/nats-server/action.yml
-          release=$(sed -n 's/^ *NATS_SERVER_RELEASE: \(v[0-9][0-9.]*\)$/\1/p' "$action")
-          sha=$(sed -n 's/^ *NATS_SERVER_SHA256_AMD64: \([0-9a-f]\{64\}\)$/\1/p' "$action")
-          [[ "$(uname -m)" == x86_64 && -n "$release" && -n "$sha" ]]
-          export NATS_SERVER_RELEASE="$release" NATS_SERVER_SHA256="$sha" NATS_SERVER_NAME="nats-server-${release}-linux-amd64"
-          mkdir -p "$RUNNER_TEMP/nats-bg"
-          nohup bash -c '
-            archive="$RUNNER_TEMP/nats-bg/$NATS_SERVER_NAME.tar.gz"
-            status=0
-            {
-              curl -fsSL --connect-timeout 10 --max-time 25 --retry 3 --retry-delay 3 --retry-connrefused -o "$archive" "https://github.com/nats-io/nats-server/releases/download/$NATS_SERVER_RELEASE/$NATS_SERVER_NAME.tar.gz" &&
-                sha256sum --check --strict <<< "$NATS_SERVER_SHA256  $archive" &&
-                tar -xzf "$archive" -C "$RUNNER_TEMP/nats-bg" --strip-components=1 "$NATS_SERVER_NAME/nats-server" &&
-                "$RUNNER_TEMP/nats-bg/nats-server" --version
-            } || status=$?
-            echo "$status" > "$RUNNER_TEMP/nats-bg.status.tmp"
-            mv "$RUNNER_TEMP/nats-bg.status.tmp" "$RUNNER_TEMP/nats-bg.status"
-          ' > "$RUNNER_TEMP/nats-bg.log" 2>&1 < /dev/null &
-          echo "$!" > "$RUNNER_TEMP/nats-bg.pid"
 
       - name: Download the selected legs
         id: download-the-selected-legs
@@ -2151,21 +2179,7 @@ jobs:
           echo "$HOME/codex" >> "$GITHUB_PATH"
           echo "CODEX_CLI_REQUIRED=1" >> "$GITHUB_ENV"
 
-      - name: Use the pinned nats server download
-        id: nats
-        if: steps.nats-download.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 3
-        run: |
-          pid=$(cat "$RUNNER_TEMP/nats-bg.pid")
-          for _ in {1..150}; do [[ -f "$RUNNER_TEMP/nats-bg.status" ]] || ! kill -0 "$pid" 2>/dev/null && break; sleep 1; done
-          cat "$RUNNER_TEMP/nats-bg.log"
-          [[ "$(cat "$RUNNER_TEMP/nats-bg.status")" == 0 ]]
-          echo "$RUNNER_TEMP/nats-bg" >> "$GITHUB_PATH"
-          echo "NATS_SERVER_REQUIRED=1" >> "$GITHUB_ENV"
-
       - name: Install the pinned nats server for the bus backend tests
-        if: steps.nats.outcome != 'success'
         timeout-minutes: 3
         uses: ./.github/actions/nats-server
 
@@ -2465,7 +2479,7 @@ jobs:
   sonar-prepare:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.result == 'success' && needs.select.outputs.scope != 'none' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}
     needs: [select, lab-verdict, collect]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       GIT_CONFIG_COUNT: "1"
@@ -2549,7 +2563,7 @@ jobs:
     name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}
     if: ${{ !cancelled() && needs.select.result == 'success' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['sonar'] != true }}
     needs: [select, admission, lab-authority, unit, unit-selected, sonar-prepare]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}
     outputs:
       analysis: ${{ steps.gate.outputs.analysis }}
@@ -2842,7 +2856,7 @@ jobs:
           done
           if [[ "$status" != SUCCESS ]]; then
             message=$(jq -r '.task.errorMessage // "no message"' <<<"$report")
-            if [[ "$status" == FAILED && "$SONAR_HAND_OFF" == true && "$message" == *"cannot be older than the date of the last known analysis"* ]]; then
+            if [[ "$status" == FAILED && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/dev && "$message" == *"cannot be older than the date of the last known analysis"* ]]; then
               echo "superseded=true" >> "$GITHUB_OUTPUT"
               echo "::notice::Sonar refused this analysis for a newer dev analysis, so the revision is superseded and not promoted: $message"
               exit 0
@@ -2931,7 +2945,7 @@ jobs:
     name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.admission.result == 'success' && needs.select.outputs.sonar != 'skip' }}
     needs: [select, unit, admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 90 || 60 }}
     outputs:
       analysis: ${{ steps.gate.outputs.analysis }}
@@ -2947,9 +2961,8 @@ jobs:
 
   dep-manifest:
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.admission.result == 'success' }}
-    # Its own runner: built beside the Sonar scanner, it pushed the runner past its memory limit.
     needs: [unit, admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       GIT_CONFIG_COUNT: "1"
@@ -2965,74 +2978,70 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install coverage
-        run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
+      - name: Install PyYAML
+        run: python -m pip install --constraint .github/test-requirements.lock PyYAML==6.0.3
 
-      - name: Download shard coverage
-        id: download-shard-coverage
+      - name: Download the shards' parts
+        id: download-parts
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
-        with: &dep-manifest-download-shard-coverage
-          pattern: coverage-3.12-*
-          path: .coverage-shards
+        with: &dep-manifest-download-parts
+          pattern: dep-part-3.12-*
+          path: .dep-parts
 
-      - name: Download shard coverage, wait before attempt 2
-        if: steps.download-shard-coverage.outcome == 'failure'
+      - name: Download the shards' parts, wait before attempt 2
+        if: steps.download-parts.outcome == 'failure'
         shell: bash
         run: |
-          echo "::warning::Download shard coverage failed, as an artifact service outage does; retrying it once in 30 seconds."
+          echo "::warning::Download the shards' parts failed, as an artifact service outage does; retrying it once in 30 seconds."
           sleep 30
 
-      - name: Download shard coverage, attempt 2
-        if: steps.download-shard-coverage.outcome == 'failure'
+      - name: Download the shards' parts, attempt 2
+        if: steps.download-parts.outcome == 'failure'
         uses: actions/download-artifact@v8.0.2
-        with: *dep-manifest-download-shard-coverage
+        with: *dep-manifest-download-parts
 
-      - name: Check the shard coverage downloads
-        id: check-shard-coverage
+      - name: Check the downloaded parts
+        id: check-parts
         continue-on-error: true
         shell: bash
-        run: &dep-manifest-check-shard-coverage |
-          shopt -s nullglob
-          python -m scripts.coverage_check .coverage-shards/coverage-3.12-*/.coverage .coverage-shards/coverage-3.12-*/reused-coverage/.coverage
-          python -c 'import collections, json, pathlib; collections.deque((json.loads(line) for path in pathlib.Path(".coverage-shards").rglob("*.jsonl") for line in path.open() if line.strip()), maxlen=0)'
+        run: &dep-manifest-check-parts |
+          python -c 'import json, pathlib; [json.loads(path.read_text()) for path in pathlib.Path(".dep-parts").rglob("*.json")]'
 
-      - name: Download torn shard coverage again
-        id: redownload-shard-coverage
-        if: steps.check-shard-coverage.outcome == 'failure'
+      - name: Download torn parts again
+        id: redownload-parts
+        if: steps.check-parts.outcome == 'failure'
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
-        with: *dep-manifest-download-shard-coverage
+        with: *dep-manifest-download-parts
 
-      - name: Download torn shard coverage again, wait before attempt 2
-        if: steps.redownload-shard-coverage.outcome == 'failure'
+      - name: Download torn parts again, wait before attempt 2
+        if: steps.redownload-parts.outcome == 'failure'
         shell: bash
         run: |
-          echo "::warning::Download torn shard coverage again failed, as an artifact service outage does; retrying it once in 30 seconds."
+          echo "::warning::Download torn parts again failed, as an artifact service outage does; retrying it once in 30 seconds."
           sleep 30
 
-      - name: Download torn shard coverage again, attempt 2
-        if: steps.redownload-shard-coverage.outcome == 'failure'
+      - name: Download torn parts again, attempt 2
+        if: steps.redownload-parts.outcome == 'failure'
         uses: actions/download-artifact@v8.0.2
-        with: *dep-manifest-download-shard-coverage
+        with: *dep-manifest-download-parts
 
-      - name: Check the shard coverage downloaded again
-        if: steps.check-shard-coverage.outcome == 'failure'
+      - name: Check the parts downloaded again
+        if: steps.check-parts.outcome == 'failure'
         shell: bash
-        run: *dep-manifest-check-shard-coverage
+        run: *dep-manifest-check-parts
 
       - name: Build the test dependency manifest
         env:
           ENVIRONMENT: py3.12-${{ hashFiles('pyproject.toml') }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
+          LEAST: ${{ needs.unit.result == 'success' && '20' || '1' }}
         run: |
           mkdir -p "$RUNNER_TEMP/dep-manifest"
-          shopt -s nullglob
-          python -m coverage combine --rcfile=.github/coverage/coverage.ini --data-file="$RUNNER_TEMP/dep-manifest/.coverage" \
-            .coverage-shards/coverage-3.12-*/.coverage .coverage-shards/coverage-3.12-*/reused-coverage/.coverage
-          python -m scripts.dep_manifest build --coverage "$RUNNER_TEMP/dep-manifest/.coverage" --inputs .coverage-shards --root . \
-            --commit "$GRADED" --environment "$ENVIRONMENT" --out "$RUNNER_TEMP/dep-manifest/manifest.json" \
-            --packed "$RUNNER_TEMP/dep-manifest/packed.json"
+          python -m scripts.dep_manifest merge --parts .dep-parts --least "$LEAST" \
+            --commit "$GRADED" --environment "$ENVIRONMENT" \
+            --out "$RUNNER_TEMP/dep-manifest/manifest.json" --packed "$RUNNER_TEMP/dep-manifest/packed.json"
 
       - name: Upload the test dependency manifest
         uses: ./.github/actions/retry-upload
@@ -3053,7 +3062,7 @@ jobs:
   docs:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['docs'] != true }}
     needs: [admission, lab-authority]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -3128,7 +3137,7 @@ jobs:
   lint:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && github.event_name != 'push' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['lint'] != true }}
     needs: [admission, lab-authority]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       GIT_CONFIG_COUNT: "1"
@@ -3393,7 +3402,7 @@ jobs:
   lint-actions:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' }}
     needs: [admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       GIT_CONFIG_COUNT: "1"
@@ -3603,7 +3612,9 @@ jobs:
 
       - name: Install Playwright for artifact checks
         if: ${{ !cancelled() && steps.artifacts.outputs.browser == 'true' }}
-        run: python -m pip install --constraint .github/ci-tools/browser-crypto.lock --constraint .github/ci-tools/lint-tools.lock playwright==1.63.0 orjson==3.13.0 jsonschema==4.25.1
+        run: |
+          [[ ! -d /opt/wheelhouse ]] || export UV_FIND_LINKS=/opt/wheelhouse
+          uv pip install --system --constraint .github/ci-tools/browser-crypto.lock --constraint .github/ci-tools/lint-tools.lock playwright==1.63.0 orjson==3.13.0 jsonschema==4.25.1
 
       - name: Install the artifact viewer browser
         if: ${{ !cancelled() && steps.artifacts.outputs.browser == 'true' }}
@@ -3679,7 +3690,7 @@ jobs:
   type-gate:
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && github.event_name != 'merge_group' && github.event_name != 'push' && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['type-gate'] != true }}
     needs: [admission, lab-authority]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       GIT_CONFIG_COUNT: "1"
@@ -3721,20 +3732,12 @@ jobs:
             echo "::error::dev carries a type baseline but no scripts/type_gate.py, so nothing trusted can grade."
             exit 1
           fi
-          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
-      - name: Upload the head's type error measurement
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/retry-upload
-        with:
-          if-no-files-found: error
-          name: type-baseline
-          path: ${{ runner.temp }}/type-baseline/TYPE_BASELINE.json
-          retention-days: 7
+          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
   type-gate-tree:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.admission.result == 'success' }}
     needs: [admission]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
@@ -4318,7 +4321,7 @@ jobs:
   refresh-durations:
     needs: [unit, admission]
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.admission.result == 'success' }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:

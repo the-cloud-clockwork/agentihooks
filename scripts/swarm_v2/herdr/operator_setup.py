@@ -13,7 +13,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote
 
 import yaml
 
@@ -54,11 +53,6 @@ OWNER = "swarm-terminal"
 LIVE = ("active", "pending")
 STATE_KEYS = {"due", "seen", "synced", "jump"}
 HIVE_KEYS = ("hive_outages", "hive_machines")
-REDIS_PATH = "k8s/agentihooks-swarm"
-REDIS_FIELD = "redis_password"
-REDIS_USER = "swarm"
-ADDRESS_ENV = "AGENTIHOOKS_HIVE_REDIS_ADDRESS"
-URL_FILE_ENV = "AGENTIHOOKS_HIVE_REDIS_URL_FILE"
 OPENBAO_NAMES = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
 OPENBAO_FILES = "~/.agentihooks/.env or a *.env companion beside it, such as ~/.agentihooks/openbao.env"
 
@@ -82,10 +76,6 @@ class Placement:
     @property
     def env(self) -> Path:
         return self.root / "terminal.env"
-
-    @property
-    def redis_url(self) -> Path:
-        return self.root / "hive-redis.url"
 
     @property
     def alarm(self) -> Path:
@@ -156,25 +146,12 @@ def place_policy(placement: Placement, antoncore: Path) -> str:
     return namespace
 
 
-def place_redis(placement: Placement, bao: openbao_kv.OpenBao, address: str) -> None:
-    where = f"OpenBao {openbao_kv.MOUNT}/{REDIS_PATH}"
-    try:
-        values, _ = openbao_kv.read(bao, REDIS_PATH)
-    except openbao_kv.OpenBaoError as error:
-        raise SetupRefused(f"the hive Redis password could not be read from {where}: {error}") from None
-    if not values.get(REDIS_FIELD):
-        raise SetupRefused(f"the hive Redis password is missing from {where} field {REDIS_FIELD}")
-    password = quote(values[REDIS_FIELD], safe="")
-    url = "rediss://" + REDIS_USER + ":" + password + "@" + address + "/0\n"
-    _stage(placement.redis_url, url.encode()).replace(placement.redis_url)
-
-
 def settings(home: Path) -> dict[str, str]:
     lines = Placement(home / FOLDER).env.read_text().splitlines()
     return dict(line.split("=", 1) for line in lines)
 
 
-def place(home: Path, bao: openbao_kv.OpenBao, antoncore: Path, address: str = "") -> dict:
+def place(home: Path, bao: openbao_kv.OpenBao, antoncore: Path) -> dict:
     placement = Placement(home / FOLDER)
     fingerprint = place_ca_key(placement, bao)
     namespace = place_policy(placement, antoncore)
@@ -186,11 +163,6 @@ def place(home: Path, bao: openbao_kv.OpenBao, antoncore: Path, address: str = "
         "namespace": namespace,
         "env_file": str(placement.env),
     }
-    if address:
-        place_redis(placement, bao, address)
-        report["hive_redis"] = address
-    if placement.redis_url.exists():
-        env += f"{URL_FILE_ENV}={placement.redis_url}\n"
     _stage(placement.env, env.encode()).replace(placement.env)
     clear_alarm(placement)
     return report
@@ -218,7 +190,7 @@ def setup(root: Path, environ: Mapping[str, str], antoncore: str | None = None) 
                 f"it needs {openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV}, set in the agentihooks env files: "
                 + OPENBAO_FILES
             )
-        report = place(root, bao, antoncore_dir(environ, antoncore), environ.get(ADDRESS_ENV, ""))
+        report = place(root, bao, antoncore_dir(environ, antoncore))
     except SwarmError as refused:
         message = f"operator terminal setup refused: {refused}"
         print(message, file=sys.stderr, flush=True)
@@ -229,17 +201,6 @@ def setup(root: Path, environ: Mapping[str, str], antoncore: str | None = None) 
     return 0
 
 
-def transport(environ: Mapping[str, str], placed: Mapping[str, str]) -> Mapping[str, str]:
-    name = publications.URL_ENVS[0]
-    if environ.get(name) or URL_FILE_ENV not in placed:
-        return environ
-    try:
-        url = Path(placed[URL_FILE_ENV]).read_text().strip()
-    except OSError:
-        raise publications.TransportRefused(f"the placed hive Redis URL {placed[URL_FILE_ENV]} is unreadable") from None
-    return {**environ, name: url}
-
-
 def _raised(placement: Placement, message: str) -> set[str]:
     try:
         entry = json.loads(placement.alarm.read_text())
@@ -248,11 +209,11 @@ def _raised(placement: Placement, message: str) -> set[str]:
     return set(entry["raised"]) if entry.get("message") == message else set()
 
 
-def _swarms(environ: Mapping[str, str], placed: Mapping[str, str]) -> list[str]:
+def _swarms(environ: Mapping[str, str]) -> list[str]:
     from scripts.storage.errors import StoreError
 
     try:
-        return publications.connect(transport(environ, placed)).slugs()
+        return publications.connect(environ).slugs()
     except (OSError, StoreError, SwarmError):
         pass
     try:
@@ -263,11 +224,7 @@ def _swarms(environ: Mapping[str, str], placed: Mapping[str, str]) -> list[str]:
 
 def alarm(root: Path, environ: Mapping[str, str], message: str) -> None:
     placement = Placement(root / FOLDER)
-    try:
-        placed = settings(root)
-    except OSError:
-        placed = {}
-    slugs = _swarms(environ, placed)
+    slugs = _swarms(environ)
     if not slugs:
         return
     raised = _raised(placement, message)
@@ -299,7 +256,7 @@ def service(
         )
     except SwarmError as refused:
         raise SetupRefused(str(refused)) from None
-    return Service(Upkeep(terminal), connect or (lambda: publications.connect(transport(environ, placed))))
+    return Service(Upkeep(terminal), connect or (lambda: publications.connect(environ)))
 
 
 def _saved(placement: Placement) -> dict[str, Any] | None:
@@ -336,9 +293,8 @@ def sync_once(environ: Mapping[str, str], root: Path) -> int:
     return 0
 
 
-def _job(event: dict) -> tuple[Path, str]:
-    job = json.loads(event["payload"])
-    return Path(job["home"]), job["address"]
+def _home(event: dict) -> Path:
+    return Path(json.loads(event["payload"])["home"])
 
 
 def _contained(command: str, work: Callable[[], object]) -> None:
@@ -355,17 +311,14 @@ def shell_environ() -> dict[str, str]:
     return {**os.environ, **operator_env.values(os.environ)}
 
 
-def _setup_environ(address: str) -> dict[str, str]:
+def _setup_environ() -> dict[str, str]:
     inherited = {name: value for name, value in os.environ.items() if name not in OPENBAO_NAMES}
-    environ = {**inherited, **operator_env.values(os.environ)}
-    if address:
-        environ[ADDRESS_ENV] = address
-    return environ
+    return {**inherited, **operator_env.values(os.environ)}
 
 
 def refresh(event: dict, _delivery_id: str, _redis: "StoreClient") -> None:
-    root, address = _job(event)
-    _contained("setup", lambda: setup(root, _setup_environ(address)))
+    root = _home(event)
+    _contained("setup", lambda: setup(root, _setup_environ()))
 
 
 def _awaiting_setup(placement: Placement) -> bool:
@@ -373,7 +326,7 @@ def _awaiting_setup(placement: Placement) -> bool:
 
 
 def sync(event: dict, _delivery_id: str, _redis: "StoreClient") -> None:
-    root, _ = _job(event)
+    root = _home(event)
     if _awaiting_setup(Placement(root / FOLDER)):
         return
     _contained("sync", lambda: sync_once(shell_environ(), root))
@@ -393,8 +346,8 @@ def antoncore_dir(environ: Mapping[str, str], flag: str | None) -> Path:
 JOBS = (("refresh", refresh, REFRESH_SECONDS), ("sync", sync, SYNC_SECONDS))
 
 
-def _payload(root: Path, address: str) -> str:
-    return json.dumps({"home": str(root), "address": address}, sort_keys=True)
+def _payload(root: Path) -> str:
+    return json.dumps({"home": str(root)})
 
 
 def _recorded(placement: Placement) -> dict:
@@ -411,17 +364,15 @@ def _live(scheduler: Scheduler, entry_id: str) -> bool:
         return False
 
 
-def scheduled(root: Path, address: str, scheduler: Scheduler) -> bool:
+def scheduled(root: Path, scheduler: Scheduler) -> bool:
     record = _recorded(Placement(root / FOLDER))
-    return record.get("payload") == _payload(root, address) and all(
-        _live(scheduler, record.get(name)) for name, _, _ in JOBS
-    )
+    return record.get("payload") == _payload(root) and all(_live(scheduler, record.get(name)) for name, _, _ in JOBS)
 
 
-def schedule(root: Path, address: str, scheduler: Scheduler) -> None:
-    if scheduled(root, address, scheduler):
+def schedule(root: Path, scheduler: Scheduler) -> None:
+    if scheduled(root, scheduler):
         return
-    placement, payload = Placement(root / FOLDER), _payload(root, address)
+    placement, payload = Placement(root / FOLDER), _payload(root)
     entries = {}
     for name, slot, seconds in JOBS:
         entries[name] = scheduler.interval(owner=OWNER, payload=payload, every=seconds)
@@ -432,7 +383,7 @@ def schedule(root: Path, address: str, scheduler: Scheduler) -> None:
         entry.start()
     kept = {entry.id for entry in entries.values()}
     for entry in scheduler.owned(OWNER):
-        if entry.id not in kept and entry.state in LIVE and _job(entry.record)[0] == root:
+        if entry.id not in kept and entry.state in LIVE and _home(entry.record) == root:
             entry.cancel()
 
 
@@ -470,21 +421,20 @@ def _unit_dir() -> Path:
     return Path.home() / ".config" / "systemd" / "user"
 
 
-def installed(root: Path, address: str = "", unit_dir: Path | None = None, scheduler: Scheduler | None = None) -> bool:
+def installed(root: Path, unit_dir: Path | None = None, scheduler: Scheduler | None = None) -> bool:
     if any(((unit_dir or _unit_dir()) / name).exists() for name in LEGACY):
         return False
-    return scheduled(root, address, scheduler or _scheduler())
+    return scheduled(root, scheduler or _scheduler())
 
 
 def install(
     root: Path,
-    address: str = "",
     unit_dir: Path | None = None,
     run: Callable = subprocess.run,
     scheduler: Scheduler | None = None,
     start: Callable | None = None,
 ) -> None:
-    schedule(root, address, scheduler or _scheduler())
+    schedule(root, scheduler or _scheduler())
     remove_units(unit_dir or _unit_dir(), run)
     (start or ensure_running)()
 
@@ -497,7 +447,6 @@ def _parser() -> argparse.ArgumentParser:
     installed = sub.add_parser(
         "install", help="Schedule setup and the herdr sync on the agentihooks scheduler, removing the old systemd units"
     )
-    installed.add_argument("--redis-address", default="", help=f"hive Redis host:port setup composes, as {ADDRESS_ENV}")
     installed.add_argument(
         "--check", action="store_true", help="exit 0 only when both jobs are scheduled and no old systemd unit remains"
     )
@@ -523,8 +472,8 @@ def main(
         if args.command == "sync":
             return sync_once(environ, root)
         if args.check:
-            return 0 if installed(root, args.redis_address) else 1
-        install(root, args.redis_address)
+            return 0 if installed(root) else 1
+        install(root)
         return 0
     except SwarmError as refused:
         print(f"operator terminal {args.command} refused: {refused}", file=sys.stderr)

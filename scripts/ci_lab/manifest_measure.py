@@ -24,8 +24,8 @@ REPO = "measured/manifest"
 KIB = 1024
 
 
-def unfetched(slug: str, commit: str) -> bytes | None:
-    """Stand in for the manifest fetch: the measured manifest is stored, so no other is known."""
+def unfetched(slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+    """Stand in for the manifest search: the measured manifest is stored, so no other is known."""
     return None
 
 

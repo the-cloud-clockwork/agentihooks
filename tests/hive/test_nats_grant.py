@@ -270,6 +270,18 @@ def test_the_hub_credential_serves_every_grant_subject_and_keeps_its_bucket() ->
     assert "$KV.hub-master-grants.>" in claims["pub"]["allow"]
 
 
+@pytest.mark.feature("controller-moves-record-lead")
+def test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores() -> None:
+    def moves(claims: dict[str, Any]) -> list[str]:
+        return [subject for subject in claims["pub"]["allow"] if "LEADER" in subject]
+
+    assert moves(nats_grant.controller_claims()) == [
+        "$JS.API.STREAM.LEADER.STEPDOWN.KV_swarm-records",
+        "$JS.API.STREAM.LEADER.STEPDOWN.KV_swarm-login-records",
+    ]
+    assert moves(nats_grant.member_claims("UMEMBER")) == []
+
+
 def _refused(signer: nats_grant.Signer, credentials: str) -> list[str]:
     import asyncio
 

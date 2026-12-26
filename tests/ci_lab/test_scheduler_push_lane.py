@@ -151,6 +151,97 @@ def test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_go
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_C, third)]
 
 
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_a_newer_push_to_dev_ends_the_pending_mutation_units_before_it_and_is_graded_on_the_next_pass(
+    lab: Callable[..., Run],
+) -> None:
+    newer = unit(4)
+    old = {"mutation-stats": (unit(1, "stats"),), "mutation": (unit(2, "mutant"), unit(3, "mutant"))}
+    run = lab({HEAD_A: plan(old), HEAD_B: plan({"lint": (newer,)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    before = run.grade(HEAD_A).run
+    assert len(run.engine.queue.pending()) == 3
+    _pushed(run, HEAD_B)
+    actions = run.tick(1100)
+    assert f"ended 3 pending mutation units of {before}: {HEAD_B} waits on dev" in actions
+    assert f"completed {before} neutral" in actions
+    assert run.lab.poster.moves(HEAD_A, "mutation")[-1] == ("completed", "neutral")
+    run.tick(1200)
+    assert run.grade(HEAD_B).lane == "dev"
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, newer)]
+
+
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_a_newer_push_to_dev_waits_for_the_static_units_and_the_leased_mutation_unit_before_it(
+    lab: Callable[..., Run],
+) -> None:
+    leased, dropped, static = unit(1, "mutant"), unit(2, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (leased, dropped), "lint": (static,)}), HEAD_B: plan({"lint": (unit(4),)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    held = run.lease(slots=1, ttl_ms=10_000)[0]
+    assert held.job == scheduler.job_id(HEAD_A, leased)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, static)]
+    assert [grade.head for grade in run.grades()] == [HEAD_A]
+    run.finish(held, "passed", {})
+    run.finish(run.lease()[0], "passed", {})
+    run.tick(1200)
+    run.tick(1300)
+    assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "success")
+    assert run.grade(HEAD_B).lane == "dev"
+
+
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_a_mutation_unit_another_live_grade_holds_outlives_a_newer_push_to_dev(lab: Callable[..., Run]) -> None:
+    shared = unit(1, "mutant")
+    run = lab({HEAD_A: plan({"mutation": (shared,)}), HEAD_B: plan({"lint": (unit(2),)})})
+    run.push(HEAD_A, lane="feature", event="pull_request", action="opened")
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1100)
+    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, shared)]
+    assert [slot.outcome for grade in run.grades() if grade.head == HEAD_A for slot in grade.units.values()] == ["", ""]
+
+
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_the_mutation_units_of_the_newest_push_to_dev_stay(lab: Callable[..., Run]) -> None:
+    kept = unit(1, "mutant")
+    run = lab({HEAD_A: plan({"mutation": (kept,)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.push(HEAD_B, lane="feature", event="pull_request", action="opened")
+    run.tick(1000)
+    _pushed(run, HEAD_A)
+    run.tick(1100)
+    assert scheduler.job_id(HEAD_A, kept) in run.engine.queue.pending()
+
+
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_a_pass_cut_before_it_stores_the_ended_units_still_closes_the_dev_grade(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"mutation": (unit(1, "mutant"),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    before = run.grade(HEAD_A).run
+    _pushed(run, HEAD_B)
+
+    def cut(state: scheduler.State) -> None:
+        raise ConnectionError(state.run)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run.engine, "save", cut)
+        with pytest.raises(ConnectionError, match=before):
+            run.tick(1100)
+    assert run.engine.queue.pending() == []
+    assert f"completed {before} neutral" in run.tick(1200)
+    run.tick(1300)
+    assert run.grade(HEAD_B).lane == "dev"
+
+
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
 @pytest.mark.parametrize("ref", ["refs/heads/feature", "refs/heads/main", "refs/heads/feature/dev"])
 def test_a_push_to_a_branch_other_than_dev_holds_no_head_and_starts_no_grade(lab: Callable[..., Run], ref: str) -> None:

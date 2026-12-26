@@ -7,9 +7,9 @@ runs:
       id: pin
       shell: bash
       env:
-        NATS_SERVER_RELEASE: v2.15.1
-        NATS_SERVER_SHA256_AMD64: bf5edc7b1ce98e885c368cb43a886eb148dc5d0551d99f3cf6141fb5e1954c70
-        NATS_SERVER_SHA256_ARM64: e2fbab4cad7d3c76e3052eb959570393c9d73ba756b70bf8e9eea61e9ae6d49c
+        NATS_SERVER_RELEASE: v2.15.4
+        NATS_SERVER_SHA256_AMD64: f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85
+        NATS_SERVER_SHA256_ARM64: 8ce448e40add804c5ed7be3fffe6d0e821d62afe4206c3241dad5c1266434d93
       run: |
         set -euo pipefail
         if version=$(nats-server --version 2>/dev/null) && [[ "$version" == "nats-server: $NATS_SERVER_RELEASE" ]]; then
@@ -50,7 +50,7 @@ runs:
       run: |
         set -euo pipefail
         if [[ "$CACHE_HIT" != true ]] || ! sha256sum --check --strict --status <<< "$NATS_SERVER_SHA256  $NATS_SERVER_ARCHIVE"; then
-          curl -fsSL --connect-timeout 10 --max-time 25 --retry 3 --retry-delay 3 --retry-connrefused -o "$NATS_SERVER_ARCHIVE" "https://github.com/nats-io/nats-server/releases/download/${NATS_SERVER_RELEASE}/$NATS_SERVER_NAME.tar.gz"
+          curl -fsSL --connect-timeout 10 --max-time 70 --retry 3 --retry-delay 3 --retry-max-time 40 --retry-connrefused -o "$NATS_SERVER_ARCHIVE" "https://github.com/nats-io/nats-server/releases/download/${NATS_SERVER_RELEASE}/$NATS_SERVER_NAME.tar.gz"
         fi
         sha256sum --check --strict <<< "$NATS_SERVER_SHA256  $NATS_SERVER_ARCHIVE"
         mkdir -p "$RUNNER_TEMP/nats"
@@ -59,7 +59,7 @@ runs:
         echo "$RUNNER_TEMP/nats" >> "$GITHUB_PATH"
         echo "NATS_SERVER_REQUIRED=1" >> "$GITHUB_ENV"
     - name: Save the pinned nats server archive
-      if: steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      if: steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
       uses: actions/cache/save@v4
       with:
         path: ${{ steps.pin.outputs.archive }}

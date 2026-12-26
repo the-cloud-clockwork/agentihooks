@@ -298,12 +298,15 @@ def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iter
 
 def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
     """Yield the newest completed Tests run of each commit the event graded, its head_sha that commit: the one its title
-    names on a gate run, else its own head."""
+    names on a gate run, else its own head. A gate run that ended skipped only holds the place of its second attempt, so
+    it is not finished and is passed over."""
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
     if event == GATE:
         runs += f"&branch={DEV}"
     for run in pages(fetch, runs, "workflow_runs"):
+        if event == GATE and run.get("conclusion") == "skipped":
+            continue
         sha = graded_head(dict(run)) if event == GATE else str(run["head_sha"])
         if sha not in seen:
             seen.add(sha)

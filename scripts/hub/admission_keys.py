@@ -6,7 +6,7 @@ from typing import Any
 
 from scripts.codex_session.binding import PUBLISHING
 from scripts.events.redis_state import RedisStateStore
-from scripts.hive import hive_state, registry
+from scripts.hive import hive_state, lane_places, registry
 from scripts.inbox import seats
 from scripts.swarm import expert_lineage, fencing, preempt
 from scripts.swarm.keyspace import ROOT
@@ -21,6 +21,7 @@ LAUNCHES = f"{ROOT}:launch-slots"
 AGENTS = ("config", "agents", "desired-routes")
 CLAIMED = ("hosts", "state-since", "launch-assignments", "launch-checks", fencing.LEASE_CACHE, PUBLISHING)
 PRIMED = ("history", "launch-assignments", "launch-failure-harness")
+LANE_PLACES = (lane_places.DECISION, lane_places.HISTORY, preempt.WAITING)
 
 
 def claiming(offer: str) -> str:
@@ -81,7 +82,8 @@ def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
     fenced = [fence_key(slug, part) for part in (*fencing.LOADED, "revision", "log")]
     own = [store.key(slug, part) for part in (*AGENTS, *CLAIMED)]
     seat = store.key(slug, "handoff-seat", task)
-    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *fenced, *_state(store, fencing.BUCKET)]
+    lane = [store.key(slug, part) for part in LANE_PLACES]
+    return [claim, f"{claim}:generation", claiming(offer), seat, *own, *lane, *fenced, *_state(store, fencing.BUCKET)]
 
 
 def handed(store: Any, slug: str, task: str, seat: str, name: str, offer: str) -> list[str]:

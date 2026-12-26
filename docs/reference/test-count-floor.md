@@ -102,7 +102,7 @@ A change to the split, like any change to the gate, grades from the next pull re
 
 ## Dev suite records
 
-A pull request can reuse the base suite collected on protected `dev` instead of collecting that same base again. The record contains the collected test ids, preserving both the count and the lost-test admission rules. It never substitutes a dev result for the head collection or changes the floor.
+A pull request can reuse the base suite collected on protected `dev` instead of collecting that same base again. The record contains the collected test ids, preserving both the count and the lost-test admission rules. For the count floor it never substitutes a dev result for the head collection or changes the floor. A dispatched gate also reads the record of the commit it grades, as [the list of its tests](#the-list-of-a-gate).
 
 The **Dev test count records** workflow runs on pushes to `dev`, independently of the Tests workflow. Its `count-record` job collects a clean detached checkout of the pushed commit and uploads `record.json` as `count-record-3.12`, retained for seven days. Its concurrency group holds one running and one waiting record. A newer push replaces the waiting one, whose run ends as cancelled, because GitHub fails every push past a hundred waiting runs. The full Tests run on `dev` also uploads the record of the head it grades, so a promoted head has a record even when the line skipped it, unless `tests/count_floor.py` changed since the last promotion: that step runs the base's copy and stays silent when the head's differs. A head that was neither the newest waiting one nor graded has none. The job is best effort, with a six minute job timeout and a two minute recording step timeout; an absent record leaves later grading to collection.
 
@@ -114,9 +114,20 @@ For a same-repository pull request into `dev`, Tests uses a CI App token with Ac
 - names the exact merge base commit printed as `BASE: <sha>`;
 - has matching repository and head repository ids, both present.
 
-A newer dev commit's record does not match an older merge base. Records supplied by the pull request's own run or by a fork are ignored. The artifact selector and the floor grader run from the base checkout, so editing the head's record or grader cannot lower its own floor. The workflow fetches these records only for pull request events; other grading events use collection or the separate collection cache.
+A newer dev commit's record does not match an older merge base. Records supplied by the pull request's own run or by a fork are ignored. The artifact selector and the floor grader run from the base checkout, so editing the head's record or grader cannot lower its own floor. The count floor fetches these records only for pull request and merge group events; its other grading events use collection or the separate collection cache.
 
 The base grader then validates the record's `identity` against the clean base checkout. Identity covers the Git tree, tests path, Python version, platform, installed package names and versions, collector source and `PYTEST_` environment options. The project's own commit-derived package version is excluded. `nodeids` must be a nonempty list of strings. A changed dependency environment can therefore cause a miss even for the correct commit.
+
+### The list of a gate
+
+In a dispatched run the `collect` job of Tests hands `split`, the unit legs and `shard-check` the list of every test. Its step `Take the list the push of this commit made` reads the records `dev_record` accepts for the commit it checked out and compares the `identity` of each with a clean worktree of that commit. The first that matches becomes the list. A gate run carries the newest commit of `dev` as its `head_sha` and may grade an older one, so more than one record can stand under a commit; the Git tree in the identity tells them apart.
+
+Without a match, or when GitHub does not answer within two minutes, `Collect the head's tests` lists the tests as before. The step cannot fail the job. The list is trusted as far as its record is: `dev_record` takes only records of runs on `dev` or its merge queue in this repository. The record and the gate's own listing come from two functions, and a test holds that they name the same tests; their order may differ, and nothing in a dispatched run reads it. A listed test that no unit leg ran still ends the gate red in `shard-check`.
+
+| Line in the `collect` job | Meaning |
+|---|---|
+| `Test list reused` with the record's id | The list is the record of this commit; `Collect the head's tests` is skipped. |
+| `Dev kept no list for this commit, so the tests are listed here.` | None of the newest hundred records is of this commit with the same identity. |
 
 ### Configuration and CI usage
 

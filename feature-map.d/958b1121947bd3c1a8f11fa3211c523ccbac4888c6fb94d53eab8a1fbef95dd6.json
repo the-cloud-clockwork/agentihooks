@@ -2,14 +2,15 @@
   "id": "mcp-disclosure-resources",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
-  "behaviour": "The shared MCP server serves the documents, template assets and skills of the caller's profile home as resources with etags and digests, reads a document in parts, completes its id, lists in pages of fifty and serves the layer that wins the render.",
+  "behaviour": "The shared MCP server serves the documents, template assets and skills of the caller's profile home as resources with etags and digests, reads a document in parts, completes its id, lists a home of hundreds of resources in one answer, in pages of fifty through the listing tool, and serves the layer that wins the render.",
   "seam": "an MCP client to the resources of hooks.mcp.build_server",
   "tests": [
     "tests/test_mcp_disclosure.py::test_a_document_is_listed_with_its_etag_and_read_in_parts",
     "tests/test_mcp_disclosure.py::test_document_ids_are_completed_from_the_callers_home",
     "tests/test_mcp_disclosure.py::test_a_skill_is_served_with_its_supporting_files_and_digests",
     "tests/test_mcp_disclosure.py::test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay",
-    "tests/test_mcp_disclosure.py::test_more_than_fifty_resources_come_in_pages_of_fifty",
+    "tests/test_mcp_disclosure.py::test_a_home_of_seven_hundred_resources_is_listed_in_one_answer",
+    "tests/test_mcp_disclosure.py::test_the_listing_tool_gives_pages_of_fifty",
     "tests/test_mcp_disclosure.py::test_a_bundle_layer_overrides_what_the_package_serves"
   ]
 }

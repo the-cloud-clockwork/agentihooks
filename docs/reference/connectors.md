@@ -132,7 +132,7 @@ A brain connector with a `proxy` puts the brain's tools on the shared server, wh
 as `agentibrain`. So that a session lists each tool once, the render asks the running shared server which tools a home
 gets by naming the brain. When there are any, Claude and Codex homes leave `agentibrain` out, and its tool filter, in
 Codex its approval too, moves to those tools. In every other case the direct server stays: the server is down, the proxy
-is off, its brain does not answer within ten seconds, or the home is Copilot's, which does not tell the shared server
+is off, its brain does not answer within ten seconds, asked twice, or the home is Copilot's, which does not tell the shared server
 who calls. A swarm launch bound to a brain gives its own entry up only when the address the connector reports as `mcp`
 in its `status` has the bound origin. The answer is part of the render stamp, so the next render after a change brings
 the direct server back or takes it out. Sessions that run keep the list they started with.

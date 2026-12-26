@@ -3,12 +3,16 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      The chart proofs start their throwaway cluster on loaded runners, where kubeadm gives the new API server one
+      The CI proofs and measurements start a throwaway cluster on loaded runners, where kubeadm gives the API server one
       minute: the release gate of 25 December 2026 lost its kind proof to it. Start the cluster through
       deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh, which deletes it and tries once more.
     paths:
       include:
         - /deploy/helm/agentihooks-swarm/ci/*.sh
+        - /deploy/worker/*.sh
+        - /.github/workflows/*.yml
+        - /.github/actions/**/action.yml
+        - /.github/jobs/**/action.yml
       exclude:
         - /deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh
     pattern-regex: \bkind\s+create\s+cluster\b

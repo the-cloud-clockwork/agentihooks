@@ -44,6 +44,46 @@ def raised_at(exc: BaseException) -> str:
     return here[-1] if here else ""
 
 
+ENDED_STEP = "ended_step"
+WHOLE_PASS = "run_tick"
+BUS_RUNNERS = {
+    ("scripts.events.nats", "run"),
+    ("scripts.events.nats", "_run"),
+    ("scripts.inbox.records", "_run"),
+    ("scripts.inbox.hook_records", "_run"),
+}
+
+
+def _call(exc: BaseException) -> str:
+    """The repository line ``exc`` came from, past the bus loop's wrappers, and the library function called there."""
+    frames = list(traceback.walk_tb(exc.__traceback__))
+    names = [str(frame.f_globals.get("__name__", "")) for frame, _ in frames]
+    own = [
+        at
+        for at, (frame, _) in enumerate(frames)
+        if names[at].partition(".")[0] in PACKAGES and (names[at], frame.f_code.co_name) not in BUS_RUNNERS
+    ]
+    if not own:
+        return ""
+    frame, line = frames[own[-1]]
+    path = Path(frame.f_code.co_filename).resolve()
+    where = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
+    outside = (*PACKAGES, *sys.stdlib_module_names)
+    waited = [at for at in range(own[-1] + 1, len(frames)) if names[at].partition(".")[0] not in outside]
+    asked = f", waiting on {names[waited[0]]}.{frames[waited[0]][0].f_code.co_qualname}" if waited else ""
+    return f"{where}:{line} {frame.f_code.co_name}{asked}"
+
+
+def ended_by(exc: BaseException) -> dict[str, str]:
+    """The step that ``exc`` ended, empty outside any, and the call it came from, read at its deepest cause that names
+    one."""
+    call, error, seen = "", exc, set[int]()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        call, error = _call(error) or call, error.__cause__
+    return {"step": vars(exc).get(ENDED_STEP, ""), "call": call}
+
+
 def emit(stream, line: str) -> None:
     stream.write(line + "\n")
     stream.flush()
@@ -204,8 +244,17 @@ def step_ended(store: Any, slug: str, name: str, ended: float) -> None:
 
 
 def failed(record: dict[str, Any], exc: BaseException) -> None:
-    """Mark the pass ``record`` as ended by ``exc``; its error text is kept as a pass error, never on the pass row."""
-    record.update(outcome="error", error=f"{type(exc).__qualname__}: {exc}")
+    """Mark the pass ``record`` as ended by ``exc``; its error text, the step it ended and the call that step waited for
+    are kept as a pass error, never on the pass row."""
+    ended = ended_by(exc)
+    record.update(outcome="error", error=f"{type(exc).__qualname__}: {exc}", call=ended["call"])
+    record["step"] = ended["step"] or WHOLE_PASS
+
+
+def pass_failed(exc: BaseException) -> None:
+    """Mark the running pass, if one is recorded, as ended by ``exc``."""
+    if (record := PASS.get()) is not None:
+        failed(record, exc)
 
 
 @contextmanager
@@ -231,12 +280,15 @@ def pass_record(store: Any, slug: str) -> Generator[None, None, None]:
         raise
     finally:
         try:
-            error = record.pop("error", "")
+            failure = {key: record.pop(key) for key in ("error", "step", "call") if key in record}
             record.update(end_ms=time.time_ns() // 1000000, wall_s=time.perf_counter() - started)
             tick_metrics.pass_finished(slug, record)
             finish_pass(store, slug, record)
-            if error:
-                pass_error(store, slug, {"pass_id": record["pass_id"], "end_ms": record["end_ms"], "error": error})
+            if failure:
+                failure["error"] = failure["error"][:PASS_ERROR_CHARS]
+                entry = {"pass_id": record["pass_id"], "end_ms": record["end_ms"], **failure}
+                emit(sys.stderr, json.dumps({"event": "swarm_tick_pass_failed", "slug": slug, **entry}))
+                pass_error(store, slug, entry)
         finally:
             PASS.reset(token)
 
@@ -262,7 +314,7 @@ def pass_error(store: Any, slug: str, entry: dict[str, Any]) -> None:
 
     key = store.key(slug, PASS_ERRORS)
     try:
-        store.redis.lpush(key, json.dumps({**entry, "error": entry["error"][:PASS_ERROR_CHARS]}))
+        store.redis.lpush(key, json.dumps(entry))
         store.redis.ltrim(key, 0, PASS_ERRORS_KEPT - 1)
     except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": PASS_ERRORS}))
@@ -311,6 +363,8 @@ def step(name: str, report: bool = True) -> Iterator[dict[str, Any] | None]:
         outcome = "stopped"
         raise
     except BaseException as exc:
+        if report:
+            vars(exc).setdefault(ENDED_STEP, name)
         waits = getattr(exc, "waiting", None)
         outcome = "waiting" if callable(waits) and waits() else "error"
         record.update(error=f"{type(exc).__module__}.{type(exc).__qualname__}", raised_at=raised_at(exc))

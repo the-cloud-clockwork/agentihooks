@@ -2,14 +2,19 @@
 
 import argparse
 import json
+import signal
+import subprocess
 import sys
 import threading
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts import herdr_setup
+from scripts.profiles import bundles
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit, _write
@@ -487,3 +492,125 @@ def test_an_update_beside_an_install_loses_no_entry(
     state = json.loads(machine.STATE_JSON.read_text())
     assert list(state["targets"].get("projects", {})) == [str(project.resolve())]
     assert state["version"] == "9.9.9"
+
+
+def _user_bundle(tmp_path: Path) -> Path:
+    folder = tmp_path.resolve() / "mine"
+    (folder / "profiles").mkdir(parents=True)
+    return folder
+
+
+def _state_after(
+    command: Callable[[], object], machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> dict[str, Any]:
+    """The record once ``command`` and the project install that started beside it both ended."""
+    project = tmp_path / "project"
+    beside = _install_beside_the_first_save(machine, monkeypatch, project)
+    command()
+    beside.join(30)
+
+    assert not beside.is_alive()
+    state: dict[str, Any] = json.loads(machine.STATE_JSON.read_text())
+    assert list(state["targets"].get("projects", {})) == [str(project.resolve())]
+    return state
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_a_herdr_choice_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(machine, "codex")
+
+    state = _state_after(lambda: herdr_setup.main(["disable"]), machine, monkeypatch, tmp_path)
+
+    assert state["herdr"]["enabled"] is False
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_a_herdr_apply_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HERDR_CONFIG_PATH", str(tmp_path / "herdr.toml"))
+    monkeypatch.setattr(herdr_setup, "resume_off", lambda: False)
+    _install(machine, "codex")
+
+    state = _state_after(lambda: herdr_setup.main(["apply"]), machine, monkeypatch, tmp_path)
+
+    assert state["herdr"]["resume_released"]
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_a_bundle_link_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    mine = _user_bundle(tmp_path)
+    _install(machine, "codex")
+
+    state = _state_after(lambda: bundles.cmd_bundle("link", str(mine), user=True), machine, monkeypatch, tmp_path)
+
+    assert state["user_bundle"]["path"] == str(mine)
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_a_bundle_unlink_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bundles.cmd_bundle("link", str(_user_bundle(tmp_path)), user=True)
+    _install(machine, "codex")
+
+    state = _state_after(lambda: bundles.cmd_bundle("unlink", user=True), machine, monkeypatch, tmp_path)
+
+    assert "user_bundle" not in state
+
+
+def _ends(command: Callable[[], object]) -> bool:
+    running = threading.Thread(target=command, daemon=True)
+    running.start()
+    running.join(30)
+    return not running.is_alive()
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+@pytest.mark.parametrize("action", ["list", "layer"])
+def test_a_bundle_command_that_only_reads_waits_for_no_install(
+    machine: Any, action: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with machine._sync_lock():
+        assert _ends(lambda: bundles.cmd_bundle(action))
+    assert str(machine._get_bundle_path()) in capsys.readouterr().out
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_a_herdr_status_waits_for_no_install(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(herdr_setup, "binary", lambda: None)
+    with machine._sync_lock():
+        assert _ends(lambda: herdr_setup.main(["status"]))
+    assert "binary=missing" in capsys.readouterr().out
+
+
+KILLED_INSTALL = """
+import os, signal, sys
+from pathlib import Path
+from scripts.platform_compat import file_lock
+with file_lock(Path(sys.argv[1])):
+    os.kill(os.getpid(), signal.SIGKILL)
+"""
+
+
+@pytest.mark.feature("herdr-bundle-record-lock")
+def test_the_lock_of_a_killed_install_holds_no_command(machine: Any, tmp_path: Path) -> None:
+    killed = subprocess.run(
+        [sys.executable, "-c", KILLED_INSTALL, str(machine._SYNC_LOCK_FILE)],
+        cwd=Path(__file__).resolve().parents[2],
+        check=False,
+    )
+    assert killed.returncode == -signal.SIGKILL
+    assert machine._SYNC_LOCK_FILE.exists()
+
+    assert _ends(lambda: bundles.cmd_bundle("link", str(_user_bundle(tmp_path)), user=True))
+    assert _ends(lambda: herdr_setup.main(["disable"]))
+    state = json.loads(machine.STATE_JSON.read_text())
+    assert state["user_bundle"]["path"] == str(tmp_path.resolve() / "mine")
+    assert state["herdr"]["enabled"] is False

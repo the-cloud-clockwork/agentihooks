@@ -13,9 +13,9 @@ from scripts.swarm.store import AgentRecord
 
 
 class SeatFailed(Exception):
-    def __init__(self, record: AgentRecord, error: Any, spawned: bool = False) -> None:
+    def __init__(self, record: AgentRecord, error: Any, spawned: bool = False, after_ms: int = 0) -> None:
         super().__init__(str(error))
-        self.record, self.error, self.spawned = record, error, spawned
+        self.record, self.error, self.spawned, self.after_ms = record, error, spawned, after_ms
 
 
 def no_slot(config, runtime, what: str) -> str:
@@ -45,13 +45,70 @@ def room_refused(error: BaseException) -> bool:
     return isinstance(error, SpawnError) and re.match(marks, str(error)) is not None
 
 
-def may_live(runtime: Any, name: str) -> bool:
-    """Whether a session of this name is alive after its spawn raised; a runtime that cannot say counts as alive."""
+def may_live(
+    store: Any, slug: str, runtime: Any, record: AgentRecord, error: BaseException, spawned: bool, after_ms: int
+) -> bool:
+    """Whether a session whose spawn call raised may still be running. The runtime's own live names answer at once.
+    Missing from there, a session known to be on this very host is proven dead only by this host's own process
+    list; one known to be on another hive, only by that hive's own report, observed after the launch call ended,
+    naming others but not it. With no machine known, a spawn call that itself returned a placement opened a
+    session whatever the error says, so it may be alive; otherwise see no_machine_may_live."""
     try:
-        return name in runtime.live_names()
+        if record.name in runtime.live_names():
+            return True
+        from scripts.swarm.commands import hive_id
+
+        host = record.runtime_target.get("host_id") or record.hive
+        if host:
+            if host == hive_id():
+                from scripts.terminate_agent import sessions
+
+                return any(session.name == record.name for session in sessions())
+            from scripts.hive.reports import Reports
+
+            return not Reports(store.redis).leaves_out(record, after_ms)
+        if spawned:
+            return True
+        return no_machine_may_live(store, slug, record, error)
     except Exception as exc:
-        print(f"could not tell whether {name} is alive: {exc}", file=sys.stderr)
+        print(f"could not tell whether {record.name} is alive: {exc}", file=sys.stderr)
         return True
+
+
+def no_machine_may_live(store: Any, slug: str, record: AgentRecord, error: BaseException) -> bool:
+    """Whether a launch no admission ever wrote a machine for may still be alive. No admission means no hive opened
+    a session, so the launch is dead, except when the error, or something in its cause chain, says the swarm itself
+    could not see: a store that stayed silent, was unreachable, or timed out, or a spawn path answer that is itself
+    ambiguous or pending. It is also may be alive when the store cannot be asked again right now, the same as a
+    launch whose admission could not be read when it failed."""
+    import subprocess
+
+    from scripts.storage.errors import StoreError
+    from scripts.swarm.store import Unreachable
+    from scripts.swarm.tick import SpawnError
+
+    blind = (StoreError, Unreachable, TimeoutError, ConnectionError, subprocess.TimeoutExpired)
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, blind) or (isinstance(cause, SpawnError) and cause.status in ("ambiguous", "pending")):
+            return True
+        cause = cause.__cause__
+    try:
+        next((agent for agent in store.agents(slug) if agent.name == record.name), None)
+    except Exception:
+        return True
+    return False
+
+
+def admitted_record(store: Any, slug: str, record: AgentRecord) -> AgentRecord:
+    """The agent's record as the store holds it now, which a hive's own admission may have grown with its hive and
+    host before this launch failed; the given record when the store names nothing more or cannot be read."""
+    try:
+        return next((agent for agent in store.agents(slug) if agent.name == record.name), record)
+    except Exception:
+        return record
 
 
 def place(slug: str, config, store, runtime, lane: str, now_ms: int, prepare: Callable[[AgentRecord], dict]):
@@ -76,7 +133,7 @@ def place_seat(
     prepare: Callable[[AgentRecord], dict[str, Any]],
 ) -> tuple[AgentRecord, Any]:
     """place for a named seat of a lane, such as a master seat after the lead."""
-    from scripts.swarm import tick
+    from scripts.swarm import lease, tick
 
     lane, name = seat.lane, store.next_name(slug, seat.lane, now_ms)
     record = AgentRecord(name, lane, seat.name, started_at=now_ms, state="starting", seat=seat_address(slug, seat.name))
@@ -92,6 +149,7 @@ def place_seat(
         spawn_counts.completed(store, slug, admitted, runtime)
     except Exception as exc:
         tick._release_hive_launch(slug, store, record)
-        raise SeatFailed(record, exc, spawned=placed is not None) from exc
+        current = admitted_record(store, slug, record)
+        raise SeatFailed(current, exc, spawned=placed is not None, after_ms=lease.now_ms(store)) from exc
     tick._spend_local(store, admitted, now_ms)
     return record, placed

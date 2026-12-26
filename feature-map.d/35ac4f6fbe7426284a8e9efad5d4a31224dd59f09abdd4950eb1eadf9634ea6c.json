@@ -1,0 +1,13 @@
+{
+  "id": "dep-git-calls-followed",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3144",
+  "behaviour": "A test that starts git loses the process mark when git's own trace shows that no call of it touched the repository: the call names nothing of the repository in its words, its folder or its environment, opens no work tree inside it, starts no program but git and has ended. A call that lists, clones or opens the repository, also through a link or a variable, one that starts a hook or an alias, one without a trace of its own and a stub named git keep the mark, and the reason names the cause.",
+  "seam": "A nested pytest session under tests.dep_inputs whose repository is a git work tree, and tests.dep_git.untraced",
+  "tests": [
+    "tests/ci/test_dep_git.py::test_a_git_call_that_stays_outside_the_repository_carries_no_mark",
+    "tests/ci/test_dep_git.py::test_a_git_call_that_touches_the_repository_or_starts_another_program_keeps_the_mark",
+    "tests/ci/test_dep_git.py::test_a_call_counts_only_with_a_whole_trace_of_its_own",
+    "tests/ci/test_dep_git.py::test_a_session_inside_a_recorded_one_counts_the_reads_of_its_tests_and_none_of_the_recorders"
+  ]
+}

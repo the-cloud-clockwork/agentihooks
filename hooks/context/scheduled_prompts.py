@@ -20,6 +20,7 @@ AUTOMATED = (
     "Automated prompt: a session cron, scheduled task, nudge or swarm delivery fired this, not the operator. "
     "Act on it and write nothing to the operator."
 )
+AUTOMATED_AGAIN = "Automated prompt, not the operator: act on it, write nothing to the operator."
 
 
 def _norm(text: object) -> str:

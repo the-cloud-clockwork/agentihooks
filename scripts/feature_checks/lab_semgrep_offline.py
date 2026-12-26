@@ -1,5 +1,6 @@
 """Live check that a static step of the installed CI lab runs Semgrep without the version request it has no network for."""
 
+import importlib
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ SECONDS = 30.0
 RUNNER = "scripts.ci_mutation.runner"
 
 
-def _run(command: Sequence[str], cwd: Path, timeout: float, log: Path) -> tuple[int, int]:
+def _run(command: Sequence[str], cwd: Path, timeout: float, log: Path, *_: object) -> tuple[int, int]:
     """Run the command into the log as the lab's own launcher does, whose module needs pytest, which a session lacks."""
     with log.open("wb") as output:
         return subprocess.run(command, cwd=cwd, stdout=output, stderr=output, timeout=timeout).returncode, 0
@@ -24,11 +25,12 @@ def kept() -> bool:
     launcher.__dict__["measure_process"] = _run
     with patch.dict(sys.modules):
         sys.modules.setdefault(RUNNER, launcher)
-        from scripts.ci_lab import run_static, sandbox
-        from scripts.ci_lab.static_gates import StaticGate
+        run_static = importlib.import_module("scripts.ci_lab.run_static")
+        sandbox = importlib.import_module("scripts.ci_lab.sandbox")
+        static_gate = importlib.import_module("scripts.ci_lab.static_gates").StaticGate
 
         step = 'echo "${SEMGREP_ENABLE_VERSION_CHECK:-unset}"\n'
-        gate = StaticGate("lint/probe", "lint", "Probe", ("semgrep",), (), step, (".",), (".",))
+        gate = static_gate("lint/probe", "lint", "Probe", ("semgrep",), (), step, (".",), (".",))
         with tempfile.TemporaryDirectory() as folder, patch.object(sandbox, "_bwrap", return_value=None):
             root = Path(folder)
             head, base, grader = (root / name for name in ("head", "base", "grader"))

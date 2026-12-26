@@ -30,6 +30,14 @@ def test_chart_install_waits_only_for_the_images_it_runs():
     assert SCRIPT.count('wait "$terminal"\n') == 1
 
 
+@pytest.mark.feature("stack-starts-on-records")
+def test_the_old_volume_proof_runs_beside_the_install_and_the_job_ends_only_after_it() -> None:
+    loaded = _at('flock "$load_lock" kind load docker-image "$image" "$bundle_image" --name "$cluster"')
+    started = _at('bash "$chart/ci/old-volume-proof.sh" &\nold_volume=$!\n')
+    ended = _at('wait "$old_volume"\nprintf \'Helm chart kind proof passed')
+    assert loaded < started < _at('helm install "$release"') < ended
+
+
 def _redis_step(tmp_path: Path, load: int = 0, proof: int = 0) -> tuple[int, list[str]]:
     """Runs the script from the chart test to the end of the Redis proof against stand ins: a terminal image load that
     ends late with status ``load`` and a Redis proof that ends with status ``proof``; returns the shell's exit status

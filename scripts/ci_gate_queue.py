@@ -303,6 +303,29 @@ def _ordered(jobs: dict[str, dict[str, Any]]) -> None:
     del jobs["queue-order"]
 
 
+FIRST_ATTEMPT = "!(github.ref == 'refs/heads/dev' && github.run_attempt == 1)"
+LAB_EVENTS = (
+    "github.event_name == 'pull_request' || github.event_name == 'merge_group' || "
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+)
+NOT_QUEUED = "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
+RESERVED = {
+    "reuse": (f"{NOT_QUEUED} && {FIRST_ATTEMPT}", NOT_QUEUED),
+    "lab-authority": (f"({LAB_EVENTS}) && {FIRST_ATTEMPT}", LAB_EVENTS),
+    "lab-verdict": (f"({LAB_EVENTS}) && {FIRST_ATTEMPT}", LAB_EVENTS),
+    "gate-required": (f"${{{{ always() && {FIRST_ATTEMPT} }}}}", "${{ always() }}"),
+    "test-summary": (f"${{{{ always() && {FIRST_ATTEMPT} }}}}", "${{ always() }}"),
+}
+
+
+def _unreserved(jobs: dict[str, dict[str, Any]]) -> None:
+    """Grade the jobs that skip the first attempt of a gate run on dev, which only reserves its commit, as if they ran
+    on it. Only the exact written condition of each named job is taken off; any other is graded as it stands."""
+    for name, (reserved, condition) in RESERVED.items():
+        if jobs.get(name, {}).get("if") == reserved:
+            jobs[name]["if"] = condition
+
+
 def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]:
     normalized = deepcopy(workflows)
     for workflow in normalized.values():
@@ -316,6 +339,7 @@ def normalize(workflows: dict[str, dict[Any, Any]]) -> dict[str, dict[Any, Any]]
             if "queue-order" in jobs:
                 raise ValueError("Queue runner admission requires the reviewed queue context pair")
             continue
+        _unreserved(jobs)
         summary, early = jobs.get("gate-required", {}), jobs.get("queue-fail-fast", {})
         if (
             len(dynamic) != 2

@@ -1,0 +1,20 @@
+{
+  "id": "stack-own-database-wins",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-test-swarm-own-database",
+  "behaviour": "A swarm stack whose own .env names a database writes its ledger there, whatever AGENTIHOOKS_SWARM_DATABASE_URL the session that starts, adopts or reloads it holds, an empty one included. A stack that names none uses the session's address, keeps a marked copy of it and follows it when it changes; an address written into the stack's .env afterwards is its own again. No address is printed. A fresh session check, stack-own-database, asks the same of made up stacks.",
+  "seam": "scripts.swarm.stack_init.init and compose over scripts.swarm.stack_env.settings, and the agentihooks swarm init command with the address docker compose config renders and a ledger written to two throwaway Postgres databases",
+  "tests": [
+    "tests/swarm/test_stack_own_database.py::test_the_database_a_stack_brings_wins_over_the_session",
+    "tests/swarm/test_stack_own_database.py::test_a_stack_that_brings_none_follows_the_session_when_its_database_changes",
+    "tests/swarm/test_stack_own_database.py::test_a_database_written_into_a_stack_that_held_a_copy_is_its_own",
+    "tests/swarm/test_stack_own_database.py::test_a_stack_keeps_its_own_database_after_a_session_that_named_the_same",
+    "tests/swarm/test_stack_own_database.py::test_a_compose_command_of_a_stack_with_its_own_database_never_sees_the_session_one",
+    "tests/swarm/test_stack_own_database.py::test_a_compose_command_of_a_stack_without_its_own_database_keeps_the_session_one",
+    "tests/features/test_stack_own_database.py::test_a_swarm_that_brings_its_own_database_never_writes_into_the_general_one",
+    "tests/features/test_stack_own_database.py::test_a_swarm_that_brings_no_database_writes_into_the_general_one",
+    "tests/swarm/test_stack_own_database_check.py::test_the_registered_check_passes_and_prints_nothing",
+    "tests/swarm/test_stack_own_database_check.py::test_the_check_fails_once_the_settings_or_the_command_take_the_session_one",
+    "tests/swarm/test_stack_own_database_check.py::test_the_check_fails_once_a_stack_with_none_loses_the_session_one"
+  ]
+}

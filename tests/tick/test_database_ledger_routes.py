@@ -64,9 +64,8 @@ def test_a_storage_failure_answers_the_server_500_body_and_logs_it(
         500,
         b'{"error": {"code": "storage_error", "message": "Resource could not be read or written"}}',
     )
-    assert [(record.name, record.getMessage()) for record in caplog.records] == [
-        ("scripts.tick.adapters.database_ledger", "Ledger API storage failure")
-    ]
+    logged = [record for record in caplog.records if record.name == "scripts.tick.adapters.database_ledger"]
+    assert [record.getMessage() for record in logged] == ["Ledger API storage failure"]
 
 
 @pytest.mark.feature("swarm-tick-database-ledger")

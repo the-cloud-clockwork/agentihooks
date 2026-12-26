@@ -67,3 +67,13 @@ def test_the_master_drill_fails_unless_a_login_successor_held_the_seat_within_th
     )
     assert all(check in script for check in checks)
     assert script.index(checks[-1]) < script.index("printf 'Master drill passed")
+
+
+@pytest.mark.feature("compose-master-drill")
+def test_the_master_drill_hands_its_stand_in_to_the_detached_child_under_the_lease_of_a_pass() -> None:
+    script = drill()
+    assert "held = lease.acquire(store, slug, hive_id())" in script
+    assert "runtime = controller.FencedRuntime(store, slug, held, stand_in, controller.LOCAL)" in script
+    assert 'master_tick_launch.MODULE = "master_drill_stand_in"' in script
+    assert "master_tick_launch.run(connect(), sys.argv[1], sys.argv[2], StandIn)" in script
+    assert 'assert record["launched_by"] and record["drill"] not in record["launched_by"], record' in script

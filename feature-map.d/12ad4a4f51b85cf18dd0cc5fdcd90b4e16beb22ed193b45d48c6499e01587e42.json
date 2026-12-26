@@ -1,0 +1,14 @@
+{
+  "id": "slot-rule-words",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slot-rule-docs",
+  "behaviour": "A fresh session check, slot-rule-words, reads the master role, the swarm master skill and the toolbelt skill of the loaded package. It passes when each states that every Claude master runs on a claude ai login, that workers stop at 70 percent of the week left and that masters stay until 98 percent of the week is used, with the values of the loaded code, and none holds a wording the rule feature-slot-rule-docs refuses. A missing text fails.",
+  "seam": "fresh_proof.CHECKS over the three texts of the loaded profiles package",
+  "tests": [
+    "tests/test_slot_rule_words_check.py::test_the_registered_check_passes_on_the_shipped_texts",
+    "tests/test_slot_rule_words_check.py::test_the_check_fails_once_a_text_leaves_out_a_part_of_the_rule",
+    "tests/test_slot_rule_words_check.py::test_the_check_fails_once_an_old_wording_is_back",
+    "tests/test_slot_rule_words_check.py::test_the_check_fails_without_the_texts",
+    "tests/test_slot_rule_words_check.py::test_the_check_refuses_the_same_wordings_as_the_rule"
+  ]
+}

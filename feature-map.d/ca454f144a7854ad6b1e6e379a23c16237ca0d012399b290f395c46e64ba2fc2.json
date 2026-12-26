@@ -1,0 +1,19 @@
+{
+  "id": "proof-legs-share-one-admission",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3117",
+  "behaviour": "A tests proof asks for one admission. A request of one path runs as its only leg in the job of that admission, with no plan; a request with several paths asks for it in its plan and its legs start on it. The verdict grades either. No later job starts when the admission is red, cancelled, refused or missing, a refused proof runs no test and is red itself, a red leg still gets its verdict, and each start asks again who started it before it takes a home machine.",
+  "seam": "the tests-one, tests-plan, tests-leg and tests jobs of proofs.yml and the authoritative outputs of proofs/tests-plan and proofs/focused-tests",
+  "tests": [
+    "tests/test_ci_proofs.py::test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission",
+    "tests/test_ci_proofs.py::test_each_start_after_the_plan_asks_again_who_started_it",
+    "tests/test_ci_proofs.py::test_the_tests_plan_passes_on_the_good_answer_from_a_home_machine_and_is_red_on_any_other",
+    "tests/test_ci_proofs.py::test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_only_token",
+    "tests/test_ci_proofs.py::test_the_verdict_starts_after_any_leg_result_but_only_on_the_good_answer_of_the_one_admission",
+    "tests/test_ci_proofs.py::test_the_verdict_grades_the_dispatched_commit_with_a_read_only_token_and_no_secret",
+    "tests/test_ci_proofs.py::test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan",
+    "tests/test_ci_proofs.py::test_a_proof_of_one_path_runs_it_as_its_only_leg_in_the_admitted_job",
+    "tests/test_ci_proofs.py::test_the_verdict_grades_the_one_leg_or_the_planned_legs",
+    "tests/test_ci_proofs.py::test_the_focused_steps_of_a_tests_proof_refuse_a_machine_the_admission_did_not_give"
+  ]
+}

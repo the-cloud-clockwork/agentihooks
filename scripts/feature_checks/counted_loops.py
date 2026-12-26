@@ -20,6 +20,9 @@ PASSED = (
     "for p in 7 8; do gh pr checks $p; sleep 2; done",
     "gh run list --branch b --json status",
 )
+WATCH = "gh run watch 7"
+SEATS = ("expert@abc123-0001", "slave@abc123-0001")
+MASTER = "master@abc123-0001"
 
 
 def _refused(command: str) -> bool:
@@ -37,3 +40,14 @@ def refused() -> bool:
     """Whether the guard refuses each repeated read and passes each single one."""
     with mock.patch.dict(os.environ, ENGINEER):
         return all(map(_refused, REFUSED)) and not any(map(_refused, PASSED))
+
+
+def seats_refused() -> bool:
+    """Whether the guard refuses an expert and a slave a watch and each repeated read, and leaves a master alone."""
+    waits = (WATCH, *REFUSED)
+    for name in SEATS:
+        with mock.patch.dict(os.environ, ENGINEER | {"AGENTIHOOKS_AGENT_NAME": name}):
+            if not all(map(_refused, waits)) or any(map(_refused, PASSED)):
+                return False
+    with mock.patch.dict(os.environ, ENGINEER | {"AGENTIHOOKS_AGENT_NAME": MASTER}):
+        return not any(map(_refused, waits))

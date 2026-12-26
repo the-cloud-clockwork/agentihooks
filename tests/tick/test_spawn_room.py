@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from threading import Barrier, Event, Thread
+from typing import Any
 
 import pytest
 
@@ -303,19 +304,38 @@ def test_every_reserved_step_is_registered_and_dispatch_seat_waits_on_the_quota_
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
-def test_dispatch_seat_runs_in_its_reserve_after_a_quota_notice_that_uses_up_its_lane() -> None:
-    release, seen, now = Event(), [], [0.0]
+@pytest.mark.timeout(30)
+def test_dispatch_seat_runs_in_its_reserve_after_a_quota_notice_that_uses_up_its_lane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scheduler takes its real wait from the fake clock, so the clock moves only once that wait began and a step
+    beside the quota notice ends it."""
+    release, waits, moved, seen, now = Event(), Event(), Event(), [], [0.0]
+    scheduler_wait = engine.wait
 
     def clock() -> float:
         return now[0]
 
+    def wait(*args: Any, **options: Any) -> Any:
+        waits.set()
+        return scheduler_wait(*args, **options)
+
     def slow(ctx: Context) -> Result:
+        waits.wait()
         now[0] = ctx.deadline.expires_at
+        moved.set()
         release.wait()
         return Result()
 
+    def wakes_the_scheduler(ctx: Context) -> Result:
+        moved.wait()
+        return Result()
+
+    monkeypatch.setattr(engine, "wait", wait)
+
     steps = (
         Step("quota notice", "placement notices", slow, budget_s=70.0),
+        Step("beside", "placement notices", wakes_the_scheduler),
         Step("dispatch seat", "dispatch seat", _left(seen), frozenset({"quota notice"})),
     )
     try:

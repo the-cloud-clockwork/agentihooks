@@ -159,7 +159,8 @@ configuration or print credentials.
 
 The seed command `bash scripts/feature_checks/semgrep-feature-tests.sh` checks
 the feature fixture step in the newest finished gate run on `dev`, a dispatched
-Tests run that was not cancelled. Pass a
+Tests run that was not cancelled and did not end skipped, as the first attempt
+that only holds the place of a gate does. Pass a
 run id as its optional first argument to inspect a specific run. Both the job
 and its fixture step must have succeeded; a missing job fails.
 

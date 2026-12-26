@@ -1436,8 +1436,7 @@ def test_storage_errors_have_a_stable_bounded_envelope(live, monkeypatch, caplog
             "error": {"code": "storage_error", "message": "Resource could not be read or written"},
         },
     )
-    record = caplog.records[-1]
-    assert record.name == "scripts.swarm_ledger.api.routes"
+    record = [found for found in caplog.records if found.name == "scripts.swarm_ledger.api.routes"][-1]
     assert record.levelname == "ERROR"
     assert record.getMessage() == "Ledger API storage failure"
     assert record.exc_info[1] is error

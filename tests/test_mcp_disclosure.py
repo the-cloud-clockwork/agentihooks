@@ -148,12 +148,17 @@ async def test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay(home: Pa
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
-async def test_more_than_fifty_resources_come_in_pages_of_fifty(tmp_path: Path) -> None:
+async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_path: Path) -> None:
+    home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(700)})
+    async with caller(_server(), home) as client:
+        listed = await client.list_resources_mcp()
+    assert (len(listed.resources), listed.next_cursor) == (700, None)
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_the_listing_tool_gives_pages_of_fifty(tmp_path: Path) -> None:
     home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(120)})
     async with caller(_server(), home) as client:
-        first = await client.list_resources_mcp()
-        assert len(first.resources) == 50 and first.next_cursor
-        assert len(await client.list_resources()) == 120
         last = await reply(client, "resource_list", prefix="doctrine://docs/rule/", page=3)
     assert (last["total"], last["pages"], last["page"], len(last["resources"])) == (120, 3, 3, 20)
     assert last["resources"][-1] == {"uri": "doctrine://docs/rule/r119", "description": "about rule/r119"}

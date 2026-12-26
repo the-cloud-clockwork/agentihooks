@@ -15,6 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from functools import cache
 from itertools import islice
 from pathlib import Path
@@ -22,8 +23,22 @@ from types import FrameType
 
 import pytest
 
+from tests.dep_child import (
+    HELPERS,
+    LISTINGS,
+    RUNNING,
+    TRACE,
+    digesting,
+    entries,
+    extending,
+    placed,
+    recording,
+    started,
+    unfollowed,
+)
+from tests.dep_git import untraced
+
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-LISTINGS = {"os.listdir", "os.scandir"}
 SKIPPED = (
     ".git/",
     ".venv/",
@@ -34,17 +49,17 @@ SKIPPED = (
     ".hypothesis/",
     "__editable__.",
 )
+TRACED = ".git-trace"
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
-PKGUTIL = f"{os.sep}pkgutil.py"
-HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
+TESTS = "tests/"
 LOADERS = (
     "<frozen importlib",
     f"{os.sep}importlib{os.sep}",
     f"{os.sep}_pytest{os.sep}assertion{os.sep}",
     "linecache.py",
 )
-DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 Reason = tuple[str, str, bool]
+Waiting = tuple[str, str, bool, str]
 
 
 def loading(frame: FrameType | None) -> bool:
@@ -53,18 +68,6 @@ def loading(frame: FrameType | None) -> bool:
     while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
         frame = frame.f_back
     return frame is not None and any(loader in frame.f_code.co_filename for loader in LOADERS)
-
-
-def digesting(frame: FrameType | None) -> bool:
-    """Whether the code that opened a file, past pathlib and tokenize helpers, is the ledger server code digest."""
-    while frame is not None and frame.f_code.co_filename.endswith(HELPERS):
-        frame = frame.f_back
-    return frame is not None and frame.f_code.co_filename.endswith(DIGEST)
-
-
-def extending(frame: FrameType | None) -> bool:
-    """Whether the import system looks for a package's further folders."""
-    return frame is not None and frame.f_code.co_name == "extend_path" and frame.f_code.co_filename.endswith(PKGUTIL)
 
 
 @cache
@@ -128,6 +131,20 @@ def dynamic_importer(text: str) -> bool:
     )
 
 
+def plugin_names(text: str) -> set[str]:
+    """The modules a source names in pytest_plugins, which pytest loads without an import statement."""
+    if "pytest_plugins" not in text:
+        return set()
+    return {
+        part.value
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+        and any(isinstance(part, ast.Name) and part.id == "pytest_plugins" for part in ast.walk(node))
+        for part in ast.walk(node)
+        if isinstance(part, ast.Constant) and isinstance(part.value, str)
+    }
+
+
 def read_path(path: str | bytes) -> str | None:
     decoded = os.fsdecode(path)
     if os.path.basename(decoded).startswith("<") and decoded.endswith(">"):
@@ -145,6 +162,7 @@ class DepInputs:
         self.stat = os.stat
         extra = os.environ.get("DEP_INPUTS_ROOT")
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
+        self.places = self.roots + tuple(os.path.join(os.path.realpath(path), "") for path in self.roots)
         self.fixture_reads = {}
         self.fixture_inputs = {}
         self.shared = [set(), set()]
@@ -160,6 +178,8 @@ class DepInputs:
         self.registered_log: Path | None = None
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
+        self.starts: dict[str, list[tuple]] = {}
+        self.trees: dict[str, tuple[tuple[int, ...], str]] = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -168,6 +188,9 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
+        self.placed: dict[str, tuple[int, set[str]]] = {}
+        self.preloaded: set[str] = set()
+        self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str]]] = {}
         self.named: dict[str, set[str]] = {}
         self.marked: dict[str, set[Reason]] = {}
         machine = (sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), tempfile.gettempdir())
@@ -238,8 +261,8 @@ class DepInputs:
             self.escape(self.current[1], kind, frame)
 
     def listed(self, path: object, frame: FrameType | None) -> None:
-        """Record a repository folder whose entries the code reads, by its name and a closing separator, and mark a
-        listing through a descriptor, which names no folder."""
+        """Record a repository folder whose entries the code reads, by its name and a closing separator, one listed
+        through a descriptor by the name the system gives it, and mark a listing that has no name."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if (
@@ -250,6 +273,9 @@ class DepInputs:
             and not self.collecting
         ):
             return
+        if isinstance(path, int):
+            with suppress(OSError):
+                path = placed("", path)
         if isinstance(path, (str, bytes)) or path is None:
             folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
             if self.kept({folder}):
@@ -295,6 +321,9 @@ class DepInputs:
             environment.pop(self.hint, None)
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
+            trace = os.fsencode(TRACE) if binary else TRACE
+            if os.fsdecode(environment.get(trace, TRACED)).endswith(TRACED):
+                environment[trace] = os.fsencode(f"{log}{TRACED}") if binary else f"{log}{TRACED}"
             bound.arguments["env"] = environment
             initialize(*bound.args, **bound.kwargs)
 
@@ -352,7 +381,7 @@ class DepInputs:
         staged = site.with_suffix(f".{os.getpid()}")
         staged.write_text(
             f"import os, pathlib; os.path.isdir({children!r}) and exec(pathlib.Path({hook!r}).read_text(),"
-            f" {{'__name__': 'dep_child', 'CHILDREN': {children!r}, 'ROOT': {self.root!r}}})\n"
+            f" {{'__name__': 'dep_child', 'CHILDREN': {children!r}, 'PREFIXES': {(self.roots, self.machine)!r}}})\n"
         )
         staged.replace(site)
 
@@ -363,7 +392,43 @@ class DepInputs:
             self.site_file().unlink(missing_ok=True)
 
     def child_reads(self, log: Path) -> set[str]:
-        return set(log.read_text().splitlines()) if log.is_file() else set()
+        lines = log.read_text().splitlines() if log.is_file() else []
+        return {line for line in lines if not line.startswith("(")}
+
+    def unfollowed(self, log: str) -> str:
+        """What keeps the processes a test started from being followed whole, asked again once the log, git's trace or
+        the starts grew."""
+        starts, trace = self.starts.get(log, []), log + TRACED
+        size = *(self.stat(path).st_size if self.exists(path) else 0 for path in (log, trace)), len(starts)
+        known = self.trees.get(log)
+        if known and known[0] == size:
+            return known[1]
+        found = [*starts, *entries(Path(log).read_text().splitlines() if size[0] else ())]
+        absent = self.kept({entry[1] for entry in found if entry[0] == "missing"}).values()
+        failed = min(set(absent) - WRITTEN, default="")
+        cause = f"read.failed:{failed}" if failed else unfollowed(found)
+        if not cause and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
+            cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), self.places)
+        if cause != RUNNING:
+            self.trees[log] = size, cause
+        return cause
+
+    def settled(self, reasons: set[Reason | Waiting], forget: bool = False) -> set[Reason]:
+        """The marks that stand: each process that waited for the reports of its tree goes when they are whole. Forget
+        drops the settled ones from the set given, so that a fixture many tests set up is asked about once."""
+        found: set[Reason] = set()
+        for reason in list(reasons):
+            if len(reason) != 4:
+                found.add(reason)
+                continue
+            cause = self.unfollowed(reason[3])
+            mark = (f"{reason[0]}:{cause}", reason[1], reason[2])
+            if cause:
+                found.add(mark)
+            if forget and cause != RUNNING:
+                reasons.discard(reason)
+                reasons.update({mark} if cause else ())
+        return found
 
     def importing(self, frame: FrameType | None) -> str | None:
         """The repository module, other than the one being collected, whose top level code runs innermost."""
@@ -382,7 +447,8 @@ class DepInputs:
         name when no repository code is running."""
         while frame is not None and depth:
             name = frame.f_code.co_filename
-            if name.startswith(self.root) and not name[len(self.root) :].startswith(SKIPPED):
+            inside = name.startswith(self.root) and name != __file__
+            if inside and not name[len(self.root) :].startswith(SKIPPED):
                 return name[len(self.root) :]
             frame, depth = frame.f_back, depth - 1
         return ""
@@ -401,7 +467,7 @@ class DepInputs:
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
             opened = read_path(path)
-            if opened is None or opened.startswith(self.own) or digesting(frame):
+            if opened is None or opened.startswith(self.own) or recording(frame) or digesting(frame):
                 return
             if (
                 opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
@@ -467,13 +533,20 @@ class DepInputs:
         path = Path(os.fsdecode(hint))
         return path if path.parent == self.children else self.child_log
 
-    def escape(self, reasons: set[Reason], event: str, frame: FrameType | None, args: tuple = ()) -> None:
+    def escape(self, reasons: set[Reason | Waiting], event: str, frame: FrameType | None, args: tuple = ()) -> None:
         owners = self.fixture_owners(frame)
+        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
         if event.startswith(("subprocess.", "os.")):
             log = self.child_destination(event, args)
             for fixture in owners:
                 self.fixture_reads[fixture][2].add(log)
-        reason = (event, self.origin(frame), any(fixture.scope != "function" for fixture in owners))
+            if event == "subprocess.Popen" and args:
+                try:
+                    start = started(args, frame, self.roots)
+                except (OSError, TypeError, ValueError):
+                    start = ("lost", event)
+                self.starts.setdefault(str(log), []).append(start)
+                reason = (*reason, str(log))
         if not owners:
             reasons.add(reason)
         for fixture in owners:
@@ -567,6 +640,53 @@ class DepInputs:
         self.closures[path] = loaded, (reads, escapes)
         return reads, escapes
 
+    def under_tests(self) -> set[str]:
+        """The files under tests that the modules loaded now come from."""
+        filenames = {getattr(module, "__file__", "") or "" for module in list(sys.modules.values())}
+        return {name[len(self.root) :] for name in filenames if name.startswith(self.root + TESTS)}
+
+    def helpers(self, path: str) -> set[str]:
+        """The files under tests that a module's imports and plugins name. Each name is also looked for on disk, from
+        the root and beside the module, since a module can leave sys.modules while its importer keeps it. A source that
+        does not parse loads none."""
+        try:
+            found = self.module_imports(path)[0]
+            asked = self.named.get(path, set())
+            cached = self.placed.get(path)
+            if cached is None or cached[0] != len(asked):
+                names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
+                cached = self.placed[path] = len(asked), self.placed_files(path, names)
+        except (OSError, SyntaxError, ValueError):
+            return set()
+        return cached[1] | {name for name in found if name.startswith(TESTS) and self.file(self.root + name)}
+
+    def placed_files(self, path: str, names: set[str]) -> set[str]:
+        """The files under tests that hold a module of one of the names, from the root or beside the path."""
+        places = {folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")}
+        files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
+        return {file for file in files if file.startswith(TESTS) and self.file(self.root + file)}
+
+    def loads(self, path: str) -> list[str]:
+        """The files under tests that a test module loads: itself, its conftests and packages, the plugins of the
+        command line and every one these reach."""
+        if not path.startswith(TESTS):
+            return []
+        followed = len(sys.modules), next(reversed(sys.modules), None), sum(map(len, self.named.values()))
+        cached = self.loaded.get(path)
+        if cached and cached[0] == followed:
+            return cached[1]
+        beside = (
+            (parent / name).as_posix() for parent in Path(path).parents for name in ("conftest.py", "__init__.py")
+        )
+        pending = [name for name in (path, *beside, *self.preloaded) if self.file(self.root + name)]
+        seen = {name for name in pending if name.startswith(TESTS)}
+        while pending:
+            fresh = self.helpers(pending.pop()) - seen
+            pending.extend(fresh)
+            seen |= fresh
+        self.loaded[path] = followed, sorted(seen)
+        return self.loaded[path][1]
+
     @pytest.hookimpl(hookwrapper=True)
     def pytest_fixture_setup(
         self, fixturedef: pytest.FixtureDef[object], request: pytest.FixtureRequest
@@ -640,12 +760,12 @@ class DepInputs:
         opened = opened.union(
             *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures)
         )
-        reasons = reasons.union(
-            self.shared[1],
-            *(fixture[1] for fixture in fixtures),
-            *(self.escaping[fixture] for fixture in self.fixtures[test] & self.escaping.keys()),
+        reasons = self.settled(reasons.union(self.shared[1], *(fixture[1] for fixture in fixtures))).union(
+            *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
+        if loaded := self.loads(test.split("::", 1)[0]):
+            found["loaded"] = loaded
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
 
     def shared_relative(self) -> set[str]:
@@ -676,6 +796,8 @@ class DepInputs:
             self.tests[test][0].update(self.child_reads(log))
         lines = [self.line(test, shared, checked) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+        for log in self.starts:
+            Path(log + TRACED).unlink(missing_ok=True)
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -698,6 +820,7 @@ def pytest_load_initial_conftests(early_config: pytest.Config) -> Iterator[None]
     plugin = early_config.pluginmanager.getplugin("dep-inputs")
     if isinstance(plugin, DepInputs):
         plugin.collecting = "initial"
+        plugin.preloaded = plugin.under_tests()
     try:
         yield
     finally:

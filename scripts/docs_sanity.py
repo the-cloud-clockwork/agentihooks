@@ -2,7 +2,7 @@
 
 Project agnostic apart from the built in lab name, and standard library only, so any repository can copy it.
 Usage: python docs_sanity.py [--keywords-env NAME] [--keywords-file PATH] [--exclude GLOB]
-       [--baseline PATH] [--write-baseline PATH] PATH...
+       [--baseline PATH] [--write-baseline PATH] [--stale] PATH...
 Keywords are read one per line or comma separated, so the private list lives in a CI secret or a
 file outside the repository and is never committed. A baseline holds the lab name and keyword hits
 each file already carries; only more than that fails. Every hit prints as file:line: rule, without
@@ -38,8 +38,12 @@ NOT_V6 = re.compile(r"[^0-9A-Fa-f:]+")
 LAB_NAME = re.compile(r"(?<![a-z0-9])(?:homeof)?anton(?:core)?(?![a-z])", re.IGNORECASE)
 CLOUD_ADDRESS_HOST = re.compile(r"(?<![\w-])ip-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?![\w-]*\d)")
 INSTANCE_HOST = re.compile(r"(?<![0-9a-z])(?:(?:i|ec2)-[0-9a-f]{17}|i-[0-9a-f]{8})(?![0-9a-z])")
+SECRET_WORD = re.compile(
+    r"(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)",
+    re.IGNORECASE,
+)
 SECRET_ASSIGNMENT = re.compile(
-    r"[\w-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)"
+    rf"[\w-]*{SECRET_WORD.pattern}"
     r"(?![\w-]*?(?:[_-](?:name|ref|file|path|id)|(?-i:Name|Ref|File|Path|Id))[\"']?\s*[:=])"
     r"[\w-]*[\"']?\s*[:=]\s*[\"']?([^\s\"'`,;()\[\]{}<>]+)",
     re.IGNORECASE,
@@ -80,6 +84,8 @@ class Hit:
 def private_ipv4(text: str) -> bool:
     """Return whether the text holds an IPv4 address in a private, shared or link local range."""
     for token in NOT_ADDRESS.split(text):
+        if token.count(".") != 3:
+            continue
         try:
             address = ipaddress.IPv4Address(token)
         except ValueError:
@@ -91,7 +97,7 @@ def private_ipv4(text: str) -> bool:
 
 def real_email(text: str) -> bool:
     """Return whether the text holds an email address outside reserved example domains and no reply mailboxes."""
-    return any(_real_address(token) for token in NOT_EMAIL.split(text))
+    return "@" in text and any(_real_address(token) for token in NOT_EMAIL.split(text))
 
 
 def _real_address(token: str) -> bool:
@@ -110,6 +116,9 @@ def _real_address(token: str) -> bool:
 
 def private_host(text: str) -> bool:
     """Return whether the text names a host under a private or internal suffix; dot files and flags are not hosts."""
+    lowered = text.lower()
+    if not any("." + suffix in lowered for suffix in HOST_SUFFIXES):
+        return False
     for token in NOT_HOST.split(text):
         host = token.lower()
         suffix = next((s for s in HOST_SUFFIXES if host.endswith("." + s)), None)
@@ -129,6 +138,8 @@ def lab_name(text: str) -> bool:
 def private_ipv6(text: str) -> bool:
     """Return whether the text holds an IPv6 address in the unique local or link local range."""
     for token in NOT_V6.split(text):
+        if not token.startswith(("f", "F")) or ":" not in token:
+            continue
         try:
             address = ipaddress.IPv6Address(token)
         except ValueError:
@@ -157,11 +168,15 @@ def secret_like(value: str) -> bool:
 
 
 def secret_value(text: str) -> bool:
-    """Return whether the text assigns, sends or embeds a password or token like value."""
+    """Return whether the text assigns, sends or embeds a password or token like value. A cheap search first leaves out
+    the patterns that cannot match, since two of them try every start of a long word."""
+    patterns = (
+        (SECRET_ASSIGNMENT, SECRET_WORD.search(text) is not None),
+        (BEARER, True),
+        (URL_PASSWORD, "://" in text),
+    )
     return any(
-        secret_like(match.group(1))
-        for pattern in (SECRET_ASSIGNMENT, BEARER, URL_PASSWORD)
-        for match in pattern.finditer(text)
+        secret_like(match.group(1)) for pattern, possible in patterns if possible for match in pattern.finditer(text)
     )
 
 
@@ -263,8 +278,38 @@ def beyond_baseline(hits: list[Hit], baseline: dict[str, dict[str, int]]) -> lis
     return [hit for hit in hits if counts[(hit.path, hit.rule)] > baseline.get(hit.path, {}).get(hit.rule, 0)]
 
 
+def stale_numbers(hits: Iterable[Hit], baseline: dict[str, dict[str, int]], paths: Iterable[str]) -> list[str]:
+    """Return one line per baseline number above the hits of a page at or under the given paths, a missing page too."""
+    roots = [Path(path).as_posix() for path in paths]
+    counts = count_hits(hits)
+    lines: list[str] = []
+    for page, held in sorted(baseline.items()):
+        if not any(page == root or page.startswith(root + "/") for root in roots):
+            continue
+        found = counts.get(page, {})
+        if not found:
+            lines.append(f"{page}: remove its entry, no held word is left")
+            continue
+        for rule, number in sorted(held.items()):
+            if rule not in found:
+                lines.append(f"{page}: {rule}: remove {number}")
+            elif number > found[rule]:
+                lines.append(f"{page}: {rule}: lower {number} to {found[rule]}")
+    return lines
+
+
+def report_stale(found: list[Hit], baseline_path: str | None, paths: Iterable[str]) -> int:
+    """Print each stale number of the baseline and return 1 on any."""
+    lines = stale_numbers(found, load_baseline(baseline_path), paths)
+    for line in lines:
+        print(line)
+    print(f"docs sanity: {len(lines)} stale number(s) in {baseline_path}", file=sys.stderr)
+    return 1 if lines else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Scan the given paths, print each hit beyond the baseline as file:line: rule and return 1 on any."""
+    """Scan the given paths, print each hit beyond the baseline as file:line: rule and return 1 on any. With --stale
+    print each baseline number above the hits of those paths instead; a path that is gone then counts no hit."""
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="+")
     parser.add_argument("--keywords-env")
@@ -272,14 +317,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--baseline")
     parser.add_argument("--write-baseline")
+    parser.add_argument("--stale", action="store_true")
     args = parser.parse_args(argv)
-    sources = [*args.paths, args.keywords_file, args.baseline]
+    if args.stale and not args.baseline:
+        parser.error("--stale needs --baseline")
+    gone = [path for path in args.paths if not Path(path).exists()]
+    sources = [*([] if args.stale else gone), args.keywords_file, args.baseline]
     missing = [path for path in sources if path and not Path(path).exists()]
     if missing:
         print(f"docs sanity: no such path: {', '.join(missing)}", file=sys.stderr)
         return 2
     keywords = load_keywords(args.keywords_env, args.keywords_file)
-    found = scan(args.paths, keywords, args.exclude)
+    found = scan([path for path in args.paths if path not in gone], keywords, args.exclude)
+    if args.stale:
+        return report_stale(found, args.baseline, args.paths)
     if args.write_baseline:
         Path(args.write_baseline).write_text(json.dumps(count_hits(found), indent=2, sort_keys=True) + "\n")
     hits = beyond_baseline(found, load_baseline(args.baseline))

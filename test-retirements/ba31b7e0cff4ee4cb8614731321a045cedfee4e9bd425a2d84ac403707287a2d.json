@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_release_equivalence.py::test_any_other_content_of_the_two_files_is_graded_by_the_released_copy[repository_replay.py]": {
+    "reader": "Standards reader",
+    "reason": "The exception for release 2.17.1584 is gone, so no step picks a grader; the released copy grades every base, which the test of the grading steps pins."
+  }
+}

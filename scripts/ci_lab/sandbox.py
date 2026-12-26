@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from scripts.ci_lab.worktrees import empty
@@ -26,23 +26,68 @@ __all__ = [
     "argv_for",
     "environment",
     "take_peak",
+    "tree_bytes",
+    "tree_peak",
     "whitelist_key",
 ]
 
 
 class _Peak(threading.local):
     bytes: int = 0
+    tree: int = 0
 
 
 _PEAK = _Peak()
 
 
+def tree_peak() -> int:
+    """Return the most resident bytes all processes of a sandboxed run on this thread held at one time since the last
+    take_peak, never below its largest single process."""
+    return max(_PEAK.tree, _PEAK.bytes)
+
+
 def take_peak() -> int:
     """Return the largest peak resident bytes a sandboxed run on this thread reached since the last take, and start
-    counting again from zero."""
+    counting again from zero, the figure of the whole tree included."""
     peak = _PEAK.bytes
-    _PEAK.bytes = 0
+    _PEAK.bytes = _PEAK.tree = 0
     return peak
+
+
+def _sizes(table: Path) -> dict[str, int]:
+    """Return the sizes in bytes a process table names, none for a process that ended or that this one may not read."""
+    with contextlib.suppress(OSError):
+        rows = (line.split() for line in table.read_text().splitlines())
+        return {row[0].rstrip(":"): int(row[1]) * 1024 for row in rows if row[2:] == ["kB"] and row[1].isdecimal()}
+    return {}
+
+
+def _held(process: Path) -> int:
+    """Return the share a live process has of its resident pages plus what it once held above them, its high water mark
+    when the kernel names no share, and 0 for one that ended."""
+    status = _sizes(process / "status")
+    highest = status.get("VmHWM", 0)
+    share = _sizes(process / "smaps_rollup").get("Pss")
+    return highest if share is None else share + max(0, highest - status.get("VmRSS", 0))
+
+
+def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
+    """Return the bytes held together by the live processes that descend from root or whose session it leads, root
+    included. A page several processes share counts once, and what a process held between two readings still counts."""
+    rows: dict[int, tuple[int, int]] = {}
+    for folder in proc.iterdir():
+        if folder.name.isdigit():
+            with contextlib.suppress(OSError):
+                fields = (folder / "stat").read_text().rpartition(")")[2].split()
+                rows[int(folder.name)] = int(fields[1]), int(fields[3])
+    members = {pid for pid, (_, session) in rows.items() if root in (pid, session)}
+    while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
+        members |= found
+    return sum(_held(proc / str(pid)) for pid in members)
+
+
+def _watch(root: int) -> None:
+    _PEAK.tree = max(_PEAK.tree, tree_bytes(root))
 
 
 class CannotRun(RuntimeError):
@@ -60,8 +105,11 @@ class PortRange:
 
 @dataclass(frozen=True)
 class Outcome:
+    """How a run ended, its log and the environment it got, which its repr leaves out."""
+
     code: int | None
     log: Path
+    env: Mapping[str, str] = field(repr=False)
 
 
 class PortAllocator:
@@ -173,12 +221,12 @@ class Sandbox:
                     Path(env[name]).mkdir(mode=0o700)
                 log = directory / "log.txt"
                 command = argv_for(argv, env, bwrap, self.readonly, net)
-                code, peak = measure_process(command, self.cwd, timeout, log)
+                code, peak = measure_process(command, self.cwd, timeout, log, _watch)
             finally:
                 with contextlib.suppress(OSError):
                     empty(temporary)
                     temporary.rmdir()
             _PEAK.bytes = max(_PEAK.bytes, peak)
-            return Outcome(code=code, log=log)
+            return Outcome(code=code, log=log, env=env)
         finally:
             self.ports.give(ports)

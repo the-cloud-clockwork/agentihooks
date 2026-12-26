@@ -180,7 +180,9 @@ class Box:
         code, result = self.scripted.pop(0)
         if result is not None:
             Path(argv[4]).write_text(json.dumps(result))
-        return Outcome(code=code, log=self.logs / f"log{len(self.runs)}.txt")
+        log = self.logs / f"log{len(self.runs)}.txt"
+        log.write_text("")
+        return Outcome(code=code, log=log, env={})
 
 
 def ticking(*values: float) -> Callable[[], float]:
@@ -219,6 +221,7 @@ def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
     record = json.loads(finished.report.read_text())
     peak = record.pop("peak_memory_bytes")
     assert isinstance(peak, int) and peak >= 0
+    assert record.pop("tree_peak_memory_bytes") >= peak
     return record
 
 
@@ -1001,13 +1004,21 @@ def test_a_mutation_unit_receives_the_tool_path_of_a_test_unit_and_no_other_new_
 
 @pytest.mark.feature("lab-worker-executors")
 @pytest.mark.parametrize(
-    ("scripted", "runs", "log"),
+    ("scripted", "runs", "reason"),
     [
-        ([(1, None)], 1, "log1.txt"),
-        ([(None, None)], 1, "log1.txt"),
-        ([(0, {"stats": []}), (1, None)], 2, "log2.txt"),
-        ([(0, {"stats": []}), (0, {"rows": [{"name": "m", "status": "survived", "seconds": 0.1}]})], 2, "log2.txt"),
-        ([(0, {"stats": []}), (0, {"rows": [{"name": "m", "status": "no tests", "seconds": 0.0}]})], 2, "log2.txt"),
+        ([(1, None)], 1, "exit code 1"),
+        ([(None, None)], 1, "stopped at its limit of 30 seconds"),
+        ([(0, {"stats": []}), (1, None)], 2, "exit code 1"),
+        (
+            [(0, {"stats": []}), (0, {"rows": [{"name": "m", "status": "survived", "seconds": 0.1}]})],
+            2,
+            "not killed: m survived",
+        ),
+        (
+            [(0, {"stats": []}), (0, {"rows": [{"name": "m", "status": "no tests", "seconds": 0.0}]})],
+            2,
+            "not killed: m no tests",
+        ),
     ],
 )
 @pytest.mark.usefixtures("venv", "trampolines")
@@ -1017,7 +1028,7 @@ def test_mutation_fails_a_mutant_unit_whose_runner_fails_or_whose_mutant_lives(
     mutation_tree: Path,
     scripted: list[tuple[int | None, dict[str, Any] | None]],
     runs: int,
-    log: str,
+    reason: str,
 ) -> None:
     results = [result for _, result in scripted]
     box = Box(list(scripted), tmp_path)
@@ -1029,9 +1040,14 @@ def test_mutation_fails_a_mutant_unit_whose_runner_fails_or_whose_mutant_lives(
 
     finished = executors.mutation(pod, mutation_settings(tmp_path), unit, pod.runs)
 
-    assert finished == Finished(FAILED, finished.report, tmp_path / log)
+    assert finished == Finished(FAILED, finished.report, tmp_path / f"log{runs}.txt")
     assert len(box.runs) == runs
-    assert report(finished, pod) == {**(results[-1] or {}), "seconds": 2.5, "caches": CACHED_WITH_GRADER}
+    assert report(finished, pod) == {
+        **(results[-1] or {}),
+        "seconds": 2.5,
+        "caches": CACHED_WITH_GRADER,
+        "reason": reason,
+    }
     assert trees.calls == [("lease", "g1"), ("own", "h1", "b1"), ("drop", mutation_tree), ("release", "g1")]
 
 
@@ -1096,7 +1112,9 @@ def test_the_grader_trees_runner_decides_a_mutant_unit_whatever_the_head_runner_
     rows = [{"name": mutant, "status": status, "seconds": 0.0} for mutant in MUTANTS]
     graded = {} if code else {"collection_seconds": 0.0, "rows": rows, "runner": "grader"}
     assert finished.outcome == verdict
-    assert report(finished, pod) == {**graded, "seconds": 2.5, "caches": CACHED_WITH_GRADER}
+    living = "not killed: " + ", ".join(f"{mutant} {status}" for mutant in MUTANTS)
+    reason = {"reason": f"exit code {code}" if code else living} if verdict == FAILED else {}
+    assert report(finished, pod) == {**graded, "seconds": 2.5, "caches": CACHED_WITH_GRADER, **reason}
     assert trees.calls == [("lease", "g1"), ("own", "h1", "b1"), ("drop", mutation_tree), ("release", "g1")]
 
 
@@ -1277,11 +1295,12 @@ def big_lease(index: int, head: str = "h1", base: str = "b1") -> Lease:
 
 def answered(
     pod: executors.Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
-) -> tuple[dict[str, Any], Path]:
+) -> tuple[dict[str, Any], Outcome]:
+    ran = Outcome(0, root / "log", {})
     if request["kind"] == executors.STATS:
-        return {"stats": []}, root / "log"
+        return {"stats": []}, ran
     rows = [{"name": name, "status": executors.KILLED, "seconds": 0.0} for name in request["members"]]
-    return {"rows": rows}, root / "log"
+    return {"rows": rows}, ran
 
 
 def graded_together(pod: executors.Pod, settings: executors.Mutation, leases: list[Lease], root: Path) -> list[str]:

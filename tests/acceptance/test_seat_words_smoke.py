@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tarfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -283,6 +284,64 @@ def test_a_hive_starts_one_run_per_image_and_none_in_a_checkout(store: Any, monk
 
 
 @pytest.fixture
+def hive(store: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[], bool]:
+    """One check of a hive that runs on the image "one": whether it started the live run."""
+    monkeypatch.setattr(smoke.subprocess, "Popen", lambda *_, **__: None)
+    monkeypatch.setattr(smoke.shutil, "which", lambda program: f"/bin/{program}")
+    monkeypatch.setattr(smoke, "image", lambda: "one")
+
+    def checks() -> bool:
+        monkeypatch.setattr(smoke, "checked_at", 0.0)
+        return smoke.after_update(store.redis, 1_000.0)
+
+    return checks
+
+
+def _running(store: Any, slug: str) -> None:
+    store.create(SwarmConfig(slug, "/repo", max_eng=0, max_ci=0))
+    store.update(slug, state="running")
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_two_swarms_on_one_image_play_it_once(store: Any, hive: Callable[[], bool]) -> None:
+    assert hive()
+    _running(store, "another")
+    assert store.slugs()[0] == "another"
+    assert not hive()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_claim_no_run_frees_ends_after_its_time_limit(
+    hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = time.time()
+    answers: list[bool] = []
+    for passed in (0, smoke.CLAIM_S - 60, smoke.CLAIM_S + 60):
+        monkeypatch.setattr(time, "time", lambda now=began + passed: now)
+        answers.append(hive())
+    assert answers == [True, False, True]
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_refused_run_of_another_swarm_leaves_the_claim(
+    store: Any,
+    hive: Callable[[], bool],
+    kept: dict[str, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from argparse import Namespace
+
+    for name, value in HIVE.items():
+        monkeypatch.setenv(name, value)
+    assert hive()
+    _running(store, "another")
+    smoke.command(store, Namespace(slug="another", kind=None))
+    assert smoke.NO_LOGIN in capsys.readouterr().out
+    assert not hive()
+
+
+@pytest.fixture
 def fetched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What a machine with no nats-server of its own asks for; the answer is a small archive pinned for this test."""
     name = f"nats-server-{smoke.NATS_RELEASE}-linux-amd64"
@@ -448,8 +507,8 @@ def test_without_a_login_valid_for_an_hour_nothing_is_played_told_or_kept_and_th
     monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
     monkeypatch.setattr(smoke, "image", lambda: "one")
     monkeypatch.setattr(smoke, "played", lambda *_: pytest.fail("a run without a login"))
-    claim = store.key("sw", smoke.KEY, "one")
-    store.redis.set(claim, 1)
+    claim = smoke.claim(store, "one")
+    store.redis.set(claim, "sw")
     smoke.command(store, Namespace(slug="sw", kind=None))
     assert smoke.NO_LOGIN in capsys.readouterr().out
     assert store.redis.get(claim) is None
@@ -476,7 +535,7 @@ def _commanded(
     monkeypatch.setattr(smoke, "time", SimpleNamespace(time=lambda: 0.0))
     monkeypatch.setattr(smoke, "image", lambda: "one")
     monkeypatch.setattr(smoke, "played", played)
-    store.redis.set(store.key("sw", smoke.KEY, "one"), 1)
+    store.redis.set(smoke.claim(store, "one"), "sw")
     smoke.command(store, Namespace(slug="sw", kind=None))
     return tokens
 
@@ -546,7 +605,7 @@ def test_the_last_login_with_room_is_left_to_the_masters(
     assert _commanded(store, tmp_path, monkeypatch) == []
     said = capsys.readouterr().out
     assert "masteratexample_com is the last login with room for a master" in said
-    assert store.redis.get(store.key("sw", smoke.KEY, "one")) is None
+    assert store.redis.get(smoke.claim(store, "one")) is None
     assert store.redis.get(store.key("sw", smoke.KEY)) is None
 
 
@@ -597,7 +656,7 @@ def test_a_login_a_live_master_holds_is_never_played_and_the_reason_is_named(
     assert _commanded(store, tmp_path, monkeypatch) == []
     said = capsys.readouterr().out
     assert "held by a live master" in said and "masteratexample_com" in said
-    assert store.redis.get(store.key("sw", smoke.KEY, "one")) is None
+    assert store.redis.get(smoke.claim(store, "one")) is None
     assert store.redis.get(store.key("sw", smoke.KEY)) is None
     assert not InboxStore(store.redis).pending_items("master@sw")
 

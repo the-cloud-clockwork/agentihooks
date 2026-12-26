@@ -8,7 +8,7 @@ import contextlib
 import fnmatch
 import secrets
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from functools import cached_property, partial
 from importlib import import_module
@@ -34,8 +34,8 @@ from scripts.storage.errors import (
 ON_RECORDS = "records"
 NOT_OPEN = (
     "the swarm's keys are not open in NATS records, whose gate says {side}. Keys that are still in a Redis move with "
-    "release 2.17.1581, the last one that carries the move command; a store nobody set up is opened by a process with "
-    "AGENTIHOOKS_SWARM_STORE_CREATE=1"
+    "release 2.17.1581, the last one that carries the move command, as docs/getting-started/kubernetes-quick-start.md "
+    "says; a store nobody set up is opened by a process with AGENTIHOOKS_SWARM_STORE_CREATE=1"
 )
 MEMO_S = 1.0
 TRUSTED_S = 30.0
@@ -60,18 +60,23 @@ def open_records() -> Answering:
     state: Any = import_module("scripts.events.state")
     records = Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
     if creates_store(environ):
-        _create(records, config.replicas)
+        _create(records, config.replicas, environ)
     return records
 
 
-def _create(records: Answering, replicas: int) -> None:
-    """Make the buckets of a store nobody set up and open its gate; a gate that says anything is left as it is."""
+def _create(records: Answering, replicas: int, environ: Mapping[str, str]) -> None:
+    """Make the buckets of a store nobody set up and open its gate; a gate that says anything is left as it is. The
+    gate is read again once the buckets are there: the first read also fails on a server that does not answer yet."""
     try:
         if records.get(GATE).value is not None:
             return
     except StoreGone:
         pass
     records.provision(replicas)
+    if records.get(GATE).value is None:
+        from scripts.inbox import old_volume
+
+        old_volume.refuse(environ)
     records.run(_opened)
 
 

@@ -126,9 +126,9 @@ node and browser captures. The optimization changes coverage preparation only:
 Sonar sensors, rules, scan inputs and Delivery L2 conditions remain enabled.
 
 For full gate runs whose admission succeeded,
-`Build the test dependency manifest` independently combines
-the original per test contexts with `--keep` into
-`$RUNNER_TEMP/dep-manifest/.coverage`, outside the scanned checkout. The manifest
+each unit shard's `Build this shard's part of the test dependency manifest` step
+combines its own original per test contexts with `--keep` into
+`$RUNNER_TEMP/dep-part/.coverage` and builds that shard's part. The manifest
 builder needs those contexts to associate tests with code. Using the flattened
 scan database for that build would lose those associations.
 
@@ -201,8 +201,8 @@ scan. A failed part fails the merge with its exit code and leaves no
 `Wait for the coverage merge` must succeed before `SonarQube Scan` starts; exit 5,
 missing shard coverage, is the one merge failure it lets pass, as
 [A scan without coverage](#a-scan-without-coverage) describes. The
-independent `dep-manifest` job builds the test dependency manifest after
-`unit`, alongside dev Sonar. Its success remains required. The coverage merge
+independent `dep-manifest` job merges the shards' parts of the test dependency
+manifest after `unit`, alongside dev Sonar. Its success remains required. The coverage merge
 wait has a five minute timeout.
 
 ### A scan without coverage
@@ -304,7 +304,7 @@ gh run download "$RUN_ID" \
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |
-| Dependency manifest fails | Read the independent `dep-manifest` job's build log and confirm the build consumed the context-bearing shard databases, not the scan's flattened database. |
+| Dependency manifest fails | Read the independent `dep-manifest` job's build log. When every unit shard passed, the merge refuses fewer than twenty `dep-part-3.12-*` artifacts; read the missing shard's part step. |
 | Startup remains slow after merge completion | Compare cache and proxy setup completion with the first sensor timestamp; the merge optimization does not bound those other costs. |
 
 ### Delivery evidence

@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   smoke:
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 30
     env:
       SWARM_SMOKE_IMAGE: local/agentihooks-swarm:clients-check
@@ -28,7 +28,7 @@ jobs:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
         with:
           path: ${{ runner.temp }}/swarm-smoke-runtime-images
-          key: swarm-smoke-runtime-images-v2
+          key: swarm-smoke-runtime-images-nats-2.15.4
       - name: Load the saved runtime images
         run: |
           archive="$RUNNER_TEMP/swarm-smoke-runtime-images/images.tar"
@@ -62,8 +62,8 @@ jobs:
             ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} ${LAYERS_TO:+--cache-to "$LAYERS_TO"} . &
           build=$!
           status=0
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.1-alpine &&
-            docker tag public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine &
+          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.4-alpine &&
+            docker tag public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine &
           nats=$!
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nginx:1.27-alpine &&
             docker tag public.ecr.aws/docker/library/nginx:1.27-alpine mirror.gcr.io/library/nginx:1.27-alpine || status=$?
@@ -128,10 +128,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/swarm-smoke-runtime-images"
           docker save -o "$RUNNER_TEMP/swarm-smoke-runtime-images/images.tar" \
             mirror.gcr.io/library/python:3.12.12-slim-bookworm \
-            public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine
+            public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine
       - name: Save the runtime images for later runs
         if: steps.runtime-images.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/swarm-smoke-runtime-images
-          key: swarm-smoke-runtime-images-v2
+          key: swarm-smoke-runtime-images-nats-2.15.4

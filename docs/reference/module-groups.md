@@ -252,7 +252,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Operator limits, grace and mail
 
-- `scripts/swarm`: `duty_state`, `hand_start_smoke`, `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `progress_email`, `seat_words_smoke`, `typed_time`, `unsent`
+- `scripts/swarm`: `duty_state`, `hand_start_smoke`, `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `progress_email`, `revive_smoke`, `seat_words_smoke`, `typed_time`, `unsent`
 - `scripts/tick/steps`: `instruction_expiry`
 
 ### Phases, planning and plan trace
@@ -301,7 +301,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Swarm health findings
 
 - `scripts/swarm`: `stall_watch`
-- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `fresh_wait`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `missing_ledger`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
+- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `fresh_wait`, `harness_pin`, `hive_writes`, `kept`, `lab_build`, `merge_stall`, `missing_ledger`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
 
 ### Stage timing and bottleneck remedies
 
@@ -373,7 +373,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/events`: `record_names`
 - `scripts/hub`: `record_sweep`
-- `scripts/inbox`: `hook_records`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
+- `scripts/inbox`: `hook_records`, `old_volume`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
 
 ### Events bus
 
@@ -399,7 +399,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
 - `scripts/hub`: `starts`
 
 ### Hive join checks

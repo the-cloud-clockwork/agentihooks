@@ -461,7 +461,10 @@ def test_retiring_a_live_stuck_seat_master_kills_it_with_its_scratch_homes_and_m
         f"retired stuck master {gone.name} in seat master-3@sw",
         f"retired stuck master {stuck.name} in seat master-2@sw",
     ]
-    assert (runtime.killed, runtime.homes) == ([stuck.name], {stuck.name: ["sw/master-2"]})
+    assert (runtime.killed, runtime.homes) == (
+        [stuck.name],
+        {stuck.name: ["sw/master-2"], gone.name: ["sw/master-2"]},
+    )
     assert {a.name for a in store.agents("sw")} == {lead.name}
     moved = inbox.get(item_id)
     assert (moved.address, moved.reason) == ("master@sw", f"master {stuck.name} never started")

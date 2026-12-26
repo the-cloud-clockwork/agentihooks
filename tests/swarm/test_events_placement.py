@@ -648,6 +648,7 @@ def test_a_task_whose_offer_dead_lettered_at_its_current_generation_is_placed_on
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
         agents=rig.store.agents,
         redis=rig.redis,
+        key=rig.store.key,
     )
     runtime = Mock()
     runtime.spawn.return_value = Outcome(
@@ -696,6 +697,7 @@ def test_a_workstation_task_whose_claim_was_withdrawn_at_its_current_generation_
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
         agents=rig.store.agents,
         redis=rig.redis,
+        key=rig.store.key,
     )
     runtime = Mock()
     runtime.spawn.return_value = Outcome(

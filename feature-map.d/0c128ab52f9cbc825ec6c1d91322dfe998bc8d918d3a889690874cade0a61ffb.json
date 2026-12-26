@@ -1,0 +1,15 @@
+{
+  "id": "lab-unit-memory-of-whole-tree",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-memory-real-charge",
+  "behaviour": "Every unit report of the CI lab carries the most memory all processes of the unit held at one time, child processes included and the pages they share counted once, beside the peak of its largest single process. The scheduler publishes the highest such figure per kind and workflow job and how many units it was read from, so a unit's memory charge follows a measurement.",
+  "seam": "scripts.ci_lab.sandbox.Sandbox.run with real child processes, read back from the report scripts.ci_lab.executors writes, scripts.ci_lab.sandbox.tree_bytes over a process folder, and scripts.ci_lab.metrics.observe_unit rendered as Prometheus text",
+  "tests": [
+    "tests/ci_lab/test_worker_memory.py::test_a_unit_report_carries_the_memory_its_processes_held_together",
+    "tests/ci_lab/test_worker_memory.py::test_the_tree_of_a_process_counts_its_descendants_and_its_session_and_no_other",
+    "tests/ci_lab/test_worker_memory.py::test_a_peak_between_two_readings_still_counts",
+    "tests/ci_lab/test_worker_memory.py::test_the_pages_forked_children_share_count_once",
+    "tests/ci_lab/test_worker_memory.py::test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memory",
+    "tests/ci_lab/test_worker_memory.py::test_the_scheduler_publishes_the_highest_memory_of_each_job_and_how_many_units_it_read"
+  ]
+}

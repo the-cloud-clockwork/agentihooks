@@ -8,6 +8,7 @@ from scripts.ci_mutation import beside, kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.report import evaluate, survivor_text
 
+SELECTION = ".mutation-selection.json"
 LISTS = ("failures", "untouched_survivors", "cleared")
 
 
@@ -17,6 +18,12 @@ def combined_grade(rows: list[dict]) -> dict:
         (row for row in rows if row["status"] == "killed"),
         next((row for row in rows if row["status"] != "survived"), rows[0]),
     )
+
+
+def whole_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the one row a mutant keeps, with the times of all its units added up."""
+    times = {name: [row[name] for row in rows if name in row] for name in kept.TIMES}
+    return {**combined_grade(rows), **{name: sum(found) for name, found in times.items() if found}}
 
 
 def merge_units(reports: list[dict], cleared: dict) -> list[dict]:
@@ -46,7 +53,7 @@ def whole_files(reports: list[dict[str, Any]], missing: bool) -> dict[str, list[
             for row in entry["rows"]:
                 names.setdefault(row["name"], []).append(row)
     return {
-        path: [combined_grade(rows) for _, rows in sorted(names.items())]
+        path: [whole_row(rows) for _, rows in sorted(names.items())]
         for path, names in found.items()
         if (sum(map(len, names.values())) == planned[path] if path in planned else not missing and path not in refused)
     }
@@ -87,7 +94,7 @@ def unreported(
     root: Path, reports: list[dict[str, Any]], whole: Collection[str], missing: list[str], short: list[str]
 ) -> list[dict[str, str]]:
     """Name each planned file a lost or short shard left without all its rows, with the reason; with no report at all
-    the plan of the run also names the files it left."""
+    the plan of the run also names the files it left and the changed files that hold no function."""
     if missing:
         reason = f"no report from mutation shards {', '.join(missing)}"
     elif short:
@@ -96,9 +103,13 @@ def unreported(
         return []
     path = root / kept.PLAN
     plan: dict[str, Any] = json.loads(path.read_text()) if not reports and path.is_file() else {"keys": {}, "left": []}
+    chosen = root / SELECTION
+    changed: set[str] = set(json.loads(chosen.read_text())) if plan["keys"] and chosen.is_file() else set()
+    bare = sorted(changed - plan["keys"].keys() - set(plan["left"]))
     planned = {*plan["keys"], *(name for report in reports for name in report.get("keys", {}))}
     lost = [{"path": name, "reason": reason} for name in sorted(planned - set(whole))]
-    return lost + [{"path": name, "reason": kept.LEFT} for name in plan["left"]]
+    left = [{"path": name, "reason": kept.LEFT} for name in plan["left"]]
+    return lost + left + [{"path": name, "reason": kept.note({}, name)} for name in bare]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -127,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     kept.save(Path.cwd(), args.output / kept.RECORD, reports, whole)
     beside.summarize(beside.describe(merged))
     print(f"Merged {args.shards - len(missing)} of {args.shards} mutation shard reports")
+    left = {entry["path"] for entry in merged["not_mutated"]}
+    if left and (graded := sorted(whole.keys() - left)):
+        print(f"Mutation files graded beside those left out: {', '.join(graded)}")
     if missing:
         print(f"missing mutation shard reports: {', '.join(missing)}")
     if short:

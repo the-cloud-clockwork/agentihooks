@@ -15,6 +15,8 @@ DEAD_CODE = "Name new dead code in hooks and scripts"
 OWN_RULES = "Name new findings of our own rules"
 HOLD = "Hold the landing on a new finding"
 CLOCK_RULE = ".semgrep-incidents/test-clock-read-at-load.yml"
+WAIT_RULE = ".semgrep-incidents/test-wait-bound-under-ten-seconds.yml"
+FULL_WAIT_STEP = "New test waits keep a bound of ten seconds or more"
 
 
 def _jobs() -> dict[str, Any]:
@@ -70,8 +72,11 @@ def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_find
 def test_a_static_job_of_the_type_proof_fetches_down_to_the_merge_base_and_grades_with_the_copy_of_dev(
     tmp_path: Path, name: str
 ) -> None:
-    assert _jobs()[name]["steps"][0]["with"] == {"ref": "${{ github.sha }}"}
-    origin, work, tools = tmp_path / "origin", tmp_path / "work", tmp_path / "bin"
+    jobs = _jobs()
+    checkout = jobs[name]["steps"][0]
+    assert checkout["with"] == {"ref": "${{ github.sha }}", "fetch-depth": 0}
+    assert checkout["with"] == jobs["branch-type-gate"]["steps"][0]["with"]
+    origin, work = tmp_path / "origin", tmp_path / "work"
     who = ["-c", "user.name=t", "-c", "user.email=t@t"]
 
     def git(tree: Path, *args: str) -> str:
@@ -86,21 +91,15 @@ def test_a_static_job_of_the_type_proof_fetches_down_to_the_merge_base_and_grade
     git(origin, "switch", "-q", "-c", "task")
     for number in range(3):
         git(origin, "commit", "-q", "--allow-empty", "-m", f"own {number}")
-    head = git(origin, "rev-parse", "HEAD")
     git(origin, "switch", "-q", "dev")
     git(origin, "commit", "-q", "--allow-empty", "-m", "newer")
-    clone = ["git", "clone", "-q", "--depth=1", "--single-branch", "-b", "task", origin.as_uri(), str(work)]
-    subprocess.run(clone, check=True)
-    tools.mkdir()
-    (tools / "gh").write_text(f'#!/usr/bin/env bash\necho "{base} 3"\n')
-    (tools / "gh").chmod(0o755)
-    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_SHA": head}
+    subprocess.run(["git", "clone", "-q", "-b", "task", origin.as_uri(), str(work)], check=True)
+    git(work, "remote", "set-url", "origin", str(tmp_path / "unreachable"))
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path)}
     script = _step(name, "Check out dev's grader and the merge base with dev")["run"]
-    env["GITHUB_REPOSITORY"] = "org/repo"
     subprocess.run(["bash", "-e", "-c", script], cwd=work, env=env, check=True)
     assert git(tmp_path / "grader", "log", "-1", "--format=%s") == "newer"
     assert git(tmp_path / "base", "rev-parse", "HEAD") == base
-    assert git(work, "merge-base", base, "HEAD") == base
 
 
 def _dead_code(tmp_path: Path, output: str, code: int) -> tuple[subprocess.CompletedProcess[str], str]:
@@ -174,8 +173,9 @@ def _own_rules(
     (tmp_path / "tests-report").write_text(tests_report)
     for folder in ("grader/.semgrep-incidents", ".semgrep-incidents", "tests"):
         (tmp_path / folder).mkdir()
-    for rule in (tmp_path / "grader" / CLOCK_RULE, tmp_path / CLOCK_RULE):
-        rule.touch()
+    for rule in (CLOCK_RULE, WAIT_RULE):
+        (tmp_path / "grader" / rule).touch()
+        (tmp_path / rule).touch()
     for name in ("tests/test_kept.py", "tests/test_gone.py"):
         (tmp_path / name).write_text("base\n")
 
@@ -206,8 +206,27 @@ def test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate() -> N
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     full = next(step for step in workflow["jobs"]["gates"]["steps"] if "RULES" in step.get("env", {}))
     rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"]
-    assert rules == full["env"]["RULES"]
+    assert rules.split() == [*full["env"]["RULES"].split(), WAIT_RULE]
     assert CLOCK_RULE in rules.split()
+
+
+@pytest.mark.feature("type-proof-refuses-short-test-waits")
+def test_the_type_proof_holds_changed_tests_to_the_wait_rule_of_the_full_gate() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
+    full = next(step for step in workflow["jobs"]["gates"]["steps"] if step.get("name") == FULL_WAIT_STEP)
+    rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"].split()
+    assert rules[-1] == full["env"]["RULE"] == WAIT_RULE
+
+
+@pytest.mark.feature("type-proof-refuses-short-test-waits")
+def test_a_short_wait_in_a_changed_test_is_graded_against_the_merge_base_and_holds_the_job(tmp_path: Path) -> None:
+    found = {**_finding("test-wait-bound-under-ten-seconds"), "path": "tests/test_new.py"}
+    report = json.dumps({"results": [found], "errors": []})
+    ran, _ = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_report=report, tests_code=1)
+    assert "title=test-wait-bound-under-ten-seconds::tests/test_new.py:7:" in ran.stdout
+    assert _held(tmp_path)
+    (call,) = _scanned(tmp_path)
+    assert f"--config {WAIT_RULE} --config {tmp_path}/grader/{WAIT_RULE} --baseline-commit" in call
 
 
 @pytest.mark.feature("test-clock-read-at-load-refused")
@@ -225,7 +244,7 @@ def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: P
     words = call.split()
     assert words[-1] == "tests/test_new.py"
     assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
-    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --baseline-commit" in call
+    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --config {WAIT_RULE}" in call
     assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
 
 

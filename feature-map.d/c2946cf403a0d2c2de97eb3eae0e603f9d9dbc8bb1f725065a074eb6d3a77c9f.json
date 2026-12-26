@@ -1,0 +1,12 @@
+{
+  "id": "compose-images-before-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-two-tests-near-time-limit",
+  "behaviour": "The images of the ledger compose file are pulled once by each test process that holds a compose case, after collection and before its first test, so no compose case waits for a registry inside its own time limit; a collection only run pulls nothing, and a failed pull fails the case with its words.",
+  "seam": "The docker calls of a pytest run that holds a case of tests/test_ledger_compose_tls.py",
+  "tests": [
+    "tests/test_compose_images.py::test_the_images_are_pulled_once_before_the_case_whose_stack_starts_with_pulls_off",
+    "tests/test_compose_images.py::test_a_collection_only_run_calls_docker_not_at_all",
+    "tests/test_compose_images.py::test_a_failed_pull_fails_the_case_with_its_words_and_starts_no_stack"
+  ]
+}

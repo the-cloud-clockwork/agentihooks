@@ -1,7 +1,7 @@
 import sqlite3
 from typing import Any
 
-from scripts import ci_budget
+from scripts import ci_budget, gate_attempt
 from scripts.doctor import ci_read
 from scripts.swarm import ci_speed, metrics_outbox, test_signatures
 
@@ -87,7 +87,6 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
     ts_ms = round(ci_budget.seconds(end) * 1000)
     started = ci_budget.seconds(item["run_started_at"])
     attempt = item["run_attempt"]
-    reserved = item["event"] == "workflow_dispatch" and attempt > 1
     key = f"{item['id']}:{attempt}"
     run_row = {
         **_base(slug, item, ts_ms, f"ci-run:{key}"),
@@ -98,7 +97,7 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
         "head_sha": item["head_sha"],
         "attempt": attempt,
         "conclusion": item["conclusion"],
-        "queue_s": 0.0 if reserved else started - ci_budget.seconds(item["created_at"]),
+        "queue_s": 0.0 if gate_attempt.follows_place(item) else started - ci_budget.seconds(item["created_at"]),
         "run_s": ci_budget.seconds(end) - started,
     }
     pickups, runners = _pickups(jobs)

@@ -2,9 +2,10 @@
   "id": "runner-trust-home-lab-consumer-discovery",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2941",
-  "behaviour": "Every workflow job of this repository that names a home lab pool (anton-oss, anton-oss-light, anton-oss-batch or anton-oss-queue) is discovered from the workflow folder rather than a hand list, all four pools are found, and no reusable workflow call receives a home lab label through its inputs.",
+  "behaviour": "Every workflow job of this repository that names a home lab pool (anton-oss, anton-oss-light, anton-oss-batch or anton-oss-queue) is discovered from the workflow folder rather than a hand list, all four pools are found, only a job of the frozen writer lock workflow may still run on anton-oss-queue, the frozen registry accepts that workflow without the route, and no reusable workflow call receives a home lab label through its inputs.",
   "seam": "the .github/workflows job graph that scripts.ci_runner_trust.check grades",
   "tests": [
-    "tests/test_ci_runner_trust.py::test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_reusable_workflow"
+    "tests/test_ci_runner_trust.py::test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_reusable_workflow",
+    "tests/test_ci_runner_trust.py::test_the_registry_accepts_the_writer_lock_without_the_queue_route"
   ]
 }

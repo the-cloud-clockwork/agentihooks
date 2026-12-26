@@ -87,6 +87,123 @@ def test_an_old_module_that_moves_passes(checked: Path, tmp_path: Path, monkeypa
     assert _grade(checked, tmp_path / "grade", monkeypatch) == 0
 
 
+LOST = {"scripts/lost.py": HOLDS}
+TOOL = {".github/workflows/tool.yml": "run: python -m tests.sub.tool\n", "tests/sub/tool.py": HOLDS}
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(
+    "files",
+    [
+        {**LOST, "tests/test_gamma.py": "from scripts import lost\n"},
+        {**LOST, "tests/test_gamma.py": "PATCHED = 'scripts.lost.load'\n"},
+        {**LOST, "tests/test_gamma.py": "from scripts import ｌost\n"},
+        {"scripts/lost/__init__.py": HOLDS, "tests/test_gamma.py": "import scripts.lost\n"},
+        {**LOST, "tests/cases.py": "from scripts import lost\n", "tests/test_gamma.py": "import tests.cases\n"},
+        {
+            **LOST,
+            "tests/cases.py": "from scripts import lost\n",
+            "tests/more.py": "import tests.cases\n",
+            "tests/test_gamma.py": "import tests.more\n",
+        },
+        {**LOST, "tests/sub/__init__.py": "from scripts import lost\n", "tests/sub/test_gamma.py": "from . import *\n"},
+        {**TOOL, "tests/sub/test_gamma.py": "from . import tool\n"},
+    ],
+    ids=[
+        "package import",
+        "patched by name",
+        "other unicode form",
+        "package",
+        "helper",
+        "helper of a helper",
+        "relative import of a helper",
+        "relative import of a CI helper",
+    ],
+)
+def test_every_way_a_test_reaches_a_new_module_passes(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]
+) -> None:
+    _commit(checked, files, "new")
+
+    assert _grade(checked, tmp_path / "grade", monkeypatch) == 0
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        ({**LOST, "tests/cases.py": "from scripts import lost\n"}, "scripts/lost.py"),
+        ({**LOST, "tests/test_gamma.py": "# scripts lost\n"}, "scripts/lost.py"),
+        ({**LOST, "tests/test_gamma.py": "from scripts import lost_and_found\n"}, "scripts/lost.py"),
+        ({**TOOL, "tests/sub/test_gamma.py": "from . import other\n"}, "tests/sub/tool.py"),
+    ],
+    ids=["helper no test uses", "words alone", "longer name", "CI helper"],
+)
+def test_a_new_module_no_test_module_imports_is_refused(
+    checked: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    files: dict[str, str],
+    refused: str,
+) -> None:
+    _commit(checked, files, "new")
+
+    assert _grade(checked, tmp_path / "grade", monkeypatch) == 1
+    assert f"::error::{refused}: not mutated, " in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(
+    ("near", "code"), [({}, 1), ({"tests/test_near.py": "from scripts import lost\n"}, 0)], ids=["refused", "reached"]
+)
+def test_only_the_test_files_that_hold_the_name_are_split_into_words(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, near: dict[str, str], code: int
+) -> None:
+    _commit(checked, {**LOST, **near, "tests/test_far.py": "import os\n"}, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
+    split = set()
+    mentions = scope.mentions
+    monkeypatch.setattr(scope, "mentions", lambda text: split.add(text) or mentions(text))
+
+    assert untested.main(command[3:]) == code
+    assert split == set(near.values())
+
+
+@pytest.mark.feature("prepush-untested-module")
+def test_only_the_added_module_is_compared_with_its_old_form(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _commit(checked, {**LOST, "scripts/old.py": HOLDS.replace("1", "2")}, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
+    compared = set()
+    blob = scope.blob
+    monkeypatch.setattr(scope, "blob", lambda root, rev, name: compared.add(name) or blob(root, rev, name))
+
+    assert untested.main(command[3:]) == 1
+    assert compared == {"scripts/lost.py"}
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(
+    ("files", "reads"), [({"tests/test_new.py": HOLDS}, 0), ({**LOST, "scripts/more.py": HOLDS}, 1)]
+)
+def test_the_tests_folder_is_read_once_and_not_at_all_for_added_tests_alone(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], reads: int
+) -> None:
+    _commit(checked, files, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
+    read = []
+    read_tests = scope.read_tests
+    monkeypatch.setattr(scope, "read_tests", lambda root: read.append(root) or read_tests(root))
+
+    assert untested.main(command[3:]) == reads
+    assert len(read) == reads
+
+
 @pytest.mark.feature("prepush-untested-module")
 def test_the_prepush_check_and_the_mutation_plan_refuse_by_the_same_function(
     checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

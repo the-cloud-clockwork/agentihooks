@@ -24,6 +24,7 @@ from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_lab import digests
 from scripts.ci_lab.expand_tests import is_test_module
+from scripts.ci_lab.module_walk import KeptInputs
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.plan import MUTANT_SECONDS
 from scripts.ci_mutation.scope import changes_since, module_name
@@ -37,7 +38,6 @@ from scripts.ci_mutation.stats_cache import (
     SCHEMA,
     TRACKED,
     UNKEYED,
-    StatsInputs,
     runtime_digest,
 )
 from scripts.ci_mutation.stats_dependencies import StoredStats, digest  # pyright: ignore[reportUnknownVariableType]
@@ -71,9 +71,11 @@ def resources_of(paths: list[str]) -> dict[str, set[str]]:
     return resources
 
 
-def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> list[tuple[str, str]]:
+def stats_records(
+    root: Path, files: Sequence[str], options: Sequence[str] = (), walks: Path | None = None
+) -> list[tuple[str, str]]:
     """Name, per test file, the stats record the cache keeps of its static closure at the current SCHEMA and the
-    pointer the cache finds it by.
+    pointer the cache finds it by, with the walk over every module kept in walks when it names a folder.
 
     The key takes no run output, so it differs from the measured records a stats run stores for the same file.
     """
@@ -83,7 +85,8 @@ def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ())
     runtime = runtime_digest(root)
     stored = StoredStats(root, root, dict(zip(CONTEXT_FIELDS, (SCHEMA, sources, options, runtime))), {})
     modules = {module_name(Path(path)): path for path in paths if Path(path).suffix == ".py"}
-    inputs = StatsInputs(root, modules, resources_of([path for path in present if path not in UNKEYED]), {})
+    resources = resources_of([path for path in present if path not in UNKEYED])
+    inputs = KeptInputs(root, modules, resources, {}, folder=walks)
     records: list[tuple[str, str]] = []
     for path in files:
         found = inputs.for_test(path, None)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
@@ -92,9 +95,12 @@ def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ())
     return records
 
 
-def stats_units(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> tuple[Unit, ...]:
-    """Key one stats unit per test file by the name of its stats record."""
-    records = stats_records(root, files, options)
+def stats_units(
+    root: Path, files: Sequence[str], options: Sequence[str] = (), walks: Path | None = None
+) -> tuple[Unit, ...]:
+    """Key one stats unit per test file by the name of its stats record, with the walk over every module kept in walks
+    when it names a folder."""
+    records = stats_records(root, files, options, walks)
     prefix = f"stats-v{digests.SCHEMAS['stats']}"
     return tuple(Unit("stats", f"{prefix}-{key}", (path,)) for path, (key, _) in zip(files, records, strict=True))
 
@@ -157,15 +163,20 @@ def changed_tests(root: Path, base: str, head: str) -> list[str]:
     return sorted(path for path in names.decode().split("\0") if is_test_module(path))
 
 
+def mutates(root: Path, base: str, head: str) -> bool:
+    """Return whether head, checked out at root, changes a function mutants come from against base."""
+    return any(
+        changed_functions(path, (root / path).read_text(), lines)[1]
+        for path, lines in changes_since(root, base, head).items()
+    )
+
+
 def needs_manifest(checkout: AbstractContextManager[Path], base: str, head: str) -> bool:
     """Return whether head changes a test module or a function mutants come from against base, the only changes whose
     units are keyed on the dependency manifest. A change that cannot be checked out or parsed counts as one."""
     try:
         with checkout as root:
-            return bool(changed_tests(root, base, head)) or any(
-                changed_functions(path, (root / path).read_text(), lines)[1]
-                for path, lines in changes_since(root, base, head).items()
-            )
+            return bool(changed_tests(root, base, head)) or mutates(root, base, head)
     except (subprocess.CalledProcessError, SyntaxError):
         return True
 

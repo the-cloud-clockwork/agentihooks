@@ -10,7 +10,7 @@ def test_hive_join_acquires_nats_before_starting_without_another_pull() -> None:
     steps = workflow["jobs"].get("hive-join", workflow["jobs"]["smoke"])["steps"]
     assert any("scripts/packaging/hive-join-smoke.sh" in step.get("run", "").split() for step in steps)
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
-    image = "mirror.gcr.io/library/nats:2.15.1-alpine"
+    image = "mirror.gcr.io/library/nats:2.15.4-alpine"
     pull = f"bash scripts/packaging/pull-runtime-image.sh {image}\n"
     start = next(line for line in script.splitlines() if line.startswith("docker run ") and image in line)
     assert script.index(pull) < script.index(start)
@@ -19,7 +19,7 @@ def test_hive_join_acquires_nats_before_starting_without_another_pull() -> None:
 
 def test_smoke_retags_nats_to_the_compose_registry():
     registry = "mirror.gcr.io/library/nats"
-    tag = "2.15.1-alpine"
+    tag = "2.15.4-alpine"
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())
     step = next(step for step in workflow["jobs"]["smoke"]["steps"] if step.get("name") == "Build the swarm image")
     assert f"bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:{tag} &&" in step["run"]

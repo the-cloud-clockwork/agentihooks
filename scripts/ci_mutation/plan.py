@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
@@ -49,6 +49,9 @@ SHARD_BUDGET = 1080.0
 EARLY_STAGE_SECONDS = 360.0
 STATS_BUCKET_SECONDS = 240.0
 MAX_STATS_PARTS = 2 * BATCH_RUNNERS
+SHARED_STATS_PARTS = 4
+STATS_JOB_FIXED_SECONDS = 65.0
+STATS_JOB_BUCKET_SECONDS = 160.0
 GATE_STATS_FILL = 0.9
 GATE_SHARD_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
@@ -58,6 +61,8 @@ COLLECTING_JOBS = {
     TEST_WORKFLOW: ("unit", "unit-selected"),
     ".github/workflows/proofs.yml": ("gate-mutation-stats",),
 }
+ROOT_CONFTEST = (Path("tests") / "conftest.py").as_posix()
+SHARED_BY_EVERY_TEST = {ROOT_CONFTEST, (Path("tests") / "__init__.py").as_posix()}
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)
 
@@ -79,8 +84,9 @@ def estimate(
     manifest: dict | None = None,
     everything: bool = False,
     direct: dict[str, list[str]] | None = None,
-    sized: bool = True,
+    count: Callable[[Path, str, set[int]], int] | None = None,
 ) -> tuple[float, int, list[str]]:
+    count = count or graded_mutants
     mutants, tests = 0, set()
     drift = record_drift(root, manifest) if manifest is not None else None
     if drift is not None:
@@ -110,8 +116,7 @@ def estimate(
                 raise SystemExit(refusal)
             continue
         tests.update(chosen)
-        if sized:
-            mutants += graded_mutants(root, path, lines)
+        mutants += count(root, path, lines)
     return mutants * MUTANT_SECONDS, mutants, sorted(tests)
 
 
@@ -171,27 +176,37 @@ def recorded_tests(root: Path, manifest: dict, path: str, lines: set[int]) -> se
     return {name for name in files if Path(name).name.startswith("test_") and (root / name).is_file()}
 
 
-def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[str]] | None:
+def record_drift(root: Path, manifest: dict[str, Any]) -> tuple[set[str], set[int], set[str]] | None:
+    """Return the test files, units and paths that changed since the record, or nothing when it cannot narrow.
+
+    A record with the lines of each test narrows past a changed shared input; an older one does not.
+    """
     if manifest.get("commit") is None:
         return None
-    tests, units, paths = set(), set(), set()
+    by_line = "lines" in manifest
+    tests: set[str] = set()
+    units: set[int] = set()
+    paths: set[str] = set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
-        if path.startswith(".github/workflows/"):
-            if workflow_changed(root, manifest, path):
-                return None
-            paths.add(path)
-        elif path.startswith("tests/") and path.endswith(".py"):
-            reached = helper_tests(root, path)
+        if path.startswith("tests/") and path.endswith(".py"):
+            reached = helper_tests(root, path, by_line)
             if reached is None:
                 return None
             tests.update(reached)
-        elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
-            return None
-        elif path.endswith(".py"):
+        elif path.endswith(".py") and path.startswith(MEASURED):
             units.update(affected_units(manifest["units"], [(path, old, new)]))
-        else:
+        elif by_line or not shared_input_changed(root, manifest, path):
             paths.add(path)
+        else:
+            return None
     return tests, units, paths
+
+
+def shared_input_changed(root: Path, manifest: dict[str, Any], path: str) -> bool:
+    """Tell whether a changed file can change what every recorded test reaches."""
+    if path.startswith(".github/workflows/"):
+        return workflow_changed(root, manifest, path)
+    return path in GLOBAL_FILES or path.endswith(".py")
 
 
 def workflow_changed(root: Path, manifest: dict, path: str) -> bool:
@@ -227,10 +242,16 @@ def collection_changed(old: str | None, new: str | None, jobs: tuple[str, ...]) 
         return True
 
 
-def helper_tests(root: Path, path: str) -> set[str] | None:
+def helper_tests(root: Path, path: str, by_line: bool) -> set[str] | None:
+    """Return the test files a changed file under tests reaches, or nothing when it reaches code outside tests.
+
+    With by_line the walk stays inside tests and names only the direct test files of a helper every test loads.
+    """
     importers = _importers(root)
     reached = [path]
     for current in reached:
+        if by_line and (current in SHARED_BY_EVERY_TEST or not current.startswith("tests/")):
+            continue
         module = current.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
         keys = {module, current}
         if Path(current).name in ("conftest.py", "__init__.py"):
@@ -240,8 +261,10 @@ def helper_tests(root: Path, path: str) -> set[str] | None:
             keys.update((Path(current).stem, Path(current).name))
             found = set()
         found.update(name for key in keys for name in importers.get(key, ()))
+        if by_line and ROOT_CONFTEST in found:
+            found = {name for name in found if Path(name).name.startswith("test_")}
         reached.extend(sorted(found.difference(reached)))
-    if any(not found.startswith("tests/") for found in reached):
+    if not by_line and any(not found.startswith("tests/") for found in reached):
         return None
     return {found for found in reached if Path(found).name.startswith("test_")}
 
@@ -676,6 +699,8 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
         walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
     parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
+    fewer = [n for n in range(SHARED_STATS_PARTS + 1, parts) if walls[n - 1] <= STATS_JOB_BUCKET_SECONDS]
+    parts = min([parts, *fewer], key=lambda n: (n + 1) * (STATS_JOB_FIXED_SECONDS + walls[n - 1]))
     return parts, walls[parts - 1]
 
 
@@ -717,12 +742,25 @@ def lap(phase: str, since: float) -> float:
     return now
 
 
+def kept_price(rows: list[kept.Row]) -> float | None:
+    """Return the mean worker seconds of a file's mutants by its kept rows, or None when no row holds a time. The
+    measured plan charges a mutant without its own record more than its tests ran, so a price never falls under what
+    the plan of that run charged."""
+    found = [
+        max(row.get("planned", 0.0), MUTANT_SECONDS + 1.25 * row.get("seconds", 0.0))
+        for row in rows
+        if row.keys() & set(kept.TIMES)
+    ]
+    return sum(found) / len(found) if found else None
+
+
 def plan_rest(
     root: Path,
     repository: str,
     changes: dict[str, set[int]],
     selection: dict[str, list[str]],
     direct: dict[str, list[str]],
+    counts: dict[str, int],
 ) -> tuple[float, int, list[str]]:
     """Empty the selection of every file an earlier gate graded or this one has no room for, and size the others."""
     from scripts.ci_mutation.measured import HEAD_SECONDS
@@ -735,15 +773,18 @@ def plan_rest(
     }
     wanted = kept.keys(root, mutable, selection)
     clock = lap("keys of the changed files", clock)
-    rows = kept.numbered(root, wanted, kept.load(repository, wanted))
+    earlier: dict[str, list[kept.Row]] = {}
+    rows = kept.numbered(root, wanted, kept.load(repository, wanted, earlier))
+    known = {path: price for path in wanted if (price := kept_price(earlier.get(path, []))) is not None}
     clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
     clock = lap("stored test timings", clock)
-    counts: dict[str, int] = {}
 
     def price(path: str) -> float:
         counts[path] = graded_mutants(root, path, changes[path])
+        if path in known:
+            return counts[path] * known[path]
         spent = sum(seconds[test] for test in chosen[path])
         return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
 
@@ -758,6 +799,7 @@ def plan_rest(
     selection.update({path: [] for path in [*rows, *left]})
     mutants = sum(counts[path] for path in batch)
     print(f"Files of this gate: {len(batch)}, {mutants} mutants priced at {priced:.0f} seconds")
+    print(f"Files of this gate priced from earlier results: {len(known.keys() & set(batch))}")
     return mutants * MUTANT_SECONDS, mutants, sorted({test for path in batch for test in chosen[path]})
 
 
@@ -789,16 +831,28 @@ def planned(args: argparse.Namespace, root: Path) -> None:
                 print(f"Recorded coverage from dev run {run['id']} adds the tests that executed a changed function.")
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
+    counts: dict[str, int] = {}
     clock = lap("changes and recorded coverage", clock)
     keeps = bool(args.repository) and os.environ.get("MUTATION_KEPT") == "true"
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, not keeps)
+
+    def counted(root: Path, path: str, lines: set[int]) -> int:
+        if keeps:
+            return 0
+        counts[path] = graded_mutants(root, path, lines)
+        return counts[path]
+
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, counted)
     clock = lap("test selection" if keeps else "test selection and mutant counts", clock)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
     clock = lap("first tests", clock)
     if keeps:
-        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct)
+        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct, counts)
         clock = time.monotonic()
+    if idle := [path for path, found in counts.items() if not found]:
+        print(f"Changed files without a mutant, for which no test is traced: {len(idle)}")
+        selection.update({path: [] for path in idle})
+        tests = sorted(set(tests).intersection(test for chosen in selection.values() for test in chosen))
     validate_tests(root, tests)
     files = sorted({test_file(test) for test in tests})
     browser = str(needs_browser(root, files)).lower()

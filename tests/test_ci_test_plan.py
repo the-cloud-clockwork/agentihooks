@@ -1,6 +1,9 @@
+import gc
 import io
 import json
+import runpy
 import subprocess
+import sys
 import threading
 import zipfile
 from collections.abc import Collection, Mapping
@@ -710,6 +713,18 @@ def test_the_repo_flag_names_the_diffed_checkout(monkeypatch, tmp_path):
     args += ["--out", str(tmp_path / "p.json")]
     assert ci_test_plan.main(args) == 0
     assert seen == [tmp_path]
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_the_planner_started_as_a_command_runs_without_garbage_collection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["ci_test_plan"])
+    assert gc.isenabled()
+    try:
+        with pytest.raises(SystemExit):
+            runpy.run_path(str(ci_test_plan.__file__), run_name="__main__")
+        assert not gc.isenabled()
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize("missing", ["--repository", "--head", "--before", "--out"])

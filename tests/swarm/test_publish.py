@@ -2598,12 +2598,11 @@ def test_lab_publication_records_its_head_and_wait_before_polling(
 
     def recorded() -> None:
         rows = {"t1": {"id": "t1", "pr_url": "https://github.com/o/r/pull/1"}}
-        assert (
-            pr_wait.enforce_pass(
-                store, "swarm", rows, lambda url: pytest.fail("read old origin PR during an active lab wait"), 2001
-            )
-            == []
-        )
+
+        def unread(url: str) -> None:
+            pytest.fail("read old origin PR during an active lab wait")
+
+        assert pr_wait.enforce_pass(store, "swarm", waits.Reads(rows, None, unread, unread), 2001) == []
         head = git(lab, "rev-parse", "refs/grade/t1")
         marked = pr_wait.read(redis, "swarm", publication.agent.name) or {}
         assert marked["pushed_head"] == head
@@ -2793,7 +2792,7 @@ def test_read_grade_reads_the_lab_answer_with_its_timeout(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(publish.urllib.request, "urlopen", urlopen)
     assert publish.read_grade("http://lab.invalid/grades/abc") == {"head": "abc", "grades": []}
-    assert opened == [("http://lab.invalid/grades/abc", 10)]
+    assert opened == [("http://lab.invalid:9108/grades/abc", 10)]
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")

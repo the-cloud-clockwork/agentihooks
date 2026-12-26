@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -197,8 +198,8 @@ def test_hub_record_refuses_malformed_member_swarm_membership(monkeypatch, membe
     assert str(error.value) == "member_swarms must map member ids to lists of swarm names"
 
 
-@pytest.mark.parametrize("signer", [4096], indirect=True)
-def test_scoped_credentials_require_more_than_the_default_control_line(signer, tmp_path):
+@pytest.mark.parametrize("signer", [4095], indirect=True)
+def test_scoped_credentials_are_refused_by_a_lowered_control_line(signer: nats_grant.Signer, tmp_path: Path) -> None:
     import nats as nats_client
 
     from scripts.events import nats

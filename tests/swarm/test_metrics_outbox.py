@@ -583,8 +583,8 @@ def test_unreadable_metric_history_is_reported_without_changing_the_spool(tmp_pa
     assert metrics_outbox.read_recent("task_moves", NOW) is None
 
     assert "metrics history read failed" in caplog.text
-    assert caplog.records[-1].name == "scripts.swarm.metrics_outbox"
-    assert caplog.records[-1].getMessage() == "metrics history read failed: file is not a database"
+    logged = [record.getMessage() for record in caplog.records if record.name == "scripts.swarm.metrics_outbox"]
+    assert logged[-1] == "metrics history read failed: file is not a database"
     assert path.read_bytes() == contents
 
 

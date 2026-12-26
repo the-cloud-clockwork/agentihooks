@@ -1,0 +1,11 @@
+{
+  "id": "lab-promotion-goes-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
+  "behaviour": "The CI lab grades the promotion pull request of the release before every branch, as it does a release gate head on dev. Its units lease ahead of every pull request unit already waiting, and when several heads end their waiting window it starts first, however long a branch has waited.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror, observed on scripts.ci_lab.queue.Queue.pending and on the grades it started",
+  "tests": [
+    "tests/ci_lab/test_promotion_gate.py::test_the_units_of_a_promotion_lease_before_every_unit_a_branch_already_waits_for",
+    "tests/ci_lab/test_promotion_gate.py::test_a_waiting_promotion_starts_before_a_branch_that_waits_longer"
+  ]
+}

@@ -18,11 +18,13 @@ RUN = {
     "head_sha": TIP,
     "display_title": f"Tests of {PICKED} since {BASE}",
 }
+RESERVED = {**RUN, "id": 8, "conclusion": "skipped"}
 DONE = {"id": 1, "status": "completed", "conclusion": "success", "completed_at": "2026-12-25T00:00:00Z"}
 
 
 def _reported() -> bool:
-    """Whether the agreement report names the graded commit and finds the lab check posted on it."""
+    """Whether the agreement report names the graded commit and finds the lab check posted on it, behind a newer run that
+    ended skipped."""
     from scripts.ci_lab import shadow, shadow_report
 
     lab = {"name": f"{shadow.LAB_NAME}{shadow.TESTS}", "app": {"slug": "probe"}}
@@ -30,10 +32,10 @@ def _reported() -> bool:
 
     def fetch(path: str) -> dict[str, Any]:
         if "/workflows/" in path:
-            return {"workflow_runs": [RUN]}
+            return {"workflow_runs": [RESERVED, RUN]}
         if "/check-runs?" in path:
             return {"check_runs": checks if PICKED in path else []}
-        return {"jobs": [{**DONE, "name": "unit (3.12, 1)"}]}
+        return {"jobs": [{**DONE, "name": "unit (3.12, 1)"}] if f"/runs/{RUN['id']}/" in path else []}
 
     sources = shadow.Sources(frozenset(), "probe")
     heads = shadow_report.collect(fetch, REPO, shadow_report.GATE, shadow.TESTS, sources, 1)
@@ -51,13 +53,15 @@ def _fetched() -> bool:
 
     def answer(path: str) -> dict[str, Any]:
         if "/artifacts?" in path:
-            return {"artifacts": [{"id": 9, "expired": False}]}
-        return {"workflow_runs": [] if "head_sha=" in path else [RUN]}
+            source = {"id": RUN["id"], "head_sha": TIP, "head_branch": "dev"}
+            source |= {"repository_id": 1, "head_repository_id": 1}
+            return {"artifacts": [{"id": 9, "expired": False, "workflow_run": source}]}
+        return {"workflow_runs": [RUN]}
 
     github: Any = MagicMock()
     github.json.side_effect = answer
     github.archive.return_value = archive.getvalue()
-    return manifests.fetch(github, PICKED) == packed
+    return manifests.nearest(github, [TIP, PICKED]) == (PICKED, packed)
 
 
 def event(name: str) -> Any:

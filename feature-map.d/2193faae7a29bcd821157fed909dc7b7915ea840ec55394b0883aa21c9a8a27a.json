@@ -1,0 +1,10 @@
+{
+  "id": "ci-artifact-playwright-runner-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3113",
+  "behaviour": "The lint-actions install for the artifact checks takes its wheels from the wheel store of the runner image when there is one and downloads only what the store lacks; a runner without the store installs the same pins from the package index.",
+  "seam": "The run script of the step Install Playwright for artifact checks in job lint-actions of .github/workflows/test.yml, run with a stand in uv",
+  "tests": [
+    "tests/test_ci_artifact_sanity_step.py::test_the_artifact_check_install_reads_the_runner_wheel_store_when_there_is_one"
+  ]
+}

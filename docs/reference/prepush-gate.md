@@ -10,8 +10,9 @@ nav_order: 44
 before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
-[untested modules stage](#untested-modules-stage) and, for a push that adds or removes a
-coordination module, the [module groups page stage](#module-groups-page-stage). The strict type gate and the touched tests run only with
+[untested modules stage](#untested-modules-stage), for a push that adds or removes a
+coordination module, the [module groups page stage](#module-groups-page-stage) and, for a push that
+touches a public page, the [public page words stage](#public-page-words-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -445,8 +446,11 @@ untested modules: 1 errors in 1 added files
 ::error::scripts/lost.py: not mutated, no matching or importing test modules; add a test module named after it or importing it
 ```
 
-It compares names and imports and runs no test. A file without functions, a changed or renamed old module and a file
-outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
+It compares names and imports and runs no test. It splits into words only the files under `tests` that hold the last
+part of the module's name, follows test helpers through the whole `tests` folder only when a helper is among them and no
+test module reaches the module itself, and compares only the added files with their old form. A file without functions,
+a changed or renamed old module and a file outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is
+left out of a push that adds no Python file.
 
 The stage is a hold with a number: the red `Dev push` runs per landing on `dev` must fall. Only landings whose run was
 not cancelled count, and a window with none of them is a missing measurement. A run can be red for any cause, not only an
@@ -476,6 +480,34 @@ without `scripts/module_groups.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
+
+## Public page words stage
+
+A refused word in a page or a changelog line turns the dev round red. For a push that adds or changes a file under
+`docs`, `evidence` or `changelog.d` or the root `README.md`, this stage runs the [docs sanity scanner](docs-sanity.md)
+over those files only. As in the GitHub job, the scanner and the baseline come from the base the branch started from, so
+a push cannot raise its own allowance:
+
+```text
+changelog.d/eng-one.md:3: lab-name
+docs sanity: 1 hit(s), 0 held by the baseline, 0 private keyword(s) loaded
+```
+
+Reword the line, commit and run the check again. The private keywords are a GitHub secret, so without
+`DOCS_SANITY_KEYWORDS` in the environment only the built in rules run here, and the GitHub check still finds a private
+keyword. The stage is left out of a push that touches no such file and where the base holds no scanner or baseline.
+
+A page that loses a held word needs its number in `tests/DOCS_SANITY_BASELINE.json` lowered in the same push, since the
+unit suite demands an exact match. The stage compares the pages the push touches, deleted and renamed ones included,
+with the baseline of the push and names what to write:
+
+```text
+docs/held.md: lab-name: lower 3 to 2
+docs/gone.md: remove its entry, no held word is left
+```
+
+The stage is a hold with an expiry, as the other stages for one cause: it is retired when red dev runs per landing do
+not fall within 48 hours.
 
 ## Fresh session checks notice
 

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.count_floor import code_owners
+from tests.count_floor import code_owners, owner_rules, owners_of
 
 ROOT = Path(__file__).resolve().parents[1]
 GATE_ROOTS = [".github", "scripts/gates", "scripts/ci_mutation", "mutation-clearances"]
@@ -14,7 +14,7 @@ GATE_FILES = [
     "tests/test_ci_gate_workflow.py",
     "tests/test_count_floor.py",
     "tests/test_shard_check.py",
-    "deploy/helm/agentihooks-swarm/charts/nats-2.15.1.tgz",
+    "deploy/helm/agentihooks-swarm/charts/nats-2.15.4.tgz",
     "deploy/helm/agentihooks-swarm-deps.sha256",
 ]
 PLANNED_GATE_FILES = [
@@ -70,10 +70,11 @@ def test_every_rule_is_anchored_and_names_a_user_or_team():
 
 
 @pytest.mark.parametrize("root", GATE_ROOTS)
-def test_every_file_under_a_gate_root_has_a_code_owner(root):
+def test_every_file_under_a_gate_root_has_a_code_owner(root: str) -> None:
     files = [p.relative_to(ROOT).as_posix() for p in (ROOT / root).rglob("*") if p.is_file()]
     assert files
-    assert [path for path in files if not _owners(path)] == []
+    rules = owner_rules(ROOT)
+    assert [path for path in files if not owners_of(rules, path)] == []
 
 
 @pytest.mark.parametrize("path", GATE_FILES + _workflow_modules())

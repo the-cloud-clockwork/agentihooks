@@ -1,0 +1,12 @@
+{
+  "id": "protected-grader-reserved-first-attempt",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reserved-at-push",
+  "behaviour": "The protected grader takes one written form of a condition that lets a first attempt on dev run no job, on reuse, lab-authority, lab-verdict, gate-required and test-summary of the Tests workflow, beside a base with or without it. Another attempt, another branch, a joined or respelled condition, a sixth job and another workflow stay graded as written. A run whose jobs were all skipped is no green grade for the promotion.",
+  "seam": "scripts.ci_gate_queue.normalize and scripts.gate_protected.grade, promote.cjs",
+  "tests": [
+    "tests/test_ci_gate_queue.py::test_the_grader_takes_the_one_written_form_of_a_first_attempt_that_runs_no_job",
+    "tests/test_ci_gate_queue.py::test_every_other_form_of_a_first_attempt_without_a_job_keeps_its_condition",
+    "tests/test_ci_gate_queue.py::test_no_seventh_job_other_workflow_or_swapped_condition_is_taken"
+  ]
+}

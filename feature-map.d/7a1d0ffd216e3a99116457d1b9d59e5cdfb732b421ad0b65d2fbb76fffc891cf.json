@@ -1,0 +1,11 @@
+{
+  "id": "credential-guard-closes-environment-listing-gaps",
+  "origin": "regression",
+  "ordered_at": "2026-12-26",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-cred-guard-awk",
+  "behaviour": "The credential guard refuses every other listing of the environment besides the two documented safe forms: compgen piped to anything but a pure count, indirect expansion of a variable name held in another variable, a dump hidden behind a command substitution such as $(env) or $(compgen -v), an interpreter one-liner reading its language's whole ENV object (python os.environ outside len(), ruby ENV, perl %ENV, node process.env), an awk -v flag fed a shell-expanded value, a raw ENVIRON name loop with no identifier filter, and a docker, podman or ssh exec of env or printenv with no explicit shell; a bare or counted compgen, the two ENV_NAMES_SAFE and length-only forms, a name-listing indirect expansion, and a kubectl namespace or argument that is merely named env still pass.",
+  "seam": "hooks.context.credential_guard.env_dump_verdict, hooks.context.credential_guard.awk_environ_verdict, hooks.context.credential_guard.interpreter_environ_verdict, hooks.context.credential_guard.indirect_expansion_verdict and hooks.context.credential_guard.inner_command, read by hooks.context.credential_guard.decide, hooks.context.credential_guard.stage_verdict and hooks.context.credential_guard.body_verdict",
+  "tests": [
+    "tests/test_credential_guard.py::test_environment_listing_gaps"
+  ]
+}

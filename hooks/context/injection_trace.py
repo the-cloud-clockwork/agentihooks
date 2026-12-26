@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from hooks.context import doctrine_triggers
+
 _TEXT_MAX = 300
 _ENFORCEMENT_LAYER = {
     "bundle": "bundle",
@@ -87,6 +89,9 @@ def record_enforcements(session_id: str, entries: list[dict[str, Any]]) -> None:
     for entry in entries:
         layer = _ENFORCEMENT_LAYER.get(entry.get("source", ""), "enforcement")
         locator = {"store": entry.get("store", ""), "id": entry.get("id", "")}
+        if entry.get("type") == doctrine_triggers.SECTION:
+            field, _ = doctrine_triggers.section_told(entry)
+            locator[field] = entry.get("section", "")
         record(session_id, layer, entry.get("id", ""), enforcement_text(entry), locator)
 
 

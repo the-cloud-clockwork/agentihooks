@@ -2,12 +2,15 @@ import copy
 import json
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from scripts import ci_gate_queue, ci_queue_order
+from scripts import ci_gate_queue, ci_queue_order, ci_runner_trust, ci_wiring, gate_protected
 
 pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def complete():
@@ -783,3 +786,95 @@ def test_the_watcher_names_the_timed_out_unit_with_a_skipped_bare_checker(monkey
     monkeypatch.setattr(ci_gate_queue, "logged_loss", lambda repository, job, seen: False)
     with pytest.raises(ValueError, match=re.escape("Original shard did not pass: unit (3.12, 7)")):
         ci_gate_queue.watch("owner/repo", "123", "1", [2, 7], "refs/heads/gh-readonly-queue/dev/pr-1", "queue-head")
+
+
+FIRST = "!(github.ref == 'refs/heads/dev' && github.run_attempt == 1)"
+ON_LAB = (
+    "github.event_name == 'pull_request' || github.event_name == 'merge_group' || "
+    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+)
+NOT_QUEUED = "github.event_name != 'merge_group' && github.event_name != 'pull_request'"
+RESERVED = {
+    "admission": ("github.event_name == 'workflow_dispatch'", f"github.event_name == 'workflow_dispatch' && {FIRST}"),
+    "reuse": (NOT_QUEUED, f"{NOT_QUEUED} && {FIRST}"),
+    "lab-authority": (ON_LAB, f"({ON_LAB}) && {FIRST}"),
+    "lab-verdict": (ON_LAB, f"({ON_LAB}) && {FIRST}"),
+    "gate-required": ("${{ always() }}", f"${{{{ always() && {FIRST} }}}}"),
+    "test-summary": ("${{ always() }}", f"${{{{ always() && {FIRST} }}}}"),
+}
+
+
+def _refused(conditions: dict[str, str], base: dict[str, str] | None = None) -> list[str]:
+    """The problems of a head whose Tests jobs carry the conditions, beside a base without a reserved first attempt."""
+    workflows = ci_wiring.load(ROOT)
+    before, after = copy.deepcopy(workflows), copy.deepcopy(workflows)
+    plain = {name: condition for name, (condition, _) in RESERVED.items()}
+    for side, given in ((before, base or {}), (after, conditions)):
+        for name, condition in (plain | given).items():
+            side["test.yml"]["jobs"][name]["if"] = condition
+    config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    return gate_protected.grade(before, config, after, config, json.loads((ROOT / ci_runner_trust.ACTORS).read_text()))
+
+
+@pytest.mark.feature("protected-grader-reserved-first-attempt")
+def test_the_grader_takes_the_one_written_form_of_a_first_attempt_that_runs_no_job() -> None:
+    kept = {name: form for name, (_, form) in RESERVED.items()}
+    assert _refused({}) == []
+    assert _refused(kept) == []
+    assert _refused(kept, base=kept) == []
+    assert _refused({}, base=kept) == []
+
+
+@pytest.mark.feature("protected-grader-reserved-first-attempt")
+@pytest.mark.parametrize("job", sorted(RESERVED))
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("github.run_attempt == 1", "github.run_attempt == 2"),
+        ("github.run_attempt == 1", "github.run_attempt <= 2"),
+        (" && github.run_attempt == 1", ""),
+        ("github.ref == 'refs/heads/dev' && github.run_attempt", "github.run_attempt"),
+        ("refs/heads/dev' && github.run_attempt", "refs/heads/main' && github.run_attempt"),
+        (FIRST, f"{FIRST} && github.actor != 'x'"),
+        (FIRST, f"({FIRST} || false)"),
+        (FIRST, "(github.ref != 'refs/heads/dev' || github.run_attempt != 1)"),
+    ],
+    ids=[
+        "the-second-attempt",
+        "two-attempts",
+        "every-attempt",
+        "every-branch",
+        "another-branch",
+        "joined-by-and",
+        "joined-by-or",
+        "another-spelling",
+    ],
+)
+def test_every_other_form_of_a_first_attempt_without_a_job_keeps_its_condition(job: str, old: str, new: str) -> None:
+    form = RESERVED[job][1]
+    assert old in form
+    changed = form.replace(old, new)
+    workflows = ci_wiring.load(ROOT)
+    workflows["test.yml"]["jobs"]["reuse"]["if"] = NOT_QUEUED
+    workflows["test.yml"]["jobs"][job]["if"] = changed
+    if job == "reuse":
+        with pytest.raises(ValueError, match="requires the existing whole queue reuse exclusion"):
+            ci_gate_queue.normalize(workflows)
+    else:
+        assert ci_gate_queue.normalize(workflows)["test.yml"]["jobs"][job]["if"] == changed
+    if job != "admission":
+        assert _refused({job: changed}) != []
+
+
+@pytest.mark.feature("protected-grader-reserved-first-attempt")
+def test_no_seventh_job_other_workflow_or_swapped_condition_is_taken() -> None:
+    workflows = ci_wiring.load(ROOT)
+    for name in ("lint", "select", "promotion-ready"):
+        guarded = copy.deepcopy(workflows)
+        job = guarded["test.yml"]["jobs"][name]
+        job["if"] = f"{job['if'].removesuffix(' }}')} && {FIRST} }}}}"
+        assert FIRST in ci_gate_queue.normalize(guarded)["test.yml"]["jobs"][name]["if"]
+    other = {"name": "Other", "jobs": {name: {"if": form} for name, (_, form) in RESERVED.items()}}
+    assert ci_gate_queue.normalize({**workflows, "other.yml": other})["other.yml"] == other
+    assert _refused({"reuse": RESERVED["admission"][1]}) != []
+    assert _refused({"gate-required": RESERVED["reuse"][1]}) != []

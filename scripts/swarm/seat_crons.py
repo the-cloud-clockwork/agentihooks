@@ -17,7 +17,6 @@ from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import LEASE_SECONDS, Busy, Lease, LostLock, dispatch_lock, held
-from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import duty_state, naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
@@ -31,7 +30,7 @@ WAIT_S = 30
 AGAIN_S = 10
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
-EMAIL_CHECK = "13,43 * * * *"
+EMAIL_CHECK = progress_email.EMAIL_CHECK
 EMAIL_READ: dict[str, float] = {}
 OVERDUE_S = 1800
 OVERDUE = (
@@ -100,20 +99,14 @@ def _email(place: Place) -> list[str] | None:
 def missed_check(record: progress_email.Record | None, now: float) -> float | None:
     """When the due check ran that should have sent the progress email, once OVERDUE_S passed after it with none sent;
     None while the email is on time, off or not set up."""
-    due = None if record is None else progress_email.due_at(record)
-    if due is None:
-        return None
-    check = next_due(EMAIL_CHECK, "UTC", due)
-    return check if now - check >= OVERDUE_S else None
+    check = None if record is None else progress_email.check_at(record)
+    return check if check is not None and now - check >= OVERDUE_S else None
 
 
 def copy_check(record: progress_email.Record | None, now: float) -> float | None:
     """When the due check runs that sends the next progress email, from ASK_S before it; None at any other time."""
-    due = None if record is None else progress_email.due_at(record)
-    if due is None:
-        return None
-    check = next_due(EMAIL_CHECK, "UTC", due)
-    return check if 0 < check - now <= ASK_S else None
+    check = None if record is None else progress_email.check_at(record)
+    return check if check is not None and 0 < check - now <= ASK_S else None
 
 
 def _alarm(store: RedisStore, slug: str, now: float) -> None:
@@ -406,7 +399,8 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
 def serve(host: Scheduler, now: float | None = None) -> None:
     """Move this host's seat crons and seat timers into their swarms' documents before the host claims them, then fire
     each swarm document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue progress
-    email. A row with any target other than a seat inbox of one known swarm stays on the host."""
+    email. An ended swarm first loses the crons its stop left, and nothing of it fires while another holds the setup
+    lock. A row with any target other than a seat inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
     hosted = _typed(host).document()
     rows: list[Document] = list(hosted["entries"].values())
@@ -425,6 +419,8 @@ def serve(host: Scheduler, now: float | None = None) -> None:
     for slug in served:
         _alarm(store, slug, now)
         on = document(store, slug)
+        if _ended(store, slug) and not _swept(store, on, slug):
+            continue
         if now - _ticked(on) >= BACKUP_S and _due(on, now):
             with suppress(Busy, LostLock):
                 on.run_due(now=now)
@@ -538,12 +534,42 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
     return kept
 
 
-def cancel(on: Scheduler, slug: str) -> None:
-    """Cancel every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a
-    master added, so a stopped swarm keeps no seat cron."""
+def _standing(on: Scheduler, slug: str) -> list[dict[str, Any]]:
+    """Every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a master
+    added."""
     front = front_door.seat(slug)
+    seats = (front, slave_seats.slave_seat_address(slug, front))
+    targets = [{"kind": "inbox", "address": seat} for seat in seats]
+    views: list[dict[str, Any]] = commands.entries(on, "cron")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return [view for view in views if any(target in view["targets"] for target in targets)]
+
+
+def cancel(on: Scheduler, slug: str) -> None:
+    """Cancel every standing cron of the swarm, so a stopped swarm keeps no seat cron."""
     with held(on.state, on.name(LOCK), WAIT_S, on.holder):
-        _drop(on, aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front)))
+        _drop(on, _standing(on, slug))
+
+
+def _ended(store: RedisStore, slug: str) -> bool:
+    """Whether the swarm is stopping or stopped; one the store no longer holds is not."""
+    try:
+        return store.config(slug).state in ENDED
+    except SwarmError:
+        return False
+
+
+def _swept(store: RedisStore, on: Scheduler, slug: str) -> bool:
+    """Cancel the standing crons an ended swarm still holds because its stop met a held setup lock, and return whether
+    none is left. The state is read again under the lock, so a swarm started in between keeps its crons."""
+    if not _standing(on, slug):
+        return True
+    try:
+        with held(on.state, on.name(LOCK), 0, on.holder):
+            if _ended(store, slug):
+                _drop(on, _standing(on, slug))
+    except (Busy, commands.CommandError):
+        return False
+    return True
 
 
 def _guarded(slug: str, done: str, step: Callable[[], object]) -> None:

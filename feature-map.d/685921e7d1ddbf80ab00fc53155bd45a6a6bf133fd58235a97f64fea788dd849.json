@@ -1,0 +1,10 @@
+{
+  "id": "metrics-load-without-tomlkit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3158",
+  "behaviour": "The metrics tables of the swarm load where tomlkit is not installed, as in the dashboard check of antoncore, which reads them from the newest dev.",
+  "seam": "import of scripts.swarm.metrics without tomlkit",
+  "tests": [
+    "tests/swarm/test_metrics_import.py::test_the_metrics_tables_load_without_tomlkit"
+  ]
+}

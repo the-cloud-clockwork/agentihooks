@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from hooks.context.scheduled_prompts import AUTOMATED
+from hooks.context.scheduled_prompts import AUTOMATED, AUTOMATED_AGAIN
 
 REMINDER = (
     "Operator not present: he never reads this pane. End the turn with no report, summary or ask addressed to him "
@@ -117,20 +117,22 @@ def observe(session_id, prompt, typed, now=None):
 
 
 def reset(payload: dict) -> None:
-    """Start a session away; a start after compaction keeps its presence and is told the away reminder again."""
+    """Start a session away; a start after compaction keeps its presence. Both are told the away reminder and the whole
+    automated note again."""
     from hooks.context import operator_expiry
 
     session_id = payload.get("session_id")
     if not session_id:
         return
     if payload.get("source") == "compact":
-        _untold(session_id)
+        _untold(session_id, "told", "automated")
         return
     with operator_expiry.state_lock(session_id):
         state = _load(session_id)
         state.update(on=False, turn_at=None)
         state.pop("pane_at", None)
         state.pop("told", None)
+        state.pop("automated", None)
         operator_expiry.cancel(session_id, state)
 
 
@@ -142,10 +144,10 @@ def notice(payload: dict[str, Any], typed: bool, now: float | None = None) -> st
     text = {"on": ON_NOTICE, "off": OFF_NOTICE}.get(word, "")
     away = _away(session_id, None, now)
     if not away:
-        _untold(session_id)
+        _untold(session_id, "told")
     if typed and not word and not _heard(session_id) and not away:
         return "Operator present in this pane during the quiet window. Answer his message."
-    automated = AUTOMATED if session_id and not typed and _attached(os.environ, session_id) else ""
+    automated = _automated(session_id) if session_id and not typed and _attached(os.environ, session_id) else ""
     if away:
         return "\n".join(filter(None, (text, automated, _told_once(session_id))))
     return "\n".join(filter(None, (text, automated)))
@@ -163,15 +165,30 @@ def _told_once(session_id: str) -> str:
     return _reminder_text(None, session_id)
 
 
-def _untold(session_id: str | None) -> None:
-    """Forget that the session was told the away reminder, so the next turn away tells it again."""
+def _automated(session_id: str) -> str:
+    """The whole automated note until the session was told it, then one short line."""
+    return AUTOMATED_AGAIN if _load(session_id).get("automated") else AUTOMATED
+
+
+def automated_told(session_id: str, text: str) -> None:
+    """Record that the session was told the whole automated note, when the text that went out holds it."""
+    from hooks.context import operator_expiry
+
+    if AUTOMATED not in text:
+        return
+    with operator_expiry.state_lock(session_id):
+        _save(session_id, {**_load(session_id), "automated": True})
+
+
+def _untold(session_id: str | None, *marks: str) -> None:
+    """Forget what the marks say the session was told, so the next prompt it belongs to tells it again."""
     from hooks.context import operator_expiry
 
     if not session_id:
         return
     with operator_expiry.state_lock(session_id):
         state = _load(session_id)
-        if state.pop("told", None):
+        if any([state.pop(mark, None) for mark in marks]):
             _save(session_id, state)
 
 

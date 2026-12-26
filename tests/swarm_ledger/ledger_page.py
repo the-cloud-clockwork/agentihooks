@@ -314,10 +314,12 @@ def rendered_home(server, browser, view="home", now=None):
 def chromium():
     import pytest
 
+    from tests.swarm_ledger.chrome import launch
+
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
-            browser = pw.chromium.launch()
+            browser = launch(pw)
         except Exception as exc:
             pytest.skip(f"no chromium: {exc}")
         yield browser

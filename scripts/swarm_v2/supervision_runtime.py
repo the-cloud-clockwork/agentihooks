@@ -136,7 +136,7 @@ class Supervisor:
             return
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             subprocess.run(
-                [sys.executable, "-m", "scripts.install", "mcp", "start"],
+                [sys.executable, "-m", "scripts.mcp_daemon"],
                 env=self.environment,
                 cwd=self.launch.attempt,
                 stdin=subprocess.DEVNULL,

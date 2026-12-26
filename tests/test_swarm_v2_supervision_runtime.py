@@ -293,6 +293,18 @@ def test_an_mcp_server_that_uses_its_whole_window_leaves_the_agent_its_startup_t
     assert (supervisor.root / "running.json").exists()
 
 
+@pytest.mark.feature("mcp-server-lean-start")
+def test_the_mcp_server_starts_without_the_installer(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran = Mock()
+    monkeypatch.setattr(runtime.mcp_daemon, "resolve_backend", lambda: "pidfile")
+    monkeypatch.setattr(runtime.subprocess, "run", ran)
+    supervisor.tools(runtime.time.monotonic() + 5)
+    ran.assert_called_once()
+    assert ran.call_args.args[0] == [sys.executable, "-m", "scripts.mcp_daemon"]
+
+
 @pytest.mark.feature("worker-start-survives-a-slow-mcp-server")
 def test_a_stop_during_the_mcp_server_start_launches_no_agent(
     supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch

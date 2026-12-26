@@ -1720,7 +1720,7 @@ def test_the_bus_inbox_terminates_each_head_missing_a_field_with_a_logged_reason
     inbox.confirm()
     assert [delivery.termed for delivery in deliveries] == [True, True, False]
     assert [delivery.acked for delivery in deliveries] == [False, False, True]
-    assert caplog.record_tuples == [
+    assert [line for line in caplog.record_tuples if line[0] == scheduler.__name__] == [
         (scheduler.__name__, logging.WARNING, f"terminated lab head {one.id} missing action"),
         (scheduler.__name__, logging.WARNING, f"terminated lab head {two.id} missing actor, action"),
     ]
@@ -2378,7 +2378,7 @@ def test_a_merge_group_head_refuses_an_entry_limit_the_delivery_schema_refuses(t
         Port(SUITE_MANIFEST).expander(tmp_path).expand(suite.request(Priority.QUEUE))
 
 
-def unfetched(slug: str, commit: str) -> bytes | None:
+def unfetched(slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
     return None
 
 
@@ -2390,11 +2390,11 @@ def packed_file(manifest: dict[str, Any], commit: str) -> bytes:
 @dataclass
 class Fetches:
     found: dict[str, bytes]
-    asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    asked: list[tuple[str, list[str]]] = field(default_factory=list[tuple[str, list[str]]])
 
-    def __call__(self, slug: str, commit: str) -> bytes | None:
-        self.asked.append((slug, commit))
-        return self.found.get(commit)
+    def __call__(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        self.asked.append((slug, list(commits)))
+        return next(((commit, self.found[commit]) for commit in commits if commit in self.found), None)
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2596,8 +2596,8 @@ def test_build_wires_the_service_ports_from_the_environment(tmp_path: Path, monk
     assert isinstance(expander.manifests, scheduler.StoredManifests) and expander.manifests.objects is objects
     background = expander.manifests.fetch
     assert isinstance(background, manifests.Background)
-    fetch = background.fetch
-    assert isinstance(fetch, Fetcher) and fetch.reader is Actions and fetch.readers == {}
+    fetcher = getattr(background.fetch, "__self__", None)
+    assert isinstance(fetcher, Fetcher) and fetcher.reader is Actions and fetcher.readers == {}
     stored = Verdict("static", key("static", 9), True, False, 1.0)
     Store(client, objects).put(stored, {}, b"")
     assert expander.verdicts("static", stored.key) == stored

@@ -8,7 +8,7 @@ from typing import Any
 from hooks.context import worker_mode
 
 WORKERS = frozenset({"eng", "ci"})
-SEAT_LANES = frozenset({"expert", "slave"})
+WAITERS = WORKERS | {"expert", "slave"}
 WAIT_TOOLS = frozenset({"Bash", "Monitor"})
 NATIVE_WAITS = frozenset({"sleep", "wait"})
 NARROW_VIEWS = frozenset({"--json", "--log", "--log-failed", "--job", "-j", "--web", "-w"})
@@ -31,7 +31,6 @@ LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
 JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WORKFLOW_RUNS_RE = re.compile(r"/actions/workflows/[^/\s]+/runs\b")
 WAITED_READ = "waited-run-read"
-SEAT_WAIT = "seat-github-wait"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
@@ -235,22 +234,6 @@ def _watch_text(slug: str) -> str:
     )
 
 
-def _log_seat_wait(slug: str, name: str, tool: str, command: str, found: list[list[str]]) -> None:
-    """Leave one observe row in the gate log for a GitHub watch or check loop of an expert or slave, which still runs."""
-    from scripts.gates.base import Who
-
-    watch = any(_github_watch(tokens) for tokens in found)
-    reason = _watch_text(slug) if watch else _loop_refusal(slug, command)
-    if not reason:
-        return
-    log: Any = import_module("scripts.gates.log")
-    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
-    try:
-        log.append(slug, log.Row.of(SEAT_WAIT, "observe", who, tool, reason))
-    except OSError as error:
-        print(f"GitHub wait of a seat not logged: {error}", file=sys.stderr)
-
-
 def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
     """The words each ``for`` loop of the commands gives its variable."""
     loops = [tokens for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]]
@@ -358,9 +341,9 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
     command = tool_input.get("command") or tool_input.get("cmd")
     found = commands(command) if command else []
-    if lane_of(name) in WORKERS and any(_github_watch(tokens) for tokens in found):
+    if lane_of(name) in WAITERS and any(_github_watch(tokens) for tokens in found):
         raise BlockAction(_watch_text(slug))
-    refusal = _loop_refusal(slug, command) if lane_of(name) in WORKERS and command else ""
+    refusal = _loop_refusal(slug, command) if lane_of(name) in WAITERS and command else ""
     if refusal:
         raise BlockAction(refusal)
     if any(_full_run_view(tokens) for tokens in found):
@@ -371,5 +354,3 @@ def check_github_watch(payload: dict[str, Any]) -> None:
         )
     if lane_of(name) in WORKERS:
         _log_waited_reads(slug, name, str(payload["tool_name"]), found)
-    if lane_of(name) in SEAT_LANES:
-        _log_seat_wait(slug, name, str(payload["tool_name"]), command or "", found)

@@ -270,3 +270,31 @@ def test_watch_remote_forwards_every_argument_to_watch_agent(
 
     assert tick_module._watch_remote("sw", store, ledger, runtime, rows, agent, 13) == ["watched"]
     assert seen == [("sw", store, ledger, runtime, rows, agent, 13)]
+
+
+class _MissingRuntime:
+    def live_names(self) -> set[str]:
+        return set()
+
+    def retire(self, agent: AgentRecord, homes: tuple = ()) -> bool:
+        return True
+
+
+def test_reap_agent_drops_a_slave_kept_starting_once_its_launch_is_truly_lost(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slave kept starting because its spawn call may have opened a session, as scripts.swarm.seat_spawn.may_live
+    now answers, is still settled: _missing keeps its lease only while a detached launch reserves its seat or it
+    sits inside the startup grace, and past both, with no sign of life, it hands the agent to _lost, which retires
+    it (a safe no-op when nothing ever ran) and drops it so its seat can be filled again."""
+    from types import SimpleNamespace
+
+    _local_judging(monkeypatch)
+    agent = AgentRecord(name="sw-slave-1", lane="slave", task="slave", state="starting", seat="slave@sw", started_at=1)
+    store.put_agent("sw", agent)
+    store.seats.occupy(agent.seat, agent.name, at=1)
+    ledger = SimpleNamespace(notify=lambda *_args, **_kwargs: None)
+    judging = tick_module._Reaping("sw", store, ledger, _MissingRuntime(), {}, set(), 1 + STARTUP_GRACE_MS + 1)
+
+    assert tick_module._reap_agent(judging, agent) == [f"lost {agent.name}"]
+    assert agent.name not in {a.name for a in store.agents("sw")}

@@ -39,7 +39,8 @@ def wait(delay: float, timeout: float | None = None) -> None:
 
 
 async def async_wait(delay: float) -> None:
+    """Sleeps before it looks at the scheduler: the look loads the swarm store, and a server waits while it opens."""
     end = _end(delay)
     while time.monotonic() < end:
-        await asyncio.to_thread(_keep_scheduler)
         await asyncio.sleep(_nap(end))
+        await asyncio.to_thread(_keep_scheduler)

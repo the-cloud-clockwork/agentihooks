@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from scripts import tool_deps
 from scripts.profiles import brain_server
 from scripts.swarm import brain_binding
 from scripts.targets._common import MCP_SERVER_NAME
@@ -22,7 +23,8 @@ def _listed(answer: list[str]) -> dict[str, dict[str, Any]]:
     async def ask(*_: object) -> list[str]:
         return answer
 
-    with tempfile.TemporaryDirectory() as state, patch.object(brain_server, "_ask", ask):
+    here = patch.object(tool_deps, "servers_run_elsewhere", return_value=False)
+    with tempfile.TemporaryDirectory() as state, here, patch.object(brain_server, "_ask", ask):
         return brain_server.without_direct(SERVERS, brain_server.proxied(SERVERS, {}, Path(state)))
 
 

@@ -1,0 +1,13 @@
+{
+  "id": "lab-manifest-one-search",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3134",
+  "behaviour": "A planted, merge group, promotion or backfill head of the CI lab waits for one search beside the scheduler pass for its dependency manifest, however many commits behind its base the nearest one lies, instead of one fetch per commit and pass: on 26 December the walk took 264 of 584 seconds and the nearest manifest lay 112 commits behind dev. The search covers every parent ahead of the nearest stored commit. That stored manifest answers when the search finds none nearer or GitHub refuses or does not answer, never while the search still runs, and a found manifest gives way to a nearer one stored since.",
+  "seam": "scripts.ci_lab.scheduler.StoredManifests over a local object store with a released fake search under scripts.ci_lab.manifests.Background and a set clock",
+  "tests": [
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_base_whose_nearest_manifest_lies_hundreds_of_commits_behind_is_held_for_one_search",
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_search_github_does_not_answer_leaves_the_nearest_stored_manifest",
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_found_manifest_gives_way_to_a_nearer_one_stored_since",
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_the_registered_check_fails_once_the_lab_asks_one_commit_per_pass"
+  ]
+}

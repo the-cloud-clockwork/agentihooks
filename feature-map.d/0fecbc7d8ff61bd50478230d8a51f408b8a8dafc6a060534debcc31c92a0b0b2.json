@@ -1,0 +1,15 @@
+{
+  "id": "mutation-plan-narrows-past-shared-inputs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3106",
+  "behaviour": "When the coverage record holds the lines of each test, a shared input changed since that record, such as the test lock, the project file, a job that collects tests or the root conftest or a helper it loads, no longer keeps every candidate test file whole. The statistics jobs of a mutation run trace the tests whose recorded lines reach the change. A changed test file, a test file reached by a changed helper and a file with a test the record does not know stay whole.",
+  "seam": "scripts.ci_mutation.plan.record_drift and scripts.ci_mutation.plan.helper_tests, played live by scripts.feature_checks.mutation_traces_reaching",
+  "tests": [
+    "tests/test_ci_mutation_planned_selection.py::test_a_shared_input_edit_traces_only_covering_tests_and_the_files_the_record_does_not_know",
+    "tests/test_ci_mutation_planned_selection.py::test_a_changed_test_file_or_its_changed_helper_stays_whole_beside_a_shared_input_edit",
+    "tests/test_ci_mutation_planned_selection.py::test_a_changed_helper_the_root_conftest_loads_keeps_whole_only_the_test_files_that_import_it",
+    "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_is_registered_and_passes",
+    "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_passes_in_a_session_without_the_test_packages",
+    "tests/test_ci_mutation_traces_reaching_check.py::test_the_live_check_fails_once_the_planner_picks_too_much_or_another_test"
+  ]
+}

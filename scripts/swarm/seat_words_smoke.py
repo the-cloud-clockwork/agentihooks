@@ -87,10 +87,10 @@ HELD = "{login} is held by a live master or may be held by one that is starting"
 LAST = "{login} is the last login with room for a master"
 NONE_FREE = "nothing was played: {whys}; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
-NATS_RELEASE = "v2.15.1"
+NATS_RELEASE = "v2.15.4"
 NATS_BUILDS = {
-    "x86_64": ("amd64", "bf5edc7b1ce98e885c368cb43a886eb148dc5d0551d99f3cf6141fb5e1954c70"),
-    "aarch64": ("arm64", "e2fbab4cad7d3c76e3052eb959570393c9d73ba756b70bf8e9eea61e9ae6d49c"),
+    "x86_64": ("amd64", "f18e89a0646174fef4eae3ba9f6e8bec96f277657f089f1c2e6b51d3f37b9d85"),
+    "aarch64": ("arm64", "8ce448e40add804c5ed7be3fffe6d0e821d62afe4206c3241dad5c1266434d93"),
 }
 NATS_DOWNLOADS = "https://github.com/nats-io/nats-server/releases/download"
 FETCH_S = 60
@@ -775,6 +775,11 @@ def image(root: Path = ROOT) -> str:
     return hashlib.sha256(b"\0".join(path.read_bytes() for path in installed)).hexdigest() if installed else ""
 
 
+def claim(store: Any, here: str) -> str:
+    """The one record all swarms share that says an image has its live run; it holds the swarm that plays it."""
+    return store.key(KEY, here)
+
+
 def report(store: Any, slug: str, record: dict[str, Any]) -> None:
     """Keep the record for the fresh session check and tell the front door master of a red run."""
     from scripts.inbox.store import InboxStore
@@ -809,7 +814,9 @@ def command(store: Any, args: argparse.Namespace) -> None:
         with lent(store, os.environ, time.time()) as seeded:
             record = played(args.kind or KINDS, seeded)
     except Refused as why:
-        store.redis.delete(store.key(args.slug, KEY, image()))
+        ours = claim(store, image())
+        if store.redis.get(ours) == args.slug:
+            store.redis.delete(ours)
         print(why)
         return
     print(json.dumps(record, indent=1))
@@ -819,7 +826,7 @@ def command(store: Any, args: argparse.Namespace) -> None:
 
 
 def after_update(redis: Any, now: float) -> bool:
-    """Start one live run, apart from this process, the first time a hive runs on a new image; whether it started."""
+    """Start one live run, apart from this process, the first time any hive runs on a new image; whether it started."""
     global checked_at
     if now - checked_at < CHECK_S:
         return False
@@ -832,7 +839,7 @@ def after_update(redis: Any, now: float) -> bool:
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()  # pyright: ignore[reportUnknownMemberType]
     running = [slug for slug in slugs if store.config(slug).state == "running"]
-    if not running or not redis.set(store.key(running[0], KEY, here), int(now), nx=True, ex=CLAIM_S):
+    if not running or not redis.set(claim(store, here), running[0], nx=True, ex=CLAIM_S):
         return False
     log = Path.home() / ".agentihooks" / "logs" / "seat-words-smoke.log"
     log.parent.mkdir(parents=True, exist_ok=True)

@@ -50,6 +50,20 @@ def test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does() -> N
     assert "inputs.base" not in json.dumps(job)
 
 
+@pytest.mark.feature("type-gate-split-by-tier")
+def test_no_workflow_writes_or_uploads_the_type_error_counts() -> None:
+    found: list[tuple[str, str]] = []
+    for path in sorted((ROOT / ".github").rglob("*.yml")):
+        document = yaml.safe_load(path.read_text())
+        if not isinstance(document, dict):
+            continue
+        for owner in (*document.get("jobs", {}).values(), document.get("runs", {})):
+            for step in owner.get("steps", []):
+                if "--measured" in step.get("run", "") or step.get("with", {}).get("name") == "type-baseline":
+                    found.append((path.relative_to(ROOT).as_posix(), step["name"]))
+    assert found == []
+
+
 @pytest.mark.feature("proofs-type-gate-on-a-branch")
 @pytest.mark.parametrize(("own_commit", "code"), [(False, 1), (True, 0)])
 def test_the_type_gate_proof_refuses_a_head_that_is_already_on_dev(tmp_path: Path, own_commit: bool, code: int) -> None:

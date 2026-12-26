@@ -1,0 +1,11 @@
+{
+  "id": "mutation-file-without-mutants-traces-nothing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3106",
+  "behaviour": "A changed file whose changed lines hold no mutant brings no test into the statistics jobs of a mutation run and is still reported as graded, with no mutant. A file that holds a mutant and has no planned test is named as not graded.",
+  "seam": "scripts.ci_mutation.plan.planned and scripts.ci_mutation.runner.run_gate",
+  "tests": [
+    "tests/test_ci_mutation_planned_selection.py::test_a_changed_file_without_mutants_brings_no_test_and_counts_as_graded",
+    "tests/test_ci_mutation_planned_selection.py::test_a_changed_file_with_mutants_and_no_planned_test_is_named_as_not_graded"
+  ]
+}

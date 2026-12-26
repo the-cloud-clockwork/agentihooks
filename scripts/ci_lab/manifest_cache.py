@@ -9,8 +9,9 @@ from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
 from scripts.ci_lab.expand_tests import UNLISTED
-from scripts.ci_lab.manifests import FetchRefused, Packed
+from scripts.ci_lab.manifests import FetchPending, FetchRefused, Nearest, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "Manifest",
     "Note",
     "keep_manifests",
+    "located",
     "merged",
     "noted",
     "notes",
@@ -91,35 +93,43 @@ def noted(objects: Objects, base: Manifest, folder: str) -> Manifest:
     return merged(base, notes(objects, folder))
 
 
-def packed(
-    objects: Objects,
-    search: Callable[[str, Sequence[str]], tuple[str, bytes] | None],
-    slug: str,
-    commits: Sequence[str],
-) -> tuple[bytes, list[Note]] | None:
-    """Return the packed manifest file, not parsed, of the first commit that has one stored, with the notes of its
-    commit, or of a nearer one the search finds, which is stored first; None when none has. A search that fails is
-    raised only when no commit has one stored. The parse a search made is let go, since the caller reads the bytes in
-    a process of its own."""
+def located(
+    objects: Objects, search: Nearest, slug: str, commits: Sequence[str], holds: bool = False
+) -> tuple[str, bytes | None] | None:
+    """Return the first commit that has a manifest stored, with None, or a nearer one the search finds, stored first,
+    with its file; None when none has. A search that fails is raised only when no commit has one stored, and one that
+    still runs also when it holds the caller."""
     folder = manifest_folder(slug)
     stored = next((index for index, commit in enumerate(commits) if objects.exists(f"{folder}{commit}.json")), None)
+    ahead = commits[:stored]
     try:
-        found = None if stored == 0 else search(slug, commits[:stored])
-    except FetchRefused:
-        if stored is None:
+        found = search(slug, ahead) if ahead else None
+    except FetchRefused as error:
+        if stored is None or (holds and isinstance(error, FetchPending)):
             raise
         found = None
-    if found is not None:
-        commit, file = found
-        objects.write_once(f"{folder}{commit}.json", file)
-        if isinstance(file, Packed):
-            file.parse = None
-        return file, []
-    if stored is None:
+    if found is not None and found[0] in ahead:
+        objects.write_once(f"{folder}{found[0]}.json", found[1])
+        return found
+    return None if stored is None else (commits[stored], None)
+
+
+def packed(objects: Objects, search: Nearest, slug: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
+    """Return the packed manifest file of the commit `located` finds, not parsed, with the notes of a stored one. The
+    parse a search made is let go, since the caller reads the bytes in a process of its own."""
+    found = located(objects, search, slug, commits)
+    if found is None:
         return None
-    return objects.read(f"{folder}{commits[stored]}.json"), notes(objects, f"{folder}{NOTES}{commits[stored]}/")
+    commit, file = found
+    if file is None:
+        folder = manifest_folder(slug)
+        return objects.read(f"{folder}{commit}.json"), notes(objects, f"{folder}{NOTES}{commit}/")
+    if isinstance(file, Packed):
+        file.parse = None
+    return file, []
 
 
+@step("keep_manifests")
 def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
     """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
     job's lease reads it there and no store record holds it; return how many this call wrote."""

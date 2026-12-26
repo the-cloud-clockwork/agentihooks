@@ -130,6 +130,11 @@ api:
 # a Secret by reference; a join with natsSigner gets the store alone. A login, or an address with one in it, belongs
 # in secretEnv; one typed into the values is refused.
 controller:
+  # With no store named, the controller's first start step opens a fresh store, and first asks the Kubernetes API whether
+  # the volume claim of an older chart's own Redis still exists; then it stops and names the move. The Role it renders may
+  # read that one claim. false skips the question and the Role, for a cluster whose API pods cannot reach or an installer
+  # that may not create a Role.
+  oldVolumeCheck: true
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
   replicas: 1
   # Durable capacity only: EC2 nodes carry anton.io/capacity-type and the autoscaler may remove them.
@@ -145,6 +150,7 @@ controller:
   # Scheduler lease and slot store: redis or bus, the controller's configured NATS bus; empty follows AGENTIHOOKS_STATE_BACKEND.
   schedulerState: ""
   # Required with workers: the Kubernetes runtime creates worker Pods with this account's token.
+  # The chart grants it get on pods in the release namespace, to take over the tick lock of a controller pod that is gone.
   serviceAccountName: ""
   # Swarms in this store that their own host ticks; the controller never ticks them or probes their lease.
   hostSwarms: []

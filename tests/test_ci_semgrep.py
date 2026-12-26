@@ -374,6 +374,7 @@ def _run_test_rules(tmp_path: Path, graded: bool, scan_exit: int = 0) -> tuple[i
     return done.returncode, calls.read_text().splitlines() if calls.exists() else []
 
 
+@pytest.mark.feature("captured-log-lines-name-their-logger")
 def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grader_copy(tmp_path: Path) -> None:
     rules = _test_rules_step()["env"]["RULES"].split()
     assert rules == [
@@ -382,6 +383,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/fake-server-close-read-ignores-reset.yml",
         ".semgrep-incidents/chart-grader-copy-keeps-source-modes.yml",
         ".semgrep-incidents/test-clock-read-at-load.yml",
+        ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -417,6 +419,7 @@ def test_every_semgrep_scan_passes_an_explicit_timeout() -> None:
         assert str(env.get(value.removeprefix("$"), value)).isdigit(), words
 
 
+@pytest.mark.feature("captured-log-lines-name-their-logger")
 def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
     for name in _test_rules_step()["env"]["RULES"].split():
         path = _ROOT / name

@@ -25,6 +25,8 @@ OTHERS = ["--set", "auth.enabled=true", "--set", "worker.enabled=true", "--set",
 OTHERS += ["--set", "worker.command={agentihooks}"]
 SIGNER = ["--set", "hive.join.natsSigner.secretName=signer", "--set", "hive.join.natsSigner.trustedOperator=OA"]
 FULL = f"{RELEASE}-agentihooks-swarm"
+CLAIM, OLD_VOLUME = f"data-{FULL}-redis-0", "AGENTIHOOKS_SWARM_OLD_VOLUME"
+TOKEN = "/var/run/secrets/kubernetes.io/serviceaccount"
 OPENERS = (
     f"Deployment {FULL}-controller wait",
     f"Deployment {FULL}-controller controller",
@@ -112,14 +114,59 @@ def default_problems(chart: str, *extra: str) -> list[str]:
     result = render(chart, *extra)
     if result.returncode:
         return [f"the chart with no store named does not render: {result.stderr.strip()}"]
-    found = [f"the default chart still says {line.strip()}" for line in result.stdout.splitlines() if "redis" in line]
+    text = result.stdout.replace(CLAIM, "")
+    found = [f"the default chart still says {line.strip()}" for line in text.splitlines() if "redis" in line]
     held = containers(result.stdout)
     if not held:
         found.append("no container of the default chart carries the swarm's settings")
     for name, rows in held.items():
         for key, value in DEFAULTS.items():
-            if (given := [row.get("value") for row in rows if row["name"] == key]) != [value]:
-                found.append(f"{name} has {key} {given}, expected once {value}")
+            wanted = [value] if key != CREATE or name == OPENERS[0] else []
+            if (given := [row.get("value") for row in rows if row["name"] == key]) != wanted:
+                found.append(f"{name} has {key} {given}, expected {wanted}")
+    return found
+
+
+def asks(text: str) -> dict[str, Any]:
+    """What a render gives the old volume check: the claim each container is told, who mounts the token that asks, and
+    the rules and accounts of the Role."""
+    items = [item for item in yaml.safe_load_all(text) if item]
+    named = [item for item in items if item["metadata"]["name"] == f"{FULL}-old-volume"]
+    pods = [(item, ((item.get("spec") or {}).get("template") or {}).get("spec") or {}) for item in items]
+    return {
+        "told": {
+            name: row["value"] for name, rows in containers(text).items() for row in rows if row["name"] == OLD_VOLUME
+        },
+        "mounts": [
+            f"{item['kind']} {item['metadata']['name']} {each['name']}"
+            for item, pod in pods
+            for each in [*pod.get("initContainers", []), *pod.get("containers", [])]
+            if any(mount["mountPath"] == TOKEN for mount in each.get("volumeMounts") or [])
+        ],
+        "rules": [rule for item in named if item["kind"] == "Role" for rule in item["rules"]],
+        "accounts": [each["name"] for item in named if item["kind"] == "RoleBinding" for each in item["subjects"]],
+    }
+
+
+def old_volume_problems(chart: str) -> list[str]:
+    """The one container that may open a fresh store asks for the old claim first, and only where it may open one."""
+    rule = {"apiGroups": [""], "resources": ["persistentvolumeclaims"], "resourceNames": [CLAIM], "verbs": ["get"]}
+    asking = {"told": {OPENERS[0]: f"apps/{CLAIM}"}, "mounts": [OPENERS[0]], "rules": [rule], "accounts": ["default"]}
+    silent: dict[str, Any] = {"told": {}, "mounts": [], "rules": [], "accounts": []}
+    cases = [
+        ("the default chart", [], asking),
+        ("every part on", EVERY, asking),
+        ("an account of its own", ["--set", "controller.serviceAccountName=own"], {**asking, "accounts": ["own"]}),
+        ("the check turned off", ["--set", "controller.oldVolumeCheck=false"], silent),
+        ("a store named by hand", ["--set-json", f"controller.env={json.dumps(OWN)}"], silent),
+        ("a hive alone", [*EVERY, "--set", "hiveOnly=true"], silent),
+    ]
+    found: list[str] = []
+    for label, options, expected in cases:
+        result = render(chart, "--namespace", "apps", *options)
+        given = {} if result.returncode else asks(result.stdout)
+        if given != expected:
+            found.append(f"{label} asks {given}, expected {expected} {result.stderr.strip()}")
     return found
 
 
@@ -252,7 +299,7 @@ def nats_problems(chart: str) -> list[str]:
 
 
 def problems(chart: str) -> list[str]:
-    plain = [*default_problems(chart), *default_problems(chart, *EVERY)]
+    plain = [*default_problems(chart), *default_problems(chart, *EVERY), *old_volume_problems(chart)]
     named = [*named_problems(chart), *own_address_problems(chart), *typed_login_problems(chart)]
     return [*plain, *named, *loaded_problems(chart), *redis_problems(chart), *nats_problems(chart)]
 

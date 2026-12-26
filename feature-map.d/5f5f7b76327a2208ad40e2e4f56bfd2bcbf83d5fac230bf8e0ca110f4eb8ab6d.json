@@ -12,6 +12,7 @@
     "tests/test_cluster_log_check.py::test_the_registered_check_passes_on_this_tree",
     "tests/test_cluster_log_check.py::test_a_package_without_the_proof_script_reads_it_from_dev",
     "tests/test_cluster_log_check.py::test_a_proof_that_saves_only_one_log_fails_the_check",
+    "tests/test_cluster_log_check.py::test_a_proof_with_no_start_through_the_helper_fails_the_check",
     "tests/test_cluster_log_check.py::test_a_key_the_redactor_prints_fails_the_check",
     "tests/test_cluster_log.py::test_a_planted_key_is_hidden_and_the_line_before_it_stays",
     "tests/test_cluster_log.py::test_a_log_without_a_key_is_kept_word_for_word"

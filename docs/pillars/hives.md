@@ -622,7 +622,7 @@ own hive key:
 |---|---|---|
 | Receipt and acknowledgement of a start | `<root>:hive:<id>:...` | The controller, which records the execution as working. |
 | Inbox items, sequence counters, delivery owners, seen marks and the master pool | `<root>:hive:<id>:inbox:...` | The member's own agents; the controller routes sends to the member's agents there and relays mail out of it. |
-| Session readings: heartbeat, prompt, session model, progress, wait, waited, woke, wait history and stop blocks | `<root>:hive:<id>:swarm:...` | The controller's idle and wait checks, and the progress and stop gates, for agents placed on that member. |
+| Session readings: heartbeat, prompt, session model, progress, wait, waited, woke, told (the pull request, head and check result the agent was last woken for), wait history and stop blocks | `<root>:hive:<id>:swarm:...` | The controller's idle and wait checks, and the progress and stop gates, for agents placed on that member. |
 | Sessions report, including the executions it runs | `<root>:hive:<id>:sessions` | The controller's launch slot refresh, and every launch reservation's account count; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
 
 ### Which keys a process uses
@@ -881,12 +881,12 @@ while the headroom heartbeat kept the hive live, so the reservation counted none
 admitted launches past the cap: Doctor finding `failed-spawn/t2015` recorded a Codex account at eight live sessions
 against a cap of six.
 
-Read a hive's report and its remaining lifetime on the swarm Redis:
+Read a hive's report and the milliseconds it still lives:
 
 ```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:hive:lab-vm:sessions
+agentihooks swarm-key agentihooks:hive:lab-vm:sessions
 # {"codex:one": 6, "_executions": {"codex:one": ["...", "..."]}}
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" PTTL agentihooks:hive:lab-vm:sessions
+agentihooks swarm-key agentihooks:hive:lab-vm:sessions --life
 # up to 90000 while the hive is live
 ```
 
@@ -932,7 +932,7 @@ the member's own keys.
 | The controller shows a member agent idle though it works | The agent's execution record names a hive with no member record, so the controller reads its readings from the controller keys. | Check `agentihooks hive show <id>` lists the hive and that it was added with `hive add`. |
 | A hive-run dispatcher or lane agent never sees mail sent to its seat while the seat was empty | The item waits in the controller keys until the next tick's exit sweep moves it. | Wait one tick, then run `agentihooks msg inbox` as the occupant on its hive. Mail to a master seat does not move. |
 | A slot stays taken after a member lost an agent | The member still reports the execution. | The row lapses within two ticks once the execution leaves the member's sessions report. |
-| An account runs more live sessions than its cap | A live hive's sessions report is missing: `redis-cli GET <root>:hive:<id>:sessions` returns nothing while `agentihooks hive list` shows the hive live. | Upgrade the hive to a release whose headroom heartbeat extends the report, then restart its hive service; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
+| An account runs more live sessions than its cap | A live hive's sessions report is missing: `agentihooks swarm-key <root>:hive:<id>:sessions` returns nothing while `agentihooks hive list` shows the hive live. | Upgrade the hive to a release whose headroom heartbeat extends the report, then restart its hive service; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
 | Launches report `account reservation is full` though the account runs fewer sessions | A hive's beat is stalled and its last sessions report still counts. | The count corrects on the hive's next beat, or within ninety seconds after both its beat and its headroom publisher stop. |
 
 ## Settings
@@ -1484,7 +1484,7 @@ Compare the printed line with the stored reading and the pod's own cgroup:
 ```bash
 agentihooks hive list | grep anton-2
 # anton-2  live  ...  available-mb=2576  pod-limit-mb=4200
-redis-cli GET <root>:hive:anton-2:headroom
+agentihooks swarm-key <root>:hive:anton-2:headroom
 # {"available_mb": 10356, "pod_total_mb": 4200, "pod_available_mb": 2576, ...}
 kubectl exec -n <namespace> deploy/<hive deployment> -- cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current
 # 4404019200
@@ -1504,7 +1504,7 @@ or roll its pod, to pick up the publisher.
 | A launch waits with `missing telemetry` while another launch runs on that hive | The hive's agentihooks version | Upgrade and restart the hive service so the 10 second publisher runs. |
 | `headroom=missing` comes and goes on a `live` hive, with readings only as often as its beats | The log for `hive headroom wait failed`, and the hive's agentihooks version: code from before the helper restart loses its headroom thread on the first failed wait until the beat loop reconnects | Upgrade and restart the hive service, or roll its pod. |
 | Room reads 0 with a fresh reading | The refusal detail: `cpu`, `ram` or `max agents` | The named limit is spent; wait for agents to finish or raise `max-agents` when the host has room. |
-| A pod hive shows `available-mb` above the pod's `memory.max` in MiB, with no `pod-limit-mb` | `redis-cli GET <root>:hive:<id>:headroom` for `pod_total_mb` and `pod_available_mb`; the workstation's agentihooks version | Both fields present: upgrade the workstation, whose older `hive list` printed the node figure only. Fields missing: read `/sys/fs/cgroup/memory.max` in the pod. Absent or `max` means no limit or a cgroup v1 node: the chart sets the container memory limit to `maxAgents` times `memoryPerAgentMi.limit` (see [Worker hives in Kubernetes](#worker-hives-in-kubernetes)), so check the pod's own spec. A number means the hive runs a publisher from before the pod fields: upgrade and restart its hive service, or roll its pod. |
+| A pod hive shows `available-mb` above the pod's `memory.max` in MiB, with no `pod-limit-mb` | `agentihooks swarm-key <root>:hive:<id>:headroom` for `pod_total_mb` and `pod_available_mb`; the workstation's agentihooks version | Both fields present: upgrade the workstation, whose older `hive list` printed the node figure only. Fields missing: read `/sys/fs/cgroup/memory.max` in the pod. Absent or `max` means no limit or a cgroup v1 node: the chart sets the container memory limit to `maxAgents` times `memoryPerAgentMi.limit` (see [Worker hives in Kubernetes](#worker-hives-in-kubernetes)), so check the pod's own spec. A number means the hive runs a publisher from before the pod fields: upgrade and restart its hive service, or roll its pod. |
 
 ### First ranked hive room and spill records
 
@@ -1923,7 +1923,7 @@ account `team`. The front door relaunches while the previous lead's reservation 
 Read the reasons of the ended tries from the endings hash, keyed by execution id:
 
 ```bash
-redis-cli HGETALL agentihooks:swarm:<slug>:launch-endings
+agentihooks swarm-key agentihooks:swarm:<slug>:launch-endings
 ```
 
 ```json
@@ -2688,10 +2688,10 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep -E 'hub: eve
 # hub: events steering swarm=<slug> task=<task id> avoid=codex: <detail>
 
 # The admission the hub keeps for an offer: no value once reopen released it
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:swarm:<slug>:spoke-admission:<task id>:<generation>
+agentihooks swarm-key agentihooks:swarm:<slug>:spoke-admission:<task id>:<generation>
 # The task's last launch failure, and the harness its next admission avoids
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET agentihooks:swarm:<slug>:launch-failures <task id>
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET agentihooks:swarm:<slug>:launch-failure-harness <task id>
+agentihooks swarm-key agentihooks:swarm:<slug>:launch-failures <task id>
+agentihooks swarm-key agentihooks:swarm:<slug>:launch-failure-harness <task id>
 
 # The task row after the release: open, no claimant, a higher claim generation
 agentihooks ledger --slug <slug> get tasks/<task id> | jq '{state, claimed_by, claim_generation}'
@@ -2836,9 +2836,9 @@ agentihooks swarm <slug> status --json \
 # {"id":"<transfer id>","reason":"recycle","predecessor":"engineer@<code>-<n>","successor":"engineer@<code>-<m>",
 #  "seat":"eng-1@<slug>","generation":7,"binding":{"state":"live",...},"continuity":{"state":"pending"}}
 
-# The same rows and the stored handoff text, straight from the swarm Redis
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGETALL agentihooks:swarm:<slug>:transfers
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:swarm:<slug>:handoff:<task id>
+# The same rows and the stored handoff text, straight from the swarm's keys
+agentihooks swarm-key agentihooks:swarm:<slug>:transfers
+agentihooks swarm-key agentihooks:swarm:<slug>:handoff:<task id>
 
 # Admissions the hub finished late and kept
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'hub: events admission .* late:'
@@ -2957,7 +2957,7 @@ up seven owners in 40 minutes.
 
 ```bash
 # The launch the predecessor saved, and its account
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:swarm:<slug>:handoff-envelope:<task id> | jq '.launch'
+agentihooks swarm-key agentihooks:swarm:<slug>:handoff-envelope:<task id> | jq '.launch'
 # {"profile": "engineer", "harness": "claude", "account": "<account>", ...}
 
 # The slots and caps of the hive that launched the successor
@@ -3358,11 +3358,11 @@ kubectl -n <namespace> logs deploy/agentihooks-swarm-controller --since=1h \
 # hub execution stop for engineer@<code>-<n> in swarm <slug> after mismatch: sent
 
 # Stops the bus refused, waiting for the next reap pass
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGETALL 'agentihooks:swarm:<slug>:pending-stops'
+agentihooks swarm-key 'agentihooks:swarm:<slug>:pending-stops'
 
 # The task's started lives after the refund, and the generation refunded
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:started-lives' <task>
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET 'agentihooks:swarm:<slug>:claim:<task>:refunded'
+agentihooks swarm-key 'agentihooks:swarm:<slug>:started-lives' <task>
+agentihooks swarm-key 'agentihooks:swarm:<slug>:claim:<task>:refunded'
 
 # The task reopened with no claimant
 agentihooks ledger --slug <slug> get tasks/<task>
@@ -3525,11 +3525,12 @@ agentihooks-hive` on a workstation or VM, or roll the hive pods on Kubernetes.
 #### Checking a resume on a live swarm
 
 ```bash
-# The resume orders a hive received, with their running markers
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" --scan --pattern 'agentihooks:hive:<hive>:command:resume:*'
+# The hive, execution_id and generation of the agent, which name its resume orders
+agentihooks swarm-key 'agentihooks:swarm:{<slug>}:fence:executions' \
+  | jq -c '.[].v | select(.name == "<agent>") | {hive, execution_id, generation}'
 
-# One order's receipt: sent, runs and, once answered, ack
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGETALL 'agentihooks:hive:<hive>:command:resume:<execution>:<generation>:<attempt>'
+# One order's receipt, attempt 1 to 3: sent, runs and, once answered, ack
+agentihooks swarm-key 'agentihooks:hive:<hive>:command:resume:<execution>:<generation>:<attempt>'
 # ack {"status": "done", "target": {"host_id": "<hive>"}, "failure": ""}
 
 # The agent keeps its seat and task
@@ -3757,13 +3758,13 @@ hub deployment onto the release.
 
 ```bash
 # The share the hub reads: publish time and every record
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET 'agentihooks:swarm:<slug>:open-outages'
+agentihooks swarm-key 'agentihooks:swarm:<slug>:open-outages'
 
 # The tick's own open outages, and the held engineer still in its seat
 agentihooks swarm <slug> status
 
 # Outage resumes the hub waits for
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:outage-resumes' 'engineer@<code>-<n>'
+agentihooks swarm-key 'agentihooks:swarm:<slug>:outage-resumes' 'engineer@<code>-<n>'
 # {"identity": ["<task>", "<seat>", "<execution>", 1, 7], "episodes": [["provider", 1795035000000]], "attempts": 0, "state": "pending", "last_at": 0}
 
 # Stale shares the hub read
@@ -3773,7 +3774,7 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'outage shar
 agentihooks swarm <slug> status | grep -E '^exit (held|hold released)'
 
 # One exit's hold spans
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HGET 'agentihooks:swarm:<slug>:exit-holds' '<execution>:<generation>'
+agentihooks swarm-key 'agentihooks:swarm:<slug>:exit-holds' '<execution>:<generation>'
 # {"agent": "engineer@<code>-<n>", "task": "<task>", "hive": "<hive>", "execution": "<execution>", "generation": 1, "holds": [{"check": "open provider outage", "began_at": 1795035000000, "released_at": null}]}
 ```
 
@@ -3974,10 +3975,10 @@ The sequence for a task reclaimed from one hive onto another:
 4. The successor launches on hive `lab-vm-2`. Its launch payload carries `steering.md`, `progress.md`, `proof.md` and
    `measure.sh` from the controller's folder, and `lab-vm-2` writes them below its own home before the agent starts.
 
-Read the copy a hive holds for one task on the swarm Redis:
+Read the copy a hive holds for one task:
 
 ```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET agentihooks:hive:lab-vm:workspaces:files:rig-grade-swarm:t945 \
+agentihooks swarm-key agentihooks:hive:lab-vm:workspaces:files:rig-grade-swarm:t945 \
   | jq -r 'keys[]'
 # measure.sh
 # progress.md
@@ -4006,7 +4007,7 @@ newer hive. Deploy the controller first, then the hives.
 | Launches on one hive end with `hive launch failed: expired` | The hive began the start more than 300 seconds after the controller placed it. | Check that the hive beats (`agentihooks hive list` shows `live`) and its `agentihooks-hive` service runs. |
 | A remote task's Contract and proof fold is empty | The hive stopped beating for more than 45 seconds, so its synced copy expired, or the agent has not written a line yet. | Check `agentihooks hive list`. The lines come back on the hive's next heartbeat. |
 | A successor on another host does not see a file its predecessor wrote | The file does not travel: it sits in a subfolder, is a symbolic link, has a hidden or unsupported name, is not UTF-8 text, is over 65,536 bytes and is not `recon.md`, or comes after the first 32 files by name. | Move what the successor needs directly into the task folder as a plain text file under the limit. See [Work folder files on any host](#work-folder-files-on-any-host). |
-| A successor on another host does not see a file its predecessor wrote, and the file is one that travels | The predecessor's hive wrote no copy: it ran a version from before pull request [#7834](https://github.com/the-cloud-clockwork/agentihooks/pull/7834), or it stopped before its next beat. Or the controller runs a version from before #7834 and never writes hive copies into its folders. | Read the key with `redis-cli GET <root>:hive:<id>:workspaces:files:<slug>:<task id>`. Upgrade the controller and the hives. A file that was never copied is only in the predecessor hive's own folder; recover it while that host is up. |
+| A successor on another host does not see a file its predecessor wrote, and the file is one that travels | The predecessor's hive wrote no copy: it ran a version from before pull request [#7834](https://github.com/the-cloud-clockwork/agentihooks/pull/7834), or it stopped before its next beat. Or the controller runs a version from before #7834 and never writes hive copies into its folders. | Read the key with `agentihooks swarm-key <root>:hive:<id>:workspaces:files:<slug>:<task id>`. Upgrade the controller and the hives. A file that was never copied is only in the predecessor hive's own folder; recover it while that host is up. |
 | Lines a relaunched agent wrote on its hive are replaced by the controller's copy | The hive's file did not contain the text the controller sent, so the controller's copy won. This happens when the hive file was edited rather than appended to. | Append to `progress.md` and `proof.md` instead of rewriting them. |
 | A file deleted on the hive is still in the controller's folder | The mirror writes the files a hive sends and removes none. | Delete the file in the controller's folder too, or leave it: the next launch carries it again. |
 
@@ -4527,8 +4528,8 @@ agentihooks hive compare
 
 # The checks each running agent on the hive recorded at join
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HVALS "$P:hive:<id>:join-reports" \
-  | jq -c 'select(.status == "running" and .context.headed) | {agent, grade, kubectl: .checks.kubectl, git_identity: .checks.git_identity}'
+agentihooks swarm-key "$P:hive:<id>:join-reports" \
+  | jq -c '.[] | select(.status == "running" and .context.headed) | {agent, grade, kubectl: .checks.kubectl, git_identity: .checks.git_identity}'
 ```
 
 A healthy headed hive lists its agents as `complete misses=none` in `agentihooks hive list`.
@@ -4703,11 +4704,11 @@ release publishes no `pane_ids` or `process_namespace`, so its workers keep thei
 Before that pull request a hive worker whose pane disappeared stayed `suspect` without end: the record held its
 engineer seat and the hive slot, and no successor could start.
 
-To see what the tick reads, fetch the hive's latest report from the swarm Redis:
+To see what the tick reads, fetch the hive's latest report:
 
 ```bash
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" GET "$P:hive:<id>:executions" \
+agentihooks swarm-key "$P:hive:<id>:executions" \
   | jq '{observed_at, started_at, process_namespace, pane_ids}'
 ```
 
@@ -4838,13 +4839,13 @@ readlink /proc/"$(pgrep -f 'agentihooks hive run' | head -1)"/ns/pid /proc/"$(pg
 
 # From any joined machine: the running reports with the member and epoch each recorded
 P=${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" HVALS "$P:hive:<id>:join-reports" \
-  | jq -c 'select(.status == "running") | {agent, member, epoch, heartbeat_at}'
+agentihooks swarm-key "$P:hive:<id>:join-reports" \
+  | jq -c '.[] | select(.status == "running") | {agent, member, epoch, heartbeat_at}'
 
-# The reports the heartbeat ended for a restart in the last day
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" --scan --pattern "$P:hive:<id>:join-reports:ended:*" \
-  | xargs -r redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" MGET \
-  | jq -c --arg r "agent ended with its member's restart" 'select(.exit_reason == $r) | {agent, member, epoch, ended_at}'
+# One report that ended in the last day; the heartbeat gives a restart as its exit reason
+agentihooks swarm-key "$P:hive:<id>:join-reports:ended:<execution id>" \
+  | jq -c '{agent, member, epoch, ended_at, exit_reason}'
+# "exit_reason":"agent ended with its member's restart"
 ```
 
 A running report whose `member` is the hive's host name and whose `epoch` differs from the hive's current one is

@@ -23,6 +23,10 @@ def body(*rows: dict[str, object]) -> bytes:
     return "\n".join(json.dumps(found) for found in rows).encode()
 
 
+def sink_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [record for record in caplog.records if record.name == memory_sink.__name__]
+
+
 class ClickHouse:
     """The metrics outbox post the sink calls: it records each statement with its body, refuses each statement it is
     told to refuse once, and runs a hook while it receives the first insert."""
@@ -144,9 +148,10 @@ def test_past_ten_thousand_waiting_rows_a_new_event_id_is_dropped_with_a_warning
     with caplog.at_level(logging.WARNING, logger=memory_sink.__name__):
         sink.append(TABLE, full)
         sink.append(TABLE, [row("late"), row("0", "tests"), row("later")])
+        logging.getLogger("nats.aio.client").error("nats: encountered error")
     sink.flush()
-    assert caplog.record_tuples == [
-        (memory_sink.__name__, logging.WARNING, "dropped 2 lab_shadow rows past 10000 waiting")
+    assert [(record.levelno, record.getMessage()) for record in sink_records(caplog)] == [
+        (logging.WARNING, "dropped 2 lab_shadow rows past 10000 waiting")
     ]
     sent = [row("0", "tests"), *full[1:]]
     assert clickhouse.sent[2:] == [(INSERT, body(*sent[start : start + 1000])) for start in range(0, 10_000, 1000)]
@@ -178,11 +183,11 @@ def test_an_error_a_flush_raises_is_logged_with_its_traceback_and_raised_to_end_
     clickhouse = ClickHouse(monkeypatch)
     sink = memory_sink.MemorySink(SETTINGS)
     sink.append(TABLE, [{**row("a"), "gate": object()}])
+    logging.getLogger("nats.aio.client").error("nats: encountered error")
     with caplog.at_level(logging.ERROR, logger=memory_sink.__name__), pytest.raises(TypeError):
         sink.flush()
-    [record] = caplog.records
-    assert (record.name, record.levelno, record.getMessage()) == (
-        memory_sink.__name__,
+    [record] = sink_records(caplog)
+    assert (record.levelno, record.getMessage()) == (
         logging.ERROR,
         "flush failed; rows stop reaching ClickHouse until a restart",
     )

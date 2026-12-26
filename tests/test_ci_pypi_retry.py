@@ -402,9 +402,53 @@ def test_every_mutation_dependency_install_runs_uv_through_the_retry():
         "mutation-shard",
     }
     helper = 'bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh"'
-    for (job, _), lines in installs.items():
-        for line in lines:
+    offline = "uv pip install --offline --no-index --find-links /opt/wheelhouse --system "
+    for (job, step), lines in installs.items():
+        online = [line for line in lines if not line.startswith(offline)]
+        assert online, (job, step)
+        for line in online:
             assert line.startswith(f'{helper} "Install dependencies" -- uv pip install --system '), (job, line)
+
+
+@pytest.mark.feature("mutation-run-offline-install")
+@pytest.mark.parametrize("served", [True, False], ids=["hit", "miss"])
+@pytest.mark.parametrize(
+    ("job", "name"),
+    [
+        ("mutation-plan", "Install the stats dependencies"),
+        ("mutation-stats", "Install dependencies"),
+        ("mutation-shard", "Install dependencies"),
+    ],
+)
+def test_the_mutation_run_installs_from_the_runner_wheelhouse_before_pypi(
+    tmp_path: Path, job: str, name: str, served: bool
+) -> None:
+    (step,) = [step for step in mutation_run.jobs()[job]["steps"] if step.get("name") == name]
+    bin_dir = _bin(tmp_path)
+    calls = tmp_path / "calls"
+    (bin_dir / "uv").write_text(
+        f'#!/usr/bin/env bash\necho "$*" >> "{calls}"\n[[ "$*" != *--offline* ]] || exit {0 if served else 1}\n'
+    )
+    (bin_dir / "uv").chmod(0o755)
+    helper = tmp_path / "workflow/.github/scripts/pypi-retry.sh"
+    helper.parent.mkdir(parents=True)
+    shutil.copy(RETRY, helper)
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],
+        cwd=ROOT,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    packages = (
+        "--system --constraint ./.github/test-requirements.lock --excludes .github/test-excludes.txt -e .[dev,all]"
+    )
+    offline = f"pip install --offline --no-index --find-links /opt/wheelhouse {packages}"
+    online = [] if served else [f"pip install {packages}"]
+    assert calls.read_text().splitlines() == [offline, *online]
+    assert f"::notice title=Wheelhouse {'hit' if served else 'miss'}::" in result.stdout
 
 
 @pytest.mark.parametrize(

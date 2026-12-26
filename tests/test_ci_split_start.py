@@ -64,10 +64,11 @@ LIVE: dict[str, Any] = {
 GLOBAL = [UPLOAD, ".github/test-requirements.lock", ".github/workflows/test.yml", "pyproject.toml"]
 GLOBAL += [".test_durations", "setup.py"]
 OTHER_WORKFLOW = ".github/workflows/pages.yml"
+EVERY_TEST = ["tests/conftest.py", "tests/deep/conftest.py", "tests/dep_inputs.py", "tests/dep_child.py"]
 
 
 @pytest.mark.feature("test-plan-asks-global-changes-first")
-@pytest.mark.parametrize("path", GLOBAL)
+@pytest.mark.parametrize("path", [*GLOBAL, *EVERY_TEST])
 def test_a_changed_global_input_ends_the_plan_before_the_record_is_downloaded(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], path: str
 ) -> None:
@@ -136,6 +137,16 @@ def test_the_early_answer_never_calls_global_what_the_record_would_not(tmp_path:
     changed = dep_manifest.changes(tmp_path, base, head)
     _, cause = dep_manifest.invalidated({**_record(base), "version": version}, changed)
     assert dep_manifest.global_change(tmp_path, base, head) == (None if path == OTHER_WORKFLOW else cause)
+
+
+@pytest.mark.feature("test-plan-asks-global-changes-first")
+@pytest.mark.parametrize("path", [*EVERY_TEST, "tests/test_b.py", "tests/conftest.json", "docs/conftest.md"])
+def test_the_early_answer_names_a_file_under_tests_only_when_it_reruns_every_test(tmp_path: Path, path: str) -> None:
+    base, head = _changed(tmp_path, path)
+    record = _record(base)
+    hit, _ = dep_manifest.invalidated(record, dep_manifest.changes(tmp_path, base, head))
+    assert hit == (set(record["tests"]) if path in EVERY_TEST else set())
+    assert dep_manifest.global_change(tmp_path, base, head) == (path if path in EVERY_TEST else None)
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")

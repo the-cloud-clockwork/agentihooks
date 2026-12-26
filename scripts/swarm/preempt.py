@@ -261,13 +261,31 @@ def _pending(redis: Any, key: str, now_ms: int) -> bool:
 
 def reserved_lanes(store: RedisStore, slug: str, now_ms: int) -> frozenset[str]:
     """Each lane holding a seat for a waiting urgent or focused task until it is claimed or its episode expires."""
+    return frozenset(lane for lane, _ in reservations(store, slug, now_ms).values())
+
+
+def reservations(store: RedisStore, slug: str, now_ms: int) -> dict[str, tuple[str, int]]:
+    """The lane that holds a seat for each waiting urgent or focused task an agent was asked to hand off for, and when
+    that agent was asked or the task last claimed."""
     waiting = list(store.redis.smembers(store.key(slug, WAITING)))
     if not waiting:
-        return frozenset()
+        return {}
     found = store.redis.mget([store.key(slug, field, task_id) for field in (EPISODE, LANE) for task_id in waiting])
     asked, lanes = found[: len(waiting)], found[len(waiting) :]
+    return {
+        task_id: (lane, int(at))
+        for task_id, at, lane in zip(waiting, asked, lanes, strict=True)
+        if lane and at is not None and now_ms - int(at) < ANSWER_MS
+    }
+
+
+def gave_way(store: RedisStore, slug: str, tasks: list[str], now_ms: int) -> frozenset[str]:
+    """The tasks whose agent was asked to hand off for an urgent or focused one, in the last VICTIM_MS."""
+    if not tasks:
+        return frozenset()
+    found = store.redis.mget([store.key(slug, RECENT, task_id) for task_id in tasks])
     return frozenset(
-        lane for at, lane in zip(asked, lanes, strict=True) if lane and at is not None and now_ms - int(at) < ANSWER_MS
+        task_id for task_id, at in zip(tasks, found, strict=True) if at is not None and now_ms - int(at) < VICTIM_MS
     )
 
 

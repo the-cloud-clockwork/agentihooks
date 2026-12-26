@@ -448,6 +448,92 @@ def test_statistics_select_only_contexts_executing_the_edited_branch(tmp_path, m
     ]
 
 
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "pyproject.toml",
+        ".github/test-requirements.lock",
+        ".github/workflows/test.yml",
+        ".github/coverage/report.py",
+        "tests/conftest.py",
+        "tests/__init__.py",
+    ],
+)
+def test_a_shared_input_edit_traces_only_covering_tests_and_the_files_the_record_does_not_know(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    target = tmp_path / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text((target.read_text() if target.is_file() else "") + "\n# edited\n")
+    _commit(tmp_path, "edited branch beside a shared input")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection == {
+        "scripts/core.py": [
+            "tests/test_core.py::test_g",
+            "tests/test_edited.py",
+            "tests/test_fresh.py",
+            "tests/test_helper.py::test_helper",
+        ]
+    }
+
+
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+@pytest.mark.parametrize("edited", ["tests/test_core.py", "tests/helpers.py"])
+def test_a_changed_test_file_or_its_changed_helper_stays_whole_beside_a_shared_input_edit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edited: str
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    core = tmp_path / "tests/test_core.py"
+    core.write_text("from tests.helpers import H\n" + core.read_text())
+    (tmp_path / "tests/helpers.py").write_text("H = 1\n")
+    (tmp_path / "scripts/uses.py").write_text("from tests.helpers import H\n")
+    (tmp_path / "tests/test_helper.py").write_text(
+        "from scripts.helper import f\nfrom scripts import uses\n\ndef test_helper():\n    pass\n"
+    )
+    manifest["commit"] = _commit(tmp_path, "recorded helpers")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    (tmp_path / "pyproject.toml").write_text((tmp_path / "pyproject.toml").read_text() + "\n# edited\n")
+    (tmp_path / edited).write_text((tmp_path / edited).read_text() + "\n# edited\n")
+    _commit(tmp_path, "edited branch beside a shared input")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection["scripts/core.py"] == [
+        "tests/test_core.py",
+        "tests/test_edited.py",
+        "tests/test_fresh.py",
+        "tests/test_helper.py::test_helper",
+    ]
+
+
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+def test_a_changed_helper_the_root_conftest_loads_keeps_whole_only_the_test_files_that_import_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    (tmp_path / "tests/guard.py").write_text("G = 1\n")
+    (tmp_path / "tests/conftest.py").write_text("from tests.guard import G\n")
+    (tmp_path / "tests/double.py").write_text("from tests.guard import G\n")
+    for name, helper in (("test_core", "guard"), ("test_helper", "double")):
+        path = tmp_path / f"tests/{name}.py"
+        path.write_text(f"from tests import {helper}\n" + path.read_text())
+    manifest["commit"] = _commit(tmp_path, "recorded helpers")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    (tmp_path / "tests/guard.py").write_text("G = 2\n")
+    _commit(tmp_path, "edited branch beside a shared helper")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection["scripts/core.py"] == [
+        "tests/test_core.py",
+        "tests/test_edited.py",
+        "tests/test_fresh.py",
+        "tests/test_helper.py::test_helper",
+    ]
+
+
 @pytest.mark.parametrize("shift", [0, 2])
 def test_the_plan_names_the_tests_whose_recorded_lines_reach_each_changed_line(tmp_path, monkeypatch, shift):
     manifest, source = _line_project(tmp_path, monkeypatch, "line")
@@ -509,6 +595,59 @@ def test_the_plan_publishes_direct_tests_the_estimate_left_unnamed(tmp_path, mon
         "scripts/sample.py": ["tests/test_sample.py::test_sample"]
     }
     assert calls == [(tmp_path, manifest, {"scripts/sample.py": {2}})]
+
+
+@pytest.mark.feature("mutation-file-without-mutants-traces-nothing")
+@pytest.mark.parametrize("kept", ["false", "true"])
+def test_a_changed_file_without_mutants_brings_no_test_and_counts_as_graded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["scripts/"]\n')
+    changes = {"scripts/table.py": {1}, "scripts/work.py": {2}}
+    (tmp_path / "scripts/table.py").write_text('NAMES = {"a": 1}\n\n\ndef read(name):\n    return NAMES[name]\n')
+    (tmp_path / "scripts/work.py").write_text("def work(value):\n    return value + 1\n")
+    for name in ("table", "work"):
+        (tmp_path / f"tests/test_{name}.py").write_text(f"import scripts.{name}\n\n\ndef test_it():\n    pass\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setenv("MUTATION_KEPT", kept)
+    monkeypatch.setattr("mutmut.configuration._config", None)
+    monkeypatch.setattr("sys.argv", ["plan", "--repository", "owner/repo"])
+    monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
+    monkeypatch.setattr(plan, "touches_code", lambda *args: True)
+    monkeypatch.setattr(plan, "discover_changes", lambda *args: changes)
+    monkeypatch.setattr(plan, "read_record", lambda repository: (None, ""))
+    monkeypatch.setattr(plan.kept, "load", lambda *args: {})
+    monkeypatch.setattr(plan.kept, "keys", lambda root, mutable, selection: dict.fromkeys(mutable, "key"))
+    assert plan.main() == 0
+    assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {
+        "scripts/table.py": [],
+        "scripts/work.py": ["tests/test_work.py"],
+    }
+    traced = []
+
+    def mutate(root, work, selected, *rest):
+        traced.extend(selected)
+        return {path: [] for path in selected}, ""
+
+    monkeypatch.setattr(runner, "mutate_files", mutate)
+    report = runner.run_gate(tmp_path, changes, tmp_path / "gate", 60)
+    assert traced == ["scripts/work.py"]
+    assert report["not_mutated"] == []
+    assert {entry["path"] for entry in report["files"]} == set(changes)
+
+
+@pytest.mark.feature("mutation-file-without-mutants-traces-nothing")
+def test_a_changed_file_with_mutants_and_no_planned_test_is_named_as_not_graded(tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/work.py").write_text("def work(value):\n    return value + 1\n")
+    (tmp_path / ".mutation-selection.json").write_text('{"scripts/work.py": []}')
+    report = runner.run_gate(tmp_path, {"scripts/work.py": {2}}, tmp_path / "gate", 60)
+    assert report["not_mutated"] == [
+        {"path": "scripts/work.py", "reason": "no matching or importing test modules"},
+    ]
 
 
 def test_a_changed_file_without_recorded_direct_tests_names_the_test_modules_importing_it(tmp_path):

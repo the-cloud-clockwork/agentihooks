@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -244,7 +244,7 @@ def moved_lines(root: Path, comparison: str) -> dict[str, set[int]]:
     return moved
 
 
-def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
+def changes_since(root: Path, base: str, head: str, only: Collection[str] | None = None) -> dict[str, set[int]]:
     comparison = f"{base}...{head}"
     names = (
         subprocess.check_output(
@@ -270,7 +270,7 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
     changes = {}
     for name in names:
         path = Path(name)
-        if path.suffix != ".py" or not (root / path).is_file():
+        if path.suffix != ".py" or not (root / path).is_file() or (only is not None and name not in only):
             continue
         if bare_tree(blob(root, fork, name)) == bare_tree(blob(root, head, name)):
             continue
@@ -397,9 +397,10 @@ def read_tests(root: Path) -> dict[Path, str]:
 
 
 @contextmanager
-def held_tests(root: Path) -> Generator[None]:
-    """Read root's tests folder once and reuse it, and each selection made from it, until the block ends."""
-    HELD[root] = (read_tests(root), {})
+def held_tests(root: Path, texts: dict[Path, str] | None = None) -> Generator[None]:
+    """Read root's tests folder once, or take the given texts for it, and reuse it, and each selection made from it,
+    until the block ends."""
+    HELD[root] = (read_tests(root) if texts is None else texts, {})
     try:
         yield
     finally:
@@ -442,6 +443,25 @@ def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, st
         added = importing({module_name(path.relative_to(root)) for path in added}) - reaching
         reaching |= added
     return [path.relative_to(root).as_posix() for path in texts if path in reaching and path.name.startswith("test_")]
+
+
+def any_reaching_tests(root: Path, source: Path, texts: dict[Path, str]) -> list[str]:
+    """Name some test modules among texts that reach source, or none when select_tests names none over all of texts.
+
+    Every rule of reaching_tests for a file that reaches source itself needs the last part of the module name in its
+    text, or its name. Only helpers among those files lead further, so without one the other texts are never split."""
+    word = module_name(source).rpartition(".")[2]
+    near = {
+        path: text
+        for path, text in texts.items()
+        if word in text or word in unicodedata.normalize("NFKC", text) or path.name == f"test_{source.stem}.py"
+    }
+    with held_tests(root, near):
+        tests = select_tests(root, source, helpers=False)
+    if tests or all(is_test_file(path.name) for path in near):
+        return tests
+    with held_tests(root, texts):
+        return select_tests(root, source)
 
 
 def test_file(entry: str) -> str:

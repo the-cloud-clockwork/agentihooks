@@ -10,7 +10,7 @@ import pytest
 
 from scripts.gates import intent
 from scripts.storage import errors
-from scripts.swarm import commands, controller, ledger_client, redis_grace
+from scripts.swarm import commands, controller, ledger_client, redis_grace, timing
 from scripts.swarm.controller_probes import HOST_SWARMS_ENV
 from scripts.swarm.ledger_client import LedgerClient, LedgerOffline, LedgerUnreachable
 from scripts.swarm.store import RedisStore
@@ -33,9 +33,10 @@ class Clock:
 
 
 def ended(text: str) -> list[dict[str, object]]:
-    """Return every pass end line written to standard output, parsed."""
+    """Return every pass end line written to standard output, parsed, without the call a failed pass names."""
     lines = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
-    return [line for line in lines if line.get("event") == "controller_pass_end"]
+    ends = [line for line in lines if line.get("event") == "controller_pass_end"]
+    return [{key: value for key, value in line.items() if key not in ("step", "call")} for line in ends]
 
 
 def run_passes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcomes: list[BaseException | None]) -> list[int]:
@@ -103,6 +104,29 @@ def test_a_single_failed_pass_names_its_failure_in_the_end_line(
 
     assert controller._passes(STORE, None, PROOF, True, redis_grace.Outage(30, Clock())) == 1
     assert ended(capsys.readouterr().out) == [{"event": "controller_pass_end", "pass": 1, "outcome": outcome}]
+
+
+@pytest.mark.feature("controller-pass-end-line")
+def test_a_failed_pass_names_the_step_and_the_call_that_ended_it_and_a_good_one_names_neither(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused() -> None:
+        raise errors.StoreGone("refused")
+
+    def run(store: RedisStore, service: object, proof_swarm: ModuleType) -> None:
+        with timing.tick("proof"), timing.step("control service"):
+            refused()
+
+    run_passes(monkeypatch, tmp_path, [None])
+    assert controller._passes(STORE, None, PROOF, True, redis_grace.Outage(30, Clock())) == 0
+    monkeypatch.setattr(controller, "_pass", run)
+    assert controller._passes(STORE, None, PROOF, True, redis_grace.Outage(30, Clock())) == 1
+
+    good, failed = (json.loads(line) for line in capsys.readouterr().out.splitlines())
+    assert good == {"event": "controller_pass_end", "pass": 1, "outcome": "ok"}
+    assert (failed["outcome"], failed["step"]) == ("redis_grace", "control service")
+    assert failed["call"].startswith("tests/swarm/test_controller_pass_end.py:")
+    assert failed["call"].endswith(" refused")
 
 
 class Stdout:

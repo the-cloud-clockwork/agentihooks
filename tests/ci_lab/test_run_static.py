@@ -183,6 +183,35 @@ def test_the_registered_semgrep_check_fails_once_a_step_reads_no_switched_off_ve
     assert lab_semgrep_offline.kept() is passes
 
 
+@pytest.mark.feature("lab-static-semgrep-offline")
+@pytest.mark.parametrize(
+    ("earlier", "variable", "passes"),
+    [
+        ((), None, True),
+        (("lab-broken-batch-is-red", "lab-count-base-packages"), None, True),
+        (("lab-broken-batch-is-red", "lab-count-base-packages"), "ANOTHER_NAME", False),
+    ],
+    ids=["alone", "after-others", "missing-after-others"],
+)
+def test_the_registered_semgrep_check_answers_the_same_after_other_lab_checks_in_a_session_process(
+    tmp_path: Path, earlier: tuple[str, ...], variable: str | None, passes: bool
+) -> None:
+    code = (
+        "import importlib, shutil\n"
+        "found = shutil.which\n"
+        "shutil.which = lambda name, *args, **asked: None if name == 'bwrap' else found(name, *args, **asked)\n"
+        "from scripts.swarm import fresh_proof\n"
+        f"for name in {earlier!r}:\n"
+        "    fresh_proof.CHECKS[name]()\n"
+        f"if {variable!r}:\n"
+        f"    importlib.import_module('scripts.ci_lab.run_static').SEMGREP_VERSION_CHECK = {variable!r}\n"
+        "print(fresh_proof.CHECKS['lab-semgrep-offline']())\n"
+    )
+    env = {**os.environ, "HOME": str(tmp_path), "AGENTIHOOKS_HOME": str(tmp_path)}
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert done.stdout.splitlines()[-1:] == [str(passes)], done.stderr
+
+
 @pytest.mark.feature("lab-static-step-tools")
 def test_ruff_passes_on_a_head_tree_that_refuses_writes(tmp_path: Path, settings: run_static.Settings) -> None:
     head, base, grader = _folders(tmp_path)

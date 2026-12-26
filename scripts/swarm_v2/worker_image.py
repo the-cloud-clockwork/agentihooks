@@ -63,50 +63,75 @@ DOWNLOAD_ATTEMPTS = 40
 ATTEMPT_SECONDS = 120
 FETCH_SECONDS = 900
 COPY_TIMEOUT = 30
+COPY_ATTEMPTS = 3
 
 
-def read_body(name: str, source: str | urllib.request.Request, timeout: int, deadline: float) -> bytes:
+def read_body(name: str, source: str | urllib.request.Request, timeout: int, deadline: float, held: bytearray) -> None:
     with urllib.request.urlopen(source, timeout=timeout) as response:
-        chunks: list[bytes] = []
+        if getattr(response, "status", None) != 206:
+            held.clear()
         while chunk := response.read1():
-            chunks.append(chunk)
-            if time.monotonic() > deadline:
+            held.extend(chunk)
+            if time.monotonic() > deadline and getattr(response, "length", None) != 0:
                 raise TimeoutError(f"download attempt passed its deadline: {name}")
-        return b"".join(chunks)
+        if left := getattr(response, "length", None):
+            raise http.client.IncompleteRead(b"", left)
 
 
-def print_download(name: str, host: str, payload: bytes, started: float) -> None:
-    print(f"{name}: {len(payload)} bytes from {host} in {time.monotonic() - started:.1f} seconds", flush=True)
+def rest_of(url: str, held: bytearray) -> urllib.request.Request:
+    return urllib.request.Request(url, headers={"Range": f"bytes={len(held)}-"} if held else {})
 
 
-def fetch_copy(name: str, artifact: dict[str, str], give_up: float) -> bytes | None:
+def is_locked(held: bytearray, artifact: dict[str, str]) -> bool:
+    return hashlib.sha256(held).hexdigest() == artifact["sha256"]
+
+
+def print_download(name: str, host: str, held: bytearray, started: float) -> None:
+    print(f"{name}: {len(held)} bytes from {host} in {time.monotonic() - started:.1f} seconds", flush=True)
+
+
+def fetch_copy(name: str, artifact: dict[str, str], give_up: float, held: bytearray) -> bool:
     host, _, repository = artifact["copy"].partition("/")
     started = time.monotonic()
-    deadline = min(started + ATTEMPT_SECONDS, give_up)
-    try:
-        grant = read_body(name, f"https://{host}/token?scope=repository:{repository}:pull", COPY_TIMEOUT, deadline)
-        blob = urllib.request.Request(f"https://{host}/v2/{repository}/blobs/sha256:{artifact['sha256']}")
-        blob.add_unredirected_header("Authorization", f"Bearer {json.loads(grant)['token']}")
-        payload = read_body(name, blob, COPY_TIMEOUT, deadline)
-        if hashlib.sha256(payload).hexdigest() != artifact["sha256"]:
-            raise ValueError("checksum mismatch")
-    except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
-        spent = time.monotonic() - started
-        print(f"{name}: no copy from {host} after {spent:.1f} seconds, using the public address: {error}", flush=True)
-        return None
-    print_download(name, host, payload, started)
-    return payload
+    for attempt in range(COPY_ATTEMPTS):
+        before = len(held)
+        deadline = min(time.monotonic() + ATTEMPT_SECONDS, give_up)
+        try:
+            grant = bytearray()
+            read_body(name, f"https://{host}/token?scope=repository:{repository}:pull", COPY_TIMEOUT, deadline, grant)
+            blob = rest_of(f"https://{host}/v2/{repository}/blobs/sha256:{artifact['sha256']}", held)
+            blob.add_unredirected_header("Authorization", f"Bearer {json.loads(grant)['token']}")
+            read_body(name, blob, COPY_TIMEOUT, deadline, held)
+            if not is_locked(held, artifact):
+                held.clear()
+                raise ValueError("checksum mismatch")
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+            if len(held) > before and attempt < COPY_ATTEMPTS - 1:
+                continue
+            spent = time.monotonic() - started
+            print(
+                f"{name}: no copy from {host} after {spent:.1f} seconds, {len(held)} bytes held,"
+                f" using the public address: {error}",
+                flush=True,
+            )
+            return False
+        print_download(name, host, held, started)
+        return True
+    return False
 
 
-def fetch_public(name: str, artifact: dict[str, str], give_up: float) -> bytes:
+def fetch_public(name: str, artifact: dict[str, str], give_up: float, held: bytearray) -> None:
     started = time.monotonic()
     for attempt in range(DOWNLOAD_ATTEMPTS):
+        went_on = bool(held)
+        source = rest_of(artifact["url"], held) if held else artifact["url"]
         try:
-            payload = read_body(name, artifact["url"], 120, min(time.monotonic() + ATTEMPT_SECONDS, give_up))
-            break
+            read_body(name, source, 120, min(time.monotonic() + ATTEMPT_SECONDS, give_up), held)
         except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead, ConnectionResetError) as error:
             if isinstance(error, urllib.error.HTTPError):
-                transient = 500 <= error.code < 600
+                transient = 500 <= error.code < 600 or (went_on and error.code == 416)
+                if error.code == 416:
+                    held.clear()
             elif isinstance(error, urllib.error.URLError):
                 transient = isinstance(error.reason, (TimeoutError, ConnectionResetError))
             else:
@@ -115,10 +140,14 @@ def fetch_public(name: str, artifact: dict[str, str], give_up: float) -> bytes:
             if not transient or attempt == DOWNLOAD_ATTEMPTS - 1 or time.monotonic() + delay > give_up:
                 raise
             time.sleep(delay)
-    if hashlib.sha256(payload).hexdigest() != artifact["sha256"]:
-        raise ValueError(f"artifact checksum mismatch: {name}")
-    print_download(name, urllib.parse.urlsplit(artifact["url"]).netloc, payload, started)
-    return payload
+            continue
+        if is_locked(held, artifact):
+            print_download(name, urllib.parse.urlsplit(artifact["url"]).netloc, held, started)
+            return
+        held.clear()
+        if not went_on:
+            break
+    raise ValueError(f"artifact checksum mismatch: {name}")
 
 
 def fetch(name: str, artifact: dict[str, str], cache: Path | None) -> bytes:
@@ -128,8 +157,10 @@ def fetch(name: str, artifact: dict[str, str], cache: Path | None) -> bytes:
         if hashlib.sha256(payload).hexdigest() == artifact["sha256"]:
             return payload
     give_up = time.monotonic() + FETCH_SECONDS
-    copied = fetch_copy(name, artifact, give_up) if "copy" in artifact else None
-    payload = fetch_public(name, artifact, give_up) if copied is None else copied
+    held = bytearray()
+    if "copy" not in artifact or not fetch_copy(name, artifact, give_up, held):
+        fetch_public(name, artifact, give_up, held)
+    payload = bytes(held)
     if cached:
         cached.write_bytes(payload)
     return payload

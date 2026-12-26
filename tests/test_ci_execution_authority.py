@@ -251,7 +251,8 @@ def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> 
 
 @pytest.mark.feature("protected-execution-named-secrets")
 def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
-    pools = sorted({*ci_runner_trust.CLASS_POOLS.values(), *ci_runner_trust.QUEUE_POOLS.values()})
+    pools = sorted(set(ci_runner_trust.CLASS_POOLS.values()))
+    assert "anton-oss-queue" not in pools
     assert list(authority.ADMITTED_POOLS) == pools
     assert ci_runner_trust.HOSTED not in authority.ADMITTED_POOLS
     listed = re.fullmatch(r"contains\(fromJSON\('(.*)'\), needs\.admission\.outputs\.runner\)", authority.TRUSTED)
@@ -260,6 +261,28 @@ def test_the_trusted_guard_admits_only_home_lab_pools() -> None:
     assert authority.guard("${{ needs.admission.outputs.recipe == 'registry' }}") == (
         "${{ (needs.admission.outputs.recipe == 'registry') && " + authority.TRUSTED + " }}"
     )
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.parametrize(
+    ("pools", "held"),
+    [
+        (["anton-oss", "anton-oss-batch", "anton-oss-light"], True),
+        (["anton-oss", "anton-oss-batch", "anton-oss-light", "anton-oss-queue"], True),
+        (["anton-oss", "anton-oss-batch", "anton-oss-light", "ubuntu-latest"], False),
+        (["anton-oss", "anton-oss-queue"], False),
+        ([], False),
+    ],
+)
+def test_a_secret_job_is_held_only_by_the_announced_or_the_installed_pool_list(pools: list[str], held: bool) -> None:
+    contract = ci_executor.candidate_contract()
+    listed = json.dumps(pools, separators=(",", ":"))
+    trusted = f"contains(fromJSON('{listed}'), needs.admission.outputs.runner)"
+    job = contract["jobs"]["execute_credentials"]
+    job["if"] = job["if"].replace(authority.TRUSTED, trusted)
+    assert trusted in job["if"]
+    problem = "execute_credentials: secret or write authority runs only behind the trusted admission guard"
+    assert authority.contract_problems(contract) == ([] if held else [problem])
 
 
 @pytest.mark.feature("protected-execution-named-secrets")

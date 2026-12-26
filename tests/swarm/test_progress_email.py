@@ -101,7 +101,7 @@ def test_a_second_computer_with_no_folder_raises_the_same_alarm_once(
     for lane, name, seat in (("master", "sw-master-1", FRONT), ("slave", "sw-slave-1", SLAVE)):
         swarm.put_agent(SLUG, AgentRecord(name, lane, lane, pane_id="p", seat=seat, state="working"))
         swarm.seats.occupy(seat, name, 1)
-    folder(move("workstation"), "2026-12-24T19:28:00Z")
+    folder(move("workstation"), "2026-12-24T19:44:40Z")
     email("due")
 
     def alarms(computer: str, clock: str) -> list[str]:
@@ -199,6 +199,58 @@ def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[
     history = json.loads(email("read")[1])["history"]
     assert history["reported_commits"] == ["a1", "b2"] and history["left"] == 3
     assert datetime.now(UTC) - datetime.fromisoformat(history["last_sent"]) < timedelta(minutes=5)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    held = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: held.now))
+    return held
+
+
+def sending_checks(email: Command, clock: SimpleNamespace, first: str, last: str) -> list[str]:
+    """Run the due check at every 13 and 43 between the two times and send on each yes, every answer a little sooner
+    after its check than the one before; the checks that sent."""
+    sent: list[str] = []
+    checks = range(int(at(first)), int(at(last)) + 1, 1800)
+    for left, check in zip(reversed(range(len(checks))), checks):
+        clock.now = check + left
+        if email("due") == (0, "yes"):
+            assert email("lock") == (0, "locked")
+            clock.now += 100
+            assert email("renew") == (0, "locked")
+            assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+            sent.append(datetime.fromtimestamp(check, UTC).strftime("%dT%H:%M"))
+    return sent
+
+
+@pytest.mark.feature("progress-email-keeps-hour")
+def test_four_emails_with_a_check_twice_an_hour_stay_four_hours_apart(
+    move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-24T18:44:40Z")
+    sent = sending_checks(email, clock, "24T19:13", "25T11:13")
+    assert sent == ["24T22:43", "25T02:43", "25T06:43", "25T10:43"]
+
+
+@pytest.mark.feature("progress-email-keeps-hour")
+def test_a_late_email_is_followed_four_hours_after_the_check_that_sent_it(
+    move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-24T18:44:40Z")
+    assert sending_checks(email, clock, "25T01:13", "25T09:43") == ["25T01:13", "25T05:13", "25T09:13"]
+
+
+@pytest.mark.feature("progress-email-keeps-hour")
+@pytest.mark.parametrize("sent", ["24T22:43:00", "24T22:44:40", "24T23:12:59"])
+def test_the_due_time_counts_from_the_last_check_at_or_before_the_send(
+    move: Callable[[str], Path], email: Command, clock: SimpleNamespace, sent: str
+) -> None:
+    folder(move("workstation"), f"2026-12-{sent}Z")
+    clock.now = at("25T02:43") - 1
+    assert (email("due"), email("lock")) == ((0, "no"), (1, "refused"))
+    clock.now += 1
+    assert (email("due"), email("lock")) == ((0, "yes"), (0, "locked"))
 
 
 @pytest.mark.feature("progress-email-state-in-store")

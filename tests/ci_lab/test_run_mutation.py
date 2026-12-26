@@ -462,7 +462,9 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
         batches: Batches,
     ) -> list[dict[str, Any]]:
         assert (root, cache, changes, files, options) == (Path("root"), Path("cache"), {}, ["tests/test_a.py"], OPTIONS)
-        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side, float("inf"))
+        graph = cast(Any, batches.graph)
+        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side, float("inf"), graph)
+        assert (graph.func, graph.keywords) == (run_mutation.KeptInputs, {"folder": Path("cache")})
         return [{"reused": True}, *collect(["tests/test_a.py"])]
 
     monkeypatch.setattr(run_mutation, "collect_cached_stats", cached)

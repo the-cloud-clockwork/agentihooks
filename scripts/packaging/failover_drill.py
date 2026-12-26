@@ -306,7 +306,7 @@ def start_services(name: str, image: str) -> None:
         "nats",
         "--entrypoint",
         "sh",
-        "mirror.gcr.io/library/nats:2.15.1-alpine",
+        "mirror.gcr.io/library/nats:2.15.4-alpine",
         "-c",
         STORES,
     )

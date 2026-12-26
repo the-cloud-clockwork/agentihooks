@@ -1,0 +1,15 @@
+{
+  "id": "progress-email-keeps-hour",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mail-due-from-check",
+  "behaviour": "The next progress email to the operator is due one cadence after the check that sent the last one, the last run of the twice hourly check at or before the send, so emails of a four hour cadence stay four hours apart. An email sent late is followed a full cadence after its own check, and the late alarm and the request for a doc copy count from the check at the due time. A fresh session check, progress-email-keeps-hour, plays four emails and a missed fifth on the installed code.",
+  "seam": "agentihooks progress-email due|lock <repo>, scripts.swarm.progress_email.due_at, scripts.swarm.seat_crons.missed_check and scripts.swarm.seat_crons.copy_check",
+  "tests": [
+    "tests/swarm/test_progress_email.py::test_four_emails_with_a_check_twice_an_hour_stay_four_hours_apart",
+    "tests/swarm/test_progress_email.py::test_a_late_email_is_followed_four_hours_after_the_check_that_sent_it",
+    "tests/swarm/test_progress_email.py::test_the_due_time_counts_from_the_last_check_at_or_before_the_send",
+    "tests/swarm/test_progress_email_hour_check.py::test_the_check_passes_on_the_code_that_keeps_the_hour",
+    "tests/swarm/test_progress_email_hour_check.py::test_the_check_fails_once_the_due_time_counts_from_the_send",
+    "tests/swarm/test_progress_email_hour_check.py::test_the_check_fails_once_the_alarm_names_a_later_check"
+  ]
+}

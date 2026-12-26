@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.ci_lab import rerun_rows
+from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Priority
@@ -197,3 +198,35 @@ def retire(ports: Ports) -> list[str]:
     for item in select(ports):
         ports.engine.client.hset(RETIRING, item.run, json.dumps(asdict(item)))
     return actions + replay(ports)
+
+
+def overtake(ports: Ports) -> list[str]:
+    """End the pending stats and mutant units of a live dev grade once a newer push to dev waits, so the grade closes
+    on its other units and the push starts. A unit a worker runs or another live grade holds stays."""
+    from scripts.ci_lab import scheduler as s
+
+    engine = ports.engine
+    actions: list[str] = []
+    for raw in engine.client.hvals(s.WAITING):
+        held = json.loads(raw)
+        request = held["request"]
+        if held["lane"] != s.DEV or request["tier"] != Priority.PROMOTION:
+            continue
+        run = engine.client.get(f"{s.LANES}{request['repo']}|{s.DEV}|{int(Priority.PROMOTION)}") or ""
+        origin = ports.origins().get(run)
+        if origin is None or origin["ref"] or origin["head"] == request["head"]:
+            continue
+        pending = {
+            job for job in engine.queue.members(origin["head"], "pending") if job.split(":")[1] in s.MUTATION_KINDS
+        }
+        owners = _owners(ports, sorted(engine.client.smembers(s.LIVE) - {run})) if pending else None
+        dropped = set[str]() if owners is None else set(engine.queue.retire(sorted(pending - owners)))
+        state = engine.grade(run) if dropped else None
+        if state is None:
+            continue
+        for slot in state.units.values():
+            if slot.job in dropped:
+                slot.outcome = DROPPED
+        engine.save(state)
+        actions.append(f"ended {len(dropped)} pending mutation units of {run}: {request['head']} waits on dev")
+    return actions

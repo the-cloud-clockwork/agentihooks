@@ -13,6 +13,7 @@ from typing import Any
 from hooks.mcp.doctrine import ALWAYS_LOAD, answer
 
 PIECE = 40_000
+PAGE = 50
 BRIEFED = 3
 BRIEF_LIMIT = 400
 SECTION_LIMIT = 8_000
@@ -65,8 +66,6 @@ async def resource_list(prefix: str = "", page: int = 1) -> str:
         page: which page of fifty to return, the first being 1.
     """
     from fastmcp.server.dependencies import get_context
-
-    from scripts.mcp_serving.limits import PAGE
 
     server = get_context().fastmcp
     rows = [

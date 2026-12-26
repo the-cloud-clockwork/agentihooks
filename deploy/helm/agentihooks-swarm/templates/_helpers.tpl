@@ -95,6 +95,12 @@ true
 {{- end -}}
 {{- end -}}
 
+{{- define "swarm.oldVolumeClaim" -}}
+{{- if and .Values.controller.oldVolumeCheck (not .Values.hiveOnly) (include "swarm.onDefaultStore" .) -}}
+{{- printf "data-%s-redis-0" (include "swarm.fullname" .) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "swarm.storeEnv" -}}
 {{- $values := .root.Values -}}
 {{- $named := include "swarm.store" .root -}}
@@ -110,7 +116,7 @@ true
 {{- $login := "AGENTIHOOKS_BUS_CREDENTIALS" -}}
 {{- $env := $values.controller.env | default dict -}}
 {{- $rows := dict -}}
-{{- if not $named }}{{ $_ := set $rows "AGENTIHOOKS_SWARM_STORE_CREATE" "1" }}{{ end -}}
+{{- if and .opens (not $named) }}{{ $_ := set $rows "AGENTIHOOKS_SWARM_STORE_CREATE" "1" }}{{ end -}}
 {{- if or (not $named) (not $values.envFromSecrets) -}}
 {{- $_ := set $rows "AGENTIHOOKS_BUS" "nats" -}}
 {{- with include "swarm.busUrl" .root }}{{ $_ := set $rows $address . }}{{ end -}}
@@ -211,6 +217,7 @@ true
 {{- define "swarm.env" -}}
 {{- $sets := .sets -}}
 {{- $plain := .plain -}}
+{{- $opens := .opens -}}
 {{- with .root -}}
 - name: AGENTIHOOKS_DEPLOYMENT
   value: {{ .Values.deployment | quote }}
@@ -229,7 +236,7 @@ true
 - name: AGENTIHOOKS_HIVE_WRITE_LEAD
   value: {{ . | quote }}
 {{- end }}
-{{- include "swarm.storeEnv" (dict "root" . "sets" $sets "plain" $plain) }}
+{{- include "swarm.storeEnv" (dict "root" . "sets" $sets "plain" $plain "opens" $opens) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}
   valueFrom:

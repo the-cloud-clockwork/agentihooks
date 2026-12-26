@@ -110,6 +110,119 @@ def test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it() -> 
     assert dep_names.readers(_manifest(), [change], tree) == set(TESTS.values())
 
 
+def _uses(text: str, name: str = "OTHER", **files: str) -> bool:
+    """Whether a file outside the changed one, by its text, counts as a user of a changed name of scripts/limits.py."""
+    old = f"{name} = 4\n"
+    tree = {"scripts/limits.py": old, "tests/test_direct.py": text}
+    tree |= {f"scripts/{file}.py": held for file, held in files.items()}
+    return bool(dep_names.readers(_manifest(), [("scripts/limits.py", old, f"{name} = 40\n")], tree))
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from scripts import limits\n\n\ndef test_direct():\n    run = limits.LIMIT\n    assert run\n",
+        "import subprocess\n\nfrom scripts import limits\n\n\ndef test_direct():\n    subprocess.run(limits.LIMIT)\n",
+        "from scripts import limits\nfrom scripts.table import run\n\n\ndef test_direct():\n    assert run, limits\n",
+        "from scripts import limits, table\n\n\ndef test_direct():\n    assert table.run, limits\n",
+        "import pytest\n\nfrom scripts import limits\n\n\ndef test_direct():\n    assert vars(pytest.Item), limits\n",
+        "from scripts import limits\n\n\ndef test_direct():\n    assert limits, 'a run of the tests'\n",
+    ],
+    ids=["local", "outside", "imported-elsewhere", "other-module", "all-names-of-an-outside-object", "prose"],
+)
+def test_a_word_that_belongs_to_the_file_itself_or_to_another_module_is_no_use_of_a_changed_name(text: str) -> None:
+    assert not _uses(text, "run", table="run = 1\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from scripts.limits import run as go\n\n\ndef test_direct():\n    assert go\n",
+        "def test_direct():\n    from scripts.limits import run\n\n    assert run\n",
+        "from scripts import limits as held\n\n\ndef test_direct():\n    assert held.run\n",
+        "import scripts.limits\n\n\ndef test_direct():\n    assert scripts.limits.run\n",
+        "from scripts import limits\n\n\ndef test_direct():\n    held = limits\n    assert held.run\n",
+        "from scripts import limits\n\n\ndef test_direct(monkeypatch):\n    monkeypatch.setattr(limits, 'run', 1)\n",
+        "def test_direct(monkeypatch):\n    monkeypatch.setattr('scripts.limits.run', 1)\n",
+        "from unittest import mock\n\nfrom scripts import limits\n\n\ndef test_direct():\n    mock.patch.multiple(limits, run=1)\n",
+        "from scripts.table import limits\n\n\ndef test_direct():\n    assert limits.run\n",
+        "from scripts import limits\n\n\ndef test_direct():\n    assert vars(limits)\n",
+        "import inspect\n\nfrom scripts import limits\n\n\ndef test_direct():\n    assert inspect.getmembers(limits)\n",
+        "from scripts.limits import *\n\n\ndef test_direct():\n    assert run\n",
+    ],
+    ids=[
+        "renamed",
+        "inside-a-function",
+        "module-renamed",
+        "whole-path",
+        "unknown-base",
+        "text",
+        "path-in-a-text",
+        "patched-by-keyword",
+        "handed-on",
+        "all-names",
+        "members",
+        "star",
+    ],
+)
+def test_every_way_to_name_a_changed_name_of_another_file_is_a_use(text: str) -> None:
+    assert _uses(text, "run", table="from scripts import limits\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "stands_in",
+    [
+        "from scripts import limits\n\n\ndef __getattr__(name):\n    return getattr(limits, name)\n",
+        "import sys\n\nfrom scripts import limits\n\nsys.modules[__name__] = limits\n",
+    ],
+    ids=["asked-for-names-it-lacks", "replaced-by-another-module"],
+)
+def test_a_module_that_answers_for_another_leads_to_the_changed_name(stands_in: str) -> None:
+    text = "from scripts import front, limits\n\n\ndef test_direct():\n    assert front.run, limits\n"
+    assert _uses(text, "run", front=stands_in)
+
+
+@pytest.fixture
+def visited(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The files the follower looks at, in order."""
+    seen: list[str] = []
+    use = dep_names.Names.use
+
+    def counted(self: dep_names.Names, path: str, words: dict[str, set[str]]) -> None:
+        seen.append(path)
+        use(self, path, words)
+
+    monkeypatch.setattr(dep_names.Names, "use", counted)
+    return seen
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_changed_name_the_top_conftest_uses_reruns_every_test_and_is_followed_no_further(visited: list[str]) -> None:
+    tree = {**TREE, "tests/conftest.py": "from scripts.limits import LIMIT\n"}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert dep_names.readers(_manifest(), [change], tree) == set(TESTS.values())
+    assert {"tests/conftest.py", "scripts/derived.py"} <= set(visited)
+    assert "scripts/user.py" not in visited
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_file_that_uses_names_of_two_changed_files_is_looked_at_once_a_round(visited: list[str]) -> None:
+    both = (
+        "from scripts.limits import OTHER\nfrom scripts.table import READY\n\n\ndef test_direct():\n    OTHER, READY\n"
+    )
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("scripts/limits.py", LIMITS, LIMITS.replace("OTHER = 4", "OTHER = 40")),
+        ("scripts/table.py", TREE["scripts/table.py"], "ROWS = []\nREADY = False\n"),
+    ]
+    tree = {path: text for path, text in TREE.items() if path.startswith("scripts/")}
+    found = dep_names.readers(_manifest(), changed, {**tree, "tests/test_direct.py": both})
+    assert found == {TESTS["direct"]}
+    assert visited.count("tests/test_direct.py") == 2
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 @pytest.mark.parametrize("broken", ["scripts/limits.py", "scripts/derived.py"])
 def test_a_file_that_does_not_parse_runs_every_test(broken: str) -> None:

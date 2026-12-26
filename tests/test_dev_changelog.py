@@ -2,6 +2,7 @@ import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -70,6 +71,86 @@ def test_build_entries_orders_newest_first_strips_titles_and_marks_releases(repo
     assert entries[1].release == "v1.0.0 (2026-12-02)"
     assert entries[2].title == "Do the first thing"
     assert entries[2].release == "v1.0.0 (2026-12-02)"
+
+
+def _git_calls(repo: Path, monkeypatch: pytest.MonkeyPatch) -> int:
+    started: list[object] = []
+    popen = subprocess.Popen
+
+    def counted(command: list[str], *args: Any, **options: Any) -> Any:
+        started.append(command)
+        return popen(command, *args, **options)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(subprocess, "Popen", counted)
+        dc.build_entries(repo, dev_ref="dev", days=365)
+    return len(started)
+
+
+@pytest.mark.feature("dev-log-page")
+def test_the_number_of_git_calls_does_not_grow_with_commits_notes_or_tags(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _commit(repo, "Start", "2026-12-01T09:00:00Z", "a.txt")
+    calls: list[int] = []
+    for number in range(4):
+        noted = _commit(
+            repo, f"Note {number}", f"2026-12-01T1{number}:00:00Z", f"changelog.d/{number}.md", f"- {number}\n"
+        )
+        _promote(repo, noted, f"v1.0.{number}", "2026-12-02T09:00:00Z")
+        calls.append(_git_calls(repo, monkeypatch))
+    assert calls[0] > 0
+    assert calls == [calls[0]] * 4
+
+
+@pytest.mark.feature("dev-log-page")
+def test_a_commit_shows_the_first_note_it_added_and_no_note_it_only_edited(repo: Path) -> None:
+    _git(repo, "config", "log.diffMerges", "first-parent")
+    root = _commit(repo, "Root", "2026-12-01T09:00:00Z", "changelog.d/root.md", "- Root.\n")
+    (repo / "changelog.d" / "b.md").write_text("### Added\n\n- Second by path.\n")
+    _git(repo, "add", "changelog.d/b.md")
+    two = _commit(repo, "Two", "2026-12-01T10:00:00Z", "changelog.d/a.md", "### Fixed\n\n- Größe — first.\n")
+    edited = _commit(repo, "Edit", "2026-12-01T11:00:00Z", "changelog.d/a.md", "### Fixed\n\n- Edited.\n")
+    _git(repo, "mv", "changelog.d/b.md", "changelog.d/c.md")
+    renamed = _commit(repo, "Rename", "2026-12-01T12:00:00Z", "z.txt")
+    _git(repo, "checkout", "-q", "-b", "side")
+    side = _commit(repo, "Side", "2026-12-01T13:00:00Z", "changelog.d/side.md", "- Side.\n")
+    dropped = _commit(repo, "Drop", "2026-12-01T14:00:00Z", "z.txt", "dropped\n")
+    _git(repo, "rm", "-q", "changelog.d/side.md")
+    removed = _commit(repo, "Remove", "2026-12-01T15:00:00Z", "z.txt", "removed\n")
+    _git(repo, "checkout", "-q", "dev")
+    main = _commit(repo, "Main", "2026-12-01T16:00:00Z", "m.txt")
+    when = {"GIT_AUTHOR_DATE": "2026-12-01T17:00:00Z", "GIT_COMMITTER_DATE": "2026-12-01T17:00:00Z"}
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge", "side", env={**os.environ, **when})
+    merge = _git(repo, "rev-parse", "HEAD")
+
+    notes = {entry.sha: entry.fragment for entry in dc.build_entries(repo, dev_ref="dev", days=365)}
+
+    assert notes == {
+        root: None,
+        two: dc.Fragment("Fixed", "- Größe — first."),
+        edited: None,
+        renamed: dc.Fragment("Added", "- Second by path."),
+        side: dc.Fragment("", "- Side."),
+        dropped: None,
+        removed: None,
+        main: None,
+        merge: None,
+    }
+
+
+@pytest.mark.feature("dev-log-page")
+def test_an_annotated_tag_is_read_through_its_commit_and_other_tags_are_left_out(repo: Path) -> None:
+    first = _commit(repo, "First", "2026-12-01T10:00:00Z", "a.txt")
+    second = _commit(repo, "Second", "2026-12-01T11:00:00Z", "b.txt")
+    _promote(repo, first, "promoted", "2026-12-03T09:00:00Z")
+    _git(repo, "tag", "-a", "-m", "Release notes", "v1.0.0", "promoted")
+    _git(repo, "update-ref", "refs/tags/v0.9.0", second)
+    _promote(repo, second, "v2.0.0-rc1", "2026-12-04T09:00:00Z")
+
+    released = {entry.sha: entry.release for entry in dc.build_entries(repo, dev_ref="dev", days=365)}
+
+    assert released == {first: "v1.0.0 (2026-12-03)", second: None}
 
 
 def _entry(when: str, title: str, fragment: dc.Fragment | None = None, release: str | None = None) -> dc.Entry:

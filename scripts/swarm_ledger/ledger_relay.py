@@ -16,6 +16,7 @@ ITEM_RE = re.compile(r"^((phases|questions|followups|tasks|notes)/[^/]+|notes)$"
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
 OPS = ("relay",)
 RELAYED_FROM = "master pane"
+MARKS = ("relayed_by", "relayed_from", "quote")
 MAX_TEXT = 20000
 
 
@@ -30,6 +31,12 @@ def check(op):
         raise ValueError(f"relay needs text up to {MAX_TEXT} characters")
     if not isinstance(op.get("quote"), str) or not op["quote"].strip():
         raise ValueError("relay needs quote, the operator's words")
+
+
+def refuse_marks(op: dict[str, Any]) -> None:
+    """Refuse a thread op its writer sent with the marks of a relay, which only a verified relay stores."""
+    if not op.keys().isdisjoint(MARKS):
+        raise ValueError(f"only a relay carries {', '.join(MARKS)}")
 
 
 def watched_masters(by: str) -> list[str]:

@@ -35,7 +35,7 @@ values=(
   --set workers.credentialSecret.name=kind-hive-drain-join --set workers.credentialSecret.key=credential
 )
 
-in_store() { kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_BUS_URL="$bus_url" python -c "$1"; }
+in_store() { kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_SWARM_STORE_CREATE=1 AGENTIHOOKS_BUS_URL="$bus_url" python -c "$1"; }
 stored() { in_store "from scripts.swarm.store import connect; print(connect().redis.get('$1') or '')"; }
 holder() { kubectl get lease "$lease" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || true; }
 rollout_objects() {
@@ -92,7 +92,7 @@ yaml.safe_dump_all(docs, sys.stdout)
 
 printf 'kind-hive-drain-member' | kubectl create secret generic kind-hive-drain-join --from-file=credential=/dev/stdin
 kubectl create configmap kind-hive-drain-agent --from-file="$chart/ci/hive-drain-agent.sh"
-kubectl run "$bus" --image=mirror.gcr.io/library/nats:2.15.1-alpine --port=4222 --expose -- -js
+kubectl run "$bus" --image=mirror.gcr.io/library/nats:2.15.4-alpine --port=4222 --expose -- -js
 kubectl wait --for=condition=Ready "pod/$bus" --timeout 2m
 in_store "from scripts.swarm.store import SwarmConfig, connect; connect().create(SwarmConfig('$slug', '/data', 0, 0, state='stopped'))"
 rollout_objects rbac | kubectl apply -f -

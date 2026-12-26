@@ -9,9 +9,9 @@ cleanup() {
   docker network rm "$name" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.4-alpine
 docker network create "$name" >/dev/null
-docker run -d --name "$name-nats" --network "$name" mirror.gcr.io/library/nats:2.15.1-alpine -js >/dev/null
+docker run -d --name "$name-nats" --network "$name" mirror.gcr.io/library/nats:2.15.4-alpine -js >/dev/null
 timeout 60 bash -c "until docker logs '$name-nats' 2>&1 | grep -q 'Listening for client connections on'; do sleep 1; done"
 docker run --rm -i --network "$name" --entrypoint python \
   -e AGENTIHOOKS_SWARM_STORE=records \

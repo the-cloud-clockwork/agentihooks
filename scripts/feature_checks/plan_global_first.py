@@ -1,5 +1,5 @@
-"""Live check that the installed test planner ends on a changed global file before it downloads the record of the
-earlier run, and asks for that record on any other change. It runs git on a folder it makes itself and plays GitHub's
+"""Live check that the installed test planner ends on a changed global file or conftest.py before it downloads the
+record of the earlier run, and asks for that record on any other change. It runs git on a folder it makes itself and plays GitHub's
 part, so it needs no network."""
 
 import io
@@ -79,10 +79,11 @@ def _planned(folder: Path, path: str) -> tuple[str, int]:
 
 
 def kept() -> bool:
-    """Whether a changed global file ends the plan with no record asked for, and a changed document asks for one."""
+    """Whether a changed global file and a changed conftest.py end the plan with no record asked for, and a changed
+    document asks for one."""
     environ = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     environ.pop("DEP_RECORDS", None)
     with TemporaryDirectory() as made, patch.dict(os.environ, environ, clear=True):
-        ended = _planned(Path(made) / "global", "pyproject.toml")
+        ended = [_planned(Path(made) / path, path) for path in ("pyproject.toml", "tests/conftest.py")]
         read = _planned(Path(made) / "other", "docs/a.md")
-    return ended == (f"reused=0\nrun={RUN}\ncommit=base\n", 0) and read == ("reused=0\nrun=\ncommit=\n", 1)
+    return ended == [(f"reused=0\nrun={RUN}\ncommit=base\n", 0)] * 2 and read == ("reused=0\nrun=\ncommit=\n", 1)

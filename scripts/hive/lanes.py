@@ -20,6 +20,7 @@ from scripts.hive import (
     account_slots,
     admission,
     execution_stop,
+    lane_places,
     nats_grant,
     placement,
     pod_identity,
@@ -190,6 +191,10 @@ class HiveCount:
             self._agents.pop(slug, None)
         return swarm_room(self.store, slug, launching, self.agents)
 
+    def places(self, slug: str, lane: str) -> lane_places.Places:
+        """The places of the swarm's lane, counted as the hub claim counts them."""
+        return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms())
+
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
         """The slots the hive has left, None with no max agents. The root hive leaves the slots the hub keeps for the
         tasks only it takes to those, and any hive leaves its last ones to the experts the hub holds them for."""
@@ -254,6 +259,7 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
                     swarm_room=partial(committed.count.swarm_room, slug),
                     alone=partial(pod_owner.alone, getattr(store, "redis", None), hive),
                     slots_left=committed.count.left,
+                    places=partial(committed.count.places, slug, lane) if lane_places.HOLDS else None,
                 )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)

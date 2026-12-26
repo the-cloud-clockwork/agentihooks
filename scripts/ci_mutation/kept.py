@@ -9,6 +9,7 @@ import ast
 import hashlib
 import io
 import json
+import math
 import platform
 import subprocess
 import tokenize
@@ -36,6 +37,7 @@ EXACT = "exact-"
 RECORDS_READ = 5
 CANDIDATES = 20
 SETTLED = frozenset({"killed", "survived", "no tests"})
+TIMES = ("seconds", "planned")
 GRADERS = tuple(f"scripts/ci_mutation/{name}.py" for name in ("runner", "selection", "report", "identity"))
 INPUTS = (
     "pyproject.toml",
@@ -262,11 +264,12 @@ def numbered(root: Path, wanted: Mapping[str, str], rows: Mapping[str, list[Row]
 
 def valid(entry: Any) -> bool:
     """Tell whether a stored entry holds nothing but settled rows in the form the grader reads."""
-    return all(
+    return isinstance(entry["path"], str) and all(
         isinstance(row["name"], str)
         and isinstance(row["fingerprint"], str)
         and row["status"] in SETTLED
         and all(type(line) is int for line in row["lines"])
+        and all(type(row[name]) in (int, float) and 0 <= row[name] < math.inf for name in TIMES if name in row)
         for row in entry["rows"]
     )
 
@@ -295,21 +298,28 @@ def records(repository: str) -> Iterator[bytes]:
             yield _api(f"{actions}/artifacts/{item['id']}/zip")
 
 
-def load(repository: str, wanted: Mapping[str, str]) -> dict[str, list[Row]]:
-    """Return the kept rows of each file whose key a record of an earlier gate holds. A record that cannot be read
-    keeps nothing, and neither does a store that cannot be reached."""
+def load(
+    repository: str, wanted: Mapping[str, str], earlier: dict[str, list[Row]] | None = None
+) -> dict[str, list[Row]]:
+    """Return the kept rows of each file whose key a record of an earlier gate holds, and add to earlier the newest
+    rows of every path under any key. A record that cannot be read keeps nothing, and neither does a store that cannot
+    be reached."""
     store: dict[str, list[Row]] = {}
+    found: dict[str, list[Row]] = {}
     try:
         for data in records(repository):
-            merge_record(store, data)
+            merge_record(store, data, found)
     except UNREADABLE as error:
         print(f"::warning title=Kept mutation results::The store cannot be read: {type(error).__name__}: {error}")
         return {}
+    if earlier is not None:
+        earlier.update(found)
     return {path: store[key] for path, key in wanted.items() if key in store}
 
 
-def merge_record(store: dict[str, list[Row]], data: bytes) -> None:
-    """Add the entries of one record under keys the store does not hold yet, or none of them when one is malformed."""
+def merge_record(store: dict[str, list[Row]], data: bytes, earlier: dict[str, list[Row]] | None = None) -> None:
+    """Add the entries of one record under keys the store does not hold yet, and under paths earlier does not, or none
+    of them when one is malformed."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             found: dict[str, Any] = json.loads(archive.read(RECORD))
@@ -320,6 +330,8 @@ def merge_record(store: dict[str, list[Row]], data: bytes) -> None:
         return
     for key, entry in found.items():
         store.setdefault(key, entry["rows"])
+        if earlier is not None:
+            earlier.setdefault(entry["path"], entry["rows"])
 
 
 class Prices(Mapping[str, float]):

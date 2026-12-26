@@ -95,7 +95,9 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.scheduler.test_holder_check import dispatched
+    from tests.swarm.test_chart_old_volume import ASKS
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
+    from tests.swarm.test_chart_store_every_part import told_everywhere
     from tests.swarm.test_fresh_checks import (
         RUNNER_TABLE,
         progress_email_bundle,
@@ -165,14 +167,18 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
-    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
+    chart = published_chart(plain=told_everywhere(ASKS))
+    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: chart(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
         monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
-        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
+        lambda: [
+            {"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."},
+            {"id": "bundle-setup", "type": "section", "section": "ANTON-PLATFORM-SETUP#preamble", "message": "Setup."},
+        ],
     )
 
 
@@ -598,15 +604,15 @@ def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
     monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
     fresh_proof.require(store, "s", fix())
     fresh_proof.require(store, "s", fix(id="t2"))
-    written, refused = store.hset, list[str]()
+    written, refused = store.run_step, list[str]()
 
-    def hset(key: str, *args: Any, **fields: Any) -> Any:
-        if key == fresh_proof.BUILDS:
-            refused.append(key)
+    def run_step(body: Any, script: Any) -> Any:
+        if fresh_proof.BUILDS in script.keys:
+            refused.append(fresh_proof.BUILDS)
             raise NotPermitted("no")
-        return written(key, *args, **fields)
+        return written(body, script)
 
-    monkeypatch.setattr(store, "hset", hset)
+    monkeypatch.setattr(store, "run_step", run_step)
     assert len(fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)) == 2
     assert store.hlen(fresh_proof.RECEIPTS) == 2
     assert refused

@@ -1354,6 +1354,14 @@
    "c7b5ab3701d99c96"
   ]
  },
+ "tests/test_credential_guard.py::test_environment_listing_gaps": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 37,
+  "texts": [
+   "293f3e8cf771004c"
+  ]
+ },
  "tests/test_credential_guard.py::test_get_secret_refusal_offers_the_key_listing_and_not_describe": {
   "assertions": 1,
   "calls": 2,

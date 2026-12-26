@@ -2,7 +2,7 @@
   "id": "slave-successor-transfer",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-successor-transfer",
-  "behaviour": "The slave seats step attaches the pending handoff transfer of the slave seat to the slave it places and carries it on the spawn task so the prompt names the confirm handoff command; a spawn refused for capacity reports a wait whose launch error is redacted, hands the transfer back to the next placement and records no relaunch failure, a broken launch records the failed binding with its redacted error and a retry the next placement takes, and a failure after the slave spawned hands the transfer back without a retry, so the placed successor's confirm handoff is accepted.",
+  "behaviour": "The slave seats step attaches the pending handoff transfer of the slave seat to the slave it places and carries it on the spawn task so the prompt names the confirm handoff command; a spawn refused for capacity reports a wait whose launch error is redacted, hands the transfer back to the next placement and records no relaunch failure, a broken launch records the failed binding with its redacted error and a retry the next placement takes, and a failure after the slave spawned, which says nothing about that session, keeps the record and its transfer for the retry instead of dropping a session that may still be running, so the placed successor's confirm handoff is accepted.",
   "seam": "scripts.swarm_v2.slave_seats._place, scripts.swarm.seat_spawn.SeatFailed, scripts.handoff.transfers.attach, scripts.handoff.transfers.detach, scripts.handoff.transfers.failed, scripts.handoff.transfers.confirm",
   "tests": [
     "tests/tick/steps/test_slave_seats_direct.py::test_a_placed_slave_successor_confirms_the_handoff_its_predecessor_left",
@@ -11,7 +11,7 @@
     "tests/tick/steps/test_slave_seats_direct.py::test_a_broken_slave_launch_fails_its_transfer_and_the_next_placement_takes_the_retry",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_hands_its_transfer_to_the_next_placement",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_reports_a_wait_and_not_a_failure",
-    "tests/tick/steps/test_slave_seats_direct.py::test_a_failure_after_the_slave_spawned_hands_its_transfer_back_without_a_retry",
+    "tests/tick/steps/test_slave_seats_direct.py::test_a_failure_after_the_slave_spawned_is_kept_with_its_transfer_for_the_retry",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_seat_failure_that_names_no_spawn_fails_the_slave_transfer",
     "tests/tick/steps/test_slave_seats_direct.py::test_a_capacity_refused_slave_spawn_redacts_its_launch_error_in_the_wait_line"
   ]

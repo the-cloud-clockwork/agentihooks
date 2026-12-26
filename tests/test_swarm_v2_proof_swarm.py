@@ -349,6 +349,39 @@ def test_a_failing_ledger_route_is_a_swarm_error(store, fail):
     assert str(refused.value) == f"the proof ledger route failed: {fail}"
 
 
+@pytest.mark.feature("stop-order-ends-hub-and-controller")
+@pytest.mark.parametrize("code", [(0,), (143,), ()], ids=["zero", "number", "none"])
+def test_a_stop_order_during_the_start_check_leaves_it_as_the_same_exit(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, code: tuple[int, ...]
+) -> None:
+    from scripts.swarm import controller
+    from scripts.swarm_ledger import proof_ledger
+
+    order = SystemExit(*code)
+    monkeypatch.setattr(proof_ledger, "state", Ledger(fail=order).state)
+    environ = {**ENV, "AGENTIHOOKS_DEPLOYMENT": "distributed", "AGENTIHOOKS_CONTROL_SWARM": SLUG}
+    with pytest.raises(SystemExit) as raised:
+        controller._check_proofs(environ, store, proof_swarm)  # pyright: ignore[reportPrivateUsage]
+    assert raised.value is order
+
+
+@pytest.mark.feature("stop-order-ends-hub-and-controller")
+@pytest.mark.parametrize("fail", [SystemExit("server refused: 403 nope"), ConnectionRefusedError("refused")])
+def test_a_ledger_that_is_down_never_ends_the_start_check(
+    store: RedisStore,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fail: SystemExit | ConnectionRefusedError,
+) -> None:
+    from scripts.swarm import controller
+    from scripts.swarm_ledger import proof_ledger
+
+    monkeypatch.setattr(proof_ledger, "state", Ledger(fail=fail).state)
+    environ = {**ENV, "AGENTIHOOKS_DEPLOYMENT": "distributed", "AGENTIHOOKS_CONTROL_SWARM": SLUG}
+    controller._check_proofs(environ, store, proof_swarm)  # pyright: ignore[reportPrivateUsage]
+    assert f"the proof ledger route failed: {fail}\n" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(("deployment", "called"), [("distributed", True), ("local", False)])
 def test_a_pass_runs_only_against_a_hosted_ledger_and_prints_each_line(store, monkeypatch, capsys, deployment, called):
     from scripts.swarm_ledger import proof_ledger
