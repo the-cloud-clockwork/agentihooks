@@ -134,3 +134,25 @@ def test_a_read_only_read_of_every_ledger_assembles_them_after_its_transaction(
         "second": {"title": "Second"},
     }
     assert seen == [False, False]
+
+
+@pytest.mark.feature("ledger-read-commits-before-assembly")
+def test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import ledger_reads_commit_first
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["ledger-reads-commit-first"] is ledger_reads_commit_first.ended
+    assert ledger_reads_commit_first.ended()
+    fetched = sqlite.fetched
+
+    def early(connection: sqlite3.Connection, slug: str, keys: tuple[list[Any], ...]) -> Any:
+        rows, events = fetched(connection, slug, keys)
+        sqlite.assemble(rows)
+        return rows, events
+
+    with monkeypatch.context() as inside:
+        inside.setattr(sqlite, "fetched", early)
+        assert not ledger_reads_commit_first.ended()
+    with monkeypatch.context() as absent:
+        absent.setattr(sqlite, "read_ledger", lambda folder, slug, *keys: None)
+        assert not ledger_reads_commit_first.ended()
