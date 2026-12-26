@@ -18,7 +18,7 @@ from scripts.swarm_v2 import lease_file, stand_in
 from tests.swarm.test_master_hive_failover import NOW, hive, seated
 from tests.swarm.test_tick import store  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("front-door-lease")]
+pytestmark = pytest.mark.unit
 
 MAIL = "mcp__gateway-tools__notifications-send_email"
 SECOND = stand_in.Candidate("master-2@sw", "spare")
@@ -69,6 +69,7 @@ def bash(command: str) -> str | None:
     return swarm_gates.pretool("Bash", {"command": command}, "s1")
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_mail_passes_at_239_seconds_and_is_refused_at_240_with_the_store_unreachable(rig: SimpleNamespace) -> None:
     rig.now[0] += LASTS - 1
     assert mail() is None
@@ -88,6 +89,7 @@ def test_the_mail_passes_at_239_seconds_and_is_refused_at_240_with_the_store_unr
         "agentihooks api --slug=sw --as master@1 say 'on it'",
     ],
 )
+@pytest.mark.feature("front-door-lease")
 def test_the_front_door_commands_stop_with_the_lease(rig: SimpleNamespace, command: str) -> None:
     assert bash(command) is None
     rig.now[0] += LASTS
@@ -108,16 +110,19 @@ def test_the_front_door_commands_stop_with_the_lease(rig: SimpleNamespace, comma
         "agentihooks",
     ],
 )
+@pytest.mark.feature("front-door-lease")
 def test_every_other_command_passes_without_a_lease(rig: SimpleNamespace, command: str) -> None:
     rig.now[0] += LASTS
     assert bash(command) is None
 
 
+@pytest.mark.feature("front-door-lease")
 def test_another_mail_free_tool_passes_without_a_lease(rig: SimpleNamespace) -> None:
     rig.now[0] += LASTS
     assert swarm_gates.pretool("mcp__gateway-tools__github-get_me", {}, "s1") is None
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_slave_stops_with_its_master_and_master_two_does_not(rig: SimpleNamespace) -> None:
     rig.now[0] += LASTS
     rig.act_as(rig.slave)
@@ -126,6 +131,7 @@ def test_the_slave_stops_with_its_master_and_master_two_does_not(rig: SimpleName
     assert mail() is None
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_stopped_hive_service_beside_a_live_session_stops_the_duties_until_it_beats_again(
     rig: SimpleNamespace,
 ) -> None:
@@ -139,6 +145,7 @@ def test_a_stopped_hive_service_beside_a_live_session_stops_the_duties_until_it_
     assert mail() is None
 
 
+@pytest.mark.feature("front-door-lease")
 def test_another_acting_seat_is_named_and_the_front_door_acts_again_once_it_closed(rig: SimpleNamespace) -> None:
     redis = rig.store.redis
     stand_in.open_record(redis, "sw", 0, SECOND, "root", "root is silent", NOW)
@@ -150,12 +157,14 @@ def test_another_acting_seat_is_named_and_the_front_door_acts_again_once_it_clos
     assert mail() is None
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_lease_of_an_earlier_boot_has_run_out(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lease_file, "boot", lambda: "next boot")
     rig.now[0] = 5.0
     assert mail()
 
 
+@pytest.mark.feature("front-door-lease")
 def test_with_no_file_the_record_decides(rig: SimpleNamespace) -> None:
     lease_file.path("sw").unlink()
     rig.reach(True)
@@ -165,12 +174,14 @@ def test_with_no_file_the_record_decides(rig: SimpleNamespace) -> None:
     assert refused and SECOND.seat in refused
 
 
+@pytest.mark.feature("front-door-lease")
 def test_with_no_file_and_no_store_the_call_passes_and_the_log_says_so(rig: SimpleNamespace) -> None:
     lease_file.path("sw").unlink()
     assert mail() is None
     assert [(row["gate"], row["kind"]) for row in log.recent("sw")] == [("front-lease", "fail-open")]
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_master_seated_by_hand_stops_too(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("SWARM", "AGENT_NAME", "SWARM_LANE", "SWARM_TASK"):
         monkeypatch.delenv(f"AGENTIHOOKS_{name}")
@@ -180,6 +191,7 @@ def test_a_master_seated_by_hand_stops_too(rig: SimpleNamespace, monkeypatch: py
     assert mail()
 
 
+@pytest.mark.feature("front-door-lease")
 def test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,6 +203,7 @@ def test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log(
     assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("front-lease", "observe", rig.front.name, MAIL)
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_gate_ships_in_log_mode() -> None:
     assert entry.HOST_GATES["front-lease"].default_mode == "observe"
 
@@ -202,6 +215,7 @@ def prompt(monkeypatch: pytest.MonkeyPatch, typed: bool) -> list[str]:
     return said
 
 
+@pytest.mark.feature("front-door-lease")
 def test_his_text_passes_and_one_line_tells_the_master_it_does_not_act(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -214,6 +228,7 @@ def test_his_text_passes_and_one_line_tells_the_master_it_does_not_act(
     assert prompt(monkeypatch, True) == []
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_gate_entry_judges_the_same_call(rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
     call = json.dumps({"tool_name": MAIL, "tool_input": {}, "session_id": "s1"})
     assert entry.main(["front-lease"], io.StringIO(call)) == 0
@@ -222,5 +237,6 @@ def test_the_gate_entry_judges_the_same_call(rig: SimpleNamespace, capsys: pytes
     assert "master@sw" in capsys.readouterr().err
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_seats_of_the_pair_are_the_lanes_of_the_front_door() -> None:
     assert (MASTER, SLAVE) == front_lease.PAIR

@@ -13,7 +13,7 @@ from scripts.swarm_v2 import lease_file, stand_in
 from tests.swarm.test_master_hive_failover import NOW, hive, seated
 from tests.swarm.test_tick import store  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("front-door-lease")]
+pytestmark = pytest.mark.unit
 
 RENEW, PUBLISH_HEADROOM = front_beat.renew, daemon.publish_headroom
 SECOND = stand_in.Candidate("master-2@sw", "spare")
@@ -30,6 +30,7 @@ def home(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> S
     return SimpleNamespace(now=now, redis=store.redis, store=store)
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_hive_of_the_front_door_holds_the_lease_in_the_store_and_on_disk(home: SimpleNamespace) -> None:
     seated(home.store, on="root")
     RENEW(home.redis, "root")
@@ -39,6 +40,7 @@ def test_the_hive_of_the_front_door_holds_the_lease_in_the_store_and_on_disk(hom
 
 
 @pytest.mark.parametrize("seat", ["master", "master-2"])
+@pytest.mark.feature("front-door-lease")
 def test_a_hive_that_does_not_run_the_front_door_holds_nothing(home: SimpleNamespace, seat: str) -> None:
     seated(home.store, seat, on="spare" if seat == "master" else "root")
     RENEW(home.redis, "root")
@@ -46,6 +48,7 @@ def test_a_hive_that_does_not_run_the_front_door_holds_nothing(home: SimpleNames
     assert stand_in.leased_by(home.redis, "sw") == ""
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_front_door_on_a_live_sibling_pod_is_that_pods_to_renew(
     home: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,6 +61,7 @@ def test_a_front_door_on_a_live_sibling_pod_is_that_pods_to_renew(
     assert lease_file.read("sw")
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_clock_is_read_before_the_store_is_asked_and_the_file_waits_for_its_answer(
     home: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -75,6 +79,7 @@ def test_the_clock_is_read_before_the_store_is_asked_and_the_file_waits_for_its_
     assert kept and kept.renewed_at == 500.0
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_renewal_the_store_did_not_confirm_leaves_the_file_as_it_was(
     home: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -92,6 +97,7 @@ def test_a_renewal_the_store_did_not_confirm_leaves_the_file_as_it_was(
     assert lease_file.read("sw") == before
 
 
+@pytest.mark.feature("front-door-lease")
 def test_no_lease_is_renewed_while_another_seat_acts_and_the_file_names_it(home: SimpleNamespace) -> None:
     seated(home.store, on="root")
     stand_in.open_record(home.redis, "sw", 0, SECOND, "root", "root is silent", NOW)
@@ -101,6 +107,7 @@ def test_no_lease_is_renewed_while_another_seat_acts_and_the_file_names_it(home:
     assert kept and (kept.acting, kept.epoch) == (SECOND.seat, 1)
 
 
+@pytest.mark.feature("front-door-lease")
 def test_the_margin_outlasts_one_beat_and_the_least_grace_keeps_a_beating_hive_leased() -> None:
     beats = (registry.BEAT_SECONDS, daemon.HEADROOM_SECONDS + daemon.WAKE_SLACK_S)
     assert lease_file.MARGIN_S > max(beats)
@@ -108,6 +115,7 @@ def test_the_margin_outlasts_one_beat_and_the_least_grace_keeps_a_beating_hive_l
 
 
 @pytest.mark.parametrize("failure", [None, StoreGone("gone"), OSError("disk full")])
+@pytest.mark.feature("front-door-lease")
 def test_the_lease_follows_the_heartbeat_and_its_failure_never_stops_the_beat(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: Exception | None
 ) -> None:
@@ -134,6 +142,7 @@ def test_the_lease_follows_the_heartbeat_and_its_failure_never_stops_the_beat(
     assert ("front door lease" in capsys.readouterr().err) is (failure is not None)
 
 
+@pytest.mark.feature("front-door-lease")
 def test_a_beat_that_did_not_reach_the_store_renews_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     stop, renewed = threading.Event(), list[str]()
 
