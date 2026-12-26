@@ -12,6 +12,7 @@ from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 OBSERVED = SimpleNamespace(quota_capacity=lambda *args: {})
 PLAIN = SimpleNamespace(template="")
 DOCTOR = SimpleNamespace(template=priming.TEMPLATE)
+NO_FOCUS: tuple[tuple[str, Any], ...] = (("fix_phase", ""), ("watched", []))
 
 
 def decision(effective, allocation, placeable, configured=None):
@@ -70,20 +71,20 @@ def test_refresh_sends_the_slots_and_the_cached_ci_median(store):
     observe(store)
     ledger = Ledger()
     assert time_left.refresh("sw", store, ledger, OBSERVED, PLAIN, {}) == []
-    assert ledger.sent == [("sw", 2, 4)]
+    assert ledger.sent == [("sw", 2, 4, *NO_FOCUS)]
 
 
 def test_a_runtime_without_a_quota_reader_sends_unobserved_slots(store):
     observe(store)
     ledger = Ledger()
     time_left.refresh("sw", store, ledger, object(), PLAIN, {})
-    assert ledger.sent == [("sw", None, 4)]
+    assert ledger.sent == [("sw", None, 4, *NO_FOCUS)]
 
 
 def test_refresh_without_a_ci_median_or_capacity_sends_none(store):
     ledger = Ledger()
     time_left.refresh("sw", store, ledger, OBSERVED, PLAIN, {})
-    assert ledger.sent == [("sw", None, None)]
+    assert ledger.sent == [("sw", None, None, *NO_FOCUS)]
 
 
 def test_every_tick_sends_even_an_unchanged_estimate(store):
@@ -91,15 +92,18 @@ def test_every_tick_sends_even_an_unchanged_estimate(store):
     ledger = Ledger()
     for _ in range(3):
         assert time_left.refresh("sw", store, ledger, OBSERVED, PLAIN, {}) == []
-    assert ledger.sent == [("sw", 2, 4)] * 3
+    assert ledger.sent == [("sw", 2, 4, *NO_FOCUS)] * 3
 
 
-def test_the_tick_focus_rides_with_the_inputs_only_when_set(store):
+def test_the_tick_focus_rides_with_the_inputs_empty_when_there_is_none(store):
     observe(store)
     ledger = Ledger()
     time_left.refresh("sw", store, ledger, OBSERVED, DOCTOR, {freeze.WATCHED: ["the focus on x"]})
     time_left.refresh("sw", store, ledger, OBSERVED, PLAIN, {})
-    assert ledger.sent == [("sw", 2, 4, ("fix_phase", loop.FIX_PHASE), ("watched", ["the focus on x"])), ("sw", 2, 4)]
+    assert ledger.sent == [
+        ("sw", 2, 4, ("fix_phase", loop.FIX_PHASE), ("watched", ["the focus on x"])),
+        ("sw", 2, 4, *NO_FOCUS),
+    ]
 
 
 @pytest.mark.feature("ledger-pool-liveness")
@@ -115,9 +119,9 @@ def test_a_closed_database_connection_is_a_refused_ledger_write(store: Any) -> N
 
 
 def test_the_focus_reads_the_fix_phase_from_the_template_and_the_watched_focus_from_the_doc():
-    assert time_left.focus(PLAIN, {}) == {}
-    assert time_left.focus(PLAIN, {freeze.WATCHED: ["a"]}) == {"watched": ["a"]}
-    assert time_left.focus(DOCTOR, {"tasks": []}) == {"fix_phase": loop.FIX_PHASE}
+    assert time_left.focus(PLAIN, {}) == {"fix_phase": "", "watched": []}
+    assert time_left.focus(PLAIN, {freeze.WATCHED: ["a"]}) == {"fix_phase": "", "watched": ["a"]}
+    assert time_left.focus(DOCTOR, {"tasks": []}) == {"fix_phase": loop.FIX_PHASE, "watched": []}
 
 
 def test_only_as_many_watched_focus_names_as_the_op_schema_takes_are_sent():
@@ -151,8 +155,10 @@ def test_the_client_carries_the_tick_focus(monkeypatch):
     calls = []
     monkeypatch.setattr(LedgerClient, "_call", lambda self, slug, ops=None: calls.append((slug, ops)))
     LedgerClient().time_left("sw", 3, None, fix_phase="p9", watched=["the focus on x"])
-    [(_, [op])] = calls
+    LedgerClient().time_left("sw", 3, None, fix_phase="", watched=[])
+    [(_, [op]), (_, [cleared])] = calls
     assert (op["fix_phase"], op["watched"]) == ("p9", ["the focus on x"])
+    assert (cleared["fix_phase"], cleared["watched"]) == ("", [])
 
 
 @pytest.mark.feature("ledger-stats-lab")
@@ -163,7 +169,7 @@ def test_refresh_sends_the_lab_reading_once_the_tick_has_read_one(store: Any) ->
     block = {"url": "http://lab:8080", "at": 5, "capacity": {"classes": {}}, "error": "", "error_at": 0}
     store.redis.set(store.key("sw", lab_capacity.KEY), json.dumps(block))
     time_left.refresh("sw", store, ledger, OBSERVED, PLAIN, {})
-    assert ledger.sent == [("sw", 2, 4), ("sw", 2, 4, ("lab", block))]
+    assert ledger.sent == [("sw", 2, 4, *NO_FOCUS), ("sw", 2, 4, ("lab", block), *NO_FOCUS)]
 
 
 def test_the_client_carries_the_lab_reading_only_when_set(monkeypatch: pytest.MonkeyPatch) -> None:

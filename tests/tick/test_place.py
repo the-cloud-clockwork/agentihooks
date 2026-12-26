@@ -20,6 +20,7 @@ from scripts.tick.steps import (
     actions,
     actions_of,
     budgets,
+    hook_domains,
     pass_domains,
     place,
     tasks,
@@ -141,7 +142,11 @@ def test_the_placement_steps_sit_at_their_sites_in_legacy_order() -> None:
         "bottleneck remedy",
     ]
     declared = {
-        step.name: (step.needs, step.reads - pass_domains(*BOXED), step.writes - {actions_of(step.name)})
+        step.name: (
+            step.needs,
+            step.reads - pass_domains(*BOXED) - hook_domains(*BOXED),
+            step.writes - {actions_of(step.name)},
+        )
         for step in place.STEPS
     }
     assert declared["rank pass"] == (frozenset({"drained resume"}), frozenset(), frozenset({tasks.RANK}))
@@ -170,6 +175,17 @@ def test_placement_requires_the_report_steps_its_spawn_step_needs(monkeypatch: p
     runpy.run_module("scripts.tick.steps.place")
     assert required == ["scripts.tick.steps.report"]
     assert {"overrun pass", "quiet pass"} <= budgets.SPAWN_NEEDS
+
+
+@pytest.mark.feature("tick-time-left-survives-a-lost-drained-resume")
+def test_a_lost_drained_resume_orders_the_time_left_step_and_never_drops_it() -> None:
+    from scripts.tick import sites
+
+    edged = registry.site_edges(registry.steps(), sites.TICK_SITES, sites.TICK_HOOK_KEYS, sites.TICK_SHUT_KEYS)
+    step = next(step for step in edged if step.name == "time left")
+    assert "drained resume" in step.needs
+    assert engine._gone((step,), frozenset({"drained resume"})) == frozenset()
+    assert engine._gone((step,), frozenset({"ledger state"})) == {"time left"}
 
 
 def test_the_placement_notices_run_their_calls_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:

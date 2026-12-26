@@ -645,7 +645,7 @@ def test_a_finished_agent_that_will_not_die_stays_registered(store):
 def test_every_tick_sends_the_ledger_its_time_left_inputs(store):
     ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
     sent = []
-    ledger.time_left = lambda slug, slots, ci_minutes: sent.append((slug, slots, ci_minutes))
+    ledger.time_left = lambda slug, slots, ci_minutes, **focus: sent.append((slug, slots, ci_minutes))
     tick("sw", store, ledger, runtime, now_ms=1_000)
     tick("sw", store, ledger, runtime, now_ms=2_000)
     assert sent == [("sw", None, None), ("sw", None, None)]
@@ -669,7 +669,7 @@ def test_the_tick_sends_quota_slots_and_counts_ledger_events_against_its_clock(s
         "placements": {lane: [] for lane in lanes},
     }
     sent = []
-    ledger.time_left = lambda slug, slots, ci_minutes: sent.append((slug, slots, ci_minutes))
+    ledger.time_left = lambda slug, slots, ci_minutes, **focus: sent.append((slug, slots, ci_minutes))
     tick("sw", store, ledger, runtime, now_ms=120_000)
     assert sent == [("sw", 3, None)]
 

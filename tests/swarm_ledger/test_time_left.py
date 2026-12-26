@@ -489,6 +489,16 @@ class TestTimeLeftOp:
         assert ctx.meta["stats_refresh"]["calculation"]["slots"] == 2
         assert "computed 0h 30m" in text
 
+    @pytest.mark.feature("swarm-page-keeps-focus-between-estimates")
+    def test_a_write_without_the_focus_keeps_it_and_drops_an_unsent_lab(self) -> None:
+        focus = {"fix_phase": "p2", "watched": ["the focus on x"]}
+        ctx = self.ctx()
+        ledger_time_left.apply(doc(), {**self.op(), **focus, "lab": {"at": 1}}, ctx)
+        ledger_time_left.apply(doc(), self.op(slots=2), ctx)
+        assert ctx.meta["time_left"]["inputs"] == {"slots": 2, "ci_minutes": 5, **focus}
+        ledger_time_left.apply(doc(), {**self.op(), "watched": []}, ctx)
+        assert ctx.meta["time_left"]["inputs"] == {"slots": 1, "ci_minutes": 5, "fix_phase": "p2", "watched": []}
+
     @pytest.mark.feature("ledger-stats-lab")
     def test_the_op_takes_the_lab_reading_and_the_calculation_carries_its_block(self) -> None:
         from scripts.swarm_ledger.api import schemas
