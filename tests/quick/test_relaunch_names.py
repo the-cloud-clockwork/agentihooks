@@ -127,6 +127,16 @@ def test_a_failed_start_keeps_the_new_name_for_the_retry(host: crew.Host, monkey
 
 
 @pytest.mark.feature("quick-crew-names")
+def test_a_name_asked_for_a_seat_waits_until_a_start_takes_it(host: crew.Host) -> None:
+    assert host.up() == 0
+    registry.ask_name(host.folder, "eng-1", "publisher")
+    seat = _seat(host, "eng-1")
+    assert seat.state == registry.READY and registry.give_name(host.folder, seat) == seat
+    assert registry.take(host.folder, "eng-1", registry.READY, registry.LAUNCHING) is not None
+    assert registry.give_name(host.folder, seat).name == "publisher" == _seat(host, "eng-1").name
+
+
+@pytest.mark.feature("quick-crew-names")
 def test_a_seat_whose_old_session_does_not_end_keeps_the_old_name_that_ends_it(
     host: crew.Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:

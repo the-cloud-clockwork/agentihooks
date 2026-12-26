@@ -29,6 +29,7 @@
     "tests/quick/test_relaunch_names.py::test_a_refused_new_name_ends_and_starts_nothing",
     "tests/quick/test_relaunch_names.py::test_a_seat_may_take_the_name_its_own_session_already_has",
     "tests/quick/test_relaunch_names.py::test_a_new_name_never_goes_with_adopt_nor_to_a_seat_the_crew_lacks",
-    "tests/quick/test_relaunch_names.py::test_a_forced_relaunch_without_a_name_keeps_the_saved_one"
+    "tests/quick/test_relaunch_names.py::test_a_forced_relaunch_without_a_name_keeps_the_saved_one",
+    "tests/quick/test_relaunch_names.py::test_a_name_asked_for_a_seat_waits_until_a_start_takes_it"
   ]
 }
