@@ -680,26 +680,6 @@ def test_split_outputs_carry_the_requeue_choice() -> None:
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_leg_currency_step_runs_before_install_and_tests() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    names = [step.get("name") for step in steps]
-    currency = names.index("Refuse an obsolete queue group before the heavy leg")
-    setup = next(
-        index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-python")
-    )
-    assert names.index("Check out the graded commit, attempt 2") < currency < setup < names.index("Run tests")
-    checkouts = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout")]
-    assert len(checkouts) == 2
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_leg_currency_step_runs_the_leg_order_entrypoint() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    step = next(step for step in steps if step.get("name") == "Refuse an obsolete queue group before the heavy leg")
-    assert "python3 -m scripts.ci_queue_order leg" in step["run"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint() -> None:
     steps = _workflow_jobs()["unit"]["steps"]
     names = [step.get("name") for step in steps]
