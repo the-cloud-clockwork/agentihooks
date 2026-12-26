@@ -30,3 +30,28 @@ def every_one_cleared() -> bool:
     with patch.object(ledger_events, "new_events", return_value=[]):
         priority_sweep.priority_pass(Mock(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
     return cleared == ids
+
+
+def goes_past_a_refusal() -> bool:
+    """Whether a sweep whose first clear the ledger refuses still sends the later ones and tells only those cleared."""
+    from scripts.swarm import ledger_client, ledger_events, priority_sweep
+
+    asked: list[str] = []
+
+    class Ledger(ledger_client.LedgerClient):
+        def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+            asked.extend(op["target"] for op in ops or [])
+            if ops and ops[0]["target"] == "0":
+                refused = ledger_client.LedgerRefused("the made up ledger refuses entry 0")
+                refused.rejected = [ops[0]["id"]]
+                raise refused
+            return {}
+
+    ids = [str(n) for n in range(COUNT)]
+    doc: dict[str, Any] = {
+        "tasks": [{"id": n, "done": True} for n in ids],
+        "priorities": [{"id": n, "item": f"tasks/{n}"} for n in ids],
+    }
+    with patch.object(ledger_events, "new_events", return_value=[]):
+        told = priority_sweep.priority_pass(Mock(), "probe", doc, Ledger(), judge=Mock(), github=Mock())
+    return asked == ids and told == [f"cleared the priority on tasks/{n}: its item is done" for n in ids[1:]]

@@ -1555,6 +1555,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "prepush-type-proof": fresh_checks.prepush_type_proof,
     "prepush-untested-module": fresh_checks.prepush_untested_module,
     "priorities-sweep-in-writes": priority_sweep_writes.every_one_cleared,
+    "priorities-sweep-past-refusal": priority_sweep_writes.goes_past_a_refusal,
     "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
     "promotion-close-in-batches": promotion_close_batch.bounded,
     "promotion-fixer-closes-pinned": fixer_pinned.by_a_test_only,
