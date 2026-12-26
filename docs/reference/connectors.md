@@ -36,6 +36,16 @@ connectors:
 Render the profile again and start a new session. `connector_status` tells what is installed, what your home names and
 what each reports. A connector that is named but not installed is left out and named in the hooks log.
 
+## Keeping its package installed
+
+The shared MCP server loads connectors from the Python of the `agentihooks` command, and a reinstall of that command
+drops every package it does not name. So `agentihooks init` from a source checkout and `agentihooks update` of a uv tool
+install name the checkout of each [linked
+profile](../getting-started/profiles.md#linking-external-profile-dirs-into-the-chain) whose `pyproject.toml` offers a
+connector. The brain comes this way: link its profile from a checkout of its repository and run `agentihooks init`.
+Nothing changes for a machine with no such link. A command linked from a wheel, as in the hive images, holds what its
+image was built with.
+
 ## Who owns which setting
 
 | Setting | Owner |
