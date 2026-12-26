@@ -6502,7 +6502,9 @@
         "tests/swarm/test_pr_wait.py::test_a_changed_draft_and_a_pull_request_that_is_none_wake_again",
         "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
         "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
-        "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass"
+        "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass",
+        "tests/swarm/test_held_draft_wake_check.py::test_the_registered_check_passes_on_the_waits_pass_as_it_is",
+        "tests/swarm/test_held_draft_wake_check.py::test_the_check_fails_once_every_push_wakes_or_none_does"
       ]
     },
     {
