@@ -52,6 +52,10 @@ API = "api.github.com"
         "$BASE/$X/12",
         "$B/o/r/$X/12",
         "graph$X",
+        "$X/repos/o/r/rulesets/1",
+        "$X/repos/o/r",
+        "repos/o/r/$X/protection",
+        "repos/o/r/$X/rulesets/1",
     ],
 )
 @pytest.mark.feature("github-rule-hidden-forms")

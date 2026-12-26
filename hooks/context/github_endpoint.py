@@ -40,7 +40,7 @@ def _tails(parts: list[str]) -> list[list[str]]:
         return [parts]
     tails = [parts[size:] for root, size in _ROOTS.items() if _may_be(first, root)]
     if first == UNREAD:
-        tails = [parts[1:]]
+        tails = [parts[1:], *(_tails(parts[1:]) if parts[1:2] not in ([], [UNREAD]) else [])]
     elif first == "repos" and parts[1:2] == [UNREAD] and parts[2:] and UNREAD not in parts[2]:
         tails = [parts[2:]]
     else:
@@ -55,6 +55,8 @@ def _may_name_rule(tail: list[str]) -> bool:
         rule = _NUMBER.fullmatch(head) or any(_may_be(head, word) for word in _RULES)
         return head == "protection" or head.isdigit() or bool(UNREAD in head and rule)
     if head == "protection" or (_may_be(head, "rulesets") and _NUMBER.fullmatch(rest[0])):
+        return True
+    if head == UNREAD and _may_name_rule(rest):
         return True
     protected = UNREAD in rest[-1] or any(_may_be(part, "protection") for part in rest[1:])
     return _may_be(head, "branches") and protected
