@@ -10,6 +10,8 @@ import pytest
 from scripts.ci_mutation import __main__ as gate
 from scripts.ci_mutation import aside, kept, runner
 from scripts.ci_mutation.stats import SharedStats
+from scripts.feature_checks import mutation_part_again
+from scripts.swarm import fresh_proof
 from tests import mutation_run
 
 pytestmark = pytest.mark.unit
@@ -156,3 +158,14 @@ def test_a_part_that_dies_as_its_time_ends_is_not_run_again(
     assert runner.run_selection(["run"], tmp_path, 10.0, stats, False) == 1
     assert capsys.readouterr().out == ""
     assert not (tmp_path / "run-died.log").exists()
+
+
+@pytest.mark.feature("mutation-statistics-part-retried-once")
+@pytest.mark.parametrize("named", [[], [FAILING]], ids=["retries-a-failing-test", "retries-nothing"])
+def test_the_live_check_fails_once_the_failing_tests_are_misread(
+    monkeypatch: pytest.MonkeyPatch, named: list[str]
+) -> None:
+    assert fresh_proof.CHECKS["mutation-part-run-again"] is mutation_part_again.run_again
+    assert mutation_part_again.run_again() is True
+    monkeypatch.setattr(runner, "failing_tests", lambda log: named)
+    assert mutation_part_again.run_again() is False
