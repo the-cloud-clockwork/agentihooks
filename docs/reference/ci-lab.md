@@ -1817,7 +1817,7 @@ both of these hold:
 The scheduler records completed checks on one thread beside its pass (`BusInbox.beside`), since about 200 of them took
 ten seconds of a pass. Only a passed gate check, described next, is read inside the pass, so its commit is taken in at
 once. A check is acknowledged once it is recorded; one that fails is named as `lab check <id> is not recorded` and
-delivered again after 30 seconds, five times at most. While 300 checks (`inbox.BESIDE`) wait for that thread, intake
+delivered again after 30 seconds, five times at most. While 300 checks (`beside.WAITING`) wait for that thread, intake
 fetches no further batch.
 
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
@@ -5717,7 +5717,9 @@ An attempt that is run again leaves no trace in the verdict store: the scheduler
 report and log only for the final attempt, and only when that attempt is graded and uploaded a
 report. Each finished attempt with an uploaded report is still counted once in the unit metrics of
 its class, because `queue.Queue.tally` marks the attempt by its
-`attempts` number. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
+`attempts` number. A passed unit is counted on a thread beside the pass (`beside.Beside`), since one count took 0.7
+seconds of a live pass; any other unit, and every unit while 300 counts wait, is counted in the pass. A count that
+fails beside the pass is logged as `lab unit <job> is not counted`. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
 verdict, and both attempts count when both uploaded a report.
 
 ### Troubleshooting
