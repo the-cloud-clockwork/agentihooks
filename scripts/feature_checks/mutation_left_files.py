@@ -11,13 +11,13 @@ OLD, LAST, PROMOTED, HEAD = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 RUN = {"id": 1, "status": "completed", "conclusion": "failure", "display_title": f"Mutation of {LAST} since {OLD}"}
 
 
-def _base(left: list[dict[str, str]]) -> str:
-    """Return the base the next run starts from after a red run whose report names the files left."""
+def _base(left: int) -> str:
+    """Return the base the next run starts from after a red run whose report names this many files left."""
     started: list[str] = []
 
     def answer(*command: str) -> str:
         if command[:3] == ("gh", "run", "download"):
-            report = {"files": [], "not_mutated": left}
+            report = {"files": [], "not_mutated": [HEAD] * left}
             (Path(command[command.index("--dir") + 1]) / "report.json").write_text(json.dumps(report))
         else:
             started.extend(part.removeprefix("base=") for part in command if part.startswith("base="))
@@ -33,4 +33,4 @@ def _base(left: list[dict[str, str]]) -> str:
 
 
 def taken_again() -> bool:
-    return _base([{"path": "scripts/a.py", "reason": "left for the next gate"}]) == OLD and _base([]) == LAST
+    return [_base(left) for left in range(2)] == [LAST, OLD]

@@ -407,6 +407,33 @@ def test_a_red_mutation_run_that_left_a_file_is_taken_again_from_its_base(
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("conclusion", "since", "told"),
+    [
+        ("success", 1, ""),
+        (
+            "failure",
+            0,
+            "mutation-report of run 7 cannot be read: CalledProcessError\n"
+            "mutation-report-0 of run 7 cannot be read: CalledProcessError\n",
+        ),
+    ],
+)
+def test_only_a_red_mutation_run_is_asked_for_its_report(
+    commits: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    conclusion: str,
+    since: int,
+    told: str,
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[1], commits[0], conclusion=conclusion)], {})
+    gate.start_mutation(REPOSITORY, commits[2], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+    assert capsys.readouterr().err == told
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
 def test_a_last_mutation_run_outside_the_history_leaves_the_base_of_the_gate(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
