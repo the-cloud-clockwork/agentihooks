@@ -403,7 +403,7 @@ def _recover(
     from scripts.handoff import envelope, transfers
     from scripts.swarm_ledger.ledger_workspace import folder
 
-    at, end = int(host.wall() * 1000), host.clock() + RECOVERY_S
+    at, end = int(host.wall() * 1000), host.clock() + (RECOVERY_S if wait_s > RECOVERY_S else POLL_S)
     left = _answered(host, end, lambda: _undocumented(store, remaining))
     if not left:
         return f"hive {hive} stops after {wait_s} seconds; the operator still talked to a master that had handed off"
@@ -420,9 +420,12 @@ def _recover(
         def save(slug: str = slug, agent: "AgentRecord" = agent, text: str = text) -> None:
             built = envelope.build(store, slug, agent, "exit", None, at, run=host.run)
             store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope.orders_unread(built, agent))
+
+        def note(slug: str = slug, agent: "AgentRecord" = agent, text: str = text) -> None:
             transfers.record(store, slug, agent, "exit", text, at)
 
         _answered(host, end, save)
+        _answered(host, end, note)
     names = ", ".join(agent.name for _, agent in left)
     return (
         f"hive {hive} stops after {wait_s} seconds; {names} did not hand off, "
