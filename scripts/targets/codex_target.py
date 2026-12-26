@@ -151,10 +151,11 @@ def codex_home(environ: Mapping[str, str] | None = None) -> Path:
     return Path(raw).expanduser() if raw else Path(env.get("HOME") or Path.home()) / ".codex"
 
 
-def codex_skills_home() -> Path:
+def codex_skills_home(environ: Mapping[str, str] | None = None) -> Path:
     """Where Codex skills go: a CODEX_HOME of its own keeps them, so they stay out of every other Codex on the machine."""
-    if os.environ.get("CODEX_HOME"):
-        return codex_home() / "skills"
+    env = os.environ if environ is None else environ
+    if env.get("CODEX_HOME"):
+        return codex_home(env) / "skills"
     return agents_skills_home()
 
 
