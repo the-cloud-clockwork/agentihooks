@@ -9,13 +9,14 @@ import pytest
 import yaml
 
 from scripts import ci_executor, ci_runner_trust
-from scripts.ci_executor import compatibility
+from scripts.ci_executor import compatibility, report
 from scripts.ci_executor.services import service
 
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 KNOWN_GAPS = {
+    "access-audit.yml/audit: NTFY_WRITER_PASSWORD belongs to this job alone and has no carrier",
     "feature-suite.yml/features: step Restore the service images saved on dev: "
     "a job composite cannot hold the deadline of actions/cache/restore@v4",
     "feature-suite.yml/features: step Save the service images for later runs: "
@@ -203,6 +204,17 @@ def test_the_named_recipe_is_the_smallest_carrier_that_holds_the_job(needs: dict
 )
 def test_a_need_no_carrier_holds_is_named(job: dict[str, Any], problem: str) -> None:
     assert grade(job).problems == (problem,)
+
+
+@pytest.mark.feature("protected-execution-caller-compatibility")
+def test_a_secret_one_job_owns_is_a_gap_of_that_job_beside_its_carrier(monkeypatch: pytest.MonkeyPatch) -> None:
+    job = JOB | {"env": {"ID": "${{ secrets.TCC_CI_CLIENT_ID }}", "KEY": "${{ secrets.LOGIN }}"}}
+    monkeypatch.setitem(report.OWN, "LOGIN", "a.yml/build")
+    owner = grade(job)
+    assert (owner.recipe, owner.secrets) == ("job_apps", ("LOGIN", "TCC_CI_CLIENT_ID"))
+    assert owner.problems == ("LOGIN belongs to this job alone and has no carrier",)
+    monkeypatch.setitem(report.OWN, "LOGIN", "b.yml/build")
+    assert grade(job).problems == ("no job carrier holds LOGIN, TCC_CI_CLIENT_ID",)
 
 
 @pytest.mark.feature("protected-execution-caller-compatibility")
