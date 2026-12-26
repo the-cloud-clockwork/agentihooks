@@ -15,7 +15,7 @@ TREE = {
 
 
 def precise() -> bool:
-    tests = {test: {"units": [], "files": [], "escapes": False} for test in (READER, OTHER)}
+    tests: dict[str, dict[str, Any]] = {test: {"units": [], "files": [], "escapes": False} for test in (READER, OTHER)}
     record: dict[str, Any] = {"version": 2, "commit": "0" * 40, "units": [], "loading": [], "tests": tests}
     changed: list[tuple[str, str | None, str | None]] = [(LIMITS, "LIMIT = 3\n", TREE[LIMITS])]
     planned = dep_manifest.plan(record, changed, "1", lambda: dep_names.readers(record, changed, TREE))
