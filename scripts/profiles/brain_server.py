@@ -32,6 +32,7 @@ CALLER_PREFIX = header("")
 FILTERS = ("enabled_tools", "disabled_tools")
 ANSWER_SECONDS = 10
 CHILD_SECONDS = 30
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _names_its_home(shared: Mapping[str, Any]) -> bool:
@@ -82,7 +83,7 @@ def _answer(url: str, headers: dict[str, str], home: Path, bound: str) -> list[s
     child = subprocess.run(
         [str(tool_deps.command_python()), "-m", __name__],
         input=json.dumps([url, headers, str(home), bound]),
-        cwd=tool_deps.SOURCE,
+        cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=CHILD_SECONDS,
