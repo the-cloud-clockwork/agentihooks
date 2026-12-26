@@ -567,7 +567,7 @@ def run_gate(
         else:
             rows.update(results)
     unplaced = left_by_plan(stats)
-    reasons.update({path: kept.LEFT for path in selected if path not in reasons and kept.module(path) in unplaced})
+    reasons.update({path: kept.LEFT for path in share.todo if path not in reasons and kept.module(path) in unplaced})
     report.update({"failing_tests": list(dict.fromkeys(failing))} if failing else {})
     for path, lines in share.changes.items():
         if path in reasons:

@@ -458,7 +458,7 @@ def main() -> int:
     refined: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
     plan = (
         refined
-        if refined["splits"]
+        if refined.get("splits")
         else within_budget(refined, args.budget, lambda left: without_modules(refined, left, args.budget))
     )
     (args.stats / "plan.json").write_text(json.dumps(plan))
