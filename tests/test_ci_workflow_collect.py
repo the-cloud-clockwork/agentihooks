@@ -163,8 +163,8 @@ def test_a_gate_takes_only_the_list_dev_kept_for_the_very_commit_it_grades(
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "graded")
     graded, sha = _record(repo, tmp_path, _LISTED), _git(repo, "rev-parse", "HEAD")
-    # The test planner writes into the checkout while this step runs.
-    (repo / "reused-tests.json").write_text("{}")
+    written_by_the_planner_meanwhile = repo / "reused-tests.json"
+    written_by_the_planner_meanwhile.write_text("{}")
     kinds = {
         "graded": ("dev", sha, graded),
         "older-tree": ("dev", sha, older),
