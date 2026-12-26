@@ -18,7 +18,6 @@ pytestmark = pytest.mark.unit
 __all__ = ["gate", "store"]
 
 ROOM = 69984
-# Runs 51870485574 and 51911498891: mutants, worker seconds in the measured plan, seconds the mutants' tests ran.
 RECORDED: dict[str, tuple[int, int, float]] = {
     "agent_list_changes": (77, 498, 27.1),
     "arrival": (2, 1, 0.5),
@@ -84,6 +83,8 @@ LOST = "duty_state_shared"
 
 
 def recorded_rows(name: str) -> list[dict[str, Any]]:
+    """Spread the figures of runs 51870485574 and 51911498891 over the mutants of a file: how many there were, the
+    worker seconds the measured plan charged and the seconds their tests ran."""
     mutants, planned, seconds = RECORDED[name]
     return [
         {**row(f"scripts.{name}.x_f__mutmut_{index}"), "planned": planned / mutants, "seconds": seconds / mutants}
