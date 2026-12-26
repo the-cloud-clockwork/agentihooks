@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 from scripts import cli_delegates, openbao_kv
 from scripts.events.redis_state import RedisStateStore
 from scripts.gates.base import Who
+from scripts.swarm import fresh_proof
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2.deployed import pod_policy
 from scripts.swarm_v2.herdr import operator_setup
@@ -931,6 +932,7 @@ def test_place_names_no_hive_redis_url_an_earlier_release_placed(tmp_path):
     assert sorted(operator_setup.settings(home)) == ["AGENTIHOOKS_POD_POLICY_FILE", "AGENTIHOOKS_TERMINAL_CA_KEY"]
 
 
+@pytest.mark.feature("operator-setup-no-redis")
 @pytest.mark.parametrize("stored", [{}, {"redis_password": "never read"}])
 def test_setup_command_reads_no_redis_field_from_openbao_and_writes_no_redis_file(tmp_path, monkeypatch, stored):
     bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), **stored})
@@ -949,6 +951,28 @@ def test_setup_command_reads_no_redis_field_from_openbao_and_writes_no_redis_fil
     assert bao.requests == [(f"{BAO_URL}/v1/secret/data/agentihooks-swarm/terminal-attach", "fixture-token")]
     placed = sorted(path.name for path in (tmp_path / "home" / "swarm-terminal").iterdir())
     assert placed == ["pod-policy.json", "terminal.env", "user_ca"]
+
+
+@pytest.mark.feature("operator-setup-no-redis")
+@pytest.mark.parametrize("fault", ["reads-the-password", "writes-the-address", "names-the-address"])
+def test_the_live_check_fails_once_the_setup_asks_for_redis_again(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    check = fresh_proof.CHECKS["operator-setup-no-redis"]
+    assert check() is True
+    place = operator_setup.place
+
+    def again(home: Path, bao: openbao_kv.OpenBao, source: Path) -> dict:
+        report, folder = place(home, bao, source), home / "swarm-terminal"
+        if fault == "reads-the-password":
+            openbao_kv.read(bao, "k8s/agentihooks-swarm")
+        elif fault == "writes-the-address":
+            (folder / "hive-redis.url").write_text("rediss://swarm.example:6379/0\n")
+        else:
+            with (folder / "terminal.env").open("a") as env:
+                env.write(f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={folder / 'hive-redis.url'}\n")
+        return report
+
+    monkeypatch.setattr(operator_setup, "place", again)
+    assert check() is False
 
 
 class Ledger:
