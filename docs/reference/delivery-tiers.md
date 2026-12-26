@@ -66,8 +66,9 @@ release. A push to `dev` never starts it and waits for nothing. Each side runs i
 revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
 revision's own copy of the check grades, and a copy that cannot run turns the job red. For release 2.17.1584 alone, whose
 copy starts both sides in one environment, the graded commit of `dev` gives the start of the two sides and the run warns
-about it; what counts as a difference stays the released one. That exception names its control, reason, owner and end in
-the workflow and stops by itself on 28 December 2026.
+about it; what counts as a difference stays the released one. The workflow holds the checksum of those two files, so any
+other content of them takes the released copy. That exception names its control, reason, owner and end in the workflow
+and stops by itself on 28 December 2026.
 
 ### Declare a wanted ledger change
 

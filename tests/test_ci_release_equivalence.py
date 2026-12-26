@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -112,6 +113,11 @@ def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_ch
     }
 
 
+def _sums(tools: Path) -> str:
+    names = ("equivalence.sh", "repository_replay.py")
+    return "".join(f"{hashlib.sha256((tools / name).read_bytes()).hexdigest()}  {name}\n" for name in names)
+
+
 EXCEPTED = "caaeb5395c5857398d296539f433f880eb8a8897"
 EXCEPTION = {
     "BASE": "${{ steps.base.outputs.sha }}",
@@ -121,13 +127,14 @@ EXCEPTION = {
     "EXCEPTION_EXPIRES": "2026-12-28T23:59:00Z",
     "EXCEPTION_BASE": EXCEPTED,
     "EXCEPTION_FILES": "equivalence.sh repository_replay.py",
+    "EXCEPTION_SUMS": _sums(ROOT / "tests/swarm_ledger"),
 }
 IN_TIME = "2026-12-28T23:58:59Z"
 START = {"equivalence.sh", "repository_replay.py"}
 RULES = {"expected_changes.py", "page_replay.py", "page_replay.json", "repository_requests.json"}
 
 
-def _picked(folder: Path, base: str, now: str = IN_TIME, script: str = "base") -> tuple[Path, str]:
+def _picked(folder: Path, base: str, now: str = IN_TIME, script: str = "base", changed: str = "") -> tuple[Path, str]:
     """Run the step that picks the grader over a released and a head tree; return the grader and what it printed."""
     for side in ("base", "head"):
         tools = folder / side / "tests/swarm_ledger"
@@ -135,13 +142,16 @@ def _picked(folder: Path, base: str, now: str = IN_TIME, script: str = "base") -
         for name in START | RULES:
             (tools / name).write_text(side)
     (folder / "base/tests/swarm_ledger/equivalence.sh").write_text(script)
+    sums = _sums(folder / "head/tests/swarm_ledger")
+    if changed:
+        (folder / "head/tests/swarm_ledger" / changed).write_text("a later commit of dev")
     clock = folder / "bin/date"
     clock.parent.mkdir()
     clock.write_text(f'#!/usr/bin/env bash\n[[ "$*" == "-u +%Y-%m-%dT%H:%M:%SZ" ]] && echo {now}\n')
     clock.chmod(0o755)
     [pick] = [step for step in _steps() if step.get("id") == "grader"]
     assert pick["env"] == EXCEPTION
-    env = {**os.environ, **EXCEPTION, "BASE": base, "GITHUB_ENV": str(folder / "env")}
+    env = {**os.environ, **EXCEPTION, "BASE": base, "EXCEPTION_SUMS": sums, "GITHUB_ENV": str(folder / "env")}
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
         cwd=folder,
@@ -180,6 +190,14 @@ def test_only_the_one_environment_release_takes_the_start_of_the_sides_from_the_
 )
 def test_another_base_or_a_passed_end_is_graded_by_the_released_copy(tmp_path: Path, base: str, now: str) -> None:
     grader, printed = _picked(tmp_path, base, now)
+    assert grader == tmp_path / "base"
+    assert printed == ""
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("changed", sorted(START))
+def test_any_other_content_of_the_two_files_is_graded_by_the_released_copy(tmp_path: Path, changed: str) -> None:
+    grader, printed = _picked(tmp_path, EXCEPTED, changed=changed)
     assert grader == tmp_path / "base"
     assert printed == ""
 
