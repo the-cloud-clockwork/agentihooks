@@ -41,17 +41,20 @@ def _lease(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str |
     return entry.refused(front_lease.GATE, call, front_lease.environ(session_id))
 
 
-def lease_line(session_id: str) -> str:
-    """What the operator's text to a front door that may not act now is told with, empty for every other session."""
+def tell(payload: dict[str, Any]) -> None:
+    """Tell a front door that may not act now so, beside the text the operator typed to it; his text always passes."""
+    from hooks.common import inject_context
     from scripts.gates import front_lease
 
     if sys.platform == "win32":
-        return ""
+        return
     try:
-        return front_lease.line(session_id)
+        line = front_lease.line(str(payload.get("session_id") or ""))
     except (StoreError, OSError, RuntimeError, ValueError) as e:
         log("front door lease line failed", {"error": str(e)})
-        return ""
+        return
+    if line:
+        inject_context(line, also_log=False, skip_compression=True, kind="alert")
 
 
 GATES = (

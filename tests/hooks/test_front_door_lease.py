@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from hooks import hook_manager
-from hooks.context import master_coding, swarm_gates
+from hooks.context import keep_going, master_checkpoints, master_coding, swarm_gates
 from scripts.gates import entry, front_lease, log
 from scripts.hive import front_beat
 from scripts.storage.errors import StoreGone
@@ -198,7 +198,7 @@ def test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log(
     monkeypatch.setattr(front_lease.FrontLease, "default_mode", "observe")
     rig.now[0] += LASTS
     assert mail() is None
-    assert swarm_gates.lease_line("s1") == ""
+    assert prompt(monkeypatch, True) == []
     [row] = log.recent("sw")
     assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("front-lease", "observe", rig.front.name, MAIL)
 
@@ -209,9 +209,21 @@ def test_the_gate_ships_in_log_mode() -> None:
 
 
 def prompt(monkeypatch: pytest.MonkeyPatch, typed: bool) -> list[str]:
+    """What the prompt hook adds for the lease; every other step of it is left out."""
     said: list[str] = []
     monkeypatch.setattr("hooks.common.inject_context", lambda text, **kwargs: said.append(text))
-    hook_manager._front_lease({"session_id": "s1", "prompt": "how is it going"}, typed)
+    for step in ("_keep_typed_time", "_quick_grace", "_prompt_secrets", "_order_limits"):
+        monkeypatch.setattr(hook_manager, step, lambda *args: False)
+    monkeypatch.setattr(hook_manager, "_operator_words", lambda payload: "typed" if typed else "")
+    monkeypatch.setattr(keep_going, "tell", lambda payload, typed: None)
+    monkeypatch.setattr(master_checkpoints, "prompt", lambda payload, typed: None)
+
+    def run(name: str, step: Any, *args: Any) -> None:
+        if name == "front_lease":
+            step(*args)
+
+    budget: Any = SimpleNamespace(run=run)
+    hook_manager._prompt_steps(budget, {"session_id": "s1", "prompt": "how is it going"}, "s1")
     return said
 
 

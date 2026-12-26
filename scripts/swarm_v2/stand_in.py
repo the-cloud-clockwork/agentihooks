@@ -137,10 +137,11 @@ def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
 
 
-def require_grace(seconds: int) -> None:
-    """Refuse a master move grace whose lease would end between two beats of the front door's hive."""
+def checked_grace(seconds: int) -> int:
+    """The master move grace, refused when its lease would end between two beats of the front door's hive."""
     if seconds < lease_file.LEAST_GRACE_S:
         raise SwarmError(f"master-move-grace counts seconds: at least {lease_file.LEAST_GRACE_S}, not {seconds}")
+    return seconds
 
 
 def renew_lease(redis: Any, slug: str, hive: str, lasts_s: int) -> tuple[int, str]:

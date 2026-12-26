@@ -1428,9 +1428,7 @@ def _whole_setting(key: str, value: int) -> int:
     """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
     if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
         raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
-    if key == "master-move-grace":
-        stand_in.require_grace(value)
-    return value
+    return stand_in.checked_grace(value) if key == "master-move-grace" else value
 
 
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
