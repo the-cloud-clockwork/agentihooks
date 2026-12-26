@@ -143,7 +143,8 @@ def test_the_workflow_concurrency_stays_unchanged():
     concurrency = _workflow()["concurrency"]
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
     assert concurrency["queue"] == (
-        "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}"
+        "${{ github.event_name == 'workflow_dispatch' && "
+        "(github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}"
     )
     assert concurrency["group"].endswith(
         "|| format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id) }}"
