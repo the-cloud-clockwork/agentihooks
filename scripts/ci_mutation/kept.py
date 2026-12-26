@@ -19,7 +19,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib.metadata import version
-from itertools import groupby
+from itertools import accumulate, groupby
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
@@ -91,9 +91,7 @@ class Tree:
 
     def held(self, module: str) -> Iterator[str]:
         """Name the files an import of a dotted module loads, its packages included."""
-        parts = module.split(".")
-        for end in range(1, len(parts) + 1):
-            base = "/".join(parts[:end])
+        for base in accumulate(module.split("."), "{}/{}".format):
             yield from (name for name in (f"{base}.py", f"{base}/__init__.py") if (self.root / name).is_file())
 
     def imports(self, name: str) -> set[str]:
@@ -112,14 +110,10 @@ class Tree:
 
     def reached(self, names: Iterable[str], folders: tuple[str, ...]) -> list[str]:
         """Name the given files with every file below the folders they reach by import, and their conftests."""
-        seen = {name for name in names if (self.root / name).is_file()}
-        pending = list(seen)
-        while pending:
-            name = pending.pop()
+        seen = [name for name in names if (self.root / name).is_file()]
+        for name in seen:
             linked = self.imports(name) | self.conftests(name)
-            found = {path for path in linked - seen if path.startswith(folders)}
-            seen |= found
-            pending.extend(found)
+            seen.extend(path for path in linked - set(seen) if path.startswith(folders))
         return sorted(seen)
 
 
@@ -203,14 +197,13 @@ def replaceable(text: str) -> set[int]:
 
 def at_load(text: str) -> str:
     """Keep only the statements that import while a module loads, conditional ones included."""
-    pending: list[ast.AST] = [*ast.parse(text).body]
+    nodes: list[ast.AST] = [*ast.parse(text).body]
     found: list[ast.stmt] = []
-    while pending:
-        statement = pending.pop()
+    for statement in nodes:
         if isinstance(statement, ast.Import | ast.ImportFrom):
             found.append(statement)
         elif isinstance(statement, ast.If | ast.Try | ast.ExceptHandler):
-            pending.extend(ast.iter_child_nodes(statement))
+            nodes.extend(ast.iter_child_nodes(statement))
     return ast.unparse(ast.Module(found, []))
 
 
@@ -219,7 +212,7 @@ def holds_functions(text: str) -> bool:
 
 
 def digest(parts: object) -> str:
-    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def keys(root: Path, changes: Mapping[str, set[int]], selection: Mapping[str, list[str]]) -> dict[str, str]:
@@ -319,7 +312,7 @@ def merge_record(store: dict[str, list[Row]], data: bytes) -> None:
     """Add the entries of one record under keys the store does not hold yet, or none of them when one is malformed."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            found = cast("dict[str, Any]", json.loads(archive.read(RECORD)))
+            found: dict[str, Any] = json.loads(archive.read(RECORD))
         if not all(valid(entry) for entry in found.values()):
             raise ValueError("a kept row is not settled")
     except UNREADABLE as error:
