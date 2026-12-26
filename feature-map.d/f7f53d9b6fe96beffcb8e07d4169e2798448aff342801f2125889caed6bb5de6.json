@@ -1,0 +1,16 @@
+{
+  "id": "proof-session-own-ledger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-session-own-ledger",
+  "behaviour": "A session started for a proof swarm works on the ledger folder its launcher named in LEDGER_DIR, never on the live ledger the env files, the rendered Claude settings or this computer's ledger writer lead to. The launcher hands on that folder with its port and host and takes out every other ledger address and database, and no env file fills one again. A proof launch that names no folder of its own is refused with the names of the settings and never a value. A proof that works on the live ledger on purpose says so with AGENTIHOOKS_PROOF_LEDGER=served, which the tick sets for a proof the controller made and for one made in the shared ledger folder. A session of a normal swarm takes the env files as before.",
+  "seam": "scripts.proof_own_ledger as scripts.init_agent._launch_environ and _swarm_exports, scripts.runtime_env.proof_names, scripts.install._load_claude_runtime_env, hooks.config, scripts.swarm_ledger.hosted_probe.address, scripts.tick.adapters.writer_client.connected and scripts.swarm.runtime.HerdrRuntime._launch read it, and scripts.swarm_v2.proof_swarm.reconcile",
+  "tests": [
+    "tests/test_proof_own_ledger.py::test_a_proof_session_opens_the_ledger_folder_its_launcher_named",
+    "tests/test_proof_own_ledger.py::test_a_live_address_the_launcher_inherited_is_not_taken_for_the_proofs_own",
+    "tests/test_proof_own_ledger.py::test_a_proof_on_the_live_ledger_by_setting_and_a_normal_swarm_open_the_live_one",
+    "tests/test_proof_own_ledger.py::test_a_proof_launch_that_names_no_ledger_of_its_own_refuses_and_prints_no_value",
+    "tests/test_proof_own_ledger.py::test_only_a_proof_on_its_own_ledger_leaves_the_writer_of_this_computer_alone",
+    "tests/test_proof_own_ledger.py::test_the_tick_says_served_only_for_a_proof_made_on_the_shared_ledger",
+    "tests/test_proof_own_ledger.py::test_the_tick_says_served_for_a_proof_the_controller_made"
+  ]
+}
