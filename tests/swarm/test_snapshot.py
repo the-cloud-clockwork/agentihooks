@@ -213,29 +213,29 @@ def test_export_leaves_out_the_tick_lock_and_keeps_its_other_keys(store: RedisSt
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
-@pytest.mark.parametrize("checked", [False, True])
+@pytest.mark.parametrize("after_check", [False, True])
 def test_a_delivery_closing_during_export_never_pairs_an_old_item_with_a_newer_journal(
-    monkeypatch: pytest.MonkeyPatch, checked: bool
+    monkeypatch: pytest.MonkeyPatch, after_check: bool
 ) -> None:
-    exports, inbox, item_id, _ = close_mid_export(monkeypatch, "item", checked)
+    exports, inbox, item_id, _ = close_mid_export(monkeypatch, "item", after_check)
     before, during, after = (
         [state["keys"][inbox.key(kind, item_id)]["value"] for kind in ("item", "history")] for state in exports
     )
     assert all(old != new for old, new in zip(before, after))
-    assert during == (before if checked else after)
+    assert during == (before if after_check else after)
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
-@pytest.mark.parametrize("checked", [False, True])
+@pytest.mark.parametrize("after_check", [False, True])
 def test_a_delivery_closing_during_export_never_leaves_its_address_waiting_without_pending_mail(
-    monkeypatch: pytest.MonkeyPatch, checked: bool
+    monkeypatch: pytest.MonkeyPatch, after_check: bool
 ) -> None:
-    exports, inbox, _, eng = close_mid_export(monkeypatch, "pending", checked)
+    exports, inbox, _, eng = close_mid_export(monkeypatch, "pending", after_check)
     seen = [
         (eng in state["members"].get(inbox.key("waiting"), []), inbox.key("pending", eng) in state["keys"])
         for state in exports
     ]
-    assert seen == [(True, True), (checked, checked), (False, False)]
+    assert seen == [(True, True), (after_check, after_check), (False, False)]
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
@@ -256,13 +256,13 @@ def test_export_carries_each_shared_inbox_membership_of_the_swarm_and_none_of_an
 
 
 def close_mid_export(
-    monkeypatch: pytest.MonkeyPatch, kind: str, checked: bool
+    monkeypatch: pytest.MonkeyPatch, kind: str, after_check: bool
 ) -> tuple[list[dict[str, Any]], InboxStore, str, str]:
-    """Swarm sw exported before, while and after a delivery to its engineer closes. The close lands when the first step
-    that read the engineer's item or pending key, as kind says, is about to be checked, or right after its check. One
-    reader takes the groups in their order, so a group read in two steps always has the close between them."""
+    """Swarm sw exported before, while and after a delivery to its engineer closes. The close lands at the first step
+    that read the engineer's item or pending key, as kind says: with after_check once the records found that step
+    unchanged, else just before they look. One reader takes the groups in their order, so a read of the address split
+    over several steps shows both states in one of the two."""
     from scripts.inbox.record_layout import head_of
-    from scripts.swarm import store as store_module
     from tests.store_double import StoreDouble, StoreServer
 
     server = StoreServer()
@@ -271,7 +271,7 @@ def close_mid_export(
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     item = inbox.send("operator", eng, "close me while the snapshot reads")
     head = head_of(inbox.key(kind, {"item": item.id, "pending": eng}[kind]))
-    monkeypatch.setattr(store_module, "DUMP_READERS", 1)
+    monkeypatch.setattr("scripts.swarm.store.DUMP_READERS", 1)
     exports = [store.export("sw")]
     records = server.records()
     commit = records.commit
@@ -280,10 +280,10 @@ def close_mid_export(
         if head not in step.read:
             return commit(step)
         monkeypatch.setattr(records, "commit", commit)
-        if checked:
+        if after_check:
             commit(step)
         inbox.close(item.id, eng, "done", "answered while the snapshot read")
-        if not checked:
+        if not after_check:
             commit(step)
 
     monkeypatch.setattr(records, "commit", closing)
