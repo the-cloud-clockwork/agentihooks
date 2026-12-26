@@ -316,10 +316,12 @@ def test_the_announced_grader_admits_the_late_read_on_a_gate_run() -> None:
         (5, "env", {"NEEDS": "${{ toJSON(needs) }}"}),
     ],
 )
-def test_the_announced_grader_refuses_an_altered_late_read(step: int, field: str, value: object) -> None:
+def test_the_announced_grader_refuses_an_altered_late_read(
+    step: int, field: str, value: str | dict[str, object]
+) -> None:
     grader = announced_grader()
     base, head, steps = late_read_forms(grader)
-    steps[step][field] = value
+    steps[step][field] = value if isinstance(value, str) else {**steps[step][field], **value}
     assert protected_problems(grader, base, head)
 
 
