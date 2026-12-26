@@ -527,7 +527,8 @@ class Queue:
     def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
         """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped but behind
         those of a release gate, while attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
-        expiring retention_ms later; empty when it no longer expired."""
+        expiring retention_ms later; empty when it no longer expired. A requeued job whose attempt posted no crash
+        reason, as one killed for memory does not, takes the largest charge of any kind."""
         keys = [
             _job(job.id),
             _key("leased"),
@@ -537,7 +538,8 @@ class Queue:
             _head(job.head, "pending"),
             _head(job.head, "done"),
         ]
-        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms]))
+        full = max(resources.MEMORY.values())
+        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, full]))
 
     def retry(self, job: Job) -> bool:
         """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
