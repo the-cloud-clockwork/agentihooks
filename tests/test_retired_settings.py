@@ -72,7 +72,7 @@ def test_a_write_that_fails_midway_leaves_the_env_file_whole(env_file: Path) -> 
     with patch("os.replace", side_effect=OSError("disk full")), pytest.raises(OSError, match="disk full"):
         install._seed_user_env_file()
     assert env_file.read_text() == text
-    assert [path.name for path in env_file.parent.iterdir()] == [env_file.name]
+    assert list(env_file.parent.glob(".env*")) == [env_file]
 
 
 def workstation(home: Path) -> dict[str, str]:
