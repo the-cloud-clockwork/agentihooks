@@ -10,6 +10,7 @@ Code that names a module and one of ANY_NAME can read any name of it.
 import ast
 import re
 import subprocess
+import sys
 from collections import defaultdict
 from functools import cache
 from pathlib import Path, PurePosixPath
@@ -140,6 +141,35 @@ def _called(path: str) -> str:
     return file.parent.name if file.name == "__init__.py" else file.stem
 
 
+def _last(node: ast.AST) -> str:
+    return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else ""
+
+
+def _reaches(text: str, module: str, names: set[str]) -> bool:
+    """Return whether a source can reach one of the names through a module: imported from it, as its attribute, written
+    in a text or, once the source hands the module itself on, through anything it could be handed to."""
+    parts = list(ast.walk(ast.parse(text)))
+    called = {module}
+    for found in parts:
+        if isinstance(found, ast.ImportFrom) and (found.module or module).split(".")[-1] == module:
+            if not (names | {"*"}).isdisjoint(alias.name for alias in found.names):
+                return True
+        if isinstance(found, (ast.Import, ast.ImportFrom)):
+            called.update(alias.asname for alias in found.names if alias.asname and alias.name.split(".")[-1] == module)
+    attributes = [part for part in parts if isinstance(part, ast.Attribute)]
+    texts = {part.value for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+    owners = {_last(part.value) for part in attributes if part.attr in names | {"__dict__"}}
+    if owners & called or any(f"{module}.{name}" in found for found in texts for name in names):
+        return True
+    bases = {id(part.value) for part in attributes}
+    if not any(_last(part) in called and id(part) not in bases for part in parts) and not any(
+        found.split(".")[-1] == module for found in texts
+    ):
+        return False
+    whole = not {"vars", "getmembers"}.isdisjoint(map(_last, parts))
+    return whole or bool(owners - sys.stdlib_module_names) or not names.isdisjoint(texts)
+
+
 class Names:
     """The changed names each file of a tree can see, and the functions and test files that use one."""
 
@@ -194,10 +224,27 @@ class Names:
             self.touch(path, statement)
 
     def change(self, path: str, old: str | None, new: str | None) -> None:
+        moved = dep_manifest.moved_imports(old, new, {path, *self.tree}) or NO_NAME
+        lent: set[str] = set()
         for statement in changed_statements(old, new):
-            self.touch(path, statement)
+            if statement.binds and statement.binds <= moved:
+                lent |= statement.binds
+            else:
+                self.touch(path, statement)
+        if lent:
+            self.lend(path, lent)
         bodies = dep_manifest.changed_units(old, new) if old is not None else set[str]()
         self.follow(path, {unit.split(".")[0] for unit in bodies if f"{path}::{unit}" in self.loading})
+
+    def lend(self, path: str, names: set[str]) -> None:
+        """Follow standard library names a module imports: other files import most of them on their own, so only the
+        module's functions and the files that reach a name through the module count."""
+        functions = dep_manifest.functions_using(self.tree[path], frozenset(names))
+        self.units.update(f"{path}::{name}" for name in functions)
+        self.follow(path, {name.split(".")[0] for name in functions if f"{path}::{name}" in self.loading})
+        for user, words in self.users(path, names).items():
+            if user != path and _reaches(self.tree[user], _called(path), names):
+                self.use(user, words)
 
     def spread(self) -> None:
         while self.pending and TOP not in self.tests:

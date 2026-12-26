@@ -8,6 +8,7 @@
     "tests/test_dep_names.py::test_a_changed_standard_library_import_runs_the_tests_that_load_the_file_or_see_the_name",
     "tests/test_dep_names.py::test_an_import_that_can_change_what_our_code_loads_or_that_cannot_be_judged_runs_every_test",
     "tests/test_dep_names.py::test_an_import_that_one_of_our_own_files_can_answer_runs_every_test",
-    "tests/test_dep_names.py::test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file"
+    "tests/test_dep_names.py::test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file",
+    "tests/test_dep_names.py::test_a_changed_import_reaches_a_test_only_through_the_module"
   ]
 }

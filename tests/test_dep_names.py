@@ -169,6 +169,30 @@ def test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file() -> 
     assert dep_manifest.affected_units(units, [("scripts/clock.py", CLOCK, new)], followed=True) == set()
 
 
+@pytest.mark.feature("gate-follows-changed-imports")
+@pytest.mark.parametrize(
+    ("body", "reached"),
+    [
+        ("from scripts import clock as c\n\n\ndef test_other():\n    assert c.time\n", True),
+        ("from scripts import clock\n\n\ndef test_other():\n    assert vars(clock)['time']\n", True),
+        (
+            "from scripts import clock\n\n\ndef test_other(monkeypatch):\n    monkeypatch.setattr(clock, 'time', 1)\n",
+            True,
+        ),
+        ("from scripts.clock import *\n\n\ndef test_other():\n    assert time\n", True),
+        (
+            "from scripts import clock\n\n\ndef test_other(args):\n    assert vars(args)['time'] and clock.other()\n",
+            False,
+        ),
+        ("from scripts import clock\n\n\ndef test_other(row):\n    assert row.time and clock.other()\n", False),
+        ("from scripts import clock\n\n\ndef test_other():\n    assert clock.other() == 'time'\n", False),
+    ],
+)
+def test_a_changed_import_reaches_a_test_only_through_the_module(body: str, reached: bool) -> None:
+    new = CLOCK.replace("import time\n", "from time import monotonic as time\n")
+    assert ("other" in _picked(new, **{"tests/test_other.py": body})) is reached
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_bare_call_touches_every_name_of_the_module_it_names() -> None:
     old = TREE["scripts/fills.py"]

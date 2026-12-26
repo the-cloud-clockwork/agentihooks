@@ -173,7 +173,7 @@ def _blocked(record: dict[str, Any]) -> set[str]:
 def _outcomes(
     record: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str], root: Path
 ) -> tuple[set[str], set[str]]:
-    hit, cause = dep_manifest.invalidated(record["manifest"], changed)
+    hit, cause = dep_manifest.invalidated(record["manifest"], changed, followed=True)
     if cause is None:
         hit |= dep_names.readers(record["manifest"], changed, tree)
         hit |= dep_manifest.relisted(record["manifest"], root, "HEAD")

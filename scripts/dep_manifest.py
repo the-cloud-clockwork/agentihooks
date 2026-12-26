@@ -7,7 +7,10 @@ a process the tracer cannot follow also depends on every file under the measured
 
 import argparse
 import ast
+import builtins
+import contextlib
 import hashlib
+import importlib
 import io
 import json
 import posixpath
@@ -17,12 +20,15 @@ import subprocess
 import sys
 import tokenize
 from collections.abc import Callable, Iterable, Iterator
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 import yaml
 
 MODULE = "<module>"
+SPECIAL = {"__future__", "__hello__", "__phello__", "antigravity", "this"}
+ANY_READ = {"globals", "locals", "vars", "eval", "exec"}
 MEASURED = ("hooks/", "scripts/")
 RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py"}
 GLOBAL_FILES = {
@@ -134,17 +140,138 @@ def ambient_units(source: str | None) -> set[str]:
     return {MODULE} | {name for start, _, _, name in _spans(tree) if start in starts}
 
 
-def affected_units(units: list[str], changed: list[tuple[str, str | None, str | None]]) -> set[int]:
+def _spoken(nodes: Iterable[ast.AST]) -> set[str]:
+    """Return the names the nodes read or bind, those of a text that is an expression included, docstrings left out."""
+    found: set[str] = set()
+    for part in (part for node in nodes for part in _walk(node)):
+        if isinstance(part, ast.Name):
+            found.add(part.id)
+        elif isinstance(part, ast.Constant) and isinstance(part.value, str):
+            with contextlib.suppress(SyntaxError, ValueError):
+                found.update(
+                    name.id for name in ast.walk(ast.parse(part.value, mode="eval")) if isinstance(name, ast.Name)
+                )
+        elif isinstance(part, ast.alias):
+            found.add((part.asname or part.name).split(".")[0])
+        elif isinstance(name := getattr(part, "name", None), str):
+            found.add(name)
+    return found
+
+
+def _walk(node: ast.AST) -> Iterator[ast.AST]:
+    pending = [node]
+    while pending:
+        part = pending.pop()
+        if not (isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant)):
+            yield part
+            pending.extend(ast.iter_child_nodes(part))
+
+
+def _loaded_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """Yield the parts of a statement that run while its module loads, so no function body."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        yield ast.Name(node.name)
+        yield from (*node.decorator_list, node.args, *([node.returns] if node.returns else []))
+    elif isinstance(node, (ast.stmt, ast.ExceptHandler, ast.match_case)) and hasattr(node, "body"):
+        if name := getattr(node, "name", None):
+            yield ast.Name(name)
+        for child in ast.iter_child_nodes(node):
+            yield from _loaded_nodes(child)
+    else:
+        yield node
+
+
+@cache
+def _resolves(module: str, name: str) -> bool:
+    try:
+        return not name or hasattr(importlib.import_module(module), name) or _resolves(f"{module}.{name}", "")
+    except ImportError:
+        return False
+
+
+def _standard(node: ast.stmt, own: frozenset[str]) -> set[tuple[str, str, str]]:
+    """Return the names an import statement binds with their origin, none unless all come from the standard library."""
+    if isinstance(node, ast.Import):
+        found = {((part.asname or part.name).split(".")[0], part.name, part.asname or "") for part in node.names}
+        asked = {(part.name, "") for part in node.names}
+    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+        found = {(part.asname or part.name, node.module, part.name) for part in node.names}
+        asked = {(node.module, part.name) for part in node.names}
+    else:
+        return set()
+    roots = {module.split(".")[0] for module, _ in asked}
+    if not roots <= sys.stdlib_module_names - SPECIAL - own or any(part.name == "*" for part in node.names):
+        return set()
+    return found if all(_resolves(module, name) for module, name in asked) else set()
+
+
+def _split_imports(source: str, own: frozenset[str]) -> tuple[list[tuple[str, str, str]], str, set[str]]:
+    """Return the names the plain standard library imports of a source bind, the hash of its other module level code
+    and the names that code uses."""
+    lines = source.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    bound: list[tuple[str, str, str]] = []
+    others: list[ast.AST] = []
+    for node in ast.parse(source).body:
+        first, last = node.lineno - 1, node.end_lineno or node.lineno
+        after = lines[last - 1].encode()[node.end_col_offset or 0 :].decode().split("#")[0].strip()
+        found = set[tuple[str, str, str]]() if node.col_offset or after else _standard(node, own)
+        if found:
+            bound.extend(found)
+            lines[first:last] = [""] * (last - first)
+        else:
+            others.extend(_loaded_nodes(node))
+    return bound, unit_hashes("\n".join(lines))[MODULE], _spoken(others)
+
+
+def moved_imports(old: str | None, new: str | None, paths: Iterable[str]) -> frozenset[str] | None:
+    """Return the names whose standard library import is all that differs in the module level code of two sources, or
+    None when more differs, one of the paths can answer the import, or load time code can see the change."""
+    if old is None or new is None:
+        return None
+    own = frozenset(part.removesuffix(".py") for path in paths for part in path.split("/"))
+    try:
+        (one, rest, used), (other, after, reads) = _split_imports(old, own), _split_imports(new, own)
+    except SyntaxError:
+        return None
+    if rest != after or any(len({name for name, *_ in bound}) < len(bound) for bound in (one, other)):
+        return None
+    names = frozenset(name for name, *_ in set(one) ^ set(other))
+    seen = used | reads
+    return None if names & (seen | set(dir(builtins))) or seen & (ANY_READ | {"*"}) else names
+
+
+def functions_using(source: str, names: frozenset[str]) -> set[str]:
+    """Return the functions of a source that use one of the names."""
+    tree = ast.parse(source)
+    called = {start: name for start, _, _, name in _spans(tree)}
+    return {
+        called[node.lineno]
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _spoken([node]) & (names | ANY_READ)
+    }
+
+
+def affected_units(
+    units: list[str], changed: list[tuple[str, str | None, str | None]], followed: bool = False
+) -> set[int]:
+    """Return the recorded units a change reaches. A module level change reaches every unit of its file, but for a moved
+    standard library import when the caller also follows the changed names to their readers."""
     recorded: dict[str, list[tuple[int, str]]] = {}
     for index, unit in enumerate(units):
         path, _, name = unit.partition("::")
         recorded.setdefault(path, []).append((index, name))
+    paths = {*recorded, *(path for path, _, _ in changed)}
     affected: set[int] = set()
     for path, old, new in changed:
         if path not in recorded or not path.endswith(".py"):
             continue
         names = changed_units(old, new)
-        ambient = bool(names & (ambient_units(old) | ambient_units(new)))
+        levels = ambient_units(old) | ambient_units(new)
+        if followed and MODULE in names and (moved := moved_imports(old, new, paths)) is not None:
+            levels.discard(MODULE)
+            if moved:
+                names |= functions_using(old or "", moved) | functions_using(new or "", moved)
+        ambient = bool(names & levels)
         affected.update(index for index, name in recorded[path] if ambient or unit_dependencies(name) & names)
     return affected
 
@@ -568,13 +695,13 @@ def _rerun_modules(loaded: dict[str, list[str] | None], modules: set[str], path:
     return {module for module in modules if reruns(loaded.get(module))}
 
 
-def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
+def invalidated(manifest: dict[str, Any], changed: list[Change], followed: bool = False) -> tuple[set[str], str | None]:
     tests = manifest["tests"]
     executed = changed.executed if isinstance(changed, Changes) else None
     for path, old, new in changed:
         if global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
-    units = affected_units(manifest["units"], changed)
+    units = affected_units(manifest["units"], changed, followed)
     paths = {path for path, _, _ in changed}
     hit = _openers(tests, lambda files: not paths.isdisjoint(files))
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
@@ -629,7 +756,7 @@ def plan(
 ) -> dict[str, Any]:
     """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which is
     asked only while a test is left."""
-    hit, cause = invalidated(manifest, changed)
+    hit, cause = invalidated(manifest, changed, followed=readers is not set)
     if len(hit) < len(manifest["tests"]):
         hit |= readers()
     reused = sorted({node(test) for test in manifest["tests"] if test not in hit})

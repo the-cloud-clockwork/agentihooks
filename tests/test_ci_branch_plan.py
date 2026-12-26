@@ -517,7 +517,7 @@ def _break(monkeypatch, cause, broken, artifacts, commit):
         monkeypatch.setattr(
             dep_manifest,
             "invalidated",
-            lambda manifest, changed: (
+            lambda manifest, changed, followed: (
                 _raise(KeyError(9)) if manifest["commit"] == commit else invalidated(manifest, changed)
             ),
         )
