@@ -112,7 +112,7 @@ from scripts.ci_lab.outcomes import (
     missing_manifests,
     unmerged,
 )
-from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
+from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
@@ -436,8 +436,9 @@ class Ports:
     listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
     it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing,
     the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
-    reconciliation lists to take in a head no webhook event reached the lab with, and the reader of what the node
-    cache loads for a refused head, when the service holds one."""
+    reconciliation lists to take in a head no webhook event reached the lab with, the reader of what the node
+    cache loads for a refused head, when the service holds one, and the image the scheduler runs, empty while
+    unknown."""
 
     inbox: Inbox
     expander: Expander
@@ -450,6 +451,7 @@ class Ports:
     ahead: Callable[[str, int, str], None] = unasked
     open_pulls: reconciliation.Reader | None = None
     packages: Callable[[str, str, str, Sequence[str]], loads.Caches] | None = None
+    image: Callable[[], str] = str
 
 
 @dataclass(frozen=True)
@@ -907,6 +909,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=overdue,
+            image=self.ports.image(),
         )
 
     def _demand(self) -> tuple[dict[str, int], Counter[str], Counter[str]]:
@@ -2629,6 +2632,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         ahead=resolve_merges.ask,
         open_pulls=open_pulls.OpenPulls(),
         packages=loads.Packages(expander.mirror),
+        image=OwnImage(pod_images(pods), environ.get("HOSTNAME", "")),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")

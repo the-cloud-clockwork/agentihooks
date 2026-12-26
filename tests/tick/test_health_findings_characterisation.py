@@ -41,6 +41,7 @@ DETECTORS = (
     "slow_links",
     "restore_wait",
     "fresh_wait",
+    "lab_build",
 )
 TASKS = [{"id": "t1", "title": "one", "state": "claimed", "claimed_by": WORKER}]
 EVENTS = [{"kind": "claimed", "target": "tasks/t1", "by": WORKER, "at": 1_000}]

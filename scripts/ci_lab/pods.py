@@ -23,6 +23,7 @@ __all__ = [
     "TIMEOUT_S",
     "Images",
     "KubePods",
+    "OwnImage",
     "PodImages",
     "Pods",
     "pod_images",
@@ -112,6 +113,23 @@ class KubePods:
 def pod_images(pods: Pods) -> PodImages:
     """Return the pod image reader bound to a KubePods port, else the unmanaged reader."""
     return pods.images if isinstance(pods, KubePods) else unread
+
+
+class OwnImage:
+    """The image this process's own pod runs, with its digest: the declared one when the pod is pinned, since one image
+    can carry two registry digests, else the declared name with the running digest. Read until it is known, then kept;
+    empty while unknown and outside a pod."""
+
+    def __init__(self, read: PodImages, pod: str) -> None:
+        self.read = read
+        self.pod = pod
+        self.known = ""
+
+    def __call__(self) -> str:
+        if self.pod and not self.known and (images := self.read(self.pod)) is not None:
+            declared, digest = images.declared, images.running.rpartition("@")[2]
+            self.known = declared if "@" in declared else f"{declared}@{digest}"
+        return self.known
 
 
 def worker_pods(environ: Mapping[str, str], account: Path = ACCOUNT) -> Pods:

@@ -468,6 +468,7 @@ waits until 15 seconds have passed since the failed one started.
 | `frees_in` | One `UNIT_ESTIMATE_S` entry per busy slot |
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
+| `image` | The image the scheduler's own pod runs, with its digest, read once over the Kubernetes API from the pod `HOSTNAME` names; the document leaves the field out while it is unknown and outside a cluster |
 | `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
@@ -609,6 +610,25 @@ Redis as `url`, `at`, `capacity`, `error` and
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
 Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
 at most ten minutes old.
+
+### A lab that runs an old build
+
+When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
+image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
+digest alone; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
+build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
+starts `since` anew, and a registry that does not answer keeps the last digest.
+
+The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading is
+at most ten minutes old. It clears by itself once the lab runs the published build. A rise reaches the master seat's
+inbox like every other health finding and goes to no alert topic. Read the scheduler's Argo CD Application when it
+stands: a sync that hangs keeps the old image.
+
+```bash
+agentihooks swarm example-swarm status --json | jq '.lab.build'
+```
+
+The feature map entry `lab-build-behind` lists the regression tests.
 
 ### Verify
 

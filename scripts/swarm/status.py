@@ -58,6 +58,7 @@ from scripts.swarm.health import (
     fresh_wait,
     harness_pin,
     hive_writes,
+    lab_build,
     merge_stall,
     missing_ledger,
     missing_pods,
@@ -239,6 +240,7 @@ def gather_findings(
         lambda: slow_links.findings(hives, now_ms()),
         lambda: restore_wait.findings(store, slug, now_ms()),
         lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
+        lambda: lab_build.findings(store, slug, now_ms()),
         lambda: operator_grace.findings(store, slug, now_ms()),
     ]
     answers = at_once(*detectors) if LISTINGS.get() is not None else [detector() for detector in detectors]

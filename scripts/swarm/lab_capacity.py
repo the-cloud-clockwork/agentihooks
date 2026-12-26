@@ -6,6 +6,7 @@ from urllib.request import urlopen
 
 from scripts.ci_lab import contract
 from scripts.swarm import metrics_outbox
+from scripts.swarm_v2 import image_tag
 
 __all__ = ["BEHIND", "CLASS", "FRESH_MS", "KEY", "TABLE", "TIMEOUT_S", "behind", "capture", "read", "rows", "status"]
 
@@ -14,6 +15,8 @@ CLASS = "pull_request"
 FRESH_MS = 600_000
 BEHIND = "the lab is {minutes} minutes behind on pull request grading"
 TIMEOUT_S = 3
+DEV = "dev"
+PUBLISHED_MS = 300_000
 PATH = dict.fromkeys(("plan", "phase", "slice", "task"), "")
 NO_WAIT = -1.0
 TABLE = metrics_outbox.Table(
@@ -76,9 +79,34 @@ def behind(reading: dict[str, Any] | None, now_ms: int) -> int:
     return 0 if wait_s is None else max(int(wait_s) // 60, 0)
 
 
+def _published(image: str) -> str:
+    """The registry's digest of the tag ``image`` names, or of dev when it is pinned by digest alone; empty when the
+    registry does not answer."""
+    name = image.partition("@")[0]
+    folder, slash, last = name.rpartition("/")
+    repository, _, tag = last.partition(":")
+    try:
+        return image_tag.resolve(f"{folder}{slash}{repository}", tag or DEV)
+    except image_tag.ImageUnresolved:
+        return ""
+
+
+def _build(kept: dict[str, Any], image: str, now_ms: int) -> dict[str, Any]:
+    """The lab's running image beside the last published digest, read at most once in PUBLISHED_MS, and since when the
+    running build is no longer the published one, 0 while it is or no digest was read."""
+    if kept.get("running") != image:
+        kept = {}
+    published, read_at = kept.get("published", ""), kept.get("read_at", 0)
+    if now_ms - read_at >= PUBLISHED_MS:
+        published, read_at = _published(image) or published, now_ms
+    level = published in ("", image.rpartition("@")[2])
+    since = 0 if level else kept.get("since") or now_ms
+    return {"running": image, "published": published, "read_at": read_at, "since": since}
+
+
 def capture(store: Any, slug: str, url: str, now_ms: int) -> list[dict[str, Any]]:
-    """Read the capacity at ``url`` into the swarm's lab block and return its rows; a failed read keeps the last
-    capacity and records the error."""
+    """Read the capacity at ``url`` into the swarm's lab block, with the lab's build beside the published one when the
+    lab names its image, and return its rows; a failed read keeps the last capacity and records the error."""
     if not url:
         return []
     last = status(store, slug) or {}
@@ -92,5 +120,7 @@ def capture(store: Any, slug: str, url: str, now_ms: int) -> list[dict[str, Any]
         store.redis.set(store.key(slug, KEY), json.dumps(block))
         return []
     block = {"url": url, "at": now_ms, "capacity": doc, "error": "", "error_at": 0}
+    if image := doc.get("image"):
+        block["build"] = _build(last.get("build", {}), image, now_ms)
     store.redis.set(store.key(slug, KEY), json.dumps(block))
     return found
