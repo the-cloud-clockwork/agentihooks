@@ -17,7 +17,7 @@ from scripts.inbox.relay import RELAYED, RELAYER
 from scripts.inbox.store import SWEEP_RETRY_MS, InboxStore, Item, replied
 from tests.hub.test_inbox_wake import rig as rig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("inbox-send-name-ends")]
+pytestmark = pytest.mark.unit
 
 SEAT = "eng-1@sw"
 CLOSED_NAMES = "closed-names"
@@ -51,6 +51,7 @@ def _message(item: Item) -> Message:
     return Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 @pytest.mark.parametrize(
     "finish",
     [
@@ -71,6 +72,7 @@ def test_the_send_name_stays_while_the_message_is_open_and_ends_once_it_closed(
     assert (_names(rig, item.id)[0], _names(rig, other.id)[0], _notes(rig.inbox)) == (False, True, 0)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_repeated_receipt_is_refused_after_the_send_name_ended(rig: SimpleNamespace) -> None:
     tick = [0]
     bus = memory.open_bus(BusConfig(queue=QueuePolicy(ack_wait_ms=10)), clock=lambda: tick[0])
@@ -87,6 +89,7 @@ def test_a_repeated_receipt_is_refused_after_the_send_name_ended(rig: SimpleName
     assert SeatInbox(bus, "sw").consumer(SEAT, "successor").fetch(5, 0) == []
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_repeated_send_finds_the_first_one_while_its_message_is_open(rig: SimpleNamespace) -> None:
     item = _sent(rig)
     mail = SeatInbox(rig.bus, "sw")
@@ -98,6 +101,7 @@ def test_a_repeated_send_finds_the_first_one_while_its_message_is_open(rig: Simp
         mail.send(SEAT, replace(_message(item), text="changed"))
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_the_cancelled_copy_of_a_relayed_message_leaves_the_name_to_the_open_one(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,6 +123,7 @@ def test_the_cancelled_copy_of_a_relayed_message_leaves_the_name_to_the_open_one
     assert (_names(rig, item.id)[0], _notes(rig.inbox)) == (False, 0)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_message_that_opened_again_keeps_its_name(rig: SimpleNamespace) -> None:
     item = _sent(rig)
     rig.inbox.close(item.id, "sender", "done", replied("answer"))
@@ -129,6 +134,7 @@ def test_a_message_that_opened_again_keeps_its_name(rig: SimpleNamespace) -> Non
     assert _names(rig, item.id)[0]
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_removal_that_failed_is_named_and_tried_again_an_hour_later(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -155,6 +161,7 @@ def test_a_removal_that_failed_is_named_and_tried_again_an_hour_later(
     assert (_names(rig, broken.id)[0], _notes(rig.inbox)) == (False, 0)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 @pytest.mark.parametrize("removed_before", [False, True])
 def test_a_message_whose_wake_goes_out_after_its_close_leaves_no_name(
     rig: SimpleNamespace, removed_before: bool
@@ -171,6 +178,7 @@ def test_a_message_whose_wake_goes_out_after_its_close_leaves_no_name(
     assert (_names(rig, item.id)[0], _notes(rig.inbox), rig.inbox.redis.scard(outbox)) == (False, 0, 0)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_hub_that_lost_its_lease_removes_no_name(rig: SimpleNamespace) -> None:
     item = _sent(rig)
     rig.inbox.close(item.id, "sender", "done", "it is merged")
@@ -178,6 +186,7 @@ def test_a_hub_that_lost_its_lease_removes_no_name(rig: SimpleNamespace) -> None
     assert (_names(rig, item.id)[0], _notes(rig.inbox)) == (True, 1)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_the_name_of_a_message_that_closed_long_ago_is_not_touched(rig: SimpleNamespace) -> None:
     item = _sent(rig)
     rig.inbox.close(item.id, "sender", "done", "it is merged")
