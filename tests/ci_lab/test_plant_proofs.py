@@ -32,8 +32,10 @@ def repository(tmp_path: Path) -> Path:
     (root / catalog.parent).mkdir(parents=True)
     shutil.copytree(SOURCE / catalog, root / catalog)
     for fixture in (root / catalog).glob("*.json"):
-        for edit in json.loads(fixture.read_text())["edits"]:
-            if not edit["before"]:
+        plant = json.loads(fixture.read_text())
+        added = {edit["path"] for edit in [*plant.get("twin", []), *plant["edits"]] if not edit["before"]}
+        for edit in plant["edits"]:
+            if edit["path"] in added:
                 continue
             target = root / edit["path"]
             target.parent.mkdir(parents=True, exist_ok=True)
