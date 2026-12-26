@@ -180,6 +180,8 @@ def test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file() -> 
             True,
         ),
         ("from scripts.clock import *\n\n\ndef test_other():\n    assert time\n", True),
+        ("from scripts import clock\n\n\ndef test_other():\n    assert len(dir(clock)) == 9\n", True),
+        ("from scripts import timing\n\n\ndef test_other():\n    assert timing.time\n", True),
         (
             "from scripts import clock\n\n\ndef test_other(args):\n    assert vars(args)['time'] and clock.other()\n",
             False,
@@ -190,7 +192,8 @@ def test_a_caller_that_follows_no_names_keeps_every_test_that_ran_the_file() -> 
 )
 def test_a_changed_import_reaches_a_test_only_through_the_module(body: str, reached: bool) -> None:
     new = CLOCK.replace("import time\n", "from time import monotonic as time\n")
-    assert ("other" in _picked(new, **{"tests/test_other.py": body})) is reached
+    files = {"scripts/timing.py": "from scripts.clock import *\n", "tests/test_other.py": body}
+    assert ("other" in _picked(new, **files)) is reached
 
 
 @pytest.mark.feature("gate-follows-changed-names")

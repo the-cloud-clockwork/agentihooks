@@ -21,6 +21,7 @@ from scripts import dep_manifest
 TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
+LISTED = ANY_NAME | {"dir"}
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
 
@@ -166,7 +167,7 @@ def _reaches(text: str, module: str, names: set[str]) -> bool:
         found.split(".")[-1] == module for found in texts
     ):
         return False
-    whole = not {"vars", "getmembers"}.isdisjoint(map(_last, parts))
+    whole = not LISTED.isdisjoint(map(_last, parts))
     return whole or bool(owners - sys.stdlib_module_names) or not names.isdisjoint(texts)
 
 
@@ -242,9 +243,11 @@ class Names:
         functions = dep_manifest.functions_using(self.tree[path], frozenset(names))
         self.units.update(f"{path}::{name}" for name in functions)
         self.follow(path, {name.split(".")[0] for name in functions if f"{path}::{name}" in self.loading})
-        for user, words in self.users(path, names).items():
-            if user != path and _reaches(self.tree[user], _called(path), names):
-                self.use(user, words)
+        for user in self.named[_called(path)] - {path}:
+            if _reaches(self.tree[user], _called(path), names):
+                self.use(user, names | LISTED)
+                if any("*" in statement.binds for statement in read(self.tree[user]).statements):
+                    self.follow(user, names)
 
     def spread(self) -> None:
         while self.pending and TOP not in self.tests:

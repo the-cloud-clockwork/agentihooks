@@ -28,7 +28,7 @@ import yaml
 
 MODULE = "<module>"
 SPECIAL = {"__future__", "__hello__", "__phello__", "antigravity", "this"}
-ANY_READ = {"globals", "locals", "vars", "eval", "exec"}
+ANY_READ = {"globals", "locals", "vars", "dir", "eval", "exec"}
 MEASURED = ("hooks/", "scripts/")
 RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py"}
 GLOBAL_FILES = {
@@ -181,12 +181,14 @@ def _loaded_nodes(node: ast.AST) -> Iterator[ast.AST]:
         yield node
 
 
-@cache
 def _resolves(module: str, name: str) -> bool:
     try:
-        return not name or hasattr(importlib.import_module(module), name) or _resolves(f"{module}.{name}", "")
-    except ImportError:
+        if hasattr(importlib.import_module(module), name or "__name__"):
+            return True
+        importlib.import_module(f"{module}.{name}")
+    except Exception:
         return False
+    return True
 
 
 def _standard(node: ast.stmt, own: frozenset[str]) -> set[tuple[str, str, str]]:
