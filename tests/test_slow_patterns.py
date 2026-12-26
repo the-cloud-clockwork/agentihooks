@@ -7,7 +7,6 @@ import pytest
 from scripts import slow_patterns
 from scripts.slow_patterns import EMPTY, SLOW
 
-FEATURE = "type-proof-names-sonar-findings"
 HOLE = "import re\n\nNAME = re.compile({pattern!r}{flags})\n\n\ndef read(text: str) -> object:\n    return NAME.{way}(text)\n"
 
 SONAR_NAMED = {
@@ -39,43 +38,43 @@ def _named(source: str) -> list[tuple[int, str]]:
     return [(line, rule) for line, rule, _ in slow_patterns.findings(source)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 @pytest.mark.parametrize("name", SONAR_NAMED)
 def test_a_pattern_that_turned_a_gate_red_is_named(name: str) -> None:
     pattern, way, flags = SONAR_NAMED[name]
     assert _named(HOLE.format(pattern=pattern, way=way, flags=flags)) == [(3, SLOW)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 @pytest.mark.parametrize("name", PASSED)
 def test_a_pattern_that_sonar_passes_is_not_named(name: str) -> None:
     pattern, way, flags = PASSED[name]
     assert _named(HOLE.format(pattern=pattern, way=way, flags=flags)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 @pytest.mark.parametrize("pattern", [r"(?:a+)+;", r"(?:a|a)*;", r"(?:\w+\s?)*;"], ids=["nested", "alike", "optional"])
 def test_a_loop_with_two_ways_through_one_text_is_named(pattern: str) -> None:
     assert _named(f"import re\nre.match({pattern!r}, text)\n") == [(2, SLOW)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_an_optional_part_that_matches_nothing_is_named() -> None:
     assert _named('import re\nre.match(r"\\$(\\w)(?P<close>(?=x))?", text)\n') == [(2, EMPTY)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_a_full_match_has_to_reach_the_end_of_the_text() -> None:
     assert _named('import re\nre.match(r"a*a*", text)\n') == []
     assert _named('import re\nre.fullmatch(r"a*a*", text)\n') == [(2, SLOW)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_a_line_marked_for_sonar_is_not_named() -> None:
     assert _named('import re\nre.search(r"\\d+;", text)  # NOSONAR\nre.search(r"\\d+;", text)\n') == [(3, SLOW)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_a_pattern_python_refuses_does_not_hide_the_next() -> None:
     assert _named('import re\nre.search(r"(", text)\nre.search(r"\\d+;", text)\n') == [(3, SLOW)]
 
@@ -102,7 +101,7 @@ def _trees(tmp_path: Path, before: dict[str, str], after: dict[str, str]) -> tup
     return base, head
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_only_a_pattern_new_against_the_base_is_named(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     old, new = 're.search(r"\\d+;", text)\n', 're.search(r"\\w+;", text)\n'
     before = {"scripts/a.py": f"import re\n{old}", "scripts/kept.py": f"import re\n{old}"}
