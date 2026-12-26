@@ -1,0 +1,17 @@
+{
+  "id": "connector-brain-counted",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-connector-counted",
+  "behaviour": "Brain context that comes through the brain connector is counted as the adapter's is: each start and each refresh of a swarm task's session writes one consultation record with the adapter's names, fields and outcomes and none of the text, a failing count costs neither the text nor the hook, and the feed age is the newest successful feed read of the connector or the adapter, unknown while neither read it.",
+  "seam": "hooks.connectors.lifecycle, hooks.context.task_context.deliver_pending and scripts.swarm.metrics_fleet.feed_at_ms with a profile home",
+  "tests": [
+    "tests/connectors/test_brain_counted.py::test_a_start_and_a_refresh_through_the_connector_are_one_record_each",
+    "tests/connectors/test_brain_counted.py::test_a_connector_with_nothing_new_is_deduplicated_only_after_it_told_the_session",
+    "tests/connectors/test_brain_counted.py::test_a_connector_that_fails_is_missing_until_the_session_was_told",
+    "tests/connectors/test_brain_counted.py::test_the_text_of_the_connector_is_classified_as_the_adapters_is",
+    "tests/connectors/test_brain_counted.py::test_codex_adds_no_second_record_after_a_tool",
+    "tests/connectors/test_brain_counted.py::test_only_a_brain_connector_that_is_on_and_loads_is_counted",
+    "tests/connectors/test_brain_counted.py::test_a_count_that_fails_costs_neither_the_text_nor_the_hook",
+    "tests/connectors/test_brain_counted.py::test_the_feed_age_is_the_newest_read_of_the_connector_or_the_adapter"
+  ]
+}
