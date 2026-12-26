@@ -727,6 +727,7 @@ def test_the_curl_and_repository_deletion_refusal_binds_the_master_alone(
         f"X=rule; curl -X DELETE {GITHUB}/repos/o/r/${{X}}sets/7",
         'gh api graph"ql" -F query=@change.graphql',
         "A=graph; gh api ${A}ql -F query=@change.graphql",
+        "which curl; gh repo delete o/r --yes",
     ],
 )
 def test_the_shell_guard_blocks_a_master_change_inside_eval_or_a_split_endpoint(
@@ -777,6 +778,7 @@ def test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and
         'gh api -X PATCH "repos/$AH_UNSET/issues/$AH_UNSET" -f state=closed',
         'gh api "repos/$AH_UNSET/issues/$AH_UNSET/comments" -f body="$AH_UNSET"',
         "R=$(gh repo view --json nameWithOwner --jq .nameWithOwner); gh api -X PUT repos/$R/pulls/$AH_UNSET/merge",
+        'R=$(git config x); gh api -X PATCH "repos/$R/issues/$AH_UNSET" -f state=closed',
         'gh api -X POST -H "Accept: $AH_UNSET" repos/o/r/issues -f title="$AH_UNSET"',
         "curl -X POST \"$AH_UNSET\" -d '{}'",
         'curl -X DELETE "$AH_UNSET/items/$AH_UNSET"',

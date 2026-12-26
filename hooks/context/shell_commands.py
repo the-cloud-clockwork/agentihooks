@@ -20,6 +20,7 @@ __all__ = [
     "_WORD",
     "_command",
     "_dispatches",
+    "_endpoint",
     "_filled",
     "_heredocs",
     "_masked",
@@ -546,18 +547,24 @@ def _extends(head: list[str]) -> bool:
     return any(len(prefix) > len(head) and list(prefix[: len(head)]) == head for prefix in _FROZEN_COMMANDS)
 
 
-def _dispatches(words: list[str]) -> bool:
-    """Return whether a gh api call names a workflow or repository dispatch endpoint: its endpoint, the first word
-    that is neither an option nor an option's value, ends in dispatches."""
-    if words[:2] != ["gh", "api"]:
-        return False
-    rest = iter(words[2:])
+def _endpoint(words: list[str]) -> str:
+    """Return the endpoint of a gh api call from the words after it: the first word that is neither an option nor an
+    option's value, or an empty text."""
+    rest = iter(words)
     for word in rest:
         if word in _API_VALUES:
             next(rest, None)
         elif not word.startswith("-"):
-            return word.partition("?")[0].rstrip("/").rpartition("/")[2] == "dispatches"
-    return False
+            return word
+    return ""
+
+
+def _dispatches(words: list[str]) -> bool:
+    """Return whether a gh api call names a workflow or repository dispatch endpoint: its endpoint ends in
+    dispatches."""
+    if words[:2] != ["gh", "api"]:
+        return False
+    return _endpoint(words[2:]).partition("?")[0].rstrip("/").rpartition("/")[2] == "dispatches"
 
 
 def _targets(words: list[str]) -> tuple[str, ...] | None:
