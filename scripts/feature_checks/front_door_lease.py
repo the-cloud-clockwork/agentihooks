@@ -11,8 +11,10 @@ NOW_MS = 1_800_000_000_000
 
 
 def answers() -> list[bool]:
-    """Whether the front door may act here right after a beat, one second before the lease ends, at its end, after the
-    next beat, and after a beat while another seat stands in."""
+    """Whether the gate lets the front door send mail right after a beat, one second before the lease ends, at its end,
+    after the next beat, and after a beat while another seat stands in; then whether that beat still holds the lease."""
+    from scripts.gates import front_lease
+    from scripts.gates.base import Call, Who
     from scripts.swarm import fresh_proof
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_v2 import lease_file, stand_in
@@ -26,6 +28,7 @@ def answers() -> list[bool]:
     record = AgentRecord(name, MASTER, MASTER, seat=seat, hive=HIVE, runtime_target={"host_id": HIVE})
     store.start_execution(SLUG, record)
     store.seats.occupy(seat, name, 1)
+    mail, who = Call(f"mcp__probe__{front_lease.MAIL_TOOL}"), Who(name, SLUG, MASTER, MASTER)
 
     def after(seconds: int, beat: bool) -> None:
         from scripts.hive import front_beat
@@ -33,7 +36,7 @@ def answers() -> list[bool]:
         now[0] += seconds
         if beat:
             front_beat.renew(redis, HIVE)
-        seen.append(stand_in.may_act_here(SLUG).may)
+        seen.append(front_lease.GATE.matches(mail) and front_lease.GATE.decide(mail, who, None).allowed)
 
     lasts = lease_file.lasts_s(store.config(SLUG).master_move_grace)
     with (
@@ -52,7 +55,10 @@ def answers() -> list[bool]:
 
 
 def stops_and_returns() -> bool:
-    return answers() == [True, True, False, True, False, True]
+    """Whether the hooks run the gate and it stops the front door at the end of its lease and while another acts."""
+    from hooks.context import swarm_gates
+
+    return "front door lease" in dict(swarm_gates.GATES) and answers() == [True, True, False, True, False, True]
 
 
 def main() -> int:
