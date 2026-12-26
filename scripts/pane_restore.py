@@ -46,6 +46,9 @@ UNRECORDED = {
 }
 NO_COMMAND = "no command was recorded"
 NO_SESSION = "a route moves an agent session, and the last command of this pane started none"
+AGAIN = "run it again with: agentihooks pane restore"
+NOT_SAVED = "herdr's saved session does not show this pane from before the restart"
+HERDR_DIGITS = "123456789ABCDEFGHJKMNPQRSTVWXYZ0"
 NO_TRANSCRIPT = "agentihooks: conversation {conversation} left no transcript; starting a new session"
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
@@ -540,6 +543,46 @@ def _starts_session(picked: Run, run: Runner) -> bool:
     return typed is not None and not _sort(typed, _known(typed.agent, run), False).refusal
 
 
+def _public_number(digits: str) -> int:
+    """The number herdr writes as the digits of a pane address; 0 when they are not its digits."""
+    value = 0
+    for digit in digits:
+        at = HERDR_DIGITS.find(digit)
+        if at < 0:
+            return 0
+        value = value * len(HERDR_DIGITS) + at + 1
+    return value
+
+
+def _brought_back(environ: Mapping[str, str]) -> bool:
+    """Whether herdr brought this pane back from its saved session, so the journal under its address is its own.
+    herdr numbers panes from one again when it starts without that file, and it writes a pane it just created to
+    the file seconds later. So the session file next to the server's socket must be older than this pane's shell
+    and already name the pane; a pane that only shares an address with an earlier one fails both."""
+    workspace, _, digits = environ.get("HERDR_PANE_ID", "").partition(":p")
+    saved = Path(environ.get("HERDR_SOCKET_PATH", "")).parent / "session.json"
+    try:
+        started = int(_life(environ).partition(".")[2]) / 1_000_000
+        if saved.stat().st_mtime >= started:
+            return False
+        session: object = json.loads(saved.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    listed = cast("dict[str, object]", session).get("workspaces") if isinstance(session, dict) else None
+    for one in cast("list[object]", listed) if isinstance(listed, list) else []:
+        numbers = cast("dict[str, object]", one).get("public_pane_numbers") if isinstance(one, dict) else None
+        if isinstance(numbers, dict) and cast("dict[str, object]", one).get("id") == workspace:
+            return _public_number(digits) in cast("dict[str, object]", numbers).values()
+    return False
+
+
+def _held(picked: Run, environ: Mapping[str, str], run: Runner) -> str:
+    """Why a command that was still running does not come back by itself after a restart; empty when it does."""
+    if picked.agent not in RESUME and not _approved(picked, environ) and not _starts_session(picked, run):
+        return AGAIN
+    return "" if _brought_back(environ) else f"{NOT_SAVED}; {AGAIN}"
+
+
 def _pick(ask: Ask, environ: Mapping[str, str]) -> Run | None:
     """The run an ask is about: the last one, or for a restore by hand the last agent launch when a plain command
     came after it."""
@@ -570,13 +613,10 @@ def _auto(picked: Run | None, ask: Ask, environ: Mapping[str, str], run: Runner,
         return 0
     if picked.life == _life(environ):
         return 0
-    named = f"agentihooks: this pane was running: {picked.command}\nagentihooks: "
-    if picked.agent not in RESUME and not _approved(picked, environ) and not _starts_session(picked, run):
-        print(f"{named}run it again with: agentihooks pane restore", file=sys.stderr)
-        return 0
-    plan = _plan(picked, ask.changes, run)
+    held = _held(picked, environ, run)
+    plan = Plan(reason=held) if held else _plan(picked, ask.changes, run)
     if not plan.line:
-        print(f"{named}{plan.reason}", file=sys.stderr)
+        print(f"agentihooks: this pane was running: {picked.command}\nagentihooks: {plan.reason}", file=sys.stderr)
         return 0
     return _go(picked, plan.line, environ, launch)
 

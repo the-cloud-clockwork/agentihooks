@@ -162,6 +162,9 @@ def test_a_typed_command_is_recorded_while_it_runs_and_closed_with_its_status(sh
     pane.cut_off()
     (only,) = pane.lines()
     assert (only["event"], only["command"]) == ("start", "sleep 30")
+    run = pane_restore.read(pane.journal)
+    assert run is not None
+    assert (run.command, run.kind, run.cwd, run.running) == ("sleep 30", "typed", str(tmp_path), True)
     assert (pane.journal.stat().st_mode & 0o777, pane.journal.parent.stat().st_mode & 0o777) == (0o600, 0o700)
 
 

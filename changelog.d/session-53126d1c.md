@@ -7,7 +7,8 @@
   account.
 - After a herdr server restart the first prompt of a pane reruns an agent launch, or a command named in
   `AGENTIHOOKS_PANE_RESTORE_AUTO`, that was still running. Any other command is named in one line. A pane a launcher
-  started is never rerun, and nothing runs when text was already typed into the pane.
+  started is never rerun, and nothing runs when text was already typed into the pane or when herdr did not bring the
+  pane back from its saved session.
 
 ### Changed
 

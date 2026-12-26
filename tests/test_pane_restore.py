@@ -1,4 +1,5 @@
 import json
+import os
 import shlex
 import subprocess
 from collections.abc import Mapping
@@ -11,6 +12,7 @@ from scripts import install, pane_restore
 SOCKET = "/run/herdr/herdr.sock"
 PANE = "w6:p5"
 LIFE = "4242.1766700000000000"
+SAVED = 1766600000.0
 OLD = "97f04df2-8214-4ef0-943b-ff8bd10254ca"
 NOW = "0b1c2d3e-4f50-4617-8899-aabbccddeeff"
 STORED = ("agentihooks", "claude", "--route", "work", "--resume", OLD)
@@ -67,17 +69,36 @@ CLAUDE = pane_restore.shapes(CLAUDE_HELP)
 CODEX = pane_restore.shapes(CODEX_HELP)
 
 
+def _socket(home: Path) -> str:
+    return str(home / "herdr" / "herdr.sock")
+
+
 def _environ(home: Path, **more: str) -> dict[str, str]:
     return {
         "HERDR_ENV": "1",
         "HERDR_PANE_ID": PANE,
-        "HERDR_SOCKET_PATH": SOCKET,
+        "HERDR_SOCKET_PATH": _socket(home),
         "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_PANE_RESTORE": "true",
-        "AGENTIHOOKS_PANE_SHELL": f"{SOCKET}|{PANE}|{LIFE}",
+        "AGENTIHOOKS_PANE_SHELL": f"{_socket(home)}|{PANE}|{LIFE}",
         "SHELL": "/bin/bash",
         **more,
     }
+
+
+def _save_session(home: Path, workspace: str = "w6", numbers: tuple[int, ...] = (5,), written: float = SAVED) -> Path:
+    """Write herdr's session file beside the socket: one workspace and the public numbers of its panes."""
+    path = Path(_socket(home)).with_name("session.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    panes = {str(100 + number): number for number in numbers}
+    path.write_text(json.dumps({"version": 3, "workspaces": [{"id": workspace, "public_pane_numbers": panes}]}))
+    os.utime(path, (written, written))
+    return path
+
+
+@pytest.fixture(autouse=True)
+def saved_session(tmp_path: Path) -> Path:
+    return _save_session(tmp_path)
 
 
 def _start(
@@ -176,9 +197,10 @@ def test_the_switch_reads_the_usual_words(value: str, on: bool) -> None:
 
 @pytest.mark.feature("pane-restore")
 def test_the_journal_of_a_pane_sits_in_the_agentihooks_home_under_its_socket_and_pane(tmp_path: Path) -> None:
-    path = pane_restore.journal(_environ(tmp_path))
+    environ = _environ(tmp_path, HERDR_SOCKET_PATH=SOCKET)
+    path = pane_restore.journal(environ)
     assert path == tmp_path / "herdr" / "pane-commands" / "_run_herdr_herdr_sock_w6_p5.run"
-    assert pane_restore.journal(_environ(tmp_path), "w1:p2").name == "_run_herdr_herdr_sock_w1_p2.run"
+    assert pane_restore.journal(environ, "w1:p2").name == "_run_herdr_herdr_sock_w1_p2.run"
 
 
 @pytest.mark.feature("pane-restore")
@@ -476,7 +498,7 @@ def test_the_transcript_is_kept_where_the_links_of_a_session_home_point(tmp_path
     run = pane_restore.read(path)
     assert run is not None
     assert run.transcript == str(shared / "now.jsonl")
-    later = _environ(tmp_path, AGENTIHOOKS_PANE_SHELL=f"{SOCKET}|{PANE}|9.9")
+    later = _environ(tmp_path, AGENTIHOOKS_PANE_SHELL=f"{_socket(tmp_path)}|{PANE}|9.{LIFE.partition('.')[2]}")
     assert _main(["restore", "--auto"], later)[1].ran == [(f"agenti --resume {NOW}", "/work")]
 
 
@@ -547,6 +569,57 @@ def test_a_route_is_refused_for_a_pane_that_started_no_agent_session(
     status, launch = _main(["restore", "--route", "spare"], _environ(tmp_path))
     assert (status, launch.ran) == (1, [])
     assert "route" in capsys.readouterr().err
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    "state", ["no file", "not json", "another pane", "another workspace", "written after the shell"]
+)
+def test_after_a_restart_nothing_comes_back_in_a_pane_herdr_did_not_bring_back(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], saved_session: Path, state: str
+) -> None:
+    if state == "no file":
+        saved_session.unlink()
+    elif state == "not json":
+        saved_session.write_text("{")
+        os.utime(saved_session, (SAVED, SAVED))
+    elif state == "another pane":
+        _save_session(tmp_path, numbers=(4, 6))
+    elif state == "another workspace":
+        _save_session(tmp_path, workspace="w7")
+    else:
+        _save_session(tmp_path, written=SAVED + 200000)
+    for events in ((_start("ssh box"),), (_start("agenti", alias="agentihooks claude"), _agent(NOW))):
+        _journal(tmp_path, *events)
+        status, launch = _main(["restore", "--auto"], _environ(tmp_path))
+        assert (status, launch.ran) == (0, [])
+        said = capsys.readouterr().err
+        assert "saved session" in said
+        assert "agentihooks pane restore" in said
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_restore_by_hand_and_the_command_herdr_types_do_not_ask_the_saved_session(
+    tmp_path: Path, saved_session: Path
+) -> None:
+    saved_session.unlink()
+    _journal(tmp_path, _start("agenti --route work", alias="agentihooks claude"), _agent(OLD))
+    typed_by_herdr = ["restore", "--agent", "claude", "--conversation", NOW, "--pane", PANE]
+    assert _main(typed_by_herdr, _environ(tmp_path))[1].ran == [(f"agenti --route work --resume {NOW}", "/work")]
+    _journal(tmp_path, _start("ssh box"), END)
+    assert _main(["restore"], _environ(tmp_path))[1].ran == [("ssh box", "/work")]
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(("pane", "number"), [("w6:p9", 9), ("w6:pA", 10), ("w6:p0", 32), ("w6:p11", 33)])
+def test_a_pane_address_is_read_with_the_digits_herdr_writes(tmp_path: Path, pane: str, number: int) -> None:
+    _save_session(tmp_path, numbers=(number,))
+    environ = _environ(tmp_path, HERDR_PANE_ID=pane, AGENTIHOOKS_PANE_SHELL=f"{_socket(tmp_path)}|{pane}|{LIFE}")
+    _write(pane_restore.journal(environ), _start("ssh box"))
+    assert _main(["restore", "--auto"], environ)[1].ran == [("ssh box", "/work")]
+    _save_session(tmp_path, numbers=(number + 1,))
+    _write(pane_restore.journal(environ), _start("ssh box"))
+    assert _main(["restore", "--auto"], environ)[1].ran == []
 
 
 @pytest.mark.feature("pane-restore")
@@ -732,12 +805,13 @@ def test_a_session_start_adds_its_agent_line_to_the_run_of_its_own_shell(tmp_pat
     [
         {"AGENTIHOOKS_PANE_RESTORE": ""},
         {"AGENTIHOOKS_PANE_SHELL": ""},
-        {"AGENTIHOOKS_PANE_SHELL": f"{SOCKET}|w9:p9|{LIFE}"},
-        {"AGENTIHOOKS_PANE_SHELL": f"{SOCKET}|{PANE}|1.1"},
+        {"AGENTIHOOKS_PANE_SHELL": f"{{socket}}|w9:p9|{LIFE}"},
+        {"AGENTIHOOKS_PANE_SHELL": f"{{socket}}|{PANE}|1.1"},
         {"HERDR_PANE_ID": ""},
     ],
 )
 def test_a_session_start_outside_the_run_of_its_shell_writes_nothing(tmp_path: Path, change: dict[str, str]) -> None:
+    change = {name: value.replace("{socket}", _socket(tmp_path)) for name, value in change.items()}
     path = _journal(tmp_path, _start("agenti", life=LIFE))
     before = path.read_text()
     assert pane_restore.note_agent({"session_id": NOW}, _environ(tmp_path, **change), "claude", []) is False

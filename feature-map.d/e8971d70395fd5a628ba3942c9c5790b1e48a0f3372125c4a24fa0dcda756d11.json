@@ -1,7 +1,7 @@
 {
   "id": "pane-restore",
   "origin": "inventory",
-  "behaviour": "With AGENTIHOOKS_PANE_RESTORE on, the first interactive bash of a herdr pane records each typed command in a private journal of that pane and a Claude or Codex session adds its conversation to it; agentihooks pane last shows the record and agentihooks pane restore runs the command again on that conversation, on another route when one is named; the first prompt after a herdr restart reruns an agent launch or an approved command that was still running, names any other command, does nothing when text was typed ahead and never reruns a pane a launcher started; and a session a typed command started reports the pane restore command to herdr.",
+  "behaviour": "With AGENTIHOOKS_PANE_RESTORE on, the first interactive bash of a herdr pane records each typed command in a private journal of that pane and a Claude or Codex session adds its conversation to it; agentihooks pane last shows the record and agentihooks pane restore runs the command again on that conversation, on another route when one is named; the first prompt after a herdr restart reruns an agent launch or an approved command that was still running, names any other command, does nothing when text was typed ahead, never reruns a pane a launcher started and reruns nothing in a pane herdr did not bring back from its saved session; and a session a typed command started reports the pane restore command to herdr.",
   "seam": "scripts.pane_restore journal, read, shapes, compose, note_agent, typed_pane, shell_line and main through the agentihooks pane command; scripts/shell/pane_restore.bash in an interactive bash on a pseudo terminal; hooks.lifecycle.herdr_resume resume_argv and kick; scripts.install._update_bashrc_block",
   "tests": [
     "tests/test_pane_restore.py::test_the_switch_reads_the_usual_words",
@@ -33,6 +33,9 @@
     "tests/test_pane_restore.py::test_a_launch_whose_session_reported_nothing_yet_comes_back_as_typed_after_a_restart",
     "tests/test_pane_restore.py::test_a_one_shot_run_a_subcommand_and_a_wrapper_are_only_named_after_a_restart",
     "tests/test_pane_restore.py::test_a_route_is_refused_for_a_pane_that_started_no_agent_session",
+    "tests/test_pane_restore.py::test_after_a_restart_nothing_comes_back_in_a_pane_herdr_did_not_bring_back",
+    "tests/test_pane_restore.py::test_a_restore_by_hand_and_the_command_herdr_types_do_not_ask_the_saved_session",
+    "tests/test_pane_restore.py::test_a_pane_address_is_read_with_the_digits_herdr_writes",
     "tests/test_pane_restore.py::test_after_a_restart_only_an_approved_command_runs_by_itself",
     "tests/test_pane_restore.py::test_after_a_restart_nothing_runs_that_was_not_typed_and_still_running",
     "tests/test_pane_restore.py::test_with_the_switch_off_nothing_runs_by_itself",

@@ -1093,6 +1093,13 @@ as typed. The default list is
 words, such as `kubectl logs`, `*` approves every command, and a line with
 `&&`, a pipe or a redirect comes back by itself only under `*`.
 
+Nothing comes back by itself in a pane that herdr did not bring back from its
+saved session. herdr numbers panes from one again when it starts without that
+session, so a new pane can get the address of an earlier one. The pane shell
+therefore asks for a restore only when the session file next to the server's
+socket is older than the shell and already names the pane; in any other case
+the command is named, and `agentihooks pane restore` still runs it by hand.
+
 Never recorded as a command: a line kept out of the shell history by a leading
 space, `exit`, an `agentihooks pane` command, and the launcher line agentihooks
 types for `init-agent`, a swarm or a quick swarm. Those panes keep the recovery
@@ -1116,6 +1123,8 @@ Limits:
   address. Any other command of a moved pane comes back by hand:
   `agentihooks pane restore --pane <old address>`.
 - Programs come back at 24 by 80 until a client attaches to herdr, then resize.
+- With a socket set by hand through `HERDR_SOCKET_PATH`, herdr keeps its session
+  file somewhere else. Commands are then named after a restart, not rerun.
 
 ## `agentihooks quota`
 
