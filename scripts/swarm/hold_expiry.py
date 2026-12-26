@@ -89,7 +89,7 @@ def measured(metric: str, value: float | None) -> float | None:
 
 def judged(spec: HoldSpec, baseline: float, current: float) -> str:
     """Kept when the metric moved in the hold's direction, else retired."""
-    moved = current < baseline if spec.direction == DOWN else current > baseline
+    moved = current > baseline if spec.direction == UP else current < baseline
     return KEPT if moved else RETIRED
 
 

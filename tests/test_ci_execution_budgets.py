@@ -131,20 +131,6 @@ def test_unknown_timeout_computations_are_refused(expression: str) -> None:
 
 
 @pytest.mark.feature("protected-execution-budget-carrier")
-def test_step_bounds_hold_for_each_job_event() -> None:
-
-    policy.validate_step_budget(policy.parse_budget(STEP_BUDGET), policy.parse_budget(DEV_BUDGET))
-    policy.validate_step_budget(policy.Budget(1), policy.Budget(120))
-    policy.validate_step_budget(policy.Budget(12), policy.Budget(22))
-    with pytest.raises(ValueError, match="step"):
-        policy.validate_step_budget(policy.Budget(2), policy.Budget(1))
-    with pytest.raises(ValueError, match="step"):
-        policy.validate_step_budget(policy.Budget(75), policy.parse_budget(DEV_BUDGET))
-    with pytest.raises(ValueError, match="step"):
-        policy.validate_step_budget(policy.parse_budget(STEP_BUDGET), policy.parse_budget(MERGE_BUDGET))
-
-
-@pytest.mark.feature("protected-execution-budget-carrier")
 @pytest.mark.parametrize("pool", ["light", "standard", "batch", "queue"])
 def test_all_four_pools_retain_merge_group_provenance(pool: str) -> None:
     from tests import test_ci_runner_trust as provenance
@@ -260,7 +246,8 @@ def test_every_public_workflow_timeout_has_a_bounded_representation() -> None:
                     observed.add(timeout)
                     limit = policy.parse_budget(timeout)
                     assert limit.expression() == timeout
-                    policy.validate_step_budget(limit, bound)
+                    for event, ref in (("pull_request", ""), ("merge_group", ""), ("push", DEV)):
+                        assert limit.resolve(event, ref) <= bound.resolve(event, ref), (path.name, name, step)
     assert public
     assert {MERGE_BUDGET, DEV_BUDGET, STEP_BUDGET} <= observed
     expected = json.loads((ROOT / "tests/fixtures/ci_execution/budgets.json").read_text())

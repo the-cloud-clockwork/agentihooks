@@ -515,9 +515,6 @@ class LedgerClient:
             op.pop("by")
         self._call(slug, [op])
 
-    def expire_freezes(self, slug: str) -> None:
-        self._call(slug, [_op("freeze_expire", "swarm")])
-
     def ungroup_tasks(self, slug: str, lead: str, if_match: dict[str, list[str]] | None = None) -> None:
         guard = {} if if_match is None else {"if_match": if_match}
         self._call(slug, [_op("task_ungroup", "swarm", item=f"tasks/{lead}", **guard)])

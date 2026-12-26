@@ -5,6 +5,7 @@ import pytest
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import MASTER
 from scripts.swarm.tick import SpawnError
+from tests.helpers import store_seed
 from tests.swarm.test_tick import _slow_launches
 from tests.swarm.test_tick import store as store
 
@@ -34,8 +35,8 @@ def test_resetting_claims_forgets_the_failed_harness(store):
     store.note_launch_failure("sw", "t1", "profile canary did not validate", "codex")
     store.note_launch_failure("sw", "t2", "placement refused")
     assert (store.failed_harness("sw", "t1"), store.failed_harness("sw", "t2")) == ("codex", "")
-    store.reset_claims("sw", "t1")
-    assert (store.failed_harness("sw", "t1"), store.launch_failure("sw", "t1")) == ("", "")
+    store_seed.reset_claims(store, "sw", "t1")
+    assert (store.failed_harness("sw", "t1"), store.launch_failures("sw")) == ("", {"t2": "placement refused"})
 
 
 def test_a_task_avoiding_a_harness_launches_on_another_with_room(tmp_path, monkeypatch):

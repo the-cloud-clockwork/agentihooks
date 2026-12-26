@@ -5,7 +5,7 @@ rules:
     message: >-
       The spawn pass writes the gate log or the metrics spool, or scans the process table, on this host itself, so
       the call escapes the Tools metrics and processes ports, the step's declared effects and the pass deadline. Use
-      the spawn pass ports from place._ports(): log(slug, rows), record(table, rows) and table().
+      the step's Tools: metrics.log(slug, rows), metrics.emit(tables) and processes.rescan().
     paths:
       include:
         - /scripts/tick/steps/place.py
