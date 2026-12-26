@@ -3370,6 +3370,7 @@
         "tests/swarm_ledger/test_agent_placement.py::test_enforced_a_token_refused_for_a_missing_placement_prints_one_line",
         "tests/swarm_ledger/test_agent_placement.py::test_a_token_refused_for_a_placement_on_another_hive_prints_one_line_with_that_hive",
         "tests/swarm_ledger/test_agent_placement.py::test_a_refusal_never_prints_a_name_that_is_no_agent_name",
+        "tests/swarm_ledger/test_agent_placement.py::test_the_line_for_an_allowed_agent_never_prints_a_name_that_is_no_agent_name",
         "tests/swarm_ledger/test_agent_placement.py::test_the_live_check_fails_once_a_refusal_is_silent",
         "tests/swarm_ledger/test_agent_placement.py::test_issue_records_no_placement_for_a_worker_and_keeps_the_one_a_master_has",
         "tests/swarm_ledger/test_agent_placement.py::test_a_placement_drops_the_names_the_swarm_no_longer_lists",

@@ -34,6 +34,7 @@ SLUG = "sw"
 WORKER = "engineer@a1b2c3-0001"
 SECOND = "engineer@a1b2c3-0003"
 MASTER = "master@a1b2c3-0002"
+MALFORMED = (f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line")
 SWITCH = "AGENTIHOOKS_HIVE_PLACEMENTS"
 
 
@@ -173,6 +174,12 @@ def test_enforced_an_unplaced_master_needs_a_master_member_and_an_unplaced_worke
     assert authority.hive_agent(OWNER, SLUG, WORKER) is False
 
 
+def listed_by_member(store: RedisStore, name: str) -> None:
+    """An agent row the member's own login wrote, under a name no launch takes."""
+    row = json.dumps(asdict(AgentRecord(name, "eng", "t1", hive=OWNER)))
+    store.redis.hset(store.key(SLUG, "agents"), name, row)
+
+
 def refused_twice(member: str, name: str) -> None:
     for _ in range(2):
         with pytest.raises(APIError) as refused:
@@ -218,13 +225,25 @@ def test_a_refusal_never_prints_a_name_that_is_no_agent_name(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(SWITCH, "enforce")
-    for name in (f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line"):
-        row = json.dumps(asdict(AgentRecord(name, "eng", "t1", hive=OWNER)))
-        store.redis.hset(store.key(SLUG, "agents"), name, row)
+    for name in MALFORMED:
+        listed_by_member(store, name)
         refused_twice(OWNER, name)
     assert capsys.readouterr().err == (
         f"hive agent token: refused {OWNER} the token of an agent with a malformed name in {SLUG}, "
         "no placement names its hive\n"
+    )
+
+
+@pytest.mark.feature("hive-agent-token-placement")
+def test_the_line_for_an_allowed_agent_never_prints_a_name_that_is_no_agent_name(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in MALFORMED:
+        listed_by_member(store, name)
+        assert ask_token(OWNER, SLUG, name) == f"{OWNER} {SLUG} {name}"
+    assert capsys.readouterr().err == (
+        f"hive agent token: no placement names the hive of an agent with a malformed name in {SLUG}, only its agent "
+        f"record names {OWNER}; AGENTIHOOKS_HIVE_PLACEMENTS=enforce refuses it\n"
     )
 
 
