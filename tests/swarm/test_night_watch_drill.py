@@ -419,3 +419,28 @@ def test_a_respawned_starting_master_counts_as_seated_once_it_wrote_the_ledger_s
     found = night_watch_drill.Drill(store, SCRATCH, rig["ledger"], rig["runtime"], doc, NOW, watch_pass)
     record = night_watch_drill.run(found)
     assert record["respawned"] == NOW and record["recovered"] is recovered
+
+
+@pytest.mark.feature("swarm-night-watch-drill")
+def test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat(
+    rig: dict[str, Any], capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import master_tick_launch
+
+    store, children = rig["store"], list[Any]()
+
+    def start(slug: str, config: Any, held: Any, runtime: Any, at: int, forced: bool = False) -> list[str]:
+        reserved = master_tick_launch.key(held, slug)
+        held.redis.set(reserved, "reserved")
+        children.append(lambda: (tick._master(slug, config, held, runtime, at, forced), held.redis.delete(reserved)))
+        return ["started detached master launch 1"]
+
+    waited = SimpleNamespace(monotonic=lambda: 0.0, sleep=lambda seconds: children.pop()())
+    monkeypatch.setattr(master_tick_launch, "start", start)
+    monkeypatch.setattr(master_tick_launch, "time", waited, raising=False)
+    drill(store, SCRATCH)
+    stored = json.loads(capsys.readouterr().out)
+    assert stored["recovered"] is True and rig["started"] == [(SCRATCH, NOW)]
+    assert children == []

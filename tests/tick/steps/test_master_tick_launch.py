@@ -252,6 +252,24 @@ def test_the_process_entry_uses_its_swarm_and_dispatch_token(dispatched: Any, mo
 
 
 @pytest.mark.feature("tick-master-launch-detached")
+def test_the_child_launches_through_the_launcher_its_caller_hands_it(
+    dispatched: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import controller
+
+    handed = object()
+    fencing = Mock(return_value=dispatched.runtime)
+    monkeypatch.setattr(lease, "current", lambda *args: dispatched.held)
+    monkeypatch.setattr(lease, "held_pass", lambda *args: nullcontext())
+    monkeypatch.setattr(master_tick_launch, "HerdrRuntime", Mock(side_effect=AssertionError("the real launcher")))
+    monkeypatch.setattr(controller, "FencedRuntime", fencing)
+    actions = master_tick_launch.run(dispatched.store, "sw", dispatched.token, lambda: handed)
+    assert fencing.call_args.args[3] is handed
+    assert actions[0].startswith("spawned master ")
+    assert not master_tick_launch.pending(dispatched.store, "sw")
+
+
+@pytest.mark.feature("tick-master-launch-detached")
 def test_dispatch_keys_are_scoped_and_results_expire(dispatched: Any) -> None:
     assert master_tick_launch.key(dispatched.store, "sw") == dispatched.store.key("sw", "master-tick-launch")
     assert master_tick_launch.key(dispatched.store, "other") == dispatched.store.key("other", "master-tick-launch")
