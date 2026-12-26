@@ -172,10 +172,8 @@ def test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test(
 def test_the_lab_sandbox_tests_run_once_a_day_and_nothing_waits_for_them() -> None:
     daily = workflow("lab-sandbox")
     assert set(daily[True]) == {"schedule", "workflow_dispatch"}
-    [entry] = daily[True]["schedule"]
-    minute, hour, *days = entry["cron"].split()
-    assert minute.isdecimal() and hour.isdecimal()
-    assert days == ["*", "*", "*"]
+    assert daily[True]["schedule"] == [{"cron": "43 4 * * *"}]
+    assert "04:43 UTC" in (ROOT / "docs/reference/ci-lab.md").read_text()
     assert daily["permissions"] == {"contents": "read"}
 
 
