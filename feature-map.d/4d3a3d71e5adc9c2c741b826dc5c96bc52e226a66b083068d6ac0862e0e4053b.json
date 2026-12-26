@@ -1,0 +1,12 @@
+{
+  "id": "lab-scheduler-kept-module-walk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3176",
+  "behaviour": "The CI lab scheduler keeps the walks over every module and the facts of their source files in the walks folder of its mirror store, for the builds beside its pass and in it. A second build of the same content walks no module, a build of other content parses only the changed files, never answering one from the facts of its old text, and the units equal those of a build that keeps nothing.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over scripts.ci_lab.mutation_build.Builds and a git origin fixture",
+  "tests": [
+    "tests/ci_lab/test_mutation_build.py::test_a_second_build_in_place_walks_no_module_again_and_reads_a_changed_one_anew",
+    "tests/ci_lab/test_mutation_build.py::test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept",
+    "tests/ci_lab/test_mutation_build.py::test_the_service_keeps_the_walks_of_its_builds_in_its_mirror_store"
+  ]
+}
