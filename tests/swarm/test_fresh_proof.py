@@ -93,7 +93,9 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.scheduler.test_holder_check import dispatched
+    from tests.swarm.test_chart_refuses_redis import PLAIN
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
+    from tests.swarm.test_chart_store_every_part import told_everywhere
     from tests.swarm.test_fresh_checks import (
         RUNNER_TABLE,
         progress_email_bundle,
@@ -152,7 +154,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pages_from_home, "read", public())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
     monkeypatch.setattr(ledger_bytecode, "fresh", starting(tmp_path / "bytecode", kept=True))
-    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
+    chart = published_chart(plain=f"{PLAIN}---\n{told_everywhere()}")
+    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: chart(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
         monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
