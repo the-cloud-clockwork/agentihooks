@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping
+from typing import cast
 
 from .bus import Bus
 from .config import BusConfig
@@ -9,13 +10,13 @@ Opener = Callable[[BusConfig], Bus]
 def _memory(config: BusConfig) -> Bus:
     from .memory import open_bus
 
-    return open_bus(config)
+    return cast(Bus, open_bus(config))
 
 
 def _nats(config: BusConfig) -> Bus:
     from .nats import open_bus
 
-    return open_bus(config)
+    return cast(Bus, open_bus(config))
 
 
 BACKENDS: dict[str, Opener] = {"memory": _memory, "nats": _nats}
