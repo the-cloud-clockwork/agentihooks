@@ -4841,6 +4841,10 @@ agent and sends the doc item report. A step whose message server misses an answe
 counted for all steps together. When the server stays silent, `done` still exits 0 and names the open steps in a `left`
 field, which the next pass of the swarm settles. A failure before the task is saved is an error and settles nothing.
 
+An open inbox item of an agent that ended is withdrawn and its sender is told. The notice is recorded with the withdrawal
+and struck once it is sent, so when the message server goes silent between the two, the next exits sweep of any swarm
+sends it. Its id is fixed by the withdrawn item, so no sender is told twice.
+
 For `code` and `ci` without
 `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view` and refuses unless
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`
