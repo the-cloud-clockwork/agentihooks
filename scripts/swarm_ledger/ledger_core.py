@@ -47,6 +47,7 @@ from scripts.swarm_ledger import (
     ledger_plans,
     ledger_rank,
     ledger_splits,
+    ledger_swarm_lane,
     models,
     ports,
 )
@@ -99,6 +100,7 @@ EXTENSION_OPS = {
         ledger_notifications,
         ledger_tasks,
         ledger_rank,
+        ledger_swarm_lane,
         ledger_groups,
         ledger_splits,
         ledger_title,

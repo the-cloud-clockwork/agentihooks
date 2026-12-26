@@ -1,0 +1,20 @@
+{
+  "id": "swarm-lane-shares",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-core",
+  "behaviour": "One module without store or network answers the swarm lane questions. Each unfinished task works in its own swarm lane, and a lane 1 task that a lane 2 or 3 task waits on, at any depth, works in the waiting lane, lane 2 before lane 3. The worker seats split over the lanes that want them by weight and largest remainder, the lower lane winning a tie, each lane with at least one seat while the seats cover them. The task order takes urgent tasks first, then each next task from the lane furthest under its share, and keeps the given order inside a lane.",
+  "seam": "scripts.swarm.swarm_lanes work_lanes, targets and interleave",
+  "tests": [
+    "tests/swarm/test_swarm_lanes.py::test_every_unfinished_task_works_in_its_own_lane",
+    "tests/swarm/test_swarm_lanes.py::test_a_lane_1_task_two_dependencies_below_a_lane_2_task_works_in_lane_2",
+    "tests/swarm/test_swarm_lanes.py::test_a_task_both_lanes_wait_on_works_in_lane_2",
+    "tests/swarm/test_swarm_lanes.py::test_a_lane_3_task_a_lane_2_task_waits_on_stays_in_lane_3",
+    "tests/swarm/test_swarm_lanes.py::test_a_finished_or_unknown_dependency_and_a_cycle_end_the_walk",
+    "tests/swarm/test_swarm_lanes.py::test_the_seats_each_wanting_lane_is_owed",
+    "tests/swarm/test_swarm_lanes.py::test_tasks_of_one_lane_come_back_unchanged",
+    "tests/swarm/test_swarm_lanes.py::test_the_lane_furthest_under_its_share_comes_first",
+    "tests/swarm/test_swarm_lanes.py::test_ten_free_seats_go_out_by_the_weights_in_the_order_of_each_lane",
+    "tests/swarm/test_swarm_lanes.py::test_a_lane_with_nothing_ready_lends_its_share_by_the_weights",
+    "tests/swarm/test_swarm_lanes.py::test_urgent_tasks_come_first_and_count_for_their_lane"
+  ]
+}
