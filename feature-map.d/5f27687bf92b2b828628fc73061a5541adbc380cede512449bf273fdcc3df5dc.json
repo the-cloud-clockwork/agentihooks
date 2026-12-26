@@ -4,6 +4,11 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-record",
   "behaviour": "One record per swarm says which master seat acts as front door. With none open the front door acts, an empty seat counts as the front door and front_door.holds keeps its meaning of seat identity. Open, pass on, mark returning and close each compare the epoch and raise it in one step, so of two writers at one epoch one wins, and the epoch outlives a close, so a stale writer changes nothing. Open, pass on and close each add a line to a history of at most 100: from then on this seat on this hive acts. The candidate is the lowest numbered live master seat on another beating hive than home, which is the first hive of the master hive list or the last hive of the front door. agentihooks swarm SLUG acting prints the acting seat, its epoch and since when, and swarm status prints that line only while a record is open.",
   "seam": "scripts.swarm_v2.stand_in, agentihooks swarm SLUG acting and swarm status",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.stand_in_record"
+  ],
   "tests": [
     "tests/swarm_v2/test_stand_in.py::test_with_no_record_the_front_door_acts_and_holds_keeps_its_meaning",
     "tests/swarm_v2/test_stand_in.py::test_an_open_record_names_the_one_seat_that_acts",
@@ -27,6 +32,7 @@
     "tests/swarm_v2/test_stand_in.py::test_an_open_record_keeps_its_home_when_the_list_changes",
     "tests/swarm_v2/test_stand_in.py::test_the_command_prints_the_acting_seat_its_epoch_and_since_when",
     "tests/swarm_v2/test_stand_in.py::test_swarm_status_shows_the_line_only_while_a_record_is_open",
-    "tests/swarm_v2/test_stand_in.py::test_the_record_leaves_with_its_swarm"
+    "tests/swarm_v2/test_stand_in.py::test_the_record_leaves_with_its_swarm",
+    "tests/swarm_v2/test_stand_in.py::test_the_live_check_plays_a_stand_in_and_fails_once_an_old_epoch_wins"
   ]
 }
