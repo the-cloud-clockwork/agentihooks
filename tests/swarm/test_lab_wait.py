@@ -343,7 +343,11 @@ class Reply:
         return self.body
 
 
-def test_the_grade_read_asks_the_grade_url_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("lab-grades-on-metrics-port")
+@pytest.mark.parametrize("url", [GRADE, f"http://lab.ci/ci/grades/{SHA}", f"http://lab.ci:9108/grades/{SHA}"])
+def test_the_grade_read_asks_the_metrics_port_of_the_url_s_host_within_the_timeout(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
     seen: list[tuple[str, float]] = []
 
     def urlopen(url: str, timeout: float) -> Reply:
@@ -351,8 +355,8 @@ def test_the_grade_read_asks_the_grade_url_within_the_timeout(monkeypatch: pytes
         return Reply(json.dumps({"head": SHA, "grades": [grade("success")]}).encode())
 
     monkeypatch.setattr(lab_wait, "urlopen", urlopen)
-    assert lab_wait.grades(GRADE) == [grade("success")]
-    assert seen == [(GRADE, lab_wait.TIMEOUT_S)]
+    assert lab_wait.grades(url) == [grade("success")]
+    assert seen == [(f"http://lab.ci:9108/grades/{SHA}", lab_wait.TIMEOUT_S)]
 
 
 @pytest.mark.parametrize("body", [b"[]", b'{"head": "x"}', b'{"grades": {}}'])

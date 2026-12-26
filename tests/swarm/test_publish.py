@@ -2792,7 +2792,7 @@ def test_read_grade_reads_the_lab_answer_with_its_timeout(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(publish.urllib.request, "urlopen", urlopen)
     assert publish.read_grade("http://lab.invalid/grades/abc") == {"head": "abc", "grades": []}
-    assert opened == [("http://lab.invalid/grades/abc", 10)]
+    assert opened == [("http://lab.invalid:9108/grades/abc", 10)]
 
 
 @pytest.mark.feature("lab-remote-in-workspaces")

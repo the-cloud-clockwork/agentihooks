@@ -1,0 +1,19 @@
+{
+  "id": "lab-grades-on-metrics-port",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-reads-lab-grades",
+  "behaviour": "The CI lab scheduler's metrics port answers GET /grades/<sha> with the document the lease port answers, refuses a short sha with 400 and answers no lease call and no POST, while a port given no grades answers 404. A grade shows its error and its refusal texts with secrets redacted. The swarm reads every grade url on the metrics port of the host it names, whatever port and path prefix the url carries: the lookup after a grade push, a wait saved on a lease port url and a publish through the lab. The url it keeps, waits on and prints stays as the lab named it. A lab that does not answer, or a url with no valid port, holds the wait, finds no grade and refuses only the publish that waits on it.",
+  "seam": "HTTP GET on the servers of scripts.ci_lab.scheduler.listen, scripts.ci_lab.metrics.respond, scripts.ci_lab.scheduler.summary, scripts.swarm.lab_wait.grades and resolution, scripts.swarm.pr_wait.lab_grade and scripts.swarm.publish.lab_grades over a served lab",
+  "tests": [
+    "tests/ci_lab/test_grades_port.py::test_the_metrics_port_answers_the_grades_the_lease_port_answers",
+    "tests/ci_lab/test_grades_port.py::test_the_metrics_port_answers_no_lease_call_and_takes_no_post_for_a_grade",
+    "tests/ci_lab/test_grades_port.py::test_a_metrics_port_given_no_grades_answers_none",
+    "tests/ci_lab/test_grades_port.py::test_a_grade_shows_its_error_and_refusal_text_without_secrets",
+    "tests/swarm/test_lab_grades_port.py::test_the_push_lookup_finds_the_grade_of_a_head_and_keeps_the_url_of_the_lab",
+    "tests/swarm/test_lab_grades_port.py::test_a_wait_saved_on_a_lease_port_url_ends_with_its_grade",
+    "tests/swarm/test_lab_grades_port.py::test_a_publish_reads_the_url_the_lab_printed_on_the_metrics_port",
+    "tests/swarm/test_lab_grades_port.py::test_a_lab_that_is_down_or_named_badly_holds_the_wait_and_finds_no_grade",
+    "tests/swarm/test_lab_grades_port.py::test_the_fresh_check_fails_once_the_port_or_the_route_is_lost",
+    "tests/swarm/test_lab_wait.py::test_the_grade_read_asks_the_metrics_port_of_the_url_s_host_within_the_timeout"
+  ]
+}
