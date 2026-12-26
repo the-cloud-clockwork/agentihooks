@@ -273,7 +273,7 @@ def _show(repo: Path, revision: str, path: str) -> str | None:
 
 def producers(*workflows: dict[str, Any]) -> set[str]:
     """Return the jobs the unit tests run in or need, over the jobs of each workflow given."""
-    pending, found = list(UNIT_JOBS), set[str]()
+    pending, found = list[str](UNIT_JOBS), set[str]()
     while pending:
         name = pending.pop()
         if name in found:
@@ -353,7 +353,7 @@ def _used(repo: Path, revision: str) -> frozenset[str] | None:
             inside = source.startswith(".github/")
             if WHOLE.search(text) or inside and CLIMBS.search(text):
                 return None
-            for path in (_named(text, uses, tree) | (_beside(source, text, tree) if inside else set())) - used:
+            for path in (_named(text, uses, tree) | (_beside(source, text, tree) if inside else set[str]())) - used:
                 used.add(path)
                 pending.extend((path, *found) for found in _file_strings(path, cast(str, _show(repo, revision, path))))
     except (TypeError, KeyError, AttributeError, yaml.YAMLError):
