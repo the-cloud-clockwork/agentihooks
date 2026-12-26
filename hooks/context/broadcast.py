@@ -89,21 +89,24 @@ _EMPTY_BODY_SENTINELS = frozenset(
     }
 )
 
-_FEED_HEADING = re.compile(r"^#{1,6} .*$", re.MULTILINE)
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?(?: ?UTC|Z)?)?")
+_HEADING_STAMP = re.compile(
+    r"^(#{1,6} .*?) (?:— \d{4}-\d{2}-\d{2}(?: \d{2}:\d{2} UTC)?|\(\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\))$", re.MULTILINE
+)
 
 
 def _body_is_empty(msg: dict) -> bool:
     """Return True for messages whose body conveys no signal, a leading title line ignored.
 
-    A feed with nothing to report still writes its dated heading."""
-    body = (msg.get("message") or "").strip()
+    A feed with nothing to report still writes its heading, which repeats the title and carries the date."""
+    body, title = (msg.get("message") or "").strip(), ""
     if not body:
         return True
     if body.startswith("[") and "]\n" in body:
-        body = body.split("]\n", 1)[1].strip()
-    only_dated_heading = msg.get("origin") and _FEED_HEADING.fullmatch(body) and _DATE.search(body)
-    return bool(only_dated_heading) or body.lower() in _EMPTY_BODY_SENTINELS
+        title, body = (part.strip() for part in body[1:].split("]\n", 1))
+    stamped = _HEADING_STAMP.fullmatch(body) if msg.get("origin") else None
+    if stamped and stamped[1].lstrip("# ") in title:
+        return True
+    return body.lower() in _EMPTY_BODY_SENTINELS
 
 
 def _truncate_body(body: str, max_bytes: int) -> str:
@@ -173,9 +176,9 @@ def _msg_hash(msg: dict) -> str:
 
 
 def _undated(msg: dict[str, Any]) -> str:
-    """The text of a feed without the dates in its headings, which every pass of the feed writes anew."""
+    """The text of a feed without the time stamps its headings end with, which every pass of the feed writes anew."""
     text = str(msg.get("message") or "")
-    return _FEED_HEADING.sub(lambda heading: _DATE.sub("", heading[0]), text) if msg.get("origin") else text
+    return _HEADING_STAMP.sub(r"\1", text) if msg.get("origin") else text
 
 
 def _told_hash(msg: dict[str, Any]) -> str:

@@ -153,6 +153,17 @@ def test_an_entry_of_the_users_own_stays_as_it_is(
 
 
 @pytest.mark.feature("brain-server-installed-home")
+def test_a_brain_the_user_adds_after_ours_left_is_theirs(machine: Any, brain: dict[str, Path], serve: Serve) -> None:
+    serve("on")
+    _install(machine, "claude")
+    mine = {"type": "http", "url": "https://mine.example.test/mcp"}
+    _put("claude", "agentibrain", mine)
+    _install(machine, "claude")
+
+    assert _servers("claude")["agentibrain"] == mine
+
+
+@pytest.mark.feature("brain-server-installed-home")
 def test_a_codex_brain_of_the_users_own_stays_where_no_profile_ships_one(
     machine: Any, brain: dict[str, Path], serve: Serve
 ) -> None:

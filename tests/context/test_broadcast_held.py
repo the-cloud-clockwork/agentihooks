@@ -94,6 +94,15 @@ def test_a_feed_text_that_is_only_its_dated_heading_is_not_sent(prompt: Callable
 
 
 @pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_date_that_belongs_to_the_words_of_a_heading_is_news(prompt: Callable[..., str]) -> None:
+    for day in ("2026-12-27", "2026-12-28"):
+        _publish(f"[Active Signals]\n# Deploy freeze until {day}")
+        assert day in prompt()
+    _publish("[Active Signals]\n# Deploy freeze — 2026-12-29")
+    assert "Deploy freeze — 2026-12-29" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_a_heading_without_a_date_or_from_no_feed_is_sent(prompt: Callable[..., str]) -> None:
     _publish("[Active Signals]\n## Deploy freeze")
     assert "Deploy freeze" in prompt()

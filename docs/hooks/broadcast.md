@@ -288,8 +288,9 @@ Deploy freeze until 3am — do NOT push or deploy to any environment.
 ==============================
 ```
 
-A brain feed writes the date into its headings on every pass. A feed text that is only its dated heading is not sent,
-and one whose headings changed nothing but the date is not sent again.
+A brain feed ends its headings with a time stamp, as in `## Signals — 2026-12-26`, and writes it anew on every pass. A
+feed text that is only such a heading repeating its own title is not sent, and one that changed nothing but the stamp is
+not sent again. A date among the words of a heading is news.
 
 **PreToolUse (additionalContext JSON)**
 

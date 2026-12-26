@@ -11,6 +11,7 @@
     "tests/profiles/test_installed_servers.py::test_an_install_of_another_harness_keeps_the_direct_brain_out_of_claude",
     "tests/profiles/test_installed_servers.py::test_copilot_names_no_home_and_keeps_the_direct_brain",
     "tests/profiles/test_installed_servers.py::test_an_entry_of_the_users_own_stays_as_it_is",
+    "tests/profiles/test_installed_servers.py::test_a_brain_the_user_adds_after_ours_left_is_theirs",
     "tests/profiles/test_installed_servers.py::test_a_codex_brain_of_the_users_own_stays_where_no_profile_ships_one",
     "tests/profiles/test_installed_servers.py::test_the_approval_and_the_filter_of_the_direct_brain_follow_its_tools_in_codex",
     "tests/profiles/test_installed_servers.py::test_a_filtered_direct_brain_stays_in_claude_whose_list_holds_no_filter",

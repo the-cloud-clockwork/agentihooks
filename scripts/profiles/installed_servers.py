@@ -67,6 +67,10 @@ def _claude(home: Path) -> None:
     plain["headers"].update(claude_home_header(home))
     _settle(doc["mcpServers"], plain, served, "Claude")
     _i.save_json(_i._CLAUDE_JSON, doc)
+    if served:
+        state = _i._load_state()
+        state["managed_mcp_servers"] = sorted(ours - {brain_binding.SERVER})
+        _i._save_state(state)
 
 
 def _codex(home: Path) -> None:

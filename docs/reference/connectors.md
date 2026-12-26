@@ -147,8 +147,9 @@ the direct server back or takes it out. Sessions that run keep the list they sta
 A plain session, one on the installed home and not on a rendered one, gets the same from `agentihooks init`. At its end,
 once the shared server runs, the install names the installed home in the `agentihooks` entry of Claude and Codex; a
 session that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` still names its own. Then it asks the same question and leaves out
-the `agentibrain` it wrote. An `agentibrain` of your own stays, and so does one with a tool filter in Claude, whose list
-cannot hold the filter. Nothing asks again until the next `agentihooks init`: run it after the brain connector or its
+the `agentibrain` it wrote. An `agentibrain` of your own stays, in Codex only where no profile ships one,
+because the install writes over that name there. One with a tool filter stays in Claude, whose list cannot hold the
+filter. Nothing asks again until the next `agentihooks init`: run it after the brain connector or its
 proxy was turned off, and the direct server is back.
 
 The shared server answers a caller that names its harness from the home variable of that harness only, so a Codex session
