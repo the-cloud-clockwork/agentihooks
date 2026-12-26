@@ -5,6 +5,7 @@ context."""
 
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -25,6 +26,7 @@ READERS = frozenset(
 SUB_AGENTS = frozenset({"agent", "task"})
 LAUNCH = "init-agent"
 HANDOFF = "--handoff"
+NAMED = re.compile(r"--name[= ]+['\"]?([^\s'\"]+)")
 QUICK_SIGNS = ("HERDR_PANE_ID", "AGENTIHOOKS_QUICK_DIR")
 BROKEN = "order limit guard: the operator's time limits could not be read ({error}); this call passes unchecked."
 
@@ -46,11 +48,13 @@ def starts_expert(payload: dict[str, Any]) -> bool:
 
 def expert_order(payload: dict[str, Any]) -> tuple[str, str]:
     """The order text of an expert this call starts and the expert's name: a sub agent's prompt, or the command of a
-    new session, which has no name yet. An expert start of a swarm names its lineage itself once it started."""
+    new session. An expert start of a swarm names its lineage itself once it started."""
     inputs = payload.get("tool_input") or {}
     if str(payload.get("tool_name", "")).lower() in SUB_AGENTS:
         return str(inputs.get("prompt") or ""), str(inputs.get("name") or inputs.get("subagent_type") or "")
-    return (str(inputs.get("command") or "") if LAUNCH in command_words(payload) else ""), ""
+    command = str(inputs.get("command") or "") if LAUNCH in command_words(payload) else ""
+    named = NAMED.search(command)
+    return command, named[1] if named else ""
 
 
 def starts_builder(payload: dict[str, Any]) -> bool:
