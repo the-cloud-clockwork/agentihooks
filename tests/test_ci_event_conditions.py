@@ -16,9 +16,6 @@ _EVENT = re.compile(r"github\.event_name\s*==\s*'(\w+)'")
 _STRING = re.compile(r"'[^']*'")
 _SIGNS = re.compile(r"[()&|]")
 _LEFT = {
-    "proofs.yml/mutation-plan/Check out the protected grader",
-    "proofs.yml/mutation-plan/Upload the mutation-plan step peak memory",
-    "proofs.yml/mutation-shard/Mutate changed Python files",
     "writer-lock.yml/events",
     "writer-lock.yml/features",
     "writer-lock.yml/hive-join",
