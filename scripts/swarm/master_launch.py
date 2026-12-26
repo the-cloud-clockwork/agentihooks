@@ -326,9 +326,9 @@ def _start_fresh(
         count = master_seats.MasterSeats(store.redis).count(slug)
         if _free_seat(store, slug, live) > count:
             raise SwarmError(STARTING.format(name=leads[0].name, state=leads[0].state, count=count))
-        _on_master_hive(store, slug, at, False)
+        _on_master_hive(store, slug, at)
         return _beside(store, slug, runtime, at, live)
-    _on_master_hive(store, slug, at, True)
+    _on_master_hive(store, slug, at)
     operator_grace.refuse(store, slug, front, live, at)
     take_master.retired(store, slug, runtime, front + [a for a in starting if a.name not in live])
     seat = seat_address(slug, MASTER)
@@ -344,8 +344,8 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
-def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
-    """Refuse to start a master on this host unless the swarm's master hive list gives it to that master's seat."""
+def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
+    """Refuse to start a master on this host unless it is the first open hive of the swarm's master hive list."""
     listed = store.config(slug).master_hives
     if not listed:
         return
@@ -353,7 +353,7 @@ def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
     from scripts.hive.launch import loaded_hives
     from scripts.swarm.commands import hive_id
 
-    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at, front):
+    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at):
         raise SwarmError(refused)
 
 
@@ -381,7 +381,7 @@ def _bring_back(store: RedisStore, slug: str, runtime: Any, at: int) -> Launched
             return why
         if taken := _front_taken(store, slug, previous.agent.name, live, at):
             return taken
-        _on_master_hive(store, slug, at, front_door.holds(slug, previous.agent.seat))
+        _on_master_hive(store, slug, at)
         try:
             with master_move.restored(store, slug, previous.agent, at):
                 return _resume(store, slug, runtime, at, previous)

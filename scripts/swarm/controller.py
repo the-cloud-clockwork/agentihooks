@@ -125,12 +125,10 @@ class FencedRuntime:
         from scripts.hive import placement, placement_waits
         from scripts.hive.launch import loaded_hives
         from scripts.swarm.commands import hive_id
-        from scripts.swarm_v2 import front_door
 
         now = lease.now_ms(self.store)
         master = _master_task(lane, task or {})
-        front = front_door.holds(self.slug, master.get("seat", ""))
-        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now, front)
+        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now)
         if found:
             placement_waits.observe(self.store, self.slug, lane, master["id"], found, now)
         return found or refused

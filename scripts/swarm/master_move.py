@@ -81,8 +81,8 @@ def target(
 ) -> str | placement.Wait:
     from scripts.hive.launch import _by_origin, loaded_hives
 
-    known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    known = placement.for_swarm(loaded_hives(store), config.slug)
+    hives = placement.master_hosts(known, config.master_hives, now_ms)
     if isinstance(hives, placement.Wait):
         return hives
     hives = _by_origin([hive for hive in hives if to in ("", hive["id"])], config.repo)
@@ -253,7 +253,7 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
     from scripts.hive.launch import _by_origin, loaded_hives
 
     known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    hives = placement.master_hosts(known, config.master_hives, now_ms)
     if isinstance(hives, placement.Wait):
         return ""
     others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)

@@ -1782,8 +1782,9 @@ With `agentihooks swarm <id> set master-hives=a,b,c` a swarm names the hives of 
 first of them that is live, not draining and has memory for one more agent: 850 MB under the 80 percent line of the
 host, and of the pod where it has a limit. One that does not fit goes to the next hive at once. With no memory on any
 of them it takes the first open one, so a seat is never left empty for memory, and a hive with no memory reading counts
-as one with room. The front door reads the list from its first entry, every other master from the second, with the
-first entry last. With no listed hive live, the master waits.
+as one with room. Every master seat reads the list the same way, from its first entry. A hive in the list takes the
+masters of this swarm even when it excludes `master`. When the chosen hive is live but refuses the master, for example
+because its logins are closed, the master goes on to the next listed hive. It waits only when none of them takes it.
 
 An opted-in headless hive still comes after every UI hive that fits: placement sorts UI hives before headless ones,
 then within each kind uses two tiers, each tried in `prefer` order:
