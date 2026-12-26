@@ -24,14 +24,14 @@ DEAD: dict[str, Any] = {
     "harness": "codex",
     "model": "gpt-5",
     "effort": "medium",
-    "hive": cut.HIVE,
+    "hive": "",
     "pane_id": "w1:p2",
-    "execution_id": "exe-1",
+    "execution_id": "",
     "started_at": EPOCH_MS,
     "launched_at": EPOCH_MS,
 }
-NEXT = {**DEAD, "name": "master@5ea700-0002", "pane_id": "w1:p4", "execution_id": "exe-2"}
-SLAVE = {**DEAD, "name": "slave@5ea700-0001", "seat": f"slave@{revive.SLUG}", "pane_id": "w1:p3", "state": "launching"}
+NEXT = {**DEAD, "name": "master@5ea700-0002", "pane_id": "w1:p4"}
+SLAVE = {**DEAD, "name": "slave@5ea700-0001", "seat": f"slave@{revive.SLUG}", "pane_id": "w1:p3", "hive": cut.HIVE}
 STAGES = [
     "master and slave seated",
     "master ended",
@@ -75,6 +75,8 @@ class Scene(revive.Swarm):
             masters = [
                 {**NEXT, "started_at": int(EPOCH_MS + began * 1000), "state": "working" if whole else "starting"}
             ]
+        if back and wrong == "the next master gets no pane":
+            masters[0]["pane_id"] = ""
         if back and wrong == "a second master comes":
             masters.append({**NEXT, "name": "master@5ea700-0003"})
         slaves = [dict(SLAVE)] if self.now >= SEATED and wrong != "no slave comes" else []
@@ -118,6 +120,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("a master comes with no wake", "slave woken"),
         ("the tick revives it", "master back by its slave"),
         ("the next master never becomes whole", "master back by its slave"),
+        ("the next master gets no pane", "master back by its slave"),
         ("a second master comes", "master back by its slave"),
         ("the down record stays open", "seat held and episode closed"),
         ("the wake item stays open", "seat held and episode closed"),
