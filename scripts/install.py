@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import sysconfig
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
 from importlib import import_module, metadata
@@ -746,7 +746,7 @@ def _unregister_target_project(project_path: Path) -> None:
 
 
 @contextlib.contextmanager
-def _sync_lock(*, blocking: bool = True):
+def _sync_lock(*, blocking: bool = True) -> Generator[None]:
     """The lock of every change of the install record; the thread that holds it enters it again at once."""
     with platform_compat.reentrant_file_lock(_SYNC_LOCK_FILE, blocking=blocking):
         yield
@@ -5751,7 +5751,7 @@ def _cmd_conditions(args: argparse.Namespace) -> None:
             print(f"\n{s} {call}: {', '.join(e['file'] for e in fired) or 'no conditions fire'}")
 
 
-def cmd_migrate(args) -> None:
+def cmd_migrate(args: argparse.Namespace) -> None:
     """Remap ~/.claude.json project entries when repos move to a new parent dir."""
     target = Path(args.target_path).expanduser().resolve()
     dry_run = getattr(args, "dry_run", False)
