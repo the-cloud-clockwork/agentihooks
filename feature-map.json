@@ -565,11 +565,12 @@
       "id": "sonar-gate-verdict",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-promo-sonar-new-bug-13212",
-      "behaviour": "The Sonar quality gate step ends red with an error line and no step output when the gate or its background task failed, and names the analysis in its step output when the gate passed.",
+      "behaviour": "The Sonar quality gate step ends red with an error line and no step output when the gate or its background task failed, and names the analysis in its step output when the gate passed. On the dev gate run, in the job that scans, an analysis Sonar refuses as older than the last known one ends green as superseded with no analysis, so the head is not promoted; the same refusal anywhere else stays red.",
       "seam": "the run text of the step SonarQube Quality Gate of the sonar job, run in a shell against a fake curl",
       "tests": [
         "tests/test_ci_sonar_speed.py::test_a_failed_gate_or_background_task_is_red",
-        "tests/test_ci_sonar_speed.py::test_a_passed_gate_names_the_analysis_that_grades_the_promoted_revision"
+        "tests/test_ci_sonar_speed.py::test_a_passed_gate_names_the_analysis_that_grades_the_promoted_revision",
+        "tests/test_ci_sonar_speed.py::test_a_dev_push_analysis_sonar_refuses_as_older_ends_superseded_and_ungraded"
       ]
     },
     {

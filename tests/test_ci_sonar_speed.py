@@ -61,12 +61,20 @@ def _answer(
     return f'  {pattern}) cat "{tmp_path}/{name}-{page}.json" ;;\n'
 
 
+def _scanning_hand_off(event: str, ref: str) -> str:
+    if (event, ref) != ("workflow_dispatch", "refs/heads/dev"):
+        return "false"
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    return str(jobs["sonar-after-unit"]["env"].get("SONAR_HAND_OFF", ""))
+
+
 def _gate(
     tmp_path: Path,
     statuses: list[str],
     gate: str = "OK",
     message: str = "",
     event: str = "workflow_dispatch",
+    ref: str = "refs/heads/dev",
     dashboard: str = "http://sonar/dash",
     **searches: dict[str, object] | int | list[dict[str, object] | int],
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -104,7 +112,8 @@ def _gate(
         SONAR_TOKEN="t",
         SONAR_READ_TOKEN="r",
         GITHUB_EVENT_NAME=event,
-        SONAR_HAND_OFF=str(event == "workflow_dispatch").lower(),
+        GITHUB_REF=ref,
+        SONAR_HAND_OFF=_scanning_hand_off(event, ref),
         GITHUB_OUTPUT=str(output),
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
@@ -127,19 +136,22 @@ _OLDER = (
 
 
 @pytest.mark.parametrize(
-    ("statuses", "gate", "message", "event"),
+    ("statuses", "gate", "message", "event", "ref"),
     [
-        (["SUCCESS"], "ERROR", "", "push"),
-        (["FAILED"], "OK", "", "push"),
-        (["CANCELED"], "OK", "", "push"),
-        (["FAILED"], "OK", "Unrecoverable indexing failure", "push"),
-        (["CANCELED"], "OK", _OLDER, "push"),
-        (["FAILED"], "OK", _OLDER, "pull_request"),
+        (["SUCCESS"], "ERROR", "", "workflow_dispatch", "refs/heads/dev"),
+        (["FAILED"], "OK", "", "workflow_dispatch", "refs/heads/dev"),
+        (["CANCELED"], "OK", "", "workflow_dispatch", "refs/heads/dev"),
+        (["FAILED"], "OK", "Unrecoverable indexing failure", "workflow_dispatch", "refs/heads/dev"),
+        (["CANCELED"], "OK", _OLDER, "workflow_dispatch", "refs/heads/dev"),
+        (["FAILED"], "OK", _OLDER, "workflow_dispatch", "refs/heads/feature"),
+        (["FAILED"], "OK", _OLDER, "pull_request", "refs/pull/7/merge"),
     ],
 )
 @pytest.mark.feature("sonar-gate-verdict")
-def test_a_failed_gate_or_background_task_is_red(tmp_path, statuses, gate, message, event):
-    result, _ = _gate(tmp_path, statuses, gate, message, event)
+def test_a_failed_gate_or_background_task_is_red(
+    tmp_path: Path, statuses: list[str], gate: str, message: str, event: str, ref: str
+) -> None:
+    result, _ = _gate(tmp_path, statuses, gate, message, event, ref)
     assert result.returncode != 0
     assert "::error::" in result.stdout
     assert (tmp_path / "output").read_text() == ""
@@ -326,7 +338,8 @@ def test_a_passed_or_superseded_gate_reads_no_hotspots(tmp_path: Path, statuses:
     assert _searches(tmp_path, "hotspots/search") == []
 
 
-def test_a_dev_push_analysis_sonar_refuses_as_older_ends_superseded_and_ungraded(tmp_path):
+@pytest.mark.feature("sonar-gate-verdict")
+def test_a_dev_push_analysis_sonar_refuses_as_older_ends_superseded_and_ungraded(tmp_path: Path) -> None:
     result, _ = _gate(tmp_path, ["FAILED"], message=_OLDER)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::error::" not in result.stdout
