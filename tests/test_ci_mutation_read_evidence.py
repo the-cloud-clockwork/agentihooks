@@ -23,7 +23,12 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
     }
     rows = [
         {"test": "complete", "files": [], "escapes": False},
-        {"test": "dynamic", "files": [], "escapes": True, "reasons": [["importlib", "helper.py", False]]},
+        {
+            "test": "dynamic",
+            "files": [],
+            "escapes": True,
+            "reasons": [[kind, "helper.py", False] for kind in ("importlib", "listing", "read.outside")],
+        },
         child,
         child,
         {**child, "test": "child2"},

@@ -908,9 +908,8 @@ def test_collection_workflow_inputs_belong_only_to_the_module_that_reads_them(tm
         else [
             {
                 "test": "test_consumer.py::test_cached",
-                "files": [] if shared_import == "dynamic" else [".github/workflows/smoke.yml"],
-                "escapes": shared_import == "dynamic",
-                **({"reasons": [["importlib", "test_consumer.py", False]]} if shared_import == "dynamic" else {}),
+                "files": [".github/workflows/smoke.yml"],
+                "escapes": False,
             }
         ]
     )
@@ -989,7 +988,9 @@ def test_every_process_event_the_recorder_escapes_on_is_recorded_with_its_kind_a
 def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_module_they_come_from(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "loader.py").write_text("import importlib\nVALUE = importlib.import_module('json').__name__\n")
+    (tmp_path / "loader.py").write_text(
+        "import importlib\nVALUE = importlib.import_module('js' + 'on'.lower()).__name__\n"
+    )
     (tmp_path / "builtin.py").write_text("NAME = __import__('json').__name__\n")
     (tmp_path / "middle.py").write_text("import builtin\nimport loader\n")
     (tmp_path / "boot.py").write_text(

@@ -159,6 +159,24 @@ def test_rekeyed_tests_match_the_manifest_invalidation(
     assert dep_manifest.invalidated(MANIFEST, dep_manifest.changes(repository, "HEAD^", "HEAD"))[0] == expected
 
 
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("path", "content", "expected"),
+    [
+        ("scripts/alpha.py", "LIMIT = 2\n\n\n" + ALPHA, EVERY_TEST),
+        ("scripts/alpha.py", ALPHA.replace("return 1", "return 10"), EVERY_TEST),
+        ("scripts/alpha.py", ALPHA.replace("return 2", "return 20"), {SECOND, SPAWN}),
+        ("hooks/gamma.py", "LIMIT = 4\n", EVERY_TEST),
+    ],
+    ids=["constant", "function-run-while-loading", "other-function", "new-module"],
+)
+def test_code_that_runs_while_modules_load_rekeys_every_test_of_a_record_that_names_it(
+    repository: Path, path: str, content: str, expected: set[str]
+) -> None:
+    manifest = {**MANIFEST, "loading": ["scripts/alpha.py::first"]}
+    assert _plant(repository, path, content.encode(), manifest) == expected
+
+
 def test_a_change_to_an_imported_test_module_rekeys_the_importing_tests(repository: Path) -> None:
     (repository / "tests/helpers.py").write_text("from tests.test_alpha import test_first as reused\n")
     (repository / "tests/test_import.py").write_text("from . import helpers\n\n\ndef test_reuse():\n    pass\n")
