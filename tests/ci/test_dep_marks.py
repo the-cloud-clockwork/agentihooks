@@ -300,7 +300,7 @@ def test_the_bus_factory_loads_its_backends_by_written_imports(tmp_path: Path) -
         "events/config.py": "class BusConfig:\n    def __init__(self, backend):\n        self.backend = backend\n",
         "events/memory.py": backend,
         "events/nats.py": backend,
-        "events/factory.py": (ROOT / "scripts" / "events" / "factory.py").read_text(),
+        "events/factory.py": (ROOT / "scripts/events/factory.py").read_text().replace("scripts.events", "events"),
         "test_sample.py": (
             "from events import config, factory\n"
             "def test_memory():\n    assert factory.open_bus(config.BusConfig('memory')) == 'events.memory'\n"
