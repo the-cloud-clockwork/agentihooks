@@ -49,7 +49,9 @@ class SpinWatch:
     def follow(self, pid: int) -> None:
         page = self.pages[pid] = self.page
         self.page = mmap.mmap(-1, RUNNING.size)
-        Thread(target=self.end_when_spinning, args=(pid, page), daemon=True).start()
+        with suppress(ProcessLookupError):
+            handle = os.pidfd_open(pid)
+            Thread(target=self.end_when_spinning, args=(pid, handle, page), daemon=True).start()
 
     def wrap(self, execute_pytest: Callable[..., int]) -> Callable[..., int]:
         def execute_watched(runner: object, params: list[str], **kwargs: Any) -> int:
@@ -69,14 +71,18 @@ class SpinWatch:
         """The number of the test the ended mutant ran last, or 0 when it started none."""
         return int(RUNNING.unpack_from(self.pages.pop(pid))[1])
 
-    def end_when_spinning(self, pid: int, page: mmap.mmap) -> None:
-        while (used := used_seconds(pid)) is not None:
-            limit = RUNNING.unpack_from(page)[0]
-            if limit and used > limit:
-                with suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGXCPU)
-                return
-            time.sleep(POLL_SECONDS)
+    def end_when_spinning(self, pid: int, handle: int, page: mmap.mmap) -> None:
+        """Signal the child through its handle, since its number can belong to another process once it ended."""
+        try:
+            while (used := used_seconds(pid)) is not None:
+                limit = RUNNING.unpack_from(page)[0]
+                if limit and used > limit:
+                    with suppress(ProcessLookupError):
+                        signal.pidfd_send_signal(handle, signal.SIGXCPU)
+                    return
+                time.sleep(POLL_SECONDS)
+        finally:
+            os.close(handle)
 
 
 @contextmanager
