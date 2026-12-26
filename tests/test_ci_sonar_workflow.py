@@ -152,67 +152,6 @@ def test_sonar_requires_successful_selection_before_looking_for_unit_coverage(se
     assert (result.returncode == 0) == expected, result.stdout + result.stderr
 
 
-def _queued_step():
-    steps = _workflow()["jobs"]["sonar"]["steps"]
-    return next(step for step in steps if step.get("id") == "queued")
-
-
-@pytest.mark.parametrize(
-    ("head_ref", "later", "args"),
-    [
-        (
-            "refs/heads/gh-readonly-queue/dev/pr-1630-f5eb044a8d0c2b1e3f4a5b6c7d8e9f0a1b2c3d4e",
-            "ccc",
-            "-Dsonar.pullrequest.key=1630 -Dsonar.pullrequest.branch=ci-323133-0078 -Dsonar.pullrequest.base=dev",
-        ),
-        (
-            "refs/heads/gh-readonly-queue/dev/pr-1630-f5eb044a8d0c2b1e3f4a5b6c7d8e9f0a1b2c3d4e",
-            "bbb",
-            "-Dsonar.pullrequest.key=1630 -Dsonar.pullrequest.branch=pr-1630 -Dsonar.pullrequest.base=dev",
-        ),
-        ("refs/heads/dev", "ccc", None),
-    ],
-    ids=["one-branch-holds-the-head", "two-branches-share-the-head", "not-a-queue-ref"],
-)
-def test_queued_merges_are_analysed_as_their_pull_request(tmp_path, head_ref, later, args):
-    steps = _workflow()["jobs"]["sonar"]["steps"]
-    step = _queued_step()
-    scan = next(s for s in steps if s.get("name") == "SonarQube Scan")
-    assert step["if"] == "github.event_name == 'merge_group'"
-    assert "pull-requests" not in _workflow()["jobs"]["sonar"]["permissions"]
-    assert "GH_TOKEN" not in step["env"]
-    assert steps.index(step) < steps.index(scan)
-    assert scan["env"]["ARGS"] == "${{ steps.queued.outputs.args || steps.dispatched.outputs.args }}"
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    git = bin_dir / "git"
-    git.write_text(
-        "#!/usr/bin/env bash\n"
-        '[[ "$1" == ls-remote && "$*" == *origin* ]] || exit 1\n'
-        'if [[ "$*" == *refs/pull/1630/head* ]]; then printf "bbb\\trefs/pull/1630/head\\n"; exit; fi\n'
-        '[[ "$*" == *--heads* ]] || exit 1\n'
-        f'printf "aaa\\trefs/heads/dev\\nbbb\\trefs/heads/ci-323133-0078\\n{later}\\trefs/heads/later\\n"\n'
-    )
-    git.chmod(0o755)
-    output = tmp_path / "output"
-    output.write_text("")
-    env = dict(
-        os.environ,
-        PATH=f"{bin_dir}:{os.environ['PATH']}",
-        GITHUB_REPOSITORY="owner/repo",
-        GITHUB_OUTPUT=str(output),
-        HEAD_REF=head_ref,
-        BASE_REF="refs/heads/dev",
-    )
-    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
-    if args is None:
-        assert result.returncode != 0
-        assert output.read_text() == ""
-    else:
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert output.read_text() == f"args={args}\n"
-
-
 @pytest.mark.parametrize(
     ("ref_name", "args"),
     [
@@ -236,6 +175,7 @@ def test_dispatched_runs_are_analysed_as_a_pull_request_into_dev(tmp_path, ref_n
     scan = next(s for s in steps if s.get("name") == "SonarQube Scan")
     assert step["if"] == "github.event_name == 'workflow_dispatch' && github.ref_name != 'dev'"
     assert step["env"] == {"REF_NAME": "${{ github.ref_name }}"}
+    assert scan["env"]["ARGS"] == "${{ steps.dispatched.outputs.args }}"
     assert steps.index(step) < steps.index(scan)
     output = tmp_path / "output"
     output.write_text("")
