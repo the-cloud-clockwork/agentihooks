@@ -29,6 +29,29 @@ GLOBAL_FILES = {
     ".github/test-constraints.txt",
 }
 GLOBAL_PREFIXES = (".github/", ".test_durations")
+WORKFLOWS = ".github/workflows/"
+UNEXECUTED = (
+    ".github/CODEOWNERS",
+    ".github/FUNDING.yml",
+    ".github/ISSUE_TEMPLATE/",
+    ".github/dependabot.yml",
+    ".github/environments/",
+    ".github/gate-wiring.json",
+    ".github/hosted-reasons.json",
+    ".github/input-keys.json",
+    ".github/jobs/",
+    ".github/pull_request_template.md",
+    ".github/release.yml",
+    ".github/retired-steps.json",
+    ".github/rulesets/",
+    ".github/runner-classes.json",
+    ".github/scripts/executor_jobs.cjs",
+    ".github/scripts/promote.cjs",
+    ".github/scripts/semgrep-concurrency.sh",
+    ".github/scripts/semgrep-parallel.sh",
+    ".github/scripts/vm_release.cjs",
+    ".github/security/",
+)
 
 
 def _spans(tree: ast.AST) -> list[tuple[int, int, int, str]]:
@@ -249,10 +272,10 @@ def _show(repo: Path, revision: str, path: str) -> str | None:
 
 def changes(repo: Path, base: str, head: str) -> list[tuple[str, str | None, str | None]]:
     paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
-    _git(repo, "diff", "--no-renames", "--numstat", base, head, "--", "*.py")
+    _git(repo, "diff", "--no-renames", "--numstat", base, head, "--", "*.py", ".github")
     found: list[tuple[str, str | None, str | None]] = []
     for path in paths:
-        if path.endswith(".py"):
+        if path.endswith(".py") or path.startswith(".github/"):
             found.append((path, _show(repo, base, path), _show(repo, head, path)))
         else:
             found.append((path, None, None))
@@ -270,7 +293,14 @@ def global_change(repo: Path, base: str, head: str) -> str | None:
         paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
     except subprocess.SubprocessError:
         return None
-    return next((path for path in paths if _global(path) and global_input(path, None, None, 2)), None)
+    return next(
+        (
+            path
+            for path in filter(_global, paths)
+            if global_input(path, _show(repo, base, path), _show(repo, head, path), 2)
+        ),
+        None,
+    )
 
 
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:
@@ -280,7 +310,7 @@ def workflow_execution_changed(old: str | None, new: str | None) -> bool:
             jobs = workflow["jobs"]
             if not isinstance(jobs, dict) or not all(isinstance(jobs[name], dict) for name in ("unit", "split")):
                 return True
-        pending = ["unit", "unit-selected"]
+        pending = ["unit", "unit-selected", "split", "collect"]
         producers: set[str] = set()
         while pending:
             name = pending.pop()
@@ -299,9 +329,28 @@ def workflow_execution_changed(old: str | None, new: str | None) -> bool:
 
 
 def global_input(path: str, old: str | None, new: str | None, version: int | None) -> bool:
-    if path.startswith(".github/workflows/") and not path.endswith(".py") and version == 2:
-        return path == ".github/workflows/test.yml" and workflow_execution_changed(old, new)
+    if version == 2 and not path.endswith(".py"):
+        if path.startswith(WORKFLOWS):
+            return path == f"{WORKFLOWS}test.yml" and workflow_execution_changed(old, new)
+        if path.startswith(UNEXECUTED):
+            return False
     return _global(path)
+
+
+def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
+    """Return the test modules where a test read the path or, for one that appeared or went, any file like it. The
+    whole module counts, since a cached helper's read is recorded for its first caller only."""
+    named: dict[int, bool] = {}
+    modules: set[str] = set()
+    for test, found in tests.items():
+        for files in (found["files"], found.get("outside", ())):
+            if id(files) not in named:
+                named[id(files)] = path in files or (
+                    moved and any(name.startswith((*UNEXECUTED, WORKFLOWS)) for name in files)
+                )
+            if named[id(files)]:
+                modules.add(test.split("::", 1)[0])
+    return modules
 
 
 def invalidated(
@@ -327,7 +376,10 @@ def invalidated(
             else:
                 hit.update(tests)
             continue
-        if path.startswith(("tests/", ".github/workflows/")):
+        if path.startswith(".github/"):
+            modules = _reader_modules(tests, path, old is None or new is None)
+            hit.update(test for test in tests if test.split("::", 1)[0] in modules)
+        if path.startswith(("tests/", ".github/")):
             source_changed = True
     for test, found in tests.items():
         if (source_changed and found["escapes"]) or units.intersection(found["units"]):

@@ -188,7 +188,8 @@ After the coverage merge, `sonar` runs `python -m scripts.dep_manifest build` on
 
 `python -m scripts.dep_manifest invalidated` lists the tests a diff invalidates, from the manifest's commit to a head:
 
-- a change under `.github/`, to `pyproject.toml` or the stored durations, or to Python outside `hooks/`, `scripts/` and `tests/` invalidates every test;
+- a change under `.github/`, to `pyproject.toml` or the stored durations, or to Python outside `hooks/`, `scripts/` and `tests/` invalidates every test, except the two cases of the next line;
+- for version 2 manifests, a workflow, and a file under `.github/` that `UNEXECUTED` in `scripts/dep_manifest.py` lists because no unit test job executes it, invalidates every test of a module where one test read it, and every test that started a process. One that appears or goes also invalidates each module that read any of these files, since a directory listing is not recorded. `test.yml` invalidates every test when a unit, `split` or `collect` job, a job they need, its env or its defaults changed;
 - a changed function or module level unit under `hooks/` or `scripts/` invalidates the tests that ran it;
 - a test module invalidates its own tests; any other Python file under `tests/` invalidates every test;
 - any other file invalidates the tests that opened it;
@@ -646,7 +647,7 @@ gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$RUN/artifacts?per_pa
 
 - Open evidence: the scratch pull request that shows head 2 reusing tests that passed on head 1, and head 3 reusing from a cancelled head 2.
 - Hypotheses not yet observed: the arcs flushed at each context switch survive a killed worker, the record step finishes inside GitHub's cancellation window, and an earlier `refs/pull/<n>/merge` commit can still be fetched by its sha. A commit that cannot be fetched is a barrier for its run and every older one.
-- A change to a global input between a record's commit and the head invalidates every record, as `dep_manifest.global_input` decides: anything under `.github/` except, for these version 2 manifests, workflow files other than `test.yml` and `test.yml` changes that leave the unit jobs' execution unchanged; `pyproject.toml`; any path starting `.test_durations`; and any `.py` file outside `hooks/`, `scripts/` and `tests/`. 75 of 460 dev commits over 3 days touched `.github/`, `pyproject.toml` or `uv.lock`.
+- A change to a global input between a record's commit and the head invalidates every record, as `dep_manifest.global_input` decides: anything under `.github/` except, for these version 2 manifests, the files `UNEXECUTED` lists, workflow files other than `test.yml` and `test.yml` changes that leave the unit jobs' execution unchanged; `pyproject.toml`; any path starting `.test_durations`; and any `.py` file outside `hooks/`, `scripts/` and `tests/`. 75 of 460 dev commits over 3 days touched `.github/`, `pyproject.toml` or `uv.lock`.
 - The venv cache key carries the UTC day, so a record from an earlier day never matches. Records expire after 7 days.
 - Selected legs now wait for `collect`'s early collection, up to 4 minutes, before running tests.
 - Selected legs carry no dev coverage for tests the dev plan reuses. Those tests depend on no changed unit, so coverage on changed lines is unaffected; the run's overall coverage figure drops.
