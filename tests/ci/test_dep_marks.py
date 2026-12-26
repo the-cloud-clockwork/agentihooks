@@ -204,3 +204,17 @@ def test_a_pattern_that_only_names_the_import_function_marks_nothing(tmp_path: P
         "test_caller.py": "import caller\ndef test_caller():\n    assert caller.NAME\n",
     }
     assert marks(tmp_path, modules) == {"test_pattern": [], "test_caller": [("__import__", "caller.py")]}
+
+
+@pytest.mark.feature("dep-marks-what-a-test-does")
+def test_the_browser_question_of_the_coverage_plugin_is_no_look_of_the_test_that_runs(tmp_path: Path) -> None:
+    script = (
+        "from pathlib import Path\nfrom tests.dep_child import HOOK\n"
+        "def test_first():\n    assert HOOK\n"
+        "def test_look():\n    assert not Path('tests/absent.json').exists()\n"
+    )
+    options = "--cov=. --cov-report= -p tests.browser_coverage"
+    assert marks(tmp_path, {"tests/test_sample.py": script}, PYTEST_ADDOPTS=options) == {
+        "test_first": [],
+        "test_look": [("read.failed:tests/absent.json", "tests/test_sample.py")],
+    }
