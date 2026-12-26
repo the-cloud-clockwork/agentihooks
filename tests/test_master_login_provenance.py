@@ -51,9 +51,9 @@ def test_existing_publication_contract_stays_exact(isolated: Path, monkeypatch: 
     target = _target(isolated)
     monkeypatch.setattr(openbao_kv, "read", lambda *args: ({}, 0))
     merge = Mock()
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(openbao_kv, "_call", merge)
     assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is True
-    entries = merge.call_args.args[2]
+    entries = merge.call_args.args[2]["data"]
     assert set(entries) == {"grant", "account", "epoch", "generation", "renewer"}
     assert entries["epoch"] == "4"
     assert entries["generation"] == "2000"
@@ -167,7 +167,7 @@ def test_publication_records_each_existing_outcome(
     target = _target(isolated, refresh=refresh)
     monkeypatch.setattr(openbao_kv, "read", lambda *args: (stored, 0))
     merge = Mock()
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(openbao_kv, "_call", merge)
     assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is changed
     record = provenance.read(isolated, now=1)
     assert record["publication_result"] == result
@@ -179,7 +179,7 @@ def test_publication_records_each_existing_outcome(
     assert "synthetic" not in json.dumps(record)
 
 
-@pytest.mark.parametrize("operation", ["read", "merge"])
+@pytest.mark.parametrize("operation", ["read", "_call"])
 @pytest.mark.feature("master-login-provenance-passive")
 def test_publication_failure_records_only_a_fixed_result(
     isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch, operation: str

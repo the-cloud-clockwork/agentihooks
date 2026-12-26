@@ -139,7 +139,11 @@ def test_the_recovery_publish_after_the_release_keeps_the_login_epoch(
 
     monkeypatch.setattr(claude_login.openbao_step, "target", prompt)
     monkeypatch.setattr(openbao_kv, "read", read)
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(
+        openbao_kv,
+        "update",
+        lambda bao, path, change: (entries := change(read(bao, path)[0])) and merge(bao, path, entries),
+    )
     deps = claude_login.Deps(console=_console(), run=run, render=lambda profile: ah)
     assert claude_login.master(True, {}, deps) == 0
     entries = {"grant": json.dumps(grant), "account": json.dumps(account), "epoch": "1", "generation": "7"}
