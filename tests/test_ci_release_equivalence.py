@@ -112,35 +112,61 @@ def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_ch
     }
 
 
-@pytest.mark.feature("ledger-equivalence-holds-the-release")
-@pytest.mark.parametrize(
-    ("declares", "script", "grader"),
-    [
-        (True, '"${BASE_PYTHON:-python}" replay', "base"),
-        (True, "python replay", "head"),
-        (False, '"${BASE_PYTHON:-python}" replay', "head"),
-    ],
-    ids=["complete", "one-environment", "no-declared-changes"],
-)
-def test_the_head_grades_only_while_the_released_copy_cannot(
-    tmp_path: Path, declares: bool, script: str, grader: str
-) -> None:
-    tools = tmp_path / "base/tests/swarm_ledger"
-    tools.mkdir(parents=True)
-    (tools / "equivalence.sh").write_text(script)
-    if declares:
-        (tools / "expected_changes.py").touch()
+ONE_ENVIRONMENT_RELEASE = "caaeb5395c5857398d296539f433f880eb8a8897"
+START = {"equivalence.sh", "repository_replay.py"}
+RULES = {"expected_changes.py", "page_replay.py", "page_replay.json", "repository_requests.json"}
+
+
+def _picked(folder: Path, base: str, script: str = "base") -> tuple[Path, str]:
+    """Run the step that picks the grader over a released and a head tree; return the grader and what it printed."""
+    for side in ("base", "head"):
+        tools = folder / side / "tests/swarm_ledger"
+        tools.mkdir(parents=True)
+        for name in START | RULES:
+            (tools / name).write_text(side)
+    (folder / "base/tests/swarm_ledger/equivalence.sh").write_text(script)
     [pick] = [step for step in _steps() if step.get("id") == "grader"]
+    assert pick["env"] == {"BASE": "${{ steps.base.outputs.sha }}", "ONE_ENVIRONMENT_RELEASE": ONE_ENVIRONMENT_RELEASE}
     result = subprocess.run(
         ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
-        cwd=tmp_path,
-        env={**os.environ, "GITHUB_ENV": str(tmp_path / "env")},
+        cwd=folder,
+        env={**os.environ, **pick["env"], "BASE": base, "GITHUB_ENV": str(folder / "env")},
         check=True,
         capture_output=True,
         text=True,
     )
-    assert (tmp_path / "env").read_text() == f"GRADER={tmp_path}/{grader}\n"
-    assert ("::warning::" in result.stdout) == (grader == "head")
+    name, _, grader = (folder / "env").read_text().strip().partition("=")
+    assert name == "GRADER"
+    return Path(grader), result.stdout
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+def test_only_the_one_environment_release_takes_the_start_of_the_sides_from_the_head(tmp_path: Path) -> None:
+    grader, printed = _picked(tmp_path, ONE_ENVIRONMENT_RELEASE)
+    tools = grader / "tests/swarm_ledger"
+    assert {path.name for path in tools.iterdir() if path.read_text() == "head"} == START
+    assert {path.name for path in tools.iterdir() if path.read_text() == "base"} == RULES
+    assert printed.startswith(f"::warning::Release 2.17.1584 ({ONE_ENVIRONMENT_RELEASE}) is graded with the start")
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("base", ["e62a593007" + "0" * 30, "f" * 40, ONE_ENVIRONMENT_RELEASE[:10], ""])
+def test_every_other_base_is_graded_by_its_released_copy(tmp_path: Path, base: str) -> None:
+    grader, printed = _picked(tmp_path, base)
+    assert grader == tmp_path / "base"
+    assert printed == ""
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("part", ["plant", "store", "page"])
+def test_a_released_copy_that_cannot_run_is_red(tmp_path: Path, part: str) -> None:
+    grader, _ = _picked(tmp_path, "f" * 40, script="echo 'No module named redis' >&2; exit 1")
+    [step] = [step for step in _steps() if step.get("run", "").endswith(f'equivalence.sh" {part}')]
+    assert "continue-on-error" not in step and "||" not in step["run"]
+    env = {**os.environ, "GRADER": str(grader)}
+    done = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert done.returncode == 1
+    assert done.stderr == "No module named redis\n"
 
 
 @pytest.mark.feature("ledger-equivalence-holds-the-release")
