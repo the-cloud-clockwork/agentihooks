@@ -185,6 +185,56 @@ def test_a_module_that_answers_for_another_leads_to_the_changed_name(stands_in: 
     assert _uses(text, "run", front=stands_in)
 
 
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from scripts import table\n\n\ndef test_direct():\n    assert table.first('limits').run\n",
+        "def test_direct(run, limits):\n    assert run, limits\n",
+        'def test_direct():\n    """Hold limits and run."""\n',
+        "from scripts import limits, table\n\n\ndef test_direct(monkeypatch):\n"
+        "    monkeypatch.setattr(table, 'run', limits)\n",
+        "from scripts import limits\n\n\nclass Held:\n    run = 1\n    own: 'run'\n\n\ndef test_direct():\n    Held, limits\n",
+    ],
+    ids=["a-word-is-no-module", "parameter", "docstring", "patched-on-another-module", "quoted-annotation"],
+)
+def test_a_file_that_cannot_hold_the_module_or_names_another_is_no_user(text: str) -> None:
+    assert not _uses(text, "run", table="def first(name):\n    return name\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_module_of_the_same_name_in_another_folder_is_no_user() -> None:
+    old = "run = 4\n"
+    tree = {
+        "scripts/lab/limits.py": old,
+        "scripts/limits.py": "class Held:\n    pass\n",
+        "tests/test_direct.py": "from scripts import limits\n\n\ndef test_direct():\n    assert limits.Held().run\n",
+    }
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/lab/limits.py", old, "run = 40\n")]
+    assert dep_names.readers(_manifest(), changed, tree) == set()
+    tree["scripts/limits.py"] = "from scripts.lab import limits as Held\n"
+    assert dep_names.readers(_manifest(), changed, tree) == {TESTS["direct"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "import importlib\n\nlimits = importlib.import_module('scripts.' + 'limits')\n\n\ndef test_direct():\n"
+        "    assert limits.run\n",
+        "from scripts.table import first\n\n\ndef test_direct():\n    assert first().run, 'limits'\n",
+        "CODE = 'from scripts import limits; print(limits.run)'\n\n\ndef test_direct():\n    exec(CODE)\n",
+        "from scripts import (\n    limits,  # held\n    table,\n)\n\n\ndef test_direct():\n    held = limits or table\n"
+        "    assert held.run\n",
+        "from scripts import limits\n\n\ndef test_direct(monkeypatch):\n    held = limits\n"
+        "    monkeypatch.setattr(held, 'run', 1)\n",
+    ],
+    ids=["computed-import", "returned-by-a-function", "code-in-a-text", "import-over-lines", "patched-on-an-unknown"],
+)
+def test_a_file_that_can_hold_the_module_some_other_way_is_a_user(text: str) -> None:
+    assert _uses(text, "run", table="from scripts import limits\n\n\ndef first():\n    return limits\n")
+
+
 @pytest.fixture
 def visited(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The files the follower looks at, in order."""
