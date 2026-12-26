@@ -737,6 +737,18 @@ def lap(phase: str, since: float) -> float:
     return now
 
 
+def kept_price(rows: list[kept.Row]) -> float | None:
+    """Return the mean worker seconds of a file's mutants by its kept rows, or None when no row holds a time. The
+    measured plan charges a mutant without its own record more than its tests ran, so a price never falls under what
+    the plan of that run charged."""
+    found = [
+        max(row.get("planned", 0.0), MUTANT_SECONDS + 1.25 * row.get("seconds", 0.0))
+        for row in rows
+        if row.keys() & set(kept.TIMES)
+    ]
+    return sum(found) / len(found) if found else None
+
+
 def plan_rest(
     root: Path,
     repository: str,
@@ -756,7 +768,9 @@ def plan_rest(
     }
     wanted = kept.keys(root, mutable, selection)
     clock = lap("keys of the changed files", clock)
-    rows = kept.numbered(root, wanted, kept.load(repository, wanted))
+    earlier: dict[str, list[kept.Row]] = {}
+    rows = kept.numbered(root, wanted, kept.load(repository, wanted, earlier))
+    known = {path: price for path in wanted if (price := kept_price(earlier.get(path, []))) is not None}
     clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
@@ -764,6 +778,8 @@ def plan_rest(
 
     def price(path: str) -> float:
         counts[path] = graded_mutants(root, path, changes[path])
+        if path in known:
+            return counts[path] * known[path]
         spent = sum(seconds[test] for test in chosen[path])
         return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
 
@@ -778,6 +794,7 @@ def plan_rest(
     selection.update({path: [] for path in [*rows, *left]})
     mutants = sum(counts[path] for path in batch)
     print(f"Files of this gate: {len(batch)}, {mutants} mutants priced at {priced:.0f} seconds")
+    print(f"Files of this gate priced from earlier results: {len(known.keys() & set(batch))}")
     return mutants * MUTANT_SECONDS, mutants, sorted({test for path in batch for test in chosen[path]})
 
 

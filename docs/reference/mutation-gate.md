@@ -1998,6 +1998,14 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests and 
 
 `plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 90 percent (`GATE_SHARD_FILL`) of 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The slowest early job took 202 seconds in run 51409572628 and 351 in run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445). That run kept 240 seconds for it and filled the rest, so the replan refused the whole batch and no file was graded; now 360 are kept. The statistics parts are full at 90 percent (`GATE_STATS_FILL`) of 12 parts whose buckets hold `STATS_BUCKET_SECONDS` each, so all parts run at once and the uneven rest of a split adds no thirteenth. Run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302) had room for 24 parts: its 23 parts ran in two waves for 19 minutes. A file that needs more alone is graded last and alone, on up to 24 parts.
 
+A file an earlier run graded is priced from its kept rows instead, found by its path in the newest record that holds it, whatever its key. A shard notes on each row the seconds the mutant's tests ran (`seconds`, from the cost record of `KillMemory`) and the worker seconds its measured plan charged (`planned`); the units of a split mutant are added up. `kept_price` takes the mean over the rows of `MUTANT_SECONDS` plus 1.25 times `seconds`, and never less than `planned`, so the batch does not outgrow what the measured plan charges later. A row without either is left out, and a file with no such row keeps the price above. The room does not change.
+
+Run [51870485574](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51870485574) priced its 21 files at 68,101 worker seconds, its measured plan charged 21,582, and 159 files waited. The 59 files of that run and of run [51911498891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51911498891) fill the room of 69,984 seconds with 25 files at the old price and with all 59 at the kept one (`tests/test_ci_mutation_kept_price.py`). The plan prints how many files it priced this way:
+
+```text
+Files of this gate priced from earlier results: 58
+```
+
 ### Troubleshooting
 
 | Symptom | Meaning and action |

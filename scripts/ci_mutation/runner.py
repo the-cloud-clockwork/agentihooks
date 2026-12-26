@@ -343,6 +343,22 @@ def seed_measured_shard(stats: SharedStats, key: str, work: Path) -> str:
     return ""
 
 
+def timed(
+    work: Path, results: dict[str, list[dict[str, Any]]], index: int, begun: float
+) -> dict[str, list[dict[str, Any]]]:
+    """Note on each row the seconds this run measured for its mutant and the worker seconds the plan charged for it.
+    A row of the early stage has neither, because this shard did not run its mutant."""
+    path = work / "shard-plan.json"
+    plan: dict[str, Any] = json.loads(path.read_text()) if path.is_file() else {"assignments": {}}
+    spent = KillMemory(work / "killers").spent(begun)
+    for row in (row for rows in results.values() for row in rows if not row.get("reused_early_kill")):
+        if row["name"] in spent:
+            row["seconds"] = spent[row["name"]]
+        if row["name"] in plan["assignments"]:
+            row["planned"] = unit_cost(plan, row["name"], index)
+    return results
+
+
 def mutate_files(
     root: Path,
     work: Path,
@@ -353,7 +369,7 @@ def mutate_files(
     first: tuple[str, ...] = (),
 ) -> tuple[dict[str, list[dict]], str]:
     tests = sorted({test for _, chosen in selected.values() for test in chosen})
-    started = time.monotonic()
+    started, begun = time.monotonic(), time.time()
     prepare_workspace(root, work, list(selected), tests)
     selection = work / "changed-lines.json"
     direct_path = root / ".mutation-direct.json"
@@ -413,7 +429,7 @@ def mutate_files(
         return {}, "over budget"
     if status != 0:
         return {}, f"report failed with exit {status}; see {work / 'report.log'}"
-    return mark_probe_results(work, json.loads(result_path.read_text())), ""
+    return timed(work, mark_probe_results(work, json.loads(result_path.read_text())), shard[0], begun), ""
 
 
 def record_shard_measurement(

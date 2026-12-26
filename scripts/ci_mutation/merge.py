@@ -19,6 +19,12 @@ def combined_grade(rows: list[dict]) -> dict:
     )
 
 
+def whole_row(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the one row a mutant keeps, with the times of all its units added up."""
+    times = {name: [row[name] for row in rows if name in row] for name in kept.TIMES}
+    return {**combined_grade(rows), **{name: sum(found) for name, found in times.items() if found}}
+
+
 def merge_units(reports: list[dict], cleared: dict) -> list[dict]:
     units = {}
     for report in reports:
@@ -46,7 +52,7 @@ def whole_files(reports: list[dict[str, Any]], missing: bool) -> dict[str, list[
             for row in entry["rows"]:
                 names.setdefault(row["name"], []).append(row)
     return {
-        path: [combined_grade(rows) for _, rows in sorted(names.items())]
+        path: [whole_row(rows) for _, rows in sorted(names.items())]
         for path, names in found.items()
         if (sum(map(len, names.values())) == planned[path] if path in planned else not missing and path not in refused)
     }
