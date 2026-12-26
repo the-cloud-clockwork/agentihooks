@@ -4096,12 +4096,17 @@ A mutant unit's uploaded report holds `collection_seconds`, the `rows` as `name`
 records in place of the rows. A runner that exits non zero, such as on a
 collection error in the chosen tests, uploads no rows and fails the unit.
 
+The report of a failed stats or mutant unit also holds `reason`. Its first line says how the unit's last
+run ended: `exit code N`, `stopped at its limit of 1800 seconds`, or `not killed:` with each
+mutant that lived and its status. The last 4096 characters of that run's output follow, with the values
+of the run's environment replaced by `***`. A passed unit's report has no `reason`.
+
 #### Mutant units over the sandbox timeout
 
 Each sandbox run of a mutant unit, its stats run and then its graded run, is bounded by
 `executors.UNIT_TIMEOUT_S`, the worker's 1800 second `worker.UNIT_TIMEOUT_SECONDS`. A run past it
-has its process group killed and writes no result, so the unit fails: its report holds no rows,
-and its log stops where the kill landed, with no line naming the timeout. To keep a changed function
+has its process group killed and writes no result, so the unit fails: its report holds no rows
+and its `reason` names the limit, while its log stops where the kill landed. To keep a changed function
 with many mutants under that limit, `MirrorExpander._mutation` passes the timeout to
 `expand_mutation.mutant_units`, which prices each changed function's mutants before it builds
 their units:
