@@ -28,6 +28,14 @@
     "paths": [".github/jobs/dev-push/type-gate-tree", "hooks", "scripts", "profiles", "tests", "pyproject.toml", ".github/test-requirements.lock", ".github/test-constraints.txt", ".github/test-excludes.txt", ".github/actions/setup-uv"],
     "tools": ["python 3.12", "uv from the runner image"]
   },
+  "docs": {
+    "paths": [".github/jobs/dev-push/docs", "docs", "index.md", "_config.yml"],
+    "tools": ["jekyll-build-pages v1.0.13"]
+  },
+  "tick-pattern-tree": {
+    "paths": [".github/jobs/dev-push/tick-pattern-tree", "scripts", "tests/TICK_PATTERN_ALLOWLIST.json"],
+    "tools": ["python 3.12"]
+  },
   "hierarchy-cpu": {
     "paths": [
       "hooks",

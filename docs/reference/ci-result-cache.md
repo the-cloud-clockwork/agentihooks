@@ -246,6 +246,8 @@ Each keyed job declares its inputs in `.github/input-keys.json`: repository path
 
 `.github/actions/input-key` looks the key up with `actions/cache/restore` in lookup only mode. On a hit every heavy step is skipped, the job stays green and raises an `Input key reused` notice naming the key. On a miss the heavy steps run, and `.github/actions/input-key/save` saves the key after they pass, only on push and dispatch runs. A cache entry is visible only to runs of the ref that saved it, so dev runs read only keys written by runs of code already on dev.
 
+`docs` and `tick-pattern-tree` key the graded commit itself, so the gate skips them only when the dev round passed them on that same commit. A dev round whose push changed no page builds no site and saves no `docs` key, and the gate then decides the build against its own base. On a hit the gate retains no `documentation-site` artifact.
+
 `brain-smoke` keys its collector image id, read with `docker inspect`. `ledger-load` and `brain-smoke` adopt it. Over the last 100 dev merges about half changed none of their declared inputs.
 
 | Run | Plant | Result |
