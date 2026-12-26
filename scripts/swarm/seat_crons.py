@@ -538,7 +538,10 @@ def _standing(on: Scheduler, slug: str) -> list[dict[str, Any]]:
     """Every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a master
     added."""
     front = front_door.seat(slug)
-    return aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front))
+    seats = (front, slave_seats.slave_seat_address(slug, front))
+    targets = [{"kind": "inbox", "address": seat} for seat in seats]
+    views: list[dict[str, Any]] = commands.entries(on, "cron")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return [view for view in views if any(target in view["targets"] for target in targets)]
 
 
 def cancel(on: Scheduler, slug: str) -> None:
