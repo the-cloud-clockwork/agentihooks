@@ -214,6 +214,12 @@ def inspect(packages: Packages, package: str, in_use: set[str], now: datetime) -
         for version in versions
         if version.tags or version.created > now - KEEP or version.digest in in_use
     }
+    present = {version.digest for version in versions}
+    pending = kept
+    while pending:
+        found = {part for row in read_parts(read, pending).values() for part in row}
+        pending = (found & present) - kept
+        kept = kept | pending
     doomed = [version for version in versions if version.digest not in kept]
     parts = read_parts(read, {version.digest for version in doomed})
     return Report(package, len(versions), parts, layers(doomed, parts))
