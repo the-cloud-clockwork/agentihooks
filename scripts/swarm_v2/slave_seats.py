@@ -246,7 +246,7 @@ def _settle(
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
     """Whether a master or its paired slave launches as the front door, for launch routing and effort only; never
-    for page chat or operator authority, which stays with front_door.holds."""
+    for page chat or operator authority."""
     if lane == SLAVE:
         return seat.partition("@")[0] == SLAVE
     return front_door.holds(slug, seat)
