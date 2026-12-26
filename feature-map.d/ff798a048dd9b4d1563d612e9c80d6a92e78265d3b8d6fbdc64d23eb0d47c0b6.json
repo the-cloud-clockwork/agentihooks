@@ -1,0 +1,18 @@
+{
+  "id": "lab-asks-reach-during-the-quiet-window",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3180",
+  "behaviour": "The CI lab scheduler lists the refs that carry a head beside its pass while the head waits out its quiet window, so a slow listing does not hold the first look at a new commit; a no, a failure or an old answer is checked again in the pass, so no head is skipped, and each head is graded once.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over an expander whose ref listing waits, and scripts.ci_lab.reach.Reach",
+  "tests": [
+    "tests/ci_lab/test_reach.py::test_a_new_commit_is_taken_in_while_the_refs_of_an_earlier_head_are_still_listed",
+    "tests/ci_lab/test_reach.py::test_heads_asked_during_their_window_are_each_graded_once_with_no_listing_in_the_pass",
+    "tests/ci_lab/test_reach.py::test_a_head_the_refs_did_not_carry_yet_or_that_git_failed_on_is_asked_again_in_the_pass",
+    "tests/ci_lab/test_reach.py::test_a_hotfix_head_waits_no_window_and_is_listed_in_the_pass_that_takes_it_in",
+    "tests/ci_lab/test_reach.py::test_a_yes_answers_until_it_is_old_and_a_later_ask_lists_the_refs_again",
+    "tests/ci_lab/test_reach.py::test_answers_no_head_reads_are_forgotten_once_old_and_a_running_one_is_kept",
+    "tests/ci_lab/test_reach.py::test_a_scheduler_not_set_beside_asks_in_the_pass_alone",
+    "tests/ci_lab/test_reach.py::test_the_service_asks_beside_its_pass",
+    "tests/ci_lab/test_reach.py::test_the_listing_beside_the_pass_fetches_nothing_into_the_mirror_the_pass_uses"
+  ]
+}

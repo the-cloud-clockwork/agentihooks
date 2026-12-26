@@ -1,0 +1,26 @@
+{
+  "id": "mutation-gate-prices-from-kept-results",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3130",
+  "behaviour": "A mutation run on dev prices a file it has to grade again from the rows an earlier run kept for the same path: each mutant at the fixed cost plus its measured test seconds, and never under what the measured plan of that run charged. A file without such rows keeps the price from its selected tests. When the measured plan is over the shard budget all the same, the run leaves its dearest files for the next one and grades the rest. The room of a run and the shard budget do not change.",
+  "seam": "scripts.ci_mutation.plan.main over a faked GitHub API, scripts.ci_mutation.runner.timed, scripts.ci_mutation.measured.within_budget, scripts.ci_mutation.probed.fitted_plan, scripts.ci_mutation.merge.whole_files and scripts.feature_checks.mutation_kept_price.priced",
+  "tests": [
+    "tests/test_ci_mutation_kept_price.py::test_the_recorded_files_fill_the_same_room_with_more_files",
+    "tests/test_ci_mutation_kept_price.py::test_the_measured_plan_of_all_recorded_files_stays_inside_the_shard_limit",
+    "tests/test_ci_mutation_kept_price.py::test_a_plan_over_budget_leaves_its_dearest_files_and_grades_the_rest",
+    "tests/test_ci_mutation_kept_price.py::test_a_file_with_a_mutant_no_shard_holds_is_left_and_the_other_files_stay",
+    "tests/test_ci_mutation_kept_price.py::test_a_plan_the_early_stage_left_too_little_time_leaves_files_and_keeps_every_early_result",
+    "tests/test_ci_mutation_kept_price.py::test_a_file_the_measured_plan_left_is_named_for_the_next_gate_and_keeps_no_result",
+    "tests/test_ci_mutation_kept_price.py::test_a_mutant_costs_what_was_measured_and_never_less_than_its_plan_charged",
+    "tests/test_ci_mutation_kept_price.py::test_the_newest_rows_of_a_path_are_handed_back_whatever_their_key",
+    "tests/test_ci_mutation_kept_price.py::test_a_record_with_a_figure_that_is_no_time_keeps_nothing",
+    "tests/test_ci_mutation_kept_price.py::test_a_store_lost_between_two_records_prices_nothing",
+    "tests/test_ci_mutation_kept_price.py::test_a_shard_notes_the_seconds_of_this_run_and_what_its_plan_charged",
+    "tests/test_ci_mutation_kept_price.py::test_a_cost_record_of_an_older_run_without_a_mutant_name_is_passed_over",
+    "tests/test_ci_mutation_kept_price.py::test_a_shard_without_a_measured_plan_or_a_measured_mutant_leaves_the_rows_alone",
+    "tests/test_ci_mutation_kept_price.py::test_the_units_of_a_split_mutant_add_up_to_one_kept_row",
+    "tests/test_ci_mutation_kept_price_check.py::test_the_live_check_is_registered_and_passes",
+    "tests/test_ci_mutation_kept_price_check.py::test_the_live_check_passes_in_a_session_without_the_test_packages",
+    "tests/test_ci_mutation_kept_price_check.py::test_the_live_check_fails_once_the_kept_price_is_gone"
+  ]
+}

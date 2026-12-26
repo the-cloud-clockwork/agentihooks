@@ -829,14 +829,14 @@ def master_start_keeps_session() -> bool:
 
     from scripts.handoff import transfers
     from scripts.swarm import affinity, capacity, master_launch, master_start
-    from scripts.swarm.store import SwarmError
+    from scripts.swarm.tick import SpawnError, SwarmError
 
     name = "master@abcdef-0001"
     gone: set[str] = set()
 
     def kept(answer: Any) -> bool:
-        names: dict[str, Any] = {"next_name.return_value": name}
-        calls: dict[str, Any] = {"spawn.side_effect": SwarmError("probe"), "live_names.side_effect": [answer]}
+        names: dict[str, Any] = {"next_name.return_value": name, "agents.return_value": []}
+        calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
         runtime: Any = Mock(**calls)
         try:
@@ -868,7 +868,7 @@ def tick_master_start_keeps_session() -> bool:
 
     from scripts.handoff import transfers
     from scripts.swarm import affinity, master_launch, master_move, master_start, master_tick_launch, seat_spawn
-    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm.tick import MASTER, AgentRecord, SpawnError, SwarmError
     from scripts.swarm_v2 import finished_seats
     from scripts.tick.steps import masters
 
@@ -877,7 +877,7 @@ def tick_master_start_keeps_session() -> bool:
 
     def place(*launch: Any) -> None:
         launch[-1](record)
-        raise seat_spawn.SeatFailed(record, SwarmError("probe"))
+        raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
         listed: dict[str, Any] = {"agents.return_value": []}
@@ -1767,8 +1767,7 @@ def record_sweep_pages() -> bool:
 
 
 def batch_read_current() -> bool:
-    """Whether a batch read goes on until a server behind the leader sent the last write, and few keys come from the
-    leader itself."""
+    """Whether a batch read waits for a server behind the leader and believes no former one; few keys come from it."""
     import asyncio
 
     from scripts.events import nats_batch
@@ -1777,10 +1776,12 @@ def batch_read_current() -> bool:
         place = SimpleNamespace(sequence=SimpleNamespace(stream=seq, consumer=seq))
         return SimpleNamespace(subject="probe.key", data=data, headers={}, metadata=place)
 
+    led: list[Any] = [(2, "leader"), (1, "old", {"name": "new", "active": 5e9}), (1, "new", {"name": "new"})]
+
     async def request(subject: str, payload: bytes, timeout: float) -> Any:
-        reader = {"name": "reader", "num_pending": 1, "delivered": {"consumer_seq": 0}}
-        behind = {**reader, "cluster": {"leader": "behind"}}
-        leader = {"state": {"last_seq": 2}, "cluster": {"leader": "leader"}}
+        behind = {"name": "reader", "num_pending": 1, "delivered": {"consumer_seq": 0}, "cluster": {"leader": "behind"}}
+        last, name, *others = led.pop() if len(led) > 1 else led[0]
+        leader = {"state": {"last_seq": last}, "cluster": {"leader": name, "replicas": others}}
         return SimpleNamespace(data=json.dumps(leader if ".STREAM.INFO." in subject else behind))
 
     async def subscribe(inbox: str) -> Any:
@@ -1788,8 +1789,7 @@ def batch_read_current() -> bool:
 
     async def read() -> tuple[bytes, Any]:
         nc = Mock(max_payload=1_000_000, new_inbox=lambda: "inbox", subscribe=subscribe, request=request)
-        nc.publish, nc._user_jwt_cb = AsyncMock(), None
-        held = SimpleNamespace(data=b"held", headers={}, seq=2)
+        nc.publish, nc._user_jwt_cb, held = AsyncMock(), None, SimpleNamespace(data=b"held", headers={}, seq=2)
         js = cast(Any, SimpleNamespace(_nc=nc, _prefix="$JS.API", get_msg=AsyncMock(return_value=held)))
         found = await nats_batch.last_per_subject(js, "probe", ["probe.key"])
         few = await nats_batch.read_entries(js, "probe", ["key"], "probe.{}".format, AsyncMock(), lambda last: last.seq)

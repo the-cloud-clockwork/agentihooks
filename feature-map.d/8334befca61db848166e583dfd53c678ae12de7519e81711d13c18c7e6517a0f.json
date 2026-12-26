@@ -1,0 +1,21 @@
+{
+  "id": "changed-helper-reruns-its-loaders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3155",
+  "behaviour": "A gate that reads a changed Python file under tests that is no test module runs again only the tests of the modules that loaded it and those of every module whose record is not whole. A changed conftest.py and the recorder's own files run every test again. A new file also runs again the modules that loaded a file of the same name, and every test when it is named like a standard library module. A changed test module runs again the modules that loaded it. The record names, per test module, the files under tests it loads: by an import at the top or inside a function, by a written name, through another helper or a conftest, as a plugin of the module or of the command line, and after the module left sys.modules. A test without a whole record, such as a reused one whose earlier report is missing, runs again whatever changed.",
+  "seam": "scripts.dep_manifest invalidated, build and merge, and a nested pytest session under tests.dep_inputs",
+  "tests": [
+    "tests/test_dep_manifest.py::test_a_changed_helper_reruns_the_tests_that_loaded_it_and_those_without_a_record",
+    "tests/test_dep_manifest.py::test_a_changed_conftest_or_recorder_file_reruns_every_test",
+    "tests/test_dep_manifest.py::test_a_new_helper_reruns_the_tests_whose_import_it_can_shadow",
+    "tests/test_dep_manifest.py::test_a_changed_test_module_reruns_the_modules_that_loaded_it",
+    "tests/test_dep_manifest.py::test_a_test_without_a_whole_record_reruns_whatever_changed",
+    "tests/test_dep_manifest.py::test_the_manifest_holds_what_each_test_module_loaded_and_null_for_one_without_a_whole_report",
+    "tests/test_dep_manifest.py::test_a_part_without_the_map_leaves_its_test_modules_without_a_record",
+    "tests/ci/test_dep_loads.py::test_a_test_module_names_the_helper_it_loads_and_no_other",
+    "tests/ci/test_dep_loads.py::test_a_helper_reached_through_a_helper_or_a_conftest_is_named",
+    "tests/ci/test_dep_loads.py::test_a_helper_beside_a_test_module_without_a_package_is_named",
+    "tests/ci/test_dep_loads.py::test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module",
+    "tests/ci/test_dep_loads.py::test_a_helper_that_does_not_parse_is_named_and_does_not_end_the_session"
+  ]
+}

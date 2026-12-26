@@ -65,46 +65,47 @@ MOVED = {
     ("proofs.yml", "mutation-stats"): BATCH,
     ("proofs.yml", "gate-mutation"): LIGHT,
     ("proofs.yml", "gate-mutation-stats"): DOCKER_ROUTED,
-    ("proofs.yml", "mutation-plan"): QUEUED,
+    ("proofs.yml", "mutation-plan"): STANDARD,
     ("proofs.yml", "mutation-probe"): BATCH,
     ("proofs.yml", "mutation-refine"): LIGHT,
     ("proofs.yml", "mutation-replan"): LIGHT,
     ("proofs.yml", "mutation-shard"): BATCH,
     ("proofs.yml", "mutation-stats-seed"): LIGHT,
-    ("test.yml", "docs"): QUEUED,
+    ("test.yml", "docs"): STANDARD,
     ("access-audit.yml", "audit"): LIGHT,
     ("branch-lanes.yml", "grade"): LIGHT,
     ("hive-worker.yml", "contracts"): LIGHT,
     ("hive-worker.yml", "kind"): STANDARD,
-    ("brain-smoke.yml", "smoke"): QUEUED,
+    ("brain-smoke.yml", "smoke"): STANDARD,
     ("codex-cache.yml", "seed"): STANDARD,
     ("coverage-stability.yml", "compare"): BATCH,
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
-    ("release-equivalence.yml", "compare"): QUEUED,
+    ("release-equivalence.yml", "compare"): STANDARD,
     ("tick-equivalence.yml", "tick-equivalence"): BATCH,
-    ("helm-kind.yml", "kind"): QUEUED,
+    ("helm-kind.yml", "kind"): STANDARD,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
     ("hierarchy-cpu.yml", "input-key"): LIGHT,
     ("hierarchy-cpu.yml", "load"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
-    ("ledger-load.yml", "compare"): QUEUED,
+    ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
-    ("ledger-load.yml", "load"): QUEUED,
+    ("ledger-load.yml", "load"): STANDARD,
     ("proofs.yml", "coverage-carry"): BATCH,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
     ("proofs.yml", "tests-leg"): BATCH,
+    ("proofs.yml", "tests-one"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("proofs.yml", "branch-dead-code"): LIGHT,
     ("proofs.yml", "branch-own-rules"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
-    ("semgrep.yml", "gates"): QUEUED,
-    ("semgrep.yml", "scan"): QUEUED,
+    ("semgrep.yml", "gates"): STANDARD,
+    ("semgrep.yml", "scan"): STANDARD,
     ("dev-short.yml", "docs"): STANDARD,
     ("dev-push.yml", "hive-worker-contracts"): LIGHT,
     ("dev-push.yml", "hive-worker-image"): STANDARD,
@@ -123,54 +124,54 @@ MOVED = {
     ("swarm-node-image.yml", "image"): STANDARD,
     ("swarm-node-image.yml", "release"): LIGHT,
     ("swarm-node-image.yml", "hive"): STANDARD,
-    ("swarm-node-smoke.yml", "worker-health"): QUEUED,
-    ("swarm-node-smoke.yml", "worker-image"): QUEUED,
+    ("swarm-node-smoke.yml", "worker-health"): STANDARD,
+    ("swarm-node-smoke.yml", "worker-image"): STANDARD,
     ("swarm-node-smoke.yml", "worker-image-compare"): LIGHT,
-    ("swarm-smoke.yml", "compose-hive"): QUEUED,
-    ("swarm-smoke.yml", "hive-join"): QUEUED,
-    ("swarm-smoke.yml", "hive-launch"): QUEUED,
-    ("swarm-smoke.yml", "smoke"): QUEUED,
-    ("swarm-smoke.yml", "terminal-clients"): QUEUED,
+    ("swarm-smoke.yml", "compose-hive"): STANDARD,
+    ("swarm-smoke.yml", "hive-join"): STANDARD,
+    ("swarm-smoke.yml", "hive-launch"): STANDARD,
+    ("swarm-smoke.yml", "smoke"): STANDARD,
+    ("swarm-smoke.yml", "terminal-clients"): STANDARD,
     ("test-leaks.yml", "followup"): LIGHT,
     ("test-leaks.yml", "one-process"): BATCH,
     ("test.yml", "admission"): LIGHT,
     ("test.yml", "queue-order"): LIGHT,
-    ("test.yml", "collect"): QUEUED,
+    ("test.yml", "collect"): STANDARD,
     ("test.yml", "coverage-baseline"): LIGHT,
     ("test.yml", "coverage-ratchet"): LIGHT,
     ("test.yml", "flake-budget"): LIGHT,
     ("test.yml", "gate-required"): LIGHT,
-    ("test.yml", "kind-due"): QUEUED,
-    ("test.yml", "lint"): QUEUED,
-    ("test.yml", "lint-actions"): QUEUED,
+    ("test.yml", "kind-due"): STANDARD,
+    ("test.yml", "lint"): STANDARD,
+    ("test.yml", "lint-actions"): STANDARD,
     ("test.yml", "mutation-start"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
-    ("test.yml", "refresh-durations"): QUEUED,
+    ("test.yml", "refresh-durations"): STANDARD,
     ("count-record.yml" if (WORKFLOWS / "count-record.yml").exists() else "test.yml", "count-record"): STANDARD,
     ("test.yml", "reuse"): LIGHT,
-    ("test.yml", "type-gate"): QUEUED,
-    ("test.yml", "type-gate-tree"): QUEUED,
+    ("test.yml", "type-gate"): STANDARD,
+    ("test.yml", "type-gate-tree"): STANDARD,
     ("test.yml", "select"): LIGHT,
     ("test.yml", "lab-authority"): LIGHT,
     ("test.yml", "lab-verdict"): LIGHT,
     ("test.yml", "shard-check"): LIGHT,
-    ("test.yml", "sonar"): QUEUED,
-    ("test.yml", "sonar-prepare"): QUEUED,
-    ("test.yml", "sonar-after-unit"): QUEUED,
-    ("test.yml", "dep-manifest"): QUEUED,
-    ("test.yml", "split"): QUEUED,
+    ("test.yml", "sonar"): STANDARD,
+    ("test.yml", "sonar-prepare"): STANDARD,
+    ("test.yml", "sonar-after-unit"): STANDARD,
+    ("test.yml", "dep-manifest"): STANDARD,
+    ("test.yml", "split"): STANDARD,
     ("test.yml", "stage-budget"): LIGHT,
-    ("test.yml", "test-count"): QUEUED,
+    ("test.yml", "test-count"): STANDARD,
     ("test.yml", "test-summary"): LIGHT,
     ("test.yml", "tick-pattern-tree"): LIGHT,
-    ("test.yml", "unit"): QUEUED,
+    ("test.yml", "unit"): STANDARD,
     ("test.yml", "unit-lost"): LIGHT,
-    ("test.yml", "unit-rerun"): QUEUED,
+    ("test.yml", "unit-rerun"): STANDARD,
     ("test.yml", "unit-selected"): STANDARD,
     ("writer-lock.yml", "inputs"): LIGHT,
     ("vm-release.yml", "raise"): LIGHT,
     ("writer-lock.yml", "scenario"): QUEUED,
-    ("feature-suite.yml", "features"): QUEUED,
+    ("feature-suite.yml", "features"): STANDARD,
     ("worker-resources.yml", "measure"): BATCH,
 }
 if (WORKFLOWS / "actions-storage.yml").exists():
@@ -182,9 +183,9 @@ MOVED[("runner-reachability.yml", "light")] = LIGHT
 MOVED[("runner-reachability.yml", "batch")] = BATCH
 
 if (WORKFLOWS / "hive-join.yml").exists():
-    MOVED[("hive-join.yml", "smoke")] = QUEUED
+    MOVED[("hive-join.yml", "smoke")] = STANDARD
 if (WORKFLOWS / "events-smoke.yml").exists():
-    MOVED[("events-smoke.yml", "smoke")] = QUEUED
+    MOVED[("events-smoke.yml", "smoke")] = STANDARD
 
 OIDC = {("publish-pypi.yml", "publish")}
 
@@ -428,9 +429,11 @@ def test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sist
 
 @pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
-    jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
-    assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, BATCH, LIGHT]
+    proofs = workflows()["proofs.yml"]["jobs"]
+    plan = proofs["tests-plan"]
+    assert (plan["uses"], CLASS_POOLS[plan["with"]["pool"]]) == (EXECUTOR_CALL, LIGHT)
+    assert proofs["tests-leg"]["runs-on"] == pool(BATCH)
+    assert proofs["tests"]["runs-on"] == pool(LIGHT)
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
@@ -439,13 +442,13 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     jobs = proofs["jobs"]
     assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
     assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
-    docker, leg = context(jobs["tests-docker"]), context(jobs["tests-leg"])
-    assert (jobs["tests-docker"]["uses"], jobs["tests-docker"]["with"]["pool"]) == (EXECUTOR_CALL, "standard")
-    assert docker == leg
-    held = {job: jobs[job]["with"]["command"] for job in ("tests-docker", "tests-leg")}
-    assert held["tests-docker"] == held["tests-leg"].replace("matrix.paths || inputs.tests", "inputs.tests").replace(
-        "${{ toJSON(matrix.leg) }}", "null"
-    )
+    docker, leg = jobs["tests-docker"], jobs["tests-leg"]
+    assert (docker["uses"], docker["with"]["pool"]) == (EXECUTOR_CALL, "standard")
+    assert leg["steps"][-1]["uses"] == f"./.github/jobs/{context(docker)['job']}"
+    assert leg["timeout-minutes"] == context(docker)["minutes"]
+    held = leg["steps"][-1]["with"]["context"]
+    asked = held.replace("matrix.paths || inputs.tests", "inputs.tests").replace("${{ toJSON(matrix.leg) }}", "null")
+    assert docker["with"]["command"] == asked.replace("{", '{"job": "proofs/focused-tests", "minutes": 15, ', 1)
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
@@ -466,15 +469,16 @@ def test_the_expression_reader_tells_trusted_from_untrusted_runs():
     assert resolve(pool(QUEUED), **event("pull_request_target")) == "ubuntu-latest"
 
 
-def test_every_standard_job_the_tests_run_calls_sends_merge_group_runs_to_the_queue_pool():
+def test_every_standard_job_the_tests_run_calls_keeps_one_pool_for_every_event() -> None:
     called = {spec["uses"].rsplit("/", 1)[1] for spec in workflows()["test.yml"]["jobs"].values() if "uses" in spec}
     jobs = runner_jobs()
     standard = {key for key, spec in jobs.items() if key[0] in called and "'anton-oss'" in spec["runs-on"]}
-    assert standard
-    assert {key: MOVED[key] for key in standard} == dict.fromkeys(standard, QUEUED)
+    frozen = {("writer-lock.yml", "scenario")}
+    assert standard > frozen
+    assert {key: MOVED[key] for key in standard - frozen} == dict.fromkeys(standard - frozen, STANDARD)
     merge_group = event("merge_group", actor="github-merge-queue[bot]")
     for key in standard:
         runs_on = jobs[key]["runs-on"]
-        assert resolve(runs_on, **merge_group) == QUEUE, key
+        assert resolve(runs_on, **merge_group) == (QUEUE if key in frozen else STANDARD), key
         assert resolve(runs_on, **event("pull_request")) == STANDARD, key
         assert resolve(runs_on, **event("push", actor="github-merge-queue[bot]", ref="refs/heads/dev")) == STANDARD, key

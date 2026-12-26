@@ -24,7 +24,7 @@ CONTEXT = json.dumps({"job": "test/unit", "minutes": 30, "matrix": {"shard": 1}}
 OBJECT = "A carried job context is a JSON object"
 NAMED = "A carried job context names its workflow and job"
 BOUNDED = "A carried job runs from 1 to 120 minutes"
-LABELS = frozenset({"anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue"})
+LABELS = frozenset({"anton-oss", "anton-oss-light", "anton-oss-batch"})
 
 
 def secrets_of(name: str) -> dict[str, str]:
@@ -389,11 +389,9 @@ def test_a_job_naming_a_home_lab_label_directly_is_red(label: str) -> None:
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
-def test_the_executor_reaches_at_most_four_home_lab_labels() -> None:
-    reachable = {*ci_runner_trust.CLASS_POOLS.values(), *ci_runner_trust.QUEUE_POOLS.values()}
-    assert reachable == LABELS
-    assert set(authority.ADMITTED_POOLS) == LABELS
-    assert len(authority.ADMITTED_POOLS) <= 4
+def test_the_executor_reaches_only_the_three_class_pools() -> None:
+    assert set(ci_runner_trust.CLASS_POOLS.values()) == LABELS
+    assert sorted(authority.ADMITTED_POOLS) == sorted(LABELS)
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
@@ -457,7 +455,7 @@ def test_every_job_behind_the_executor_reaches_a_home_lab_runner_only_for_a_trus
     trusted = [source(event, **push) for event in sorted(ci_runner_trust.ACTOR_EVENTS)]
     assert {decide(case, pool=pool)[0] for case in trusted} == {label}
     assert decide(*queue_push(["nestorcolt"]), pool)[0] == label
-    assert decide(*merge_group(["nestorcolt"]), pool)[0] == ci_runner_trust.QUEUE_POOLS.get(label, label)
+    assert decide(*merge_group(["nestorcolt"]), pool)[0] == label
 
 
 @pytest.mark.feature("protected-execution-job-carrier")

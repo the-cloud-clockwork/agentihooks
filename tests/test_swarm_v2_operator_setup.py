@@ -17,7 +17,9 @@ from cryptography.hazmat.primitives.asymmetric.rsa import generate_private_key
 
 from scripts import cli_delegates, openbao_kv
 from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import operator_setup_no_redis
 from scripts.gates.base import Who
+from scripts.swarm import fresh_proof
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2.deployed import pod_policy
 from scripts.swarm_v2.herdr import operator_setup
@@ -313,8 +315,8 @@ LEGACY = (
 )
 
 
-def payload(root: Path, address: str) -> str:
-    return json.dumps({"address": address, "home": str(root)})
+def payload(root: Path, **earlier: str) -> str:
+    return json.dumps({**earlier, "home": str(root)})
 
 
 def recorded(root: Path) -> dict:
@@ -343,7 +345,7 @@ def test_install_removes_the_old_systemd_units(tmp_path):
     (units / "other.timer").write_text("kept\n")
     systemctl = Systemctl()
 
-    operator_setup.install(tmp_path / "home", "", units, systemctl, scheduler(), lambda: None)
+    operator_setup.install(tmp_path / "home", units, systemctl, scheduler(), lambda: None)
 
     assert sorted(path.name for path in units.iterdir()) == ["other.timer"]
     assert systemctl.calls == [
@@ -360,7 +362,7 @@ def test_install_removes_the_old_systemd_units(tmp_path):
         ),
         (["systemctl", "--user", "daemon-reload"], {**QUIET, "check": True}),
     ]
-    operator_setup.install(tmp_path / "home", "", units, systemctl, scheduler(), lambda: None)
+    operator_setup.install(tmp_path / "home", units, systemctl, scheduler(), lambda: None)
     assert len(systemctl.calls) == 2
 
 
@@ -371,7 +373,7 @@ def test_install_names_a_refused_disable_and_keeps_the_old_units(tmp_path):
 
     with pytest.raises(SetupRefused) as refused:
         operator_setup.install(
-            tmp_path / "home", "", tmp_path, Systemctl(code=1, stderr="Unit not loaded.\n"), machine, lambda: None
+            tmp_path / "home", tmp_path, Systemctl(code=1, stderr="Unit not loaded.\n"), machine, lambda: None
         )
 
     assert str(refused.value) == (
@@ -379,7 +381,7 @@ def test_install_names_a_refused_disable_and_keeps_the_old_units(tmp_path):
         "agentihooks-swarm-terminal-sync.service: Unit not loaded."
     )
     assert all((tmp_path / name).exists() for name in LEGACY)
-    assert operator_setup.scheduled(tmp_path / "home", "", machine)
+    assert operator_setup.scheduled(tmp_path / "home", machine)
 
 
 def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_supervisor(tmp_path, monkeypatch):
@@ -429,32 +431,17 @@ def test_parser_names_the_command_and_its_subcommands():
         parser.parse_args([])
 
 
-def test_install_options_name_their_address_and_check():
+def test_install_names_its_check_option():
     sub = next(a for a in operator_setup._parser()._actions if isinstance(a, argparse._SubParsersAction))
     options = {action.dest: action for action in sub.choices["install"]._actions}
 
-    address, check = options["redis_address"], options["check"]
-    assert (address.option_strings, address.default, address.help) == (
-        ["--redis-address"],
-        "",
-        "hive Redis host:port setup composes, as AGENTIHOOKS_HIVE_REDIS_ADDRESS",
-    )
+    check = options["check"]
     assert (check.option_strings, check.default, check.const, check.help) == (
         ["--check"],
         False,
         True,
         "exit 0 only when both jobs are scheduled and no old systemd unit remains",
     )
-
-
-def test_setup_command_without_an_address_places_none(tmp_path, monkeypatch):
-    seen = []
-    monkeypatch.setattr(operator_setup, "place", lambda root, bao, antoncore, address: seen.append(address) or {})
-    environ = {"OPENBAO_URL": BAO_URL, "OPENBAO_TOKEN": "fixture-token"}
-
-    assert run_main(["setup"], environ, Who(), tmp_path / "home")[0] == 0
-
-    assert seen == [""]
 
 
 @pytest.mark.parametrize("from_env", [True, False])
@@ -499,7 +486,7 @@ def test_install_refuses_when_systemctl_fails(tmp_path, error, named):
     for name in ("agentihooks-swarm-terminal.timer", "agentihooks-swarm-terminal.service"):
         (tmp_path / name).write_text("old\n")
     with pytest.raises(SetupRefused) as refused:
-        operator_setup.install(tmp_path / "home", "", tmp_path, Systemctl(error=error), scheduler(), lambda: None)
+        operator_setup.install(tmp_path / "home", tmp_path, Systemctl(error=error), scheduler(), lambda: None)
 
     units = "agentihooks-swarm-terminal.timer, agentihooks-swarm-terminal.service"
     assert str(refused.value) == f"systemctl could not remove {units}: {named}"
@@ -536,22 +523,22 @@ def test_install_command_names_an_unreachable_scheduler_redis_and_keeps_the_old_
 @pytest.mark.parametrize("who", [Who(name="engineer@abc-1"), Who(swarm="rig"), Who(name="master@abc-2", swarm="rig")])
 def test_install_command_schedules_inside_an_agent_launch(tmp_path, monkeypatch, who):
     calls = []
-    monkeypatch.setattr(operator_setup, "install", lambda root, address: calls.append((root, address)))
+    monkeypatch.setattr(operator_setup, "install", calls.append)
 
-    code, out, err = run_main(["install", "--redis-address", "hive:6379"], {}, who, tmp_path / "home")
+    code, out, err = run_main(["install"], {}, who, tmp_path / "home")
 
     assert (code, out, err) == (0, "", "")
-    assert calls == [(tmp_path / "home", "hive:6379")]
+    assert calls == [tmp_path / "home"]
 
 
 def test_install_check_reads_the_schedule_inside_an_agent_launch(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(operator_setup, "installed", lambda root, address: calls.append((root, address)) or True)
+    monkeypatch.setattr(operator_setup, "installed", lambda root: calls.append(root) or True)
 
     code, out, err = run_main(["install", "--check"], {}, Who(name="engineer@abc-1"), tmp_path / "home")
 
     assert (code, out, err) == (0, "", "")
-    assert calls == [(tmp_path / "home", "")]
+    assert calls == [tmp_path / "home"]
 
 
 def test_sync_command_refuses_inside_an_agent_session(tmp_path, monkeypatch):
@@ -567,13 +554,13 @@ def test_sync_command_refuses_inside_an_agent_session(tmp_path, monkeypatch):
 
 
 def test_install_command_exits_zero_when_installed(tmp_path, monkeypatch):
-    monkeypatch.setattr(operator_setup, "install", lambda root, address: None)
+    monkeypatch.setattr(operator_setup, "install", lambda root: None)
 
     assert run_main(["install"], {}, Who(), tmp_path / "home") == (0, "", "")
 
 
 def test_install_command_names_a_refused_enable(tmp_path, monkeypatch):
-    def refuse(root, address):
+    def refuse(root):
         raise SetupRefused("systemctl could not disable agentihooks-swarm-terminal-sync.service: bus down")
 
     monkeypatch.setattr(operator_setup, "install", refuse)
@@ -680,8 +667,8 @@ def test_the_service_refuses_terminal_settings_it_cannot_open(tmp_path):
     assert str(refused.value) == "opening a worker terminal needs AGENTIHOOKS_POD_POLICY_FILE"
 
 
-def event(root: Path, address: str = "") -> dict:
-    return {"id": "entry", "owner": "swarm-terminal", "payload": payload(root, address)}
+def event(root: Path, **earlier: str) -> dict:
+    return {"id": "entry", "owner": "swarm-terminal", "payload": payload(root, **earlier)}
 
 
 def shell_files(monkeypatch, loaded):
@@ -694,7 +681,6 @@ def test_the_sync_slot_runs_one_pass_on_the_recorded_home_with_the_operator_shel
     seen = []
     monkeypatch.setenv("OPENBAO_URL", "https://stale.test")
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "agentihooks"))
-    monkeypatch.delenv("AGENTIHOOKS_HIVE_REDIS_ADDRESS", raising=False)
     asked = shell_files(monkeypatch, {"OPENBAO_URL": BAO_URL, "OPENBAO_TOKEN": "fixture-token"})
     monkeypatch.setattr(operator_setup, "sync_once", lambda environ, root: seen.append((environ, root)) or 0)
 
@@ -705,7 +691,6 @@ def test_the_sync_slot_runs_one_pass_on_the_recorded_home_with_the_operator_shel
     assert root == tmp_path / "home"
     assert (environ["OPENBAO_URL"], environ["OPENBAO_TOKEN"]) == (BAO_URL, "fixture-token")
     assert environ["AGENTIHOOKS_HOME"] == str(tmp_path / "agentihooks")
-    assert "AGENTIHOOKS_HIVE_REDIS_ADDRESS" not in environ
 
 
 def test_the_sync_slot_waits_quietly_while_a_refused_setup_holds_its_alarm(tmp_path, monkeypatch):
@@ -760,31 +745,31 @@ def test_a_failed_scheduled_pass_is_reported_and_never_raised(tmp_path, monkeypa
     assert (err.getvalue(), err.flushed) == (line + "\n", 1)
 
 
-def test_the_refresh_slot_runs_setup_with_the_recorded_address(tmp_path, monkeypatch):
+def test_the_refresh_slot_runs_setup_on_the_recorded_home_with_the_operator_shell_env(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_ADDRESS", "own.example:6379")
     monkeypatch.setenv("OPENBAO_URL", "https://stale.test")
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "agentihooks"))
-    asked = shell_files(
-        monkeypatch,
-        {"OPENBAO_URL": BAO_URL, "OPENBAO_TOKEN": "fixture-token", "AGENTIHOOKS_HIVE_REDIS_ADDRESS": "file.example:1"},
-    )
+    asked = shell_files(monkeypatch, {"OPENBAO_URL": BAO_URL, "OPENBAO_TOKEN": "fixture-token"})
     monkeypatch.setattr(operator_setup, "setup", lambda root, environ: seen.append((root, environ)) or 1)
 
-    operator_setup.refresh(event(tmp_path / "home", "swarm.example:6379"), "delivery", None)
     operator_setup.refresh(event(tmp_path / "home"), "delivery", None)
 
-    assert asked == [operator_setup.os.environ, operator_setup.os.environ]
-    assert [root for root, _ in seen] == [tmp_path / "home", tmp_path / "home"]
-    assert [environ["AGENTIHOOKS_HIVE_REDIS_ADDRESS"] for _, environ in seen] == [
-        "swarm.example:6379",
-        "file.example:1",
-    ]
-    assert [(environ["OPENBAO_URL"], environ["OPENBAO_TOKEN"]) for _, environ in seen] == [
-        (BAO_URL, "fixture-token"),
-        (BAO_URL, "fixture-token"),
-    ]
-    assert {environ["AGENTIHOOKS_HOME"] for _, environ in seen} == {str(tmp_path / "agentihooks")}
+    assert asked == [operator_setup.os.environ]
+    [(root, environ)] = seen
+    assert root == tmp_path / "home"
+    assert (environ["OPENBAO_URL"], environ["OPENBAO_TOKEN"]) == (BAO_URL, "fixture-token")
+    assert environ["AGENTIHOOKS_HOME"] == str(tmp_path / "agentihooks")
+
+
+@pytest.mark.parametrize("slot, work", [(operator_setup.refresh, "setup"), (operator_setup.sync, "sync_once")])
+def test_a_job_an_earlier_release_recorded_with_an_address_still_runs(tmp_path, monkeypatch, slot, work):
+    ran = []
+    shell_files(monkeypatch, {})
+    monkeypatch.setattr(operator_setup, work, lambda *given: ran.append(tmp_path / "home" in given) or 0)
+
+    slot(event(tmp_path / "home", address="swarm.example:6379"), "delivery", None)
+
+    assert ran == [True]
 
 
 @pytest.mark.parametrize("slot, command", [(operator_setup.refresh, "setup"), (operator_setup.sync, "sync")])
@@ -902,7 +887,7 @@ def test_install_without_the_old_timer_or_sync_only_deletes_the_setup_unit(tmp_p
     (tmp_path / "agentihooks-swarm-terminal.service").write_text("old\n")
     systemctl = Systemctl()
 
-    operator_setup.install(tmp_path / "home", "", tmp_path, systemctl, scheduler(), lambda: None)
+    operator_setup.install(tmp_path / "home", tmp_path, systemctl, scheduler(), lambda: None)
 
     assert not (tmp_path / "agentihooks-swarm-terminal.service").exists()
     assert systemctl.calls == [(["systemctl", "--user", "daemon-reload"], {**QUIET, "check": True})]
@@ -934,77 +919,24 @@ def test_sync_command_runs_one_pass_of_the_service_on_the_operator_home(tmp_path
     assert passes == [("service", tmp_path / "home")]
 
 
-REDIS_PASSWORD = "p w/@:fixture"
-
-
-def test_place_composes_the_hive_redis_url_privately_and_reports_only_the_address(tmp_path):
-    from urllib.parse import quote
-
-    key = Ed25519PrivateKey.generate()
-    bao = Bao({"user_ca": ssh_private(key), "redis_password": REDIS_PASSWORD})
+def test_place_names_no_hive_redis_url_an_earlier_release_placed(tmp_path):
     home = tmp_path / "home"
-
-    report = operator_setup.place(home, bao.client(), antoncore(tmp_path), "swarm.example:6379")
-
     folder = home / "swarm-terminal"
-    url = "rediss://swarm" + ":" + quote(REDIS_PASSWORD, safe="") + "@" + "swarm.example:6379/0\n"
-    assert (folder / "hive-redis.url").read_text() == url
-    assert mode(folder / "hive-redis.url") == 0o600
-    assert operator_setup.settings(home)["AGENTIHOOKS_HIVE_REDIS_URL_FILE"] == str(folder / "hive-redis.url")
-    assert report["hive_redis"] == "swarm.example:6379"
-    assert REDIS_PASSWORD not in json.dumps(report)
-    assert quote(REDIS_PASSWORD, safe="") not in json.dumps(report)
-    assert bao.requests[-1] == (f"{BAO_URL}/v1/secret/data/k8s/agentihooks-swarm", "fixture-token")
+    folder.mkdir(parents=True)
+    (folder / "hive-redis.url").write_text("rediss://placed.example:6379/0\n")
+    (folder / "terminal.env").write_text(f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={folder / 'hive-redis.url'}\n")
 
-
-def test_place_without_an_address_places_no_hive_redis_url(tmp_path):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), "redis_password": REDIS_PASSWORD})
-    home = tmp_path / "home"
-
-    report = operator_setup.place(home, bao.client(), antoncore(tmp_path))
-
-    assert "hive_redis" not in report
-    assert not (home / "swarm-terminal" / "hive-redis.url").exists()
-    assert "AGENTIHOOKS_HIVE_REDIS_URL_FILE" not in operator_setup.settings(home)
-    assert len(bao.requests) == 1
-
-
-def test_place_without_an_address_keeps_the_hive_redis_url_already_placed(tmp_path):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), "redis_password": REDIS_PASSWORD})
-    home, source = tmp_path / "home", antoncore(tmp_path)
-    operator_setup.place(home, bao.client(), source, "swarm.example:6379")
-
-    report = operator_setup.place(home, bao.client(), source)
-
-    url_file = home / "swarm-terminal" / "hive-redis.url"
-    assert operator_setup.settings(home)["AGENTIHOOKS_HIVE_REDIS_URL_FILE"] == str(url_file)
-    assert operator_terminal.CA_KEY_ENV in operator_setup.settings(home)
-    assert url_file.exists()
-    assert "hive_redis" not in report
-
-
-def test_a_missing_placed_hive_redis_url_is_a_refused_transport(tmp_path):
-    from scripts.swarm_v2.herdr.publications import TransportRefused
-
-    placed = {"AGENTIHOOKS_HIVE_REDIS_URL_FILE": str(tmp_path / "gone.url")}
-
-    with pytest.raises(TransportRefused) as refused:
-        operator_setup.transport({}, placed)
-
-    assert str(refused.value) == f"the placed hive Redis URL {tmp_path / 'gone.url'} is unreadable"
-
-
-def test_a_missing_redis_password_is_refused_by_key_name(tmp_path):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate())})
-    with pytest.raises(SetupRefused) as refused:
-        operator_setup.place(tmp_path / "home", bao.client(), antoncore(tmp_path), "swarm.example:6379")
-    assert str(refused.value) == (
-        "the hive Redis password is missing from OpenBao secret/k8s/agentihooks-swarm field redis_password"
+    operator_setup.place(
+        home, Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate())}).client(), antoncore(tmp_path)
     )
 
+    assert sorted(operator_setup.settings(home)) == ["AGENTIHOOKS_POD_POLICY_FILE", "AGENTIHOOKS_TERMINAL_CA_KEY"]
 
-def test_setup_command_reads_the_hive_redis_address_from_its_environment(tmp_path, monkeypatch):
-    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), "redis_password": REDIS_PASSWORD})
+
+@pytest.mark.feature("operator-setup-no-redis")
+@pytest.mark.parametrize("stored", [{}, {"redis_password": "never read"}])
+def test_setup_command_reads_no_redis_field_from_openbao_and_writes_no_redis_file(tmp_path, monkeypatch, stored):
+    bao = Bao({"user_ca": ssh_private(Ed25519PrivateKey.generate()), **stored})
     monkeypatch.setattr(openbao_kv.urllib.request, "urlopen", bao)
     environ = {
         "OPENBAO_URL": BAO_URL,
@@ -1013,10 +945,36 @@ def test_setup_command_reads_the_hive_redis_address_from_its_environment(tmp_pat
         "AGENTIHOOKS_HIVE_REDIS_ADDRESS": "swarm.example:6379",
     }
 
-    code, out, _ = run_main(["setup"], environ, Who(), tmp_path / "home")
+    code, out, err = run_main(["setup"], environ, Who(), tmp_path / "home")
 
-    assert code == 0
-    assert json.loads(out)["hive_redis"] == "swarm.example:6379"
+    assert (code, err) == (0, "")
+    assert sorted(json.loads(out)) == ["ca_fingerprint", "ca_key", "env_file", "namespace", "pod_policy"]
+    assert bao.requests == [(f"{BAO_URL}/v1/secret/data/agentihooks-swarm/terminal-attach", "fixture-token")]
+    placed = sorted(path.name for path in (tmp_path / "home" / "swarm-terminal").iterdir())
+    assert placed == ["pod-policy.json", "terminal.env", "user_ca"]
+
+
+@pytest.mark.feature("operator-setup-no-redis")
+@pytest.mark.parametrize("fault", ["reads-the-password", "writes-the-address", "names-the-address"])
+def test_the_live_check_fails_once_the_setup_asks_for_redis_again(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    check = fresh_proof.CHECKS["operator-setup-no-redis"]
+    assert check is operator_setup_no_redis.completes
+    assert check() is True
+    place = operator_setup.place
+
+    def again(home: Path, bao: openbao_kv.OpenBao, source: Path) -> dict:
+        report, folder = place(home, bao, source), home / "swarm-terminal"
+        if fault == "reads-the-password":
+            openbao_kv.read(bao, "k8s/agentihooks-swarm")
+        elif fault == "writes-the-address":
+            (folder / "hive-redis.url").write_text("rediss://swarm.example:6379/0\n")
+        else:
+            with (folder / "terminal.env").open("a") as env:
+                env.write(f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={folder / 'hive-redis.url'}\n")
+        return report
+
+    monkeypatch.setattr(operator_setup, "place", again)
+    assert check() is False
 
 
 class Ledger:
@@ -1170,19 +1128,18 @@ def test_a_refused_setup_without_a_transport_only_reaches_the_journal(tmp_path, 
 
 def test_install_schedules_both_jobs_once_and_records_them(tmp_path):
     machine, started, root = scheduler(), [], tmp_path / "home"
-    address = "swarm.example:6379"
 
-    operator_setup.install(root, address, tmp_path, Systemctl(), machine, lambda: started.append(True))
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: started.append(True))
 
     record = recorded(root)
     assert sorted(record) == ["payload", "refresh", "sync"]
-    assert record["payload"] == payload(root, address)
+    assert record["payload"] == payload(root)
     jobs = {name: machine.get(record[name]).record for name in ("refresh", "sync")}
     assert {
         name: (job["kind"], job["owner"], job["payload"], job["delay"], job["state"]) for name, job in jobs.items()
     } == {
-        "refresh": ("interval", "swarm-terminal", payload(root, address), 900, "active"),
-        "sync": ("interval", "swarm-terminal", payload(root, address), 15, "active"),
+        "refresh": ("interval", "swarm-terminal", payload(root), 900, "active"),
+        "sync": ("interval", "swarm-terminal", payload(root), 15, "active"),
     }
     assert {name: [(slot["signal"], slot["reference"]) for slot in job["slots"]] for name, job in jobs.items()} == {
         "refresh": [("timeout", "scripts.swarm_v2.herdr.operator_setup:refresh")],
@@ -1191,22 +1148,25 @@ def test_install_schedules_both_jobs_once_and_records_them(tmp_path):
     assert stat.S_IMODE((root / "swarm-terminal" / "schedule.json").stat().st_mode) == 0o600
     assert started == [True]
 
-    operator_setup.install(root, address, tmp_path, Systemctl(), machine, lambda: started.append(True))
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: started.append(True))
 
     assert recorded(root) == record
     assert len(machine.document()["entries"]) == 2
     assert started == [True, True]
 
 
-def test_a_changed_address_replaces_both_jobs_and_cancels_the_old_ones(tmp_path):
+def test_install_replaces_both_jobs_an_earlier_release_recorded_with_an_address(tmp_path, monkeypatch):
     machine, root = scheduler(), tmp_path / "home"
-    operator_setup.install(root, "swarm.example:6379", tmp_path, Systemctl(), machine, lambda: None)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(operator_setup, "_payload", lambda home: payload(home, address="swarm.example:6379"))
+        operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     old = recorded(root)
+    assert not operator_setup.installed(root, tmp_path, machine)
 
-    operator_setup.install(root, "other.example:6379", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
 
     new = recorded(root)
-    assert new["payload"] == payload(root, "other.example:6379")
+    assert new["payload"] == payload(root)
     assert [machine.get(old[name]).state for name in ("refresh", "sync")] == ["cancelled", "cancelled"]
     assert [machine.get(new[name]).state for name in ("refresh", "sync")] == ["active", "active"]
     assert not {old["refresh"], old["sync"]} & {new["refresh"], new["sync"]}
@@ -1214,26 +1174,26 @@ def test_a_changed_address_replaces_both_jobs_and_cancels_the_old_ones(tmp_path)
 
 def test_a_lost_job_or_record_is_scheduled_again_and_the_orphans_cancelled(tmp_path):
     machine, root = scheduler(), tmp_path / "home"
-    operator_setup.install(tmp_path / "other", "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(tmp_path / "other", tmp_path, Systemctl(), machine, lambda: None)
     other = recorded(tmp_path / "other")
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     first = recorded(root)
     machine.get(first["sync"]).cancel()
-    assert not operator_setup.installed(root, "", tmp_path, machine)
+    assert not operator_setup.installed(root, tmp_path, machine)
 
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     second = recorded(root)
     assert machine.get(first["refresh"]).state == "cancelled"
-    assert operator_setup.installed(root, "", tmp_path, machine)
+    assert operator_setup.installed(root, tmp_path, machine)
 
     (root / "swarm-terminal" / "schedule.json").write_text("not json")
-    assert not operator_setup.installed(root, "", tmp_path, machine)
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    assert not operator_setup.installed(root, tmp_path, machine)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     third = recorded(root)
     assert [machine.get(second[name]).state for name in ("refresh", "sync")] == ["cancelled", "cancelled"]
     assert [machine.get(third[name]).state for name in ("refresh", "sync")] == ["active", "active"]
     assert [machine.get(other[name]).state for name in ("refresh", "sync")] == ["active", "active"]
-    assert operator_setup.installed(root, "", tmp_path, machine)
+    assert operator_setup.installed(root, tmp_path, machine)
 
 
 def test_scheduled_jobs_fire_their_slots_on_the_machine_scheduler(tmp_path, monkeypatch):
@@ -1243,7 +1203,7 @@ def test_scheduled_jobs_fire_their_slots_on_the_machine_scheduler(tmp_path, monk
     shell_files(monkeypatch, {})
     monkeypatch.setattr(operator_setup, "sync_once", lambda environ, home: fired.append(("sync", home)) or 0)
     monkeypatch.setattr(operator_setup, "setup", lambda home, environ: fired.append(("refresh", home)) or 0)
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     now = time.time()
 
     assert machine.run_due(now=now + 16) == 1
@@ -1252,67 +1212,57 @@ def test_scheduled_jobs_fire_their_slots_on_the_machine_scheduler(tmp_path, monk
     assert sorted(fired) == [("refresh", root), ("sync", root), ("sync", root)]
 
 
-def test_installed_holds_only_for_live_jobs_with_the_address_and_no_old_unit(tmp_path):
-    machine, root, address = scheduler(), tmp_path / "home", "swarm.example:6379"
-    assert not operator_setup.installed(root, address, tmp_path, machine)
-    operator_setup.install(root, address, tmp_path, Systemctl(), machine, lambda: None)
+def test_installed_holds_only_for_live_jobs_of_the_home_and_no_old_unit(tmp_path):
+    machine, root = scheduler(), tmp_path / "home"
+    assert not operator_setup.installed(root, tmp_path, machine)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
 
-    assert operator_setup.installed(root, address, tmp_path, machine)
-    assert not operator_setup.installed(root, "other.example:6379", tmp_path, machine)
-    assert not operator_setup.installed(tmp_path / "elsewhere", address, tmp_path, machine)
+    assert operator_setup.installed(root, tmp_path, machine)
+    assert not operator_setup.installed(tmp_path / "elsewhere", tmp_path, machine)
     for name in LEGACY:
         (tmp_path / name).write_text("old\n")
-        assert not operator_setup.installed(root, address, tmp_path, machine)
+        assert not operator_setup.installed(root, tmp_path, machine)
         (tmp_path / name).unlink()
 
 
 def test_a_job_mid_delivery_still_counts_as_scheduled(tmp_path):
     machine, root = scheduler(), tmp_path / "home"
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
 
     machine.update(recorded(root)["sync"], lambda entry: entry.update(state="pending"))
 
-    assert operator_setup.installed(root, "", tmp_path, machine)
+    assert operator_setup.installed(root, tmp_path, machine)
 
 
 def test_jobs_the_scheduler_no_longer_holds_are_scheduled_again(tmp_path):
     machine, root = scheduler(), tmp_path / "home"
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
     machine.change(lambda document: document["entries"].clear())
 
-    assert not operator_setup.installed(root, "", tmp_path, machine)
-    operator_setup.install(root, "", tmp_path, Systemctl(), machine, lambda: None)
-    assert operator_setup.installed(root, "", tmp_path, machine)
-
-
-def test_an_unreadable_redis_password_is_refused_naming_its_openbao_path(tmp_path):
-    with pytest.raises(SetupRefused) as refused:
-        operator_setup.place_redis(operator_setup.Placement(tmp_path), Bao(status=500).client(), "swarm.example:6379")
-
-    assert str(refused.value).startswith(
-        "the hive Redis password could not be read from OpenBao secret/k8s/agentihooks-swarm: "
-    )
+    assert not operator_setup.installed(root, tmp_path, machine)
+    operator_setup.install(root, tmp_path, Systemctl(), machine, lambda: None)
+    assert operator_setup.installed(root, tmp_path, machine)
 
 
 def test_install_check_command_exits_by_the_installed_state_and_writes_nothing(tmp_path, monkeypatch):
     seen = []
-    monkeypatch.setattr(operator_setup, "installed", lambda root, address: seen.append((root, address)) or False)
-    monkeypatch.setattr(operator_setup, "install", lambda root, address: pytest.fail("wrote"))
+    monkeypatch.setattr(operator_setup, "installed", lambda root: seen.append(root) or False)
+    monkeypatch.setattr(operator_setup, "install", lambda root: pytest.fail("wrote"))
 
-    code, out, err = run_main(["install", "--check", "--redis-address", "swarm.example:6379"], {}, Who(), tmp_path)
+    code, out, err = run_main(["install", "--check"], {}, Who(), tmp_path)
     assert (code, out, err) == (1, "", "")
-    monkeypatch.setattr(operator_setup, "installed", lambda root, address: seen.append((root, address)) or True)
+    monkeypatch.setattr(operator_setup, "installed", lambda root: seen.append(root) or True)
     assert run_main(["install", "--check"], {}, Who(), tmp_path)[0] == 0
-    assert seen == [(tmp_path, "swarm.example:6379"), (tmp_path, "")]
+    assert seen == [tmp_path, tmp_path]
 
 
-def test_install_command_passes_its_hive_redis_address(tmp_path, monkeypatch):
-    seen = []
-    monkeypatch.setattr(operator_setup, "install", lambda root, address: seen.append((root, address)))
+def test_install_command_takes_no_redis_address(tmp_path, monkeypatch):
+    monkeypatch.setattr(operator_setup, "install", lambda root: pytest.fail("installed"))
 
-    assert run_main(["install", "--redis-address", "swarm.example:6379"], {}, Who(), tmp_path / "home")[0] == 0
-    assert run_main(["install"], {}, Who(), tmp_path / "home")[0] == 0
-    assert seen == [(tmp_path / "home", "swarm.example:6379"), (tmp_path / "home", "")]
+    with pytest.raises(SystemExit) as refused:
+        run_main(["install", "--redis-address", "swarm.example:6379"], {}, Who(), tmp_path / "home")
+
+    assert refused.value.code == 2
 
 
 def test_the_scheduled_setup_never_takes_openbao_settings_from_the_runner_shell(tmp_path, monkeypatch):
@@ -1400,7 +1350,6 @@ def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_f
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(state))
     monkeypatch.setenv("OPENBAO_URL", "https://shell.test")
     monkeypatch.setenv("OPENBAO_TOKEN", "shell-token")
-    monkeypatch.delenv("AGENTIHOOKS_HIVE_REDIS_ADDRESS", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_ANTONCORE_DIR", raising=False)
     key = Ed25519PrivateKey.generate()
     secret = ssh_private(key)
@@ -1410,8 +1359,8 @@ def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_f
     monkeypatch.setattr(operator_setup, "sync_once", lambda environ, root: synced.append(root) or 0)
     machine, units = scheduler(), tmp_path / "units"
 
-    operator_setup.install(state, "", units, Systemctl(), machine, lambda: None)
-    assert operator_setup.installed(state, "", units, machine)
+    operator_setup.install(state, units, Systemctl(), machine, lambda: None)
+    assert operator_setup.installed(state, units, machine)
     out = io.StringIO()
     with redirect_stdout(out):
         assert machine.run_due(now=time.time() + operator_setup.REFRESH_SECONDS + 1) == 2
@@ -1425,4 +1374,4 @@ def test_a_clean_home_install_schedules_both_jobs_and_the_setup_job_places_the_f
     assert {(url.split("/v1/")[0], token) for url, token in bao.requests} == {(BAO_URL, "configured-token")}
     assert json.loads(out.getvalue())["ca_fingerprint"] == fingerprint(key)
     assert synced == [state]
-    assert operator_setup.installed(state, "", units, machine)
+    assert operator_setup.installed(state, units, machine)

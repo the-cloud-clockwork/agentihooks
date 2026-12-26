@@ -89,8 +89,8 @@ scenarios need:
 bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7 &&
   docker tag public.ecr.aws/docker/library/redis:7 mirror.gcr.io/library/redis:7 &
 redis=$!
-bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.1-alpine &&
-  docker tag public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine &
+bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.4-alpine &&
+  docker tag public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine &
 nats=$!
 bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nginx:1.27-alpine &&
   docker tag public.ecr.aws/docker/library/nginx:1.27-alpine mirror.gcr.io/library/nginx:1.27-alpine &
@@ -129,16 +129,16 @@ scenario scripts, `compose.yaml` and user facing defaults are unchanged:
 | Scenario | Image name it starts | Start |
 |---|---|---|
 | `hive-launch-smoke.sh` | `mirror.gcr.io/library/redis:7` | `docker compose up --pull never` |
-| `swarm-smoke.sh` | `mirror.gcr.io/library/redis:7`, `mirror.gcr.io/library/nats:2.15.1-alpine` and `mirror.gcr.io/library/nginx:1.27-alpine` (from `compose.yaml`) | `docker compose up --pull never` |
+| `swarm-smoke.sh` | `mirror.gcr.io/library/redis:7`, `mirror.gcr.io/library/nats:2.15.4-alpine` and `mirror.gcr.io/library/nginx:1.27-alpine` (from `compose.yaml`) | `docker compose up --pull never` |
 | `compose-hive-smoke.sh` | `mirror.gcr.io/library/redis:7` | `docker compose up --pull never` |
 | `swarm-init-smoke.sh` | `mirror.gcr.io/library/redis:7` | `swarm init` from the installed package |
-| `hive-join-smoke.sh` | `mirror.gcr.io/library/nats:2.15.1-alpine` | `docker run --pull never` |
+| `hive-join-smoke.sh` | `mirror.gcr.io/library/nats:2.15.4-alpine` | `docker run --pull never` |
 
 Each scenario still calls `pull-runtime-image.sh` with the mirror name before it
 starts Redis. The workflow sets `SWARM_SMOKE_RUNTIME_IMAGES_READY=true` on the
 scenario steps; with it set, the script exits at once for
 `mirror.gcr.io/library/redis:7`, `mirror.gcr.io/library/redis:7-alpine`,
-`mirror.gcr.io/library/nats:2.15.1-alpine` or `mirror.gcr.io/library/nginx:1.27-alpine`
+`mirror.gcr.io/library/nats:2.15.4-alpine` or `mirror.gcr.io/library/nginx:1.27-alpine`
 when that image is already present locally as `amd64`, so CI makes no
 request to the Google mirror. Without the variable, for example when a scenario
 runs on a workstation, the script pulls the mirror name as before.
@@ -154,7 +154,7 @@ passes each one to its `require_image` function, which calls
 | Image | Used by |
 |---|---|
 | `mirror.gcr.io/library/redis:7` | `redis` |
-| `mirror.gcr.io/library/nats:2.15.1-alpine` | `nats` |
+| `mirror.gcr.io/library/nats:2.15.4-alpine` | `nats` |
 | `mirror.gcr.io/library/nginx:1.27-alpine` | `front`, the ledger front every page request crosses |
 | `ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev` | `swarm`, `api` and `controller`, unless `SWARM_SMOKE_IMAGE` is set |
 

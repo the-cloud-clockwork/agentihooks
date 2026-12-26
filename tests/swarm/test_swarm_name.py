@@ -54,7 +54,7 @@ def test_agent_alias_timeout_preserves_the_name_and_logs_the_failure(store, monk
 
     monkeypatch.setattr(store.redis, "get", timeout)
     assert store.names.resolve("engineer") == "engineer"
-    assert caplog.record_tuples == [
+    assert [line for line in caplog.record_tuples if line[0] == "scripts.swarm.naming"] == [
         ("scripts.swarm.naming", 30, "alias lookup failed for engineer: Timeout reading from socket")
     ]
 
@@ -70,7 +70,7 @@ def test_swarm_slug_preserves_the_reference_on_a_store_timeout(store, monkeypatc
 
     monkeypatch.setattr(store.names, lookup, timeout)
     assert store.names.swarm_slug(name) == name
-    assert caplog.record_tuples == [
+    assert [line for line in caplog.record_tuples if line[0] == "scripts.swarm.naming"] == [
         ("scripts.swarm.naming", 30, f"swarm alias lookup failed for {name}: Timeout reading from socket")
     ]
 

@@ -534,34 +534,20 @@ def test_no_certificate_is_renewed_for_a_worker_that_ended(tmp_path):
     assert name("hive-a", *started) not in [machine["label"] for machine in herdr.machines]
 
 
-def test_the_service_dials_the_placed_hive_redis_url(tmp_path, monkeypatch):
-    from scripts.swarm_v2.herdr import operator_setup, publications
-    from scripts.swarm_v2.herdr.attach import ClientHome
-
-    made, herdr, dialled = store(), Herdr(), []
-    root = placed(tmp_path)
-    url_file = root / "swarm-terminal" / "hive-redis.url"
-    url_file.write_text("rediss://placed.example:6379/0\n")
-    env = root / "swarm-terminal" / "terminal.env"
-    env.write_text(env.read_text() + f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={url_file}\n")
-    monkeypatch.setattr(publications, "connect", lambda environ: dialled.append(dict(environ)) or made)
-
-    operator_setup.service({"A": "b"}, ClientHome(tmp_path / "client"), root, herdr_run(herdr)).run_pass()
-
-    assert dialled == [{"A": "b", "AGENTIHOOKS_HIVE_REDIS_URL": "rediss://placed.example:6379/0"}]
-
-
-def test_an_explicit_hive_redis_url_wins_over_the_placed_one(tmp_path, monkeypatch):
+@pytest.mark.parametrize("left", [True, False])
+def test_the_service_opens_the_store_from_the_environment_alone(tmp_path, monkeypatch, left):
     from scripts.swarm_v2.herdr import operator_setup, publications
     from scripts.swarm_v2.herdr.attach import ClientHome
 
     made, dialled = store(), []
     root = placed(tmp_path)
+    url_file = root / "swarm-terminal" / "hive-redis.url"
+    if left:
+        url_file.write_text("rediss://placed.example:6379/0\n")
     env = root / "swarm-terminal" / "terminal.env"
-    env.write_text(env.read_text() + f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={root / 'missing.url'}\n")
+    env.write_text(env.read_text() + f"AGENTIHOOKS_HIVE_REDIS_URL_FILE={url_file}\n")
     monkeypatch.setattr(publications, "connect", lambda environ: dialled.append(dict(environ)) or made)
-    environ = {"AGENTIHOOKS_HIVE_REDIS_URL": "rediss://own.example:6379/0"}
 
-    operator_setup.service(environ, ClientHome(tmp_path / "client"), root, herdr_run(Herdr())).run_pass()
+    operator_setup.service({"A": "b"}, ClientHome(tmp_path / "client"), root, herdr_run(Herdr())).run_pass()
 
-    assert dialled == [environ]
+    assert dialled == [{"A": "b"}]

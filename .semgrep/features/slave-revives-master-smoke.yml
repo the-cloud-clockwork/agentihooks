@@ -1,0 +1,22 @@
+rules:
+  - id: feature-slave-revives-master-smoke
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-25, every item of his doc is seen working: the live run of a dead master brought back by its
+      slave judges the start of the next master against REVIVE_GRACE_MS, the two minutes after which the tick revives
+      the seat itself, and is red at or after them, so a revive by the tick never passes as the slave's.
+    patterns:
+      - pattern: |
+          def back(...):
+              ...
+      - pattern-not: |
+          def back(...):
+              ...
+              if $LATE >= REVIVE_GRACE_MS:
+                  raise Red(...)
+              ...
+    paths:
+      include:
+        - /scripts/swarm/revive_smoke.py
+        - slave-revives-master-smoke.test.py

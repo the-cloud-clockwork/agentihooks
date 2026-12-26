@@ -1,0 +1,10 @@
+{
+  "id": "mutation-run-offline-install",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-install-from-image",
+  "behaviour": "The statistics jobs and the shards of the mutation run, and the plan job when it collects the statistics itself, first install offline from the runner wheelhouse; when it cannot serve the install they fetch the same locked packages from the package index through the retry helper",
+  "seam": "the dependency install steps of the mutation plan, statistics and shard jobs of the proofs workflow",
+  "tests": [
+    "tests/test_ci_pypi_retry.py::test_the_mutation_run_installs_from_the_runner_wheelhouse_before_pypi"
+  ]
+}

@@ -6,6 +6,7 @@
   "seam": "scripts.ci_prepush.run on a temporary git repository with GitHub's answer replaced, and hooks.context.prepush_guard.check_prepush",
   "tests": [
     "tests/test_ci_prepush_fresh_checks.py::test_a_landing_without_a_run_of_the_test_goes_with_the_one_command_and_one_log_row",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_landing_that_changes_only_the_shared_checks_file_is_told_and_logged",
     "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_that_did_not_run_the_whole_test_file_counts_for_nothing",
     "tests/test_ci_prepush_fresh_checks.py::test_a_red_run_newer_than_a_green_one_is_named_with_its_link",
     "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_of_an_older_change_is_stale",

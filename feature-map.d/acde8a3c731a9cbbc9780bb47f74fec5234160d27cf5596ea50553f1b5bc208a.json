@@ -1,0 +1,15 @@
+{
+  "id": "hive-proof-failed-start-ends-at-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3111",
+  "behaviour": "The hive image proof starts its throwaway cluster beside the image build. A cluster that does not start is deleted and started once more, and the job log names it. When the second start fails too, the build is stopped and the job ends at once with the log of the start, keys and tokens hidden. A build that fails stops the start, so no cluster is created after the cleanup. A green start is made once and still runs beside the build.",
+  "seam": "deploy/worker/kind-proof.sh up to its first pod, run in bash with stub docker, kind and kubectl",
+  "tests": [
+    "tests/deployment/test_worker_hive_image.py::test_a_cluster_that_fails_twice_stops_the_build_and_ends_the_job_with_the_log_of_the_start",
+    "tests/deployment/test_worker_hive_image.py::test_a_cluster_that_fails_once_is_started_again_and_the_job_names_it",
+    "tests/deployment/test_worker_hive_image.py::test_a_green_start_runs_once_and_beside_the_build",
+    "tests/deployment/test_worker_hive_image.py::test_a_failed_build_stops_the_start_so_no_cluster_is_created_after_the_cleanup",
+    "tests/test_cluster_log_check.py::test_the_registered_check_of_a_failed_start_passes_on_this_tree",
+    "tests/test_cluster_log_check.py::test_a_proof_that_loses_a_part_of_the_early_end_fails_the_check"
+  ]
+}

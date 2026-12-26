@@ -6,6 +6,7 @@ import re
 from typing import Any
 from urllib.request import urlopen
 
+from scripts.ci_lab import contract
 from scripts.swarm import run_wait
 
 CHECK_URL = re.compile(
@@ -16,9 +17,15 @@ TIMEOUT_S = 3
 PASSED = ("success", "neutral", "skipped")
 
 
+def address(url: str) -> str:
+    """Where a grade url is read: on the metrics port of the host it names, without its own port and path prefix, since
+    a hosted lab closes the lease port its urls name to the swarm; a url naming no valid port raises ValueError."""
+    return f"{contract.at_port(url, contract.METRICS_PORT)}/grades/{url.rsplit('/', 1)[-1]}"
+
+
 def grades(url: str) -> list[dict[str, Any]]:
-    """Every grade the lab serves at a grade url, as its GET /grades/<sha> route answers."""
-    with urlopen(url, timeout=TIMEOUT_S) as reply:
+    """Every grade the lab serves for the head a grade url names, as its GET /grades/<sha> route answers."""
+    with urlopen(address(url), timeout=TIMEOUT_S) as reply:
         doc: Any = json.loads(reply.read())
     found: Any = doc.get("grades") if isinstance(doc, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     if not isinstance(found, list):

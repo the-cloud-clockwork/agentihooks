@@ -1,0 +1,14 @@
+{
+  "id": "stop-order-ends-hub-and-controller",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stop-order-hub-and-controller",
+  "behaviour": "A stop order whose signal handler raises an exit with a number or no code during the hub reconciler's ledger read in a single pass run, or during the ledger call of the proof swarm check when the controller starts, leaves that place as the same exit, so the program ends; a ledger that refuses, with an exit that carries a text, or does not answer ends neither the pass nor the start.",
+  "seam": "scripts.hub.reconciler._unsettled through Reconciler.poll and scripts.swarm_v2.proof_swarm._call through scripts.swarm.controller._check_proofs",
+  "tests": [
+    "tests/hub/test_reconciler.py::test_a_stop_order_during_the_ledger_read_ends_the_pass_as_the_same_exit",
+    "tests/test_swarm_v2_proof_swarm.py::test_a_stop_order_during_the_start_check_leaves_it_as_the_same_exit",
+    "tests/test_swarm_v2_proof_swarm.py::test_a_ledger_that_is_down_never_ends_the_start_check",
+    "tests/swarm/test_stop_order_places_check.py::test_the_registered_check_ends_both_places_by_their_stop_signal",
+    "tests/swarm/test_stop_order_places_check.py::test_the_check_fails_once_a_place_mixes_up_a_stop_and_a_refusal"
+  ]
+}

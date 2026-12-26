@@ -2,7 +2,7 @@
   "id": "swarm-unmarked-fresh-session-proof",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3045",
-  "behaviour": "A task nobody marked as a fix closes only on a registered fresh session check when its landing in agentihooks or a loaded bundle changed a file an agent or the operator sees; the refusal names the file and the missing check. A landing of only tests, docs, release notes, feature records, GitHub workflows or the CI scripts in the Helm chart's own ci folder closes as before, and so does one in any other repository; one that also changes a chart template, the chart values or code does not. A direct landing is judged with the earlier commits that name its task, or its issue and no other task. An unreadable landing is not closed. The ledger write itself never reads GitHub.",
+  "behaviour": "A task nobody marked as a fix closes only on a registered fresh session check when its landing in agentihooks or a loaded bundle changed a file an agent or the operator sees; the refusal names the file and the missing check. A landing of only tests, docs, release notes, feature records, GitHub workflows, Semgrep rules, test retirements or the CI scripts in the Helm chart's own ci folder closes as before, and so does one in any other repository; one that also changes a chart template, the chart values or code does not. A direct landing is judged with the earlier commits that name its task, or its issue and no other task. An unreadable landing is not closed. The ledger write itself never reads GitHub.",
   "seam": "scripts.swarm.fresh_proof.unmarked in swarm done and the ledger's task set command, and scripts.swarm.fresh_proof.require_landed in the ready merge pass",
   "tests": [
     "tests/swarm/test_unmarked_fresh_proof.py::test_done_refuses_an_unmarked_task_whose_landing_changed_what_a_session_shows",
@@ -18,6 +18,8 @@
     "tests/swarm/test_unmarked_fresh_proof.py::test_a_landing_in_a_loaded_bundle_is_judged_too",
     "tests/swarm/test_unmarked_fresh_proof.py::test_a_visible_file_on_a_later_page_or_behind_a_rename_is_found",
     "tests/swarm/test_unmarked_fresh_proof.py::test_only_files_a_session_shows_count_as_behaviour",
-    "tests/swarm/test_fresh_checks.py::test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts"
+    "tests/swarm/test_fresh_checks.py::test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts",
+    "tests/swarm/test_rule_landing_check.py::test_the_rule_landing_check_fails_once_one_folder_asks_for_a_check",
+    "tests/swarm/test_rule_landing_check.py::test_the_rule_landing_check_fails_once_code_a_session_runs_needs_none"
   ]
 }

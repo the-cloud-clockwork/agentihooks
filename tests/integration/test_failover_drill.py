@@ -656,7 +656,7 @@ ONCE = ("run", "--rm", "--network", "net", "--label", "agentihooks.failover=net"
 NATS = (
     *COMMON,
     *("agentihooks.failover.service=nats", "--network-alias", "nats"),
-    *("--entrypoint", "sh", "mirror.gcr.io/library/nats:2.15.1-alpine", "-c"),
+    *("--entrypoint", "sh", "mirror.gcr.io/library/nats:2.15.4-alpine", "-c"),
     'for port in $(seq 4222 4232); do nats-server --jetstream --port "$port" --store_dir "/tmp/$port" & done; wait',
 )
 CLUSTER = (

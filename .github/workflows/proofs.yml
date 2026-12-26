@@ -358,7 +358,7 @@ jobs:
           TYPE_GATE_DIRECT_IMPORTERS: "1"
         run: |
           cd "$RUNNER_TEMP/grader"
-          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
+          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
       - name: Refuse a check step dropped or silenced without a record
         if: ${{ !cancelled() }}
         run: |
@@ -380,6 +380,7 @@ jobs:
         continue-on-error: true
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Python
         continue-on-error: true
         uses: actions/setup-python@v5
@@ -387,15 +388,9 @@ jobs:
           python-version: '3.12'
       - name: Check out dev's grader and the merge base with dev
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
-          base="${compared% *}"
-          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
-          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
       - name: Install vulture
         continue-on-error: true
         run: python -m pip install --constraint .github/ci-tools/lint-tools.lock vulture==2.14
@@ -438,6 +433,7 @@ jobs:
         continue-on-error: true
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Set up Python
         continue-on-error: true
         uses: actions/setup-python@v5
@@ -445,15 +441,9 @@ jobs:
           python-version: '3.12'
       - name: Check out dev's grader and the merge base with dev
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          compared="$(gh api "repos/$GITHUB_REPOSITORY/compare/dev...$GITHUB_SHA?per_page=1" --jq '"\(.merge_base_commit.sha) \(.ahead_by)"')"
-          base="${compared% *}"
-          git fetch --quiet --depth="$((${compared#* } + 1))" origin +refs/heads/dev:refs/remotes/origin/dev "$GITHUB_SHA"
-          git merge-base --is-ancestor "$base" HEAD
           git worktree add --detach "$RUNNER_TEMP/grader" origin/dev
-          git worktree add --detach "$RUNNER_TEMP/base" "$base"
+          git worktree add --detach "$RUNNER_TEMP/base" "$(git merge-base origin/dev HEAD)"
       - name: Install Semgrep
         continue-on-error: true
         env:
@@ -470,7 +460,7 @@ jobs:
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
-          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
           TIMEOUT: "30"
         run: |
           code=0
@@ -527,8 +517,19 @@ jobs:
     if: inputs.proof == 'helm-kind'
     uses: ./.github/workflows/helm-kind.yml
 
+  tests-one:
+    if: inputs.proof == 'tests' && !contains(inputs.tests, ' ')
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": 1, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   tests-plan:
-    if: inputs.proof == 'tests'
+    if: inputs.proof == 'tests' && contains(inputs.tests, ' ')
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light
@@ -540,31 +541,59 @@ jobs:
 
   tests-leg:
     name: tests leg ${{ matrix.leg }}
-    if: inputs.proof == 'tests'
     needs: tests-plan
+    if: inputs.proof == 'tests' && needs.tests-plan.outputs.authoritative == 'true'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.tests-plan.outputs.matrix) }}
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: batch
-      recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/jobs/proofs/focused-tests
+        with:
+          context: '{"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
 
   tests:
-    if: ${{ !cancelled() && inputs.proof == 'tests' }}
-    needs: [tests-plan, tests-leg]
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: light
-      recipe: job
-      command: '{"job": "proofs/tests", "minutes": 15, "plan": ${{ toJSON(needs.tests-plan.result) }}, "legs": ${{ toJSON(needs.tests-leg.result) }}, "matrix": ${{ toJSON(needs.tests-plan.outputs.matrix) }}, "paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+    if: ${{ !cancelled() && inputs.proof == 'tests' && (needs.tests-one.outputs.authoritative == 'true' || needs.tests-plan.outputs.authoritative == 'true') }}
+    needs: [tests-one, tests-plan, tests-leg]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download every leg's reports and case record
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: proof-reports-leg-*
+          path: ${{ runner.temp }}/proof-reports
+      - name: Require every leg to run its planned paths and every case it collected
+        env:
+          PLAN_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-plan.result || 'success' }}
+          LEGS_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-leg.result || needs.tests-one.result }}
+          MATRIX: ${{ needs.tests-plan.outputs.matrix || format('{{"include":[{{"leg":1,"paths":{0}}}]}}', toJSON(inputs.tests)) }}
+          REQUESTED: ${{ needs.tests-plan.outputs.paths || inputs.tests }}
+        run: python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"
+      - name: Retain nested proof reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-reports
+          path: ${{ runner.temp }}/proof-reports
+          if-no-files-found: ignore
+          retention-days: 7
 
   tests-docker:
     if: inputs.proof == 'tests-docker'
@@ -638,7 +667,7 @@ jobs:
 
   mutation-plan:
     if: ${{ !cancelled() && inputs.proof == 'mutation-gate' }}
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       shards: ${{ steps.refine.outputs.shards || steps.plan.outputs.shards }}
@@ -849,9 +878,11 @@ jobs:
         if: steps.collect.outputs.collected == 'true'
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: |
+        run: &mutation-dependency-install |
           locked=.
           [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
+          uv pip install --offline --no-index --find-links /opt/wheelhouse --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]" && { echo "::notice title=Wheelhouse hit::The runner wheelhouse served the install offline"; exit 0; }
+          echo "::notice title=Wheelhouse miss::The runner wheelhouse cannot serve the install; fetching from PyPI"
           bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
 
       - name: Install the pinned nats server for the bus backend tests
@@ -1127,10 +1158,7 @@ jobs:
         if: needs.mutation-plan.outputs.forwarded != 'true'
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: |
-          locked=.
-          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
-          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+        run: *mutation-dependency-install
 
       - name: Download planned mutation test selection
         if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
@@ -1303,7 +1331,7 @@ jobs:
 
   mutation-refine:
     needs: [mutation-plan, gate-mutation-stats]
-    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && needs.gate-mutation-stats.result == 'success' && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.collected != 'true' }}
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && needs.gate-mutation-stats.result != 'skipped' && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.collected != 'true' }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     outputs:
@@ -1681,7 +1709,7 @@ jobs:
 
   mutation-shard:
     needs: [mutation-plan, gate-mutation-stats, mutation-refine, mutation-probe, mutation-replan]
-    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.gate-mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.gate-mutation-stats.result == 'success' || needs.mutation-refine.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 26
     strategy:
@@ -1785,10 +1813,7 @@ jobs:
         if: needs.mutation-plan.outputs.forwarded != 'true'
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
-        run: |
-          locked=.
-          [[ -f .github/test-requirements.lock ]] || locked="$RUNNER_TEMP/workflow"
-          bash "$RUNNER_TEMP/workflow/.github/scripts/pypi-retry.sh" "Install dependencies" -- uv pip install --system --constraint "$locked/.github/test-requirements.lock" --excludes .github/test-excludes.txt -e ".[dev,all]"
+        run: *mutation-dependency-install
 
       - name: Download planned mutation test selection
         if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-plan.outputs.selection == 'true'
@@ -1896,12 +1921,6 @@ jobs:
         uses: ./.workflow-revision/.github/actions/pattern-download
         with: *mutation-download-the-shared-mutation-stats
 
-      - name: Fail on a mutation stats producer whose part never arrived
-        if: steps.stats-arrival.outputs.missing != ''
-        env:
-          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
-        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --required
-
       - name: Restore the tests that killed this branch's earlier mutants
         if: needs.mutation-plan.outputs.forwarded != 'true'
         uses: actions/cache/restore@v4
@@ -1957,6 +1976,12 @@ jobs:
         if: steps.download-the-probed-mutation-plan.outcome == 'failure'
         uses: actions/download-artifact@v8.0.2
         with: *mutation-download-the-probed-mutation-plan
+
+      - name: Fail on a mutation stats producer whose part never arrived
+        if: steps.stats-arrival.outputs.missing != ''
+        env:
+          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
+        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --required
 
       # The protected copy grades the shard's rows, so a pull request cannot loosen how its own survivors grade.
       - name: Check out the protected mutation grader

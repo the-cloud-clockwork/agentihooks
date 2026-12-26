@@ -21,7 +21,7 @@ worker's PriorityClass is a cluster object outside that module;
 |---|---|---|
 | `agentihooks ci lab flakes --out FOLDER [--hours N] [--objects ROOT]` | none | Copies the flake rows the lab stored in the window into `FOLDER/lab-flakes.jsonl` for the flake budget (see [Export the lab flake rows](#export-the-lab-flake-rows)) |
 | `agentihooks ci-lab-scheduler --self-test` | `python -m scripts.ci_lab scheduler --self-test` | Checks the scheduler contract offline and prints it as JSON |
-| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics` and `/capacity` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
+| `agentihooks ci-lab-scheduler [--interval S] [--passes N]` | `python -m scripts.ci_lab scheduler [--interval S] [--passes N]` | Runs the scheduler service: reads the runtime config, serves the lease API, `/capacity` and `/grades/<sha>` on port 8800, the [control routes](#control-routes) `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes` on 8801, and `/metrics`, `/capacity` and `/grades/<sha>` on 9108, and runs one grading pass every interval (2 seconds), forever unless `--passes` is set |
 | `agentihooks ci-lab-worker --self-test` | `python -m scripts.ci_lab worker --self-test` | Refuses any GitHub App variable, checks the worker contract offline and prints it as JSON |
 | `agentihooks ci-lab-worker` | `python -m scripts.ci_lab worker` | Runs the worker service: builds the pod from the worker environment, leases units from the scheduler and runs each through the adapter of its kind (see [Worker executors](#worker-executors)) until SIGTERM, then lets running units drain; serves `/metrics` on 9108 from its own registry until the drain ends, and exits at start when it cannot bind 9108 |
 | none | `python -m scripts.ci_lab.load_measure [--builds N]` | Reads only: runs `Scheduler.load` N times, 3 by default, against the lab's records in NATS and prints each build's processor and wall seconds, grade documents fetched and demand record bytes read, the live grade count and the grade parses as JSON (see [Load snapshot](#load-snapshot)) |
@@ -111,12 +111,22 @@ A worker's budget is its cgroup limit minus the larger of its current usage and 
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
 (cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
 `memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
-plus the new charge fit `memory_bytes`. An unlimited or unreadable cgroup is a zero budget, never host memory: that
-worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
+plus the new charge fit `memory_bytes`. A worker that runs a unit and has less free memory than the least charge
+(`requirements.LEAST`) waits up to its lease wait for a unit to end; if none ends it asks with a wait of zero, which keeps
+its offer fresh without the scheduler holding a request nothing can fill. An unlimited or unreadable cgroup is a zero
+budget, never host memory: that worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
-`ci_lab_unit_peak_memory_bytes`; a gate that runs processes side by side needs the sum over its process tree, which
-neither shows. A job's `lease_history` keeps every
+`ci_lab_unit_peak_memory_bytes`. A gate that runs processes side by side holds more than its largest one, so the report
+also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 seconds over every live process of the
+unit's tree: the share each has of its resident pages, so pages that forked children share count once, plus what it once
+held above them, so a peak between two readings still counts. On 26 December 2026 the own rules scan of Semgrep ran 34
+processes whose high water marks added up to 3257 MiB while [they held 1075
+MiB](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51948706321). The figure can lie below the need: a
+process that lives less than one reading or leaves both the tree and the session is missed, and program files a
+neighbour also maps count in part, so a charge needs a margin. The scheduler publishes the highest of a kind and job
+since it started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two
+figures a new charge is set from. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.
@@ -239,7 +249,7 @@ address and the sample sha with the full commit you want to inspect:
 ```bash
 curl -fsS http://lab:8800/capacity \
   | jq '{slots, pull_request: .classes.pull_request}'
-curl -fsS http://lab:8800/grades/0123456789abcdef0123456789abcdef01234567 \
+curl -fsS http://lab:9108/grades/0123456789abcdef0123456789abcdef01234567 \
   | jq '{head, grades}'
 curl -fsS http://lab:9108/metrics \
   | grep --line-buffered -E '^ci_lab_(slots_total|slots_busy|queue_wait_seconds)'
@@ -248,7 +258,8 @@ curl -fsS http://lab:9108/metrics \
 `/capacity` returns the [capacity document](#capacity-document). Ports 8800 and 9108 share the
 last load built from queue, lease, live grade and recent worker offer state.
 Port 9108 answers `/metrics` and `/capacity` from that same snapshot, refreshed by its serve
-loop, and `ci_lab_load_age_seconds` gives that load's age at each metrics port read.
+loop, and `ci_lab_load_age_seconds` gives that load's age at each metrics port read. It answers
+`/grades/<sha>` as port 8800 does.
 Without recent worker
 offers and leased jobs, a running scheduler can report zero total slots. Offers expire after
 60 seconds, and unit estimates remain fixed at 60 seconds per slot.
@@ -320,7 +331,7 @@ environment refuses to start. It exits 1 and names each variable it found. Only 
 |---|---|---|
 | `8800` | scheduler | The lease API workers call: `POST /lease`, `POST /heartbeat`, `POST /complete`, `POST /crash`, `POST /bundle`, `POST /stats-urls` and `GET /upload-url`; also [`/capacity`](#capacity-document) and [`/grades/<sha>`](#grades-of-a-commit). A control path answers `404 {"error": "not found"}` here, with or without the token |
 | `8801` | scheduler | The [control routes](#control-routes) a swarm calls, `POST /priority`, `POST /pause`, `POST /resume` and `POST /flakes`, and nothing else |
-| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
+| `9108` | scheduler and worker | Prometheus metrics at `/metrics`; on the scheduler also [`/capacity`](#capacity-document), [`/grades/<sha>`](#grades-of-a-commit) and the [stored unit reports](#how-a-completed-check-run-names-its-failed-and-lost-units) check runs link |
 
 ## Control routes
 
@@ -351,7 +362,7 @@ release of an automatic panic, resume the lab only when that swarm's panic pause
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
 orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
 `CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
-any port and path it names, so one `lab-url`, whatever port it names, serves these orders and the [capacity read](#how-the-swarm-reads-it). Each order times out after 3 seconds, the flake read after 60.
+any port and path it names, so one `lab-url`, whatever port it names, serves these orders, the [capacity read](#how-the-swarm-reads-it) and the [grade reads](#grades-of-a-commit). Each order times out after 3 seconds, the flake read after 60.
 An object store that cannot be read ends a `/flakes` request with no answer, which the swarm reads as a lab it cannot
 reach.
 
@@ -367,6 +378,8 @@ reach.
 | `ci_lab_queue_wait_seconds` | `class` | `QUEUE_WAIT_SECONDS` |
 | `ci_lab_unit_duration_seconds` | `kind` | `UNIT_DURATION_SECONDS` |
 | `ci_lab_unit_peak_memory_bytes` | `kind` | `UNIT_PEAK_MEMORY_BYTES` |
+| `ci_lab_job_memory_high_bytes` | `kind`, `job` | `JOB_MEMORY_HIGH_BYTES` |
+| `ci_lab_job_memory_readings_total` | `kind`, `job` | `JOB_MEMORY_READINGS_TOTAL` |
 | `ci_lab_cache_hits_total` | `cache` | `CACHE_HITS_TOTAL` |
 | `ci_lab_cache_misses_total` | `cache` | `CACHE_MISSES_TOTAL` |
 | `ci_lab_mirror_age_seconds` | | `MIRROR_AGE_SECONDS` |
@@ -393,6 +406,8 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
 | `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
+| `ci_lab_job_memory_high_bytes` | The highest `tree_peak_memory_bytes` a finished attempt of the kind and job reported since the scheduler started; `job` is the workflow job of a static unit and empty for every other kind |
+| `ci_lab_job_memory_readings_total` | One per finished attempt whose report held a positive `tree_peak_memory_bytes` |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `cache="verdict"`: each verdict store lookup a grade's placement makes; `cache="git"` and `cache="uv"`: the lookups a finished attempt's report carries under `caches` |
 | `ci_lab_heads_graded_total` | Each grade a pass closes, by class and conclusion |
 | `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost |
@@ -458,6 +473,7 @@ waits until 15 seconds have passed since the failed one started.
 | `frees_in` | One `UNIT_ESTIMATE_S` entry per busy slot |
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
+| `image` | The image the scheduler's own pod runs, with its digest, read over the Kubernetes API from the pod `HOSTNAME` names, at most once a minute until it is known and never again after; the document leaves the field out while it is unknown and outside a cluster |
 | `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
@@ -599,6 +615,26 @@ Redis as `url`, `at`, `capacity`, `error` and
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
 Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
 at most ten minutes old.
+
+### A lab that runs an old build
+
+When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
+image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
+digest alone; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
+build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
+starts `since` anew. A registry that does not answer keeps the last digest, and a reading without an `image` keeps
+the last `build`.
+
+The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading is
+at most ten minutes old. It clears by itself once the lab runs the published build. A rise reaches the master seat's
+inbox like every other health finding and goes to no alert topic. Read the scheduler's Argo CD Application when it
+stands: a sync that hangs keeps the old image.
+
+```bash
+agentihooks swarm example-swarm status --json | jq '.lab.build'
+```
+
+The feature map entry `lab-build-behind` lists the regression tests.
 
 ### Verify
 
@@ -1803,7 +1839,8 @@ A pull request head also carries `lane` in its envelope data: the pull request's
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
 replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
-the dev head it grades, then takes the newest. A repository holds at most one waiting head of a push
+the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop), then takes
+the newest. A repository holds at most one waiting head of a push
 to `dev`. A push to `dev` and a pull request head also carry `sent_ms`, the time GitHub states for
 them: `pushed_at` of the repository or `updated_at` of the pull request. The scheduler keeps the
 newest one per repository, lane and pull request number at
@@ -1976,7 +2013,8 @@ the url before it pushes origin; see [Publishing through the lab](../pillars/swa
 [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) covers where the `lab`
 remote comes from.
 
-The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The envelope carries the
+The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The swarm reads it on port `9108` of
+its host, whatever port it names. The envelope carries the
 pushed `ref` and the `branch` push option, which becomes the head's scheduler lane when the
 envelope names no `lane`. Its id covers
 both, so the same head pushed again with another branch or to another grade ref is a new head
@@ -2630,6 +2668,12 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 
 ## Scheduler loop
 
+A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that names its seconds and those of its steps,
+the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
+calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
+beside the pass is not counted. Steps under 0.1 seconds are left out. A slow pass that a store error ends prints this
+line too, before the line of the error.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the
@@ -2646,16 +2690,20 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
    default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
-   also waits while the lab grades an earlier one. While a pull request
+   also waits while the lab grades an earlier one, whose pending mutation units its wait ends. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window
    finds the answer waiting: a head whose ask had answered by then starts on the first pass after
-   its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
+   its window, and one whose ask still runs is held until it answers, as before. For every head that waits
+   out its window the pass also lists the refs that carry it ahead (`reach.Reach`), on two threads beside the pass,
+   since one listing takes 2 to 3.5 seconds. Those threads fetch nothing into the mirror the pass uses. A yes answers for five minutes (`reach.FRESH_S`), a listing that still runs
+   holds the head for the next pass, and a no, a failure or an older answer is checked again in the pass, as is a hotfix
+   head, so a head is only turned away on a check of its own pass. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
-   promotion, backfill) and, within a class, a release gate head first and then the head that has
-   waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
+   promotion, backfill) and, within a class, a release gate head or the promotion pull request into
+   `main` first and then the head that has waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
    put back for its manifest fetch, pending or unanswered, takes one of the twenty four but none of
    the eight, so the pass moves on to the next waiting head instead of stalling on it. A head whose
    mutation units are already being prepared beside the pass takes neither. The other heads wait for a later pass, so every
@@ -2698,7 +2746,8 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
    negative mark (`Queue.enqueue`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
    its sequence number, so it leases before the Semgrep and other units earlier branches still wait
-   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
+   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head and
+   of the promotion pull request into `main`, which grades in this class too, is placed
    `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
    reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
    order. The mutation units of a hotfix or pull request grade enter the pull request class
@@ -2718,7 +2767,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, except a release gate's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   that was not reaped, except a release gate's or a promotion's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
    number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
@@ -2927,6 +2976,15 @@ same job. Cleanup removes the retired grade, origin, revision and demand and cle
 if the lane still names that run. Journal replay runs before admission after interruption or
 restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
 graded count, and preserves useful cached results.
+
+Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. Promotion
+units lease after every unit of a pull request grade, mutation units included, so on a busy lab the mutation units of
+one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
+grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
+units end `dropped`, so their checks conclude neutral. Its static and test units stay, as do a unit a worker runs and
+a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
+mutation units of <run>: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
+this never touches. Later heads lose the cached results the dropped units would have stored.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
 
@@ -3636,7 +3694,7 @@ count as a kill. A test that opens the browser in its own body is caught only wh
 
 | Head | Unit job |
 |---|---|
-| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there |
+| Pull request, hotfix | No test units; the manifest is read for the [mutation units](#mutation-units) only, beside the pass, by the search described there, and not at all when the head changes no function mutants come from |
 | Plant pull request | The listed batches whose test module the plant changed and each test module it added or changed that the manifest does not list; none when it touches no test module. A plant that changes no test module and no function mutants come from reads no manifest for its grade and never waits for one |
 | Merge group | The batches that hold a test the group's entries invalidate, or every batch when `interaction.decide` returns `FULL` |
 | Promotion, backfill | Every batch; the verdict store is not consulted for the choice |
@@ -3647,18 +3705,19 @@ manifest and test fingerprints.
 The manifest comes from `scheduler.StoredManifests`: the packed manifest at
 `lab/manifests/<owner>--<name>/<commit>.json` (`objects.manifest_folder`) of the first commit on
 the first parent chain of the head's base that has one. Runners cannot reach the lab store, so the
-lab pulls each manifest itself: a commit among the newest `MANIFEST_DEPTH` (10) of that chain with
-none stored goes through `manifests.fetch`, which finds the commit's gate run of the Tests
-workflow, one that started on the commit or else one of the hundred newest gate runs whose title names it, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
+lab pulls each manifest itself. Unless the base has one stored, one search, `manifests.nearest`, covers every
+commit of the chain ahead of the nearest stored one: it lists the hundred newest gate runs of the Tests workflow and
+the hundred newest `dep-manifest-packed` artifacts, takes the nearest commit a dev run graded, the one its title names
+or else the one it started on, that kept a live artifact, and downloads that archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
 unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
 however many heads expand on it. A kept manifest holds each repeated number, file path and escape
 reason once; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
-one packed manifest take. A commit without such a run or artifact, an expired artifact, an archive
-GitHub answers is gone (410) and a manifest recorded for another commit fetch
-nothing; a refused
+one packed manifest take. An expired artifact, an archive GitHub answers is gone (410), an artifact of a fork or
+of another branch and a manifest recorded for another commit are passed over. With none nearer, or when GitHub refuses
+or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
 raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
@@ -3667,16 +3726,15 @@ head's waiting entry counts these fetches in a row, and the `UNANSWERED_FETCHES`
 head as `cannot expand <head>: 10 fetches in a row got no answer or a server error, the
 last: <error>` and posts its failed `lab-shadow/required` check run naming them, so a head GitHub
 keeps failing ends with a lab status. Any other refusal drops the head with its reason. The service
-runs each fetch off the scheduler pass through
-`manifests.Background`, at most `WORKERS` (4) at once: while a fetch runs the call raises
+runs each search off the scheduler pass through
+`manifests.Background`, one per base and at most `WORKERS` (4) at once: while a search runs the call raises
 `manifests.FetchPending`, and the scheduler puts the head back in its lane with its quiet window
 unchanged, so the next pass reads the finished fetch and a manifest request GitHub never answers
 holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the
 head's expansion up to the manifest, its git reads included; the mirror's `git fetch` of a missing
-sha still runs on the pass. A failed fetch answers once; one that found a manifest answers every
-call for `FRESH_S` (300 seconds) after the fetch started, and one that found none answers for
-`ABSENT_S` (3600 seconds), so a search that passes one commit per pass keeps its first answers until
-it has passed the last commit of its depth. The gate run's artifact is kept 7 days, so a commit older
+sha still runs on the pass. So a head waits for one search, however far back its manifest lies. A failed search answers
+once; one that found a manifest answers every call for `FRESH_S` (300 seconds) after the search started, and one that
+found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept 7 days, so a commit older
 than that is answered only from the store. A head that needs test units and finds none fails with
 `no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
 never folds green on an empty unit job.
@@ -3844,7 +3902,7 @@ of `feature-map.json`.
 
 | Symptom | Cause | Check |
 |---|---|---|
-| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none of its newest 10 commits has a fetchable `dep-manifest-packed` artifact from a gate run of the Tests workflow | `gh run list --workflow test.yml --branch dev --event workflow_dispatch --limit 10` lists those runs; an artifact older than 7 days has expired |
+| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none has a live `dep-manifest-packed` artifact among the hundred newest | `gh run list --workflow test.yml --branch dev --event workflow_dispatch --limit 10` lists those runs; an artifact older than 7 days has expired |
 | `cannot expand <head>: 0 is less than the minimum of 1`, or another `jsonschema` message | The grader revision's `delivery.yaml` breaks its schema | [Configure the entry limit](#configure-the-entry-limit); run `delivery.lab` in a checkout of `<base>` |
 | A merge group runs every batch | A clause of `interaction.full_reason` holds, or the entries' changes invalidate every test | Run the [clause check](#check-which-clause-a-merge-group-took). When it prints `None`, either the `cache` clause held, which the script does not evaluate, or an entry changes a global input `dep_manifest.global_input` names, such as `pyproject.toml`, `.github/test-requirements.lock`, `.test_durations` or a `.py` file outside `hooks/`, `scripts/` and `tests/`, or a `tests/` module whose name does not start with `test_`; `git diff --name-only <base> <head>` names the files. The `cache` clause holds when more than half the manifest's tests sit in batches whose key has no stored verdict, as on a new or emptied store |
 | A merge group's `unit` job holds no test units and passes | No entry changes a file a manifest test reads, as in a group of documentation changes, and no entry adds a test module the manifest does not list | `git diff --name-only <base> <head>`; the result is expected |
@@ -3861,10 +3919,16 @@ its base, the commit and base the worker's mutation executor runs them on. `Mirr
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
 expansion still reads the mirror with `git ls-tree` and `git show`.
 
-The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
+For a hotfix or ordinary pull request head the names of the changed files are read first
+(`mutation_build.may_mutate`). When they hold no Python file but test modules and conftest files under `tests/`, the head has
+no mutation units: it is graded in the same pass, queues no preparation and searches no manifest.
+
+The service prepares the units of any other such head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
-a time on its own thread, the most urgent class first, and does the work in two child processes of
-`python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
+a time on its own thread, the most urgent class first, and does the work in child processes of
+`python -m scripts.ci_lab.mutation_build`, one after the other. `changed` tells whether the head changes
+a function mutants come from; when it changes none, the preparation ends there, before any manifest is
+searched. A question git or the child cannot answer counts as a change to mutate. `mutants` takes the packed manifest
 file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
 about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
 `holding <head>: the mutation units of <head> are still prepared, <seconds> s of this pass`, the seconds
@@ -3873,12 +3937,8 @@ a held head costs the pass none of that work. The head is then graded on the mer
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
 start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
 
-That preparation finds its manifest with `manifests.Search`, not with the fetch of the newest
-`MANIFEST_DEPTH` commits: direct landings put the nearest manifest hundreds of commits behind a base. Unless the
-base itself has one stored, it lists the hundred newest `dep-manifest-packed` artifacts and the hundred
-newest gate runs, takes the nearest commit of the chain ahead of the nearest stored one that kept a live manifest,
-downloads that one and stores it. With none nearer, or when GitHub refuses, the nearest stored manifest is used.
-The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
+That preparation finds its manifest with the same search, described under [Test units](#test-units), through
+`manifests.Search`, which waits for it on the preparation's own thread. The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
 that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
 manifest is used, and the head goes without units only when none is stored.
 
@@ -4062,12 +4122,18 @@ A mutant unit's uploaded report holds `collection_seconds`, the `rows` as `name`
 records in place of the rows. A runner that exits non zero, such as on a
 collection error in the chosen tests, uploads no rows and fails the unit.
 
+The report of a failed stats or mutant unit also holds `reason`. Its first line says how the unit's last
+run ended: `exit code N`, `stopped at its limit of 1800 seconds`, or `not killed:` with each
+mutant that lived and its status. The last lines of that run's output follow, at most 4096 characters, with
+the values of the run's environment replaced by `***`; a value of one character, such as `1`, is replaced
+only after its name. A passed unit's report has no `reason`.
+
 #### Mutant units over the sandbox timeout
 
 Each sandbox run of a mutant unit, its stats run and then its graded run, is bounded by
 `executors.UNIT_TIMEOUT_S`, the worker's 1800 second `worker.UNIT_TIMEOUT_SECONDS`. A run past it
-has its process group killed and writes no result, so the unit fails: its report holds no rows,
-and its log stops where the kill landed, with no line naming the timeout. To keep a changed function
+has its process group killed and writes no result, so the unit fails: its report holds no rows
+and its `reason` names the limit, while its log stops where the kill landed. To keep a changed function
 with many mutants under that limit, `MirrorExpander._mutation` passes the timeout to
 `expand_mutation.mutant_units`, which prices each changed function's mutants before it builds
 their units:
@@ -4201,15 +4267,21 @@ completes when every part is final and fails when any part fails.
 
 ### Grades of a commit
 
-`GET /grades/<sha>` on port 8800 answers every grade of one commit, open or closed, ordered by
+`GET /grades/<sha>` on ports 8800 and 9108 answers every grade of one commit, open or closed, ordered by
 run: the live grades of that head and the closed grades its evidence markers
 (`lab/heads/<sha>/<run>`) name. The sha is 40 or 64 lowercase hex characters; anything else
 answers `400` with `{"error": "a grade lookup names one full commit sha"}`. A commit the lab
 never graded answers an empty list.
 
 ```bash
-curl -s http://lab:8800/grades/0123456789abcdef0123456789abcdef01234567 | jq '.grades[] | {class, conclusion, units}'
+curl -s http://lab:9108/grades/0123456789abcdef0123456789abcdef01234567 | jq '.grades[] | {class, conclusion, units}'
 ```
+
+The swarm asks port 9108, since a network policy can keep the lease port, 8800, closed to it.
+`scripts.swarm.lab_wait.address` moves every grade url there, dropping the port and path prefix it names: the
+lookup after a push to a grade ref, a wait on a
+lab grade url and [`publish --via lab`](../pillars/swarm.md#publishing-through-the-lab) read a url printed or saved on port 8800 that way, and keep its text. A lab that does not
+answer holds the wait. `tests/swarm/test_lab_grades_port.py` covers this as `lab-grades-on-metrics-port`.
 
 Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 
@@ -4221,9 +4293,9 @@ Each grade is `scripts.ci_lab.scheduler.summary` of its state:
 | `superseded` | Whether a newer head of its lane cancelled it |
 | `units` | `total` units and how many are `final` |
 | `checks` | Each check run's last posted `status` and `conclusion`, `required` included |
-| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished` |
+| `error` | Only on the failed grade of a head pushed to a grade ref that [could not expand](#a-head-that-cannot-expand): the error's type and text, such as `CutShort: 5 starts of <sha> in a row were begun and not finished`. Secrets in it are redacted |
 | `refusal` | Only on a grade [refused for its packages](#a-head-whose-packages-the-cache-lacks): the packages the lab's cache lacks |
-| `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
+| `refused_checks` | Only on a grade with a completed check run GitHub answered as invalid: per check, its `conclusion` and the refusal text as `reason`, secrets redacted. `checks` keeps the last status GitHub took for that check, or leaves it out when GitHub took none |
 | `timing` | Only on the closed grade of a gate run on dev: the seconds of each part, `to start` from the gate run's ask to the start of the grade, `for a worker` until a worker took the unit that finished last, `running` while that unit ran, and `preparing or waiting to be read` for the rest: the preparation of the unit's tree and the wait for the pass that read its result |
 
 The pass that closes a gate run's grade also prints those seconds and names the longest part:
@@ -4831,6 +4903,25 @@ curl -fsS -X PUT --upload-file log.txt "$url"
    The lanes go on while it saves, so the saves are bound by the unit's time limit alone.
 4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
    unit's time limit, so the next worker traces only the files that are left.
+
+A test file that reaches a module loaded under a computed name may reach any module, so naming or storing its record
+takes the closure of every module of the tree. The runner walks it once and keeps it as a `.walk` file in
+`CI_LAB_MUTATION_CACHE` (`scripts.ci_lab.module_walk`), which the next run or unit over a tree of the same content reads
+back. Its name covers the content of every tracked file, the runner's own code and the Python version, so a walk of any
+other content is never used. The pod keeps the newest four.
+
+A walk over other content parses only the files that changed. The runner keeps what the walk reads from each source file
+(its imports, its text constants, its folder scans and whether it loads a module under a computed name) as a line of
+`modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
+What those facts mean in a tree is worked out on every walk. A line that cannot be read is made again. The file keeps to
+64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
+(`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
+8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+
+The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
+facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod
+adopts only the git mirrors, so its first build walks every module once. The folder counts toward
+`CI_LAB_CACHE_LIMIT_BYTES`.
 
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
 25 December 2026, against 8 seconds an average test file takes to trace.
@@ -6787,12 +6878,18 @@ static gates pass, since its twin carries that commit's tree.
 When `GITHUB_STEP_SUMMARY` is set, the command also appends one row per plant: green and red GitHub check links, which
 remain usable outside the cluster, or `not proven` with the reason.
 
-Both plants were graded on the deployed lab on 24 December 2026, each from the dev commit its row names:
+These plants were graded on the deployed lab, `lint` and `gate-script` on 24 December 2026 and the two `unit` plants on
+26 December 2026, each from the dev commit its row names:
 
 | Plant | Gate | Named reason | Dev commit | Proofs run | Green twin | Red plant |
 |---|---|---|---|---|---|---|
 | `lint` | lint | `I001`: import block is unsorted | `59e0ff766ea497001c27ccc0f7a0a47fb3d64af2` | [51523478891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523478891) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159220000309) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159225673708) |
 | `gate-script` | lint | `forbidden comment`: the base grader refuses the head's invented directive | `6f6588ada7b81f9b1900ca1a5c6eb47a155990ec` | [51534431615](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51534431615) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/159269520576) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/159279464582) |
+| `unit.broken-batch` | unit, test-count | `no worker finished collecting`: the planted file kills its worker at import | `affb5d511f7b46da9f885981ce04cc613893ce40` | [51920882691](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51920882691) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/160469307236) | [red](https://github.com/the-cloud-clockwork/agentihooks/runs/160498251063) |
+| `unit.fail-once` | unit | None: its green check names a test that `passed only on its retry`, the twin's names none | `8be09ab304d9ee2126dbd21b9bc89f2e04f5dec9` | [51929699904](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51929699904) | [green](https://github.com/the-cloud-clockwork/agentihooks/runs/160558521362) | [green, retry named](https://github.com/the-cloud-clockwork/agentihooks/runs/160564777425) |
 
-Both Proofs runs show as failed, because the job of the plant not listed beside the run exceeded the 1500
-seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.
+The Proofs runs of `lint` and `gate-script` show as failed, because the job of the plant not listed beside the run
+exceeded the 1500 seconds the workflow then allowed each grade: `gate-script` in the first run, `lint` in the second.
+The run of `unit.broken-batch` shows as failed too: it also read a `unit.fail-once` grade from a scheduler older than the
+retry line, and refused it with `plant grade names no retry`. Grades are final for their base, so `unit.fail-once` was
+graded again from a newer dev commit once the scheduler ran a newer image.

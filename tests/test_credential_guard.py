@@ -1863,3 +1863,56 @@ def test_the_dotenv_block_lists_only_real_keys(tmp_path: Path) -> None:
     path = tmp_path / ".env"
     path.write_text(f'TOKEN_NAME="{PEM_LINES}"\nOTHER=1\n')
     assert "Keys defined (names only): TOKEN_NAME, OTHER\n" in block("reading .env", KIND_DOTENV, str(path))
+
+
+ENVIRONMENT_LISTING_GAPS = [
+    ("compgen -v bare", "compgen -v", False),
+    ("compgen -e bare", "compgen -e", False),
+    ("compgen -v counted", "compgen -v | wc -l", False),
+    ("compgen -v names cut", "compgen -v | cut -d= -f1", True),
+    ("compgen -v grep value", "compgen -v | grep SECRET", True),
+    ("compgen -v sorted", "compgen -v | sort", True),
+    ("compgen -v sed names", "compgen -v | sed 's/=.*//'", True),
+    ("compgen -v awk names", "compgen -v | awk -F= '{print $1}'", True),
+    ("compgen -v head", "compgen -v | head -3", True),
+    ("compgen -v xargs", "compgen -v | xargs echo", True),
+    ("indirect expansion in a loop", 'for v in $(compgen -v); do echo "${!v}"; done', True),
+    ("indirect expansion of an exported name", 'for v in $(compgen -e); do echo "$v=${!v}"; done', True),
+    ("indirect expansion of a literal name", 'v=DB_PASSWORD; echo "${!v}"', True),
+    ("indirect name listing at", 'echo "${!prefix@}"', False),
+    ("indirect name listing star", 'echo "${!prefix*}"', False),
+    ("env hidden in a substitution", 'x="$(env)"; echo "$x"', True),
+    ("env substitution as a loop header", 'for v in $(env); do echo "$v"; done', True),
+    ("bare compgen hidden in a substitution stays allowed", "for v in $(compgen -v); do :; done", False),
+    ("python os.environ printed", "python3 -c 'import os; print(os.environ)'", True),
+    ("python os.environ as a dict", "python3 -c 'print(dict(os.environ))'", True),
+    ("python os.environ items loop", "python3 -c 'for k,v in os.environ.items(): print(k,v)'", True),
+    ("python len(os.environ) stays allowed", "python3 -c 'import os; print(len(os.environ))'", False),
+    ("ruby ENV printed", "ruby -e 'puts ENV'", True),
+    ("ruby ENV each", "ruby -e 'ENV.each{|k,v| puts v}'", True),
+    ("perl %ENV printed", "perl -e 'print %ENV'", True),
+    ("perl %ENV keys loop", "perl -e 'for (keys %ENV) {print}'", True),
+    ("node process.env stays blocked", "node -e 'console.log(process.env)'", True),
+    ("awk -v shell value", "awk -v x=\"$SECRET\" 'BEGIN{print x}'", True),
+    ("awk raw ENVIRON loop", "awk 'BEGIN{for(k in ENVIRON) print k}'", True),
+    ("awk ENVIRON loop with a filter stays allowed", "awk 'BEGIN{for(k in ENVIRON) if(k ~ /LEDGER/) print k}'", False),
+    ("docker exec env", "docker exec box env", True),
+    ("podman exec env", "podman exec box env", True),
+    ("ssh env", "ssh host env", True),
+    ("ssh printenv", "ssh host printenv", True),
+    ("kubectl namespace literally named env", "kubectl -n env exec mypod -- ls", False),
+    ("kubectl exec argument literally named env", "kubectl exec mypod -- ls env", False),
+    ("kubectl create job is not a live exec", "kubectl create job probe --image=busybox -- env", False),
+]
+
+
+@pytest.mark.feature("credential-guard-closes-environment-listing-gaps")
+@pytest.mark.parametrize(
+    "label,command,should_block", ENVIRONMENT_LISTING_GAPS, ids=[c[0] for c in ENVIRONMENT_LISTING_GAPS]
+)
+def test_environment_listing_gaps(label: str, command: str, should_block: bool) -> None:
+    """Every listing of the environment but the two documented safe forms is refused: compgen piped past a
+    count, indirect expansion, a dump hidden behind a substitution, an interpreter one-liner reading its
+    language's ENV object, an awk -v shell value, a raw ENVIRON name loop, and a container or remote exec
+    without an explicit shell."""
+    assert (decide(_bash(command)) is not None) is should_block

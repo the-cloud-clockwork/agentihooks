@@ -50,6 +50,12 @@ python scripts/docs_sanity.py --baseline tests/DOCS_SANITY_BASELINE.json docs ev
 
 The baseline only shrinks. A pull request that removes hits rewrites it with
 `--write-baseline`; the unit suite requires it to match the tree exactly.
+`--stale` names each number above the hits of the given pages instead of the
+hits, and counts a page that is gone as one without hits:
+
+```bash
+python scripts/docs_sanity.py --stale --baseline tests/DOCS_SANITY_BASELINE.json docs/index.md
+```
 
 ## Run it locally
 
@@ -61,8 +67,11 @@ python scripts/docs_sanity.py --keywords-env DOCS_SANITY_KEYWORDS docs
 
 ## In this repository
 
-Two jobs run the check, both with the private keywords of the
-`DOCS_SANITY_KEYWORDS` secret:
+The [check before a push](prepush-gate.md#public-page-words-stage) scans the public
+files a branch changes, with the built in rules and any keywords the environment
+holds in `DOCS_SANITY_KEYWORDS`, and names each baseline number those files no
+longer need. Two jobs then run the check in GitHub, both
+with the private keywords of the `DOCS_SANITY_KEYWORDS` secret:
 
 - The `private-words` job of a push to `dev` scans the files under `docs`,
   `evidence` and `changelog.d` and the root `README.md` that changed since the

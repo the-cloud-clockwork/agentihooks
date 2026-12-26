@@ -85,9 +85,9 @@ is what fails if it is removed.
 
 The `tool-downloads` build stage fetches every locked tool concurrently, from
 the org registry copy first and the public address otherwise, and checks each
-archive against its `sha256` before caching it by checksum. The worker
-stage runs `worker_image.py install`, which extracts each `member`,
-writes it to `/usr/local/bin/<name>` with mode `0755`, and then checks every
+archive against its `sha256` before caching it by checksum. A cut download goes
+on from the bytes it holds. The worker stage runs `worker_image.py install`,
+which extracts each `member`, writes it to `/usr/local/bin/<name>` with mode `0755`, and then checks every
 installed binary:
 
 - A base tool runs `<name> --version` and must print its `version_output`

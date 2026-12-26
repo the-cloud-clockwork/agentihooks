@@ -33,3 +33,30 @@ def _hosts(copied: bool) -> list[str]:
 def read_first() -> bool:
     """Whether the copy serves the tool when the registry holds it, and the public address when it does not."""
     return _hosts(True) == ["ghcr.io"] and _hosts(False) == ["example.test"]
+
+
+class _Part(io.BytesIO):
+    """A range answer with some bytes of the file still to come."""
+
+    status = 206
+
+    def __init__(self, body: bytes, left: int) -> None:
+        super().__init__(body)
+        self.length = left
+
+
+def cut_goes_on() -> bool:
+    """Whether a copy whose line closed early is asked again for the bytes after the ones held."""
+    asked: list[tuple[str, str | None]] = []
+
+    def opened(source: str | urllib.request.Request, timeout: int) -> io.BytesIO:
+        if isinstance(source, str):
+            return io.BytesIO(BODY if source == PUBLIC else b'{"token": "anonymous"}')
+        wanted = source.get_header("Range")
+        asked.append((source.host, wanted))
+        return _Part(BODY[2:], 0) if wanted else _Part(BODY[:2], 2)
+
+    digest = hashlib.sha256(BODY).hexdigest()
+    with patch.object(urllib.request, "urlopen", opened), redirect_stdout(io.StringIO()):
+        held = worker_image.fetch("tool", {"url": PUBLIC, "sha256": digest, "copy": "ghcr.io/example/tools"}, None)
+    return held == BODY and asked == [("ghcr.io", None), ("ghcr.io", "bytes=2-")]

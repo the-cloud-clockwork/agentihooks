@@ -161,7 +161,7 @@ def test_the_bus_inbox_terminates_a_completed_check_its_observer_cannot_read_wit
     assert seen == ["lint"]
     assert [delivery.termed for delivery in deliveries] == [True, False]
     assert [delivery.acked for delivery in deliveries] == [False, True]
-    assert caplog.record_tuples == [
+    assert [line for line in caplog.record_tuples if line[0] == scheduler.__name__] == [
         (scheduler.__name__, logging.WARNING, f"terminated lab check broken unreadable: {error}")
     ]
 

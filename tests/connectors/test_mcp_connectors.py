@@ -1,5 +1,9 @@
 """Connectors on the shared server: their tools and content under their own name, and the two generic tools."""
 
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -137,6 +141,61 @@ async def test_a_proxy_sends_no_header_of_the_caller() -> None:
 
     client: Any = connectors._proxy("http://127.0.0.1:1/mcp").client_factory()
     assert client._transport_options.forward_incoming_headers is False
+
+
+STARTED = """
+import json, sys
+from hooks.connectors import discovery
+from tests.connectors.fakes import Fake
+
+class Forwards(Fake):
+    def proxy(self):
+        return "http://127.0.0.1:1/mcp"
+
+discovery.installed = lambda: {"far-notes": None}
+discovery.load = lambda name: Forwards()
+from hooks.mcp import build_server, tool_names
+from scripts.mcp_serving import connectors
+
+names = tool_names(build_server())
+client = [name for name in sys.modules if name.startswith("fastmcp.client") or name.endswith("providers.proxy")]
+print(json.dumps({"tools": names, "client": client, "mounted": connectors.mount(build_server([]))}))
+"""
+
+
+@pytest.mark.feature("mcp-server-lean-start")
+def test_a_start_lists_every_tool_and_loads_no_proxy_client() -> None:
+    root = Path(__file__).resolve().parents[2]
+    inventory = json.loads((root / "tests" / "fixtures" / "mcp_inventory.json").read_text())
+    env = {name: value for name, value in os.environ.items() if name not in ("ALLOWED_TOOLS", "MCP_CATEGORIES")}
+    ran = subprocess.run(
+        [sys.executable, "-c", STARTED], cwd=root, env=env, capture_output=True, text=True, timeout=120, check=False
+    )
+    assert ran.returncode == 0, ran.stderr
+    said = json.loads(ran.stdout.splitlines()[-1])
+    assert {name for tools in inventory["tools"].values() for name in tools} <= set(said["tools"])
+    assert said["mounted"] == ["far-notes"]
+    assert said["client"] == []
+
+
+@pytest.mark.feature("mcp-server-lean-start")
+async def test_a_proxy_client_that_cannot_load_is_logged_by_name_and_takes_no_other_tool_away(
+    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.mcp_serving import connectors
+
+    made, log = Mock(side_effect=ImportError("no client")), Mock()
+    monkeypatch.setattr(connectors, "_proxy", made)
+    monkeypatch.setattr(connectors, "log", log)
+    install(far_notes=Forwards(), notes=Offers())
+    async with caller(_server(), home({"far-notes": {}, "notes": {}})) as client:
+        made.assert_not_called()
+        assert (await _seen(client))["tools"] == {"notes_ping"}
+        refused = await client.call_tool_mcp("far_notes_ping", {})
+        assert refused.is_error
+        assert "far_notes_ping" in str(refused.content)
+    made.assert_called_once()
+    log.assert_called_once_with("connector proxy did not load", {"connector": "far-notes", "fault": "ImportError"})
 
 
 @pytest.mark.feature("connector-tools")

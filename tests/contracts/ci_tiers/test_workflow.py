@@ -425,13 +425,17 @@ def test_the_shard_time_budget_grades_pull_requests_and_reports_on_promotion():
     )
 
 
-def _concurrency(event, run_id, number=None):
+def _concurrency(
+    event: str, run_id: int, number: int | None = None, actor: str = "tcc-main-ci[bot]", attempt: int = 1
+) -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     return _resolve(
         workflow["concurrency"],
         event_name=event,
         ref="refs/heads/dev",
         run_id=run_id,
+        actor=actor,
+        run_attempt=attempt,
         event={"pull_request": {"number": number}},
     )
 
@@ -439,6 +443,23 @@ def _concurrency(event, run_id, number=None):
 def test_gate_runs_share_one_group_without_cancelling_the_running_one() -> None:
     expected = {"group": "promotion-dev", "queue": "single", "cancel-in-progress": False}
     assert all(_concurrency("workflow_dispatch", run_id) == expected for run_id in (1000, 1061, 1004, 1009))
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize(
+    ("actor", "attempt", "group", "queue"),
+    [
+        ("agenticore-app[bot]", 1, "gate-by-hand-1000", "single"),
+        ("nestorcolt", 2, "gate-by-hand-1000", "max"),
+        ("tcc-main-ci[bot]", 2, "promotion-dev", "max"),
+    ],
+    ids=["started-by-hand", "started-and-rerun-by-hand", "gate-of-ci-rerun"],
+)
+def test_a_gate_started_or_rerun_by_hand_replaces_no_waiting_gate(
+    actor: str, attempt: int, group: str, queue: str
+) -> None:
+    found = _concurrency("workflow_dispatch", 1000, actor=actor, attempt=attempt)
+    assert found == {"group": group, "queue": queue, "cancel-in-progress": False}
 
 
 @pytest.mark.parametrize("event,number", [("merge_group", None), ("pull_request", 7)])

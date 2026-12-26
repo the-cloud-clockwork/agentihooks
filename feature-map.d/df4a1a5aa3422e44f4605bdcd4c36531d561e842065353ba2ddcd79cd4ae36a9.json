@@ -1,0 +1,15 @@
+{
+  "id": "lab-stats-kept-module-walk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3138",
+  "behaviour": "A CI lab worker keeps the walk over every module that names and stores mutation statistics in the pod's mutation cache folder, so the next run over a tree of the same content reads it back and stores the same record bytes. A walk kept for any other content, file list, runner code or Python is never used, and the pod keeps the newest four.",
+  "seam": "scripts.ci_lab.run_mutation.stats and kept over scripts.ci_lab.module_walk.KeptInputs",
+  "tests": [
+    "tests/ci_lab/test_module_walk.py::test_a_kept_walk_stores_the_same_record_bytes_and_walks_no_module_again",
+    "tests/ci_lab/test_module_walk.py::test_a_kept_walk_answers_the_changed_files_and_the_discovery_as_its_own_walk",
+    "tests/ci_lab/test_module_walk.py::test_a_walk_kept_for_another_content_list_code_or_python_is_never_used",
+    "tests/ci_lab/test_module_walk.py::test_a_walk_over_a_file_that_changes_meanwhile_is_not_kept",
+    "tests/ci_lab/test_module_walk.py::test_a_broken_walk_is_walked_and_kept_again",
+    "tests/ci_lab/test_module_walk.py::test_a_pod_keeps_its_newest_walks_alone"
+  ]
+}

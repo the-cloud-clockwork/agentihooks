@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from scripts import tool_deps
 from scripts.profiles import brain_server
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -184,6 +185,19 @@ def _without_direct_brain(target: str, home: Path | None = None) -> dict[str, An
     return servers
 
 
+def _command_elsewhere(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str) -> None:
+    """Link an installed command whose Python is another one, and give this one a client the server's is too new for."""
+
+    async def refused(*_: object) -> list[str]:
+        raise TypeError("unexpected keyword argument 'mode'")
+
+    python = tmp_path / "command" / "bin" / "python"
+    _write(python, f"#!/bin/sh\n{script}\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(tool_deps, "command_python", lambda: python)
+    monkeypatch.setattr(brain_server, "_ask", refused)
+
+
 def _bind(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], mcp: str) -> None:
     from scripts.swarm import brain_binding
 
@@ -325,3 +339,50 @@ def test_the_key_the_shared_server_is_asked_with_reaches_no_file(
     files = [path for path in out.parent.rglob("*") if path.is_file()]
     assert out.parent / "claude" / ".claude.json" in files
     assert files and not [path for path in files if b"k-test" in path.read_bytes()]
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_render_with_an_older_client_asks_from_the_python_of_the_command(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, target: str
+) -> None:
+    serve("on")
+    _command_elsewhere(monkeypatch, tmp_path, f'exec "{sys.executable}" "$@"')
+
+    assert "agentihooks" in _without_direct_brain(target)
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("script", ["exit 1", "exit 0", "echo no answer"])
+def test_a_command_that_gives_no_answer_leaves_the_direct_brain(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str
+) -> None:
+    serve("on")
+    _command_elsewhere(monkeypatch, tmp_path, script)
+
+    assert _servers("claude")["agentibrain"] == DIRECT
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_question_without_an_answer_is_asked_once_more(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    serve("on")
+    asked = tmp_path / "asked"
+    answer = f'exec "{sys.executable}" "$@"'
+    _command_elsewhere(monkeypatch, tmp_path, f'[ -e "{asked}" ] || {{ touch "{asked}"; exit 1; }}\n{answer}')
+
+    _without_direct_brain("claude")
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_the_key_reaches_the_python_of_the_command_on_no_command_line(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_MCP_BEARER_ENV", json.dumps({"agentihooks": "BRAIN_TEST_KEY"}))
+    serve("on")
+    line = tmp_path / "line.txt"
+    _command_elsewhere(monkeypatch, tmp_path, f'echo "$@" > "{line}"\nexec "{sys.executable}" "$@"')
+
+    _without_direct_brain("claude")
+    assert line.read_text().split() == ["-m", "scripts.profiles.brain_server"]

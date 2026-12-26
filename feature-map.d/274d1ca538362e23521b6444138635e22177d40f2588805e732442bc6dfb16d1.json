@@ -1,0 +1,14 @@
+{
+  "id": "test-plan-stops-once-nothing-is-left",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3157",
+  "behaviour": "The test planner of a gate spends time only on what can still change its answer. It follows changed names only while a test is left to reuse, looks at each file once in a round and stops as soon as a changed name reaches the top conftest.py, which reruns every test. It compares a changed file only when the record holds a unit of it, and the command runs without garbage collection. The tests that run are the same.",
+  "seam": "scripts.dep_manifest.plan, scripts.dep_manifest.affected_units and scripts.dep_names.readers, run by scripts.ci_test_plan as a command",
+  "tests": [
+    "tests/test_dep_manifest.py::test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_left",
+    "tests/test_dep_manifest.py::test_a_changed_file_the_record_holds_no_unit_of_is_not_compared",
+    "tests/test_dep_names.py::test_a_changed_name_the_top_conftest_uses_reruns_every_test_and_is_followed_no_further",
+    "tests/test_dep_names.py::test_a_file_that_uses_names_of_two_changed_files_is_looked_at_once_a_round",
+    "tests/test_ci_test_plan.py::test_the_planner_started_as_a_command_runs_without_garbage_collection"
+  ]
+}

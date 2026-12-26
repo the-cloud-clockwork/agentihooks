@@ -1,0 +1,12 @@
+{
+  "id": "gate-takes-list-of-graded-commit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3112",
+  "behaviour": "A dispatched gate takes the list of tests the push of its exact commit kept, when the record's Git tree, Python, packages and collector match its own checkout. With no such record, or when GitHub does not answer, the job lists the tests itself.",
+  "seam": "The step of the collect job in the Tests workflow that reads the dev count record",
+  "tests": [
+    "tests/test_ci_workflow_collect.py::test_a_gate_takes_only_the_list_dev_kept_for_the_very_commit_it_grades",
+    "tests/test_ci_workflow_collect.py::test_a_gate_lists_the_tests_itself_unless_it_took_a_list",
+    "tests/test_ci_workflow_collect.py::test_the_list_dev_keeps_names_the_same_tests_as_the_list_a_gate_makes"
+  ]
+}

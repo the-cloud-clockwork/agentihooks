@@ -1,4 +1,5 @@
 import argparse
+import gc
 import io
 import itertools
 import json
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.jobs
-from scripts import dep_manifest, dep_names
+from scripts import dep_manifest, dep_names, gate_attempt
 from scripts.ci_budget import rate_limit
 from scripts.ci_gate_dispatch import graded_head
 
@@ -119,7 +120,7 @@ def _recorded(run: dict[str, Any], repository: str) -> bool:
         run["event"] in ("push", "workflow_dispatch")
         and run["head_branch"] == "dev"
         and run["status"] == "completed"
-        and run.get("conclusion") != "skipped"
+        and gate_attempt.counts(run)
         and run["path"] == ".github/workflows/test.yml"
         and run["repository"]["full_name"].lower() == repository.lower()
     )
@@ -282,4 +283,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    gc.disable()
     raise SystemExit(main())

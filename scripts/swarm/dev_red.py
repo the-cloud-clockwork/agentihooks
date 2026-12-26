@@ -9,10 +9,10 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
-from scripts import ci_jobs
+from scripts import ci_jobs, gate_attempt
 from scripts.ci_budget import GATE
 from scripts.swarm import github_reads
-from scripts.swarm.ci_speed import FINISHED, WORKFLOW
+from scripts.swarm.ci_speed import WORKFLOW
 from scripts.swarm.store import PREFIX
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 ENDPOINTS = tuple(
     f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status={conclusion}&per_page=20"
-    for conclusion in sorted(FINISHED)
+    for conclusion in sorted(gate_attempt.ANSWERS)
 )
 GRADED_JQ = (
     'head_sha: (((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)'
@@ -68,7 +68,7 @@ def latest(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> dict[str,
             timeout=60,
         ).stdout
         runs += [json.loads(line) for line in output.splitlines()]
-    return max((r for r in runs if r["conclusion"] in FINISHED), key=lambda r: r["id"], default=None)
+    return max(filter(gate_attempt.answered, runs), key=lambda r: r["id"], default=None)
 
 
 def beside(name: str) -> bool:

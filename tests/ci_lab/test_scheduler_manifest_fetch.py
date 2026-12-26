@@ -2,9 +2,10 @@ import io
 import json
 import threading
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import wait
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -18,7 +19,7 @@ from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
-from tests.ci_lab.test_manifests import Clock, Held, finished
+from tests.ci_lab.test_manifests import GATE_RUNS_PATH, WAIT_S, Clock, finished
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     DELIVERY,
@@ -43,6 +44,11 @@ lab = _lab
 staticless = _staticless
 
 
+def _listed(commit: str) -> dict[str, Any]:
+    source = {"id": 1, "head_sha": commit, "head_branch": "dev", "repository_id": 1, "head_repository_id": 1}
+    return {"artifacts": [{"id": 2, "expired": False, "workflow_run": source}]}
+
+
 @pytest.mark.feature("lab-dev-manifest-fetch")
 def test_stored_manifests_fetch_a_newest_commit_stored_nowhere_and_keep_it_by_repository_and_commit(
     tmp_path: Path,
@@ -52,46 +58,89 @@ def test_stored_manifests_fetch_a_newest_commit_stored_nowhere_and_keep_it_by_re
     fetches = Fetches({"newer": packed_file(STORED_MANIFEST, "newer")})
     stored = scheduler.StoredManifests(objects, fetches)
     assert stored(REPO, ["head", "newer", "older"]) == {**STORED_MANIFEST, "commit": "newer"}
-    assert fetches.asked == [(SLUG, "head"), (SLUG, "newer")]
+    assert fetches.asked == [(SLUG, ["head", "newer"])]
     folder = "lab/manifests/the-cloud-clockwork--agentihooks/"
     assert objects.keys("lab/") == [f"{folder}newer.json", f"{folder}older.json"]
     assert objects.read(f"{folder}newer.json") == packed_file(STORED_MANIFEST, "newer")
     assert stored(REPO, ["newer", "older"]) == {**STORED_MANIFEST, "commit": "newer"}
     assert stored(REPO, ["older"]) == {**STORED_MANIFEST, "commit": "older"}
-    assert fetches.asked == [(SLUG, "head"), (SLUG, "newer")]
+    assert fetches.asked == [(SLUG, ["head", "newer"])]
 
 
-@pytest.mark.feature("lab-dev-manifest-fetch")
-def test_stored_manifests_fetch_only_the_newest_commits_of_the_chain(tmp_path: Path) -> None:
-    objects = LocalObjects(tmp_path / "objects")
-    commits = [f"commit-{index}" for index in range(scheduler.MANIFEST_DEPTH + 1)]
-    fetches = Fetches({commits[-1]: packed_file(STORED_MANIFEST, commits[-1])})
-    assert scheduler.StoredManifests(objects, fetches)(REPO, commits) is None
-    assert fetches.asked == [(SLUG, commit) for commit in commits[:-1]]
-    assert objects.keys("lab/") == []
-
-
-@pytest.mark.feature("lab-manifest-search-outlives-absent-answers")
-@pytest.mark.parametrize("pass_s", [60.0, 304.0])
-def test_a_search_whose_nearest_manifest_lies_six_commits_behind_answers_on_its_seventh_call(
-    tmp_path: Path, pass_s: float
+@pytest.mark.feature("lab-manifest-one-search")
+@pytest.mark.parametrize(("pass_s", "kept"), [(60.0, True), (304.0, False)], ids=["kept", "stored"])
+def test_a_base_whose_nearest_manifest_lies_hundreds_of_commits_behind_is_held_for_one_search(
+    tmp_path: Path, pass_s: float, kept: bool
 ) -> None:
     objects = LocalObjects(tmp_path / "objects")
-    commits = [f"commit-{index}" for index in range(7)]
-    objects.write_once(f"{manifest_folder(SLUG)}{commits[-1]}.json", packed_file(STORED_MANIFEST, commits[-1]))
-    held = Held({commit: None for commit in commits[:-1]})
+    commits = [f"commit-{index}" for index in range(300)]
+    file = packed_file(STORED_MANIFEST, commits[-1])
+    if not kept:
+        objects.write_once(f"{manifest_folder(SLUG)}{commits[-1]}.json", file)
+    release = threading.Event()
+    asked: list[tuple[str, list[str]]] = []
+
+    def search(slug: str, ahead: Sequence[str]) -> tuple[str, bytes] | None:
+        asked.append((slug, list(ahead)))
+        release.wait(WAIT_S)
+        return (commits[-1], file) if kept else None
+
     clock = Clock()
-    background = manifests.Background(held, clock=clock)
+    background = manifests.Background(search, clock=clock)
     stored = scheduler.StoredManifests(objects, background)
-    for _ in commits[:-1]:
-        held.release.clear()
-        with pytest.raises(manifests.FetchPending):
+    for _ in range(2):
+        with pytest.raises(manifests.FetchPending, match=f"^{SLUG} manifest of commit-0 is still fetching$"):
             stored(REPO, commits)
-        held.release.set()
-        finished(background.fetches)
-        clock.now += pass_s
-    assert stored(REPO, commits) == {**STORED_MANIFEST, "commit": commits[-1]}
-    assert held.asked == [(SLUG, commit) for commit in commits[:-1]]
+    release.set()
+    finished(background.fetches)
+    clock.now += pass_s
+    for _ in range(2):
+        assert stored(REPO, commits) == {**STORED_MANIFEST, "commit": commits[-1]}
+    assert asked == [(SLUG, commits if kept else commits[:-1])]
+    assert objects.keys("lab/") == [f"{manifest_folder(SLUG)}{commits[-1]}.json"]
+
+
+@pytest.mark.feature("lab-manifest-one-search")
+@pytest.mark.parametrize("error", [manifests.FetchRefused("refused"), manifests.FetchUnanswered("unanswered")])
+def test_a_search_github_does_not_answer_leaves_the_nearest_stored_manifest(
+    tmp_path: Path, error: manifests.FetchRefused
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}older.json", packed_file(STORED_MANIFEST, "older"))
+    stored = scheduler.StoredManifests(objects, Mock(side_effect=error))
+    assert stored(REPO, ["head", "older"]) == {**STORED_MANIFEST, "commit": "older"}
+    with pytest.raises(type(error), match=f"^{error}$"):
+        stored(REPO, ["head"])
+
+
+@pytest.mark.feature("lab-manifest-one-search")
+def test_a_found_manifest_gives_way_to_a_nearer_one_stored_since(tmp_path: Path) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    search = Mock(return_value=("older", packed_file(STORED_MANIFEST, "older")))
+    stored = scheduler.StoredManifests(objects, search)
+    assert stored(REPO, ["head", "newer", "older"]) == {**STORED_MANIFEST, "commit": "older"}
+    objects.write_once(f"{manifest_folder(SLUG)}newer.json", packed_file(STORED_MANIFEST, "newer"))
+    assert stored(REPO, ["head", "newer", "older"]) == {**STORED_MANIFEST, "commit": "newer"}
+
+
+@pytest.mark.feature("lab-manifest-one-search")
+@pytest.mark.parametrize("walks", [False, True])
+def test_the_registered_check_fails_once_the_lab_asks_one_commit_per_pass(
+    monkeypatch: pytest.MonkeyPatch, walks: bool
+) -> None:
+    from scripts.feature_checks import lab_manifest_search
+    from scripts.swarm import fresh_proof
+
+    searched = manifests.Background.__call__
+
+    def walk(background: manifests.Background, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        found = (searched(background, slug, [commit]) for commit in commits)
+        return next((answer for answer in found if answer is not None), None)
+
+    if walks:
+        monkeypatch.setattr(manifests.Background, "__call__", walk)
+    assert fresh_proof.CHECKS["lab-manifest-one-search"] is lab_manifest_search.held_once
+    assert lab_manifest_search.held_once() is not walks
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")
@@ -112,7 +161,8 @@ def test_a_head_that_needs_test_units_expands_on_the_manifest_stored_from_its_ba
     assert [batch.members for batch in found.gates["unit"]] == [(FIRST_TEST,)]
     assert found.manifest == suite.base
     slug = str(suite.repo).removeprefix("/")
-    assert fetches.asked == [(slug, suite.base)]
+    chain = _git(suite.repo, "rev-list", "--first-parent", suite.base).split()
+    assert fetches.asked == [(slug, chain)]
     assert objects.read(f"{manifest_folder(slug)}{suite.base}.json") == packed_file(STORED_MANIFEST, suite.base)
 
 
@@ -129,15 +179,15 @@ def test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_
     get = Mock(
         side_effect=[
             requests.ReadTimeout("read timed out"),
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1, "event": "workflow_dispatch"}]})),
-            Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": []})),
+            Mock(status_code=200, json=Mock(return_value=_listed(suite.base))),
             Mock(status_code=200, content=archive.getvalue()),
         ]
     )
     monkeypatch.setattr(requests, "get", get)
     run = lab({}, quiet_ms=30_000)
     token = Mock(get_token=Mock(return_value="fixture"))
-    stored = scheduler.StoredManifests(run.lab.objects, Fetcher(lambda repo: Actions(repo, token)))
+    stored = scheduler.StoredManifests(run.lab.objects, Fetcher(lambda repo: Actions(repo, token)).nearest)
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     toolchain = Toolchain("3.12", {}, "", "", "image", {})
@@ -146,7 +196,7 @@ def test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_
     event = HeadEvent("push", suite.remote, suite.head, suite.base, ACTOR, "pushed")
     run.lab.inbox.pending.append(scheduler.Head(event, "dev"))
     assert run.tick(1000) == [f"received {suite.head} on dev"]
-    runs = f"actions/workflows/test.yml/runs?branch=dev&head_sha={suite.base}"
+    runs = GATE_RUNS_PATH
     assert run.tick(31_000) == [f"holding {suite.head}: GET {runs} failed: read timed out"]
     assert run.tick(60_999) == []
     assert get.call_count == 1
@@ -170,8 +220,8 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
         written.writestr("packed.json", packed)
     get = Mock(
         side_effect=[
-            Mock(status_code=200, json=Mock(return_value={"workflow_runs": [{"id": 1, "event": "workflow_dispatch"}]})),
-            Mock(status_code=200, json=Mock(return_value={"artifacts": [{"id": 2, "expired": False}]})),
+            Mock(status_code=200, json=Mock(return_value={"workflow_runs": []})),
+            Mock(status_code=200, json=Mock(return_value=_listed(suite.base))),
             Mock(status_code=200, content=archive.getvalue()),
         ]
     )
@@ -196,7 +246,7 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
     monkeypatch.setattr(requests, "post", mint)
     run = lab({}, quiet_ms=30_000)
     token = github_app.GitHubAppAuth("github.com/example/repo", permissions={"actions": "read"})
-    stored = scheduler.StoredManifests(run.lab.objects, Fetcher(lambda repo: Actions(repo, token)))
+    stored = scheduler.StoredManifests(run.lab.objects, Fetcher(lambda repo: Actions(repo, token)).nearest)
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     toolchain = Toolchain("3.12", {}, "", "", "image", {})
@@ -206,7 +256,7 @@ def test_manifest_token_mint_failures_hold_only_transient_heads_and_grade_after_
     run.lab.inbox.pending.append(scheduler.Head(event, "dev"))
     assert run.tick(1000) == [f"received {suite.head} on dev"]
     original = {name: json.loads(raw) for name, raw in run.lab.client.hgetall(scheduler.WAITING).items()}
-    runs = f"actions/workflows/test.yml/runs?branch=dev&head_sha={suite.base}"
+    runs = GATE_RUNS_PATH
     refusal = f"GitHub App cannot supply scoped actions read credentials: GitHub answered {status}"
     failure = "failed: mint timed out" if status is None else f"token mint failed: {refusal}"
     verb = "holding" if held else "cannot expand"
@@ -246,11 +296,11 @@ def test_a_pass_reaps_leases_and_advances_grades_while_a_manifest_fetch_github_n
     suite = _suite(tmp_path, DELIVERY["lab"])
     answered = threading.Event()
 
-    def never_answers(fetcher: Fetcher, slug: str, commit: str) -> bytes | None:
+    def never_answers(fetcher: Fetcher, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
         answered.wait(2 * manifests.TIMEOUT)
-        return packed_file(STORED_MANIFEST, commit)
+        return commits[0], packed_file(STORED_MANIFEST, commits[0])
 
-    monkeypatch.setattr(Fetcher, "__call__", never_answers)
+    monkeypatch.setattr(Fetcher, "nearest", never_answers)
     lost, done = unit(1), unit(2)
     run = lab({HEAD_A: plan({"lint": (lost,)}), HEAD_B: plan({"lint": (done,)})})
     run.push(HEAD_A, lane="lost")

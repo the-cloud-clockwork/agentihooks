@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -48,6 +49,15 @@ class KillMemory:
         record = self._record(self._cost_path(mutant, tests))
         return record["seconds"] if record and record["tests"] == sorted(tests) else None
 
+    def spent(self, since: float) -> dict[str, float]:
+        """Return the seconds each mutant's tests ran, from the records written since the given time only."""
+        found: dict[str, float] = {}
+        for path in self.folder.glob("*.cost"):
+            record = self._record(path) if path.stat().st_mtime >= since else None
+            if record and "mutant" in record:
+                found[record["mutant"]] = max(found.get(record["mutant"], 0.0), record["seconds"])
+        return found
+
     def _split_path(self, function: str) -> Path:
         return self.folder / (hashlib.sha256(function.encode()).hexdigest() + ".split")
 
@@ -88,7 +98,7 @@ class KillMemory:
         return ordered
 
     def wrap(self, execute_pytest: Callable[..., int]) -> Callable[..., int]:
-        def execute_remembering_kills(runner, params, **kwargs):
+        def execute_remembering_kills(runner: object, params: list[str], **kwargs: Any) -> int:
             mutant = self.mutant
             if mutant is not None:
                 kwargs["plugins"] = [*kwargs.get("plugins", []), self]
@@ -99,7 +109,7 @@ class KillMemory:
                 self.folder.mkdir(parents=True, exist_ok=True)
                 path = self._cost_path(mutant, self.rank)
                 partial = path.with_name(f"{path.name}.{os.getpid()}")
-                partial.write_text(json.dumps({"tests": sorted(self.rank), "seconds": seconds}))
+                partial.write_text(json.dumps({"mutant": mutant, "tests": sorted(self.rank), "seconds": seconds}))
                 partial.replace(path)
             return status
 

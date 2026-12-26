@@ -2,9 +2,10 @@
 
 One agent branch's units took about 70 seconds on the only pass thread, and release gates waited behind them.
 `Builds` prepares them on a thread of its own, one head at a time, while the pass holds the head. The work itself runs in
-two child processes, one after the other: `python -m scripts.ci_lab.mutation_build mutants ROOT` parses the packed
-dependency manifest and names the mutant units, and `... stats ROOT` computes the stats keys, both asked in JSON on
-standard input. So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
+child processes, one after the other: `python -m scripts.ci_lab.mutation_build changed ROOT SINCE HEAD` tells whether
+there is anything to mutate, before any manifest is searched, `... mutants ROOT` parses the packed dependency manifest
+and names the mutant units, and `... stats ROOT WALKS` computes the stats keys, the last two asked in JSON on standard
+input. So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
 """
 
 import io
@@ -17,6 +18,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -27,6 +29,7 @@ from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
 from scripts.ci_lab.units import Unit
+from scripts.ci_test_helpers import is_test_file
 
 __all__ = [
     "KEPT_S",
@@ -38,7 +41,9 @@ __all__ = [
     "contents",
     "in_place",
     "kept",
+    "may_mutate",
     "mutants",
+    "mutates_apart",
     "placeless",
     "spent",
     "units",
@@ -46,7 +51,7 @@ __all__ = [
 ]
 
 KEPT_S = 300.0
-STATS, MUTANTS = "stats", "mutants"
+STATS, MUTANTS, CHANGED = "stats", "mutants", "changed"
 
 Gates = dict[str, list[Unit]]
 Stats = Callable[[Path, Sequence[str], Sequence[str]], tuple[Unit, ...]]
@@ -80,11 +85,14 @@ def spent(error: Exception, began: float) -> str:
     return f", {time.monotonic() - began:.1f} s of this pass" if isinstance(error, Preparing) else ""
 
 
-def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
-    """Return the stats units of the test files, computed in this process."""
+def in_place(root: Path, files: Sequence[str], options: Sequence[str], walks: Path | None = None) -> tuple[Unit, ...]:
+    """Return the stats units of the test files, computed in this process, with the walk over every module kept in
+    walks when it names a folder, made when it is missing."""
     from scripts.ci_lab import expand_mutation
 
-    return expand_mutation.stats_units(root, files, options)
+    if walks is not None:
+        walks.mkdir(parents=True, exist_ok=True)
+    return expand_mutation.stats_units(root, files, options, walks)
 
 
 def _child(argv: Sequence[str], given: bytes) -> Any:
@@ -98,10 +106,31 @@ def _child(argv: Sequence[str], given: bytes) -> Any:
     return json.loads(done.stdout)
 
 
-def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
+def apart(root: Path, files: Sequence[str], options: Sequence[str], walks: Path | None = None) -> tuple[Unit, ...]:
     """Return the same stats units, computed in a child process; a child that fails raises CalledProcessError."""
-    rows = _child([STATS, str(root)], json.dumps({"files": list(files), "options": list(options)}).encode())
+    folder = [] if walks is None else [str(walks)]
+    rows = _child([STATS, str(root), *folder], json.dumps({"files": list(files), "options": list(options)}).encode())
     return tuple(Unit(kind, key, tuple(members)) for kind, key, members in rows)
+
+
+def may_mutate(store: Path, since: str, reading: str) -> bool:
+    """Whether the commit reading changes a Python file the mutation may read against since, its ancestor, told from
+    the file names alone: any but a test module or conftest under tests. A change git cannot list counts as one."""
+    argv = ["git", "-C", str(store), "diff", "--name-only", "--no-renames", "-z", since, reading]
+    done = subprocess.run(argv, capture_output=True, text=True)
+    names = done.stdout.split("\0")
+    return done.returncode != 0 or any(
+        name.endswith(".py") and not (name.startswith("tests/") and is_test_file(name)) for name in names
+    )
+
+
+def mutates_apart(root: Path, since: str, reading: str) -> bool:
+    """Whether the commit checked out at root changes a function mutants come from against since, asked of a child
+    process. A question the child cannot answer counts as one."""
+    try:
+        return _child([CHANGED, str(root), since, reading], b"")
+    except subprocess.CalledProcessError:
+        return True
 
 
 def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
@@ -202,13 +231,21 @@ class Builds:
     """The mutation units of the heads being started: prepared in place while the caller waits, with nothing kept, or,
     with `beside`, one head at a time on one thread, the most urgent class first and the first asked first within a
     class. A head's build is then begun once, with the merge its request named, and its units answer every call until
-    the head drops them. A build no pass asked for in `kept_s`, as after a newer head took the lane, is forgotten: one
-    not begun never runs."""
+    the head drops them. The builds keep their walks over every module in `walks` when it names a folder, so the next
+    build parses only the files that changed. A build no pass asked for in `kept_s`, as after a newer head took the
+    lane, is forgotten: one not begun never runs."""
 
     def __init__(
-        self, beside: bool = False, clock: Callable[[], float] = time.monotonic, kept_s: float = KEPT_S
+        self,
+        beside: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+        kept_s: float = KEPT_S,
+        walks: Path | None = None,
     ) -> None:
         self.beside = beside
+        self.walks = walks
+        self.in_place: Stats = partial(in_place, walks=walks)
+        self.apart: Stats = partial(apart, walks=walks)
         self.clock = clock
         self.kept_s = kept_s
         self.pool = ThreadPoolExecutor(1)
@@ -242,7 +279,7 @@ class Builds:
     def prepare(self, request: GradeRequest, build: Callable[[Stats], Gates]) -> Gates:
         """Return the units build makes in place with the stats source it is given, or queue it and raise Preparing."""
         if not self.beside:
-            return build(in_place)
+            return build(self.in_place)
         with self.lock:
             self.builds[_key(request)] = _Build(request, build, next(self.order), self.clock())
         self.pool.submit(self._next)
@@ -262,7 +299,7 @@ class Builds:
             chosen = min(waiting, key=lambda each: (each.request.tier, each.order))
             chosen.begun = True
         try:
-            chosen.future.set_result(chosen.build(apart))
+            chosen.future.set_result(chosen.build(self.apart))
         except Exception as error:
             chosen.future.set_exception(error)
 
@@ -273,12 +310,19 @@ def _rows(found: Sequence[Unit]) -> list[Any]:
 
 def main(argv: Sequence[str], given: BinaryIO) -> int:
     """Print as JSON what the work argv names finds under the root it names: the stats units of the test files given
-    as JSON, as rows of kind, key and members, or, for the packed manifest given and the question in the file argv
-    names, the traced test files and the rows of the mutant units."""
+    as JSON, as rows of kind, key and members, whether the second of the two commits argv names changes a function
+    mutants come from against the first, or, for the packed manifest given and the question in the file argv names, the
+    traced test files and the rows of the mutant units."""
     work, root = argv[0], Path(argv[1])
+    if work == CHANGED:
+        from scripts.ci_lab import expand_mutation
+
+        print(json.dumps(expand_mutation.mutates(root, argv[2], argv[3])))
+        return 0
     if work == STATS:
         listed = json.load(given)
-        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"]))))
+        walks = Path(argv[2]) if len(argv) > 2 else None
+        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"], walks))))
         return 0
     wanted = json.loads(Path(argv[2]).read_text())
     manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])

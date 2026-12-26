@@ -27,7 +27,7 @@ RENDERED = {
 }
 PRODUCERS = {
     "mutation-replay.yml/plan": ("shards",),
-    "proofs.yml/tests-plan": ("matrix", "paths"),
+    "proofs.yml/tests-plan": ("authoritative", "matrix", "paths"),
     "test.yml/reuse": ("reused", "run", "attempt", "grader"),
     "test.yml/kind-due": ("due",),
     "test.yml/lab-authority": ("authoritative",),

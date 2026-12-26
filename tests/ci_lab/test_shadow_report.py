@@ -611,6 +611,34 @@ def test_only_gate_runs_are_told_apart_by_the_commit_their_title_names(event: st
     assert list(shadow_report.heads_of(lambda _: {"workflow_runs": runs}, REPOSITORY, event)) == heads
 
 
+@pytest.mark.feature("lab-reads-graded-commit")
+@pytest.mark.parametrize(
+    ("graded", "code", "read"),
+    [(True, 0, f"source {HEAD} actions run 91 attempt 2 lab check 2 grade g\n"), (False, 1, "heads 0 of 1\n")],
+    ids=["green-second-attempt", "only-the-skipped-attempt"],
+)
+def test_a_gate_run_that_ended_skipped_is_not_finished_and_hides_no_graded_run(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], graded: bool, code: int, read: str
+) -> None:
+    monkeypatch.setattr(shadow, "static_jobs", lint_is_static)
+    title = f"Tests of {HEAD} since {OTHER}"
+    window = gate_window(title, OTHER, started_on=THIRD)
+    (listing,) = [found for found in window.values() if "workflow_runs" in found]
+    reserved = {"head_sha": THIRD, "id": 92, "run_attempt": 1, "display_title": title, "conclusion": "skipped"}
+    finished = [{**run, "conclusion": "success"} for run in listing["workflow_runs"]]
+    listing["workflow_runs"] = [reserved, *(finished if graded else [])]
+    argv = ["--gate", "lint", "--heads", "1", "--app", APP, "--event", "workflow_dispatch"]
+    assert shadow_report.main(argv, {"GITHUB_REPOSITORY": REPOSITORY}, window.__getitem__) == code
+    assert read in capsys.readouterr().out
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_a_skipped_run_of_another_event_still_names_its_head(event: str) -> None:
+    runs = [{"head_sha": HEAD, "conclusion": "skipped"}]
+    assert list(shadow_report.heads_of(lambda _: {"workflow_runs": runs}, REPOSITORY, event)) == [HEAD]
+
+
 @pytest.mark.feature("lab-shadow-acceptance-report")
 def test_a_paged_list_stops_at_a_short_page_or_after_ten_pages() -> None:
     asked: list[str] = []

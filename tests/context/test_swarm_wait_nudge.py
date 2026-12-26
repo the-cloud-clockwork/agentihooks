@@ -684,38 +684,52 @@ def gate_log(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> An
 
 
 SEATS = ["expert@abc123-0001", "slave@abc123-0002"]
+WATCH_REFUSAL = (
+    "Independent GitHub watches spend the shared GitHub hourly quota. "
+    "Use agentihooks swarm rig wait --on checks <pr url> or <run url>. "
+    "The swarm tick resolves these waits centrally."
+)
+LOOP_REFUSAL = (
+    "A loop over GitHub check status polls what the swarm already waits on. "
+    "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
+    "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+    "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+)
+RUN_LIST_REFUSAL = (
+    "A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the run it "
+    "starts; after a push, read the link with a single gh run list. Then run agentihooks swarm rig wait --on checks "
+    "<run url> and end the turn; the swarm ends the wait when the run finishes and tells you through the inbox."
+)
 SEAT_WAITS = [
-    ("gh run watch 123", "Independent GitHub watches spend the shared GitHub hourly quota."),
-    ("gh pr checks 456 --watch", "Independent GitHub watches spend the shared GitHub hourly quota."),
-    (CHECK_LOOPS[0][1], "A loop over GitHub check status polls what the swarm already waits on."),
-    (COUNTED_LOOPS[0], "A loop over GitHub check status polls what the swarm already waits on."),
-    ("for i in 1 2 3; do gh run list --branch b --json status; sleep 30; done", "A loop that lists runs asks GitHub"),
+    ("gh run watch 123", WATCH_REFUSAL),
+    ("gh pr checks 456 --watch", WATCH_REFUSAL),
+    (CHECK_LOOPS[0][1], LOOP_REFUSAL),
+    (COUNTED_LOOPS[0], LOOP_REFUSAL),
+    (RUN_LIST_LOOPS[0], RUN_LIST_REFUSAL),
 ]
 
 
-@pytest.mark.feature("seat-github-wait-logged")
-@pytest.mark.parametrize(("command", "reason"), SEAT_WAITS)
+@pytest.mark.feature("seat-github-wait-refused")
+@pytest.mark.parametrize(("command", "refusal"), SEAT_WAITS)
 @pytest.mark.parametrize("name", SEATS)
 @pytest.mark.parametrize("caller", [{}, {"agent_id": "a1", "agent_type": "general-purpose"}])
 @pytest.mark.parametrize("tool", ["Bash", "Monitor"])
-def test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_and_keep_it(
-    gate_log: Any,
+def test_an_expert_or_slave_and_its_sub_agent_are_refused_a_github_wait_and_told_the_swarm_wait(
+    worker: Any,
     monkeypatch: pytest.MonkeyPatch,
     command: str,
-    reason: str,
+    refusal: str,
     name: str,
     caller: dict[str, str],
     tool: str,
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}, **caller})
-    [row] = log.recent("rig")
-    assert (row["gate"], row["kind"], row["agent"], row["tool"]) == ("seat-github-wait", "observe", name, tool)
-    assert row["reason"].startswith(reason)
-    assert "agentihooks swarm rig wait --on checks <" in row["reason"]
+    with pytest.raises(hook_manager.BlockAction) as blocked:
+        nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}, **caller})
+    assert str(blocked.value) == refusal
 
 
-@pytest.mark.feature("seat-github-wait-logged")
+@pytest.mark.feature("seat-github-wait-refused")
 @pytest.mark.parametrize("name", SEATS)
 @pytest.mark.parametrize(
     "command",
@@ -726,9 +740,10 @@ def test_an_expert_or_slave_and_its_sub_agent_leave_one_row_for_a_github_wait_an
         "for r in 7 8; do gh run view $r --json status; sleep 2; done",
         "while true; do gh run view 1 --log-failed; sleep 60; done",
         "until pgrep build; do sleep 5; done",
+        "agentihooks swarm rig wait --on checks https://github.com/o/r/actions/runs/123",
     ],
 )
-def test_an_expert_or_slave_leaves_no_row_for_a_single_read_or_another_loop(
+def test_an_expert_or_slave_keeps_a_single_read_another_loop_and_the_swarm_wait(
     gate_log: Any, monkeypatch: pytest.MonkeyPatch, name: str, command: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
@@ -736,12 +751,12 @@ def test_an_expert_or_slave_leaves_no_row_for_a_single_read_or_another_loop(
     assert log.recent("rig") == []
 
 
-@pytest.mark.feature("seat-github-wait-logged")
+@pytest.mark.feature("seat-github-wait-refused")
 @pytest.mark.parametrize("command", [command for command, _ in SEAT_WAITS])
 @pytest.mark.parametrize(
     ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
 )
-def test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_github_wait(
+def test_a_master_and_a_session_outside_the_swarm_keep_a_github_wait(
     gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
 ) -> None:
     monkeypatch.setenv(key, value)
@@ -749,17 +764,22 @@ def test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_github_wait
     assert log.recent("rig") == []
 
 
-@pytest.mark.feature("seat-github-wait-logged")
-def test_a_gate_log_that_cannot_be_written_never_stops_the_wait_of_an_expert(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.feature("seat-github-wait-refused")
+def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_seats_and_leaves_masters(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def full(*args: Any) -> None:
-        raise OSError("disk full")
+    from scripts.feature_checks import counted_loops
+    from scripts.swarm import fresh_proof
 
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", SEATS[0])
-    monkeypatch.setattr(log, "append", full)
-    nudge.check_github_watch(_bash("gh run watch 123"))
-    assert "GitHub wait of a seat not logged: disk full" in capsys.readouterr().err
+    def refuse(payload: dict[str, Any]) -> None:
+        raise hook_manager.BlockAction("refused")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@abc123-0001")
+    assert fresh_proof.CHECKS["seat-github-wait-refused"]() is True
+    monkeypatch.setattr(nudge, "check_github_watch", refuse)
+    assert counted_loops.seats_refused() is False
+    monkeypatch.setattr(nudge, "check_github_watch", lambda payload: None)
+    assert counted_loops.seats_refused() is False
 
 
 @pytest.mark.feature("waited-run-read-told")

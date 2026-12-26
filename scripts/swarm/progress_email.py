@@ -18,6 +18,7 @@ from typing import Any, TypedDict, cast
 
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import AtomicStateStore
+from scripts.scheduler.model import next_due
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import RedisStore
 
@@ -25,6 +26,7 @@ BUCKET = "progress-email"
 DOC_BUCKET = "progress-email-doc"
 FOLDER = ".swarm-progress-notification-email"
 LOCK_S = 15 * 60
+EMAIL_CHECK, CHECK_EVERY_S = "13,43 * * * *", 30 * 60
 WRITE_TRIES = 16
 
 
@@ -92,7 +94,8 @@ def change[T](store: RedisStore, repo: str, home: Path, edit: Callable[[Record],
 
 
 def due_at(record: Record) -> float | None:
-    """When the next email is due, None while the email is off or has no cadence."""
+    """When the next email is due, None while the email is off or has no cadence. It counts from the check that sent the
+    last one, the last at or before that send, so the time a send takes never moves the next email to a later check."""
     try:
         every = float(record["state"]["cadence_hours"]) * 3600
     except (KeyError, TypeError, ValueError):
@@ -100,9 +103,16 @@ def due_at(record: Record) -> float | None:
     if record["state"].get("enabled") is not True:
         return None
     try:
-        return datetime.fromisoformat(record["history"]["last_sent"]).timestamp() + every
+        last = datetime.fromisoformat(record["history"]["last_sent"]).timestamp()
     except (KeyError, TypeError, ValueError):
         return record["set_at"]
+    return next_due(EMAIL_CHECK, "UTC", last - CHECK_EVERY_S) + every
+
+
+def check_at(record: Record) -> float | None:
+    """When the check runs that sends the next email, the first at or after its due time."""
+    due = due_at(record)
+    return None if due is None else next_due(EMAIL_CHECK, "UTC", due - 0.001)
 
 
 def due(record: Record, now: float) -> bool:

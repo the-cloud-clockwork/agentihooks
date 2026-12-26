@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED = {
     "swarm": "ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev",
-    "nats": "mirror.gcr.io/library/nats:2.15.1-alpine",
+    "nats": "mirror.gcr.io/library/nats:2.15.4-alpine",
     "nginx": "mirror.gcr.io/library/nginx:1.27-alpine",
 }
 
@@ -99,6 +99,6 @@ fi
         pulls = [call for call in calls if " pull " in f" {call} "]
         assert len(pulls) == 3
         assert all("@sha256:runtime" in call for call in pulls)
-        assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
+        assert any("nats:2.15.4-alpine@sha256:runtime" in call for call in pulls)
         assert any("nginx:1.27-alpine@sha256:runtime" in call for call in pulls)
         assert any("agentihooks-swarm:dev@sha256:runtime" in call for call in pulls)

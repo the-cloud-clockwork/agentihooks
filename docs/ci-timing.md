@@ -940,14 +940,11 @@ the timer retracts only ids missing from the current window's groups.
 
 To see the groups the timer holds and their windows, read the record, a JSON
 string under `<prefix>:swarm:<doctor>:ci-speed`, where the prefix is
-`AGENTIHOOKS_SWARM_KEY_PREFIX` or `agentihooks`. The command needs `jq`; the
-Redis URL defaults to the one the swarm store uses when
-`AGENTIHOOKS_SWARM_REDIS_URL` is unset:
+`AGENTIHOOKS_SWARM_KEY_PREFIX` or `agentihooks`. The command needs `jq`:
 
 ```bash
 doctor=rig-grade-swarm-doctor
-redis-cli -u "${AGENTIHOOKS_SWARM_REDIS_URL:-redis://127.0.0.1:6379/0}" --raw \
-  GET "${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm:$doctor:ci-speed" \
+agentihooks swarm-key "${AGENTIHOOKS_SWARM_KEY_PREFIX:-agentihooks}:swarm:$doctor:ci-speed" \
   | jq '.groups | to_entries[] | {id: .key, window: .value.window, runs: [.value.members[].run]}'
 ```
 
@@ -2061,6 +2058,9 @@ The Tests workflow may drop its push to `dev` and nothing else from its events.
 It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
 and a dispatch on any other branch stays on a hosted lane.
+The grader also admits every gate block with `hosted-lane` renamed to
+`tests-dispatch-lane`, so a dispatch on a branch can wait in three lanes of its
+own. The Tests workflow may take that form once a release carries the grader.
 
 To diagnose the branch grade, inspect its push run:
 
@@ -2103,7 +2103,7 @@ For browser tests, add `-f browser=true` to install Chromium before pytest. Miss
 
 ### Why the trust check has its own job
 
-Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once for its plan, once for each leg and once for its verdict. The test legs of a push to `dev` do not call it: they share the admission of their selection, as `docs/reference/promotion.md` describes. The two jobs stay apart by design, because one job cannot keep these properties:
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof calls it once: for its only leg when it asks for one path, which needs no plan, and for its plan when it asks for several. The legs of a plan and the verdict do not call it: they share that one admission, which returns `authoritative` only from one of our own machines. A refused proof is red, runs no test, and no leg and no verdict starts after it. Each start of a leg or a verdict still compares who started it with the trusted logins before it takes a home machine. The test legs of a push to `dev` share the admission of their selection the same way, as `docs/reference/promotion.md` describes. The two jobs stay apart by design, because one job cannot keep these properties:
 
 | Property | Where it is held |
 |---|---|
@@ -2112,7 +2112,7 @@ Every call of the protected executor runs two jobs: `admission`, then the job th
 | The App key of the check stays out of the job that runs the code of a proof. A job holds a secret only after `admission`. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
 | A refused caller of `tests-docker` never reaches the pool whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
 
-Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
+Measured before the legs and the verdict shared the admission of the plan, on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
 
 | Median | Plan | Leg | Verdict |
 |---|---|---|---|
@@ -2120,7 +2120,7 @@ Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to
 | Work of `admission` | 11 | 11 | 10 |
 | Wait for the runner of the work | 8 | 121 | 7 |
 
-The checks of the three stages cost such a proof a median of 64.5 seconds, waits included, and 78 at most. The longest wait for a check was 29 seconds, the longest wait of a leg for a batch runner 277.
+The checks of the three stages then cost such a proof a median of 64.5 seconds, waits included, and 78 at most. The longest wait for a check was 29 seconds, the longest wait of a leg for a batch runner 277.
 
 ### Type gate on a branch
 
@@ -2137,7 +2137,7 @@ Two more jobs of the same run refuse what only the full gate would refuse later,
 | Job | What it refuses |
 |---|---|
 | `branch-dead-code` | Files under `hooks/` and `scripts/` with more unused names than the merge base with dev, by `scripts/dead_code.py`. It lists every unused name of such a file. |
-| `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore` are not scanned, except that a changed Python file under `tests/` is held to the outage rules for tests, the same list the full gate runs over every test file. |
+| `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore` are not scanned, except that a changed Python file under `tests/` is held to the outage rules for tests, the same list the full gate runs over every test file, and to its rule on test waits under ten seconds. |
 
 Each finding is an error with its file, line and rule, and a line in the run summary. GitHub shows ten errors of a step, the summary shows all. A finding fails the job in its last step, `Hold the landing on a new finding`, and turns the run red. A finding that dev already holds does not count, and a line the full gate accepts by its `nosemgrep` mark is accepted here.
 
@@ -2326,9 +2326,11 @@ The partial clone stays: a full blob checkout took longer and stored more than t
 
 Since 24 December 2026 `lint`, `docs`, `test-count`, `type-gate`, `coverage-baseline`, `coverage-ratchet`, `dep-manifest` and `lint-actions` use the same two steps, and the `scan`, `gates` and `charts` jobs of `semgrep.yml` fetch with the same filter and low speed limit in one step. Before that they fetched every old file content too. In run [51659537832](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51659537832) that took `docs` 572 seconds and `test-count` 733, and `lint` and `semgrep / gates` reached their job limits of 10 and 9 minutes before grading anything. In run [51664836275](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51664836275) `type-gate` spent about 9 of its 15 minutes there and was cut off. The base and grader trees come from `git worktree add`, which fetches the contents it misses in one request. `select` keeps its full checkout: a full gate skips it, since only pull requests and queue groups run it. `reuse` has a checkout of its own, described below.
 
-Since 26 December 2026 `split` takes one commit and only the folders its steps read, in the same two steps: no step of it reads history, and the full checkout took 43 to 154 seconds in six gates of 25 December. It starts beside `select` and waits for the step that republishes the stored test times, where it used to start after the whole job. The test planner in `collect` asks by file name whether a global input changed before it downloads the record of the earlier run: in seven of seven dev gates read that day it took 90 to 160 seconds and then reused no test for that reason.
+Since 26 December 2026 `split` takes one commit and only the folders its steps read, in the same two steps: no step of it reads history, and the full checkout took 43 to 154 seconds in six gates of 25 December. It starts beside `select` and waits for the step that republishes the stored test times, where it used to start after the whole job. The test planner in `collect` asks by file name whether a global input changed before it downloads the record of the earlier run: in seven of seven dev gates read that day it took 90 to 160 seconds and then reused no test for that reason. A changed `conftest.py` or dependency recorder file reruns every test too and ends the plan at the same point: in the gates [51912695047](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51912695047) and [51913407811](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51913407811) the plan ended 143 and 86 seconds after the test list for such a change. When no name decides, the planner reads the record and follows the changed names only while a test is left to reuse. On the record of run [51903593595](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51903593595), matching 256 changed files took 9 seconds of processor time instead of 30 and following their names 31 instead of 61, or 16 when a name reaches `tests/conftest.py`, where it stops.
 
 Since 26 December 2026 `collect` has the two steps of its own, and on a dev gate their `fetch-depth` takes the whole history of the graded commit and no other branch or tag. The job reads three things from git: the graded commit, its merge base with the promoted revision the gate names, and the difference to the commit of an earlier dev run whose test record it reuses. It reads no tag, since the install is given its version. A commit of `dev` newer than the graded one is fetched on demand. Before, the job fetched about 4500 branches and 1650 tags, and its checkout took 113, 39 and 90 seconds in the gates [51836950795](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51836950795), [51858902905](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51858902905) and [51865579552](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51865579552), and 9 to 14 seconds in three gates after the runner image began to carry a copy of the repository. Every other start keeps depth 0, since its base may be the name `origin/dev`.
+
+Since 26 December 2026 `collect` takes the list of tests from the [record the push of the same commit kept](reference/test-count-floor.md#the-list-of-a-gate) and lists them itself only without one. Of 17 dev gates that listed tests on 25 and 26 December, 15 had the record of their commit before they began, and its tests and their order were the same in all 15. In those 15 listing took 53 to 100 seconds, and it was what the unit legs waited for in two: 92 seconds in run [51886547871](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51886547871) and 42 in run [51881065444](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51881065444). In the others the test planner of the same job or the stored test times of `select` came later than the list.
 
 Since 25 December 2026 the `sonar` analysis of a dev gate fetches the whole history of the graded commit and no other branch or tag. It keeps every file content, because Sonar's blame cannot load a missing one on demand. A positive `fetch-depth` is what leaves the other branches out: with 0, `actions/checkout` fetches them all, 3941 branches and 1652 tags in run [51728345820](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51728345820). Fetched from a workstation that was 172 MB, against 124 MB for the graded commit alone. Every other event keeps depth 0, since Sonar compares it with a base branch.
 
@@ -2357,6 +2359,20 @@ A shard listed with `success` stalled once and recovered; one listed with `failu
 | Both checkouts failed, shard-check reports missing tests | the stall or a GitHub outage persisted past the retry | read both step logs; rerun the failed jobs once GitHub serves fetches again |
 | A checkout step runs for minutes with no abort | the low speed settings were removed from that step | restore the `env` block; `tests/test_ci_workflow.py` fails without it |
 | A checkout fails within seconds on both attempts | the error is not a stall: a bad ref, permissions or a missing commit | read the first error in the step log; a retry does not fix it |
+
+## Stalled downloads on every runner
+
+The runner image of the home runner sets carries the same limit for every job, in its system git settings: `http.lowSpeedLimit` 1000 and `http.lowSpeedTime` 60, set in `k8s/charts/arc-runners/Dockerfile`. Any git download that stays under 1000 bytes a second for 60 seconds ends there, with no `env` block in the step. The `env` blocks described here win over the image and hold the same values. Jobs on GitHub's own machines have only their `env` block.
+
+`actions/checkout` tries a fetch three times but its `git checkout` once. The git script of the image, `checkout-git.sh`, runs that checkout command once more when it fails, so a clone without file contents recovers too.
+
+The reason is run [51843890460](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51843890460) of 25 December 2026: the fetch of `mutation-plan`, with no limit, sat silent for 795 seconds until the server ended it with `curl 92`, and the second try took 59 seconds. In run [51849467763](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849467763) the same fetch with the limit moved slowly for 884 seconds and was not cut.
+
+`tests/ci_checkout_stall_probe.py` runs the installed action with no limit in its environment against a local server that stalls once in the fetch, stalls once in the late file download, or sends 2000 bytes a second for over 75 seconds. On the image without the limit both stalls hung to the probe's 130 second cap, in run [51899533925](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51899533925). On the image with it both were repeated within 55 to 90 seconds and succeeded, and the slow download was not cut, in run [51913508806](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51913508806). It needs a runner:
+
+```bash
+gh workflow run proofs.yml --ref dev -f proof=tests -f tests=tests/ci_checkout_stall_probe.py
+```
 
 ## Protected provenance checkout
 
@@ -2586,7 +2602,7 @@ Runs [39100700634](https://github.com/the-cloud-clockwork/agentihooks/actions/ru
 | `worker_base=rebuilt` with `the worker base inputs changed since <revision>` | a base input changed since the published base was built, or this push's Swarm worker image run has not published yet | none; the run proves the Pod on the base it built. Check that the Swarm worker image run on `dev` published |
 | `worker_base=rebuilt` with a `Worker hive base` warning | the base could not be pulled or read, or its revision could not be fetched or compared | read the warning's reason; pull the base by hand or check that its revision still exists on `origin` |
 | `worker_base=published` but the Pod lacks a base change | a path the base copies is missing from the base inputs | add the path to `base-current.sh` and the test's `INPUTS`; `test_base_inputs_cover_every_base_source_the_wheel_does_not_replace` should fail first |
-| The build step ends right after `worker_base=`, with `localhost:8080 was refused` in `pods.txt` | the throwaway cluster did not start | read `cluster.txt`, the output of the start, and `node.txt`, the log of its node, in the `worker-hive-proof` artifact; keys and tokens in them are hidden |
+| The build step ends with `the log of the cluster start:`, often in the middle of the build, with `localhost:8080 was refused` in `pods.txt` | the throwaway cluster did not start, was deleted and did not start the second time either, so the script stopped the build; or the build failed first, whose error stands above that line | read the log in the step or in `cluster.txt`, the output of both starts, and `node.txt`, the log of the node of the last start, in the `worker-hive-proof` artifact; keys and tokens in them are hidden |
 | `pod did not register a live hive`, `pod did not acquire hive membership` or `scratch order not acknowledged` | the worker Pod started but failed the hive proof; the build choice does not cause this | read `pods.txt`, `failed-worker.txt`, `previous-worker.txt`, `join.txt` and `previous-join.txt` in the `worker-hive-proof` artifact, written when the script fails |
 | `AssertionError` from `File "<stdin>"` right after `kubectl rollout status` of the worker Deployment, with no message | a registration field differs from the expectation: `ui`, `ephemeral`, `excluded`, `max_agents` or a `roles` key | read the values the worker set in `failed-worker.txt` and the Pod environment in `pods.txt`; when the change to `start.sh` or the chart was intended, update the assertion in `kind-proof.sh`, otherwise fix the registration |
 | The `kind` job fails while the `init` Pod runs, and `init.txt` shows `ModuleNotFoundError` | the base lock lacks a package that `pyproject.toml` requires | add it to `docker/swarm-node/requirements.lock` and its checksum to `versions.lock`; see [Python dependencies in the worker image](pillars/hives.md#python-dependencies-in-the-worker-image) |

@@ -1,0 +1,11 @@
+{
+  "id": "operator-setup-no-redis",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-setup-no-redis",
+  "behaviour": "The operator terminal setup completes with no Redis field in OpenBao, also when its environment still holds a Redis address: it reads only the terminal user CA there, writes no Redis file and leaves out of its environment file the address an earlier release placed.",
+  "seam": "scripts.swarm_v2.herdr.operator_setup.setup against an OpenBao that answers from memory",
+  "tests": [
+    "tests/test_swarm_v2_operator_setup.py::test_setup_command_reads_no_redis_field_from_openbao_and_writes_no_redis_file",
+    "tests/test_swarm_v2_operator_setup.py::test_the_live_check_fails_once_the_setup_asks_for_redis_again"
+  ]
+}

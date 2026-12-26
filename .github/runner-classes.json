@@ -49,6 +49,8 @@
   "proofs.yml/mutation-stats-seed": "light",
   "proofs.yml/planner-sandbox": "hosted",
   "proofs.yml/queue-evidence": "light",
+  "proofs.yml/tests": "light",
+  "proofs.yml/tests-leg": "batch",
   "protected-execution-fixture.yml/admission": "hosted",
   "protected-execution-fixture.yml/execute": "hosted",
   "protected-execution-fixture.yml/execute_comparison": "hosted",

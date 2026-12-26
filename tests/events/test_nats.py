@@ -623,7 +623,7 @@ def test_any_other_client_error_is_logged_in_one_line(caplog):
     assert [
         (record.name, record.levelname, record.msg, record.args, record.getMessage(), record.exc_info)
         for record in caplog.records
-        if record.name != "asyncio"
+        if record.name == "scripts.events.nats"
     ] == [("scripts.events.nats", "ERROR", "%s", (error,), "nats: authorization failed", None)]
 
 

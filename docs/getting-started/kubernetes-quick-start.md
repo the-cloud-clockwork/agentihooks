@@ -66,7 +66,7 @@ The server needs JetStream enabled with file storage: it holds the hub's durable
 
 ### Move a release off its Redis
 
-The chart keeps the swarm's keys in NATS records and takes no Redis. A release that still names one is refused, by `helm upgrade` and by Argo CD: through `redis.*`, `hive.join.memberRedisUrl`, `hive.join.redisSecret`, `stateBusCutover.enabled`, an `AGENTIHOOKS_SWARM_STORE` other than `records`, or `REDIS_URL`, `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` in any environment list. Settings that name none, such as `redis.enabled: false`, still render. The render cannot read Secrets, so take those names out of the Secrets that `envFromSecrets` and `secretEnv` load yourself. `helm upgrade` also refuses while the StatefulSet of the Redis an older chart started exists. Argo CD renders without reading the cluster and cannot see that StatefulSet, so do this before you sync.
+The chart keeps the swarm's keys in NATS records and takes no Redis. A release that still names one is refused, by `helm upgrade` and by Argo CD: through `redis.*`, `hive.join.memberRedisUrl`, `hive.join.redisSecret`, `stateBusCutover.enabled`, an `AGENTIHOOKS_SWARM_STORE` other than `records`, or `REDIS_URL`, `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` in any environment list. Settings that name none, such as `redis.enabled: false`, still render. The render cannot read Secrets, so take those names out of the Secrets that `envFromSecrets` and `secretEnv` load yourself. `helm upgrade` also refuses while the StatefulSet of the Redis an older chart started exists. Argo CD renders without reading the cluster and cannot see that StatefulSet, so do this before you sync. A sync that came first stops at the start instead, see [The controller stops beside the old volume](#the-controller-stops-beside-the-old-volume).
 
 Move the keys with release 2.17.1581 first, the last one that carries the move command. The commands assume the release name `agentihooks-swarm` and that the old release already ran the bundled NATS.
 
@@ -105,7 +105,20 @@ Move the keys with release 2.17.1581 first, the last one that carries the move c
    kubectl -n agentihooks delete statefulset agentihooks-swarm-redis
    ```
 
-Keep the volume claim `data-agentihooks-swarm-redis-0` until the swarm has run on NATS for as long as you want a way back.
+Keep the volume claim `data-agentihooks-swarm-redis-0` until the swarm has run on NATS for as long as you want a way back. An install whose keys are moved starts beside it.
+
+### The controller stops beside the old volume
+
+Only the first start step of the controller, its `wait` container, opens a fresh store. Before it does, it asks the Kubernetes API whether the volume claim `data-<fullname>-redis-0` of an older chart's Redis exists. If it does, the step stops, opens nothing and names this page; the other services find no open store until then. The claim is only read, never changed.
+
+```bash
+kubectl -n agentihooks logs deployment/agentihooks-swarm-controller -c wait
+```
+
+- To keep the old keys, set the chart version back to 2.17.1581 and sync. That chart starts the Redis again on the volume it had. Then follow the steps above and sync the newer chart.
+- To start without them, set `controller.oldVolumeCheck: false`. The volume stays where it is. The same goes for a new install under the name of a removed one, since removing a release keeps that claim.
+
+The question needs a Role that may read that one claim, which the chart creates, and a way from the pod to the Kubernetes API. When the API gives no clear answer the step says on every try that it cannot tell, and after four minutes its container ends and is started again. `controller.oldVolumeCheck: false` skips the question and the Role. With a store named in `controller.env` nothing is asked, since such an install never opens a fresh store.
 
 ## Verify
 

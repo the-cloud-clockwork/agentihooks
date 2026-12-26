@@ -69,6 +69,8 @@ HELP = {
     contract.QUEUE_WAIT_SECONDS: "Predicted queue wait per class.",
     contract.UNIT_DURATION_SECONDS: "Last unit duration per kind.",
     contract.UNIT_PEAK_MEMORY_BYTES: "Last unit peak resident memory per kind.",
+    contract.JOB_MEMORY_HIGH_BYTES: "Most memory all processes of one unit held at one time per kind and job.",
+    contract.JOB_MEMORY_READINGS_TOTAL: "Units whose whole process tree was measured per kind and job.",
     contract.CACHE_HITS_TOTAL: "Cache hits per cache.",
     contract.CACHE_MISSES_TOTAL: "Cache misses per cache.",
     contract.MIRROR_AGE_SECONDS: "Age of the git mirror.",
@@ -89,6 +91,7 @@ COUNTERS = frozenset(
         contract.CACHE_MISSES_TOTAL,
         contract.CORE_SECONDS_TOTAL,
         contract.HEADS_GRADED_TOTAL,
+        contract.JOB_MEMORY_READINGS_TOTAL,
         contract.UNITS_REDELIVERED_TOTAL,
         contract.UNITS_LOST_TOTAL,
         contract.VERDICT_MISMATCH_TOTAL,
@@ -173,6 +176,13 @@ class Registry:
         with self.lock:
             self.values[name][key] = float(value)
 
+    def rise(self, name: str, value: float, labels: Mapping[str, str]) -> None:
+        """Set a gauge sample unless it already holds a higher value."""
+        key = _labels(BY_NAME[name], labels)
+        with self.lock:
+            held = self.values[name].get(key, value)
+        self.set(name, max(held, value), labels)
+
     def inc(self, name: str, value: float = 1.0, labels: Mapping[str, str] | None = None) -> None:
         """Add a non negative amount to a counter sample."""
         metric = BY_NAME[name]
@@ -217,9 +227,12 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
 
-def observe_unit(registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any]) -> None:
-    """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, and set
-    its kind's last duration and last peak memory when the report measured them."""
+def observe_unit(
+    registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any], job: str = ""
+) -> None:
+    """Count a finished attempt's core seconds in its class and the worker cache lookups its report carries, set its
+    kind's last duration and last peak memory when the report measured them, and keep the most memory a unit of its
+    kind and job held over all its processes."""
     seconds = report.get("seconds")
     registry.inc(contract.CORE_SECONDS_TOTAL, slots * float(seconds or 0.0), {"class": priority})
     if seconds is not None:
@@ -227,6 +240,11 @@ def observe_unit(registry: Registry, priority: str, kind: str, slots: int, repor
     peak = int(report.get("peak_memory_bytes") or 0)
     if peak > 0:
         registry.set(contract.UNIT_PEAK_MEMORY_BYTES, float(peak), {"kind": kind})
+    held = int(report.get("tree_peak_memory_bytes") or 0)
+    if held > 0:
+        named = {"kind": kind, "job": job}
+        registry.rise(contract.JOB_MEMORY_HIGH_BYTES, float(held), named)
+        registry.inc(contract.JOB_MEMORY_READINGS_TOTAL, 1.0, named)
     for cache, (hits, misses) in caches.read(report).items():
         registry.inc(contract.CACHE_HITS_TOTAL, hits, {"cache": cache})
         registry.inc(contract.CACHE_MISSES_TOTAL, misses, {"cache": cache})
@@ -407,18 +425,27 @@ def _unstored(path: str) -> bytes | None:
     return None
 
 
+def _ungraded(path: str) -> tuple[int, dict[str, Any]] | None:
+    """The grades of a port that serves none."""
+    return None
+
+
 def respond(
     snapshot: Callable[[], Load | None],
     registry: Registry,
     method: str,
     target: str,
     stored: Callable[[str], bytes | None] = _unstored,
+    graded: Callable[[str], tuple[int, dict[str, Any]] | None] = _ungraded,
 ) -> tuple[int, str, bytes]:
-    """Answer GET /capacity with the capacity document, GET /metrics with the exposition and GET of a stored object's
-    path with the object; before the first load snapshot is built, capacity answers 503 and metrics answers the
-    registry alone."""
+    """Answer GET /capacity with the capacity document, GET /metrics with the exposition, GET of a path graded answers
+    with that answer and GET of a stored object's path with the object; before the first load snapshot is built,
+    capacity answers 503 and metrics answers the registry alone."""
     path = urlsplit(target).path
     if path not in ROUTES:
+        found = graded(path) if method == "GET" else None
+        if found is not None:
+            return found[0], JSON, json.dumps(found[1]).encode()
         data = stored(path.removeprefix("/")) if method == "GET" else None
         return (404, JSON, b'{"error": "not found"}') if data is None else (200, TEXT, data)
     if method != "GET":
@@ -474,10 +501,11 @@ def serve(
     registry: Registry,
     actions: Callable[[], None] = _idle,
     stored: Callable[[str], bytes | None] = _unstored,
+    graded: Callable[[str], tuple[int, dict[str, Any]] | None] = _ungraded,
 ) -> ThreadingHTTPServer:
-    """Bind the capacity, metrics and stored object routes on host and port, running actions between requests; the
-    caller runs serve_forever."""
-    return _bind(host, port, partial(respond, snapshot, registry, stored=stored), actions)
+    """Bind the capacity, metrics, grade and stored object routes on host and port, running actions between requests;
+    the caller runs serve_forever."""
+    return _bind(host, port, partial(respond, snapshot, registry, stored=stored, graded=graded), actions)
 
 
 def expose(

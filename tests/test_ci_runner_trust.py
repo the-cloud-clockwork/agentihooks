@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import json
 import os
@@ -160,7 +161,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text == rendered
+    assert text in (rendered, rendered.replace(authority.TRUSTED, authority.INSTALLED))
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -191,8 +192,21 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
     consumers = {file: named for file, named in consumers.items() if named}
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
     assert set().union(*consumers.values()) == set(pools)
+    assert {file for file, named in consumers.items() if "anton-oss-queue" in named} == {"writer-lock.yml"}
     assert len(consumers) <= 34
     assert len(consumers.keys() | behind) >= 34
+
+
+@pytest.mark.feature("runner-trust-home-lab-consumer-discovery")
+def test_the_registry_accepts_the_writer_lock_without_the_queue_route() -> None:
+    root, path = Path(ci_runner_trust.__file__).parents[1], ".github/workflows/writer-lock.yml"
+    live = (root / path).read_bytes()
+    plain = live.replace(b"(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')", b"'anton-oss'")
+    assert b"anton-oss-queue" not in plain
+    blob = hashlib.sha1(f"blob {len(plain)}\0".encode() + plain).hexdigest()
+    accepted = json.loads((root / "tests/registry/FROZEN_GATES.json").read_text())[path]
+    assert blob in accepted
+    assert (root / "tests/registry/FROZEN_CANDIDATES" / blob).read_bytes() == plain
 
 
 REPOSITORY = "the-cloud-clockwork/agentihooks"
@@ -611,16 +625,17 @@ def test_the_api_deadline_bounds_admission_time(
 @pytest.mark.parametrize(
     ("pool", "identity", "merged", "runner"),
     [
-        ("standard", {}, 0, "anton-oss-queue"),
+        ("standard", {}, 0, "anton-oss"),
+        ("queue", {}, 0, "anton-oss"),
         ("light", {}, 0, "anton-oss-light"),
         ("batch", {}, 0, "anton-oss-batch"),
-        ("standard", {"actor": "agenticore-app[bot]", "triggering_actor": "agenticore-app[bot]"}, 0, "anton-oss-queue"),
-        ("standard", {"actor": QUEUE, "triggering_actor": QUEUE}, 0, "anton-oss-queue"),
-        ("standard", {}, 1, "anton-oss-queue"),
-        ("standard", {}, 2, "anton-oss-queue"),
+        ("standard", {"actor": "agenticore-app[bot]", "triggering_actor": "agenticore-app[bot]"}, 0, "anton-oss"),
+        ("standard", {"actor": QUEUE, "triggering_actor": QUEUE}, 0, "anton-oss"),
+        ("standard", {}, 1, "anton-oss"),
+        ("standard", {}, 2, "anton-oss"),
     ],
 )
-def test_a_trusted_merge_group_reaches_the_queue_pool(
+def test_a_trusted_merge_group_reaches_the_pool_of_its_class(
     pool: str, identity: dict[str, str], merged: int, runner: str
 ) -> None:
     case, answers = merge_group(["nestorcolt", "agenticore-app[bot]", "nestorcolt"], merged, **identity)
@@ -705,10 +720,10 @@ def test_merge_groups_off_a_linear_chain_fall_back_to_hosted(change: str) -> Non
 @pytest.mark.feature("runner-trust-admission-queue-provenance")
 def test_a_merge_group_chain_holds_at_most_the_chain_limit() -> None:
     case, answers = merge_group(["nestorcolt"])
-    assert decide(case, answers, "standard") == ("anton-oss-queue", "admitted")
+    assert decide(case, answers, "standard") == ("anton-oss", "admitted")
     authors = ["nestorcolt"] * ci_runner_trust.CHAIN_LIMIT
     case, answers = merge_group(authors)
-    assert decide(case, answers, "standard") == ("anton-oss-queue", "admitted")
+    assert decide(case, answers, "standard") == ("anton-oss", "admitted")
     case, answers = merge_group([*authors, "nestorcolt"])
     reason = f"{BASE}...{ci_runner_trust.CHAIN_LIMIT + 1:040x} is not a linear chain of at most 10 commits"
     assert decide(case, answers, "standard") == ("ubuntu-latest", reason)

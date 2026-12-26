@@ -1,7 +1,7 @@
 """Live check that the waiting place of the release gate stays with the newest proven commit, that no job of the gate
 reads the sent commit before admission took it, that a start refused for moved workflow files is tried again or ends
-red, and that admission ends a gate CI did not start. The installed start is played against a made up GitHub, and the
-workflow is read from this checkout."""
+red, and that a gate CI did not start ends in admission without taking that place. The installed start is played
+against a made up GitHub, and the workflow is read from this checkout."""
 
 import json
 import os
@@ -141,10 +141,13 @@ def _admitted(jobs: dict[str, dict[str, Any]], actor: str) -> tuple[int, str]:
 
 
 def _by_hand_refused(root: Path) -> bool:
-    """Whether admission ends a gate that CI did not start, with the reason."""
-    jobs = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
-    ended, said = _admitted(jobs, "nestorcolt")
-    return ended == 1 and BY_HAND in said
+    """Whether a gate that CI did not start keeps out of the waiting place and ends in admission with the reason, and
+    a later attempt of a gate of CI replaces no waiting run."""
+    from scripts.ci_branch_lanes import STARTED_GATE_CONCURRENCY
+
+    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    ended, said = _admitted(workflow["jobs"], "nestorcolt")
+    return ended == 1 and BY_HAND in said and workflow["concurrency"] == STARTED_GATE_CONCURRENCY
 
 
 def kept(root: Path = ROOT) -> bool:

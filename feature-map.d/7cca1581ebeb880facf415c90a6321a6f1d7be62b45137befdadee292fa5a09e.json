@@ -1,0 +1,15 @@
+{
+  "id": "reused-tests-keep-their-reports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reuse-twice-in-a-row",
+  "behaviour": "A gate that reuses a test keeps its report of the files and helpers it read, and the coverage it had when an earlier gate already reused it, so the next gate can reuse it again. The record names each carried test under the commit its report was made on. A changed file the report names or a changed function the test ran makes it run again, a full run renews every report, and a reused test without an earlier report makes its module run again.",
+  "seam": "the unit job's Keep the reused tests' dev coverage step, scripts.dep_manifest build, merge and plan",
+  "tests": [
+    "tests/test_reused_reports.py::test_gates_in_a_row_keep_reusing_a_test_whose_inputs_never_changed",
+    "tests/test_reused_reports.py::test_a_test_reused_twice_runs_again_once_a_file_it_read_or_a_function_it_ran_changes",
+    "tests/test_reused_reports.py::test_a_full_run_after_a_reuse_renews_every_report",
+    "tests/test_reused_reports.py::test_a_reused_test_whose_earlier_report_is_gone_runs_again_in_the_next_gate",
+    "tests/test_reused_reports.py::test_the_unit_job_carries_reports_only_on_a_gate_run",
+    "tests/test_reused_reports.py::test_an_unusable_database_of_carried_coverage_fails_the_carry"
+  ]
+}

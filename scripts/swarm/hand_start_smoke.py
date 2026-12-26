@@ -19,7 +19,7 @@ import time
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.seat_words_smoke import Red, Rig, wait
@@ -84,6 +84,8 @@ class Swarm(ABC):
 class Live(Swarm):
     """The swarm on the throwaway computer."""
 
+    slug, module = SLUG, MODULE
+
     def __init__(self, rig: Rig) -> None:
         self.rig = rig
         self.ticked = rig.folder / "ticks"
@@ -94,9 +96,9 @@ class Live(Swarm):
         rig = self.rig
         smoke.serve_store(rig)
         rig.cli("ledger", "serve", "--ensure")
-        rig.run(sys.executable, "-c", smoke.FOUND, SLUG, str(rig.folder / "project"))
+        rig.run(sys.executable, "-c", smoke.FOUND, self.slug, str(rig.folder / "project"))
         self.hooks(Path(rig.environ["HOME"]) / ".codex")
-        rig.cli("swarm", SLUG, "set", "master-agent=codex", "master-effort=medium", "slave-effort=medium")
+        rig.cli("swarm", self.slug, "set", "master-agent=codex", "master-effort=medium", "slave-effort=medium")
         rig.serve("hive", sys.executable, "-m", MODULE, "hive")
         wait("a round of the hive daemon", smoke.START_S, lambda: self.seen()["round"], every=STEP_S)
 
@@ -114,7 +116,7 @@ class Live(Swarm):
 
     def cut(self) -> None:
         program = str(self.rig.folder / "bin" / "agentihooks")
-        self.rig.serve("master-up", program, "swarm", SLUG, "master", "up", "--new")
+        self.rig.serve("master-up", program, "swarm", self.slug, "master", "up", "--new")
         command = self.rig.started[-1]
 
         def session() -> bool:
@@ -125,7 +127,12 @@ class Live(Swarm):
         wait("the session of the new master", smoke.SEAT_S, session, every=0.1)
         os.kill(command.pid, signal.SIGKILL)
         command.wait()
-        ticking = f"while sleep {smoke.TICK_S}; do {program} swarm {SLUG} tick; echo done >> {self.ticked}; done"
+        self.tick()
+
+    def tick(self) -> None:
+        """Start the ticks of the swarm, one after each pause, each noted when it ends."""
+        program = str(self.rig.folder / "bin" / "agentihooks")
+        ticking = f"while sleep {smoke.TICK_S}; do {program} swarm {self.slug} tick; echo done >> {self.ticked}; done"
         self.rig.serve("tick", "bash", "-c", ticking)
 
     def _session(self) -> bool:
@@ -143,7 +150,7 @@ class Live(Swarm):
         return False
 
     def seen(self) -> dict[str, Any]:
-        printed = self.rig.run(sys.executable, "-m", MODULE, "look", SLUG)
+        printed = self.rig.run(sys.executable, "-m", self.module, "look", self.slug)
         return cast("dict[str, Any]", json.loads(printed.splitlines()[-1]))
 
     def ticks(self) -> int:
@@ -246,9 +253,34 @@ def whole(record: Mapping[str, Any]) -> bool:
     return record["state"] == "working" and record["hive"] == HIVE and all(record[key] for key in RECORDED)
 
 
-def play(base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
-    """The record of one live run: whether it passed, the second each stage came at, the last thing it saw, and for a
-    red one the stage that did not come and why."""
+class Run(Protocol):
+    """One run through its stages: the stage it stands at, the second each stage came at and the last thing it saw."""
+
+    stage: str
+    times: dict[str, int]
+    last: dict[str, Any]
+
+    def run(self) -> None:
+        """Every stage in order; Red at the first that does not come."""
+
+
+def staged(
+    rig: Rig,
+    say: Callable[[str], None],
+    live: type[Live] = Live,
+    stages: Callable[[Any, Callable[[str], None]], Run] = Play,
+) -> Run:
+    """The run of the stages on the grounded swarm of the computer; the cut run when nothing else is named."""
+    swarm = live(rig)
+    swarm.ground()
+    return stages(swarm, say)
+
+
+def play(
+    base: Mapping[str, str], say: Callable[[str], None], stages: Callable[[Rig, Callable[[str], None]], Run] = staged
+) -> dict[str, Any]:
+    """The record of one live run of the stages on a throwaway computer: whether it passed, the second each stage came
+    at, the last thing it saw, and for a red one the stage that did not come and why."""
     from hooks.secrets import redact
 
     record: dict[str, Any] = {"passed": False, "stage": "throwaway computer", "times": {}, "at": int(time.time())}
@@ -256,9 +288,7 @@ def play(base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
     try:
         with smoke.computer("cut", given) as rig:
             try:
-                live = Live(rig)
-                live.ground()
-                run = Play(live, say)
+                run = stages(rig, say)
                 try:
                     run.run()
                     record["passed"] = True

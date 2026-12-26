@@ -2,7 +2,7 @@ import json
 import sys
 from collections.abc import Callable, Mapping
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.swarm import naming
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -217,8 +217,12 @@ def _repo(environ: Mapping[str, str]) -> str:
     return projects[0]
 
 
-def _call(action: Callable, *args: object):
+def _call(action: Callable[..., Any], *args: object) -> Any:
+    """What ``action`` answers; its refusal or lost connection becomes a SwarmError. An exit without a text is a stop
+    order, never the ledger's answer, and is raised again untouched."""
     try:
         return action(*args)
     except (SystemExit, OSError) as error:
+        if isinstance(error, SystemExit) and not isinstance(error.code, str):
+            raise
         raise SwarmError(f"the proof ledger route failed: {error}") from None

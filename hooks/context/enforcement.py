@@ -502,10 +502,7 @@ def _enforcement_message(msg: dict) -> str:
             log("rule enforcement file unavailable", {"id": msg.get("id"), "error": str(e)})
             message = f"RULE FILE UNAVAILABLE: {e}"
     if msg.get("type") == doctrine_triggers.SECTION:
-        try:
-            message = doctrine_triggers.section_message(str(msg.get("section", "")))
-        except ValueError as e:
-            message = message or f"SECTION UNAVAILABLE: {e}"
+        _, message = doctrine_triggers.section_told(msg)
     return message
 
 

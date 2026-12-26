@@ -113,7 +113,7 @@ def test_empty_and_malformed_transcripts_return_empty_and_emit_only_a_safe_diagn
     transcript.write_bytes(b"not a record\n")
     with caplog.at_level(logging.WARNING):
         assert capture.transcript_answer(str(transcript), 0) == ""
-    assert [(row.name, row.getMessage()) for row in caplog.records] == [
+    assert [(row.name, row.getMessage()) for row in caplog.records if row.name == capture.__name__] == [
         (capture.__name__, "checkpoint transcript malformed record")
     ]
 

@@ -1,0 +1,16 @@
+{
+  "id": "worker-tools-cut-goes-on",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3166",
+  "behaviour": "A download try of a locked worker tool that is cut, by its time limit or by a line closed early, keeps its bytes, and the next try asks for the rest only. The org registry copy gets up to three tries while each brings bytes, then the public address goes on from the bytes held. A server without ranges sends the whole file again, and held bytes that fail the locked checksum are dropped for a whole file. The checksum over the whole file and the total time limit hold. The fresh session check worker-tools-cut-goes-on plays a cut try on the installed downloader.",
+  "seam": "fetch() in scripts/swarm_v2/worker_image.py and scripts.feature_checks.worker_tools_copy.cut_goes_on",
+  "tests": [
+    "tests/test_swarm_node_image.py::test_a_tool_slower_than_one_try_goes_on_from_the_bytes_it_holds",
+    "tests/test_swarm_node_image.py::test_a_copy_that_stays_slow_hands_its_bytes_to_the_public_address",
+    "tests/test_swarm_node_image.py::test_a_line_closed_early_is_a_cut_and_not_a_finished_file",
+    "tests/test_swarm_node_image.py::test_a_server_without_ranges_sends_the_file_from_its_start",
+    "tests/test_swarm_node_image.py::test_wrong_bytes_of_a_cut_copy_are_dropped_for_a_whole_public_file",
+    "tests/test_swarm_node_image.py::test_wrong_public_bytes_fail_the_locked_checksum_after_a_cut",
+    "tests/test_swarm_node_image.py::test_the_registered_cut_check_fails_once_a_cut_copy_gets_no_second_try"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "captured-log-lines-name-their-logger",
+  "origin": "regression",
+  "behaviour": "A test that compares, counts, unpacks or indexes every captured log line without naming the logger it tests is refused by an outage rule, over every test file in the full gate and over the changed test files in the type proof of a branch. Reading the lines of a named logger, or looking for one line, stays allowed. So a line of another component, such as the message client, cannot turn a test red by chance.",
+  "seam": "the rule captured-log-lines-name-their-logger and the step 'Outage rules for tests hold on every test file' of the gates job of .github/workflows/semgrep.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-log-tests-own-logger",
+  "rules": [
+    "captured-log-lines-name-their-logger"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grader_copy",
+    "tests/test_ci_semgrep.py::test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture"
+  ]
+}

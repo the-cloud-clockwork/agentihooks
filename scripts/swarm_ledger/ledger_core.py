@@ -558,6 +558,7 @@ def check_op(op: Any, task_ids: Collection[str] = ()) -> Any:
         return ledger_agent_ops.check(op, task_ids)
     if not isinstance(op.get("thread"), str) or not op["thread"]:
         raise ValueError("each op needs a string thread")
+    ledger_relay.refuse_marks(op)
     if op["op"] in ("add", "edit") and (not isinstance(op.get("text"), str) or len(op["text"]) > MAX_TEXT):
         raise ValueError(f"add and edit need text up to {MAX_TEXT} characters")
     chat_add = op["op"] == "add" and op["thread"] == "chat" and "by" in op

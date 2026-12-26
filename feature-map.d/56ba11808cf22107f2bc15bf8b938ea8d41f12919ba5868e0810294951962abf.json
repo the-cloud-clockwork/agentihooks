@@ -1,0 +1,25 @@
+{
+  "id": "forced-master-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
+  "behaviour": "A forced launch of the front door master, asked by a revive or by the night watch, runs in the detached child of the tick master launch with the force and the deployment of the asking runtime, so it outlives the tick step or command that asked for it, releases the master launch lock when it ends and writes the whole record. A second forced ask beside a running launch says so, the child adds its lines after a result nobody read, and the live revive run gives up before the lease of that lock ends.",
+  "seam": "scripts.swarm.master_tick_launch.start and run, scripts.tick.steps.masters._respawn_front and _night_watch, scripts.swarm.revive_smoke.BACK_S, scripts.feature_checks.forced_master_launch.detached",
+  "tests": [
+    "tests/tick/steps/test_forced_master_launch.py::test_a_forced_dispatch_keeps_its_force_and_the_deployment_of_the_asking_runtime",
+    "tests/tick/steps/test_forced_master_launch.py::test_an_unforced_dispatch_reserves_its_token_and_epoch_alone",
+    "tests/tick/steps/test_forced_master_launch.py::test_a_forced_dispatch_starts_past_a_result_nobody_read_and_leaves_it_to_the_tick",
+    "tests/tick/steps/test_forced_master_launch.py::test_the_child_launches_with_the_force_and_in_the_deployment_its_dispatch_reserved",
+    "tests/tick/steps/test_forced_master_launch.py::test_the_child_of_a_forced_dispatch_adds_its_lines_after_a_result_nobody_read",
+    "tests/tick/steps/test_forced_master_launch.py::test_a_forced_dispatch_beside_a_running_one_says_so_and_starts_no_second_child",
+    "tests/tick/steps/test_forced_master_launch.py::test_a_forced_dispatch_of_a_stopping_swarm_starts_nothing_and_leaves_the_retiring_to_the_tick",
+    "tests/tick/steps/test_forced_master_launch.py::test_a_revive_of_the_front_door_dispatches_its_forced_launch_and_launches_nothing_itself",
+    "tests/tick/steps/test_forced_master_launch.py::test_an_unforced_respawn_of_the_front_door_still_launches_in_its_own_thread",
+    "tests/tick/steps/test_forced_master_launch.py::test_the_night_watch_respawn_dispatches_its_forced_launch_and_launches_nothing_itself",
+    "tests/tick/steps/test_forced_master_launch.py::test_the_live_revive_run_gives_up_before_the_lease_of_the_master_launch_lock_ends",
+    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_passes_on_the_code_that_dispatches_a_forced_launch",
+    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_a_revive_launches_in_its_own_thread",
+    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_the_night_watch_launches_in_its_own_thread",
+    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_a_revive_hands_its_launch_over_without_the_force"
+  ],
+  "semgrep_rule": "feature-forced-master-launch-detached"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "lab-scheduler-slow-pass-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3180",
+  "behaviour": "A pass of the CI lab scheduler that takes ten seconds or more prints one line with its seconds and the seconds and calls of each step on the pass thread, also when it ends on an error; a quicker pass prints none.",
+  "seam": "scripts.ci_lab.scheduler.serve and scripts.ci_lab.pass_times over a clock the test moves",
+  "tests": [
+    "tests/ci_lab/test_pass_times.py::test_serve_names_the_seconds_of_a_slow_pass_and_of_its_steps",
+    "tests/ci_lab/test_pass_times.py::test_the_line_orders_the_steps_by_their_seconds_and_counts_a_step_inside_its_caller",
+    "tests/ci_lab/test_pass_times.py::test_a_quick_pass_prints_no_line",
+    "tests/ci_lab/test_pass_times.py::test_a_pass_that_ends_on_an_error_still_names_the_step_that_raised",
+    "tests/ci_lab/test_pass_times.py::test_a_step_on_another_thread_or_after_the_pass_is_not_counted"
+  ]
+}

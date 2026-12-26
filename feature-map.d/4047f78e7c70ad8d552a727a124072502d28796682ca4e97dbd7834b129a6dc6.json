@@ -1,0 +1,25 @@
+{
+  "id": "mutation-run-grades-beside-lost-statistics",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-one-failed-stats-job",
+  "behaviour": "A mutation run that lost some of its statistics jobs grades every file none of whose selected tests a lost job held, and names each other file as not graded with the lost jobs. The run stays red and the next one takes those files again. With every statistics part lost, no file left to grade, a part that does not tell how the tests were divided, or a shard that misses a part the plan had, nothing is graded.",
+  "seam": "scripts.ci_mutation.lost, scripts.ci_mutation.stats.lost_parts, scripts.ci_mutation.measured.refine_plan, scripts.ci_mutation.runner.named_by_plan, scripts.ci_mutation.arrival, scripts.ci_mutation.merge and the conditions of mutation-refine and mutation-shard in .github/workflows/proofs.yml",
+  "tests": [
+    "tests/test_ci_mutation_lost_parts.py::test_a_lost_part_reaches_an_entry_that_holds_or_lies_in_one_of_its_tests",
+    "tests/test_ci_mutation_lost_parts.py::test_the_parts_that_arrived_tell_what_the_lost_ones_held_and_load_without_them",
+    "tests/test_ci_mutation_lost_parts.py::test_no_part_and_every_part_leave_none_lost",
+    "tests/test_ci_mutation_lost_parts.py::test_a_part_that_does_not_tell_the_division_keeps_a_lost_one_refused",
+    "tests/test_ci_mutation_lost_parts.py::test_a_shard_takes_the_parts_the_plan_went_without_and_refuses_a_further_gap",
+    "tests/test_ci_mutation_lost_parts.py::test_the_measured_plan_leaves_out_only_the_files_a_lost_part_held_a_test_of",
+    "tests/test_ci_mutation_lost_parts.py::test_a_plan_with_every_part_names_no_lost_one",
+    "tests/test_ci_mutation_lost_parts.py::test_a_plan_with_no_file_left_is_refused_with_both_reasons",
+    "tests/test_ci_mutation_lost_parts.py::test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red",
+    "tests/test_ci_mutation_lost_parts.py::test_a_merge_that_graded_every_file_names_none",
+    "tests/test_ci_mutation_lost_parts.py::test_the_arrival_check_expects_no_part_the_plan_went_without",
+    "tests/test_ci_mutation_lost_parts.py::test_the_fresh_session_check_fails_on_a_run_that_refuses_or_grades_all",
+    "tests/test_ci_mutation_lost_parts.py::test_a_module_name_is_what_the_plan_and_the_report_share",
+    "tests/test_ci_red_gate_mutation.py::test_a_lost_statistics_job_starts_the_refinement_and_the_shards",
+    "tests/test_ci_red_gate_mutation.py::test_a_failed_lone_statistics_job_starts_no_shard",
+    "tests/test_ci_red_gate_mutation.py::test_a_shard_that_left_out_a_file_keeps_the_closing_job_red"
+  ]
+}

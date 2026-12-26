@@ -1,0 +1,14 @@
+{
+  "id": "lab-nothing-to-mutate-at-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3168",
+  "behaviour": "A hotfix or ordinary pull request head whose changed files hold no Python file the mutation may read, as docs, test modules or conftest files only, is graded on its first look without mutation units: no build is queued and no dependency manifest is searched. A head that changes Python but no function mutants come from ends its build before the manifest search, with no line in the log. A head that changes such a function, a file that does not parse or a CI helper under tests still searches its manifest, and so does one whose changed files git cannot name.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture with scripts.ci_lab.mutation_build.Builds beside the pass and a counted manifest search",
+  "tests": [
+    "tests/ci_lab/test_mutation_build.py::test_a_head_that_changes_no_code_is_graded_on_its_first_look_without_a_manifest_search",
+    "tests/ci_lab/test_mutation_build.py::test_a_head_that_changes_no_function_mutants_come_from_ends_its_build_before_the_manifest_search",
+    "tests/ci_lab/test_mutation_build.py::test_a_head_the_mutation_may_read_still_searches_its_manifest",
+    "tests/ci_lab/test_mutation_build.py::test_a_head_whose_changed_files_git_cannot_name_counts_as_one_the_mutation_may_read",
+    "tests/ci_lab/test_mutation_build.py::test_the_registered_check_fails_once_every_head_or_no_head_searches_its_manifest"
+  ]
+}

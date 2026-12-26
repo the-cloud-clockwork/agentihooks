@@ -18,6 +18,7 @@
     "tests/tick/steps/test_master_tick_launch.py::test_a_child_failure_is_reported_by_the_next_pass_and_releases_dispatch",
     "tests/tick/steps/test_master_tick_launch.py::test_a_late_child_cannot_publish_its_result_over_a_new_dispatch",
     "tests/tick/steps/test_master_tick_launch.py::test_the_process_entry_uses_its_swarm_and_dispatch_token",
+    "tests/tick/steps/test_master_tick_launch.py::test_the_child_launches_through_the_launcher_its_caller_hands_it",
     "tests/tick/steps/test_master_tick_launch.py::test_dispatch_keys_are_scoped_and_results_expire",
     "tests/tick/steps/test_master_tick_launch.py::test_dispatch_only_waits_for_an_active_lead_master",
     "tests/tick/steps/test_master_tick_launch.py::test_alerted_startup_retries_only_after_its_retry_window",

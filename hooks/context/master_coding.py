@@ -13,7 +13,9 @@ from glob import glob
 from pathlib import Path
 from typing import Any
 
-from hooks.context.shell_commands import located
+from hooks.context import github_endpoint
+from hooks.context.hidden_commands import Located, revealed
+from hooks.context.shell_commands import _endpoint
 
 OPEN = re.compile(r"(?<![\w-])allow-master-coding(?![\w-])", re.IGNORECASE)
 CLOSE = re.compile(r"(?<![\w-])(?:deny|disallow)-master-coding(?![\w-])", re.IGNORECASE)
@@ -38,7 +40,7 @@ GITHUB_ADDRESS = re.compile(
 ASSIGNED = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=[\"']?([^\s\"';&|]+)")
 VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
 METHOD = re.compile(r"(?:--(?:request|method)(?=$|=)|-[sSkLfiIvgGNaj#0-9]*X)=?(.*)")
-BODY = re.compile(r"--(?:data(?:-[a-z]+)?|json|form(?:-string)?|upload-file)(?:$|=)|-[sSkLfiIvgNaj#0-9]*[dFT]")
+BODY = re.compile(r"--(?:data(?:-[a-z]+)?|input|json|form(?:-string)?|upload-file)(?:$|=)|-[sSkLfiIvgNaj#0-9]*[dFT]")
 AS_QUERY = re.compile(r"--get$|-[sSkLfiIvgNaj#0-9]*G")
 GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
 QUERY_FIELD = re.compile(r"^(?:--(?:raw-)?field=|-[fF])?query=")
@@ -67,7 +69,8 @@ CREDENTIALS = re.compile(
 TEMPLATES = (".example", ".sample", ".template", ".dist")
 PROTECTION_REFUSAL = (
     "BLOCKED: the master never changes rulesets or branch protection and never deletes a repository, "
-    "inside the hotfix window or out of it."
+    "inside the hotfix window or out of it. A change on GitHub whose endpoint or number cannot be read in the command "
+    "counts as one: write the whole address out in plain text."
 )
 
 
@@ -193,20 +196,47 @@ def _resolved(calls: list[list[str]], command: str) -> list[list[str]]:
     return [[filled(word) for word in words] for words in calls]
 
 
+def read_calls(command: str) -> Located:
+    """The simple commands a command runs, those inside eval or a variable too, each with the folders it changes to; the
+    bare words of a command that does not parse."""
+    try:
+        return revealed(command)
+    except ValueError:
+        return [(SHELL_BREAKS.split(command), list[str]())]
+
+
+def unread_change(command: str) -> bool:
+    """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository."""
+    return any(
+        _unread_request(words)
+        for view in github_endpoint.views(command)
+        for words in _resolved([found for found, _ in read_calls(view)], view)
+    )
+
+
+def _unread_request(words: list[str]) -> bool:
+    """Whether a simple command sends such a change with gh api or curl."""
+    api = [call[1:] for call in _calls(words, "gh") if call[:1] == ["api"]]
+    requests = [(call, [f"{API_ROOT}/{_endpoint(call).removeprefix(API_ROOT)}"]) for call in api]
+    requests += [(call, call) for call in _calls(words, "curl")]
+    return any(
+        github_endpoint.hides_change(address, methods)
+        for methods, addresses in ((_methods(call) - READS, addresses) for call, addresses in requests)
+        for address in addresses
+    )
+
+
 def _changes_protection(command: str, cwd: str) -> bool:
     """Whether a command sends a request that changes protection, or calls the GraphQL API and a query in its words, its
     heredocs or a file it names holds a mutation of the list, or the rest of the command names one."""
     pieces = SHELL_BREAKS.split(command)
-    try:
-        calls = located(command)
-    except ValueError:
-        calls = [(pieces, list[str]())]
+    calls = read_calls(command)
     judged = _resolved([words for words, _ in calls], command)
     if any(map(_requests_change, judged)):
         return True
     if not any(map(_is_graphql, judged)):
         return False
-    forms = [*(found for found, _ in calls), *judged]
+    forms = [found for found in (*(words for words, _ in calls), *judged) if found[:1] != ["eval"] or len(found) != 2]
     values = {word for found in forms for word in _values(found)}
     words = {word for found in forms for word in found} - values
     named = words | (set(pieces) - {piece for word in values for piece in SHELL_BREAKS.split(word)})
@@ -274,7 +304,7 @@ def _paths(call: list[str]) -> list[str]:
 def _methods(call: list[str]) -> set[str]:
     """The methods a call names, else the one its body options imply. Only short flags that take no value may stand
     before the letter of another, so a header such as -HX-Name names no method."""
-    pairs = zip(call, [*call[1:], ""], strict=True)
+    pairs = zip(call, [*call[1:], ""], strict=False)
     named = {(found[1] or after).upper() for word, after in pairs if (found := METHOD.fullmatch(word))}
     sends = any(map(BODY.match, call)) and not any(map(AS_QUERY.match, call))
     return named or {"POST" if sends else "GET"}
@@ -306,4 +336,4 @@ def protection_refusal(payload: dict[str, Any]) -> str:
     if not is_master(payload.get("session_id")):
         return ""
     changes = PROTECTION.search(command) or _changes_protection(command, str(payload.get("cwd") or ""))
-    return PROTECTION_REFUSAL if changes else ""
+    return PROTECTION_REFUSAL if changes or unread_change(command) else ""

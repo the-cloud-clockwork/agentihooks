@@ -12,6 +12,12 @@ SECONDS = 60
 CAUSE = "the API server did not answer in time"
 PLANTED = ("plantd.0123456789abcdef", "LS0tLS1CRUdJTiplanted")
 SAVED = ('| timeout 100 python3 -m scripts.cluster_log > "$out/node.txt"', '< "$out/cluster.log" > "$out/cluster.txt"')
+HELPER = "create-kind-cluster.sh"
+ENDS = (
+    HELPER,
+    'wait -n "$cluster_pid" "$build_pid"',
+    'kill -- ${cluster_pid:+"-$cluster_pid"} ${build_pid:+"-$build_pid"}',
+)
 
 
 def hides() -> bool:
@@ -25,13 +31,26 @@ def hides() -> bool:
 def saves(script: str) -> bool:
     """Whether the proof keeps the node of a failed start and saves both logs before it deletes the cluster."""
     before, _, _ = script.partition("  kind delete cluster ")
-    creates = [line for line in script.splitlines() if "kind create cluster" in line]
-    return all("--retain" in line.split() for line in creates) and all(part in before for part in SAVED)
+    creates = [line for line in script.splitlines() if HELPER in line]
+    retained = bool(creates) and all("--retain" in line.split() for line in creates)
+    return retained and all(part in before for part in SAVED)
 
 
-def kept(root: Path = ROOT) -> bool:
-    """Read the proof at the root, or from dev where a package ships no deploy folder."""
+def proof(root: Path) -> str:
+    """The proof script at the root, or from dev where a package ships no deploy folder."""
     from scripts.feature_checks import pages_from_home
 
     path = root / SCRIPT
-    return hides() and saves(path.read_text() if path.is_file() else pages_from_home.read(DEV))
+    return path.read_text() if path.is_file() else pages_from_home.read(DEV)
+
+
+def kept(root: Path = ROOT) -> bool:
+    """Whether the keys are hidden and the proof saves both logs."""
+    return hides() and saves(proof(root))
+
+
+def ends_at_once(root: Path = ROOT) -> bool:
+    """Whether the proof starts its cluster through the helper that tries twice, waits for the first of the start and
+    the build to end, and stops both in its cleanup."""
+    script = proof(root)
+    return all(part in script for part in ENDS)

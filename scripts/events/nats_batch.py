@@ -24,6 +24,7 @@ INACTIVE_NS = 1_000_000_000
 TIMEOUT_S = 5.0
 PAGE_S = 2.0
 ELECTION_S = 0.1
+FOLLOWED_NS = 3_000_000_000
 WIDE = 256
 READERS = 16
 OVERLAP = 1000
@@ -216,18 +217,32 @@ async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after:
     return msg
 
 
+def _followed(cluster: dict[str, Any]) -> bool:
+    """Whether the stream's leader itself answers, in touch with most servers of the stream, itself among them.
+
+    One that was frozen goes on naming itself until it hears of the leader the others elected meanwhile. They elect one
+    after 4 seconds without a word from the old one at the earliest, and answer a leader about each second. A server
+    that hears of a new leader while it answers names that one beside what it holds itself, and lists it among the
+    others, where a leader never lists itself."""
+    leader, others = cluster.get("leader"), cast(list[dict[str, Any]], cluster.get("replicas") or [])
+    if not leader or any(one.get("name") == leader for one in others):
+        return False
+    return 2 * sum(one.get("active", 0) < FOLLOWED_NS for one in others) >= len(others)
+
+
 async def _led(js: JetStreamContext, stream: str, body: bytes = b"") -> dict[str, Any]:
     """What the stream's leader answers when it is asked about the stream.
 
     While a stream has no leader, any of its servers answers with what it holds itself and names none. Such an answer
-    is not believed: it is asked again until a leader is named, about TIMEOUT_S long."""
+    is not believed, nor is one of a former leader: it is asked again until a leader most servers follow answers, about
+    TIMEOUT_S long."""
     asked = f"{js._prefix}.STREAM.INFO.{stream}"  # pyright: ignore[reportPrivateUsage]
     for _ in range(int(TIMEOUT_S / ELECTION_S)):
         reply = await js._nc.request(asked, body, timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
         info: dict[str, Any] = json.loads(reply.data)
         if "error" in info:
             raise APIError.from_error(info["error"])
-        if info["cluster"].get("leader"):
+        if _followed(info["cluster"]):
             return info
         await asyncio.sleep(ELECTION_S)
     raise BusTimeout
@@ -308,23 +323,28 @@ async def page_from(
 ) -> tuple[dict[str, Last], int]:
     """At most size messages of subject, without data and in the order they were stored from the sequence begin on, and
     the sequence the next page begins at, 0 after the last one. begin is 1 or more. A page that takes PAGE_S ends early,
-    since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them."""
+    since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them.
+
+    A server behind the leader has no last page before it holds what the leader held when the page began, and one that
+    stays behind fails the page."""
     found: dict[str, Last] = {}
     async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
         ends, number = time.monotonic() + PAGE_S, 0
+        held, leader = await newest(js, stream)
         sub, info = await _consumer(js, stream, [subject], True, True, begin)
+        needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
         total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
         try:
-            while number < min(total, size) and not (number and time.monotonic() > ends):
+            while number < size and (number < total or after < needed) and not (number and time.monotonic() > ends):
                 number += 1
-                if (msg := await _numbered(js, sub, number, after)) is None:
+                if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
                     return found, 0
                 found.pop(msg.subject, None)
                 found[msg.subject] = _read(msg)
                 after = found[msg.subject].seq
         finally:
             await _end(js, stream, sub, info)
-    return found, after + 1 if total > number else 0
+    return found, after + 1 if number < total or after < needed else 0
 
 
 async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:

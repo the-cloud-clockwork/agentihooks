@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import resource
+import signal
+import subprocess
 import sys
 import threading
 from concurrent.futures import Future
@@ -369,6 +372,44 @@ def test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler(tmp_path: 
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
+@pytest.mark.parametrize(("free", "held"), [(requirements.LEAST - 1, 0), (requirements.LEAST, 40)])
+def test_a_worker_with_no_room_for_the_least_unit_asks_without_being_held(tmp_path: Path, free: int, held: int) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=40, memory_bytes=3 * GIB + free)
+    unit = Unit("static", "key", ("type-gate/hold-the-strict-type-checker",))
+    pod.running[Future()] = worker.Lease("job", "token", "head", unit, 1, 100, memory_bytes=3 * GIB)
+    try:
+        assert pod.run_once() == []
+        assert client.lease.call_args.args == ("pod", 4, pod.capabilities, held)
+        assert client.lease.call_args.kwargs["free_memory_bytes"] == free
+    finally:
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_a_full_worker_offers_all_its_memory_once_its_unit_ends(tmp_path: Path) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=60_000, memory_bytes=7 * GIB // 2)
+    future: Future[None] = Future()
+    unit = Unit("static", "key", ("type-gate/hold-the-strict-type-checker",))
+    pod.running[future] = worker.Lease("job", "token", "head", unit, 1, 100, memory_bytes=3 * GIB)
+    ending = threading.Timer(0.05, future.set_result, (None,))
+    ending.start()
+    try:
+        assert pod.run_once() == []
+        client.lease.assert_not_called()
+        assert pod.run_once() == []
+        [asked] = client.lease.call_args_list
+        assert asked.args == ("pod", 5, pod.capabilities, 60_000)
+        assert asked.kwargs["free_memory_bytes"] == 7 * GIB // 2
+    finally:
+        ending.join()
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
 def test_a_zero_memory_budget_is_reported_once_and_leases_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -485,6 +526,110 @@ def test_the_scheduler_publishes_each_kinds_last_measured_peak() -> None:
     assert 'ci_lab_unit_peak_memory_bytes{kind="stats"} 1.0' in text
     assert f'ci_lab_unit_peak_memory_bytes{{kind="static"}} {float(GIB)}' in text
     assert 'ci_lab_unit_peak_memory_bytes{kind="mutant"}' not in text
+
+
+SIDE_BY_SIDE = (
+    "import subprocess, sys; "
+    "children = [subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], '2']) for _ in range(2)]; "
+    "sys.exit(sum(child.wait() for child in children))"
+)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_unit_report_carries_the_memory_its_processes_held_together(tmp_path: Path) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    size = max(128 * 1024**2, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    ran = box.run([sys.executable, "-c", SIDE_BY_SIDE, ALLOCATE, str(size)], 60.0, net=True)
+    report = json.loads(executors._report(tmp_path, {}).read_text())
+    assert ran.code == 0
+    assert size <= report["peak_memory_bytes"] < 2 * size <= report["tree_peak_memory_bytes"]
+    assert json.loads(executors._report(tmp_path, {}).read_text())["tree_peak_memory_bytes"] == 0
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_tree_of_a_process_counts_its_descendants_and_its_session_and_no_other(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    rows = {10: (1, 10, 100), 11: (10, 10, 20), 12: (11, 99, 3), 13: (1, 10, 4), 14: (1, 14, 5000)}
+    for pid, (parent, session, highest) in rows.items():
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(f"{pid} (a) b (c) S {parent} {pid} {session} 0\n")
+        (folder / "status").write_text(f"Name:\ta\nVmHWM:\t    {highest} kB\nVmRSS:\t    1 kB\n")
+    ended = tmp_path / "16"
+    ended.mkdir()
+    (ended / "stat").write_text("16 (gone) Z 10 16 10 0\n")
+    (ended / "status").write_text("Name:\tgone\nState:\tZ (zombie)\n")
+    (tmp_path / "15").mkdir()
+    (tmp_path / "self").mkdir()
+    assert sandbox.tree_bytes(10, tmp_path) == 127 * 1024
+    assert sandbox.tree_bytes(77, tmp_path) == 0
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_peak_between_two_readings_still_counts(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    freed = "import sys, time; block = b'x' * int(sys.argv[1]); del block; print('freed', flush=True); time.sleep(30)"
+    with subprocess.Popen([sys.executable, "-c", freed, str(size)], stdout=subprocess.PIPE) as child:
+        try:
+            assert child.stdout is not None
+            assert child.stdout.readline() == b"freed\n"
+            assert sandbox.tree_bytes(child.pid) >= size
+        finally:
+            child.kill()
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_pages_forked_children_share_count_once() -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    forks = (
+        "import os, sys, time; block = b'x' * int(sys.argv[1]); "
+        "parent = all(os.fork() for _ in range(3)); "
+        "os.write(1, b'.'); time.sleep(30)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", forks, str(size)], stdout=subprocess.PIPE, start_new_session=True
+    ) as parent:
+        try:
+            assert parent.stdout is not None
+            assert parent.stdout.read(4) == b"...."
+            assert size <= sandbox.tree_bytes(parent.pid) < 2 * size
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memory(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    for pid, share in ((10, "Rss: 60 kB\nPss: 25 kB\nPss_Anon: 9 kB\n"), (11, "Rss: 60 kB\n")):
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(f"{pid} (a) S 1 10 10 0\n")
+        (folder / "status").write_text("Name:\ta kB\nVmHWM:\t    100 kB\nVmRSS:\t    60 kB\n")
+        (folder / "smaps_rollup").write_text(share)
+    assert sandbox.tree_bytes(10, tmp_path) == (25 + 40 + 100) * 1024
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_scheduler_publishes_the_highest_memory_of_each_job_and_how_many_units_it_read() -> None:
+    from scripts.ci_lab import metrics
+
+    registry = metrics.Registry()
+    for job, held in (("semgrep", 2 * GIB), ("semgrep", GIB), ("test-count", GIB), ("lint", 0)):
+        report = {"seconds": 1.0, "tree_peak_memory_bytes": held}
+        metrics.observe_unit(registry, "queue", "static", 1, report, job)
+    text = registry.render()
+    assert f'ci_lab_job_memory_high_bytes{{kind="static",job="semgrep"}} {float(2 * GIB)}' in text
+    assert f'ci_lab_job_memory_high_bytes{{kind="static",job="test-count"}} {float(GIB)}' in text
+    assert 'ci_lab_job_memory_readings_total{kind="static",job="semgrep"} 2.0' in text
+    assert 'job="lint"' not in text
 
 
 @pytest.mark.feature("lab-worker-memory-admission")

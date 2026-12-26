@@ -1,10 +1,11 @@
-"""Live check that an update or an uninstall beside an install loses no entry of the install record, that a repeated
-install keeps the bytes of the Codex and Copilot instruction files and that an uninstall leaves a person's text there,
-played by the installed code in a new process and a new home."""
+"""Live check that an update, a herdr setup, a bundle command or an uninstall beside an install loses no entry of the
+install record, that a repeated install keeps the bytes of the Codex and Copilot instruction files and that an uninstall
+leaves a person's text there, played by the installed code in a new process and a new home."""
 
 import argparse
 import importlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -14,6 +15,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
+
+from scripts.profiles import bundles
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 120
@@ -53,8 +56,34 @@ def _update(install: Any) -> None:
         install.main()
 
 
+def _herdr_choice(_install: Any) -> None:
+    from scripts import herdr_setup
+
+    herdr_setup.main(["disable"])
+
+
+def _herdr_apply(_install: Any) -> None:
+    from scripts import herdr_setup
+
+    with patch.dict(os.environ, {"HERDR_CONFIG_PATH": str(Path.home() / "herdr.toml")}):
+        herdr_setup.main(["apply"])
+
+
+def _bundle_link(_install: Any) -> None:
+    mine = Path.home() / "mine"
+    mine.mkdir()
+    bundles.cmd_bundle("link", str(mine), user=True)
+
+
+def _bundle_unlink(_install: Any) -> None:
+    bundles.cmd_bundle("unlink", user=True)
+
+
 def _uninstall(install: Any) -> None:
     install.uninstall_global(argparse.Namespace(yes=True))
+
+
+COMMANDS = (_update, _herdr_choice, _herdr_apply, _bundle_link, _bundle_unlink, _uninstall)
 
 
 def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> bool:
@@ -120,8 +149,7 @@ def played(home: Path) -> bool:
     ):
         return (
             all([_same_bytes(install, home, target) for target in WRITTEN])
-            and _entry_kept(install, home, _update)
-            and _entry_kept(install, home, _uninstall)
+            and all(_entry_kept(install, home, command) for command in COMMANDS)
             and _only_its_own_removed(install, home)
         )
 

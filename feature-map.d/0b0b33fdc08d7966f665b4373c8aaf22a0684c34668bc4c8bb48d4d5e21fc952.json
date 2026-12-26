@@ -1,0 +1,14 @@
+{
+  "id": "message-server-one-version",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3120",
+  "behaviour": "Every tracked file that names a version of the message server names the one the GitHub checks install, the bundled chart carries that version, and the saved image archive of the swarm smoke is keyed by it, so a new version never runs beside an old one.",
+  "seam": "the tracked files against the release in the server action, .github/actions/nats-server/action.yml",
+  "tests": [
+    "tests/test_message_server_pin.py::test_every_tracked_file_names_the_message_server_version_of_the_server_action",
+    "tests/test_message_server_pin.py::test_the_bundled_chart_runs_the_message_server_version_of_the_server_action",
+    "tests/test_message_server_pin.py::test_the_saved_smoke_images_are_keyed_by_the_message_server_version",
+    "tests/swarm/test_message_server_version_check.py::test_the_registered_check_sees_the_stack_start_the_pinned_message_server",
+    "tests/swarm/test_message_server_version_check.py::test_the_registered_check_fails_once_the_stack_starts_another_message_server"
+  ]
+}

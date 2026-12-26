@@ -685,18 +685,35 @@ def _live(tmp_path, *args):
 STEP = "Operator feature regressions and passing fixtures"
 
 
-def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(tmp_path: Path) -> None:
+@pytest.mark.feature("semgrep-feature-tests")
+@pytest.mark.parametrize(
+    ("newer", "finished"),
+    [([], True), (["skipped"], True), (["cancelled"], True), (["skipped"] * 60, True), (["skipped"], False)],
+    ids=["normal-run", "after-a-skipped-attempt", "after-a-cancelled-run", "after-many", "only-a-skipped-attempt"],
+)
+def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(
+    tmp_path: Path, newer: list[str], finished: bool
+) -> None:
+    runs = [{"id": 200 + at, "run_attempt": 1, "conclusion": conclusion} for at, conclusion in enumerate(newer)]
+    if finished:
+        runs += [{"id": number, "run_attempt": 2, "conclusion": "success"} for number in (123, 122)]
+    jobs = [{"conclusion": "success", "steps": [{"name": STEP, "conclusion": "success"}]}]
     _gh(
         tmp_path,
-        'if "/workflows/test.yml/runs?" in sys.argv[2]:\n'
-        '    assert sys.argv[1:] == ["api", "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=20", "--jq", \'[.workflow_runs[] | select(.conclusion != "cancelled")][0].id // error("No finished gate run on dev")\']\n'
-        '    print("123")\nelse:\n'
-        '    assert sys.argv[1:] == ["api", "repos/the-cloud-clockwork/agentihooks/actions/runs/123/jobs?per_page=100", "--paginate"]\n'
-        f'    print(json.dumps({{"jobs": [{{"conclusion": "success", "steps": [{{"name": "{STEP}", "conclusion": "success"}}]}}]}}))\n',
+        "import subprocess\nfrom urllib.parse import parse_qsl\n"
+        "path, _, query = sys.argv[2].partition('?')\nasked = dict(parse_qsl(query))\n"
+        "root = 'repos/the-cloud-clockwork/agentihooks/actions'\n"
+        "if path == f'{root}/workflows/test.yml/runs':\n"
+        "    size = int(asked.pop('per_page'))\n"
+        "    assert asked == {'event': 'workflow_dispatch', 'branch': 'dev', 'status': 'completed'}\n"
+        f"    page = json.dumps({{'workflow_runs': {runs!r}[:size]}})\n"
+        "    sys.exit(subprocess.run(['jq', '-r', sys.argv[sys.argv.index('--jq') + 1]], input=page, text=True).returncode)\n"
+        "assert path == f'{root}/runs/123/jobs'\n"
+        f"print(json.dumps({{'jobs': {jobs!r}}}))\n",
     )
     result = _live(tmp_path)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == "true"
+    assert (result.returncode, result.stdout.strip()) == ((0, "true") if finished else (5, "")), result.stderr
+    assert ("No finished gate run on dev" in result.stderr) is not finished
 
 
 @pytest.mark.parametrize(

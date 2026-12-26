@@ -64,11 +64,7 @@ and page steps on the released revision and on the graded head and compares the 
 the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
 release. A push to `dev` never starts it and waits for nothing. Each side runs in its own environment: the released
 revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
-revision's own copy of the check grades, and a copy that cannot run turns the job red. For release 2.17.1584 alone, whose
-copy starts both sides in one environment, the graded commit of `dev` gives the start of the two sides and the run warns
-about it; what counts as a difference stays the released one. The workflow holds the checksum of those two files, so any
-other content of them takes the released copy. That exception names its control, reason, owner and end in the workflow
-and stops by itself on 28 December 2026.
+revision's own copy of the check grades, and a copy that cannot run turns the job red.
 
 ### Declare a wanted ledger change
 
@@ -136,11 +132,12 @@ few rows, so they cannot catch a step whose cost grows with stored data.
 
 ### Scheduling and runner isolation
 
-Tests puts every gate run in the single `promotion-dev` concurrency group, with
-`queue: single` and `cancel-in-progress: false`. A running run always finishes;
-a newer gate run replaces only the pending one, and `Start the gate` starts
-none for a commit older than one a proven gate already holds. At most one gate run waits behind the running one, and a red run holds
-only that pending slot. The
+Tests puts every gate run CI starts in the single `promotion-dev` concurrency group, with
+`queue: single` and `cancel-in-progress: false`; a run started by hand gets a
+group of its own and is refused by `admission`. A running run always finishes;
+a newer gate run replaces only what waits, and `Start the gate` starts
+none for a commit older than one a proven gate already holds. A rerun of a gate CI started uses `queue: max`, so it waits beside the waiting gate and replaces nothing. A red run holds
+only what waits behind it. The
 promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
 older run cannot overwrite a newer `main`. A running proof is not cancelled
@@ -154,8 +151,7 @@ of the three `hosted-lane-*` groups with `queue: max`, as described in
 For trusted executions, the four current hierarchy pairs and five load pairs
 use `anton-oss-batch`; `grade` uses `anton-oss-light`. Other executions fall back
 to `ubuntu-latest` under the workflow's actor and repository trust checks.
-These jobs never select the pull request `anton-oss` or queue
-`anton-oss-queue` runner pools. Redis starts inside each pair job, using the
+These jobs never select the `anton-oss` runner pool. Redis starts inside each pair job, using the
 runner's installed binary when available; see
 [Redis acquisition](ledger-load-gate.md#hierarchy-cpu-redis-acquisition).
 Runner pool isolation does not imply zero waits or independent physical hosts.
@@ -200,12 +196,13 @@ Changing runner labels, the promotion condition or grading margins requires a
 reviewed workflow change. Current margins and same code records are documented
 under [hierarchy grading](ledger-load-gate.md#current-behavior).
 
-Inspect the latest completed gate run, including jobs beyond the first page:
+Inspect the last attempt of the latest completed gate run, including jobs beyond the first page. A run that ended skipped is passed over: its first attempt only holds the place of a gate, which is attempt 2 of the same run.
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
-gh api --paginate "$R/actions/runs/$RUN/jobs?per_page=100" \
+read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] // error("No finished gate run on dev") | "\(.id) \(.run_attempt)"')
+gh api --paginate "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
   --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or startswith("promote /")) | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
 ```
 
@@ -265,18 +262,22 @@ No pull request starts these jobs. `test-count` and `collect` run on the merged 
 | `test-count` (3.12) | runs | runs |
 | `collect` (3.12) | runs | runs |
 | `unit` and `shard-check` (3.12) | runs | runs |
-| `sonar` | skipped | runs |
+| `sonar`, shown as `sonar hand off` on the gate run | skipped | runs, scans nothing |
+| `sonar-after-unit`, shown as `sonar` on the gate run | skipped | runs the real analysis once every unit leg has finished |
 
 The size and complexity limits `lint` holds on the gate run are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
 
-Every job runs Python 3.12 only. `sonar` stays on the gate run: the promotion tier runs the integration scan. The skip removed about 284 runner seconds from each dev push: `lint` 64 s, `semgrep` 42 s and `test-count` 88 s and 90 s for its two Python legs, as measured over the ten dev pushes before the change and recorded in pull request 3517. Delivered by pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517), after [3486](https://github.com/the-cloud-clockwork/agentihooks/pull/3486) taught the protected gate check (`gate-protected.yml`, `scripts.gate_protected`) to accept the `promotion` form of the gate step. The check runs the base branch's own `scripts.gate_protected`, whose `_aggregator_problems` accepts a head's `Gate — Required` steps only when they equal one of twelve renderings of `scripts.ci_reuse.gate_steps`: the keyword sets none, `selected`, `queue_tier`, `queue_tier` with `promotion`, `queue_tier` with `consolidated`, and all three of `queue_tier`, `promotion` and `consolidated`, each with `summary` false and true. `dev` now carries the form rendered with `queue_tier=True, promotion=True, consolidated=True, summary=True`. `tests/contracts/ci_tiers/test_workflow.py` pins the gate's job set.
+When Sonar refuses the gate run's analysis as older than the last known one, `sonar-after-unit` ends green with a notice and hands over no analysis, so `Promotion ready` and `promote` are skipped and the head stays unpromoted. Any other Sonar failure and a red quality gate end it red, and the same refusal on a pull request or another branch stays red.
+
+Every job runs Python 3.12 only. The analysis stays on the gate run: the promotion tier runs the integration scan. The skip removed about 284 runner seconds from each dev push: `lint` 64 s, `semgrep` 42 s and `test-count` 88 s and 90 s for its two Python legs, as measured over the ten dev pushes before the change and recorded in pull request 3517. Delivered by pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517), after [3486](https://github.com/the-cloud-clockwork/agentihooks/pull/3486) taught the protected gate check (`gate-protected.yml`, `scripts.gate_protected`) to accept the `promotion` form of the gate step. The check runs the base branch's own `scripts.gate_protected`, whose `_aggregator_problems` accepts a head's `Gate — Required` steps only when they equal one of twelve renderings of `scripts.ci_reuse.gate_steps`: the keyword sets none, `selected`, `queue_tier`, `queue_tier` with `promotion`, `queue_tier` with `consolidated`, and all three of `queue_tier`, `promotion` and `consolidated`, each with `summary` false and true. `dev` now carries the form rendered with `queue_tier=True, promotion=True, consolidated=True, summary=True`. `tests/contracts/ci_tiers/test_workflow.py` pins the gate's job set.
 
 Check which of these jobs the newest gate run ran:
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
-gh api "$R/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
+read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] // error("No finished gate run on dev") | "\(.id) \(.run_attempt)"')
+gh api "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
   | grep -E '^(lint|semgrep|test-count|sonar|Gate)'
 ```
 
@@ -561,7 +562,9 @@ The manifest lists only the tests of the `dev` commit it was stored for, so `scr
 
 ## Queue shard sizing
 
-A merge group runs its unit suite as one wave of shards on the `anton-oss-queue` runner pool. The queue shard planner, `tests.queue_shards`, never plans more shards than that pool holds, so no shard waits for another shard's runner to free up.
+A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no job sends work to the separate `anton-oss-queue` pool any more; only the frozen `writer-lock.yml` would still route a merge group to it. The merge queue of agentibrain-kernel `dev` follows the same admission.
+
+agentihooks `dev` has no merge queue, so the shard sizing below is unused until one returns. Its numbers describe the `anton-oss-queue` pool of 48 runners; `MAX_SHARDS` in `tests/queue_shards.py` is 28 today, where the table and the plan outcomes below say 40. The queue shard planner, `tests.queue_shards`, never plans more shards than the pool holds, so no shard waits for another shard's runner to free up.
 
 ### How the plan is built
 
@@ -1021,8 +1024,8 @@ for run in sys.argv[1:]:
     print(run, f"missing {missing}/{len(collected)}", f"shards {len(elapsed)}",
           f"slowest {max(elapsed)}", f"median {median}", f"spread {max(elapsed) - median}")
 EOF
-runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=30' \
-  --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][:10][].id')
+runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=100' \
+  --jq '[.workflow_runs[] | select(.conclusion != "cancelled" and .conclusion != "skipped")][:10][].id')
 python coverage_spread.py $runs
 ```
 

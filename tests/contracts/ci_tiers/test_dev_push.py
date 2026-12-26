@@ -235,9 +235,10 @@ def test_the_short_run_starts_the_gate_with_the_app_token() -> None:
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
     concurrency = _workflow("test.yml")["concurrency"]
-    assert "github.ref == 'refs/heads/dev' && 'promotion-dev' || " in concurrency["group"]
+    assert "(github.actor == 'tcc-main-ci[bot]' && 'promotion-dev' || " in concurrency["group"]
     assert concurrency["queue"] == (
-        "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && 'max' || 'single' }}"
+        "${{ github.event_name == 'workflow_dispatch' && "
+        "(github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}"
     )
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
 

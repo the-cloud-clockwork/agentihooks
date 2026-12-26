@@ -6,6 +6,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ include "swarm.fullname" . }}-worker
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
   labels:
     {{- include "swarm.labels" . | nindent 4 }}
     app.kubernetes.io/component: worker

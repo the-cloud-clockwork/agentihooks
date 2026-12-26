@@ -151,7 +151,7 @@ def test_port_ranges_and_outcomes_are_frozen(tmp_path: Path) -> None:
     with pytest.raises(FrozenInstanceError):
         setattr(sandbox.PortRange(first=1, last=2), "first", 3)
     with pytest.raises(FrozenInstanceError):
-        setattr(sandbox.Outcome(code=0, log=tmp_path), "code", 1)
+        setattr(sandbox.Outcome(code=0, log=tmp_path, env={}), "code", 1)
 
 
 def test_the_allocator_hands_out_disjoint_ranges_inside_the_span() -> None:

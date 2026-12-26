@@ -87,7 +87,7 @@ fi
         assert all("@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("nginx:1.27-alpine@sha256:runtime" in call for call in pulls)
-        assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
+        assert any("nats:2.15.4-alpine@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("agentihooks-swarm:dev@sha256:runtime" in call for call in pulls)
         for pull in pulls:
@@ -321,8 +321,8 @@ fi
     "image,architecture,expected",
     [
         ("nginx:1.27-alpine", "amd64", 0),
-        ("nats:2.15.1-alpine", "amd64", 0),
-        ("nats:2.15.1-alpine", "arm64", 17),
+        ("nats:2.15.4-alpine", "amd64", 0),
+        ("nats:2.15.4-alpine", "arm64", 17),
         ("nginx:1.27-alpine", "arm64", 17),
         ("redis:7", "amd64", 17),
         ("python:3.12-slim-bookworm", "amd64", 17),
@@ -373,7 +373,7 @@ exit 17
     [
         ("mirror.gcr.io/library/python:3.12-slim-bookworm", "true", "amd64", 0),
         ("public.ecr.aws/docker/library/redis:7", "true", "amd64", 0),
-        ("public.ecr.aws/docker/library/nats:2.15.1-alpine", "true", "arm64", 17),
+        ("public.ecr.aws/docker/library/nats:2.15.4-alpine", "true", "arm64", 17),
         ("public.ecr.aws/docker/library/redis:7", "", "amd64", 17),
     ],
 )
@@ -634,8 +634,11 @@ def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
 
 
 @pytest.mark.feature("kind-cluster-second-start")
+@pytest.mark.parametrize("flags", [(), ("--wait", "120s", "--retain")])
 @pytest.mark.parametrize("failures", [0, 1, 2])
-def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(tmp_path, failures):
+def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(
+    tmp_path: Path, failures: int, flags: tuple[str, ...]
+) -> None:
     tools = tmp_path / "bin"
     tools.mkdir()
     (tools / "kind").write_text(
@@ -647,34 +650,36 @@ if [[ $1 == create ]]; then (( $(grep -c '^create' "$KIND_LOG") > FAILURES )); f
     )
     (tools / "kind").chmod(0o755)
     log = tmp_path / "kind.log"
+    helper = str(ROOT / "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh")
     result = subprocess.run(
-        ["bash", str(ROOT / "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh"), "proof", "node@sha256:one"],
+        ["bash", helper, "proof", "node@sha256:one", *flags],
         env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "KIND_LOG": str(log), "FAILURES": str(failures)},
         text=True,
         capture_output=True,
         timeout=10,
     )
-    create, delete = "create cluster --name proof --image node@sha256:one", "delete cluster --name proof"
+    create = " ".join(("create cluster --name proof --image node@sha256:one", *flags))
+    delete = "delete cluster --name proof"
     assert result.returncode == (1 if failures == 2 else 0), result.stderr
     assert log.read_text().splitlines() == ([create] if failures == 0 else [create, delete, create])
     assert result.stderr.count("did not start") == (1 if failures else 0)
 
 
-def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
+@pytest.mark.feature("kind-cluster-second-start")
+def test_startup_stages_creates_the_cluster_from_the_retried_node_pull() -> None:
     workflow = carried(yaml.safe_load((ROOT / ".github/workflows/startup-stages.yml").read_text()))
-    runs = [step.get("run", "") for step in workflow["jobs"]["measure"]["steps"]]
-    create = next(run for run in runs if "kind create cluster" in run)
+    lines = [line for step in workflow["jobs"]["measure"]["steps"] for line in step.get("run", "").splitlines()]
     pull = 'node_image="$(bash deploy/helm/agentihooks-swarm/ci/pull-kind-node.sh)"'
-    assert f"\n{pull}\n" in f"\n{create}"
-    assert create.index(pull) < create.index("kind create cluster")
-    assert '--image "$node_image"' in create
-    assert '--image "$KIND_NODE_IMAGE"' not in create
+    create = 'bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh startup "$node_image"'
+    config = '--config "$RUNNER_TEMP/kind.yaml" --wait 120s'
+    assert not [line for line in lines if "kind create cluster" in line]
+    assert lines.index(pull) < lines.index(f"{create} {config}")
 
 
 def test_hive_join_pulls_its_images_through_the_bounded_pull_before_starting_them():
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
     build = script.index('docker build --progress=plain -t "$image" .')
-    for image in {"mirror.gcr.io/library/nats:2.15.1-alpine", *dockerfile_bases()}:
+    for image in {"mirror.gcr.io/library/nats:2.15.4-alpine", *dockerfile_bases()}:
         pull = f"bash scripts/packaging/pull-runtime-image.sh {image}\n"
         assert pull in script
         assert script.index(pull) < build

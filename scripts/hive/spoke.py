@@ -12,6 +12,7 @@ from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
 from scripts.hive import account_slots, admission, execution_events, headroom, pod_identity, presence
+from scripts.hive.lane_places import Places
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
@@ -74,6 +75,7 @@ class SpokeConfig:
     swarm_room: Callable[[str], tuple[int, int]] | None = None
     alone: Callable[[], bool] = lambda: True
     slots_left: Callable[[dict[str, Any] | None], SlotsLeft | None] | None = None
+    places: Callable[[], Places] | None = None
 
 
 def claim_key(event: Envelope) -> str:
@@ -175,6 +177,7 @@ class Spoke:
         self._claimed_seen: tuple[int, int] | None = None
         self._others: dict[str, int] = {}
         self._root_only = False
+        self._left_to: frozenset[str] | None = None
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
@@ -220,8 +223,14 @@ class Spoke:
         return found
 
     def _capped(self, found: admission.Room, measured: dict[str, Any] | None) -> admission.Room:
-        """The room within the slots the hive's max agents leaves; when the hub keeps the last of them on the root hive,
-        the next take fits only the tasks no other hive may run."""
+        """The room within the places of the lane and the slots the hive's max agents leaves. A full lane leaves none,
+        or lets the next take fit only the tasks its last places are kept for; when the hub keeps the last slots on the
+        root hive, the next take fits only the tasks no other hive may run."""
+        lane = self.config.places() if self.config.places else None
+        full = lane.refusal() if lane else ""
+        self._left_to = lane.left if lane and full else None
+        if full and not self._left_to:
+            return admission.Room(0, admission.MAX_AGENTS, full)
         left = self.config.slots_left(measured) if self.config.slots_left else None
         self._root_only = left is not None and left.other < 1
         if left is None or left.root_only >= found.room:
@@ -445,6 +454,8 @@ class Spoke:
 
     def _fits(self, event: Envelope) -> bool:
         if self._root_only and not readiness.root_only(event.data):
+            return False
+        if self._left_to is not None and event.key not in self._left_to:
             return False
         return self._others.get(event.id, 0) <= self.clock() and self.config.fit(event)
 

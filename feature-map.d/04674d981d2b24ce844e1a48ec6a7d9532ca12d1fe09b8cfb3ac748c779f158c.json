@@ -1,0 +1,28 @@
+{
+  "id": "hub-admission-lane-cap",
+  "origin": "inventory",
+  "behaviour": "Hub admission holds an offer before the claim, naming the count, the cap and the lane, when the live agents of its lane across every hive, agents still starting included, reach the lane cap in force. The cap is the autoscaled ceiling under automatic scaling and the stored cap otherwise, with the plan floor, and a cap of zero starts none. The hold carries a wait, so the offer stays queued with its delivery unspent. For ten minutes a place an agent left by a handoff is kept for the successor of its task, and one it gave up for an urgent task for that task until its own start ended. While the lane hold is off the offer is admitted and one hub log line names the lane, the offer and the count that would hold it.",
+  "seam": "Admission.admit",
+  "tests": [
+    "tests/hub/test_admission_lane_cap.py::test_an_offer_of_a_lane_at_its_cap_is_held_before_the_claim_and_spends_no_delivery",
+    "tests/hub/test_admission_lane_cap.py::test_an_offer_one_below_the_lane_cap_is_admitted_and_ended_agents_hold_no_place",
+    "tests/hub/test_admission_lane_cap.py::test_a_full_ci_lane_holds_no_engineer_offer",
+    "tests/hub/test_admission_lane_cap.py::test_the_cap_is_the_autoscaled_ceiling_only_under_automatic_scaling",
+    "tests/hub/test_admission_lane_cap.py::test_a_stored_plan_cap_of_zero_still_starts_the_one_planner_of_the_plan_floor",
+    "tests/hub/test_admission_lane_cap.py::test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_place_of_a_lane",
+    "tests/hub/test_admission_lane_cap.py::test_the_successor_of_a_handoff_gets_the_place_its_predecessor_left",
+    "tests/hub/test_admission_lane_cap.py::test_a_predecessor_still_listed_holds_no_place_against_its_own_successor",
+    "tests/hub/test_admission_lane_cap.py::test_a_parked_task_and_an_old_handoff_keep_no_place",
+    "tests/hub/test_admission_lane_cap.py::test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that_gave_it",
+    "tests/hub/test_admission_lane_cap.py::test_a_lane_cap_of_zero_starts_no_agent_and_keeps_no_place",
+    "tests/hub/test_claim_one_write_nats.py::test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once",
+    "tests/hub/test_admission_lane_cap.py::test_with_the_lane_hold_off_the_offer_is_admitted_and_one_line_names_the_lane_and_the_offer",
+    "tests/test_lane_cap_check.py::test_the_registered_check_passes_only_with_the_lane_hold_on",
+    "tests/test_lane_cap_check.py::test_the_check_fails_once_the_hub_counts_no_lane",
+    "tests/hub/test_admission_lane_cap.py::test_a_claim_counts_once_and_its_offer_asked_again_on_a_full_lane_gets_the_same_agent",
+    "tests/hub/test_admission_lane_cap.py::test_the_agent_of_a_group_holds_one_place_for_all_its_tasks_and_keeps_it"
+  ],
+  "rules": [
+    "admission-skips-lane-cap"
+  ]
+}

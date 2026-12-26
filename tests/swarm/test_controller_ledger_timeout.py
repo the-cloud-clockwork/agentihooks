@@ -1,5 +1,6 @@
 """The controller run loop survives a pass whose ledger client times out or whose ledger storage fails."""
 
+import json
 import sqlite3
 import threading
 
@@ -162,6 +163,8 @@ def test_controller_run_once_reports_a_ledger_storage_failure_as_a_failed_pass(
     monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: pytest.fail("a single pass never waits"))
     assert controller.main(["run", "--once"]) == 1
     captured = capsys.readouterr()
-    assert '{"event": "controller_pass_end", "pass": 1, "outcome": "ledger_storage"}' in captured.out.splitlines()
+    (end,) = [json.loads(line) for line in captured.out.splitlines() if "controller_pass_end" in line]
+    assert (end["pass"], end["outcome"]) == (1, "ledger_storage")
+    assert end["call"]
     assert "controller: pass ended, next pass after one tick: connection already closed\n" in captured.err
     assert service.stopped == 1

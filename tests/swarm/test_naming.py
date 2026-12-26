@@ -412,7 +412,7 @@ def test_resolve_many_keeps_every_name_when_redis_fails(redis, monkeypatch, capl
 
     monkeypatch.setattr(redis, "mget", down)
     assert naming.NameRegistry(redis).resolve_many(["a", "b"]) == {"a": "a", "b": "b"}
-    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
+    assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records if r.name == "scripts.swarm.naming"] == [
         ("scripts.swarm.naming", "WARNING", "alias lookup failed for 2 names: down")
     ]
 

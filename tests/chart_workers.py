@@ -59,6 +59,24 @@ def policy_problems(documents: list, workers: dict, volume: dict) -> list[str]:
     return problems
 
 
+def holder_problems(documents: list, account: str) -> list[str]:
+    roles = {d["metadata"]["name"]: d for d in documents if d["kind"] == "Role"}
+    bindings = [
+        d for d in documents if d["kind"] == "RoleBinding" and d["roleRef"]["name"].endswith("-controller-holder")
+    ]
+    if len(bindings) != 1 or bindings[0]["roleRef"]["name"] not in roles:
+        return [
+            "the chart lets the controller read no pod of its own namespace, so no dead holder's tick lock is taken"
+        ]
+    [binding] = bindings
+    problems = []
+    if roles[binding["roleRef"]["name"]]["rules"] != [{"apiGroups": [""], "resources": ["pods"], "verbs": ["get"]}]:
+        problems.append("the controller-holder Role grants something other than get on pods")
+    if binding["subjects"] != [{"kind": "ServiceAccount", "name": account, "namespace": "default"}]:
+        problems.append("the controller-holder RoleBinding names another account than controller.serviceAccountName")
+    return problems
+
+
 def main(values_paths: list[str], rendered: str) -> list[str]:
     values: dict = {}
     for path in values_paths:
@@ -90,6 +108,7 @@ def main(values_paths: list[str], rendered: str) -> list[str]:
         problems.append("the pod policy is not mounted read only at " + POLICY_DIR)
     volumes = {v["name"]: v for v in pod["spec"]["volumes"]}
     problems += policy_problems(documents, workers, volumes.get("pod-policy", {}))
+    problems += holder_problems(documents, values["serviceAccountName"])
     if pod["spec"].get("serviceAccountName") != values["serviceAccountName"]:
         problems.append("the controller does not run as controller.serviceAccountName")
     if pod["spec"].get("automountServiceAccountToken") is not True:

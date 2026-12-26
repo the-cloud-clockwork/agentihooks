@@ -291,17 +291,20 @@ def guard_tick(function: Callable) -> Callable:
     @wraps(function)
     def guarded(store: RedisStore, slug: str, *args: Any, **kwargs: Any) -> Any:
         from scripts.storage.errors import StoreError
+        from scripts.swarm import timing
         from scripts.swarm.cli import now_ms
 
         try:
             store.redis.ping()
         except StoreError as exc:
+            timing.pass_failed(exc)
             evidence = f"Redis ping check failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]
         try:
             actions = function(store, slug, *args, **kwargs)
         except StoreError as exc:
+            timing.pass_failed(exc)
             evidence = f"Redis operation failed: {type(exc).__name__}"
             observe(slug, "redis", [evidence], now_ms())
             return [evidence]

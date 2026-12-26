@@ -289,9 +289,10 @@ class Worker:
 
     def run_once(self) -> list[Lease]:
         """Lease units into the free slots and start each on its executor, or wait for a running unit to end while
-        every slot is busy; return the leases started. A lease call the scheduler does not answer, or answers with a
-        server error, starts nothing and waits out its backoff; a restart answer stops the worker without raising or
-        backing off, since the lab wants another image; any other error answer raises."""
+        every slot is busy; return the leases started. With memory left for not even the least charge it waits up to
+        wait_ms for a running unit to end, and asks without being held when none did. A lease call the scheduler does
+        not answer, or answers with a server error, starts nothing and waits out its backoff; a restart answer stops
+        the worker without raising or backing off, since the lab wants another image; any other error answer raises."""
         free = self.free()
         memory = self.memory_bytes - sum(
             max(lease.memory_bytes, requirements.memory_for(lease.unit.kind, lease.unit.members))
@@ -306,12 +307,15 @@ class Worker:
             else:
                 self.stopping.wait(BACKOFF_SECONDS)
             return []
+        full = bool(self.running) and memory < requirements.LEAST
+        if full and wait(list(self.running), timeout=self.wait_ms / 1000, return_when=FIRST_COMPLETED).done:
+            return []
         try:
             leases = self.client.lease(
                 self.name,
                 free,
                 self.capabilities,
-                self.wait_ms,
+                0 if full else self.wait_ms,
                 free_memory_bytes=memory,
                 memory_bytes=self.memory_bytes,
             )

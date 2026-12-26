@@ -60,17 +60,21 @@ def test_each_loss_of_the_file_is_logged_once(tmp_path: Path, caplog: pytest.Log
     file = tmp_path / "image"
     file.write_text(FIRST)
     read = _reader(file)
+
+    def logged() -> list[str]:
+        return [record.getMessage() for record in caplog.records if record.name == worker_image.__name__]
+
     with caplog.at_level(logging.WARNING, logger="scripts.ci_lab.worker_image"):
         assert read() == FIRST
-        assert caplog.messages == []
+        assert logged() == []
         file.unlink()
         assert [read(), read()] == [FIRST, FIRST]
-        assert caplog.messages == [f"no worker image in {file}; keeping {FIRST}"]
+        assert logged() == [f"no worker image in {file}; keeping {FIRST}"]
         file.write_text(SECOND)
         assert read() == SECOND
         file.write_text("")
         assert [read(), read()] == [SECOND, SECOND]
-    assert caplog.messages[1:] == [f"no worker image in {file}; keeping {SECOND}"]
+    assert logged()[1:] == [f"no worker image in {file}; keeping {SECOND}"]
 
 
 @pytest.mark.feature("test-install-inputs-cache-keys")

@@ -566,7 +566,7 @@ def test_a_starting_master_whose_launch_is_in_flight_is_not_retired_as_stuck(
 ) -> None:
     store.put_agent(SLUG, AgentRecord("sw-master-2", MASTER, "master-2", seat=SECOND, state="starting", started_at=1))
     _start(store, MASTER, "master-2", {"owns": [], "masters": 2})
-    runtime = SimpleNamespace(live_names=set)
+    runtime = SimpleNamespace(live_names=set, retire=lambda agent, homes=(): True)
     late = 1 + 60 * 60 * 1000
     assert master_fill.retire_stuck(SLUG, store, runtime, late) == []
     assert [a.name for a in store.agents(SLUG)] == ["sw-master-2"]

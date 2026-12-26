@@ -7,6 +7,7 @@ out="$HOME/scratchpad/worker-hive-proof"
 mkdir -p "$out"
 cleanup() {
   status=$?
+  [[ ${cluster_ready:-false} == true ]] || kill -- ${cluster_pid:+"-$cluster_pid"} ${build_pid:+"-$build_pid"} 2>/dev/null || true
   if [[ "$status" != 0 ]]; then
     kubectl describe pods > "$out/pods.txt" 2>&1 || true
     kubectl logs -l app.kubernetes.io/component=worker-hive --tail=100 > "$out/failed-worker.txt" 2>&1 || true
@@ -16,6 +17,8 @@ cleanup() {
   fi
   if [[ "$status" != 0 && ${cluster_ready:-false} != true ]]; then
     timeout 60 python3 -m scripts.cluster_log < "$out/cluster.log" > "$out/cluster.txt" || echo "the log of the cluster start could not be saved" >&2
+    echo "the log of the cluster start:" >&2
+    cat "$out/cluster.txt" >&2 || true
     { timeout 20 docker logs "$cluster-control-plane" || true; timeout 40 docker exec "$cluster-control-plane" journalctl --no-pager || true; } 2>&1 \
       | timeout 100 python3 -m scripts.cluster_log > "$out/node.txt" || echo "the log of the cluster node could not be saved" >&2
   fi
@@ -28,12 +31,13 @@ cleanup() {
 trap cleanup EXIT
 docker run -d --name "$cluster-registry" -p 127.0.0.1:5001:5000 mirror.gcr.io/library/registry:2 >/dev/null
 printf '%s\n' "$cluster-registry" > "$out/registry.txt"
+set -m
 {
-  kind create cluster --name "$cluster" --image mirror.gcr.io/kindest/node:v1.37.0 --wait 120s --retain
+  bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh "$cluster" mirror.gcr.io/kindest/node:v1.37.0 --wait 120s --retain
   docker network connect kind "$cluster-registry"
   docker exec "$cluster-control-plane" mkdir -p /etc/containerd/certs.d/localhost:5001
   printf '[host."http://%s:5000"]\n' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml
-  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do
+  for warm in mirror.gcr.io/library/nats:2.15.4-alpine; do
     docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"
   done
   openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=hive-join -addext subjectAltName=DNS:hive-join \
@@ -53,7 +57,7 @@ spec:
     spec:
       containers:
         - name: nats
-          image: mirror.gcr.io/library/nats:2.15.1-alpine
+          image: mirror.gcr.io/library/nats:2.15.4-alpine
           args: [-js]
           readinessProbe:
             tcpSocket: {port: 4222}
@@ -69,6 +73,7 @@ spec:
 EOF
 } > "$out/cluster.log" 2>&1 &
 cluster_pid=$!
+{
 build_started="$SECONDS"
 if bash deploy/worker/base-current.sh ghcr.io/the-cloud-clockwork/agentihooks-worker:dev "$out/worker-base.ref"; then
   worker_base=published
@@ -82,8 +87,14 @@ docker buildx build -f deploy/worker/Dockerfile --build-arg WORKER_IMAGE="$worke
   --build-arg AGENTIHOOKS_SOURCE=local --build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}" --output "type=image,name=$image,push=true,unpack=false" .
 docker buildx imagetools inspect "$image" > "$out/image.txt"
 printf 'worker_hive_image_build_seconds=%s\nworker_base=%s\n' "$((SECONDS - build_started))" "$worker_base" | tee "$out/build.txt"
+} &
+build_pid=$!
+set +m
+wait -n "$cluster_pid" "$build_pid"
+wait "$build_pid"
 wait "$cluster_pid"
 cluster_ready=true
+grep "did not start, deleting it" "$out/cluster.log" || true
 in_pod() {
   kubectl run "$1" --image="$image" --restart=Never --attach --rm --quiet --pod-running-timeout=120s --overrides="$(python3 -c '
 import json, sys

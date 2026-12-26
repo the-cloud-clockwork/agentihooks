@@ -108,6 +108,8 @@ def _observed(drill: Drill) -> int | None:
 def run(drill: Drill) -> dict[str, Any]:
     """Set the night watch gate to enforce and store the record of the passes. A seat stall the night watch already
     observed is kept and passed once now; with none observed, the passes age a new one across the threshold."""
+    from scripts.swarm import master_tick_launch
+
     if why := refusal(drill):
         raise SwarmError(why)
     gates: dict[str, str] = drill.store.config(drill.slug).gates
@@ -121,6 +123,7 @@ def run(drill: Drill) -> dict[str, Any]:
     for at in passes:
         asleep = lifetime.sleeping(drill.slug, drill.store, rows)
         actions += drill.watch_pass(drill.slug, store, drill.ledger, drill.runtime, drill.doc, at, asleep)
+        master_tick_launch.settle(drill.store, drill.slug)
     respawned: int | None = night_watch.read(drill.store, drill.slug).get(night_watch.SEAT, {}).get("respawned")
     record: dict[str, Any] = {
         "swarm": drill.slug,

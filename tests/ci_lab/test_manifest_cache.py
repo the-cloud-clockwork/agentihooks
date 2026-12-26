@@ -102,7 +102,7 @@ def test_a_fetched_revision_is_parsed_once_by_its_fetch_and_every_later_read(
     packed = packed_file(SUITE_MANIFEST, COMMIT)
     fake = github([1], {1: [artifact(2)]}, {2: archive({"packed.json": packed})})
     objects = LocalObjects(tmp_path / "objects")
-    stored = scheduler.StoredManifests(objects, Fetcher(lambda repo: fake))
+    stored = scheduler.StoredManifests(objects, Fetcher(lambda repo: fake).nearest)
     for _ in range(3):
         assert stored(REPO, [COMMIT]) == {**SUITE_MANIFEST, "commit": COMMIT}
     assert parses == {"parsed": 1, "unpacked": 1}
@@ -114,8 +114,9 @@ def test_a_fetched_manifest_hands_its_parse_over_once_and_is_parsed_again_for_a_
     parses: Counter[str],
 ) -> None:
     fake = github([1], {1: [artifact(2)]}, {2: archive({"packed.json": packed_file(SUITE_MANIFEST, COMMIT)})})
-    packed = manifests.fetch(fake, COMMIT)
-    assert packed is not None
+    found = manifests.nearest(fake, [COMMIT])
+    assert found is not None
+    packed = found[1]
     first = manifests.parsed(packed)
     assert parses["parsed"] == 1
     kept = copy.deepcopy(first)

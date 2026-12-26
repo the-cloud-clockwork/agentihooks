@@ -17,6 +17,7 @@ import yaml
 from coverage import CoverageData
 
 from scripts import dep_manifest
+from scripts.ci_test_plan import UNIT_JOBS
 from tests.dep_inputs import ESCAPES, DepInputs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,9 +134,17 @@ def _measure(tmp_path):
     data.write()
     inputs = tmp_path / "inputs"
     inputs.mkdir()
-    (inputs / "w.jsonl").write_text(
-        json.dumps({"test": "tests/test_c.py::test_nothing", "files": ["docs/data.json"], "escapes": True}) + "\n"
-    )
+    reports = [
+        {"test": "tests/test_a.py::test_double", "files": [], "escapes": False, "loaded": ["tests/test_a.py"]},
+        {"test": "tests/test_b.py::test_grow[1]", "files": [], "escapes": False, "loaded": ["tests/test_b.py"]},
+        {
+            "test": "tests/test_c.py::test_nothing",
+            "files": ["docs/data.json"],
+            "escapes": True,
+            "loaded": ["tests/test_c.py"],
+        },
+    ]
+    (inputs / "w.jsonl").write_text("".join(json.dumps(report) + "\n" for report in reports))
     return dep_manifest.build(tmp_path / ".coverage", sorted(inputs.glob("*.jsonl")), tmp_path, "abc", "py3.12-x")
 
 
@@ -182,7 +191,7 @@ def test_tests_files_and_global_inputs_invalidate_their_dependants(tmp_path):
         "tests/test_c.py::test_nothing",
     }
     assert dep_manifest.invalidated(manifest, [("tests/conftest.py", "", "x")])[0] == set(manifest["tests"])
-    assert dep_manifest.invalidated(manifest, [("tests/helpers/x.py", "", "x")])[0] == set(manifest["tests"])
+    assert dep_manifest.invalidated(manifest, [("tests/helpers/x.py", "", "x")])[0] == {"tests/test_c.py::test_nothing"}
     escaped = dep_manifest.invalidated(manifest, [("tests/data/x.json", None, None)])[0]
     assert escaped == {"tests/test_c.py::test_nothing"}
     assert dep_manifest.invalidated(manifest, [("docs/data.json", None, None)])[0] == {"tests/test_c.py::test_nothing"}
@@ -190,6 +199,96 @@ def test_tests_files_and_global_inputs_invalidate_their_dependants(tmp_path):
     hit, cause = dep_manifest.invalidated(manifest, [(".github/workflows/test.yml", None, None)])
     assert hit == set(manifest["tests"]) and cause == ".github/workflows/test.yml"
     assert dep_manifest.invalidated(manifest, [("profiles/x.py", "", "y")])[1] == "profiles/x.py"
+
+
+def _record_of_loads() -> dict[str, Any]:
+    """A record where a and b loaded the kit helper, c loaded another one and d left no whole record."""
+    modules = {
+        "tests/test_a.py": ["tests/__init__.py", "tests/kit.py", "tests/test_a.py"],
+        "tests/test_b.py": ["tests/__init__.py", "tests/kit.py", "tests/test_a.py", "tests/test_b.py"],
+        "tests/test_c.py": ["tests/__init__.py", "tests/deep/near.py", "tests/test_c.py"],
+        "tests/test_d.py": None,
+    }
+    tests = {f"{module}::test_it": {"units": [], "files": [], "escapes": False} for module in modules}
+    return {"version": 2, "commit": "c", "environment": "e", "units": [], "loaded": modules, "tests": tests}
+
+
+def _hit_modules(manifest: dict[str, Any], path: str, old: str | None = "", new: str | None = "x") -> str:
+    hit, cause = dep_manifest.invalidated(manifest, [(path, old, new)])
+    assert cause is None
+    return "".join(sorted(test.removeprefix("tests/test_")[0] for test in hit))
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_changed_helper_reruns_the_tests_that_loaded_it_and_those_without_a_record() -> None:
+    manifest = _record_of_loads()
+    assert _hit_modules(manifest, "tests/kit.py") == "abd"
+    assert _hit_modules(manifest, "tests/kit.py", new=None) == "abd"
+    assert _hit_modules(manifest, "tests/deep/near.py") == "cd"
+    assert _hit_modules(manifest, "tests/unused.py") == "d"
+    del manifest["loaded"]["tests/test_c.py"]
+    assert _hit_modules(manifest, "tests/kit.py") == "abcd"
+    del manifest["loaded"]
+    assert _hit_modules(manifest, "tests/unused.py") == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+@pytest.mark.parametrize(
+    "path",
+    ["tests/conftest.py", "tests/deep/conftest.py", "tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py"],
+)
+def test_a_changed_conftest_or_recorder_file_reruns_every_test(path: str) -> None:
+    assert _hit_modules(_record_of_loads(), path) == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_new_helper_reruns_the_tests_whose_import_it_can_shadow() -> None:
+    manifest = _record_of_loads()
+    assert _hit_modules(manifest, "tests/deep/fresh.py", old=None) == "d"
+    assert _hit_modules(manifest, "tests/loose/near.py", old=None) == "cd"
+    assert _hit_modules(manifest, "tests/deep/__init__.py", old=None) == "abcd"
+    assert _hit_modules(manifest, "tests/loose/json.py", old=None) == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_changed_test_module_reruns_the_modules_that_loaded_it() -> None:
+    assert _hit_modules(_record_of_loads(), "tests/test_a.py") == "abd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_test_without_a_whole_record_reruns_whatever_changed() -> None:
+    assert _hit_modules(_record_of_loads(), "docs/other.md") == "d"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_the_manifest_holds_what_each_test_module_loaded_and_null_for_one_without_a_whole_report(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        {"test": "tests/test_a.py::one", "files": [], "escapes": False, "loaded": ["tests/kit.py"]},
+        {"test": "tests/test_a.py::two", "files": [], "escapes": False, "loaded": ["tests/late.py"]},
+        {"test": "tests/test_b.py::one", "files": [], "escapes": False, "loaded": ["tests/test_b.py"]},
+        {"test": "tests/test_b.py::two", "files": [], "escapes": False},
+    ]
+    report = tmp_path / "part.jsonl"
+    report.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    manifest = dep_manifest.build(tmp_path / ".coverage", [report], tmp_path, "c", "e")
+    assert manifest["loaded"] == {"tests/test_a.py": ["tests/kit.py", "tests/late.py"], "tests/test_b.py": None}
+    whole = {**manifest, "loaded": {"tests/test_a.py": ["tests/more.py"], "tests/test_b.py": ["tests/test_b.py"]}}
+    merged = dep_manifest.merge([manifest, whole], "c", "e")
+    assert merged["loaded"] == {
+        "tests/test_a.py": ["tests/kit.py", "tests/late.py", "tests/more.py"],
+        "tests/test_b.py": None,
+    }
+    assert dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(merged))))["loaded"] == merged["loaded"]
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_part_without_the_map_leaves_its_test_modules_without_a_record() -> None:
+    old = _record_of_loads()
+    del old["loaded"]
+    merged = dep_manifest.merge([{**part, "loading": [], "lines": {}} for part in (_record_of_loads(), old)], "c", "e")
+    assert merged["loaded"] == dict.fromkeys(_record_of_loads()["loaded"])
 
 
 @pytest.mark.feature("lab-verdict-outside-to-manifest")
@@ -250,7 +349,7 @@ def test_the_inputs_plugin_records_opened_files_and_escapes(tmp_path):
         "def test_spawns():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
         "import pytest\n"
         "@pytest.fixture(scope='session')\n"
-        "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def server():\n    subprocess.run(['true'], check=True)\n"
         "def test_first(server):\n    pass\n"
         "def test_second(server):\n    pass\n"
     )
@@ -263,12 +362,12 @@ def test_the_inputs_plugin_records_opened_files_and_escapes(tmp_path):
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
-    fixture, body = ["subprocess.Popen", "test_sample.py", True], ["subprocess.Popen", "test_sample.py", False]
+    fixture = ["subprocess.Popen:true", "test_sample.py", True]
     assert sorted(lines, key=lambda line: line["test"]) == [
         {"test": "test_sample.py::test_first", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
         {"test": "test_sample.py::test_reads", "files": ["data.txt", "shared.txt"], "escapes": False},
         {"test": "test_sample.py::test_second", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
-        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": True, "reasons": [body]},
+        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": False},
     ]
 
 
@@ -290,10 +389,9 @@ def test_the_inputs_plugin_records_files_a_child_process_reads_for_its_test_only
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
-    spawned = [["subprocess.Popen", "test_sample.py", False]]
     assert sorted(lines, key=lambda line: line["test"]) == [
-        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": True, "reasons": spawned},
-        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": True, "reasons": spawned},
+        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": False},
+        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": False},
     ]
     name = hashlib.sha256(str(out / "children").encode()).hexdigest()[:16]
     assert not (Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth").exists()
@@ -340,19 +438,16 @@ def test_the_manifest_job_builds_and_uploads_it_beside_sonar_and_nothing_caches_
     assert "github.event_name == 'workflow_dispatch'" in job["if"]
     steps = [step.get("name") for step in job["steps"]]
     assert (
-        steps.index("Install coverage")
-        < steps.index("Download shard coverage")
+        steps.index("Install PyYAML")
+        < steps.index("Download the shards' parts")
         < steps.index("Build the test dependency manifest")
         < steps.index("Upload the test dependency manifest")
     )
-    assert _step("dep-manifest", "Download shard coverage")["with"]["pattern"] == "coverage-3.12-*"
+    download = _step("dep-manifest", "Download the shards' parts")["with"]
+    assert download == {"pattern": "dep-part-3.12-*", "path": ".dep-parts"}
     build = _step("dep-manifest", "Build the test dependency manifest")
-    assert "python -m scripts.dep_manifest build" in build["run"]
+    assert "python -m scripts.dep_manifest merge --parts .dep-parts" in build["run"]
     assert '--out "$RUNNER_TEMP/dep-manifest/manifest.json"' in build["run"]
-    contexts = '--data-file="$RUNNER_TEMP/dep-manifest/.coverage"'
-    assert f"python -m coverage combine --rcfile=.github/coverage/coverage.ini {contexts}" in build["run"]
-    assert '--coverage "$RUNNER_TEMP/dep-manifest/.coverage"' in build["run"]
-    assert build["run"].index(contexts) < build["run"].index("python -m scripts.dep_manifest build")
     upload = _step("dep-manifest", "Upload the test dependency manifest")
     assert upload["with"]["name"] == "dep-manifest"
     assert upload["with"]["path"] == "${{ runner.temp }}/dep-manifest/manifest.json"
@@ -361,105 +456,232 @@ def test_the_manifest_job_builds_and_uploads_it_beside_sonar_and_nothing_caches_
     assert not any("cache/save" in step.get("uses", "") for step in job["steps"] + _job("sonar")["steps"])
 
 
+@pytest.mark.feature("manifest-shard-parts")
+def test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part() -> None:
+    build = _step("unit", "Build this shard's part of the test dependency manifest")
+    upload = _step("unit", "Upload this shard's part of the test dependency manifest")
+    assert build["if"] == upload["if"] == "matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'"
+    assert "continue-on-error" not in build and "continue-on-error" not in upload
+    assert upload["with"]["name"] == "dep-part-${{ matrix.python-version }}-${{ matrix.shard }}"
+    assert upload["with"]["path"] == "${{ runner.temp }}/dep-part/part.json"
+    assert upload["with"]["if-no-files-found"] == "error"
+    merge = _step("dep-manifest", "Build the test dependency manifest")
+    assert merge["env"]["LEAST"] == f"${{{{ needs.unit.result == 'success' && '{len(UNIT_JOBS)}' || '1' }}}}"
+    assert merge["env"]["GRADED"] == build["env"]["GRADED"]
+    assert '--least "$LEAST"' in merge["run"]
+
+
 @pytest.mark.feature("manifest-build-storage")
 def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path) -> None:
-    source = tmp_path / "hooks" / "sample.py"
-    source.parent.mkdir()
-    source.write_text("def double(value):\n    return value * 2\n\n\ndef increment(value):\n    return value + 1\n")
-    config = tmp_path / ".github" / "coverage" / "coverage.ini"
-    config.parent.mkdir(parents=True)
-    config.write_text((ROOT / ".github" / "coverage" / "coverage.ini").read_text())
     first = "tests/test_fixture.py::test_first"
     second = "tests/test_fixture.py::test_second"
-    shards = tmp_path / ".coverage-shards"
-    reports = []
-    databases = []
-    for name, test, line in [
-        ("coverage-3.12-0", first, 2),
-        ("coverage-3.12-1/reused-coverage", second, 6),
-        ("coverage-3.12-2", first, 2),
-    ]:
-        folder = shards / name
-        folder.mkdir(parents=True)
-        database = folder / ".coverage"
+    merged = tmp_path / "merged"
+    databases: list[Path] = []
+
+    def run(step: dict[str, Any], folder: Path, **env: str) -> None:
+        result = subprocess.run(
+            ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+            cwd=folder,
+            env={**os.environ, "PYTHONPATH": str(ROOT), "RUNNER_TEMP": str(folder / "runner"), **env},
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def measure(source: Path, database: Path, context: str, line: int) -> None:
+        database.parent.mkdir(exist_ok=True)
         data = CoverageData(str(database))
-        data.set_context(f"{test}|run")
+        data.set_context(context)
         data.add_arcs({str(source): [(-1, line), (line, -1)]})
         data.write()
         databases.append(database)
-        report = folder / "dep-inputs" / "inputs.jsonl"
-        report.parent.mkdir()
-        report.write_text(json.dumps({"test": test, "files": ["docs/input.json"], "escapes": False}) + "\n")
-        reports.append(report)
-    sentinel = shards / "unrelated.txt"
-    sentinel.write_text("keep")
-    runner = tmp_path / "runner"
-    runner.mkdir()
-    build = _step("dep-manifest", "Build the test dependency manifest")
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", build["run"]],
-        cwd=tmp_path,
-        env=dict(
-            os.environ,
-            PYTHONPATH=str(ROOT),
-            RUNNER_TEMP=str(runner),
-            GRADED="fixture",
-            ENVIRONMENT="py3.12-fixture",
-        ),
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+
+    for number, own, reused, read in [
+        (1, f"{first}|run", None, "docs/input.json"),
+        (2, "", second, None),
+        (3, f"{first}|run", None, "docs/other.json"),
+    ]:
+        shard = tmp_path / f"shard-{number}"
+        source = shard / "hooks" / "sample.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("def double(value):\n    return value * 2\n\n\ndef increment(value):\n    return value + 1\n")
+        config = shard / ".github" / "coverage" / "coverage.ini"
+        config.parent.mkdir(parents=True)
+        config.write_text((ROOT / ".github" / "coverage" / "coverage.ini").read_text())
+        measure(source, shard / ".coverage", own, 2 if own else 1)
+        if reused:
+            measure(source, shard / "reused-coverage" / ".coverage", f"{reused}|run", 6)
+        if read:
+            (shard / "dep-inputs").mkdir()
+            line = json.dumps({"test": first, "files": [read], "escapes": False})
+            (shard / "dep-inputs" / "inputs.jsonl").write_text(line + "\n")
+        build = _step("unit", "Build this shard's part of the test dependency manifest")
+        run(build, shard, GRADED="fixture", ENVIRONMENT=f"venv-day-{number}")
+        part = merged / ".dep-parts" / f"dep-part-3.12-{number}" / "part.json"
+        part.parent.mkdir(parents=True)
+        part.write_bytes((shard / "runner" / "dep-part" / "part.json").read_bytes())
+    merge = _step("dep-manifest", "Build the test dependency manifest")
+    run(merge, merged, LEAST="3", GRADED="fixture", ENVIRONMENT="py3.12-fixture")
     expected = {
         "version": 2,
         "commit": "fixture",
         "environment": "py3.12-fixture",
         "units": ["hooks/sample.py::double", "hooks/sample.py::increment"],
         "loading": [],
+        "loaded": {"tests/test_fixture.py": None},
         "tests": {
-            first: {"units": [0], "files": ["docs/input.json"], "escapes": False},
-            second: {"units": [1], "files": ["docs/input.json"], "escapes": False},
+            first: {"units": [0], "files": ["docs/input.json", "docs/other.json"], "escapes": False},
+            second: {"units": [1], "files": [], "escapes": False},
         },
         "lines": {first: {"hooks/sample.py": [2]}, second: {"hooks/sample.py": [6]}},
     }
-    output = runner / "dep-manifest"
+    output = merged / "runner" / "dep-manifest"
     assert (output / "manifest.json").read_text() == json.dumps(expected, separators=(",", ":"))
     assert dep_manifest.unpack(json.loads((output / "packed.json").read_text())) == expected
-    assert sentinel.read_text() == "keep"
-    assert all(report.is_file() for report in reports)
-    assert not any(database.exists() for database in databases), "Consumed coverage databases remain"
+    assert all(database.is_file() for database in databases), "Later shard steps read the coverage again"
+    assert not list(merged.rglob(".coverage*"))
 
 
-@pytest.mark.parametrize("torn", ["", "line", "database"])
+def _shard_part(
+    root: Path, name: str, contexts: dict[str, list[tuple[int, int]]], reports: list[dict[str, Any]]
+) -> tuple[Path, Path]:
+    """Write one shard's coverage of the sample source and its input reports; return both files."""
+    folder = root / name
+    folder.mkdir()
+    data = CoverageData(basename=str(folder / ".coverage"))
+    for context, arcs in contexts.items():
+        data.set_context(context)
+        data.add_arcs({str(root / "hooks" / "sample.py"): arcs})
+    data.write()
+    report = folder / "inputs.jsonl"
+    report.write_text("".join(json.dumps(line) + "\n" for line in reports))
+    return folder / ".coverage", report
+
+
+@pytest.mark.feature("manifest-shard-parts")
+def test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard(tmp_path: Path) -> None:
+    (tmp_path / "hooks").mkdir()
+    (tmp_path / "hooks" / "sample.py").write_text(SOURCE)
+    both, spawn, system = "t::both", ["subprocess.Popen", "tests/conftest.py", True], ["os.system", "hooks/b.py", False]
+    shards = [
+        _shard_part(
+            tmp_path,
+            "one",
+            {"": [(-1, 1), (1, 3), (3, -1), (-19, 20), (20, -19)], f"{both}|run": [(-6, 7), (7, -6)]},
+            [
+                {"test": both, "files": ["b", "c"], "escapes": True, "reasons": [spawn]},
+                {"test": "t::known", "files": [], "escapes": True, "reasons": [system]},
+            ],
+        ),
+        _shard_part(
+            tmp_path,
+            "two",
+            {
+                "": [(-6, 7), (7, -6)],
+                f"{both}|run": [(-13, 14), (14, 17), (17, -13)],
+                "t::alone|setup": [(-14, 15), (15, -14)],
+            },
+            [
+                {"test": both, "files": ["a", "b"], "escapes": False, "reasons": [system, spawn]},
+                {"test": "t::known", "files": ["d"], "escapes": False},
+            ],
+        ),
+    ]
+    whole = CoverageData(basename=str(tmp_path / ".coverage"))
+    for database, _ in shards:
+        shard = CoverageData(basename=str(database))
+        shard.read()
+        whole.update(shard)
+    whole.write()
+    expected = dep_manifest.build(tmp_path / ".coverage", [report for _, report in shards], tmp_path, "abc", "env")
+    parts = [dep_manifest.build(database, [report], tmp_path, "abc", "env") for database, report in shards]
+    sent = [dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(part)))) for part in parts]
+    merged = dep_manifest.merge(sent, "abc", "env")
+    assert merged == expected
+    assert list(merged["tests"]) == list(expected["tests"])
+    assert parts[0]["units"] != parts[1]["units"] != expected["units"]
+    assert expected["tests"][both]["files"] == ["a", "b", "c"] and expected["loading"]
+
+
+PART: dict[str, Any] = {
+    "version": 2,
+    "commit": "c",
+    "environment": "e",
+    "units": ["hooks/a.py::f"],
+    "loading": [],
+    "loaded": {"t": ["t"]},
+    "tests": {"t": {"units": [0], "files": ["x"], "escapes": False}},
+    "lines": {},
+}
+UNREAD = {"t": {"units": [0], "files": [], "escapes": False}}
+
+
+@pytest.mark.feature("manifest-shard-parts")
+@pytest.mark.parametrize(
+    ("parts", "least", "error"),
+    [
+        ([], 1, "0 of 1 parts of the dependency manifest"),
+        ([PART], 2, "1 of 2 parts of the dependency manifest"),
+        ([PART, {**PART, "commit": "other"}], 2, "names another commit than c"),
+        ([{**PART, "tests": UNREAD}], 1, "No part of the dependency manifest holds the input reports of a test"),
+        ([{**PART, "tests": {}}], 1, "No part of the dependency manifest holds the input reports of a test"),
+        ([PART, {**PART, "tests": {}, "environment": "next-day"}], 2, ""),
+    ],
+    ids=["none", "too-few", "commits", "no-inputs", "no-tests", "one-shard-reused-every-test"],
+)
+def test_the_merge_command_refuses_parts_that_make_no_whole_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], parts: list[dict[str, Any]], least: int, error: str
+) -> None:
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    for number, part in enumerate(parts):
+        (folder / f"{number}.json").write_text(json.dumps(dep_manifest.pack(part)))
+    out, packed = tmp_path / "manifest.json", tmp_path / "packed.json"
+    argv = ["merge", "--parts", str(folder), "--least", str(least), "--commit", "c", "--environment", "e"]
+    assert dep_manifest.main([*argv, "--out", str(out), "--packed", str(packed)]) == bool(error)
+    captured = capsys.readouterr()
+    assert error in captured.err and out.exists() == packed.exists() == (not error)
+    if not error:
+        assert json.loads(out.read_text()) == dep_manifest.unpack(json.loads(packed.read_text())) == PART
+        assert captured.out == "Dependency manifest: 1 tests, 1 units, 0 escape\n"
+
+
+@pytest.mark.feature("manifest-shard-parts")
+def test_a_shard_that_reused_every_test_still_builds_its_empty_part(tmp_path: Path) -> None:
+    database, _ = _shard_part(tmp_path, "shard", {"": [(-1, 1), (1, -1)]}, [])
+    packed = tmp_path / "part.json"
+    argv = ["build", "--coverage", str(database), "--inputs", str(tmp_path / "none"), "--root", str(tmp_path)]
+    argv += ["--commit", "c", "--environment", "e", "--out", str(tmp_path / "m.json"), "--packed", str(packed)]
+    assert dep_manifest.main(argv) == 1
+    assert dep_manifest.main([*argv, "--partial"]) == 0
+    assert dep_manifest.unpack(json.loads(packed.read_text()))["tests"] == {}
+
+
+@pytest.mark.parametrize("torn", ["", "line"])
 def test_a_torn_shard_download_is_caught_and_downloaded_again_before_the_build(tmp_path: Path, torn: str) -> None:
     steps = _job("dep-manifest")["steps"]
     names = [step.get("name") for step in steps]
-    check = _step("dep-manifest", "Check the shard coverage downloads")
-    again = _step("dep-manifest", "Download torn shard coverage again")
+    check = _step("dep-manifest", "Check the downloaded parts")
+    again = _step("dep-manifest", "Download torn parts again")
     assert (
-        names.index("Download shard coverage, attempt 2")
+        names.index("Download the shards' parts, attempt 2")
         < names.index(check["name"])
         < names.index(again["name"])
         < names.index("Build the test dependency manifest")
     )
     assert check["continue-on-error"] is True
     assert again["if"] == f"steps.{check['id']}.outcome == 'failure'"
-    assert again["with"] == _step("dep-manifest", "Download shard coverage")["with"]
-    final = _step("dep-manifest", "Check the shard coverage downloaded again")
-    assert names.index("Download torn shard coverage again, attempt 2") < names.index(final["name"])
+    assert again["with"] == _step("dep-manifest", "Download the shards' parts")["with"]
+    final = _step("dep-manifest", "Check the parts downloaded again")
+    assert names.index("Download torn parts again, attempt 2") < names.index(final["name"])
     assert names.index(final["name"]) < names.index("Build the test dependency manifest")
     assert final["if"] == again["if"]
     assert final["run"] == check["run"]
     assert "continue-on-error" not in final
-    shard = tmp_path / ".coverage-shards" / "coverage-3.12-7"
-    (shard / "dep-inputs").mkdir(parents=True)
-    data = CoverageData(str(shard / ".coverage"))
-    data.add_lines({str(tmp_path / "module.py"): [1]})
-    data.write()
-    line = json.dumps({"test": "tests/test_x.py::test_x", "inputs": []})
-    (shard / "dep-inputs" / "a.jsonl").write_text(line[:9] + "\n" if torn == "line" else line + "\n")
-    if torn == "database":
-        (shard / ".coverage").write_bytes((shard / ".coverage").read_bytes()[:4096])
+    part = tmp_path / ".dep-parts" / "dep-part-3.12-7" / "part.json"
+    part.parent.mkdir(parents=True)
+    text = json.dumps({"version": 2, "tests": {}})
+    part.write_text(text[:9] if torn else text)
     result = subprocess.run(
         [check["shell"], "-e", "-c", check["run"]],
         cwd=tmp_path,
@@ -505,6 +727,50 @@ def test_the_plan_reuses_every_test_the_change_left_valid_without_its_group_suff
         "tests/test_c.py::test_spawn[x@y]",
     ]
     assert dep_manifest.plan(manifest, [(".github/workflows/test.yml", None, None)], "41")["tests"] == []
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_left() -> None:
+    manifest: dict[str, Any] = {
+        "commit": "c" * 40,
+        "units": ["hooks/sample.py::double"],
+        "tests": {"tests/test_a.py::test_double": {"units": [0], "files": [], "escapes": False}},
+    }
+    planted: list[tuple[str, str | None, str | None]] = [
+        ("hooks/sample.py", SOURCE, SOURCE.replace("value * 2", "value * 3"))
+    ]
+    asked: list[bool] = []
+
+    def readers() -> set[str]:
+        asked.append(True)
+        return {"tests/test_b.py::test_left"}
+
+    assert dep_manifest.plan(manifest, planted, "41", readers)["invalidated"] == 1
+    assert asked == []
+    for name in ("left", "kept"):
+        manifest["tests"][f"tests/test_b.py::test_{name}"] = {"units": [], "files": [], "escapes": False}
+    chosen = dep_manifest.plan(manifest, planted, "41", readers)
+    assert asked == [True]
+    assert (chosen["invalidated"], chosen["tests"]) == (2, ["tests/test_b.py::test_kept"])
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_changed_file_the_record_holds_no_unit_of_is_not_compared(monkeypatch: pytest.MonkeyPatch) -> None:
+    compared: list[str | None] = []
+
+    def units(old: str | None, new: str | None) -> set[str]:
+        compared.append(new)
+        return {"double"}
+
+    monkeypatch.setattr(dep_manifest, "changed_units", units)
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("tests/test_a.py", "", "other"),
+        ("hooks/sample.py", "", "recorded"),
+        ("hooks/sample.sh", "", "shell"),
+    ]
+    held = ["hooks/other.py::double", "hooks/sample.py::double", "hooks/sample.py::halve", "hooks/sample.sh::double"]
+    assert dep_manifest.affected_units(held, changed) == {1}
+    assert compared == ["recorded"]
 
 
 @pytest.fixture
@@ -684,7 +950,7 @@ def test_child_audit_registration_does_not_repeat_writes_inside_the_test(tmp_pat
     )
     rows = _recorded_inputs(tmp_path, ["test_sample.py"])
     assert rows[0]["files"] == ["feature-map.json"]
-    assert rows[0]["escapes"] is True
+    assert rows[0]["escapes"] is False
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
@@ -713,7 +979,7 @@ def test_fixture_child_registration_runs_outside_application_setup_and_finalizer
     rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
     for name in ("test_first", "test_second"):
         assert rows[f"test_sample.py::{name}"]["files"] == ["setup.json", "teardown.json"]
-        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+        assert rows[f"test_sample.py::{name}"]["escapes"] is False
     assert rows["test_sample.py::test_unrelated"]["files"] == []
     assert rows["test_sample.py::test_unrelated"]["escapes"] is False
 
@@ -926,18 +1192,18 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
 ) -> None:
     (tmp_path / "spawner.py").write_text(
         "import os, subprocess, sys\n"
-        "def popen():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def popen():\n    subprocess.run(['true'], check=True)\n"
         "def system():\n    os.system('true')\n"
         "def posix_spawn():\n"
         "    os.waitpid(os.posix_spawn(sys.executable, [sys.executable, '-c', 'pass'], dict(os.environ)), 0)\n"
         "def fork():\n    pid = os.fork()\n    if pid == 0:\n        os._exit(0)\n    os.waitpid(pid, 0)\n"
     )
     (tmp_path / "conftest.py").write_text(
-        "import subprocess, sys\nimport pytest\n"
+        "import subprocess\nimport pytest\n"
         "@pytest.fixture(scope='session')\n"
-        "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def server():\n    subprocess.run(['true'], check=True)\n"
         "@pytest.fixture\n"
-        "def fresh():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def fresh():\n    subprocess.run(['true'], check=True)\n"
     )
     (tmp_path / "test_kinds.py").write_text(
         "import spawner\n"
@@ -952,13 +1218,13 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
     )
     rows = {row["test"].split("::")[1]: row for row in _recorded_inputs(tmp_path, ["test_kinds.py"])}
     assert {test: (row["escapes"], row.get("reasons")) for test, row in rows.items()} == {
-        "test_popen": (True, [["subprocess.Popen", "spawner.py", False]]),
+        "test_popen": (True, [["subprocess.Popen:true", "spawner.py", False]]),
         "test_system": (True, [["os.system", "spawner.py", False]]),
         "test_posix_spawn": (True, [["os.posix_spawn", "spawner.py", False]]),
         "test_fork": (True, [["os.fork", "spawner.py", False]]),
-        "test_first": (True, [["subprocess.Popen", "conftest.py", True]]),
-        "test_second": (True, [["subprocess.Popen", "conftest.py", True]]),
-        "test_fresh": (True, [["subprocess.Popen", "conftest.py", False]]),
+        "test_first": (True, [["subprocess.Popen:true", "conftest.py", True]]),
+        "test_second": (True, [["subprocess.Popen:true", "conftest.py", True]]),
+        "test_fresh": (True, [["subprocess.Popen:true", "conftest.py", False]]),
         "test_plain": (False, None),
     }
 
@@ -994,9 +1260,7 @@ def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_
     )
     (tmp_path / "builtin.py").write_text("NAME = __import__('json').__name__\n")
     (tmp_path / "middle.py").write_text("import builtin\nimport loader\n")
-    (tmp_path / "boot.py").write_text(
-        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
-    )
+    (tmp_path / "boot.py").write_text("import subprocess\nsubprocess.run(['true'], check=True)\n")
     (tmp_path / "test_chain.py").write_text(
         "import middle\ndef test_chain():\n    assert middle.loader.VALUE == middle.builtin.NAME\n"
     )
@@ -1008,7 +1272,7 @@ def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_
             "test": "test_boot.py::test_boot",
             "files": [],
             "escapes": True,
-            "reasons": [["subprocess.Popen", "boot.py", False]],
+            "reasons": [["subprocess.Popen:true", "boot.py", False]],
         },
         {
             "test": "test_chain.py::test_chain",
@@ -1473,6 +1737,9 @@ def test_every_bare_interpreter_call_into_the_manifest_code_installs_pyyaml_firs
     calls = set()
     for name, job in yaml.safe_load(WORKFLOW.read_text())["jobs"].items():
         steps = job.get("steps", [])
+        if name in ("unit", "unit-rerun"):
+            assert "Use the test environment" in [step.get("name") for step in steps]
+            continue
         for index, step in enumerate(steps):
             run = step.get("run", "")
             for call in ("-m scripts.ci_test_plan", "-m scripts.dep_manifest"):

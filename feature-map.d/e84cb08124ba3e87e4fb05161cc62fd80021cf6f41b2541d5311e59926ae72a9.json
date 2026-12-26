@@ -1,0 +1,27 @@
+{
+  "id": "slave-revives-master-smoke",
+  "origin": "operator",
+  "operator_words": "We need to validate all the items, know that they are working, and deliver.",
+  "ordered_at": "2026-12-25",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
+  "behaviour": "python -m scripts.swarm.revive_smoke plays a dead front door master brought back by its slave with real Codex sessions on a throwaway computer: master up, the slave sits, every process of that master on that computer is killed and nothing else, the tick opens the down record with its one wake item in the slave's inbox, and one other master is at work in a pane of the seat with a start earlier than the two minutes after which the tick revives the seat itself. Then the down record is closed, the wake item is done, the same slave still sits and the page counts both under root alone. A start at or after the two minutes or before the wake, a second open wake item, a master back with no wake, a second master, another slave and any stage that does not come make the run red. The computer gets what the cut master start run gets, the Codex quota tokens and no mail, brain, secret store or claude ai login; the Claude case is not played live.",
+  "seam": "scripts.swarm.revive_smoke.main, Play, look and Live, over scripts.swarm.hand_start_smoke.play and scripts.swarm_v2.slave_seats.REVIVE_GRACE_MS",
+  "semgrep_rule": "feature-slave-revives-master-smoke",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.swarm.fresh_checks"
+  ],
+  "tests": [
+    "tests/swarm/test_revive_smoke.py::test_the_live_run_passes_every_stage_in_order",
+    "tests/swarm/test_revive_smoke.py::test_the_live_run_is_red_at_the_stage_that_does_not_come",
+    "tests/swarm/test_revive_smoke.py::test_a_start_outside_the_slave_s_two_minutes_is_named_for_what_it_is",
+    "tests/swarm/test_revive_smoke.py::test_no_other_starter_of_a_master_acts_inside_the_two_minutes",
+    "tests/swarm/test_revive_smoke.py::test_a_look_reads_the_down_record_and_the_wake_items_of_the_slave",
+    "tests/swarm/test_revive_smoke.py::test_only_the_processes_of_that_master_on_this_computer_are_ended",
+    "tests/swarm/test_revive_smoke.py::test_master_up_runs_whole_before_the_ticks_start",
+    "tests/swarm/test_revive_smoke.py::test_the_run_is_grounded_and_looked_at_as_its_own_swarm",
+    "tests/swarm/test_revive_smoke.py::test_the_throwaway_computer_gets_what_the_cut_run_gets_and_plays_these_stages",
+    "tests/swarm/test_revive_smoke.py::test_the_command_plays_these_stages_looks_at_its_swarm_and_ends_with_one_when_red"
+  ]
+}

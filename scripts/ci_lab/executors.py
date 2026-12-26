@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -43,8 +44,8 @@ from scripts.ci_lab import (
     worker,
     worktrees,
 )
-from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
-from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
+from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED, key_list
+from scripts.ci_lab.sandbox import Outcome, PortAllocator, Sandbox, take_peak, tree_peak
 from scripts.ci_lab.shared_stats import CALL_SECONDS, Shared
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
@@ -83,6 +84,8 @@ KILLED = "killed"
 INPUTS_BASE = "inputs.base"
 LEASED_BASE = "CI_LAB_BASE"
 MASK = b"***"
+REASON_TAIL = 4096
+SHORT_VALUE = 6
 MUTANT_SUFFIX = "__mutmut_"
 OPTIONS = ("-q", "-p", "no:cacheprovider")
 WHITELIST = {"LANG": "C.UTF-8"}
@@ -252,9 +255,12 @@ def lockfile_digest(tree: Path) -> str:
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:
     """Write a unit's JSON report into a fresh folder under root, with the peak resident bytes its sandboxed runs on
-    this thread reached as peak_memory_bytes, and return its path."""
+    this thread reached as peak_memory_bytes and the most all their processes held at one time as
+    tree_peak_memory_bytes, and return its path."""
     path = Path(tempfile.mkdtemp(dir=root)) / "report.json"
-    path.write_text(json.dumps({**record, "peak_memory_bytes": take_peak()}))
+    together = tree_peak()
+    peaks = {"peak_memory_bytes": take_peak(), "tree_peak_memory_bytes": together}
+    path.write_text(json.dumps({**record, **peaks}))
     return path
 
 
@@ -438,7 +444,7 @@ def covering(records: Sequence[Mapping[str, Any]], function: str) -> dict[str, f
 
 def _run(
     pod: Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
-) -> tuple[dict[str, Any] | None, Path]:
+) -> tuple[dict[str, Any] | None, Outcome]:
     """Run one mutation runner request in the sandbox from the grader tree, bound read only, so the grader's copy of
     the runner grades the tree the request names, on the tool path of a test unit; the result is None when the runner
     failed."""
@@ -449,25 +455,55 @@ def _run(
     box = Sandbox(root, grader, pod.ports, whitelist, (grader,))
     argv = [str(venv / "bin" / "python"), "-m", run_mutation.__name__, str(source), str(output)]
     outcome = box.run(argv, pod.timeout)
-    return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome.log
+    return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome
+
+
+def _without_values(text: str, env: Mapping[str, str]) -> str:
+    """Return the text with each value of env replaced by ***, the longest first: one under SHORT_VALUE characters only
+    as a whole word, and one of a single character only after its name, since 1 also stands for other things."""
+    mask = MASK.decode()
+    for name, value in sorted(env.items(), key=lambda item: len(item[1]), reverse=True):
+        if len(value) >= SHORT_VALUE:
+            text = text.replace(value, mask)
+        elif value:
+            before = rf"\b{re.escape(name)}\W{{1,4}}" if len(value) == 1 else r"(?<!\w)"
+            text = re.sub(rf"({before}){re.escape(value)}(?!\w)", rf"\1{mask}", text)
+    return text
+
+
+def _reason(ran: Outcome, limit: float, living: Sequence[str]) -> str:
+    """Return why a mutation unit failed: the exit code of its last run, the limit that stopped it or the mutants
+    living, then the last lines of the run's output, at most REASON_TAIL characters, with no value of its
+    environment."""
+    if ran.code is None:
+        ended = f"stopped at its limit of {limit:g} seconds"
+    elif ran.code:
+        ended = f"exit code {ran.code}"
+    else:
+        ended = f"not killed: {key_list(living)}"
+    output = _without_values(ran.log.read_text(errors="replace"), ran.env).rstrip()
+    tail = output[-REASON_TAIL:]
+    if len(output) > REASON_TAIL and output[-REASON_TAIL - 1] != "\n":
+        tail = tail.partition("\n")[2] or tail
+    return f"{ended}\n{tail}".rstrip()
 
 
 def _recorded(
     pod: Pod, settings: Mutation, lease: Lease, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
-) -> tuple[dict[str, Any] | None, Path]:
+) -> tuple[dict[str, Any] | None, Outcome]:
     """Run a stats request. In a pod that shares records the runner first names the ones it lacks, which come from the
     object store where another worker stored them, and the records this run makes are stored for the others, also when it
     failed or was stopped, since the runner keeps each batch it finished; a run that cannot name them, or a store that
     answers nothing, only leaves more to trace."""
     if pod.records is None:
         return _run(pod, root, grader, venv, request)
-    asked, log = _run(pod, root, grader, venv, {**request, "share": True})
+    asked, ran = _run(pod, root, grader, venv, {**request, "share": True})
     if asked is not None and "wanted" not in asked:
-        return asked, log
+        return asked, ran
     lacking = pod.records.fetch(lease.job, lease.token, settings.cache, asked["wanted"] if asked else ())
-    result, log = _run(pod, root, grader, venv, request)
+    result, ran = _run(pod, root, grader, venv, request)
     pod.records.publish(lease.job, lease.token, settings.cache, lacking)
-    return result, log
+    return result, ran
 
 
 def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished:
@@ -475,9 +511,9 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     and the tests the stats records of the test files its manifest names show reaching its function, in a private
     tree of the head that holds behind trampolines the functions the head changes against the lease's base,
     graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root;
-    the report counts the git and uv cache lookups it made. A lease that names a graded commit runs in that
-    commit's tree and traces its changes against the lease's base instead of the bare head. A mutant unit whose lease
-    carries no manifest ends missing_manifest before any of that."""
+    the report counts the git and uv cache lookups it made and, of a failed unit alone, carries its reason. A lease
+    that names a graded commit runs in that commit's tree and traces its changes against the lease's base instead of
+    the bare head. A mutant unit whose lease carries no manifest ends missing_manifest before any of that."""
     unit = lease.unit
     if unit.kind == MUTANT and not unit.manifest:
         return _missing_manifest(root, unit)
@@ -495,18 +531,21 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
         started = pod.clock()
         named = {"kind": unit.kind, "key": unit.key, "options": list(OPTIONS), "tree": str(tree)}
         stats = {**named, "kind": STATS, "root": str(tree), "cache": str(settings.cache)}
-        result, log = _recorded(pod, settings, lease, root, grader, venv, {**stats, "members": files})
+        result, ran = _recorded(pod, settings, lease, root, grader, venv, {**stats, "members": files})
         if result is not None and unit.kind == MUTANT:
             tests = covering(result["stats"], function_of(unit.members[0]))
             graded = {"members": list(unit.members), "killers": str(settings.killers), "tests": tests}
             limits = {"budget": settings.budget, "cap": settings.cap}
-            result, log = _run(pod, root, grader, venv, {**named, **graded, **limits})
+            result, ran = _run(pod, root, grader, venv, {**named, **graded, **limits})
         seconds = pod.clock() - started
-    passed = result is not None and all(row["status"] == KILLED for row in result.get("rows", ()))
+    rows = (result or {}).get("rows", ())
+    living = [f"{row['name']} {row['status']}" for row in rows if row["status"] != KILLED]
+    passed = result is not None and not living
     lookups = caches.report([*shared, fetched], [built])
-    return Finished(
-        PASSED if passed else FAILED, _report(root, {**(result or {}), "seconds": seconds, caches.KEY: lookups}), log
-    )
+    record = {**(result or {}), "seconds": seconds, caches.KEY: lookups}
+    if not passed:
+        record["reason"] = _reason(ran, pod.timeout, living)
+    return Finished(PASSED if passed else FAILED, _report(root, record), ran.log)
 
 
 def executors(pod: Pod, suite: Suite, settings: Mutation) -> dict[str, Executor]:

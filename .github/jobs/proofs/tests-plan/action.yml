@@ -4,6 +4,8 @@ inputs:
   context:
     required: true
 outputs:
+  authoritative:
+    value: ${{ steps.admitted.outputs.authoritative }}
   matrix:
     value: ${{ steps.plan.outputs.matrix }}
   paths:
@@ -53,3 +55,9 @@ runs:
       id: plan
       shell: bash -e {0}
       run: python -m scripts.ci_proof_legs plan
+    - name: Pass on that the admission put this job on a home machine
+      id: admitted
+      shell: bash -e {0}
+      run: |
+        [[ "$RUNNER_ENVIRONMENT" == self-hosted ]] || { echo '::error::The admission refused this run, so no job of the proof starts.'; exit 1; }
+        echo "authoritative=true" >> "$GITHUB_OUTPUT"

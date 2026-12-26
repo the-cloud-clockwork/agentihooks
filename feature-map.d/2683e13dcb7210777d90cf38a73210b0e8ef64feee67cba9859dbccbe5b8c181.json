@@ -1,0 +1,13 @@
+{
+  "id": "manifest-shard-parts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3119",
+  "behaviour": "On a gate run each unit shard builds its own part of the test dependency record, so after the last shard the record job only merges small parts instead of downloading and reading every shard's coverage. The merged record equals one build over the coverage of every shard. When every unit shard passed, the merge refuses fewer than twenty parts, and it refuses parts of different commits and parts without any input report, so the gate never ends green on an incomplete record. A shard whose tests were all reused hands over an empty part.",
+  "seam": "python -m scripts.dep_manifest merge, and the part steps of the unit job with the build step of the dep-manifest job in the Tests workflow",
+  "tests": [
+    "tests/test_dep_manifest.py::test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part",
+    "tests/test_dep_manifest.py::test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard",
+    "tests/test_dep_manifest.py::test_the_merge_command_refuses_parts_that_make_no_whole_record",
+    "tests/test_dep_manifest.py::test_a_shard_that_reused_every_test_still_builds_its_empty_part"
+  ]
+}

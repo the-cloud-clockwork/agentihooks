@@ -21,11 +21,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
     agent_list_changes,
+    automated_note,
     backend_master_attach,
     better_offer_first,
     brain_proxy_session,
@@ -36,19 +37,24 @@ from scripts.feature_checks import (
     bundle_digests,
     bundle_rules_guard,
     bundle_skill_words,
+    bus_backup_newest,
     changelog_at_home,
+    chart_old_volume,
     chart_refuses_redis,
+    chart_store_every_part,
     claim_fence_swarm,
     cluster_log_kept,
     codex_commands_across_disks,
     codex_limit_files,
     codex_limit_owner,
+    comment_relay_marks,
     connector_by_home,
     controller_herdr_copy,
     controller_lost_ledger,
     controller_slow_start,
     counted_loops,
     coverage_beside_red,
+    dev_log_calls,
     dev_push_at_home,
     dev_push_split,
     direct_fix_wait,
@@ -59,11 +65,14 @@ from scripts.feature_checks import (
     expert_effort,
     expert_launch_apart,
     expert_on_fable,
+    failed_pass_call,
     first_write_lists_nothing,
     fixer_pinned,
     flake_landing,
+    forced_master_launch,
     fresh_wait_overdue,
     front_door_taken_back,
+    gate_attempt_shared,
     gate_checkout_room,
     gate_grade_times,
     gate_head_base,
@@ -72,8 +81,11 @@ from scripts.feature_checks import (
     gate_reuse_marks,
     gate_steps_kept,
     gate_stored_first,
+    gate_unpromoted_again,
+    github_rule_forms,
     google_secret_skipped,
     held_comment_author,
+    held_draft_wake,
     hidden_test_runs,
     hive_compare_equal,
     hive_compare_refusal,
@@ -94,6 +106,7 @@ from scripts.feature_checks import (
     hub_leases_together,
     hub_split_leases,
     inbox_backlog,
+    install_linked_brain,
     install_record_lock,
     kept_result_layout,
     killed_master_wakes,
@@ -101,13 +114,19 @@ from scripts.feature_checks import (
     lab_carried_jobs,
     lab_count_base_packages,
     lab_event_kept,
+    lab_failed_unit_reason,
     lab_flake_feed,
     lab_folders,
     lab_grade_skipped_only,
     lab_graded_commit,
+    lab_grades_port,
+    lab_kept_facts,
+    lab_manifest_search,
     lab_mutation_beside,
     lab_mutation_cause,
     lab_native_hang,
+    lab_newer_push,
+    lab_nothing_to_mutate,
     lab_report_reads,
     lab_rule_packs,
     lab_semgrep_offline,
@@ -117,6 +136,7 @@ from scripts.feature_checks import (
     lab_type_check_order,
     landed_commits,
     landings_lift_hold,
+    lane_cap,
     lane_refusal_words,
     late_look_up,
     ledger_bytecode,
@@ -132,16 +152,24 @@ from scripts.feature_checks import (
     master_login_refused,
     master_revive_elsewhere,
     mcp_changed_code,
+    mcp_lean_start,
     memory_owner_unnamed,
     memory_packs_projects,
     merge_own_gate,
+    message_server_version,
     module_groups_gone,
     mutation_beside,
     mutation_copy_links,
+    mutation_hang_limit,
+    mutation_kept_price,
     mutation_left_files,
+    mutation_lost_part,
+    mutation_part_again,
+    mutation_traces_reaching,
     new_store_copies,
     one_agent_count,
     one_mutation_run,
+    operator_setup_no_redis,
     operator_words,
     overlay_skills,
     page_burst_load,
@@ -149,15 +177,19 @@ from scripts.feature_checks import (
     page_keeps_lab,
     page_words,
     pages_from_home,
+    passing_receipt_kept,
     phases_told_together,
     plain_profile,
     plan_global_first,
+    planner_canary_shell,
     plant_expected_text,
     plant_name_refused,
     plant_test_pair,
+    prepush_docs_words,
     prepush_fresh_checks,
     progress_email_any_machine,
     progress_email_doc_copy,
+    progress_email_hour,
     progress_email_store,
     promotion_close_batch,
     promotion_sonar_coverage,
@@ -170,6 +202,7 @@ from scripts.feature_checks import (
     red_round_blame,
     release_notes_cut,
     release_tag_newest,
+    release_text_writer,
     removed_hook_text,
     reply_wait_stores,
     resend_refused,
@@ -177,11 +210,15 @@ from scripts.feature_checks import (
     rollout_halt,
     rollout_lost_result,
     rollout_two_pods,
+    rule_landing_closes,
     scheduler_holder,
     seat_cron_slot,
+    seat_crons_after_stop,
     seat_feed_round,
     seat_mail_stores,
     seat_timer_moves,
+    seat_words_claim,
+    serena_idle_loop,
     server_reload,
     session_cron_refused,
     shard_check_closing,
@@ -189,12 +226,18 @@ from scripts.feature_checks import (
     sidecar_guard,
     size_scan_pool,
     slave_seat_mail,
+    slot_rule_words,
     smoke_limit,
     snapshots_time_index,
+    stack_own_database,
     stall_alert_retry,
+    stats_job_count,
+    stop_order_places,
+    swarm_key_reads,
     sweep_histories,
     time_bound,
     timed_init_env,
+    told_record,
     type_gate_borders,
     urgent_fresh_wait,
     urgent_hold_names,
@@ -207,6 +250,7 @@ from scripts.feature_checks import (
     worker_tools_copy,
     workflow_secret_names,
 )
+from scripts.inbox.record_step import Script, step
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     coverage_ruling_check,
@@ -222,6 +266,9 @@ from scripts.swarm import (
     records_default_check,
 )
 from scripts.swarm.store import ROOT, SwarmError
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
@@ -1060,6 +1107,14 @@ class _LabRecords:
             self.put(key, write.value)
 
 
+def _lab_client(records: _LabRecords) -> Any:
+    """Return a store client over the lab's records in memory."""
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records.put(GATE, ON_RECORDS.encode())
+    return StoreClient(lambda: cast(Any, records))
+
+
 def _lab_queue_reads_changes() -> bool:
     """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
     claimed one, and the whole queue is read again once the connection was lost."""
@@ -1091,11 +1146,9 @@ def _lab_load_reads_changes() -> bool:
     one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
     from scripts.ci_lab import scheduler
     from scripts.ci_lab.units import Priority, Unit
-    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 
     records, waiting = _LabRecords(), 450
-    records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(lambda: cast(Any, records))
+    client = _lab_client(records)
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
     units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
     names = engine.queue.enqueue(units, "head", {})
@@ -1125,6 +1178,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "agent-list-reads-changes": agent_list_changes.followed,
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
+    "automated-note-sent-once": automated_note.sent_once,
     "backend-master-attach": backend_master_attach.attached,
     "better-offer-first": better_offer_first.taken_first,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
@@ -1137,17 +1191,22 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "bundle-github-rules-guarded": bundle_rules_guard.judged,
     "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
+    "bus-backup-newest-copy": bus_backup_newest.told,
     "changed-tests-one-fetch": _changed_tests_one_fetch,
+    "chart-old-volume-stops": chart_old_volume.stops,
     "chart-refuses-redis": chart_refuses_redis.refused,
+    "chart-store-every-part": chart_store_every_part.told,
     "claim-fence-own-swarm": claim_fence_swarm.told,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-commands-across-disks": codex_commands_across_disks.copied,
     "codex-ended-rows": fresh_checks.codex_ended_rows,
     "codex-limit-bounds-repository-files": codex_limit_files.named,
     "codex-limit-keeps-his-value": codex_limit_owner.kept,
+    "comment-relay-marks": comment_relay_marks.refused,
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "connector-by-home-only": connector_by_home.by_home,
     "counted-check-loop-refused": counted_loops.refused,
+    "seat-github-wait-refused": counted_loops.seats_refused,
     "controller-herdr-registry-copy": controller_herdr_copy.released,
     "controller-skips-lost-ledger": controller_lost_ledger.ticks_on,
     "controller-start-slow-store": controller_slow_start.rides_out,
@@ -1168,6 +1227,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "expert-launch-apart": expert_launch_apart.apart,
     "expert-room-hold": fresh_checks.expert_room_hold,
     "expert-runs-on-fable": expert_on_fable.held,
+    "failed-pass-names-call": failed_pass_call.named,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
@@ -1178,6 +1238,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fresh-wait-overdue": fresh_wait_overdue.raised,
     "front-door-taken-back": front_door_taken_back.counted,
     "full-hive-takes-no-offer": full_hive_offer_check.left_to_others,
+    "github-rule-hidden-forms": github_rule_forms.refused,
     "google-secret-skipped": google_secret_skipped.skipped,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hand-started-master-record": fresh_checks.hand_started_master_record,
@@ -1195,6 +1256,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
     "hive-pod-parts": hive_pod_parts.read_as_one,
     "hive-proof-cluster-log": cluster_log_kept.kept,
+    "hive-proof-failed-start": cluster_log_kept.ends_at_once,
     "hive-release-heals-lost-result": rollout_lost_result.healed,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-silent-store": hive_silent_store.beats_again,
@@ -1215,6 +1277,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "how-we-work-open": fresh_checks.how_we_work_open,
     "inbox-backlog-one-list": inbox_backlog.listed,
     "inbox-every-hive": fresh_checks.inbox_every_hive,
+    "install-keeps-linked-brain": install_linked_brain.kept,
     "install-record-lock": install_record_lock.held,
     "intent-own-text": fresh_checks.intent_own_text,
     "join-check-small-read": fresh_checks.join_check_small_read,
@@ -1232,36 +1295,48 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "kept-result-layout": kept_result_layout.outlives,
     "killed-master-wakes-its-slave": killed_master_wakes.woken,
     "woken-slave-revive-lock": woken_slave_revive_lock.kept_and_locked,
+    "forced-master-launch-detached": forced_master_launch.detached,
     "master-seat-words": fresh_checks.master_seat_words,
     "hive-pod-terminals": hive_pod_terminals.reached,
     "hive-request-names-pod": _hive_request_names_pod,
     "hive-start-keeps-drain": hive_start_keeps_drain.holds,
     "hive-start-listed-swarm": hive_start_listed.holds,
     "held-comment-author": held_comment_author.signed,
+    "held-draft-wakes-once": held_draft_wake.once,
     "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
     "mcp-server-changed-code": mcp_changed_code.one_state,
+    "mcp-server-lean-start": mcp_lean_start.lean,
     "mcp-server-reload": server_reload.answered,
     "merge-waits-own-gate": merge_own_gate.held,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
     "master-start-keeps-session": fresh_checks.master_start_keeps_session,
+    "message-server-version": message_server_version.started,
     "message-step-expiry": fresh_checks.message_step_expiry,
     "module-groups-gone": module_groups_gone.gone,
     "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "mutation-copy-links": mutation_copy_links.kept,
+    "mutation-hang-limit": mutation_hang_limit.held,
+    "rule-landing-closes": rule_landing_closes.closes,
     "mutation-beside-release": mutation_beside.released,
     "mutation-kept-results": fresh_checks.mutation_kept_results,
+    "mutation-price-from-kept-rows": mutation_kept_price.priced,
     "mutation-left-files": mutation_left_files.taken_again,
+    "mutation-lost-part": mutation_lost_part.graded,
+    "mutation-part-run-again": mutation_part_again.run_again,
+    "mutation-traces-reaching-tests": mutation_traces_reaching.picked,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "new-stores-three-copies": new_store_copies.held,
     "lab-count-base-packages": lab_count_base_packages.lent_to_the_base_alone,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-gate-grade-times": gate_grade_times.told,
+    "gate-attempt-shared": gate_attempt_shared.agreed,
     "gate-jobs-hold-slow-checkout": gate_checkout_room.held,
     "gate-keeps-newest-proven": gate_newest_proven.kept,
+    "unpromoted-gate-starts-again": gate_unpromoted_again.started_again,
     "gate-record-outlives-owners": gate_record_kept.kept,
     "gate-reuses-unmarked-tests": gate_reuse_marks.precise,
     "lab-gate-head-base": gate_head_base.matched,
@@ -1270,10 +1345,14 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-gate-stored-first": gate_stored_first.kept,
     "lab-grade-skipped-only": lab_grade_skipped_only.kept,
     "lab-graded-commit-read": lab_graded_commit.judged,
+    "lab-grades-on-metrics-port": lab_grades_port.answered,
     "lab-carried-jobs-held": lab_carried_jobs.held_only,
     "lab-event-kept": lab_event_kept.kept,
+    "lab-manifest-one-search": lab_manifest_search.held_once,
     "lab-mutation-beside": lab_mutation_beside.kept,
     "lab-mutation-names-cause": lab_mutation_cause.named,
+    "lab-nothing-to-mutate-at-once": lab_nothing_to_mutate.at_once,
+    "lab-failed-unit-names-reason": lab_failed_unit_reason.named,
     "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
     "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
@@ -1289,8 +1368,10 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-new-folder-named": lab_folders.named,
+    "lab-newer-push-ends-mutation": lab_newer_push.ended,
     "lab-rule-packs-kept": lab_rule_packs.kept,
     "lab-semgrep-offline": lab_semgrep_offline.kept,
+    "lab-kept-facts": lab_kept_facts.changed_file_read_again,
     "lab-shared-stats": lab_shared_stats.taken,
     "lab-stopped-trace-shared": lab_shared_stats.kept_when_stopped,
     "lab-stats-side-by-side": lab_stats_lanes.side_by_side,
@@ -1307,6 +1388,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "landing-tries-again": fresh_checks.landing_tries_again,
     "landed-commits-counted": landed_commits.counted,
     "landings-lift-hold": landings_lift_hold.lifted,
+    "lane-cap-at-hub-claim": lane_cap.holds,
     "lane-refusal-words": lane_refusal_words.holds,
     "local-session-names-one-read": fresh_checks.local_session_names_one_read,
     "lockdown-typed-words-only": lockdown_typed_words.holds,
@@ -1319,19 +1401,23 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
     "one-agent-count": one_agent_count.equal,
     "one-mutation-run": one_mutation_run.single,
+    "operator-setup-no-redis": operator_setup_no_redis.completes,
     "overlay-skills-listed": overlay_skills.listed,
     "page-burst-during-load": page_burst_load.read_again,
     "page-keeps-focus": page_keeps_focus.kept,
     "page-keeps-lab": page_keeps_lab.kept,
     "ledger-page-state-once": page_words.said_once,
     "pages-published-at-home": pages_from_home.published,
+    "passing-receipt-kept": passing_receipt_kept.kept,
     "phases-told-together": phases_told_together.once,
     "plain-profile-on-demand": plain_profile.on_demand,
     "plan-own-document": fresh_checks.plan_own_document,
     "plan-own-slice-record": fresh_checks.plan_own_slice_record,
     "plan-relinked-named-slice": _plan_relinked_named_slice,
     "plan-relinked-slice": _plan_relinked_slice,
+    "planner-canary-shell": planner_canary_shell.proven,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "prepush-docs-words": lambda: prepush_docs_words.refuses(),
     "prepush-fresh-checks": lambda: prepush_fresh_checks.told(),
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "prepush-map-entries": fresh_checks.prepush_map_entries,
@@ -1346,6 +1432,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "proof-session-own-store": proof_own_store.holds,
     "proof-wait-reads-type-gate": proof_wait.reads_type_gate,
     "protected-grader-later-only": protected_grader_later_only.holds,
+    "dev-log-few-git-calls": dev_log_calls.few,
     "dev-push-jobs-at-home": dev_push_at_home.holds,
     "changelog-jobs-at-home": changelog_at_home.holds,
     "dev-push-red-told": fresh_checks.dev_push_red_told,
@@ -1355,10 +1442,12 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-check-any-machine": progress_email_any_machine.holds,
     "progress-email-doc-copy": progress_email_doc_copy.holds,
+    "progress-email-keeps-hour": progress_email_hour.kept,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
     "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
     "progress-email-shared-record": progress_email_store.shared,
     "status-mail-open-pulls": _status_mail_open_pulls,
+    "swarm-key-reads": swarm_key_reads.read,
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
@@ -1389,6 +1478,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "record-sweep-pages": fresh_checks.record_sweep_pages,
     "release-notes-cut": release_notes_cut.counted,
     "release-tag-newest": release_tag_newest.held,
+    "release-text-writer": release_text_writer.kept,
     "removed-hook-text": removed_hook_text.silent,
     "reply-wait-every-store": reply_wait_stores.found,
     "resend-skips-refused": resend_refused.goes_on,
@@ -1405,9 +1495,12 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "herdr-pane-own-login": herdr_resume_check.herdr_pane_own_login,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
     "seat-cron-slot-kept": seat_cron_slot.kept,
+    "seat-crons-end-with-swarm": seat_crons_after_stop.cancelled,
     "seat-timer-moves": seat_timer_moves.moved,
     "seat-feed-asks-once": seat_feed_round.once,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
+    "seat-words-one-claim": seat_words_claim.once_per_image,
+    "serena-router-idle-loop": serena_idle_loop.survives,
     "session-cron-refused": session_cron_refused.refused,
     "shard-check-closing-step": shard_check_closing.folded,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
@@ -1418,12 +1511,16 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "slave-lane-held": _slave_lane_held,
     "slave-mail-flood": slave_seat_mail.notices_end,
     "slave-seat-mail-kept": slave_seat_mail.kept,
+    "slot-rule-words": slot_rule_words.stated,
     "smoke-job-holds-slow-checkout": smoke_limit.held,
     "snapshots-time-index": snapshots_time_index.born,
+    "stack-own-database": stack_own_database.kept,
     "stall-alert-logged-and-retried": stall_alert_retry.kept,
     "standing-broadcast-sent-once": broadcast_held.sent_once,
+    "stats-jobs-count-fixed-time": stats_job_count.counted,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
+    "stop-order-ends-hub-and-controller": stop_order_places.kept,
     "storage-own-errors": fresh_checks.storage_own_errors,
     "sweep-histories-past-events": sweep_histories.past_events,
     "test-plan-global-first": plan_global_first.kept,
@@ -1431,6 +1528,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "timed-init-env": timed_init_env.unset,
+    "told-record-names-section": told_record.names_section,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
     "type-gate-borders": type_gate_borders.kept,
@@ -1447,6 +1545,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "week-only-worker-caps": week_only_caps.kept,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
+    "worker-tools-cut-goes-on": worker_tools_copy.cut_goes_on,
     "worker-tools-registry-copy": worker_tools_copy.read_first,
     "workflow-secret-names": workflow_secret_names.told_apart,
 }
@@ -1655,14 +1754,28 @@ def _answer(check: str) -> dict[str, Any]:
         return {"passed": False, "cannot_tell": str(reason)}
 
 
-def _note_builds(redis: Any, held: dict[str, dict[str, Any]]) -> None:
-    """Keep, once per landing, the first running build a session start saw holding a pending fix. A login that may not
-    write it proves no fix either, so its build is left out."""
+def _unless_proven(redis: Any, name: str, key: str, entry: dict[str, Any], value: dict[str, Any]) -> bool:
+    """Whether value was written to the hash name, which it is unless the kept receipt passed for the landing and check
+    of the pending entry. The compare and the write are one step, so a pass written meanwhile is seen."""
+
+    def body(commands: "Commands") -> bool:
+        kept = _load(commands.hget(RECEIPTS, key))
+        if kept.get("passed") and all(kept.get(part) == entry.get(part) for part in ("pr_url", "check")):
+            return False
+        commands.hset(name, key, json.dumps(value))
+        return True
+
+    return step(redis, body, Script("", (RECEIPTS, name)))
+
+
+def _note_builds(redis: Any, held: dict[str, dict[str, Any]], pending: dict[str, str]) -> None:
+    """Keep, once per landing, the first running build a session start saw holding a pending fix, and none for a fix
+    proven meanwhile. A login that may not write it proves no fix either, so its build is left out."""
     noted = hash_pages.picked(redis, BUILDS, held)
     with contextlib.suppress(NotPermitted):
         for key, build in held.items():
             if _load(noted.get(key)).get("pr_url") != build["pr_url"]:
-                redis.hset(BUILDS, key, json.dumps(build))
+                _unless_proven(redis, BUILDS, key, _load(pending[key]), build)
 
 
 def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
@@ -1688,7 +1801,8 @@ def record(
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
-    running build that holds each one still pending."""
+    running build that holds each one still pending. An answer that is no pass leaves a receipt that passed meanwhile
+    for the same landing and check, and is not returned."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1719,13 +1833,15 @@ def record(
             **_answer(entry["check"]),
             "at": int(time.time() * 1000),
         }
-        redis.hset(RECEIPTS, key, json.dumps(receipt))
         if receipt["passed"]:
+            redis.hset(RECEIPTS, key, json.dumps(receipt))
             redis.hdel(PENDING, key)
             redis.hdel(BUILDS, key)
             del held[key]
+        elif not _unless_proven(redis, RECEIPTS, key, entry, receipt):
+            continue
         written.append(receipt)
-    _note_builds(redis, held)
+    _note_builds(redis, held, pending)
     return written
 
 

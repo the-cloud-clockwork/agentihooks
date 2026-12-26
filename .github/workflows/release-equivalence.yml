@@ -17,11 +17,12 @@ concurrency:
 
 jobs:
   compare:
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright
       BASE_PYTHON: ${{ github.workspace }}/base-python/bin/python
+      GRADER: ${{ github.workspace }}/base
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,31 +49,6 @@ jobs:
         with:
           path: base
           ref: ${{ steps.base.outputs.sha }}
-      - name: Pick the released grader
-        id: grader
-        if: steps.base.outputs.changed == 'true'
-        env:
-          BASE: ${{ steps.base.outputs.sha }}
-          EXCEPTION_CONTROL: the ledger comparison in the gate to main
-          EXCEPTION_REASON: the copy in release 2.17.1584 cannot start its two sides in separate environments
-          EXCEPTION_OWNER: master-2@rig-grade-swarm
-          EXCEPTION_EXPIRES: '2026-12-28T23:59:00Z'
-          EXCEPTION_BASE: caaeb5395c5857398d296539f433f880eb8a8897
-          EXCEPTION_FILES: equivalence.sh repository_replay.py
-          EXCEPTION_SUMS: |
-            2461c4b3591ab56da52d8524ab35b3c38a5a1e2b8b1d76e6ba6318d97bf6751e  equivalence.sh
-            8b9974e81f32e9cc271cf73d3a7daebb1e49dbbedc9ea6d03391736c0c6ba87f  repository_replay.py
-        run: |
-          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          if [[ "$BASE" == "$EXCEPTION_BASE" && "$now" < "$EXCEPTION_EXPIRES" ]] &&
-            (cd head/tests/swarm_ledger && sha256sum --check --status <<< "$EXCEPTION_SUMS"); then
-            cp -a base grader
-            for name in $EXCEPTION_FILES; do cp "head/tests/swarm_ledger/$name" grader/tests/swarm_ledger/; done
-            echo "::warning::Exception for $EXCEPTION_CONTROL, base $BASE: $EXCEPTION_REASON, so the start of the two sides comes from the graded commit of dev. What counts as a difference stays the released one. Owner $EXCEPTION_OWNER, ends $EXCEPTION_EXPIRES."
-            echo "GRADER=$PWD/grader" >> "$GITHUB_ENV"
-          else
-            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
-          fi
       - uses: actions/setup-python@v5
         if: steps.base.outputs.changed == 'true'
         with:

@@ -1195,7 +1195,7 @@ agentihooks progress-email due agentihooks
 | Action | What it does |
 |---|---|
 | `read` | Prints the settings and the send history as JSON, without the recipient's address unless `--address` is given |
-| `due` | Prints `yes` when the next email is due, else `no` |
+| `due` | Prints `yes` when the next email is due, else `no`. The due time is one cadence after the check that sent the last email, the last check at or before that send |
 | `lock` | Takes the send lock and prints `locked`. It exits 1 with `refused` while the email is not due or another send of the last 15 minutes holds the lock |
 | `renew` | Holds the caller's own lock another 15 minutes, right before the send. It exits 1 with `refused` once another caller took the lock over; then nothing may be sent |
 | `unlock` | Ends the caller's own send lock |
@@ -1969,6 +1969,34 @@ The output shows fleet total (all servers) vs active tools (enabled in current p
 The `/agentihooks` skill (delivered via the bundle at `.claude/skills/agentihooks/`) runs the same checker inside a Claude Code session with `--session $CLAUDE_SESSION_ID --json`, adding live session metrics: context fill %, burn rate, per-tool consumption from the context audit, and warning levels.
 
 ---
+
+## `agentihooks swarm-key`
+
+Prints one key of the swarm by its known name and writes nothing. The keys are kept in NATS records, which no Redis
+client reads. The guides name a key in full, such as `agentihooks:swarm:<slug>:tick-lock`; a swarm with
+`AGENTIHOOKS_SWARM_KEY_PREFIX` set has that prefix in place of `agentihooks`.
+
+```bash
+agentihooks swarm-key agentihooks:swarm:<slug>:tick-lock          # the whole key
+agentihooks swarm-key agentihooks:swarm:<slug>:ready <task id>    # one field of a hash
+agentihooks swarm-key agentihooks:swarm:<slug>:ready --count      # how many members, or bytes of a text
+agentihooks swarm-key agentihooks:swarm:<slug>:tick-lock --life   # milliseconds it still lives, -1 with no end
+```
+
+| Kind of key | Printed as |
+|---|---|
+| Text | The text itself, or the JSON it holds |
+| Hash | An object, one entry per field |
+| List, set | An array |
+| Sorted set | An array of member and score pairs, lowest score first |
+| Stream | An array of id and entry pairs, oldest first |
+
+A value that holds JSON as text is printed as that JSON, so `jq` reads it without a second pass. A key named for a
+login, a credential, a secret, a password or a token is refused, and so is one whose content holds a credential. What
+a field such as `token` holds is printed as `[hidden]`.
+
+It exits 0 with the value, 1 when nothing is kept under the key or the field, and 2 when it refuses or the store does
+not answer. It lists no names: read the guide of the feature for the name of its key.
 
 ## `agentihooks unread-keys`
 

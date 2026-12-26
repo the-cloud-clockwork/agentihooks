@@ -2,8 +2,8 @@
   "id": "proofs-tests-job-runs-on-the-light-pool",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-tests-light-pool",
-  "behaviour": "The plan and verdict jobs of the Proofs workflow's tests proof run on the anton-oss-light pool and its test legs on the anton-oss-batch pool, so proofs never take a runner from a dev push, the gate or a release, all through the protected executor, which keeps any other actor's run on a hosted runner.",
-  "seam": "Proofs workflow tests-plan, tests-leg and tests calls of the protected executor",
+  "behaviour": "The plan and verdict jobs of the Proofs workflow's tests proof run on the anton-oss-light pool and its test legs on the anton-oss-batch pool, so proofs never take a runner from a dev push, the gate or a release. The plan goes through the protected executor, the legs and the verdict read the trusted logins themselves, and any other actor's job stays on a hosted runner.",
+  "seam": "Proofs workflow tests-plan call of the protected executor and the runners of tests-leg and tests",
   "tests": [
     "tests/test_ci_anton_runners.py::test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors"
   ]

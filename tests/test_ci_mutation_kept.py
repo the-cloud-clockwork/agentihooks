@@ -890,6 +890,20 @@ def test_a_gate_without_any_report_names_every_file_it_planned_and_left(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_gate_without_any_report_names_a_changed_file_that_holds_no_function(gate: Gate) -> None:
+    write(gate.root, {"scripts/bare.py": "ONE = 1\n", "tests/test_bare.py": "from scripts.bare import ONE\n"})
+    gate.changes["scripts/bare.py"] = {1}
+    assert plan.main() == 0
+    out = gate.root / "none"
+    assert merge.main([str(gate.root / "nothing"), "--shards", "1", "--output", str(out)]) == 1
+    named = {entry["path"]: entry["reason"] for entry in json.loads((out / "report.json").read_text())["not_mutated"]}
+    assert named == {
+        **dict.fromkeys(CHANGES, "no report from mutation shards 0"),
+        "scripts/bare.py": "no mutable functions",
+    }
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

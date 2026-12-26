@@ -2,12 +2,11 @@
   "id": "promotion-gate-one-producer",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-lab-posts-gate-required",
-  "behaviour": "The required gate on the promotion pull request into main has exactly one producer, the CI lab. The wiring check is red when delivery.yaml sets lab.gate_required and the promotion workflow or a .github script also posts a status or check run under that name, and when nothing posts it. The promotion script posts no status: it waits for the check run Gate — Required of the lab's App on the snapshot, merges only on conclusion success, and fails at once on any other conclusion or on a lab grade that carries only the shadow name.",
-  "seam": "scripts.ci_wiring.main over a tree with a promotion workflow, delivery.yaml and .github/scripts, and .github/scripts/promote.cjs under node:test with a recorded GitHub client",
+  "behaviour": "The required gate on the promotion pull request into main has exactly one producer. The wiring check counts the CI lab when delivery.yaml sets lab.gate_required, and the promotion workflow and each .github script that posts a status or check run under that name, and is red with two producers or none.",
+  "seam": "scripts.ci_wiring.main over a tree with a promotion workflow, delivery.yaml and .github/scripts",
   "tests": [
     "tests/test_ci_wiring.py::test_the_promotion_gate_has_exactly_one_producer",
     "tests/test_ci_wiring.py::test_a_promotion_workflow_that_posts_the_gate_itself_is_a_second_producer",
-    "tests/test_ci_wiring.py::test_the_lab_is_the_one_producer_of_the_promotion_gate_in_this_repository",
-    "tests/contracts/promotion/test_promote.py::test_promotion_waits_for_the_required_gate_the_lab_posts"
+    "tests/test_ci_wiring.py::test_the_promotion_script_is_the_one_producer_of_the_promotion_gate_in_this_repository"
   ]
 }

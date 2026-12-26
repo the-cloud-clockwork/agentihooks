@@ -4,17 +4,20 @@ import json
 import math
 import os
 import subprocess
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from mutmut.utils.format_utils import get_mutant_name
 
-from scripts.ci_mutation import kept
+from scripts.ci_mutation import kept, lost
+from scripts.ci_mutation.aside import reaching, reason, recorded
 from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
     BATCH_RUNNERS,
+    GATE_SHARD_FILL,
     MAX_RUNNER_WAVES,
     MAX_SHARD_CEILING,
     MUTANT_SECONDS,
@@ -26,7 +29,7 @@ from scripts.ci_mutation.plan import (
 )
 from scripts.ci_mutation.scope import discover_changes, select_tests
 from scripts.ci_mutation.selection import selected_mutant_names
-from scripts.ci_mutation.stats import SharedStats, load_parts, stats_key
+from scripts.ci_mutation.stats import SharedStats, load_parts, lost_parts, stats_key
 
 # Traced test seconds: every unit of a split mutant reruns the fastest tests, where most mutants die, then one slice.
 HEAD_SECONDS = 20.0
@@ -319,8 +322,58 @@ def measured_plan(
     return {**plan, "probe_shards": probe_shard_count(plan)} if plan["splits"] else plan
 
 
+@dataclass
+class LeftOut:
+    """The modules a plan does not grade: with their failing tests, with the lost parts that held a test of theirs, and
+    the mutants of all of them."""
+
+    failing: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    lost: dict[str, list[int]] = field(default_factory=dict[str, list[int]])
+    idle: list[str] = field(default_factory=list[str])
+    parts: set[int] = field(default_factory=set[int])
+
+    def reason(self) -> str:
+        """Tell why no file is left, naming every failing test and every lost part that counts."""
+        failing = sorted(set[str]().union(*self.failing.values()))
+        lost_ones = sorted(set[int]().union(*self.lost.values()))
+        return "; ".join([reason(failing)] * bool(failing) + [lost.reason(lost_ones)] * bool(lost_ones))
+
+    def mark(self, plan: dict[str, Any]) -> dict[str, Any]:
+        """Return the plan with the mutants left out assigned to no shard, and what they are left out for."""
+        for title, modules in (("A selected test fails", self.failing), ("Statistics were lost", self.lost)):
+            if modules:
+                print(f"::warning title=Mutation files not graded::{title}: {', '.join(sorted(modules))}")
+        idle: dict[str, list[int]] = {name: [] for name in self.idle}
+        told = {"failing": self.failing, "lost": self.lost, "lost_parts": sorted(self.parts)}
+        return {
+            **plan,
+            "assignments": {**plan["assignments"], **idle},
+            **{name: found for name, found in told.items() if found},
+        }
+
+
+def graded_names(
+    root: Path,
+    scope: Mapping[str, tuple[set[int], list[str]]],
+    aside: list[str],
+    gone: Mapping[int, list[str]],
+    left: LeftOut,
+) -> list[str]:
+    """Return the mutants to grade, and note in left each module a test set aside or a lost part is selected for."""
+    graded: list[str] = []
+    for path, (lines, tests) in scope.items():
+        generated = selected_mutant_names(path, (root / path).read_text(), lines)
+        if stopped := reaching(aside, tests):
+            left.failing[kept.module(path)] = stopped
+        if parts := lost.reaching(gone, tests):
+            left.lost[kept.module(path)] = parts
+        (left.idle if stopped or parts else graded).extend(get_mutant_name(Path(path), name) for name in generated)
+    return graded
+
+
 def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     measured, keys = [], []
+    left = LeftOut()
     selected = {
         path: value
         for path, value in selected.items()
@@ -337,14 +390,15 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
         scope = {path: selected[path] for path in group}
         key = stats_key(stats.head, scope)
         keys.append(key)
-        results, reason = load_parts(stats.group(index).folder, key)
-        if reason:
-            raise ValueError(reason)
-        names = []
-        for path, (lines, _) in scope.items():
-            generated = selected_mutant_names(path, (root / path).read_text(), lines)
-            names.extend(get_mutant_name(Path(path), name) for name in generated)
-        measured.append((names, results))
+        folder = stats.group(index).folder
+        gone = lost_parts(folder)
+        results, refusal = load_parts(folder, key, gone)
+        if refusal:
+            raise ValueError(refusal)
+        left.parts.update(gone)
+        measured.append((graded_names(root, scope, recorded(folder), gone, left), results))
+    if (left.failing or left.lost) and not any(names for names, _ in measured):
+        raise ValueError(f"no file is left to grade: {left.reason()}")
     planned = root / ".mutation-direct.json"
     found: dict[str, list[str]] = json.loads(planned.read_text()) if planned.is_file() else {}
     direct = {get_mutant_name(Path(path), ""): tests for path, tests in found.items()}
@@ -352,7 +406,7 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     if (root / kept.PLAN).is_file():
         plan = {**files_together(plan, SHARD_BUDGET), "by_file": True}
     return {
-        **plan,
+        **left.mark(plan),
         "keys": keys,
         "head": stats.head,
     }
@@ -400,6 +454,46 @@ def budget_overrun(plan: dict[str, Any], budget: float) -> str:
     ) + untested_note(plan)
 
 
+def too_dear(plan: dict[str, Any], budget: float) -> set[str]:
+    """Name the modules a plan over budget has to do without: each with a mutant or unit no shard holds, else the
+    dearest ones until the shards hold the rest. The cheapest module always stays."""
+    units: dict[str, list[float]] = plan.get("unit_costs", {})
+    modules: dict[str, list[float]] = {}
+    for name, cost in plan["costs"].items():
+        modules.setdefault(name.rpartition(".")[0], []).extend(units.get(name, [cost]))
+    shard = shard_capacity(plan["workers"], budget)
+    _, *dearer = sorted(modules, key=lambda module: (sum(modules[module]), module))
+    if found := {module for module in dearer if max(modules[module]) > shard}:
+        return found
+    held = sum(map(sum, modules.values()))
+    while dearer and (not found or held > GATE_SHARD_FILL * MAX_SHARD_CEILING * shard):
+        found.add(dearest := dearer.pop())
+        held -= sum(modules[dearest])
+    return found
+
+
+def without_modules(plan: dict[str, Any], left: set[str], budget: float) -> dict[str, Any]:
+    """Place the whole mutants of a plan again without those of the given modules."""
+    costs = {name: cost for name, cost in plan["costs"].items() if name.rpartition(".")[0] not in left}
+    return {**files_together(plan_shards(costs, budget=budget), budget), "by_file": True}
+
+
+def within_budget(plan: dict[str, Any], budget: float, again: Callable[[set[str]], dict[str, Any]]) -> dict[str, Any]:
+    """Leave the dearest files of a gate's plan over budget for the next gate, so this one still grades the others."""
+    whole = plan
+    left: set[str] = set()
+    while plan.get("by_file") and budget_overrun(plan, budget) and (dear := too_dear(plan, budget)):
+        left |= dear
+        plan = again(left)
+    if not left:
+        return plan
+    print(f"::warning title=Mutation files left for the next gate::Over the shard budget: {', '.join(sorted(left))}")
+    dropped: dict[str, list[int]] = {
+        name: [] for name, held in whole["assignments"].items() if held == [] or name.rpartition(".")[0] in left
+    }
+    return {**whole, **plan, "assignments": {**plan["assignments"], **dropped}, "left": sorted(left)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--bases", required=True)
@@ -416,7 +510,12 @@ def main() -> int:
         if (tests := selection[path] if selection is not None else select_tests(root, Path(path)))
     }
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    plan: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
+    refined: dict[str, Any] = refine_plan(root, selected, SharedStats(args.stats, head))
+    plan = (
+        refined
+        if refined.get("splits")
+        else within_budget(refined, args.budget, lambda left: without_modules(refined, left, args.budget))
+    )
     (args.stats / "plan.json").write_text(json.dumps(plan))
     print(f"Measured mutation worker seconds: {plan['estimated_worker_seconds']:.1f}")
     print(f"Measured mutation shards: {plan['shards']}; assigned mutants: {len(plan['assignments'])}")

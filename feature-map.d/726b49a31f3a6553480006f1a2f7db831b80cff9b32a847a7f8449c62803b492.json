@@ -1,0 +1,13 @@
+{
+  "id": "seat-github-wait-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts",
+  "behaviour": "A swarm expert or slave seat, or a sub agent of one, cannot run gh run watch, gh pr checks --watch or a shell loop over GitHub check status in a Bash or Monitor command. The refusal is the one engineers and CI agents read and names agentihooks swarm <slug> wait --on checks <pr url> or <run url>. A single read, a pass that reads each run once, a log read, a loop over anything else, the swarm wait command itself, master seats and sessions outside a swarm are not refused. A fresh session check, seat-github-wait-refused, passes only while the installed guard refuses these seats and leaves a master and a single read alone.",
+  "seam": "hooks.context.swarm_wait_nudge.check_github_watch",
+  "tests": [
+    "tests/context/test_swarm_wait_nudge.py::test_an_expert_or_slave_and_its_sub_agent_are_refused_a_github_wait_and_told_the_swarm_wait",
+    "tests/context/test_swarm_wait_nudge.py::test_an_expert_or_slave_keeps_a_single_read_another_loop_and_the_swarm_wait",
+    "tests/context/test_swarm_wait_nudge.py::test_a_master_and_a_session_outside_the_swarm_keep_a_github_wait",
+    "tests/context/test_swarm_wait_nudge.py::test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_seats_and_leaves_masters"
+  ]
+}

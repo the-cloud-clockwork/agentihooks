@@ -1,0 +1,14 @@
+{
+  "id": "type-proof-refuses-short-test-waits",
+  "origin": "regression",
+  "behaviour": "The type proof of a branch scans the test files the branch changes with the full gate's rule on test waits under ten seconds, against the merge base with dev, and turns red on a new one. A short wait the merge base already holds does not count.",
+  "seam": "TEST_RULES of the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3116",
+  "rules": [
+    "test-wait-bound-under-ten-seconds"
+  ],
+  "tests": [
+    "tests/test_ci_proofs_static_findings.py::test_the_type_proof_holds_changed_tests_to_the_wait_rule_of_the_full_gate",
+    "tests/test_ci_proofs_static_findings.py::test_a_short_wait_in_a_changed_test_is_graded_against_the_merge_base_and_holds_the_job"
+  ]
+}

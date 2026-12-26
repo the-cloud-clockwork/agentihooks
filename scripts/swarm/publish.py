@@ -19,7 +19,7 @@ from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_lab import head_notice
 from scripts.ci_lab.remote import checkout
 from scripts.gates import entry as gate_entry
-from scripts.swarm import continuation, git_https, naming, publish_queue, stack
+from scripts.swarm import continuation, git_https, lab_wait, naming, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -58,8 +58,8 @@ def route_flags(lab: LabRoute | None) -> list[str]:
 
 
 def read_grade(url: str) -> dict[str, Any]:
-    """Return the lab's answer for one head's grades, as GET /grades/<sha> gives it."""
-    with urllib.request.urlopen(url, timeout=LAB_READ_TIMEOUT_S) as answer:
+    """Return the lab's answer for one head's grades, as GET /grades/<sha> gives it on the lab's metrics port."""
+    with urllib.request.urlopen(lab_wait.address(url), timeout=LAB_READ_TIMEOUT_S) as answer:
         return json.load(answer)
 
 

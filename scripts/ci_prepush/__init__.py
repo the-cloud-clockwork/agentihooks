@@ -47,6 +47,10 @@ WARNED = "::warning::"
 UNTESTED_HOLD = "_untested_step"
 MODULE_PAGE_GRADER = "scripts/module_groups.py"
 MODULE_PAGE_HOLD = "_module_page_step"
+PUBLIC_PAGES = ("docs", "evidence", "changelog.d", "README.md")
+WORDS_GRADER = "scripts/docs_sanity.py"
+WORDS_BASELINE = "tests/DOCS_SANITY_BASELINE.json"
+DOCS_WORDS_HOLD = "_docs_words_step"
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
 OWED = "ci_prepush.owed"
@@ -443,6 +447,30 @@ def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
 
 
+def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the steps that refuse a word the docs sanity scanner refuses in a public page the branch adds or changes
+    and a baseline number a touched page no longer needs, or none when it touches no such page, the merge base holds no
+    scanner or baseline, or the hold is retired. The words are graded by the scanner and baseline of the merge base, as
+    in the dev push job; the numbers by those of the push and without keywords, as in the unit suite. Its number is the
+    red dev push runs per landing, which can be red for any cause, not only a refused word."""
+    listing = ("diff", "--name-only", "-z", "--no-renames")
+    span = (merge_base, "HEAD", "--", *PUBLIC_PAGES)
+    touched = [name for name in _git(root, *listing, *span).split("\0") if name]
+    pages = [name for name in _git(root, *listing, "--diff-filter=d", *span).split("\0") if name]
+    held = _git(root, "ls-tree", "--name-only", merge_base, WORDS_GRADER, WORDS_BASELINE).splitlines()
+    if not touched or len(held) < 2 or not hold_expiry.live(_redis(), DOCS_WORDS_HOLD):
+        return []
+    steps: list[tuple[str, list[str]]] = []
+    if pages:
+        folder = _snapshot(root, merge_base, grade / "words-base", WORDS_GRADER, WORDS_BASELINE)
+        command = [sys.executable, "-I", str(folder / WORDS_GRADER), "--keywords-env", "DOCS_SANITY_KEYWORDS"]
+        steps.append(("public page words", [*command, "--baseline", str(folder / WORDS_BASELINE), "--", *pages]))
+    if (root / WORDS_GRADER).is_file() and (root / WORDS_BASELINE).is_file():
+        command = [sys.executable, "-I", WORDS_GRADER, "--stale", "--baseline", WORDS_BASELINE, "--", *touched]
+        steps.append(("public page baseline", command))
+    return steps
+
+
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     """Return the command that asks GitHub for the green run of the changed fresh session checks, or nothing when the
     push changes none, dev holds HEAD already or the repository holds no such check or no GitHub origin. It only warns
@@ -509,6 +537,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_released_map_step(root, merge_base, grade))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
+    steps.extend(_docs_words_step(root, merge_base, grade))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():

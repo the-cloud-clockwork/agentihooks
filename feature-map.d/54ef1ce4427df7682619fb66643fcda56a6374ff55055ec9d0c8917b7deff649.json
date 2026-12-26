@@ -1,0 +1,16 @@
+{
+  "id": "dep-child-tree-reports",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3144",
+  "behaviour": "A test that starts processes loses the process mark when every process of its tree reported to the test dependency recorder, so a gate runs it again when a file only a child read changed and reuses it otherwise. A child reports itself, the processes it starts, the files it reads, runs or looks at and the folders it lists. A start is matched with the child of the same parent that runs the same program file with the same arguments, a script with an interpreter line included. The mark stays and names the cause when a process reported that no start names or one start has no report, such as a shell, a stub that hands over to Python or Python without its site folder, when a child forks, replaces itself, looks for an absent repository file or reads outside the repository, when a start runs a function before the program, and while a child still runs.",
+  "seam": "A nested pytest session under tests.dep_inputs with tests.dep_child in its children, and scripts.dep_manifest.invalidated",
+  "tests": [
+    "tests/ci/test_dep_children.py::test_a_changed_file_that_only_the_child_reads_makes_the_test_run_again",
+    "tests/ci/test_dep_children.py::test_ten_kinds_of_start_record_the_file_the_child_alone_reads_and_carry_no_mark",
+    "tests/ci/test_dep_children.py::test_a_start_that_did_not_report_or_did_what_cannot_be_followed_keeps_the_mark",
+    "tests/ci/test_dep_children.py::test_one_child_without_a_report_keeps_the_mark_beside_children_that_reported",
+    "tests/ci/test_dep_children.py::test_a_child_that_still_runs_keeps_the_mark_until_it_ends",
+    "tests/ci/test_dep_children.py::test_the_hook_of_another_recorder_that_runs_later_marks_nothing",
+    "tests/ci/test_dep_children.py::test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at"
+  ]
+}

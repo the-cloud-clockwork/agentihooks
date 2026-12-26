@@ -2,15 +2,18 @@
   "id": "lab-reads-graded-commit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-reads-graded-commit",
-  "behaviour": "The CI lab reads a gate run of dev by the commit its title names, not by the tip of dev the run started on. The acceptance report joins that commit's lab checks, on the base the title names, and tells runs of one tip apart by it. The manifest lookup finds the manifest of a commit a run graded from a newer tip. The shadow recorder records the completed checks of a gate run on that commit, asks GitHub once per run, and once per pass while GitHub does not answer. Runs of a pull request, a merge group, a push and gate runs that name no commit are read by their own head.",
+  "behaviour": "The CI lab reads a gate run of dev by the commit its title names, not by the tip of dev the run started on. The acceptance report joins that commit's lab checks, on the base the title names, tells runs of one tip apart by it, and passes over a gate run that ended skipped, which only holds the place of the gate. The manifest lookup finds the manifest of a commit a run graded from a newer tip. The shadow recorder records the completed checks of a gate run on that commit, asks GitHub once per run, and once per pass while GitHub does not answer. Runs of a pull request, a merge group, a push and gate runs that name no commit are read by their own head.",
   "seam": "scripts.ci_lab.shadow_report.main and heads_of over canned GitHub answers, scripts.ci_lab.manifests.fetch over a fake GitHub client and scripts.ci_lab.scheduler.BusInbox.heads over recorded completed checks",
   "tests": [
     "tests/ci_lab/test_shadow_report.py::test_the_report_judges_the_commit_the_title_of_a_gate_run_names",
     "tests/ci_lab/test_shadow_report.py::test_only_gate_runs_are_told_apart_by_the_commit_their_title_names",
+    "tests/ci_lab/test_shadow_report.py::test_a_gate_run_that_ended_skipped_is_not_finished_and_hides_no_graded_run",
+    "tests/ci_lab/test_shadow_report.py::test_a_skipped_run_of_another_event_still_names_its_head",
     "tests/ci_lab/test_manifests.py::test_fetch_finds_the_manifest_of_a_commit_a_gate_run_graded_from_a_newer_tip",
     "tests/ci_lab/test_gate_head.py::test_the_shadow_recorder_sees_the_checks_of_a_gate_run_on_the_commit_it_graded",
     "tests/ci_lab/test_gate_head.py::test_the_checks_of_a_gate_run_github_does_not_answer_for_ask_once_a_pass_and_are_read_again",
     "tests/ci_lab/test_lab_graded_commit_check.py::test_the_registered_check_passes_on_the_installed_lab",
-    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_one_reader_takes_the_tip_of_dev"
+    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_one_reader_takes_the_tip_of_dev",
+    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_the_report_takes_a_newer_run_that_graded_nothing"
   ]
 }

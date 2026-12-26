@@ -238,7 +238,7 @@ def test_operator_words_logs_a_bus_refusal_and_falls_back(
         assert operator_words._shared_call(refused, "again") == "again"
 
     refusal = 'nats: permissions violation for publish to "$kv.operator-words.names"'
-    assert [record.getMessage() for record in caplog.records] == [
+    assert [record.getMessage() for record in caplog.records if record.name == operator_words.__name__] == [
         f"the bus refused the shared operator words store: {refusal}"
     ]
 

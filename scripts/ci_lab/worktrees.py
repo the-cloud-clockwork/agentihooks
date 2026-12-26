@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.remote import checkout
 
 __all__ = ["Lab", "Mirror", "Unserved", "Worktrees", "answered", "empty", "lab"]
@@ -138,6 +139,7 @@ class Mirror:
     environ: Mapping[str, str] | None = field(default=None, repr=False)
     timeout_s: float | None = None
 
+    @step("fetch")
     def fetch(self, sha: str, timeout: float | None = None) -> bool:
         """Make sha present in the store, fetching only its missing objects from the remote, else from the lab remote
         when it serves the repository, or the remote's repository when the repository is None; True when anything was

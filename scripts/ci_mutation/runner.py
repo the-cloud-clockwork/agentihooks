@@ -9,22 +9,25 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import tomlkit
 
-from scripts.ci_mutation import kept
+from scripts.ci_mutation import aside, kept, lost
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.killers import KillMemory
-from scripts.ci_mutation.mutant_shards import holds, split_names, unit_cost
+from scripts.ci_mutation.mutant_shards import function_name, holds, split_names, unit_cost
 from scripts.ci_mutation.probe import mark_probe_results, probe_results
 from scripts.ci_mutation.report import evaluate, survivor_text
 from scripts.ci_mutation.scope import select_tests
+from scripts.ci_mutation.selection import mutation_counts
 from scripts.ci_mutation.stats import SharedStats, stats_key, write_shared
 from scripts.ci_mutation.stats_cache import PHASE, phase
 
 IDENTITY = "scripts/ci_mutation/identity.py"
+WATCH_S = 0.1
 COPIED = (
     "profiles",
     "docs",
@@ -45,9 +48,11 @@ def run_process(command: list[str], cwd: Path, timeout: float, log: Path) -> int
     return measure_process(command, cwd, timeout, log)[0]
 
 
-def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) -> tuple[int | None, int]:
+def measure_process(
+    command: list[str], cwd: Path, timeout: float, log: Path, watch: Callable[[int], None] | None = None
+) -> tuple[int | None, int]:
     """Run command like run_process and also return the peak resident bytes of the largest process its tree reaped,
-    as wait4 reports it for the child."""
+    as wait4 reports it for the child. A watch is called with the child's pid every WATCH_S until the child ends."""
     with log.open("w") as stream:
         process = subprocess.Popen(
             command,
@@ -61,7 +66,13 @@ def measure_process(command: list[str], cwd: Path, timeout: float, log: Path) ->
         reaper = threading.Thread(target=lambda: reaped.append(os.wait4(process.pid, 0)))
         reaper.start()
         try:
-            reaper.join(timeout)
+            if watch is None:
+                reaper.join(timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while reaper.is_alive() and (left := deadline - time.monotonic()) > 0:
+                    watch(process.pid)
+                    reaper.join(min(WATCH_S, left))
         finally:
             ended = not reaper.is_alive()
             with contextlib.suppress(ProcessLookupError):
@@ -342,6 +353,64 @@ def seed_measured_shard(stats: SharedStats, key: str, work: Path) -> str:
     return ""
 
 
+def timed(
+    work: Path, results: dict[str, list[dict[str, Any]]], index: int, begun: float
+) -> dict[str, list[dict[str, Any]]]:
+    """Note on each row the seconds this run measured for its mutant and the worker seconds the plan charged for it,
+    with the head the early stage ran."""
+    path = work / "shard-plan.json"
+    plan: dict[str, Any] = json.loads(path.read_text()) if path.is_file() else {"assignments": {}}
+    early = plan.get("probe", {}).get("results", {})
+    spent = KillMemory(work / "killers").spent(begun)
+    for row in (row for rows in results.values() for row in rows):
+        name = row.get("name", "")
+        if name in spent:
+            row["seconds"] = spent[name]
+        if name in plan["assignments"]:
+            head = 1.25 * plan["splits"][function_name(name)].get("head_seconds", 0.0) if name in early else 0.0
+            row["planned"] = unit_cost(plan, name, index) + head
+    return results
+
+
+def named_by_plan(stats: SharedStats | None) -> dict[str, str]:
+    """Give each module the measured plan does not grade its reason: no room in this gate, statistics that were lost,
+    or a selected test that fails."""
+    path = stats.folder / "plan.json" if stats is not None and stats.part is None else None
+    plan: dict[str, Any] = json.loads(path.read_text()) if path is not None and path.is_file() else {}
+    failing: dict[str, list[str]] = plan.get("failing", {})
+    missing: dict[str, list[int]] = plan.get("lost", {})
+    return {
+        **dict.fromkeys(plan.get("left", ()), kept.LEFT),
+        **{module: lost.reason(parts) for module, parts in missing.items()},
+        **{module: aside.reason(tests) for module, tests in failing.items()},
+    }
+
+
+def run_selection(command: list[str], work: Path, deadline: float, stats: SharedStats | None, gate: bool) -> int | None:
+    """Run the selection step. A statistics part that dies without naming a failing test runs once more in the time
+    left; one of several parts of a gate sets its failing tests aside."""
+    log, died = work / "run.log", work / "run-died.log"
+    part = None if stats is None else stats.part
+
+    def attempt(without: list[str]) -> int | None:
+        shutil.rmtree(work / "mutants", ignore_errors=True)
+        return run_process([*command, *without], work, deadline - time.monotonic(), log)
+
+    def run(without: list[str]) -> int | None:
+        status = attempt(without)
+        if not status or part is None or died.exists() or failing_tests(log) or time.monotonic() >= deadline:
+            return status
+        log.replace(died)
+        last = (died.read_text(errors="replace").rstrip().splitlines() or ["no output"])[-1]
+        told = f"Mutation statistics part {part[0]} ended with exit {status} and named no failing test"
+        print(f"::warning title=Mutation statistics part run again::{told}; running it once more: {last}", flush=True)
+        return attempt(without)
+
+    if stats is None or part is None or part[1] == 1 or not gate:
+        return run([])
+    return aside.run_without_failing(run, lambda: failing_tests(log), aside.record(stats.folder, part[0]))
+
+
 def mutate_files(
     root: Path,
     work: Path,
@@ -352,7 +421,7 @@ def mutate_files(
     first: tuple[str, ...] = (),
 ) -> tuple[dict[str, list[dict]], str]:
     tests = sorted({test for _, chosen in selected.values() for test in chosen})
-    started = time.monotonic()
+    started, begun = time.monotonic(), time.time()
     prepare_workspace(root, work, list(selected), tests)
     selection = work / "changed-lines.json"
     direct_path = root / ".mutation-direct.json"
@@ -380,18 +449,14 @@ def mutate_files(
             stats_args = ["collect", str(stats.folder / f"part-{stats.part[0]}.json"), key, *map(str, stats.part)]
         else:
             shared = work / "shared-stats.json"
-            if reason := write_shared(stats.folder, key, shared):
+            if reason := write_shared(stats.folder, key, shared, lost.planned(stats.folder.parent)):
                 return {}, reason
             if reason := seed_measured_shard(stats, key, work):
                 shared.unlink()
                 return {}, reason
             stats_args = ["reuse", str(shared)]
-    status = run_process(
-        [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args],
-        work,
-        deadline - time.monotonic(),
-        log,
-    )
+    command = [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args]
+    status = run_selection(command, work, deadline, stats, (root / kept.PLAN).is_file())
     if status is None:
         return {}, "over budget"
     if status != 0:
@@ -412,7 +477,7 @@ def mutate_files(
         return {}, "over budget"
     if status != 0:
         return {}, f"report failed with exit {status}; see {work / 'report.log'}"
-    return mark_probe_results(work, json.loads(result_path.read_text())), ""
+    return timed(work, mark_probe_results(work, json.loads(result_path.read_text())), shard[0], begun), ""
 
 
 def record_shard_measurement(
@@ -481,6 +546,17 @@ def split_plan_names(stats: SharedStats | None) -> set[str]:
     return split_names(json.loads((stats.folder / "plan.json").read_text()))
 
 
+def holds_no_mutant(root: Path, path: str, lines: set[int], selection: dict[str, list[str]] | None) -> bool:
+    """Tell whether a changed file holds no function, or was planned without a test and holds no mutant on its lines."""
+    source = root / path
+    if not source.is_file():
+        return False
+    text = source.read_text()
+    if not kept.holds_functions(text):
+        return True
+    return selection is not None and not selection[path] and not mutation_counts(path, text, lines)[0]
+
+
 def run_gate(
     root: Path,
     changes: dict[str, set[int]],
@@ -501,11 +577,7 @@ def run_gate(
     report = {"files": [], "not_mutated": [], "failed": False, **share.record}
     rows, reasons, selected, failing = dict(share.rows), dict(share.reasons), {}, []
     for path, lines in share.todo.items():
-        source = root / path
-        if source.is_file() and not any(
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for node in ast.walk(ast.parse(source.read_text()))
-        ):
+        if holds_no_mutant(root, path, lines, selection):
             rows[path] = []
         elif time.monotonic() >= deadline:
             reasons[path] = "over budget"
@@ -533,6 +605,10 @@ def run_gate(
             failing += failing_tests(work / "run.log") if reason.startswith("mutmut failed") else []
         else:
             rows.update(results)
+    told = named_by_plan(stats)
+    reasons.update(
+        {path: told[name] for path in share.todo if path not in reasons and (name := kept.module(path)) in told}
+    )
     report.update({"failing_tests": list(dict.fromkeys(failing))} if failing else {})
     for path, lines in share.changes.items():
         if path in reasons:

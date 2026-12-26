@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_release_equivalence.py::test_a_released_copy_that_cannot_run_is_red[ffffffffffffffffffffffffffffffffffffffff-2026-12-28T23:58:59Z-store]": {
+    "reader": "Standards reader",
+    "reason": "The case only varied the base and the date the removed exception read; one case for each part still turns a released copy that cannot run red."
+  }
+}

@@ -2,7 +2,7 @@
   "id": "one-mutation-run",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-lose-mutation-jobs",
-  "behaviour": "The mutation jobs live in one workflow. The Tests workflow holds none of them, only the job that starts the run in Proofs, and the gate wiring, the runner classes and the released grader agree. The run in Proofs holds all eight, reads the commit it is asked to grade, skips its statistics and refine jobs when the plan collected the statistics itself, and its closing job lists each survivor by file. A change to its statistics job makes a recorded coverage stale. A fresh session proves the split from the class table.",
+  "behaviour": "The mutation jobs live in one workflow. The Tests workflow holds none of them, only the job that starts the run in Proofs, and the gate wiring, the runner classes and the released grader agree. The run in Proofs holds all eight, reads the commit it is asked to grade, skips its statistics and refine jobs when the plan collected the statistics itself, and its closing job lists each survivor by file. A change to its statistics job makes a recorded coverage without line contexts stale. A fresh session proves the split from the class table.",
   "seam": "The jobs of the Tests and the Proofs workflow, .github/gate-wiring.json, .github/runner-classes.json, scripts.gate_protected.grade and scripts.feature_checks.one_mutation_run",
   "tests": [
     "tests/test_ci_one_mutation_run.py::test_the_tests_workflow_holds_no_job_of_the_mutation_run",

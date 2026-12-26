@@ -3,6 +3,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -194,7 +196,7 @@ def test_kind_registry_outlives_publication_and_is_always_removed() -> None:
     assert 'docker rm -f "$(cat "$HOME/scratchpad/worker-hive-proof/registry.txt")"' in steps[cleanup]["run"]
     proof = PROOF.read_text()
     assert 'if [[ ${HIVE_REGISTRY_KEEP:-false} != true ]]; then\n    docker rm -f "$cluster-registry"' in proof
-    assert proof.index('> "$out/registry.txt"') < proof.index("kind create cluster")
+    assert proof.index('> "$out/registry.txt"') < proof.index("create-kind-cluster.sh")
 
 
 def test_kind_proof_rebuilds_the_base_only_when_it_is_not_current():
@@ -801,19 +803,20 @@ def test_the_proven_image_skips_the_artifact_round_trip():
 def test_kind_proof_warms_nats_without_downloading_the_worker_base_twice() -> None:
     lines = PROOF.read_text().splitlines()
     start = lines.index("{")
-    assert lines[start + 1].startswith('  kind create cluster --name "$cluster"')
+    assert lines[start + 1].startswith('  bash deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh "$cluster" ')
     registry = (
         'docker run -d --name "$cluster-registry" -p 127.0.0.1:5001:5000 mirror.gcr.io/library/registry:2 >/dev/null'
     )
-    assert lines[start - 2] == registry
-    assert lines[start - 1] == 'printf \'%s\\n\' "$cluster-registry" > "$out/registry.txt"'
+    assert lines[start - 1] == "set -m"
+    assert lines[start - 3] == registry
+    assert lines[start - 2] == 'printf \'%s\\n\' "$cluster-registry" > "$out/registry.txt"'
     assert lines[start + 2 : start + 5] == [
         '  docker network connect kind "$cluster-registry"',
         '  docker exec "$cluster-control-plane" mkdir -p /etc/containerd/certs.d/localhost:5001',
         '  printf \'[host."http://%s:5000"]\\n\' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml',
     ]
     assert lines[start + 5 : start + 8] == [
-        "  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do",
+        "  for warm in mirror.gcr.io/library/nats:2.15.4-alpine; do",
         '    docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"',
         "  done",
     ]
@@ -944,11 +947,122 @@ def test_a_failed_redaction_saves_no_raw_log_and_still_deletes_the_cluster(tmp_p
 @pytest.mark.feature("hive-proof-keeps-cluster-log")
 def test_the_node_of_a_failed_start_waits_for_the_cleanup_and_its_logs_are_uploaded() -> None:
     lines = PROOF.read_text().splitlines()
-    (create,) = (line for line in lines if "kind create cluster" in line)
+    (create,) = (line for line in lines if "create-kind-cluster.sh" in line)
     assert "--retain" in create.split()
     assert lines[lines.index('wait "$cluster_pid"') + 1] == "cluster_ready=true"
     upload = next(step for step in hive_jobs()["kind"]["steps"] if step.get("name") == "Retain proof output")
     assert upload["with"]["path"] == "~/scratchpad/worker-hive-proof/*.txt"
+
+
+START_STUBS = {
+    "git": "",
+    "kubectl": "",
+    "openssl": "",
+    "python3": """
+if [[ "$*" == *worker_base_revision* ]]; then echo "img rev"; exit 0; fi
+exec "$REAL_PYTHON" "$@"
+""",
+    "docker": """
+if [[ "$*" == *" -i "* ]]; then cat > /dev/null; fi
+if [[ "$1 $2" == "buildx build" ]]; then
+  echo $$ > "$STATE/build"
+  until [[ -s "$STATE/start" ]]; do sleep 0.05; done
+  if [[ "$BUILD" == hangs ]]; then exec sleep 90; fi
+  if [[ "$BUILD" == fails ]]; then exit 4; fi
+fi
+""",
+    "kind": """
+printf '%s\\n' "$*" >> "$STATE/kind"
+if [[ "$1" != create ]]; then exit 0; fi
+echo $$ > "$STATE/start"
+until [[ -s "$STATE/build" ]]; do sleep 0.05; done
+if [[ "$BUILD" == fails ]]; then exec sleep 90; fi
+if (( $(grep -c '^create' "$STATE/kind") <= FAILURES )); then
+  printf 'the API server did not answer in time, token %s\\n' "$TOKEN"
+  exit 1
+fi
+""",
+}
+
+
+def start_beside_build(tmp_path: Path, *, failures: int = 0, build: str = "ends") -> tuple[int, str, list[str]]:
+    """Run the proof up to its first pod. The start and the build each wait for the other to run; answer the exit
+    status, the output of the job and the kind commands in order."""
+    tools, state = tmp_path / "bin", tmp_path / "state"
+    tools.mkdir()
+    state.mkdir()
+    for name, body in START_STUBS.items():
+        (tools / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (tools / name).chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tools}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "STATE": str(state),
+        "REAL_PYTHON": sys.executable,
+        "FAILURES": str(failures),
+        "BUILD": build,
+        "TOKEN": JOIN_TOKEN,
+    }
+    script = PROOF.read_text().partition("in_pod() {")[0]
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=env,
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=60,
+    )
+    return result.returncode, result.stdout, (state / "kind").read_text().splitlines()
+
+
+def stopped(pid_file: Path) -> bool:
+    """Whether the process named in the file ends within ten seconds."""
+    command = Path("/proc", pid_file.read_text().strip(), "cmdline")
+    for _ in range(100):
+        try:
+            if not command.read_bytes():
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+@pytest.mark.feature("hive-proof-failed-start-ends-at-once")
+def test_a_cluster_that_fails_twice_stops_the_build_and_ends_the_job_with_the_log_of_the_start(tmp_path: Path) -> None:
+    status, output, kind = start_beside_build(tmp_path, failures=2, build="hangs")
+    assert status == 1
+    assert [command.split()[0] for command in kind] == ["create", "delete", "create", "delete"]
+    assert all({"--wait", "120s", "--retain"} <= set(command.split()) for command in kind[::2])
+    assert stopped(tmp_path / "state/build")
+    assert output.count("the API server did not answer in time") == 2
+    assert JOIN_TOKEN not in output
+
+
+@pytest.mark.feature("hive-proof-failed-start-ends-at-once")
+def test_a_cluster_that_fails_once_is_started_again_and_the_job_names_it(tmp_path: Path) -> None:
+    status, output, kind = start_beside_build(tmp_path, failures=1)
+    assert status == 0, output
+    assert [command.split()[0] for command in kind] == ["create", "delete", "create", "delete"]
+    assert output.count("did not start, deleting it and trying once more") == 1
+
+
+@pytest.mark.feature("hive-proof-failed-start-ends-at-once")
+def test_a_green_start_runs_once_and_beside_the_build(tmp_path: Path) -> None:
+    status, output, kind = start_beside_build(tmp_path)
+    assert status == 0, output
+    assert [command.split()[0] for command in kind] == ["create", "delete"]
+    assert "did not start" not in output
+
+
+@pytest.mark.feature("hive-proof-failed-start-ends-at-once")
+def test_a_failed_build_stops_the_start_so_no_cluster_is_created_after_the_cleanup(tmp_path: Path) -> None:
+    status, _, kind = start_beside_build(tmp_path, build="fails")
+    assert status == 4
+    assert [command.split()[0] for command in kind] == ["create", "delete"]
+    assert stopped(tmp_path / "state/start")
 
 
 def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():

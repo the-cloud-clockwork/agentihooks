@@ -14,10 +14,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="+")
     args = parser.parse_args(argv)
     root = Path.cwd()
-    mutated = scope.changes_since(root, args.base, "HEAD")
+    mutated = scope.changes_since(root, args.base, "HEAD", args.names)
     added = [name for name in args.names if name in mutated]
-    with scope.held_tests(root):
-        refusals = [scope.untested(root, name, scope.select_tests(root, Path(name))) for name in added]
+    texts = scope.read_tests(root) if added else {}
+    refusals = [scope.untested(root, name, scope.any_reaching_tests(root, Path(name), texts)) for name in added]
     errors = [refusal for refusal in refusals if refusal]
     print(f"untested modules: {len(errors)} errors in {len(added)} added files")
     for error in errors:

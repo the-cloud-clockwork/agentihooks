@@ -28,6 +28,7 @@ KNOWN_GAPS = {
     "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
     "dev-push.yml/short-set: output publish is not one the executor returns",
     "dev-short.yml/tests: step 1: action ./.github/jobs/proofs/focused-tests has no carrier",
+    "proofs.yml/tests-leg: step 1: action ./.github/jobs/proofs/focused-tests has no carrier",
     "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
     "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",

@@ -72,7 +72,8 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix at session start, or in up to three later tries of the same session when the store did not answer | Seen on 26 December: the swarm record held 331 receipts with their session ids, 327 of them passed, the newest from a session started at 03:38 UTC | works |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
-| `hooks/context/hidden_commands.py` | Support of `local_test_guard` | Takes the mark of `local_test_guard` | works |
+| `hooks/context/github_endpoint.py` | Support of `master_coding` | Takes the mark of `master_coding` | works |
+| `hooks/context/hidden_commands.py` | Support of `local_test_guard` and `master_coding` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
@@ -83,7 +84,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
 | `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Keeps what the operator types to a master with the master's answer, one checkpoint each, and tells the master of his time limits | Played on 26 December: the question typed to a master and its answer were kept as one checkpoint, and nothing was kept for an engineer | works |
-| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, and holds the hotfix window | Played on 26 December: refused a master's `gh api` call that creates a ruleset, and let a read of the pull requests through | works |
+| `hooks/context/master_coding.py` | Refuses ruleset and branch protection changes and the removal of a repository by the master, sent with gh or curl to the REST paths or as GraphQL, inside eval too, refuses a change at an address it cannot read, and holds the hotfix window | Played on 26 December: refused a master's `gh api` call that creates a ruleset, and let a read of the pull requests through | works |
 | `hooks/context/master_question.py` | Refuses a worker's stop with a question, and the master's question tool, while the operator is away | 1 live refusal, on 26 December, 03:27 UTC: a worker's stop with a question. The refused question tool of a master is not seen | works |
 | `hooks/context/operator_expiry.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |

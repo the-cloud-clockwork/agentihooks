@@ -8,6 +8,9 @@
     "tests/test_serena_router.py::test_a_failed_wait_is_logged_and_its_round_still_evicts",
     "tests/test_serena_router.py::test_a_failed_eviction_is_logged_and_the_next_round_evicts",
     "tests/test_serena_router.py::test_a_cancel_during_an_eviction_ends_the_loop",
-    "tests/test_serena_router.py::test_only_a_backend_idle_for_thirty_minutes_is_released"
+    "tests/test_serena_router.py::test_only_a_backend_idle_for_thirty_minutes_is_released",
+    "tests/test_serena_idle_loop_check.py::test_the_registered_check_passes_on_the_loop_as_it_is",
+    "tests/test_serena_idle_loop_check.py::test_the_check_fails_once_an_error_ends_the_loop",
+    "tests/test_serena_idle_loop_check.py::test_the_check_fails_once_the_round_of_a_failed_wait_releases_nothing"
   ]
 }

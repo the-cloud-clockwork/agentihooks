@@ -8,11 +8,18 @@ import subprocess
 from bisect import bisect_left
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
 from pathlib import Path
 
 DAYS_DEFAULT = 31
 FIELD = "\x1f"
+RECORD = "\0"
 LOG_FORMAT = f"--format=%H{FIELD}%cI{FIELD}%s"
+TAG_FORMAT = (
+    f"%(refname:short){FIELD}"
+    f"%(if)%(*objectname)%(then)%(*committerdate:short){FIELD}%(*contents)"
+    f"%(else)%(committerdate:short){FIELD}%(contents)%(end)%00"
+)
 TITLE_SUFFIX = re.compile(r";\s*(?:task\s+\S+,\s*)?(?:refs|closes)\s+#\d+\s*$")
 HEADING = re.compile(r"^###\s*(\w+)\s*\n+")
 TAG_PATTERN = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
@@ -66,17 +73,34 @@ def split_fragment(text: str) -> Fragment:
     return Fragment(match.group(1), text[match.end() :].strip())
 
 
-def added_fragment(repo: Path, sha: str) -> Fragment | None:
-    """The changelog.d fragment ``sha`` added, if any."""
-    changed = git("diff-tree", "--no-commit-id", "--name-status", "-r", sha, repo=repo).splitlines()
-    added = [
-        line.split("\t", 1)[1]
-        for line in changed
-        if line.startswith("A\t") and line.split("\t", 1)[1].startswith("changelog.d/")
-    ]
-    if not added:
-        return None
-    return split_fragment(git("show", f"{sha}:{added[0]}", repo=repo))
+def note_texts(repo: Path, blobs: list[str]) -> dict[str, str]:
+    """The text of every blob in ``blobs``, read in one batch."""
+    asked = "".join(f"{blob}\n" for blob in blobs).encode()
+    batch = subprocess.run(["git", "cat-file", "--batch"], cwd=repo, check=True, capture_output=True, input=asked)
+    packed = BytesIO(batch.stdout)
+    texts: dict[str, str] = {}
+    for blob in blobs:
+        size = int(packed.readline().split()[2])
+        texts[blob] = packed.read(size).decode()
+        packed.read(1)
+    return texts
+
+
+def added_fragments(repo: Path, dev_ref: str, since: datetime) -> dict[str, Fragment]:
+    """The first changelog.d fragment each commit on ``dev_ref`` at or after ``since`` added, by commit."""
+    shown = ("--format=%H", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=A")
+    window = ("--full-history", "--diff-merges=off", f"--since={since.isoformat()}", dev_ref, "--", "changelog.d")
+    added: dict[str, str] = {}
+    sha = ""
+    for line in git("-c", "log.showRoot=false", "log", *shown, *window, repo=repo).splitlines():
+        if not line.startswith(":"):
+            sha = line or sha
+            continue
+        change, path = line.split("\t", 1)
+        if path.startswith("changelog.d/"):
+            added.setdefault(sha, change.split()[3])
+    texts = note_texts(repo, list(dict.fromkeys(added.values())))
+    return {commit: split_fragment(texts[blob]) for commit, blob in added.items()}
 
 
 def dev_commits(repo: Path, dev_ref: str, since: datetime) -> list[tuple[str, datetime, str]]:
@@ -95,18 +119,14 @@ def topo_order(repo: Path, dev_ref: str) -> dict[str, int]:
     return {sha: index for index, sha in enumerate(shas)}
 
 
-def releases(repo: Path, dev_ref: str, order: dict[str, int]) -> list[Release]:
-    """Every stable release tag, sorted by how far along ``dev_ref`` its graded revision reaches."""
+def releases(repo: Path, order: dict[str, int]) -> list[Release]:
+    """Every stable release tag, sorted by how far along ``order`` its graded revision reaches."""
     found: list[Release] = []
-    for line in git("for-each-ref", "--format=%(refname:short)", "refs/tags", repo=repo).splitlines():
-        if not TAG_PATTERN.fullmatch(line):
-            continue
-        body = git("cat-file", "-p", f"{line}^{{commit}}", repo=repo)
-        match = GRADED.search(body)
-        if not match or match.group(1) not in order:
-            continue
-        date = git("log", "-1", "--format=%cs", line, repo=repo).strip()
-        found.append(Release(line, match.group(1), date))
+    for record in git("for-each-ref", f"--format={TAG_FORMAT}", "refs/tags", repo=repo).split(RECORD)[:-1]:
+        tag, date, message = record.lstrip("\n").split(FIELD, 2)
+        match = GRADED.search(message)
+        if TAG_PATTERN.fullmatch(tag) and match and match.group(1) in order:
+            found.append(Release(tag, match.group(1), date))
     return sorted(found, key=lambda release: order[release.graded_sha])
 
 
@@ -126,7 +146,8 @@ def build_entries(repo: Path, dev_ref: str = "origin/dev", days: int = DAYS_DEFA
     """Every dev commit of the last ``days`` days, newest first, with its fragment and release status."""
     since = datetime.now(timezone.utc) - timedelta(days=days)
     order = topo_order(repo, dev_ref)
-    ordered_releases = releases(repo, dev_ref, order)
+    ordered_releases = releases(repo, order)
+    fragments = added_fragments(repo, dev_ref, since)
     entries: list[Entry] = []
     for sha, when, subject in dev_commits(repo, dev_ref, since):
         entries.append(
@@ -134,7 +155,7 @@ def build_entries(repo: Path, dev_ref: str = "origin/dev", days: int = DAYS_DEFA
                 sha=sha,
                 when=when,
                 title=plain_title(subject),
-                fragment=added_fragment(repo, sha),
+                fragment=fragments.get(sha),
                 release=release_for(sha, order, ordered_releases),
             )
         )

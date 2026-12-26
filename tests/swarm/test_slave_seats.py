@@ -162,6 +162,121 @@ def test_run_does_nothing_once_the_swarm_is_stopping(swarm) -> None:
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_a_slave_spawn_that_opened_a_session_before_raising_is_kept_not_dropped(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slave whose spawn call opened a real session and then raised keeps its starting record instead of being
+    dropped and relaunched into the same seat."""
+    from scripts.swarm.tick import SpawnError
+    from tests.swarm.test_tick import FakeRuntime
+
+    master = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", effort="high", state="working"
+    )
+    swarm.put_agent(SLUG, master)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    runtime = FakeRuntime()
+    spawn = runtime.spawn
+
+    def opened(*given: Any) -> None:
+        spawn(*given)
+        raise SpawnError("the message store timed out")
+
+    monkeypatch.setattr(runtime, "spawn", opened)
+    config = swarm.config(SLUG)
+    message, counted = slave_seats._place(SLUG, config, swarm, runtime, "slave", master, 1)
+
+    assert "may be running" in message
+    assert counted is False
+    [record] = [a for a in swarm.agents(SLUG) if a.lane == "slave"]
+    assert record.state == "starting"
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_a_slave_spawn_on_another_hive_with_no_report_since_is_kept_not_dropped(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slave whose spawn admitted it onto another hive, as the real path writes before it opens a session, and
+    then raised is kept while that hive has published no report since: slave_seats._place reads the record the
+    store holds, not a bare one, and asks may_live with the error and after_ms its SeatFailed carries."""
+    from dataclasses import replace
+
+    from scripts.storage.errors import StoreSilent
+    from tests.swarm.test_tick import FakeRuntime
+
+    master = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", effort="high", state="working"
+    )
+    swarm.put_agent(SLUG, master)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    runtime = FakeRuntime()
+
+    def spawn(config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
+        current = next(a for a in swarm.agents(SLUG) if a.name == name)
+        swarm.start_execution(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        raise StoreSilent("nats did not answer")
+
+    monkeypatch.setattr(runtime, "spawn", spawn)
+    config = swarm.config(SLUG)
+    message, counted = slave_seats._place(SLUG, config, swarm, runtime, "slave", master, 1)
+
+    assert "may be running" in message
+    assert counted is False
+    [record] = [a for a in swarm.agents(SLUG) if a.lane == "slave"]
+    assert record.hive == "m1"
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_a_slave_whose_opened_session_a_later_report_leaves_out_is_dropped_and_its_transfer_waits_for_the_next(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slave that opened on another hive and whose launch then failed is dead once that hive reports after the call
+    without it: the record goes and the transfer is free again, with no failed binding."""
+    import json
+
+    from scripts.handoff import transfers
+    from scripts.hive import reports
+    from scripts.storage.errors import StoreSilent
+    from scripts.swarm import lease, spawn_counts
+    from scripts.swarm.tick import Placed
+    from tests.swarm.test_tick import FakeRuntime
+
+    master = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", effort="high", state="working"
+    )
+    swarm.put_agent(SLUG, master)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    predecessor = AgentRecord("sw-slave-0", "slave", "slave", state="finished", seat=SLAVE_FRONT)
+    left = transfers.record(swarm, SLUG, predecessor, "recycle", "## Next\n- Read the inbox.\n", 1)
+    monkeypatch.setattr(lease, "now_ms", lambda store: 2_000)
+    swarm.redis.set(reports.key("m1"), json.dumps({"names": ["other-slave"], "observed_at": 2_001}))
+    runtime = FakeRuntime()
+    opened: list[tuple[str, str]] = []
+    spawn = runtime.spawn
+
+    def admitted(config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        current = next(a for a in swarm.agents(SLUG) if a.name == name)
+        swarm.start_execution(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        opened.append((name, transfers.get(swarm, SLUG, left["id"])["successor"]))
+        return spawn(config, lane, name, task)
+
+    def silent(*_given: Any) -> None:
+        raise StoreSilent("nats did not answer")
+
+    monkeypatch.setattr(runtime, "spawn", admitted)
+    monkeypatch.setattr(spawn_counts, "record", silent)
+    message, counted = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master, 1)
+
+    [(name, successor)] = opened
+    assert successor == name
+    assert message.startswith("slave spawn failed in seat")
+    assert counted is True
+    assert name not in {a.name for a in swarm.agents(SLUG)}
+    [held] = transfers.list_transfers(swarm, SLUG)
+    assert (held["id"], held["successor"], held["binding"]) == (left["id"], "", {"state": "pending"})
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
 def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
     swarm.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
@@ -480,15 +595,16 @@ def test_place_drops_the_record_and_reports_the_error_when_spawn_fails(swarm: Re
     swarm.put_agent(SLUG, master_agent)
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
+    from scripts.swarm.tick import SpawnError
 
     def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
-        raise RuntimeError("no room on the host")
+        raise SpawnError("the host refused the launch")
 
-    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None, live_names=lambda: set())
 
     message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
-    assert "no room on the host" in message
+    assert "the host refused the launch" in message
     assert message.startswith("slave spawn failed in seat")
     assert failed
     assert not any(a.lane == "slave" for a in swarm.agents(SLUG))
@@ -503,11 +619,12 @@ def test_place_redacts_a_token_like_launch_error_in_message_and_record(swarm: Re
     swarm.seats.occupy(FRONT, "sw-master-1", at=1)
     config = swarm.config(SLUG)
     token = "gh" + "p_" + "abcdefghijklmnopqrstuvwxyz0123456789AB"
+    from scripts.swarm.tick import SpawnError
 
     def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
-        raise RuntimeError(f"launch refused: token {token} expired")
+        raise SpawnError(f"launch refused: token {token} expired")
 
-    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None, live_names=lambda: set())
 
     message, failed = slave_seats._place(SLUG, config, swarm, runtime, "slave", master_agent, 777)
 
@@ -526,14 +643,15 @@ def test_failed_slave_spawn_keeps_new_items_with_master(swarm: RedisStore) -> No
     )
     swarm.put_agent(SLUG, master_agent)
     swarm.seats.occupy(FRONT, master_agent.name, at=1)
+    from scripts.swarm.tick import SpawnError
 
     def failing_spawn(cfg: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> None:
-        raise RuntimeError("no room on the host")
+        raise SpawnError("the host refused the launch")
 
-    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None)
+    runtime = SimpleNamespace(spawn=failing_spawn, retire=lambda agent: None, live_names=lambda: set())
     message, failed = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master_agent, 777)
 
-    assert "no room on the host" in message
+    assert "the host refused the launch" in message
     assert failed
     assert not any(agent.lane == "slave" for agent in swarm.agents(SLUG))
     assert swarm.seats.occupant(SLAVE_FRONT).occupant

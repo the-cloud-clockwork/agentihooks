@@ -68,12 +68,15 @@ def successor(drill: Drill) -> AgentRecord | None:
 
 def watch(drill: Drill, store: Any, start: int, asleep: bool) -> tuple[list[str], int | None, AgentRecord | None]:
     """Pass the tick's night watch once a minute on the drill clock from ``start`` until a successor holds the front
-    door seat, at most thirty minutes on: the actions it took, the minute the seat was held and the successor holding
-    it, or neither."""
+    door seat, at most thirty minutes on, waiting out the detached launch a pass started: the actions it took, the
+    minute the seat was held and the successor holding it, or neither."""
+    from scripts.swarm import master_tick_launch
+
     actions: list[str] = []
     for minute in range(MINUTES + 1):
         at = start + minute * MINUTE_MS
         actions += drill.watch_pass(drill.slug, store, drill.ledger, drill.runtime, drill.doc, at, asleep)
+        master_tick_launch.settle(drill.store, drill.slug)
         if (found := successor(drill)) is not None:
             return actions, minute, found
     return actions, None, None

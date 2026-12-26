@@ -1,0 +1,20 @@
+rules:
+  - id: admission-skips-lane-cap
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A hub events admission records a claim without counting the lane's live agents, so hives start a lane past its
+      cap. Refuse the offer with the lane places' refusal() before self._recorded.
+    paths:
+      include:
+        - /scripts/hub/
+        - admission-skips-lane-cap.py
+    patterns:
+      - pattern-inside: |
+          def _taken(self, ...):
+              ...
+      - pattern: self._recorded(...)
+      - pattern-not-inside: |
+          if <... $PLACES.refusal(...) ...>:
+              ...
+          ...

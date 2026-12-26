@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import replace
 from typing import Any
 
@@ -58,16 +59,13 @@ def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
     if config.backend == "memory" or not agents:
         return frozenset()
     from nats.errors import ConnectionClosedError
-    from nats.errors import TimeoutError as BusTimeout
 
     keys = [execution_events.identity(slug, agent.name, agent.generation) for agent in agents]
-    bus = open_bus(config)
     try:
-        entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
-    except (BusTimeout, ConnectionClosedError) as error:
+        with closing(open_bus(config)) as bus:
+            entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
+    except (TimeoutError, ConnectionClosedError) as error:
         raise StoreSilent(f"nats did not answer: {error}") from error
-    finally:
-        bus.close()
     return frozenset(
         agent.name for agent, entry in zip(agents, entries, strict=True) if _started(slug, agent, entry) is not None
     )
@@ -187,7 +185,8 @@ def event_slugs(store: RedisStore) -> list[str]:
 def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str]) -> Iterator[AgentRecord]:
     """The executions whose exit can still change something: every live one, then the archived one of each agent that
     still holds a task. The swarm lists no agent of any other archived execution, so its exit gives nothing back. A
-    ledger that does not answer or refuses leaves the archived ones out, which skipped then says with the reason.
+    ledger that does not answer or refuses leaves the archived ones out, which skipped then says with the reason. An
+    exit without a text is a stop order, never the ledger's answer, and is raised again untouched.
 
     Of an agent with several archived executions only the newest is looked at, because the index of archived names holds
     no other. An older one whose exit was left half done is never settled here; the controller's tick opens its task
@@ -198,6 +197,8 @@ def _unsettled(store: RedisStore, ledger: Any, slug: str, skipped: dict[str, str
     try:
         rows: list[dict[str, Any]] = ledger.tasks_where(slug, states=HOLDING, fields=("id", "claimed_by"))
     except (OSError, SwarmError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and not isinstance(exc.code, str):
+            raise
         skipped[slug] = f"{type(exc).__name__}: {exc}"
         return
     holders = {row["claimed_by"] for row in rows if row.get("claimed_by")} - {agent.name for agent in live}

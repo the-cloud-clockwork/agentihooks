@@ -481,8 +481,8 @@
       "id": "manifest-build-storage",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/promo-45904106858-0",
-      "behaviour": "The dependency manifest promotion job releases obsolete coverage databases while preserving dependency input reports, unrelated files and both complete manifest artifacts, including records from duplicate and reused shards.",
-      "seam": "The dependency manifest workflow build step with real coverage shard databases and dependency input reports",
+      "behaviour": "The dependency manifest promotion job writes both complete manifest artifacts from the shards' parts, including records from duplicate and reused shards, and holds no coverage database, while each shard keeps its own coverage for its later steps.",
+      "seam": "The unit shard's part step and the dependency manifest build step of the Tests workflow, run with real coverage shard databases and dependency input reports",
       "tests": [
         "tests/test_dep_manifest.py::test_the_manifest_job_preserves_records_and_releases_coverage"
       ]
@@ -565,11 +565,12 @@
       "id": "sonar-gate-verdict",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-promo-sonar-new-bug-13212",
-      "behaviour": "The Sonar quality gate step ends red with an error line and no step output when the gate or its background task failed, and names the analysis in its step output when the gate passed.",
+      "behaviour": "The Sonar quality gate step ends red with an error line and no step output when the gate or its background task failed, and names the analysis in its step output when the gate passed. On the dev gate run, in the job that scans, an analysis Sonar refuses as older than the last known one ends green as superseded with no analysis, so the head is not promoted; the same refusal anywhere else stays red.",
       "seam": "the run text of the step SonarQube Quality Gate of the sonar job, run in a shell against a fake curl",
       "tests": [
         "tests/test_ci_sonar_speed.py::test_a_failed_gate_or_background_task_is_red",
-        "tests/test_ci_sonar_speed.py::test_a_passed_gate_names_the_analysis_that_grades_the_promoted_revision"
+        "tests/test_ci_sonar_speed.py::test_a_passed_gate_names_the_analysis_that_grades_the_promoted_revision",
+        "tests/test_ci_sonar_speed.py::test_a_dev_push_analysis_sonar_refuses_as_older_ends_superseded_and_ungraded"
       ]
     },
     {
@@ -1860,13 +1861,14 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drill-promotion",
-      "behaviour": "deployed shape: the promotion swarm smoke runs the compose master drill in the built swarm image on its own ports: a scratch proof swarm with a live front door master, retired by the master drill, with a stand-in claude that reports the claude ai login route; the smoke fails unless the tick's night watch forced up a successor that held the front door seat on the claude ai login within thirty minutes.",
+      "behaviour": "deployed shape: the promotion swarm smoke runs the compose master drill in the built swarm image on its own ports: a scratch proof swarm with a live front door master, retired by the master drill, with a stand-in claude that reports the claude ai login route, fenced with the controller lease and handed to the real detached launch child; the smoke fails unless the tick's night watch forced up a successor that held the front door seat on the claude ai login within thirty minutes.",
       "seam": "scripts/packaging/compose-master-drill.sh through the swarm smoke workflow and scripts.swarm.master_drill.run",
       "tests": [
         "tests/test_compose_master_drill.py::test_the_swarm_image_job_runs_the_master_drill_on_the_built_image",
         "tests/test_compose_master_drill.py::test_the_master_drill_binds_ports_apart_from_every_other_compose_scenario",
         "tests/test_compose_master_drill.py::test_the_master_drill_retires_a_live_front_door_master_through_the_tick_night_watch_with_a_login_stand_in",
-        "tests/test_compose_master_drill.py::test_the_master_drill_fails_unless_a_login_successor_held_the_seat_within_thirty_minutes"
+        "tests/test_compose_master_drill.py::test_the_master_drill_fails_unless_a_login_successor_held_the_seat_within_thirty_minutes",
+        "tests/test_compose_master_drill.py::test_the_master_drill_hands_its_stand_in_to_the_detached_child_under_the_lease_of_a_pass"
       ]
     },
     {
@@ -1874,7 +1876,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drill-promotion",
-      "behaviour": "deployed shape: agentihooks swarm SLUG master-drill retires the front door master of a running or paused scratch proof swarm through its runtime, leaving the seat empty, sets the night watch gate to enforce and steps the tick's own night watch pass once a minute on a drill clock from thirty minutes back; it stores and prints the minute a successor from the tick's own master launch holds the front door seat and that successor's route, recovered only for a claude ai login successor inside the thirty minutes. A live or stopped swarm, or a master the runtime cannot retire, is refused; a paused swarm stays paused.",
+      "behaviour": "deployed shape: agentihooks swarm SLUG master-drill retires the front door master of a running or paused scratch proof swarm through its runtime, leaving the seat empty, sets the night watch gate to enforce and steps the tick's own night watch pass once a minute on a drill clock from thirty minutes back, waiting out the detached launch a pass started; it stores and prints the minute a successor from the tick's own master launch holds the front door seat and that successor's route, recovered only for a claude ai login successor inside the thirty minutes. A live or stopped swarm, or a master the runtime cannot retire, is refused; a paused swarm stays paused.",
       "seam": "scripts.swarm.master_drill.run and scripts.swarm.master_drill.command through the swarm command parser and scripts.tick.steps.masters._night_watch",
       "tests": [
         "tests/swarm/test_master_drill.py::test_the_drill_retires_the_front_door_master_and_records_a_login_successor_forced_up_at_ten_minutes",
@@ -1892,7 +1894,8 @@
         "tests/swarm/test_master_drill.py::test_a_front_door_master_the_runtime_cannot_retire_refuses_the_drill",
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_swarm_that_is_not_a_scratch_proof_swarm_and_leaves_it_untouched",
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_scratch_swarm_that_is_not_running_or_paused",
-        "tests/swarm/test_master_drill.py::test_the_master_drill_command_prints_the_record_of_a_drill_through_the_routed_runtime"
+        "tests/swarm/test_master_drill.py::test_the_master_drill_command_prints_the_record_of_a_drill_through_the_routed_runtime",
+        "tests/swarm/test_master_drill.py::test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor"
       ]
     },
     {
@@ -3210,6 +3213,21 @@
       "tests": [
         "tests/hive/test_master_swarms.py::test_hive_launch_offers_the_reserved_account_to_the_master_lane_only",
         "tests/swarm/test_master_auth.py::test_unreserved_rows_regain_the_state_of_their_original_cap"
+      ]
+    },
+    {
+      "id": "record-listing-whole-or-refused",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-listing-short-after-writes",
+      "behaviour": "A listing of records right after thousands of writes names every one of them or fails, also when the server that answers is behind the stream's leader, led the stream before it froze or loses the lead while it answers. It never answers with a part of the records as if they were all.",
+      "seam": "Records.names, under, notes, written and stored through nats_batch, on three real servers",
+      "tests": [
+        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_behind",
+        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over",
+        "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_did_not_answer_for_three_seconds_is_asked_again",
+        "tests/events/test_listing_behind_nats.py::test_a_server_that_names_another_as_the_leader_is_asked_again",
+        "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_follow_is_believed_at_once",
+        "tests/events/test_listing_behind_nats.py::test_a_page_from_a_server_behind_the_leader_goes_on_to_what_the_leader_held"
       ]
     },
     {
@@ -5317,6 +5335,8 @@
         "tests/tick/steps/test_master_placement_ops.py::test_a_host_hold_never_stops_the_master",
         "tests/tick/steps/test_master_placement_ops.py::test_a_master_refused_for_room_withdraws_its_start",
         "tests/tick/steps/test_master_placement_ops.py::test_a_failed_master_spawn_marks_the_transfer_and_affinity_failed",
+        "tests/tick/steps/test_master_placement_ops.py::test_the_front_door_asks_may_live_with_the_failures_own_record_error_and_after_ms",
+        "tests/tick/steps/test_master_placement_ops.py::test_the_front_door_drops_and_retries_once_may_live_says_the_session_is_gone",
         "tests/tick/steps/test_master_placement_ops.py::test_a_reported_master_is_working_and_clears_its_start",
         "tests/tick/steps/test_master_placement_ops.py::test_an_unreported_master_is_starting_and_keeps_its_pending_start",
         "tests/tick/steps/test_master_placement_ops.py::test_recover_master_leaves_a_live_lead_alone",
@@ -5435,7 +5455,8 @@
         "tests/swarm/test_night_watch_drill.py::test_the_night_watch_passes_of_a_paused_drill_see_the_swarm_running",
         "tests/swarm/test_night_watch_drill.py::test_the_redis_budget_rebinds_every_part_of_the_running_view",
         "tests/swarm/test_night_watch_drill.py::test_an_update_through_the_running_view_keeps_the_stored_state_paused",
-        "tests/swarm/test_night_watch_drill.py::test_the_drill_refuses_a_scratch_swarm_whose_master_seat_a_live_master_holds"
+        "tests/swarm/test_night_watch_drill.py::test_the_drill_refuses_a_scratch_swarm_whose_master_seat_a_live_master_holds",
+        "tests/swarm/test_night_watch_drill.py::test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat"
       ]
     },
     {
@@ -5891,11 +5912,12 @@
       "operator_words": "We need to put a fucking feature semgrep test. You know semgrep? We're going to start to establish testing for features. We're going to start establishing the use of semgrep for features and we're going to establish a system for semgrep. Semgrep is going to fucking put a feature test so that if it fails again we know that we had a regression.",
       "ordered_at": "2026-10-25",
       "ledger_item": "ledger:rig-grade-swarm-doctor/tasks/t854",
-      "behaviour": "Semgrep tests each operator feature rule against regression and passing fixtures and blocks a pull request when a feature regresses.",
+      "behaviour": "Semgrep tests each operator feature rule against regression and passing fixtures and blocks a pull request when a feature regresses. The live check reads the newest finished gate run on dev and passes over cancelled runs and first attempts that ended skipped.",
       "seam": "The feature-tests job of the Semgrep workflow that the pull request Tests run calls",
       "semgrep_rule": "feature-semgrep-feature-tests",
       "tests": [
-        "tests/test_ci_semgrep.py::test_feature_fixture_command_runs_recursively"
+        "tests/test_ci_semgrep.py::test_feature_fixture_command_runs_recursively",
+        "tests/test_feature_map.py::test_live_check_default_selects_the_latest_finished_gate_run_on_dev"
       ],
       "live_check": [
         "bash",
@@ -6487,7 +6509,7 @@
     {
       "id": "swarm-push-wait",
       "origin": "inventory",
-      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends.",
+      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again.",
       "seam": "The pull request wait hook and tick pass",
       "tests": [
         "tests/swarm/test_pr_wait.py::test_the_tick_sets_a_checked_wait_on_the_pushed_task_pull_request",
@@ -6497,7 +6519,14 @@
         "tests/swarm/test_pr_wait.py::test_an_agent_that_pushes_to_the_lab_is_woken_when_its_grade_closes",
         "tests/swarm/test_publish.py::test_lab_publication_records_its_head_and_wait_before_polling",
         "tests/swarm/test_pr_wait.py::test_outer_publish_preserves_a_precise_head_only_without_a_push_destination",
-        "tests/swarm/test_pr_wait.py::test_only_the_live_lab_wait_for_the_pushed_head_precedes_existing_pr_checks"
+        "tests/swarm/test_pr_wait.py::test_only_the_live_lab_wait_for_the_pushed_head_precedes_existing_pr_checks",
+        "tests/swarm/test_pr_wait.py::test_two_passes_over_one_unchanged_draft_wake_its_agent_once",
+        "tests/swarm/test_pr_wait.py::test_a_changed_draft_and_a_pull_request_that_is_none_wake_again",
+        "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
+        "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
+        "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass",
+        "tests/swarm/test_held_draft_wake_check.py::test_the_registered_check_passes_on_the_waits_pass_as_it_is",
+        "tests/swarm/test_held_draft_wake_check.py::test_the_check_fails_once_every_push_wakes_or_none_does"
       ]
     },
     {
@@ -10249,12 +10278,13 @@
       "id": "controller-pass-end-line",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-pass-end-log",
-      "behaviour": "Every controller pass that ends, whether it completed, ended on an unreachable ledger or ended on a Redis error inside the grace window, writes exactly one JSON line to standard output with event controller_pass_end, the pass number counted from one and its outcome ok, ledger_unreachable or redis_grace, so a start check can wait on pass end lines instead of fixed cadence sleeps.",
+      "behaviour": "Every controller pass that ends, whether it completed, ended on an unreachable ledger or ended on a Redis error inside the grace window, writes exactly one JSON line to standard output with event controller_pass_end, the pass number counted from one and its outcome ok, ledger_unreachable, ledger_storage or redis_grace, a failed one also with the step and the call that ended it, so a start check can wait on pass end lines instead of fixed cadence sleeps.",
       "seam": "scripts.swarm.controller._passes run loop standard output",
       "tests": [
         "tests/swarm/test_controller_pass_end.py::test_each_pass_writes_one_end_line_naming_its_number_and_outcome",
         "tests/swarm/test_controller_pass_end.py::test_a_single_pass_writes_its_end_line_before_returning",
         "tests/swarm/test_controller_pass_end.py::test_a_single_failed_pass_names_its_failure_in_the_end_line",
+        "tests/swarm/test_controller_pass_end.py::test_a_failed_pass_names_the_step_and_the_call_that_ended_it_and_a_good_one_names_neither",
         "tests/swarm/test_controller_pass_end.py::test_the_end_line_is_flushed_so_a_piped_log_reader_sees_it_at_once"
       ]
     },
@@ -11131,12 +11161,13 @@
       "id": "kind-cluster-second-start",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
-      "behaviour": "A throwaway kind cluster of the chart proofs that does not start is deleted and started once more; a second failure fails the proof.",
-      "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh and kind-published.sh",
+      "behaviour": "A throwaway kind cluster of the chart proofs or the startup stages measurement that does not start is deleted and started once more; a second failure fails the job.",
+      "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh, kind-published.sh and the measure job of startup-stages.yml",
       "rules": ["kind-cluster-start-without-second-attempt"],
       "tests": [
         "tests/test_ci_runtime_pulls.py::test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more",
-        "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull"
+        "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull",
+        "tests/test_ci_runtime_pulls.py::test_startup_stages_creates_the_cluster_from_the_retried_node_pull"
       ]
     },
     {
@@ -12046,7 +12077,7 @@
       "id": "docs-sanity-scan",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-public-docs-lan-scrub",
-      "behaviour": "The docs sanity scanner flags private IPv4 and IPv6 addresses, real looking emails, private host name suffixes, cloud host names, home lab names, password and token like values, token and key shapes and caller supplied private keywords in public files, prints each hit beyond a shrink only baseline of lab name and keyword counts as file, line and rule without the matched text, and exits 1 on any such hit.",
+      "behaviour": "The docs sanity scanner flags private IPv4 and IPv6 addresses, real looking emails, private host name suffixes, cloud host names, home lab names, password and token like values, token and key shapes and caller supplied private keywords in public files, prints each hit beyond a shrink only baseline of lab name and keyword counts as file, line and rule without the matched text, and exits 1 on any such hit. Asked for stale numbers, it names every baseline number above the hits of the given pages instead and exits 1 on any.",
       "seam": "scripts.docs_sanity.main",
       "tests": [
         "tests/test_docs_sanity.py::test_the_red_fixture_fails_with_every_hit_as_file_line_rule",
@@ -12065,8 +12096,10 @@
         "tests/test_docs_sanity.py::test_each_edge_of_the_lab_host_and_ipv6_rules",
         "tests/test_docs_sanity.py::test_a_password_or_token_like_value_is_flagged",
         "tests/test_docs_sanity.py::test_a_placeholder_reference_or_version_is_not_a_secret",
+        "tests/test_docs_sanity.py::test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once",
         "tests/test_docs_sanity.py::test_a_baseline_holds_existing_lab_names_and_fails_only_on_growth",
         "tests/test_docs_sanity.py::test_a_baseline_never_holds_addresses_or_secrets",
+        "tests/test_docs_sanity.py::test_the_stale_flag_names_every_number_above_the_hits_of_the_given_pages",
         "tests/test_docs_sanity.py::test_the_public_docs_pass_and_the_baseline_matches_them_exactly",
         "tests/test_docs_sanity.py::test_a_written_baseline_sorts_rules_and_indents_two_spaces"
       ]
@@ -12205,7 +12238,7 @@
       "id": "swarm-tick-pass-errors",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-pass-error-store",
-      "behaviour": "A tick pass that ends with an error, raised out of the pass or held by a step and ended as a failed pass, never a stop, keeps its pass id, end time and error text cut to a bound in the swarm store, newest first within a bounded count, off the pass row; the tick report reads them back from a fresh connection after a controller restart. A pass that Redis refuses writes none, since the store is down.",
+      "behaviour": "A tick pass that ends with an error, raised out of the pass or held by a step and ended as a failed pass, never a stop, keeps its pass id, end time and error text cut to a bound in the swarm store, newest first within a bounded count, off the pass row; the tick report reads them back from a fresh connection after a controller restart. A pass ended by a store that does not answer keeps one too when the store takes the write again as the pass ends.",
       "seam": "scripts.swarm.timing.pass_record and timing.failed, set by scripts.tick.steps.host.failed_pass, writing scripts.swarm.timing.pass_error, read back through scripts.swarm.tick_report.read and swarm tick-report",
       "tests": [
         "tests/swarm/test_tick_records.py::test_a_pass_error_is_read_back_from_the_store_after_a_controller_restart",
@@ -14288,7 +14321,7 @@
       "id": "lab-scheduler-service",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-lab-scheduler-service",
-      "behaviour": "The agentihooks ci-lab-scheduler command runs the CI lab scheduler service and keeps the offline self test behind --self-test; the service reads the runtime config at CI_LAB_RUNTIME_CONFIG before it connects, serves the lease API, GET /capacity and GET /grades/<sha> on the scheduler port and GET /metrics on the metrics port, both from one load built from the pending and leased queue jobs, the classes of the live grades holding them, the free slots workers offered on a lease poll within the ready window; a grade lookup returns every open and closed grade of one full commit sha and refuses anything else; the swarm image carries the locked git package the mirror expander runs.",
+      "behaviour": "The agentihooks ci-lab-scheduler command runs the CI lab scheduler service and keeps the offline self test behind --self-test; the service reads the runtime config at CI_LAB_RUNTIME_CONFIG before it connects, serves the lease API, GET /capacity and GET /grades/<sha> on the scheduler port and GET /metrics and GET /grades/<sha> on the metrics port, capacity and metrics from one load built from the pending and leased queue jobs, the classes of the live grades holding them, the free slots workers offered on a lease poll within the ready window; a grade lookup returns every open and closed grade of one full commit sha and refuses anything else; the swarm image carries the locked git package the mirror expander runs.",
       "seam": "scripts.ci_lab.contract.scheduler, scripts.ci_lab.scheduler.main and listen, scripts.ci_lab.service.Routes, scripts.ci_lab.scheduler.Scheduler.load and grades_of over the store double and the local object store, scripts.ci_lab.leases.Leases.lease offers and the root Dockerfile shell packages",
       "tests": [
         "tests/ci_lab/test_contract.py::test_the_scheduler_command_runs_the_service_and_keeps_the_self_test",
@@ -14528,8 +14561,8 @@
       "id": "lab-dev-manifest-fetch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-push-publishes-dep-manifest",
-      "behaviour": "When no packed dependency manifest is stored for one of the newest commits on the first parent chain of a head's base, the CI lab scheduler fetches it before expanding test units: it finds the dev push run of the Tests workflow for that commit, downloads the run's dep-manifest-packed artifact with a token its own GitHub App scopes to actions read, and stores the packed file once at lab/manifests/<owner>--<name>/<commit>.json, so a stored commit is never fetched again. A commit without such a run or artifact, an expired artifact, an archive GitHub answers is gone and a manifest recorded for another commit fetch nothing; a request GitHub refuses with an answer other than a server error, or an archive without a readable packed.json, drops the head with its reason.",
-      "seam": "scripts.ci_lab.manifests.fetch over a fake GitHub client, scripts.ci_lab.manifests.Actions and Fetcher over mocked requests and App token minting, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
+      "behaviour": "When a head's base has no packed dependency manifest stored, the CI lab scheduler searches the first parent chain ahead of the nearest stored one before expanding test units: it takes the nearest commit a dev run of the Tests workflow graded that still keeps a dep-manifest-packed artifact, downloads it with a token its own GitHub App scopes to actions read, and stores the packed file once at lab/manifests/<owner>--<name>/<commit>.json, so a stored commit is never fetched again. A commit without such a run or artifact, an expired artifact, an archive GitHub answers is gone and a manifest recorded for another commit fetch nothing; a request GitHub refuses with an answer other than a server error, or an archive without a readable packed.json, drops the head with its reason when no commit of the chain has one stored.",
+      "seam": "scripts.ci_lab.manifests.nearest over a fake GitHub client, scripts.ci_lab.manifests.Actions and Fetcher over mocked requests and App token minting, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
       "tests": [
         "tests/ci_lab/test_manifests.py::test_fetch_answers_the_packed_manifest_the_dev_push_tests_run_of_the_commit_kept",
         "tests/ci_lab/test_manifests.py::test_fetch_answers_none_for_a_commit_whose_dev_push_run_kept_no_manifest",
@@ -14540,7 +14573,6 @@
         "tests/ci_lab/test_manifests.py::test_actions_answers_none_for_a_gone_archive_and_names_any_other_refused_request",
         "tests/ci_lab/test_manifests.py::test_the_fetcher_reads_each_repository_through_one_reader_of_its_own",
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_stored_manifests_fetch_a_newest_commit_stored_nowhere_and_keep_it_by_repository_and_commit",
-        "tests/ci_lab/test_scheduler_manifest_fetch.py::test_stored_manifests_fetch_only_the_newest_commits_of_the_chain",
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_head_that_needs_test_units_expands_on_the_manifest_stored_from_its_base_dev_push_run",
         "tests/ci_lab/test_scheduler.py::test_a_head_whose_manifest_fetch_github_refuses_is_dropped_with_its_reason",
         "tests/ci_lab/test_manifests.py::test_fetch_never_reads_a_fork_pull_request_run_from_a_branch_named_dev"
@@ -14604,7 +14636,7 @@
       "id": "lab-manifest-fetch-off-pass",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2703",
-      "behaviour": "The CI lab scheduler service fetches packed dependency manifests off its pass, at most four at once: a fetch a head's expansion needs starts on a worker thread, and while it runs the scheduler keeps the head waiting in its lane with its quiet window unchanged, so the next pass reads the finished fetch. A pass whose manifest fetch GitHub never answers still reaps expired leases and advances live grades within one request timeout. A failed fetch answers once, so the head waits out its window again; a fetch that found a manifest answers every call for five minutes after it started and one that found none for an hour, so a search past a commit with no manifest does not fetch it on every pass.",
+      "behaviour": "The CI lab scheduler service fetches packed dependency manifests off its pass, at most four at once: a fetch a head's expansion needs starts on a worker thread, and while it runs the scheduler keeps the head waiting in its lane with its quiet window unchanged, so the next pass reads the finished fetch. A pass whose manifest fetch GitHub never answers still reaps expired leases and advances live grades within one request timeout. A failed fetch answers once, so the head waits out its window again; a fetch that found a manifest answers every call for five minutes after it started and one that found none for an hour, so a base with no nearer manifest is not searched on every pass.",
       "seam": "scripts.ci_lab.manifests.Background over a released fake fetch and a set clock, and scripts.ci_lab.scheduler.Scheduler.tick over the store double, with a scheduler.MirrorExpander over a git origin fixture reading the default scheduler.StoredManifests through a manifests.Fetcher that never answers, and with an expander that raises a pending fetch",
       "tests": [
         "tests/ci_lab/test_manifests.py::test_background_raises_pending_while_a_fetch_runs_and_answers_it_until_it_goes_stale",
@@ -14619,15 +14651,14 @@
       "id": "lab-manifest-search-outlives-absent-answers",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
-      "behaviour": "The CI lab scheduler's search for a dependency manifest ends however far behind the head's base the nearest manifest lies within the manifest depth. The search passes one commit per scheduler pass, since each call starts one fetch and waits for it, so the fetch cache keeps the answer of a fetch that found no manifest for ABSENT_S, one hour after the fetch started, and fetches the commit again on the first call after that. A fetch that found a manifest is still forgotten FRESH_S, five minutes, after it started, so the scheduler holds no manifest in memory longer than before, and a failed fetch still answers once. With the nearest manifest six commits behind the base the search answers on its seventh call, at one minute a call and at 304 seconds a call, the slowest pass seen when the search restarted for ever on 24 November.",
-      "seam": "scripts.ci_lab.manifests.Background over a released fake fetch and a set clock, alone and under scripts.ci_lab.scheduler.StoredManifests over a local object store",
+      "behaviour": "The CI lab scheduler keeps the answer of a manifest search that found none for ABSENT_S, one hour after the search started, and searches again on the first call after that. A search that found a manifest is still forgotten FRESH_S, five minutes, after it started, so the scheduler holds no manifest in memory longer than before, and a failed search still answers once.",
+      "seam": "scripts.ci_lab.manifests.Background over a released fake search and a set clock",
       "rules": [
         "lab-manifest-cache-forgets-absent-answers"
       ],
       "tests": [
         "tests/ci_lab/test_manifests.py::test_background_keeps_an_absent_answer_for_an_hour_and_fetches_it_again_after_it",
-        "tests/ci_lab/test_manifests.py::test_background_forgets_a_found_manifest_on_its_fresh_window_and_an_absent_answer_on_its_own",
-        "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_search_whose_nearest_manifest_lies_six_commits_behind_answers_on_its_seventh_call"
+        "tests/ci_lab/test_manifests.py::test_background_forgets_a_found_manifest_on_its_fresh_window_and_an_absent_answer_on_its_own"
       ]
     },
     {
@@ -15619,8 +15650,8 @@
       "id": "operator-presence-automated-prompts",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-presence-cron-prompts",
-      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator; a typed operator prompt opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
-      "seam": "operator_words.typed and operator_mode.notice on UserPromptSubmit, scheduled_prompts.record on PostToolUse",
+      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
+      "seam": "operator_words.typed, operator_mode.notice and operator_mode.automated_told on UserPromptSubmit, operator_mode.reset on SessionStart, scheduled_prompts.record on PostToolUse",
       "tests": [
         "tests/context/test_scheduled_prompts.py::test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_presence",
         "tests/context/test_scheduled_prompts.py::test_a_cron_prompt_never_switches_presence_on_or_off",
@@ -15638,7 +15669,14 @@
         "tests/context/test_scheduled_prompts.py::test_session_end_drops_the_record_and_a_clear_keeps_the_agent_record",
         "tests/context/test_scheduled_prompts.py::test_each_owner_keeps_its_record_in_one_named_file_under_the_state_home",
         "tests/context/test_scheduled_prompts.py::test_a_record_creates_every_missing_parent_folder",
-        "tests/context/test_scheduled_prompts.py::test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_one_present"
+        "tests/context/test_scheduled_prompts.py::test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_one_present",
+        "tests/context/test_scheduled_prompts.py::test_the_whole_automated_note_comes_once_then_one_short_line",
+        "tests/context/test_scheduled_prompts.py::test_the_first_automated_prompt_after_a_compaction_or_a_start_carries_the_whole_note",
+        "tests/context/test_scheduled_prompts.py::test_an_operator_who_was_present_does_not_bring_the_whole_note_back",
+        "tests/context/test_scheduled_prompts.py::test_a_note_that_never_left_the_hook_comes_whole_with_the_next_prompt",
+        "tests/test_automated_note_check.py::test_the_check_passes_on_the_installed_code",
+        "tests/test_automated_note_check.py::test_the_check_fails_when_the_whole_note_repeats_or_stays_away",
+        "tests/test_automated_note_check.py::test_the_check_fails_when_a_note_that_never_left_the_hook_counts_as_told"
       ]
     },
     {
@@ -15787,7 +15825,7 @@
       "id": "tracked-test-lock-cache-keys",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-cache-keys-tracked-lock",
-      "behaviour": "The tracked .github/test-requirements.lock, never the untracked uv.lock, is the dependency lock every cache key and trigger reads: the mutation stats cache hashes it among its configuration sources, so a lock change recollects a test file's stats and gives every lab stats unit and mutant unit a new key; the test dependency manifest counts it as a global file, so a lock change or removal rekeys every lab test fingerprint and keeps whole files in planned mutation test selection; and the lint-actions job's self plant runs the mutation gate's plant when it changes.",
+      "behaviour": "The tracked .github/test-requirements.lock, never the untracked uv.lock, is the dependency lock every cache key and trigger reads: the mutation stats cache hashes it among its configuration sources, so a lock change recollects a test file's stats and gives every lab stats unit and mutant unit a new key; the test dependency manifest counts it as a global file, so a lock change or removal rekeys every lab test fingerprint and keeps whole files in planned mutation test selection for a coverage record without line contexts; and the lint-actions job's self plant runs the mutation gate's plant when it changes.",
       "seam": "scripts.ci_mutation.stats_cache CONFIGURATION with collect_cached_stats, scripts.ci_lab.expand_mutation stats_units and mutant_units, scripts.dep_manifest GLOBAL_FILES with scripts.ci_lab.expand_tests fingerprints and scripts.ci_mutation.plan record_drift, the self-plant step of the lint-actions job in .github/workflows/test.yml",
       "tests": [
         "tests/test_ci_mutation_stats_cache.py::test_a_test_requirements_lock_change_recollects_stats",
@@ -18512,7 +18550,7 @@
       "id": "lab-worker-memory-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-memory-admission",
-      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable. A retry after a finished attempt archives that attempt with its outcome before the next claim. A worker with a zero memory budget says so once. Every unit report carries its measured peak resident memory, published per kind.",
+      "behaviour": "Lab workers reserve each unit kind memory charge against their own finite cgroup memory budget with worker overhead reserved. Five heavy mutation units cannot fit an eight GiB worker; running units retain their charge until their executor finishes. Semgrep scanner and fixture pools fit the lease slots. Lease recovery retains every attempt start, last heartbeat, expiry and reap time so execution and expiry detection remain distinguishable. A retry after a finished attempt archives that attempt with its outcome before the next claim. A worker with a zero memory budget says so once. A worker whose free memory is under the least charge waits for its running units and asks the scheduler without being held, so it offers all its memory as soon as a unit ends. Every unit report carries its measured peak resident memory, published per kind.",
       "seam": "scripts.ci_lab.queue requirements, Leases.lease and Worker.run_once",
       "tests": [
         "tests/ci_lab/test_worker_memory.py::test_five_mutation_units_do_not_fit_an_eight_gib_worker",
@@ -18530,6 +18568,8 @@
         "tests/ci_lab/test_worker_memory.py::test_no_heartbeat_is_recorded_as_zero_when_only_expiry_is_extended",
         "tests/ci_lab/test_worker_memory.py::test_memory_offer_boundaries",
         "tests/ci_lab/test_worker_memory.py::test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler",
+        "tests/ci_lab/test_worker_memory.py::test_a_worker_with_no_room_for_the_least_unit_asks_without_being_held",
+        "tests/ci_lab/test_worker_memory.py::test_a_full_worker_offers_all_its_memory_once_its_unit_ends",
         "tests/ci_lab/test_worker_memory.py::test_cgroup_scalar_boundaries_and_missing_usage",
         "tests/ci_lab/test_worker_memory.py::test_static_sandbox_uses_lease_slots_and_trusted_startup_code",
         "tests/test_ci_semgrep_workers.py::test_scanner_and_fixture_pools_fit_the_lease_slots",
@@ -19230,6 +19270,11 @@
       "id": "release-changelog-model-call-hosted",
       "reason": "The country rule of the gateway refused cloud runner nodes that are gone since 16 December 2026; a home runner is admitted, so the explain job left the GitHub machine; release-changelog-model-call-at-home holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home"
+    },
+    {
+      "id": "seat-github-wait-logged",
+      "reason": "The log only step ended: the GitHub watch of an expert or slave is refused instead of written down; seat-github-wait-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts"
     }
   ]
 }

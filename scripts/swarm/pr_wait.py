@@ -25,6 +25,7 @@ COVERS = ("checks", "merge", "lab")
 FIELDS = ("pushed_at", "pushed_repo", "pushed_branch", "pushed_head", "looked")
 GRADE_REFS = "refs/grade/"
 LOOKUP_MS = 5 * 60_000
+SETTLE_MS = 60_000
 REASON = "set by the swarm from the push of the task branch"
 QUERY = """query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
@@ -144,32 +145,47 @@ def pull_wait(pull: Any, url: str) -> dict[str, Any]:
     return on
 
 
+def unchanged(redis: Any, slug: str, agent: str, url: str, pull: Any) -> bool:
+    """Whether the pull request is a draft still at the head and check result its agent was last woken for."""
+    return pull.draft and pull.resolved and not pull.queued and waits.told(redis, slug, agent, url, pull)
+
+
 def enforce_pass(
     store: Any,
     slug: str,
-    rows: dict[str, dict[str, Any]],
-    github: Callable[[str], Any],
+    reads: waits.Reads,
     now_ms: int,
     forge: Callable[[str, str], str] = forge_pull,
     grade: Callable[[str], str] | None = None,
 ) -> list[str]:
-    """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head."""
+    """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head. A draft
+    whose head and result its agent was already woken for gets none, once a fresh read ``SETTLE_MS`` after the push
+    shows the same; until then, and when that read has no answer or a newer push came, the push stays marked."""
     lab = grade or (lambda head: lab_grade(store.config(slug).lab_url, head))
     actions: list[str] = []
     for agent in store.agents(slug):
         try:
             pushed = read(store.redis, slug, agent.name)
-            if agent.state == "finished" or not pushed or agent.task not in rows:
+            if agent.state == "finished" or not pushed or agent.task not in reads.rows:
                 continue
             held = idle.wait(store.redis, slug, agent.name) or {}
             if holds_lab(held, pushed.get("pushed_head"), now_ms):
                 continue
             lookup = either(forge, lab, pushed.get("pushed_head") or "")
-            url = pull_of(store.redis, slug, agent.name, pushed, rows[agent.task], now_ms, lookup)
-            pull = github(url) if url and waits.PULL_URL.fullmatch(url) else None
+            url = pull_of(store.redis, slug, agent.name, pushed, reads.rows[agent.task], now_ms, lookup)
+            pull = reads.github(url) if url and waits.PULL_URL.fullmatch(url) else None
             if pull is None and not (url and lab_wait.GRADE_URL.fullmatch(url)):
                 continue
+            told = pull is not None and unchanged(store.redis, slug, agent.name, url, pull)
+            if told:
+                at = pushed["pushed_at"]
+                pull = reads.reread(url) if now_ms - int(at) >= SETTLE_MS else None
+                if pull is None or (read(store.redis, slug, agent.name) or {}).get("pushed_at") != at:
+                    continue
+                told = unchanged(store.redis, slug, agent.name, url, pull)
             clear(store.redis, slug, agent.name)
+            if told:
+                continue
             on = held.get("on") or {}
             closed = pull is not None and pull.state != "OPEN"
             if closed or (on.get("kind") in COVERS and on.get("target") == url and held["until"] > now_ms):

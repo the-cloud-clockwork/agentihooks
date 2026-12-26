@@ -46,7 +46,7 @@ The `lint-actions` job of a full gate proves the mutation gate on a small sample
 
 ## In a run of its own
 
-`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. When a statistics part does not end green no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
+`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`. A statistics part that does not end green costs only [the files its tests are selected for](#a-lost-statistics-part). With every part lost no shard runs, and the closing `gate-mutation` job fails with `Not graded`.
 
 `python -m scripts.ci_gate_dispatch start-mutation --before <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. When the last run was cut, left files for the next gate, lost a shard or has no readable report, the next one starts from the base of that run, so its files stay in range until a run grades them; survivors alone do not hold the base. `graded_all` in `scripts/ci_gate_dispatch.py` reads that from the `mutation-report` artifact. The `mutation-start` job of the Tests workflow calls it on `dev` once `Gate — Required` is green and the promotion ended, so the next gate starts while mutation goes on. A red gate starts none; the next green one covers its commits. The Tests workflow holds no copy of the eight jobs. `scripts/ci_lost_runner.py` watches these runs beside the gates and starts a cut one again once.
 
@@ -386,6 +386,10 @@ Consumers also accept recorded ids carrying xdist `@group` suffixes. Statistics
 partitioning, duration estimates, per-path filtering and cache identity accept
 the mixed list.
 
+A changed file whose changed lines hold no mutant, such as an entry added to a
+table at module level, brings no test: the plan writes an empty list for it and
+the run reports it as graded with no mutant.
+
 ### Conservative fallbacks
 
 Missing evidence broadens selection. It never authorizes discarding a covering
@@ -395,7 +399,11 @@ test merely to meet a time target.
 |---|---|
 | Candidate test file changed since the manifest, a defined test has no recorded id, a test has no recorded units, or a line manifest lacks that test's line context | Keep that whole candidate test file |
 | A changed function has no recorded unit | Keep candidate files whole for that source path |
-| Manifest has no commit, a shared test helper or conftest changed, dependency inputs or the unit test workflow changed, or a Python module outside the measured roots changed | Disable narrowing; retain candidate files |
+| Manifest has no commit | Disable narrowing; retain candidate files |
+| A shared test helper or a conftest below the root one changed | Keep whole the test files that import it, directly or through other files in `tests/`; a path through `hooks` or `scripts` adds none. Of a helper the root conftest loads, only the test files that import it themselves |
+| Dependency inputs, a job that collects tests or a Python module outside the measured roots changed | Narrowing goes on; the tests that opened the changed file are added |
+| The root `tests/conftest.py` or `tests/__init__.py` changed | Narrowing goes on and nothing is added: the record names them for about one test of nearly every file, because the first test to load them is recorded as their reader |
+| The manifest is older and has no `lines`, and one of the inputs in the three rows above changed so that it can reach every test | Disable narrowing; retain candidate files |
 | Inserted or deleted source cannot map directly | Include tests reaching the affected recorded functions; added or removed modules use their recorded units |
 | Import-time source changes or replaced lines outside a function that change the module shape | Include tests reaching recorded units in that module. Edits that leave the shape unchanged keep line selection; see [Class body edits outside a function](#class-body-edits-outside-a-function) |
 | Changed data file was opened by a recorded test, as one of its `files` or a file in its `outside` list | Retain that test as a covering candidate |
@@ -549,9 +557,11 @@ alone do not establish equal mutant grading or a shorter job wall time.
 ### Line contexts in the dependency manifest
 
 The line rule depends on the dev dependency manifest that the full-scope Tests
-run records. Python 3.12 unit shards run with `--cov-context=test`; the
-`Build the test dependency manifest` step combines their coverage and runs
-`python -m scripts.dep_manifest build`. The `dep-manifest` artifact holds
+run records. Python 3.12 unit shards run with `--cov-context=test`;
+each shard builds its part of the record with
+`python -m scripts.dep_manifest build --partial`, and the
+`Build the test dependency manifest` step merges the parts with
+`python -m scripts.dep_manifest merge`. The `dep-manifest` artifact holds
 `manifest.json`, which is also cached under `dep-manifest-<sha>` when Gate
 Required passes. Mutation planning reads that record through the
 `--repository` lookup described above.
@@ -831,7 +841,7 @@ When the plan holds mutants of changed functions no test calls in process, eithe
 | Planner call | Step | Effect of fewer workers |
 |---|---|---|
 | `shard_count` | **Size mutation shards from stored timings** (`plan`, target 120 s) and **Refine mutation shards from measured statistics** (`refine`, target 240 s) | Shards = `ceil(worker seconds / (workers * target))`, capped by the shard limit of ten and the mutant count, so more shards are planned for the same work |
-| `slowest_bucket` and `stats_part_count` | **Size mutation shards from stored timings** | Each statistics part forks one bucket per worker; the slowest bucket grows, so the step can choose more `Stats parts` to stay within the 60 s statistics target. Past the limit of ten it adds parts, up to 24, while the slowest bucket is still above 240 s |
+| `slowest_bucket` and `stats_part_count` | **Size mutation shards from stored timings** | Each statistics part forks one bucket per worker; the slowest bucket grows, so the step can choose more `Stats parts` to stay within the 60 s statistics target. Past the limit of ten it adds parts, up to 24, while the slowest bucket is still above 240 s. When that needs more than four parts, each part is a job of its own, so the step then takes the smaller count with the lowest `(jobs + 1) * (65 s + slowest bucket)`: the waiting plus the runner seconds, with the 65 s a job spends outside its tests. It keeps at least five, because four or fewer share the runner of the plan job, and takes no smaller count whose slowest bucket is above 160 s, because a part has taken up to 5.4 times its estimate and has a budget of 1080 s |
 | `plan_shards` | **Refine mutation shards from measured statistics** | The measured plan records the count in its `workers` field |
 
 For example, a measured plan of 2880 worker seconds with the 240 second
@@ -1444,6 +1454,20 @@ On the e2 proof, [run 41605474823](https://github.com/the-cloud-clockwork/agenti
 
 The `replan` log prints `Early mutation kills: K of N split mutants` and `Probed mutation worker seconds: S; probed shards: C`. When the remaining budget cannot hold the slowest shard, `replan` fails with **Mutation plan over budget** and the shards do not start. A plan without split mutants skips `probe` and `replan`, and the shards use the `refine` plan as before. The pull request Tests workflow runs the same two stages as `mutation-probe` and `mutation-replan`, after `mutation-refine` and before `mutation-shard`. `mutation-replan` uploads `mutation-plan-probed`, the shards download it over the measured plan, and the `mutation` job counts shards from it first. A refine plan without split mutants, or a head whose planner predates `probe_shards`, skips both stages. The longest chain of Tests stage budgets to Gate Required runs through the mutation stages and already took the whole fifteen minutes, so the two new stages take their budget from the shard stage: `mutation-probe` 120 seconds, `mutation-replan` 30 seconds and `mutation-shard` 210 seconds, which together keep the former 360. The shards no longer rerun each split mutant's head, so they need less of it.
 
+### Hanging mutants
+
+A mutant that hangs counts as a `timeout`, which is an incomplete result and fails the gate. Three limits end it, whichever comes first:
+
+| Limit | Value | Ends |
+|---|---|---|
+| Processor time of the running test, with the child processes it waited for | 15 times its recorded seconds, at least 30 (`SPIN_SECONDS`) | A loop that never ends, in the test or in children that end. A single child that loops forever is left to the next limit. A test that waits uses no processor time, so a slow test keeps its result |
+| Wall time of the whole function | 15 times (the recorded seconds of all its tests plus one) | A test that waits forever |
+| Wall time of the retry | 15 times (the recorded seconds of the tests it still runs plus one), at least 130 (`RETRY_SECONDS`) and never above the limit of the whole function | A second hang. The floor lets a test that waits two minutes for something finish |
+
+A timed out mutant whose function has a recorded killer runs once more without that test. It does not when the test that hung is another one, since the retry would meet it again. The limits live in `scripts/ci_mutation/timeouts.py`.
+
+On the 237 mutants of one module with 18 looping ones, the mutants took 988 seconds with the limits of the function alone ([before](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51932705413)) and 494 with the limit of the running test ([after](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51933721577)). Both runs graded every mutant alike.
+
 ### Combined grading
 
 A shard grades its unsplit mutants normally and records split results under `units` for the final `mutation` merge job. A successful unit or shard alone does not establish a successful gate.
@@ -1849,6 +1873,18 @@ Before it mutates anything, mutmut runs the selected tests against the unmutated
 
 This applies to every job that runs `python -m scripts.ci_mutation`: in the mutation run, each `gate-mutation-stats` part, the inline mutation step of a single shard `gate-mutation-stats` job, and each `mutation-shard`. Which tests run and how mutants are graded are unchanged.
 
+### A failing test in a gate that keeps results
+
+In a gate that keeps results and has more than one statistics part, a part with a failing test runs again without it, until it passes, names no new failing test or is out of time. It records the tests it set aside in `aside-N.json` beside its statistics. The measured plan then assigns no mutant of a file one of those tests is selected for. Each report names that file as not mutated with `a selected test fails on the code as it is` and the test, so the run stays red, and the other files are graded.
+
+### A lost statistics part
+
+A part whose selection step ends with a nonzero status and names no failing test, as a crash or a killed process does, runs that step once more in what is left of its 1080 seconds. This holds for a `gate-mutation-stats` job and for a part that runs as a process inside `mutation-plan`. The step log carries a warning titled `Mutation statistics part run again` with the part, the exit status and the last line of the first run, whose log stays as `run-died.log` beside `run.log`. A part that names a failing test, one that is out of time and a mutation shard are not run again by this. A failed install and a lost runner end the job outside this step.
+
+A `gate-mutation-stats` job can still be lost: a failed install, a timeout, a lost runner or a second death. When more than one part collects the statistics in jobs of their own, each part records in `part-N.json` how all parts divided the tests (`divided`), so the parts that arrived tell which tests a lost one held. The measured plan names the lost parts in `lost_parts` and assigns no mutant of a file one of their tests is selected for, since a file graded without a test shows survivors that test kills. Each report names that file as not mutated with `no statistics from gate-mutation-stats (N)`, so the run stays red, the next run takes the file again, and the other files are graded and kept. The merge log lists them after `Mutation files graded beside those left out`.
+
+A shard takes exactly the gap the plan had: a part missing beyond it is still a producer error. No file is graded when every part is lost, when a lost part reaches every file, or when the parts that arrived are stale or were divided differently. Parts that run as processes inside `mutation-plan`, four or fewer, still end the run together when one of them stays red.
+
 ### How failing tests are read
 
 The runner reads the group's `run.log`, the output of the mutmut selection step, after that step exits nonzero. It keeps every line that starts with `FAILED` or `ERROR` and names a `.py` test id, which is pytest's short test summary format:
@@ -1931,7 +1967,7 @@ The `see` path at the end of the reason is the absolute path on the runner, show
 | Symptom | Cause | What to do |
 |---|---|---|
 | A file is not mutated with `mutmut failed with exit N; failing tests: ...` | A selected test fails on the unmutated code inside the mutation workspace | Fix that test or the code it exercises; when the test passes in the unit shards, compare the isolated copy with the checkout, such as a fixture file the workspace does not copy, and remember the baseline runs serially |
-| The reason ends `mutmut failed with exit N; see .../run.log` with no test named | The log has no `FAILED` or `ERROR` summary line, for example a collection or import error, or a crash before pytest's summary | Read `run.log` from the evidence artifact |
+| The reason ends `mutmut failed with exit N; see .../run.log` with no test named | The log has no `FAILED` or `ERROR` summary line, for example a collection or import error, or a crash before pytest's summary | Read `run.log` from the evidence artifact; a statistics part ran twice, and `run-died.log` holds its first run |
 | The job summary has no `Mutation clean baseline failed` heading on a red mutation job | The job failed for another reason: survivors, `over budget`, `report failed`, or a missing statistics part | Read the step log and `report.json` |
 | The same failing test is listed for several files | All files in one mutation group share one clean baseline run | Expected; one fix clears every file in the group |
 
@@ -1988,12 +2024,22 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests and 
 
 `plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 90 percent (`GATE_SHARD_FILL`) of 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The slowest early job took 202 seconds in run 51409572628 and 351 in run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445). That run kept 240 seconds for it and filled the rest, so the replan refused the whole batch and no file was graded; now 360 are kept. The statistics parts are full at 90 percent (`GATE_STATS_FILL`) of 12 parts whose buckets hold `STATS_BUCKET_SECONDS` each, so all parts run at once and the uneven rest of a split adds no thirteenth. Run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302) had room for 24 parts: its 23 parts ran in two waves for 19 minutes. A file that needs more alone is graded last and alone, on up to 24 parts.
 
+A file an earlier run graded is priced from its kept rows instead, found by its path in the newest record that holds it, whatever its key. A shard notes on each row the seconds the mutant's tests ran (`seconds`, from the cost record of `KillMemory`) and the worker seconds its measured plan charged (`planned`); the units of a split mutant are added up. `kept_price` takes the mean over the rows of `MUTANT_SECONDS` plus 1.25 times `seconds`, and never less than `planned` in that run. A row without either is left out, and a file with no such row keeps the price above. The room does not change.
+
+A kept price can still be too low, because the file, its changed lines or its tests are others by now. When the measured plan or the plan after the early stage is over the shard budget, `within_budget` in `scripts/ci_mutation/measured.py` leaves files for the next run until the shards hold the rest: first each file with a mutant no shard holds, else the dearest ones. The run grades the others, names each left file as `left for the next gate` and prints `Mutation files left for the next gate`. Only a plan that keeps files together does this, and a plan of one file is refused as before.
+
+Run [51870485574](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51870485574) priced its 21 files at 68,101 worker seconds, its measured plan charged 21,582, and 159 files waited. The 59 files of that run and of run [51911498891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51911498891) fill the room of 69,984 seconds with 25 files at the old price and with all 59 at the kept one (`tests/test_ci_mutation_kept_price.py`). The plan prints how many files it priced this way:
+
+```text
+Files of this gate priced from earlier results: 58
+```
+
 ### Troubleshooting
 
 | Symptom | Meaning and action |
 |---|---|
 | The kept count falls to zero | Something every key holds changed: the grading code, a dependency file, the root conftest or a helper it imports |
-| Two gates grade the same batch | The first one kept nothing. Read its merge job: a red statistics part or a plan over budget ends a gate before the merge, and the kept count then does not grow |
+| Two gates grade the same batch | The first one kept nothing. Read its merge job: statistics parts that reach every file, or a plan over budget, end a gate before the merge, and the kept count then does not grow |
 | `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades these files again |
 | `not graded, no report from mutation shards 4` | The runner of that shard was lost and the file had rows on it, or no shard reported at all; the next run takes the file again |
 | Each mutation run starts at the same old base | The last run did not grade all it planned. A plan or statistics part that fails every time holds the range: repair the cause its log names |
