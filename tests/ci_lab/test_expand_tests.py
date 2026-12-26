@@ -14,7 +14,8 @@ from scripts import dep_manifest
 from scripts.ci_lab import digests, expand_tests, pass_times, scheduler
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
-from scripts.ci_lab.units import Unit
+from scripts.ci_lab.units import Priority, Unit
+from tests.ci_lab import test_scheduler as fixtures
 
 ALPHA = "def first():\n    return 1\n\n\ndef second():\n    return 2\n"
 FILES = {
@@ -460,6 +461,79 @@ def test_a_test_without_a_duration_counts_zero_seconds() -> None:
     names = ["tests/test_new.py::test_known", "tests/test_new.py::test_unknown"]
     durations = {"tests/test_new.py::test_known": 5.0}
     assert expand_tests.batches(_manifest(*names), durations, 5.5) == [tuple(names)]
+
+
+def _named(batches: list[tuple[str, ...]]) -> list[str]:
+    return ["".join(name.removesuffix("@fakeredis")[-1] for name in batch) for batch in batches]
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [
+        ({"a": 4.0, "b": 6.0, "c": 1.0}, ["ab", "c"]),
+        ({"a": 4.0, "b": 6.5, "c": 3.5}, ["a", "bc"]),
+        ({"a": 1.0, "b": 11.0, "c": 1.0}, ["ac", "b"]),
+        ({"a": 1.0, "c": 4.0}, ["abc"]),
+        ({"a": 2.0, "c": 7.0}, ["ab", "c"]),
+        ({"a": 12.0, "c": 12.0}, ["a", "b", "c"]),
+        ({}, ["a", "b", "c"]),
+    ],
+    ids=["full", "next", "over-the-limit", "untimed-fits", "untimed-at-the-mean", "untimed-over", "no-times"],
+)
+def test_small_files_join_in_path_order_up_to_the_target(seconds: dict[str, float], expected: list[str]) -> None:
+    names = [f"tests/test_{letter}.py::test_{letter}" for letter in "abc"]
+    names[1] += "@fakeredis"
+    durations = {f"tests/test_{letter}.py::test_{letter}": value for letter, value in seconds.items()}
+    cut = expand_tests.batches(_manifest(*names), durations, 10.0)
+    assert _named(expand_tests.joined(cut, durations, 10.0)) == expected
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_the_parts_of_a_split_file_join_no_other_file() -> None:
+    names = [f"tests/test_b.py::test_{letter}" for letter in "bcd"]
+    every = ["tests/test_a.py::test_a", *names, "tests/test_e.py::test_e"]
+    durations = {**dict.fromkeys(every, 1.0), names[0]: 8.0, names[1]: 3.0}
+    cut = expand_tests.batches(_manifest(*every), durations, 10.0)
+    assert _named(cut) == ["a", "b", "cd", "e"]
+    assert _named(expand_tests.joined(cut, durations, 10.0)) == ["ae", "b", "cd"]
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_a_joined_unit_is_keyed_by_every_member_and_a_changed_module_runs_whole_alone(
+    repository: Path,
+) -> None:
+    tree = _tree(repository)
+    blobs = {path: f"blob of {path}" for path in tree}
+    former = {**blobs, "tests/test_group.py": "older"}
+    durations = dict.fromkeys(EVERY_TEST, 1.0)
+    keys = expand_tests.fingerprints(MANIFEST, tree)
+    found = expand_tests.units(MANIFEST, tree, blobs, durations, TOOLCHAIN, former, join=True)
+    alone = expand_tests.units(MANIFEST, tree, blobs, durations, TOOLCHAIN, former)
+
+    members = (FIRST, SECOND, RUN, SPAWN)
+    assert [unit.members for unit in alone] == [(FIRST, SECOND), (RUN, SPAWN), ("tests/test_group.py",)]
+    assert [unit.members for unit in found] == [members, ("tests/test_group.py",)]
+    assert found[-1] == alone[-1]
+    inputs = digests.TestInputs({test: keys[test] for test in members}, {}, expand_tests.PYTEST_INVOCATION, TOOLCHAIN)
+    assert found[0].key == digests.test_key(inputs)
+    assert json.loads(found[0].manifest) == {"tests": {test: MANIFEST["tests"][test] for test in members}}
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+@pytest.mark.parametrize(
+    ("tier", "joins"), [(Priority.PROMOTION, True), (Priority.BACKFILL, True), (Priority.QUEUE, False)]
+)
+def test_only_a_promotion_or_backfill_head_joins_small_test_files_into_one_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tier: Priority, joins: bool
+) -> None:
+    monkeypatch.setattr(scheduler, "discover", lambda workflow, registry, reusable: [])
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    alpha, beta = (fixtures.FIRST_TEST, fixtures.OTHER_TEST), (fixtures.SECOND_TEST,)
+    head = fixtures._commit(suite.repo, {".test_durations": json.dumps(dict.fromkeys((*alpha, *beta), 20.0))})
+    port = fixtures.Port(fixtures.SUITE_MANIFEST, known=False)
+    found = port.expander(tmp_path).expand(suite.request(tier, head))
+    assert [unit.members for unit in found.gates["unit"]] == ([(*alpha, *beta)] if joins else [alpha, beta])
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

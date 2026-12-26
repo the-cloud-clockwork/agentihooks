@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import batch_record, run_tests
+from scripts.ci_lab import batch_record, checks, run_tests
 from scripts.feature_checks import lab_broken_batch
 from scripts.swarm import fresh_proof
 from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, bubblewrap
@@ -99,6 +99,20 @@ def test_a_file_that_kills_its_worker_is_red_beside_a_healthy_file_on_two_worker
     verdict = _run(tmp_path, {healthy: PASSES, MODULE: KILLS_ITS_WORKER}, (healthy, MODULE), 2)
 
     assert (verdict.outcome, verdict.attempts) == ("failed", 2), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-scheduler-test-units")
+def test_a_failure_in_a_unit_of_several_files_names_its_test_at_the_end_of_the_log(tmp_path: Path) -> None:
+    healthy = [f"tests/test_healthy_{number}.py" for number in range(5)]
+    files = {**dict.fromkeys(healthy, PASSES), MODULE: "def test_red():\n    assert False\n"}
+    batch = (*(f"{path}::test_one" for path in healthy), f"{MODULE}::test_red")
+
+    verdict = _run(tmp_path, files, batch)
+
+    log = verdict.log.read_text()
+    assert (verdict.outcome, verdict.attempts) == ("failed", 2), log
+    assert set(verdict.durations) == set(batch)
+    assert f"FAILED {MODULE}::test_red" in log[-checks.LOG_TAIL :], log
 
 
 @pytest.mark.feature("lab-broken-batch-is-red")
