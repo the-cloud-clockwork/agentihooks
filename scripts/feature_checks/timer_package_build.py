@@ -74,7 +74,7 @@ def followed() -> bool:
         )
         with (
             patch.object(service, "ROOT", root),
-            patch.object(service, "runtime_dir", lambda *_args: home),
+            patch.object(service, "runtime_dir", return_value=home),
             patch.object(service, "subprocess", processes),
             patch.dict("os.environ", {service.UNIT_ENV: "", service.STARTER: ""}),
         ):

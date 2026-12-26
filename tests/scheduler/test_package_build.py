@@ -350,8 +350,8 @@ def test_an_installed_service_takes_over_from_an_old_one_and_follows_the_next_up
     """The real processes from a real site-packages folder: the installed service replaces one that names no build, and
     an update moves only its runner, once the update is whole."""
     root = tmp_path / "site-packages"
-    for folder in ("scripts", "hooks"):
-        shutil.copytree(REPO / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+    for part in ("scripts", "hooks"):
+        shutil.copytree(REPO / part, root / part, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
     _package(root, OLD, "1.0.0")
     environ = {
         "HOME": str(tmp_path),

@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
-from typing import TextIO, cast
+from typing import Any, TextIO, cast
 from urllib.parse import urlsplit
 
 from scripts.scheduler.core import Scheduler
@@ -283,7 +283,7 @@ def _take_over(stopped: Event) -> None:
     if not unit and not packaged(ROOT):
         return
     held = holder(os.environ) or {}
-    pid = int(cast(dict[str, int], held).get("pid") or 0)
+    pid = int(held.get("pid") or 0)
     if not pid or pid == os.getpid():
         return
     if unit:
@@ -343,14 +343,16 @@ def _package_build(root: Path) -> str:
     found = list(root.glob("agentihooks-*.dist-info"))
     if len(found) != 1 or not (found[0] / "INSTALLER").is_file():
         return ""
+    origin: dict[str, dict[str, str]] = {}
     try:
         origin = json.loads((found[0] / "direct_url.json").read_text())
     except FileNotFoundError:
-        origin = {}
+        pass
     except (OSError, ValueError):
         return ""
-    commit = origin.get("vcs_info", {}).get("commit_id")
-    return commit or found[0].name.removeprefix("agentihooks-").removesuffix(".dist-info")
+    return origin.get("vcs_info", {}).get("commit_id") or found[0].name.removeprefix("agentihooks-").removesuffix(
+        ".dist-info"
+    )
 
 
 def revision(root: Path | str) -> str:
@@ -363,7 +365,7 @@ def revision(root: Path | str) -> str:
     return shown.stdout.strip() if shown.returncode == 0 else ""
 
 
-def holder(environ: Mapping[str, str]) -> dict | None:
+def holder(environ: Mapping[str, str]) -> dict[str, Any] | None:
     try:
         with machine_lock("supervisor", environ=environ):
             return None
@@ -378,7 +380,9 @@ def holder(environ: Mapping[str, str]) -> dict | None:
         record = json.loads((directory / RECORD).read_text())
     except (OSError, ValueError):
         return {"pid": pid}
-    return record if isinstance(record, dict) and record.get("pid") == pid else {"pid": pid}
+    if isinstance(record, dict) and (known := cast(dict[str, Any], record)).get("pid") == pid:
+        return known
+    return {"pid": pid}
 
 
 def drain(pid: int, environ: Mapping[str, str]) -> bool:
