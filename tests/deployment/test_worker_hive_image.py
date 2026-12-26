@@ -816,7 +816,7 @@ def test_kind_proof_warms_nats_without_downloading_the_worker_base_twice() -> No
         '  printf \'[host."http://%s:5000"]\\n\' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml',
     ]
     assert lines[start + 5 : start + 8] == [
-        "  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do",
+        "  for warm in mirror.gcr.io/library/nats:2.15.4-alpine; do",
         '    docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"',
         "  done",
     ]

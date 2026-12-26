@@ -87,7 +87,7 @@ fi
         assert all("@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("nginx:1.27-alpine@sha256:runtime" in call for call in pulls)
-        assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
+        assert any("nats:2.15.4-alpine@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("agentihooks-swarm:dev@sha256:runtime" in call for call in pulls)
         for pull in pulls:
@@ -321,8 +321,8 @@ fi
     "image,architecture,expected",
     [
         ("nginx:1.27-alpine", "amd64", 0),
-        ("nats:2.15.1-alpine", "amd64", 0),
-        ("nats:2.15.1-alpine", "arm64", 17),
+        ("nats:2.15.4-alpine", "amd64", 0),
+        ("nats:2.15.4-alpine", "arm64", 17),
         ("nginx:1.27-alpine", "arm64", 17),
         ("redis:7", "amd64", 17),
         ("python:3.12-slim-bookworm", "amd64", 17),
@@ -373,7 +373,7 @@ exit 17
     [
         ("mirror.gcr.io/library/python:3.12-slim-bookworm", "true", "amd64", 0),
         ("public.ecr.aws/docker/library/redis:7", "true", "amd64", 0),
-        ("public.ecr.aws/docker/library/nats:2.15.1-alpine", "true", "arm64", 17),
+        ("public.ecr.aws/docker/library/nats:2.15.4-alpine", "true", "arm64", 17),
         ("public.ecr.aws/docker/library/redis:7", "", "amd64", 17),
     ],
 )
@@ -679,7 +679,7 @@ def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
 def test_hive_join_pulls_its_images_through_the_bounded_pull_before_starting_them():
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
     build = script.index('docker build --progress=plain -t "$image" .')
-    for image in {"mirror.gcr.io/library/nats:2.15.1-alpine", *dockerfile_bases()}:
+    for image in {"mirror.gcr.io/library/nats:2.15.4-alpine", *dockerfile_bases()}:
         pull = f"bash scripts/packaging/pull-runtime-image.sh {image}\n"
         assert pull in script
         assert script.index(pull) < build

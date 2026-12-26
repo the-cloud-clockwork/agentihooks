@@ -51,7 +51,7 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
         'mkdir -p "$RUNNER_TEMP/swarm-smoke-runtime-images"\n'
         'docker save -o "$RUNNER_TEMP/swarm-smoke-runtime-images/images.tar" \\\n'
         "  mirror.gcr.io/library/python:3.12.12-slim-bookworm \\\n"
-        "  public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine\n",
+        "  public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine\n",
     ]
     assert sum(step.get("uses") == "actions/checkout@v4" for step in steps) == 1
     named = {

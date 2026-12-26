@@ -60,7 +60,7 @@ def test_hive_join_retries_the_nats_mirror_pull_before_starting_nats() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())["jobs"]
     assert any("hive-join-smoke.sh" in step.get("run", "") for job in jobs.values() for step in job["steps"])
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
-    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine\n"
+    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.4-alpine\n"
     start = 'docker run --pull never -d --name "$run-nats"'
     retry = (ROOT / "scripts/packaging/pull-runtime-image.sh").read_text()
     assert "attempts=3" in retry
@@ -95,8 +95,8 @@ def test_swarm_init_ships_the_repository_stack_byte_for_byte():
 def test_nats_service_runs_the_pinned_server_with_jetstream_on_a_volume():
     nats = SERVICES["nats"]
     pinned = (ROOT / ".github/actions/nats-server/action.yml").read_text()
-    assert "NATS_SERVER_RELEASE: v2.15.1" in pinned
-    assert nats["image"] == "mirror.gcr.io/library/nats:2.15.1-alpine"
+    assert "NATS_SERVER_RELEASE: v2.15.4" in pinned
+    assert nats["image"] == "mirror.gcr.io/library/nats:2.15.4-alpine"
     assert nats["command"] == ["--jetstream", "--store_dir=/data", "--http_port=8222"]
     assert nats["volumes"] == ["nats-data:/data"]
     assert "nats-data" in COMPOSE["volumes"]
@@ -110,7 +110,7 @@ def test_nats_service_runs_the_pinned_server_with_jetstream_on_a_volume():
     ]
     assert nats["restart"] == "unless-stopped"
     smoke = (ROOT / "scripts/packaging/compose-hive-smoke.sh").read_text()
-    assert "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine\n" in smoke
+    assert "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.4-alpine\n" in smoke
 
 
 def test_swarm_services_reach_nats_through_the_bus_setting():
@@ -194,7 +194,7 @@ def _interpolate(value: str, shell: dict[str, str]) -> str:
 
 def test_swarm_init_smoke_pulls_nats_and_reads_the_four_service_ready_line():
     smoke = (ROOT / "scripts/packaging/swarm-init-smoke.sh").read_text()
-    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine\n"
+    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.4-alpine\n"
     assert pull in smoke
     assert smoke.index(pull) < smoke.index('"$work/venv/bin/agentihooks" swarm init')
     assert "grep -qx 'Swarm stack ready: nats, swarm, api and controller are healthy.'" in smoke
