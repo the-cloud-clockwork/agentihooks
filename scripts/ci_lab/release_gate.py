@@ -80,8 +80,8 @@ def ready(
     every step of each, and the graded commit removed none of them, since a commit could otherwise pass by removing a
     check with its script."""
     graded = {_group(job) for job, units in gates.items() if units}
-    ungraded = {_group(step.job) for step in steps if step.missing} | {_group(name) for name in left_out}
-    return bool(listed) and graded.issuperset(listed) and ungraded.isdisjoint(listed)
+    partial = {_group(step.job) for step in steps if step.missing} | {_group(name) for name in left_out}
+    return bool(listed) and graded.issuperset(listed) and partial.isdisjoint(listed)
 
 
 def share(
