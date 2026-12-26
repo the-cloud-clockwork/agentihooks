@@ -30,7 +30,7 @@ def lane_ledger(ledger_dir: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     add("t1", phase="p1")
 
 
-def write(kind: str, **fields: Any) -> Result:
+def write(kind: str, /, **fields: Any) -> Result:
     op = {"op": kind, "id": uuid.uuid4().hex, **fields}
     core.check_op(op)
     return core.sync(SLUG, ops=[op])

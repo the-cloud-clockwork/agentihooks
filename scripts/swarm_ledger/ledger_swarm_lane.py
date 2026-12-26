@@ -52,7 +52,7 @@ def refusal(by: str, noun: str) -> str:
 
 def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     [(name, item_id)] = ITEM_RE.findall(op["item"])
-    row = next((row for row in doc.get(name, []) if row["id"] == item_id), None)
+    row = _row(doc, name, item_id)
     if row is None:
         return False
     by, lane = op.get("by", OPERATOR), op["lane"]
@@ -73,10 +73,15 @@ def note(item: str, lane: int, by: str, ctx: OpContext) -> None:
 def effective(task: dict[str, Any], doc: dict[str, Any]) -> int:
     """The lane of a task: its own value, else that of the task it reviews, else its phase's, else 1."""
     source = _reviewed(task, doc) or task
-    phase = next((phase for phase in doc.get("phases", []) if phase["id"] == source.get("phase")), {})
+    phase = _row(doc, "phases", source.get("phase", "")) or {}
     return task.get(FIELD) or source.get(FIELD) or phase.get(FIELD) or DEFAULT
 
 
 def _reviewed(task: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any] | None:
     named = REVIEWED_RE.search(task.get("description", "")) if task.get("kind") == REVIEW else None
-    return next((row for row in doc.get("tasks", []) if named and row["id"] == named[1]), None)
+    return _row(doc, "tasks", named[1]) if named else None
+
+
+def _row(doc: dict[str, Any], name: str, item_id: str) -> dict[str, Any] | None:
+    rows: list[dict[str, Any]] = doc.get(name) or []
+    return next((row for row in rows if row["id"] == item_id), None)
