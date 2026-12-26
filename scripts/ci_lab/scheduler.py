@@ -138,6 +138,7 @@ from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox, redis_grace
+from scripts.swarm_ledger.repository import heap
 
 __all__ = [
     "BATCH",
@@ -834,6 +835,13 @@ def summary(state: State) -> dict[str, Any]:
     }
 
 
+def _give_back(started: int) -> None:
+    """Give the memory the started heads of a pass freed back to the system, which the C library keeps otherwise."""
+    if started:
+        with pass_times.part("memory given back"):
+            heap.release()
+
+
 class Unmerged(ValueError):
     """GitHub has resolved no merge of a pull request with its head as that merge's second parent, yet."""
 
@@ -1312,7 +1320,8 @@ class Scheduler:
         checked and expanded, with the count of starts begun and not finished in it, so a pass stopped inside a
         start finds the head again; a head that already counts `CUT_SHORT_STARTS` such starts is refused instead of
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
-        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
+        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head. After any of them the
+        memory the pass freed is given back to the system."""
         actions: list[str] = []
         started = looked_at = 0
         windowed, due = self._waiting(now_ms)
@@ -1369,6 +1378,7 @@ class Scheduler:
                     raise
             if started == STARTS_PER_PASS or looked_at == LOOKED_AT_PER_PASS:
                 break
+        _give_back(started)
         return actions
 
     def _refuse(self, request: GradeRequest, lane: str, ref: str, error: Exception, now_ms: int) -> list[str]:
