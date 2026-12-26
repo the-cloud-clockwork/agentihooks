@@ -141,11 +141,11 @@ def test_a_stalled_download_is_cut_and_succeeds_on_the_next_try(
 
     def stall_once(handler: BaseHTTPRequestHandler, content: bytes) -> None:
         sent.append(time.monotonic())
-        if len(sent) > 1:
-            return whole(handler, content)
-        handler.wfile.write(content[: BYTES // 2])
+        stalled = len(sent) == 1
+        handler.wfile.write(content[: BYTES // 2] if stalled else content)
         handler.wfile.flush()
-        release.wait(140)
+        if stalled:
+            release.wait(140)
 
     with serving(remote[0], stall_once) as port:
         try:
