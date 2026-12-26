@@ -1240,20 +1240,23 @@ def test_each_batch_is_stored_before_the_next_one_is_collected(
     cache = tmp_path / "cache"
     broken = True
     with pytest.raises(SystemExit, match="1"):
-        stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+        stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, stats_cache.Batches(2))
     assert calls == [files[:2], files[2:4], files[4:]]
     assert len(list(cache.glob("*.index"))) == 4
 
     broken = False
     calls.clear()
-    records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+    records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, stats_cache.Batches(2))
     assert calls == [files[4:]]
     assert {test for record in records for test in record["tests"]["m.x_first"]} == {f"{p}::test_sample" for p in files}
 
     monkeypatch.setattr(stats_cache, "SAVE_SECONDS", -1.0)
     capsys.readouterr()
     calls.clear()
-    assert len(stats_cache.collect_cached_stats(root, tmp_path / "late", {}, files, [], collect, 2)) == 3
+    assert (
+        len(stats_cache.collect_cached_stats(root, tmp_path / "late", {}, files, [], collect, stats_cache.Batches(2)))
+        == 3
+    )
     out = capsys.readouterr().out
     assert len(calls) == 3
     assert not list((tmp_path / "late").glob("*.index"))

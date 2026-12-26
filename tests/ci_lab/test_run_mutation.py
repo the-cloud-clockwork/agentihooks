@@ -22,6 +22,7 @@ from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.runner import run_gate
 from scripts.ci_mutation.selection import selected_mutant_names, selected_mutants
+from scripts.ci_mutation.stats_cache import Batches
 from tests.mutation_self_plant import plant
 from tests.test_ci_mutation_stats import place_flake_ledger, stats_recorder_only
 
@@ -450,11 +451,6 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
     collected: list[tuple[Any, ...]] = []
     monkeypatch.setattr(run_mutation, "collect", lambda *args: collected.append(args) or [{"status": 0}])
 
-    def in_place(trace: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
-        return trace()
-
-    monkeypatch.setattr(run_mutation, "apart", in_place)
-
     def cached(
         root: Path,
         cache: Path,
@@ -462,10 +458,10 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
         files: list[str],
         options: list[str],
         collect: Any,
-        batch: int,
+        batches: Batches,
     ) -> list[dict[str, Any]]:
         assert (root, cache, changes, files, options) == (Path("root"), Path("cache"), {}, ["tests/test_a.py"], OPTIONS)
-        assert batch == run_mutation.BATCH
+        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side)
         return [{"reused": True}, *collect(["tests/test_a.py"])]
 
     monkeypatch.setattr(run_mutation, "collect_cached_stats", cached)
@@ -490,7 +486,7 @@ def test_a_trace_child_that_ends_without_an_answer_ends_the_runner_with_its_code
     ending: Callable[[], Any], code: int
 ) -> None:
     with pytest.raises(SystemExit) as ended:
-        run_mutation.apart(ending)
+        list(run_mutation.side_by_side(lambda _: ending(), [["tests/test_a.py"]]))
     assert ended.value.code == code
 
 
@@ -498,11 +494,11 @@ def test_a_trace_child_that_ends_without_an_answer_ends_the_runner_with_its_code
 def test_a_trace_child_leaves_this_process_as_it_was() -> None:
     seen: list[int] = []
 
-    def trace() -> list[dict[str, Any]]:
+    def trace(_: list[str]) -> list[dict[str, Any]]:
         seen.append(1)
-        return [{"pid": os.getpid(), "seen": len(seen)}]
+        return [{"status": 0, "pid": os.getpid(), "seen": len(seen)}]
 
-    [answer] = run_mutation.apart(trace)
+    [(_, [answer])] = run_mutation.side_by_side(trace, [["tests/test_a.py"]])
     assert (answer["seen"], seen) == (1, [])
     assert answer["pid"] != os.getpid()
 

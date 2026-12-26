@@ -4824,8 +4824,9 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
 3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
    and traces only the test files no record fits.
-   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own, and keeps the
-   records of a batch in `CI_LAB_MUTATION_CACHE` when that batch ends green, before the next one starts.
+   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own and at most 4 side
+   by side (`run_mutation.LANES`), and itself keeps the records of a batch in `CI_LAB_MUTATION_CACHE` when that
+   batch ends green. After a red batch it starts no other and keeps the green ones that still ran beside it.
 4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
    unit's time limit, so the next worker traces only the files that are left.
 
