@@ -147,6 +147,36 @@ def test_a_prompt_he_did_not_type_keeps_no_time(rig: SimpleNamespace) -> None:
     assert typed_time.last(SLUG, NAME) is None
 
 
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_his_words_in_a_session_of_no_swarm_keep_the_time_he_last_typed_anywhere(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    words: Any = import_module("hooks.context.operator_words")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    assert typed_time.last_any() is None
+    assert not words.typed(
+        {"session_id": "own", "prompt": "<task-notification>done</task-notification>"}, now=AT / 1000
+    )
+    assert typed_time.last_any() is None
+    assert words.typed({"session_id": "own", "prompt": "where are we?"}, now=AT / 1000)
+    assert typed_time.last_any() == AT
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_a_disk_that_takes_no_time_never_loses_his_words(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    words: Any = import_module("hooks.context.operator_words")
+
+    def full(at: int) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    monkeypatch.setattr("scripts.swarm.typed_time.keep_any", full)
+    assert words.typed({"session_id": "own", "prompt": "where are we?"})
+
+
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_a_failed_heartbeat_names_its_session(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     hook_manager: Any = import_module("hooks.hook_manager")
