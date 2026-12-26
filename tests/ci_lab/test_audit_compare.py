@@ -26,7 +26,7 @@ def test_a_push_grade_holds_the_units_its_own_times_cut_and_nothing_is_changed(
     harness, environ = graded_before_the_times_moved(tmp_path, monkeypatch)
     keys, stored = sorted(harness.client.keys("*")), harness.objects.keys("lab/")
     argv = ["--run", RUN] if named else []
-    assert audit_compare.main(argv, {**environ, scheduler.REPOSITORY: harness.source.repo}) == 0
+    assert audit_compare.main(argv, {**environ, scheduler.REPOSITORY: f"{harness.source.repo}.git"}) == 0
     assert json.loads(capsys.readouterr().out) == {
         "run": RUN,
         "head": harness.source.head,
@@ -79,6 +79,16 @@ def test_a_named_grade_that_is_not_stored_is_refused(
     harness, environ = graded_before_the_times_moved(tmp_path, monkeypatch)
     assert audit_compare.main(["--run", "gone", "--repo", harness.source.repo], environ) == 2
     assert capsys.readouterr().err == "audit source grade is missing\n"
+
+
+@pytest.mark.feature("lab-audit-compare")
+def test_a_named_grade_of_another_repository_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    harness, environ = graded_before_the_times_moved(tmp_path, monkeypatch)
+    other = "https://github.com/other/name.git"
+    assert audit_compare.main(["--run", RUN, "--repo", other], environ) == 2
+    assert capsys.readouterr().err == f"grade {RUN} is of {harness.source.repo}, not of {other}\n"
 
 
 @pytest.mark.feature("lab-audit-compare")
