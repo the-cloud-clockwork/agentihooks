@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
 from scripts.swarm import cli, doc_report, waits
@@ -173,6 +174,24 @@ def test_a_second_close_finishes_what_a_silent_server_left(
     assert "left" not in said(capsys)
     assert closed(rows, close) and seat_state(store) == "finished"
     assert (mail.inbox.get(mail.item.id).state, len(told(mail))) == ("cancelled", 1)
+
+
+@pytest.mark.feature("ended-agent-sender-told")
+@pytest.mark.usefixtures("naps")
+def test_a_sender_the_close_left_untold_is_told_once_by_the_next_pass(
+    landed: Any,  # noqa: F811
+    mail: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = landed[0]
+    ready_to_close(landed, "waiting")
+    with monkeypatch.context() as patch:
+        missed(patch, REPORT, StoreSilent("no answer"), None)
+        assert run(SLUG, "done", "--commit", COMMIT) == 0
+    assert (mail.inbox.get(mail.item.id).state, told(mail)) == ("cancelled", [])
+    for _ in range(2):
+        exits.sweep(mail.inbox, SLUG, store, dict)
+        assert len(told(mail)) == 1
 
 
 @pytest.mark.feature("close-survives-silent-store")
