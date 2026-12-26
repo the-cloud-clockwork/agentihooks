@@ -149,11 +149,8 @@ def test_weekly_job_reads_dev_and_alerts_through_notifications():
     assert workflow["permissions"] == {"contents": "read"}
     notification = next(step for step in job["steps"] if "ntfy.homeofanton.com/anton-alerts" in step.get("run", ""))
     assert "always()" in notification["if"]
-    assert notification["env"] == {
-        "NTFY_USER": "${{ secrets.NTFY_USER }}",
-        "NTFY_PASS": "${{ secrets.NTFY_PASS }}",
-    }
-    assert '--user "$NTFY_USER:$NTFY_PASS"' in notification["run"]
+    assert "env" not in notification
+    assert "--user" not in notification["run"]
     assert "--fail" in notification["run"]
     mint = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert mint["uses"] == "actions/create-github-app-token@v3.2.0"
@@ -169,7 +166,7 @@ def test_weekly_job_reads_dev_and_alerts_through_notifications():
     assert inventory["env"] == {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"}
     assert job["steps"].index(mint) < job["steps"].index(inventory) < job["steps"].index(notification)
     assert [step for step in job["steps"] if "steps.app-token" in json.dumps(step)] == [inventory]
-    assert [step for step in job["steps"] if "NTFY_" in json.dumps(step)] == [notification]
+    assert "NTFY_" not in json.dumps(workflow)
 
 
 @pytest.mark.parametrize("unapproved, denied", [(False, False), (True, False), (False, True)])
