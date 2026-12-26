@@ -1145,6 +1145,7 @@ def test_an_older_record_keeps_every_github_file_global(version: int | None) -> 
     "path",
     [
         ".github/new-file.json",
+        ".github/CODEOWNERS.bak",
         ".github/jobs/chaos/chaos/run.py",
         ".github/test-requirements.lock",
         ".github/coverage/coverage.ini",

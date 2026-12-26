@@ -293,14 +293,12 @@ def global_change(repo: Path, base: str, head: str) -> str | None:
         paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
     except subprocess.SubprocessError:
         return None
-    return next(
-        (
-            path
-            for path in filter(_global, paths)
-            if global_input(path, _show(repo, base, path), _show(repo, head, path), 2)
-        ),
-        None,
-    )
+    for path in filter(_global, paths):
+        judged = path.startswith(WORKFLOWS)
+        old, new = (_show(repo, revision, path) if judged else None for revision in (base, head))
+        if global_input(path, old, new, 2):
+            return path
+    return None
 
 
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:
@@ -332,7 +330,7 @@ def global_input(path: str, old: str | None, new: str | None, version: int | Non
     if version == 2 and not path.endswith(".py"):
         if path.startswith(WORKFLOWS):
             return path == f"{WORKFLOWS}test.yml" and workflow_execution_changed(old, new)
-        if path.startswith(UNEXECUTED):
+        if any(path == entry or entry.endswith("/") and path.startswith(entry) for entry in UNEXECUTED):
             return False
     return _global(path)
 
