@@ -8,6 +8,7 @@
     "tests/ci_lab/test_mutation_build.py::test_a_head_that_changes_no_code_is_graded_on_its_first_look_without_a_manifest_search",
     "tests/ci_lab/test_mutation_build.py::test_a_head_that_changes_no_function_mutants_come_from_ends_its_build_before_the_manifest_search",
     "tests/ci_lab/test_mutation_build.py::test_a_head_the_mutation_may_read_still_searches_its_manifest",
-    "tests/ci_lab/test_mutation_build.py::test_a_head_whose_changed_files_git_cannot_name_counts_as_one_the_mutation_may_read"
+    "tests/ci_lab/test_mutation_build.py::test_a_head_whose_changed_files_git_cannot_name_counts_as_one_the_mutation_may_read",
+    "tests/ci_lab/test_mutation_build.py::test_the_registered_check_fails_once_every_head_or_no_head_searches_its_manifest"
   ]
 }
