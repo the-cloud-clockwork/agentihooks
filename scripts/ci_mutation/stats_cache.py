@@ -465,6 +465,7 @@ def in_turn(collect: Collect, batches: list[list[str]]) -> Iterator[tuple[int, l
             return
 
 
+@dataclass(frozen=True)
 class Batches:
     """How missing files are collected: all in one batch without a size, and by run, which gives the index and the
     results of each batch when it ends, in any order, and starts none after a red one. The saves of all batches
