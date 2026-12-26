@@ -47,6 +47,9 @@
     "tests/test_herdr_policy.py::test_enable_persists_the_recorded_choice_and_configures_the_existing_binary",
     "tests/test_herdr_policy.py::test_unknown_actions_are_rejected_before_configuration",
     "tests/test_herdr_remote_proof.py::test_the_remote_proof_accepts_the_program_of_the_shared_pin",
-    "tests/test_herdr_remote_proof.py::test_the_remote_proof_refuses_another_program_before_anything_starts"
+    "tests/test_herdr_remote_proof.py::test_the_remote_proof_refuses_another_program_before_anything_starts",
+    "tests/test_herdr_remote_proof.py::test_the_remote_proof_stops_with_the_reason_when_its_login_fails",
+    "tests/test_herdr_remote_proof.py::test_the_image_run_needs_a_green_proof_and_a_named_login_failure",
+    "tests/test_herdr_remote_proof.py::test_the_worker_image_job_runs_the_remote_proof_before_the_image_is_removed"
   ]
 }
