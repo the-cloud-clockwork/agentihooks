@@ -286,9 +286,9 @@ Engineers claim the tasks a planner adds at once; correct one with `task set` wh
   its tasks and the follow ups that really come from the troubleshooting at medium, high or critical priority.
 - Findings, follow ups, blocked tasks, releases, green promotions and hive drains arrive as seat inbox items;
   act on each item as it lands. The tick sends the master loop duties as one item every twenty minutes, evidence
-  only: clear each focus ready to move on unless he ordered it, unblock the urgent tasks and focused pull
-  requests, reopen a pull request task whose owner is gone, and put a pull request first in the queue only for
-  an outage fix.
+  only, what is new or changed first and the rest as counts: clear each focus ready to move on unless he ordered
+  it, unblock the urgent tasks and focused pull requests, reopen a pull request task whose owner is gone, and put
+  a pull request first in the queue only for an outage fix.
 - The code keeps one timer at your seat, the hourly safety nudge seat cron. The other standing seat crons
   (progress email due check, resource check, task completion check) go to your slave's seat, with the tick's
   wakes. `swarm start` and your orchestrator join keep them on the scheduler and cancel every retired one. Never recreate them as session crons. The agentihooks cron list shows them.
