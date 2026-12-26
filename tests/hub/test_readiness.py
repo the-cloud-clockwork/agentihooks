@@ -143,10 +143,10 @@ def test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone(
             hub.run_once(timeout_ms=1)
             assert hub.run_once(timeout_ms=1)["readiness"] == []
 
-            async def gone(stream: str, sequence: int) -> bool:
+            async def gone(self: nats.NatsWorkQueue, sequence: int) -> None:
                 raise BadRequestError(code=400, err_code=10043, description=f"sequence {sequence} not found")
 
-            monkeypatch.setattr(cast(nats.NatsBus, bus)._js, "delete_msg", gone)
+            monkeypatch.setattr(nats.NatsWorkQueue, "_delete", gone)
             row["claim_generation"] += 1
             assert hub.run_once(timeout_ms=1)["readiness"] == []
             assert "timer callback failed" not in capsys.readouterr().err
