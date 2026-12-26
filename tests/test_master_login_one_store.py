@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -9,10 +10,20 @@ from scripts import master_claude_login as login
 
 ACCOUNT = {"emailAddress": "master@example.com"}
 RECORD = "agentihooks/master-claude-login"
-OLD = {"accessToken": "old-access", "refreshToken": "old-renewal", "refreshTokenExpiresAt": 900_000, "expiresAt": 1000}
-NEW = {"accessToken": "new-access", "refreshToken": "new-renewal", "refreshTokenExpiresAt": 900_000, "expiresAt": 2000}
-SHORT = {key: value for key, value in NEW.items() if key != "refreshToken"}
-EMPTIED = {"refreshTokenExpiresAt": 900_000, "expiresAt": 1000}
+OLD: dict[str, object] = {
+    "accessToken": "old-access",
+    "refreshToken": "old-renewal",
+    "refreshTokenExpiresAt": 900_000,
+    "expiresAt": 1000,
+}
+NEW: dict[str, object] = {
+    "accessToken": "new-access",
+    "refreshToken": "new-renewal",
+    "refreshTokenExpiresAt": 900_000,
+    "expiresAt": 2000,
+}
+SHORT: dict[str, object] = {key: value for key, value in NEW.items() if key != "refreshToken"}
+EMPTIED: dict[str, object] = {"refreshTokenExpiresAt": 900_000, "expiresAt": 1000}
 
 
 class Store:
@@ -30,6 +41,10 @@ class Store:
 
     def grant(self) -> dict[str, object]:
         return json.loads(self.record["grant"])
+
+
+def _bao(store: Store) -> openbao_kv.OpenBao:
+    return cast("openbao_kv.OpenBao", store)
 
 
 @pytest.fixture(autouse=True)
@@ -67,7 +82,7 @@ def test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = Store(monkeypatch, _record(OLD, epoch=537))
-    assert login.publish(store, _slot(NEW), 536) is True
+    assert login.publish(_bao(store), _slot(NEW), 536) is True
     assert store.grant() == NEW
     assert store.record["renewer"] == "workstation"
 
@@ -78,7 +93,7 @@ def test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is
 ) -> None:
     store = Store(monkeypatch, _record(stored, epoch=1))
     held = OLD if stored == NEW else NEW
-    assert login.publish(store, _slot(held), 9) is False
+    assert login.publish(_bao(store), _slot(held), 9) is False
     assert store.writes == 0
 
 
@@ -86,8 +101,8 @@ def test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it(monkey
     renewed = {**OLD, "expiresAt": 9000}
     signed_in = {**NEW, "refreshTokenExpiresAt": 950_000, "expiresAt": 5000}
     store = Store(monkeypatch, _record(renewed))
-    assert login.publish(store, _slot(signed_in), 1) is True
-    assert login.publish(store, _slot(renewed), 2) is False
+    assert login.publish(_bao(store), _slot(signed_in), 1) is True
+    assert login.publish(_bao(store), _slot(renewed), 2) is False
     assert store.grant() == signed_in
     assert login.order(signed_in) > login.order(renewed) > login.order(OLD) > login.order({})
 
