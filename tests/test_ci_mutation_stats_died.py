@@ -12,7 +12,7 @@ from scripts.ci_mutation import runner
 from scripts.ci_mutation.stats import SharedStats
 from tests import mutation_run
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-statistics-part-retried-once")]
+pytestmark = pytest.mark.unit
 
 FAILING = "FAILED tests/test_a.py::test_x - assert 1 == 2\n"
 CRASH = "collecting\nSegmentation fault\n\n"
@@ -67,6 +67,7 @@ def collect(root: Path, monkeypatch: pytest.MonkeyPatch, job: str, selection: Se
     return gate.main()
 
 
+@pytest.mark.feature("mutation-statistics-part-retried-once")
 @pytest.mark.parametrize("job", STEPS)
 def test_a_part_that_dies_without_a_failing_test_runs_once_more_and_ends_green(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], job: str
@@ -80,6 +81,7 @@ def test_a_part_that_dies_without_a_failing_test_runs_once_more_and_ends_green(
     assert [path.read_text() for path in tmp_path.glob(".mutation-gate*/**/run-died.log")] == [CRASH]
 
 
+@pytest.mark.feature("mutation-statistics-part-retried-once")
 @pytest.mark.parametrize("job", STEPS)
 @pytest.mark.parametrize(
     ("ends", "reason"),
@@ -108,6 +110,7 @@ def test_a_part_that_fails_a_test_runs_out_of_time_or_dies_again_stays_red_and_n
     assert entry["reason"].startswith(reason)
 
 
+@pytest.mark.feature("mutation-statistics-part-retried-once")
 def test_a_part_that_dies_silently_is_told_without_a_last_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -115,6 +118,7 @@ def test_a_part_that_dies_silently_is_told_without_a_last_line(
     assert "named no failing test; running it once more: no output\n" in capsys.readouterr().out
 
 
+@pytest.mark.feature("mutation-statistics-part-retried-once")
 @pytest.mark.parametrize("shared", [True, False], ids=["with-statistics", "alone"])
 def test_a_mutation_shard_that_dies_is_not_run_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shared: bool
