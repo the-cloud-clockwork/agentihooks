@@ -292,7 +292,8 @@ class Reporter:
 
         for name in ("open", "stat", "lstat", "access"):
             original = getattr(os, name)
-            reported = partial(self.opening if name == "open" else self.metadata, original)
+            wrapper: Callable[..., Any] = self.opening if name == "open" else self.metadata
+            reported = partial(wrapper, original)
             setattr(os, name, reported)
             for supported in (
                 os.supports_dir_fd,
@@ -308,8 +309,10 @@ def follow(children: str, roots: tuple[str, ...], machine: tuple[str, ...]) -> N
     import atexit
     from pathlib import Path
 
-    if (log := registered_log(children)) is None:
+    followed: set[str] = sys.__dict__.setdefault("_dep_child_followed", set())
+    if children in followed or (log := registered_log(children)) is None:
         return
+    followed.add(children)
     registration = Path(children) / f"{os.getpid()}.child"
     registration.write_text(log)
     atexit.register(registration.unlink, missing_ok=True)
