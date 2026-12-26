@@ -338,13 +338,8 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or _grace_held(judging, agent)
     ):
         return []
-    if tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-        with agent_reads.live():
-            if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
-                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
-                    return []
-                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    if (gone := _remote_gone(judging, agent)) is not None:
+        return gone
     ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
         return []
@@ -390,6 +385,39 @@ def _end_paneless(judging: _Reaping, agent: AgentRecord) -> list[str]:
             tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), judging.now_ms)
             return [f"could not retire {agent.name}, retrying next tick"]
         return [lost_pane.ENDED.format(name=agent.name), *_missing(judging, agent, locked=True)]
+
+
+def _paneless_away(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
+    """The actions on a master whose pane another hive reports gone, None when it goes as every other agent does."""
+    from scripts.swarm import lost_pane
+
+    slug, store = judging.slug, judging.store
+    if agent.lane != tick.MASTER or not tick.reports.host(agent) or tick._ended(agent, judging.rows):
+        return None
+    if tick.deliberate_exit.recorded(store, slug, agent.name) or tick._hive_lost(slug, store, agent, judging.now_ms):
+        return None
+    return tick.timing.timed(lost_pane.away, store, slug, agent, judging.now_ms)
+
+
+def _remote_gone(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
+    """The actions on an agent of another hive that is gone there, on values read again; None for one that is not, whose
+    minutes without a pane start again when it is a master."""
+    from scripts.swarm import lost_pane
+
+    slug, store, ledger, rows, now_ms = judging.slug, judging.store, judging.ledger, judging.rows, judging.now_ms
+    asked = (tick._remote_gone_reason, slug, store, judging.runtime, agent, now_ms)
+    if tick.timing.timed(*asked):
+        with agent_reads.live():
+            if reason := tick.timing.timed(*asked):
+                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
+                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+                    return []
+                if (kept := _paneless_away(judging, agent)) is not None:
+                    return kept
+                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    elif agent.lane == tick.MASTER and tick.reports.host(agent):
+        lost_pane.found(store, slug, agent)
+    return None
 
 
 def _missing(judging: _Reaping, agent: AgentRecord, locked: bool = False) -> list[str]:
