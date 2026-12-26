@@ -9,6 +9,7 @@ from collections.abc import Mapping
 
 from scripts.ci_lab.objects import ROOT, Objects
 from scripts.ci_lab.pass_times import step
+from scripts.dep_manifest import node
 
 __all__ = ["MeasuredTimes"]
 
@@ -42,7 +43,8 @@ class MeasuredTimes:
     def note(self, slug: str, measured: Mapping[str, float]) -> None:
         """Take the seconds a passed unit measured for each test that has none kept or whose kept ones it left."""
         known = self.of(slug)
-        moved = {test: s for test, s in measured.items() if test not in known or _moved(known[test], s)}
+        named = {node(test): seconds for test, seconds in measured.items()}
+        moved = {test: s for test, s in named.items() if test not in known or _moved(known[test], s)}
         if moved:
             self.kept[slug].update(moved)
             self.unsaved.add(slug)
