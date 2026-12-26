@@ -240,6 +240,17 @@ def test_his_text_passes_and_one_line_tells_the_master_it_does_not_act(
     assert prompt(monkeypatch, True) == []
 
 
+@pytest.mark.parametrize(("chosen", "refuses"), [("enforce", True), ("observe", False), ("off", False)])
+@pytest.mark.feature("front-door-lease")
+def test_the_line_beside_his_text_and_the_refusal_follow_one_mode(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, chosen: str, refuses: bool
+) -> None:
+    monkeypatch.setattr(front_lease.FrontLease, "default_mode", "observe" if refuses else "enforce")
+    monkeypatch.setenv("AGENTIHOOKS_GATE_FRONT_LEASE", chosen)
+    rig.now[0] += LASTS
+    assert (bool(mail()), bool(prompt(monkeypatch, True))) == (refuses, refuses)
+
+
 @pytest.mark.feature("front-door-lease")
 def test_the_gate_entry_judges_the_same_call(rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]) -> None:
     call = json.dumps({"tool_name": MAIL, "tool_input": {}, "session_id": "s1"})
