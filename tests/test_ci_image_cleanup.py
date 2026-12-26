@@ -23,7 +23,7 @@ def digest(number: int) -> str:
     return f"sha256:{number:064x}"
 
 
-def running(*numbers: int, start: float = 15.0, end: float = 0.1) -> dict[str, Any]:
+def running(*numbers: int, start: float = 15.1, end: float = 0.1) -> dict[str, Any]:
     return {
         "from": (NOW - timedelta(days=start)).isoformat(),
         "to": (NOW - timedelta(days=end)).isoformat(),
