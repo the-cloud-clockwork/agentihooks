@@ -16,7 +16,6 @@ from scripts.ci_lab import audit, contract, lab_records, scheduler, verdict_bus
 from scripts.ci_lab.audit_runtime import Execution, Lab
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.intake import GradeRequest
-from scripts.ci_lab.measured_times import MeasuredTimes
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.worker_image import WorkerImage
@@ -66,7 +65,6 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
         store.get,
         auth=auth,
     )
-    expander.measured = MeasuredTimes(objects).of
     request = GradeRequest(source.repo, source.head, source.base, Priority.PROMOTION, "ci-lab-audit", True)
     plan = expander.expand(request)
     tests = {(unit.kind, unit.key): unit for group in plan.gates.values() for unit in group if unit.kind == "test"}
