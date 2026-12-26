@@ -62,7 +62,8 @@ def _words(text: str) -> frozenset[str]:
 def _binding(node: ast.AST) -> list[tuple[str, str]]:
     """Return the names one node binds, each with the dotted name an import gives it or ANYWHERE."""
     if isinstance(node, ast.Import):
-        return [(alias.asname, alias.name) if alias.asname else (alias.name.split(".")[0],) * 2 for alias in node.names]
+        roots = [alias.name if alias.asname else alias.name.split(".")[0] for alias in node.names]
+        return [(alias.asname or root, root) for alias, root in zip(node.names, roots)]
     if isinstance(node, ast.ImportFrom):
         home = ANYWHERE if node.level else f"{node.module}."
         return [(alias.asname or alias.name, home and home + alias.name) for alias in node.names]
@@ -321,6 +322,7 @@ class Names:
                 for origin, names in words.items()
             )
 
+        own.update(*(found.binds for found in module.statements if found.kind == "import" and uses(found)))
         statements = [found for found in module.statements if uses(found)]
         functions = {name for name, found in module.functions.items() if uses(found)}
         self.units.update(f"{path}::{name}" for name in functions)
