@@ -608,9 +608,11 @@ def _origin(tier: int, repo: str, head: str, ref: str) -> str:
 
 
 def _urgency(entry: tuple[str, str]) -> tuple[int, bool, int, str]:
-    """Return a waiting head's place in release order: its class, a gate head first, when it began waiting, its lane."""
+    """Return a waiting head's place in release order: its class, a gate head or a promotion first, when it began
+    waiting, its lane."""
     held = json.loads(entry[1])
-    return held["request"]["tier"], not held["request"].get("gate"), held["since"], entry[0]
+    request = held["request"]
+    return request["tier"], not (request.get("gate") or request.get("promotion")), held["since"], entry[0]
 
 
 def _solo_first(slots: Iterable[Slot]) -> list[Slot]:
@@ -1756,7 +1758,7 @@ class Scheduler:
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
-                    needs = charged(prompt, gate=state.ref == DEV_REF)
+                    needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
                     self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
                     priority = int(Priority.PULL_REQUEST)
