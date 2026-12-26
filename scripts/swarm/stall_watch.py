@@ -287,8 +287,10 @@ def _alert(
     earlier = _earlier(inbox, raw)
     ref = f"{watch.slug}:stall:{tid}:{case}:{since}:{ACTION_REFS[action]}"
     last = json.loads(raw or watch.store.redis.hget(_key(watch, ANSWERED), tid) or "{}")
-    if action == ALERTED and (earlier or last.get("ref") == ref):
+    if action == ALERTED and ((earlier and last["case"] == case) or last.get("ref") == ref):
         return []
+    for item in earlier:
+        inbox.settle_everywhere(item, SENDER, DONE, f"the stall is now {CASES[case]}")
     minutes = _minutes(watch, since)
     row = {
         "task": tid,
