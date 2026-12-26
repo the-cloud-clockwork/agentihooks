@@ -242,6 +242,7 @@ def test_a_usage_limit_is_an_answer_on_a_good_login(slot: Path, native: Native) 
     ("plan", "reason"),
     [
         ({"email": "other@example.com"}, f"signed in to otheratexample_com and not to {ACCOUNT}"),
+        ({"email": None}, f"signed in to no account and not to {ACCOUNT}"),
         ({"grant": None}, "left no login"),
         ({"code": 3}, "claude auth login exited 3"),
         ({"opens": False, "code": 1}, "opened no authorization link"),
@@ -296,6 +297,24 @@ def test_a_login_that_is_no_later_than_the_stored_one_changes_nothing(
 ) -> None:
     records.kept[login.creds(SLOT)] = _record({**OLD, "refreshTokenExpiresAt": 86_400_000})
     _unchanged_by(slot, records, capfd, "ends no later than the login it replaces")
+
+
+@pytest.mark.feature("master-login-renew-beside-sessions")
+def test_a_later_login_another_machine_stored_during_the_sign_in_stays(
+    slot: Path, native: Native, records: Records, capfd: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    later = _record({**OLD, "accessToken": "other-access", "refreshTokenExpiresAt": 90_000_000})
+
+    def click(link: str, account: str, environ: Mapping[str, str]) -> Outcome:
+        records.kept[login.creds(SLOT)] = dict(later)
+        return native.click(link, account, environ)
+
+    monkeypatch.setattr(master_login_browser, "authorize", click)
+    files = _files(slot)
+    assert _renew() == 1
+    assert "OpenBao did not take the new login" in capfd.readouterr().err
+    assert records.kept[login.creds(SLOT)] == later
+    assert _files(slot) == files
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
@@ -397,6 +416,7 @@ def test_a_person_at_a_terminal_signs_in_there_and_no_browser_session_starts(
     assert _renew(tty=True) == 0
     assert _grant(slot) == NEW
     assert native.clicks == []
+    assert not [name for call in native.calls() for name in call["env"] if name.startswith(login.TOKEN_PREFIX)]
 
 
 @pytest.mark.feature("master-login-renew-beside-sessions")
@@ -444,6 +464,9 @@ def test_a_slot_outside_the_range_is_refused(number: int, native: Native, capfd:
     [
         (["--renew"], "--renew signs in a master login slot again and needs --master"),
         (["--master", "--renew", "--no-openbao"], "--renew stores the new login in OpenBao"),
+        (["--master", "--renew", "--sync"], "--renew stands alone"),
+        (["--master", "--renew", "--list"], "--renew stands alone"),
+        (["--master", "--renew", "--remove", "2"], "--renew stands alone"),
     ],
 )
 def test_a_renewal_asked_for_wrongly_is_refused(

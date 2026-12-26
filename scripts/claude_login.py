@@ -53,6 +53,7 @@ SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stor
 READ_ONLY = ", read only"
 RENEW_NEEDS_MASTER = "--renew signs in a master login slot again and needs --master"
 RENEW_STORES = "--renew stores the new login in OpenBao and takes no --no-openbao"
+RENEW_ALONE = "--renew stands alone and takes no --sync, --list or --remove"
 UNCHANGED = "master login slot {number} is unchanged: {reason}"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
@@ -188,6 +189,8 @@ def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         parser.error(RENEW_NEEDS_MASTER)
     if options.renew and options.openbao is False:
         parser.error(RENEW_STORES)
+    if options.renew and (options.sync or options.list or options.remove is not None):
+        parser.error(RENEW_ALONE)
 
 
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:

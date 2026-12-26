@@ -12,6 +12,7 @@
     "tests/test_master_login_renewal.py::test_every_other_outcome_of_the_browser_changes_nothing_and_is_named",
     "tests/test_master_login_renewal.py::test_a_login_that_does_not_end_after_the_click_changes_nothing",
     "tests/test_master_login_renewal.py::test_a_login_that_is_no_later_than_the_stored_one_changes_nothing",
+    "tests/test_master_login_renewal.py::test_a_later_login_another_machine_stored_during_the_sign_in_stays",
     "tests/test_master_login_renewal.py::test_a_store_that_fails_changes_nothing",
     "tests/test_master_login_renewal.py::test_without_a_store_nobody_signs_in",
     "tests/test_master_login_renewal.py::test_a_missing_claude_binary_changes_nothing",
