@@ -1141,26 +1141,18 @@ def _await_steps():
     return load_yaml(_ROOT / ".github/actions/await-download/action.yml")["runs"]["steps"]
 
 
-def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token() -> None:
+def test_a_split_downloads_the_collection_before_it_adopts_the_dev_durations() -> None:
     jobs = _workflow()["jobs"]
     steps = jobs["split"]["steps"]
     guard = next(step for step in steps if step.get("name") == "Require successful early collection")
     download = next(step for step in steps if step.get("name") == "Download the early collection")
-    fork = next(step for step in steps if step.get("name") == "Wait for the early collection on a fork")
     upload = next(step for step in jobs["collect"]["steps"] if step.get("name") == "Upload the early collection")
     mint = next(step for step in steps if step.get("id") == "app-token")
     same = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-    assert mint["if"] == guard["if"] == same
-    assert fork["if"] == (
-        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
-    )
-    assert fork["uses"] == "./.github/actions/await-download"
-    assert fork["with"] == {"name": upload["with"]["name"]}
-    assert (
-        steps.index(download)
-        < steps.index(fork)
-        < steps.index(next(step for step in steps if step.get("name") == "Adopt latest dev durations"))
-    )
+    assert mint["if"] == guard["if"] == download["if"] == same
+    assert download["with"]["name"] == upload["with"]["name"]
+    adopt = next(step for step in steps if step.get("name") == "Adopt latest dev durations")
+    assert steps.index(guard) < steps.index(download) < steps.index(adopt)
 
 
 def test_the_collection_wait_outlasts_the_count_job_timeout(tmp_path):

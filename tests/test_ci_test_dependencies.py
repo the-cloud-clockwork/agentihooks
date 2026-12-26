@@ -1191,7 +1191,6 @@ PINNED_TOOL_STEPS = {
         "pyyaml",
         "tomlkit",
     ),
-    (".github/workflows/test.yml", "select", "Install admission ruff"): ("ruff",),
     (".github/workflows/test.yml", "sonar", "Install coverage"): ("coverage", "pyyaml"),
 }
 

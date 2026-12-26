@@ -887,138 +887,6 @@ jobs:
           ls -A ~/dev-durations
           echo "queued=true" >> "$GITHUB_OUTPUT"
 
-      # The head reuses the protected checkout's full history instead of cloning it again.
-      - name: Check out the head from the protected checkout
-        if: github.event_name == 'pull_request'
-        run: |
-          mv "$GITHUB_WORKSPACE/provenance-grader" "$RUNNER_TEMP/repository"
-          git -C "$RUNNER_TEMP/repository" fetch --no-tags origin "$GITHUB_SHA"
-          git -C "$RUNNER_TEMP/repository" worktree add --detach "$GITHUB_WORKSPACE" "$GITHUB_SHA"
-
-      # The protected copy selects, so a pull request cannot widen what it may skip.
-      - name: Check out the protected grader
-        if: github.event_name == 'pull_request'
-        env:
-          GRADER: ${{ github.event.pull_request.base.sha || needs.reuse.outputs.grader }}
-        run: |
-          git fetch --no-tags origin "$GRADER"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
-
-      - uses: actions/setup-python@v5
-        if: github.event_name == 'pull_request'
-        with:
-          python-version: "3.12"
-
-      - name: Install admission ruff
-        if: github.event_name == 'pull_request'
-        run: |
-          if [[ "$(python -I -m ruff --version 2>/dev/null)" == "ruff 0.15.12" ]]; then
-            echo "ruff 0.15.12 comes from the runner image"
-          else
-            python -m pip install --constraint .github/ci-tools/lint-tools.lock ruff==0.15.12
-          fi
-          test "$(python -I -m ruff --version)" = "ruff 0.15.12"
-
-      - name: Check out the admission base
-        if: github.event_name == 'pull_request'
-        run: |
-          BASE=$(git rev-parse "$GITHUB_SHA^1")
-          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-
-      - name: Refuse changelog fragments named off the branch or opening without a section heading
-        id: refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading
-        if: github.event_name == 'pull_request'
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-        run: |
-          cd "$RUNNER_TEMP/grader"
-          python -m scripts.ci_changelog_fragments --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --branch "$BRANCH"
-
-      - name: Mint the run cancel token after a refused changelog fragment
-        id: cancel-token
-        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          repositories: ${{ github.event.repository.name }}
-          permission-actions: write
-
-      - name: Cancel remaining pull request jobs after Refuse changelog fragments named off the branch or opening without a section heading
-        if: ${{ failure() && github.event_name == 'pull_request' && steps['refuse-changelog-fragments-named-off-the-branch-or-opening-without-a-section-heading'].outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ steps.cancel-token.outputs.token }}
-          CHEAP_CHECK: Refuse changelog fragments named off the branch or opening without a section heading
-        run: |
-          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-
-      - name: Lint before shard admission
-        if: github.event_name == 'pull_request'
-        run: python -m ruff check hooks/ scripts/ tests/
-
-      - name: Format before shard admission
-        if: github.event_name == 'pull_request'
-        run: python -m ruff format --check hooks/ scripts/ tests/
-
-      - name: Size before shard admission
-        if: github.event_name == 'pull_request'
-        run: |
-          cd "$RUNNER_TEMP/grader"
-          python -m scripts.size_limits --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
-
-      - name: Restore latest dev durations
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v4
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
-        with:
-          path: ~/dev-durations
-          key: durations-merged-${{ github.event.pull_request.base.sha }}
-          restore-keys: durations-merged-
-
-      - name: Hold the heavy legs until the head stops moving
-        if: github.event_name == 'pull_request' && vars.AGENTIHOOKS_CI_QUIET_SECONDS != ''
-        env:
-          QUIET: ${{ vars.AGENTIHOOKS_CI_QUIET_SECONDS }}
-          PULL: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.clone_url }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          UPDATED_AT: ${{ github.event.pull_request.updated_at }}
-        run: |
-          whole='^(0|[1-9][0-9]?)$'
-          if [[ ! "$QUIET" =~ $whole ]] || [[ "$QUIET" -gt 60 ]]; then
-            echo "::error::AGENTIHOOKS_CI_QUIET_SECONDS must be whole seconds from 0 to 60, not $QUIET"
-            exit 1
-          fi
-          [[ "$QUIET" -gt 0 ]] || exit 0
-          stamp='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-          if [[ ! "$UPDATED_AT" =~ $stamp ]] || ! changed="$(date -d "$UPDATED_AT" +%s)"; then
-            echo "::error::Cannot read when pull request $PULL last changed from '$UPDATED_AT'"
-            exit 1
-          fi
-          now="$(date +%s)"
-          age=$((now - changed))
-          [[ "$age" -ge 0 ]] || age=0
-          echo "Pull request $PULL last changed at $UPDATED_AT, $age seconds before the hold"
-          deadline=$((SECONDS + QUIET - age))
-          while true; do
-            pause=$((deadline - SECONDS))
-            [[ "$pause" -le 5 ]] || pause=5
-            [[ "$pause" -le 0 ]] || sleep "$pause"
-            if ! head="$(timeout 20 git -C "$GITHUB_WORKSPACE" ls-remote "$HEAD_REPO" "refs/heads/$HEAD_REF")"; then
-              echo "::error::Cannot read branch $HEAD_REF of pull request $PULL from $HEAD_REPO"
-              exit 1
-            fi
-            head="${head%%[[:space:]]*}"
-            if [[ -n "$head" && "$head" != "$HEAD_SHA" ]]; then
-              echo "::error::The head moved to $head inside the quiet window; the run for that head grades it"
-              exit 1
-            fi
-            [[ "$SECONDS" -lt "$deadline" ]] || break
-          done
-
       - name: Select the tests the change reaches
         id: select
         env:
@@ -1052,16 +920,6 @@ jobs:
           measure=()
           [[ -f "$RUNNER_TEMP/grader/.github/scripts/peak_memory.py" ]] && measure=("$RUNNER_TEMP/provenance-python/bin/python" -I "$RUNNER_TEMP/grader/.github/scripts/peak_memory.py" select --)
           "${measure[@]}" "$RUNNER_TEMP/provenance-python/bin/python" -m scripts.ci_select --root "$GITHUB_WORKSPACE" --base "$BASE" --head "$HEAD_SHA" --event "$EVENT" --legs 20 --durations "${durations[@]}" | tee "$RUNNER_TEMP/selection/selection.txt"
-
-      - name: Upload the select step peak memory
-        if: always() && github.event_name == 'pull_request'
-        uses: ./.github/actions/retry-upload
-        with:
-          after-cancel: true
-          name: peak-memory-select
-          path: ${{ runner.temp }}/peak-memory/select.json
-          if-no-files-found: ignore
-          retention-days: 7
 
       # Job outputs are protected, so each leg reads its files from this artifact.
       - name: Upload the selected legs
@@ -1356,15 +1214,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Upload the pull request runs' test plan
-        if: github.event_name == 'pull_request' && steps.plan.outputs.branch != '' && steps.plan.outputs.branch != '0'
-        uses: ./.github/actions/retry-upload
-        with:
-          name: reused-branch-${{ matrix.python-version }}
-          path: ${{ runner.temp }}/reused-branch.json
-          if-no-files-found: error
-          retention-days: 7
-
       # The grader's manifest code picks what is skipped; the head supplies only the plan and its collection.
       - name: Deselect the reused tests
         if: &deselect (steps.plan.outputs.reused != '' && steps.plan.outputs.reused != '0') || (steps.plan.outputs.branch != '' && steps.plan.outputs.branch != '0')
@@ -1416,28 +1265,6 @@ jobs:
           path: ${{ runner.temp }}/count-record/record.json
           if-no-files-found: ignore
           retention-days: 7
-
-      - name: Read the pull request reviews
-        if: steps.app-token.outcome == 'success' && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PULL: ${{ github.event.pull_request.number }}
-        run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PULL/reviews?per_page=100" --jq '.[] | {user: .user.login, state, commit_id}' > "$RUNNER_TEMP/pull-reviews.jsonl" || rm -f "$RUNNER_TEMP/pull-reviews.jsonl"
-
-      # The base revision's copy grades, so a pull request cannot approve its own retirement.
-      - name: Hold each new retirement to a code owner's approval
-        if: github.event_name == 'pull_request'
-        env:
-          TEST_COUNT_REVIEWS: ${{ runner.temp }}/pull-reviews.jsonl
-          TEST_COUNT_REVIEWED_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if ! grep -q -- --approvals "$RUNNER_TEMP/base/tests/count_floor.py" 2>/dev/null; then
-            echo "::error::The base carries no count floor approvals mode, so nothing trusted can grade the retirements; merge dev."
-            exit 1
-          fi
-          cd "$RUNNER_TEMP/base"
-          python -m tests.count_floor --approvals --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
   # Every shard of a version splits on the one map this job chooses, so the whole suite is collected once per version, not once per shard.
   split:
@@ -1558,12 +1385,6 @@ jobs:
           name: early-collected-${{ matrix.python-version }}
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-      - name: Wait for the early collection on a fork
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
-        uses: ./.github/actions/await-download
-        with:
-          name: early-collected-${{ matrix.python-version }}
 
       - name: Adopt latest dev durations
         env:
@@ -2744,21 +2565,6 @@ jobs:
         if: steps.source.outputs.test_only != 'true'
         run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0 PyYAML==6.0.3
 
-      - name: Prepare Python sources for the coverage merge
-        id: source-parse
-        if: github.event_name == 'pull_request' && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
-        run: |
-          socket="$RUNNER_TEMP/sonar-source.sock"
-          workers=$(python .github/coverage/../../scripts/ci_cpu_quota.py)
-          python .github/coverage/prepared_xml.py .github/coverage/coverage.ini "$workers" coverage.xml "$socket" > "$socket.log" 2>&1 &
-          parser_pid=$!
-          echo "pid=$parser_pid" >> "$GITHUB_OUTPUT"
-          while [[ ! -S "$socket" ]]; do
-            kill -0 "$parser_pid" 2> /dev/null || { cat "$socket.log"; exit 1; }
-            sleep 0.1
-          done
-          echo "socket=$socket" >> "$GITHUB_OUTPUT"
-
       - name: Require prepared pull request coverage
         if: &branch-carry github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
         env:
@@ -2841,7 +2647,6 @@ jobs:
         env:
           SHARDS: ${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}
           SCOPE: ${{ needs.select.outputs.scope }}
-          SOURCE_PARSE_SOCKET: ${{ steps.source-parse.outputs.socket }}
         run: |
           [[ "${SONAR_TEST_ONLY:-false}" != true ]] || exit 0
           (
@@ -3083,12 +2888,6 @@ jobs:
           PROXY_PID: ${{ steps.proxy.outputs.pid }}
         run: kill "$PROXY_PID"
 
-      - name: Stop the source parser
-        if: always() && steps.source-parse.outputs.pid != ''
-        env:
-          PID: ${{ steps.source-parse.outputs.pid }}
-        run: kill "$PID" 2> /dev/null || true
-
   sonar-after-unit:
     name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.admission.result == 'success' && needs.select.outputs.sonar != 'skip' }}
@@ -3284,7 +3083,6 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     permissions:
-      actions: write
       contents: read
     steps:
       - name: Check out the graded commit without old file contents
@@ -3345,28 +3143,10 @@ jobs:
           python -P -m ruff check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
           python -P -m ruff check hooks/ scripts/ tests/
 
-      - name: Cancel remaining pull request jobs after Lint check
-        if: ${{ failure() && github.event_name == 'pull_request' && steps['lint-check'].outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHEAP_CHECK: Lint check
-        run: |
-          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
-
       - name: Format check
         id: format-check
         if: ${{ !cancelled() }}
         run: python -P -m ruff format --check --config "$RUNNER_TEMP/grader/pyproject.toml" hooks/ scripts/ tests/
-
-      - name: Cancel remaining pull request jobs after Format check
-        if: ${{ failure() && github.event_name == 'pull_request' && steps['format-check'].outcome == 'failure' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          CHEAP_CHECK: Format check
-        run: |
-          echo "::error::$CHEAP_CHECK failed; cancelling remaining pull request jobs."
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"
 
       - name: Check every pull request job is a need of Gate Required
         if: ${{ !cancelled() }}

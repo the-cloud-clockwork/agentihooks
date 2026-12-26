@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "job": "lint",
+    "step": "cancel-remaining-pull-request-jobs-after-lint-check",
+    "task": "t-equivalence-workflow-out",
+    "reason": "The step cancelled a pull request run after a red check, and the Tests workflow starts on no pull request."
+  },
+  {
+    "job": "lint",
+    "step": "cancel-remaining-pull-request-jobs-after-format-check",
+    "task": "t-equivalence-workflow-out",
+    "reason": "The step cancelled a pull request run after a red check, and the Tests workflow starts on no pull request."
+  }
+]

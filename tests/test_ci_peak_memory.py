@@ -74,14 +74,6 @@ def test_refuses_a_call_without_label_and_command(tmp_path: Path, arguments: lis
     ("job", "step", "label", "helper", "action", "guard"),
     [
         (
-            "select",
-            "Select the tests the change reaches",
-            "select",
-            '-I "$RUNNER_TEMP/grader/.github/scripts/peak_memory.py"',
-            "./.github/actions/retry-upload",
-            "'pull_request'",
-        ),
-        (
             "mutation-plan",
             "Size mutation shards from stored timings",
             "mutation-plan",

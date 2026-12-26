@@ -29,7 +29,6 @@ EVENT_BASE_GRADERS = {
     ("test.yml", "lab-verdict", "grader"),
     ("test.yml", "gate-required", "grader"),
     ("test.yml", "select", "provenance-grader"),
-    ("test.yml", "select", GRADER_CHECKOUT),
     ("test.yml", "sonar-prepare", "Carry the pull request runs' coverage of the reused tests"),
     ("test.yml", "type-gate", GRADER_CHECKOUT),
     ("test.yml", "mutation-plan", GRADER_CHECKOUT),

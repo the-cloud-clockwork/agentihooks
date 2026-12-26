@@ -570,7 +570,6 @@ A Tests run of a pull request into dev from a branch of this repository skips ev
 | `unit` | `Upload this leg's branch record`, `Upload this leg's branch coverage` | none | Publish `branch-record-3.12-<leg>-<attempt>` and `branch-coverage-3.12-<leg>-<attempt>` |
 | `unit-selected` | `Prepare selected test records`, `Upload selected test records` | head for preparation | Publish `durations-3.12-<leg>-<attempt>` with coverage, the branch record, durations, elapsed time and flakes |
 | `collect` | `Plan the tests whose inputs did not change` | grader, `origin/dev` | Runs `scripts.ci_branch_plan` after `scripts.ci_test_plan` |
-| `collect` | `Upload the pull request runs' test plan` | none | Publishes `reused-branch-3.12` when the plan reuses at least one test |
 | `collect` | `Deselect the reused tests` | grader | Deselects the dev plan and the branch plan together |
 | `unit-selected` | `Wait for the early collection`, `Adopt the reused tests from the protected grader` | grader | Hands the leg the deselected tests as `CI_REUSED` |
 | `unit-selected` | `Check every selected test ran once or was reused` | grader | Grades the leg |
@@ -600,7 +599,7 @@ The plan step runs `scripts.ci_branch_plan` from the grader after `scripts.ci_te
 3. Fetches each record's commit into the head checkout and invalidates the record's manifest with the diff from that commit to the head.
 4. Reuses a test that passed and stays valid in some record, unless any record has it failed or flaky while valid. Tests the dev plan already reuses stay attributed to dev.
 
-It writes `$RUNNER_TEMP/reused-branch.json` and `branch=<n>` and `branch_runs=<ids>` to the step output, and never fails the step. `reused-branch-3.12` is uploaded only when `branch` is not 0.
+It writes `$RUNNER_TEMP/reused-branch.json` and `branch=<n>` and `branch_runs=<ids>` to the step output, and never fails the step. The Tests workflow starts on no pull request, so no step uploads `reused-branch-3.12`.
 
 ### Deselect
 
