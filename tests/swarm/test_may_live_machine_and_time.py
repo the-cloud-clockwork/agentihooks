@@ -67,41 +67,47 @@ def _place(store: RedisStore, runtime: Any) -> seat_spawn.SeatFailed:
 
 
 @pytest.mark.feature("may-live-machine-and-time")
-def test_one_a_remote_session_with_no_report_since_the_launch_is_kept(store: RedisStore) -> None:
+def test_one_a_remote_session_with_no_report_since_the_launch_is_kept(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     runtime = FakeRuntime()
-    runtime.spawn = _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer"))
+    monkeypatch.setattr(runtime, "spawn", _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer")))
     failed = _place(store, runtime)
     assert failed.record.hive == OTHER_HIVE
     assert seat_spawn.may_live(store, runtime, failed.record, failed.error, failed.after_ms)
 
 
 @pytest.mark.feature("may-live-machine-and-time")
-def test_two_a_report_between_the_pass_start_and_the_call_end_that_leaves_it_out_is_kept(store: RedisStore) -> None:
+def test_two_a_report_between_the_pass_start_and_the_call_end_that_leaves_it_out_is_kept(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     runtime = FakeRuntime()
-    runtime.spawn = _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer"))
+    monkeypatch.setattr(runtime, "spawn", _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer")))
     failed = _place(store, runtime)
     _report(store, OTHER_HIVE, PASS_START + (CALL_END - PASS_START) // 2, ["someone-else"])
     assert seat_spawn.may_live(store, runtime, failed.record, failed.error, failed.after_ms)
 
 
 @pytest.mark.feature("may-live-machine-and-time")
-def test_three_a_report_after_the_call_ended_that_leaves_it_out_is_dropped_and_retried(store: RedisStore) -> None:
+def test_three_a_report_after_the_call_ended_that_leaves_it_out_is_dropped_and_retried(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     runtime = FakeRuntime()
-    runtime.spawn = _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer"))
+    monkeypatch.setattr(runtime, "spawn", _admits_then_raises(store, OTHER_HIVE, StoreSilent("nats did not answer")))
     failed = _place(store, runtime)
     _report(store, OTHER_HIVE, CALL_END + 1, ["someone-else"])
     assert not seat_spawn.may_live(store, runtime, failed.record, failed.error, failed.after_ms)
 
 
 @pytest.mark.feature("may-live-machine-and-time")
-def test_four_the_hives_own_room_refusal_retries_at_once(store: RedisStore) -> None:
+def test_four_the_hives_own_room_refusal_retries_at_once(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = FakeRuntime()
     refusal = SpawnError("no hive for master has room: not enough capacity", "unavailable")
 
     def spawn(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
         raise refusal
 
-    runtime.spawn = spawn
+    monkeypatch.setattr(runtime, "spawn", spawn)
     failed = _place(store, runtime)
     assert seat_spawn.room_refused(failed.error)
     assert not failed.record.hive
@@ -113,7 +119,7 @@ def test_five_a_launch_on_this_very_host_with_an_empty_process_list_is_dropped(
 ) -> None:
     monkeypatch.setattr("scripts.terminate_agent.sessions", lambda *args, **kwargs: [])
     runtime = FakeRuntime()
-    runtime.spawn = _admits_then_raises(store, hive_id(), StoreSilent("nats did not answer"))
+    monkeypatch.setattr(runtime, "spawn", _admits_then_raises(store, hive_id(), StoreSilent("nats did not answer")))
     failed = _place(store, runtime)
     assert failed.record.hive == hive_id()
     assert not seat_spawn.may_live(store, runtime, failed.record, failed.error, failed.after_ms)
