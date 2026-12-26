@@ -1274,6 +1274,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "expert-landing-and-note": fresh_checks.expert_landing_and_note,
     "expert-launch-apart": expert_launch_apart.apart,
     "expert-room-hold": fresh_checks.expert_room_hold,
+    "expert-room-leaves-offers": full_hive_offer_check.expert_room_left,
     "expert-runs-on-fable": expert_on_fable.held,
     "failed-pass-names-call": failed_pass_call.named,
     "fast-to-dev-rule": _fast_to_dev,

@@ -11,6 +11,8 @@
     "tests/hive/test_hive_cap.py::test_the_count_of_the_expert_room_starts_no_hold",
     "tests/hive/test_hive_cap.py::test_a_hive_asks_again_once_the_hub_stopped_counting_the_expert_room",
     "tests/hive/test_hive_cap.py::test_a_hive_takes_offers_again_as_soon_as_the_expert_is_seated",
-    "tests/hive/test_hive_cap.py::test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses"
+    "tests/hive/test_hive_cap.py::test_expert_room_that_cannot_be_recorded_says_so_and_the_hub_still_refuses",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_registered_check_of_the_expert_room_passes_on_the_spoke_as_it_is",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_check_of_the_expert_room_fails_once_the_mark_is_ignored_or_never_ages"
   ]
 }
