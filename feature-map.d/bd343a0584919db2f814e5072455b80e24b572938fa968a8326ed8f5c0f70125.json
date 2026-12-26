@@ -14,7 +14,7 @@
     "tests/ci_lab/test_pass_times.py::test_the_line_names_every_part_of_letting_waiting_units_in_and_of_reading_their_places",
     "tests/ci_lab/test_pass_times.py::test_the_line_ends_with_the_seconds_no_step_holds",
     "tests/ci_lab/test_pass_times.py::test_every_store_read_and_print_of_a_pass_stands_in_a_named_step",
-    "tests/ci_lab/test_pass_line_check.py::test_the_registered_check_fails_once_the_line_hides_the_seconds_of_no_step",
+    "tests/ci_lab/test_pass_line_check.py::test_the_registered_check_fails_once_the_line_loses_the_seconds_of_its_steps",
     "tests/ci_lab/test_expand_tests.py::test_planning_test_units_counts_the_seconds_of_each_of_its_parts"
   ]
 }
