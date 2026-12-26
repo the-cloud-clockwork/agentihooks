@@ -90,7 +90,7 @@ METRICS: Mapping[str, tuple[str, ...]] = {
     HEADS_GRADED_TOTAL: ("class", "conclusion"),
     UNITS_REDELIVERED_TOTAL: (),
     UNITS_LOST_TOTAL: (),
-    UNITS_OVERDUE: (),
+    UNITS_OVERDUE: ("kind", "middle", "slow", "limit"),
     WORKERS_READY: (),
     GITHUB_RATE_REMAINING: (),
     VERDICT_MISMATCH_TOTAL: ("gate",),
