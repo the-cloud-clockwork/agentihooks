@@ -347,27 +347,48 @@ def test_without_a_conversation_the_launch_starts_fresh_with_no_prompt_and_no_se
 
 @pytest.mark.feature("pane-restore")
 @pytest.mark.parametrize(
-    "command",
+    ("command", "bare"),
     [
-        "cd /srv && agenti",
-        "agenti | tee log",
-        "agenti; echo done",
-        "agenti --route $SLOT",
-        "agenti --route `pick`",
-        "agenti --route $(pick)",
-        "agenti > out.txt",
-        "claude --brand-new-option value",
-        "smith claude ultra",
-        "claude 'unterminated",
+        ("cd /srv && agenti", ""),
+        ("agenti | tee log", ""),
+        ("agenti; echo done", ""),
+        ("agenti --route $SLOT", ""),
+        ("agenti --route `pick`", ""),
+        ("agenti --route $(pick)", ""),
+        ("agenti > out.txt", ""),
+        ("smith claude ultra", ""),
+        ("claude 'unterminated", ""),
+        ("env -u HOME claude", ""),
+        ("claude --brand-new-option value", f"claude --resume {NOW}"),
+        ("EFFORT=1 agenti --brand-new-option value --effort high", f"EFFORT=1 agenti --resume {NOW}"),
     ],
 )
-def test_a_line_that_cannot_be_read_safely_falls_back_to_the_stored_command(command: str) -> None:
-    alias = "agentihooks claude" if command.startswith("agenti") else ""
+def test_a_line_that_cannot_be_read_safely_falls_back_to_the_stored_command(command: str, bare: str) -> None:
+    alias = "agentihooks claude" if "agenti" in command else ""
     plan = pane_restore.compose(_run(command, alias=alias, resume=STORED), NOW, CLAUDE)
     assert plan == pane_restore.Plan(line=f"agentihooks claude --route work --resume {NOW}")
-    refused = pane_restore.compose(_run(command, alias=alias), NOW, CLAUDE)
-    assert refused.line == ""
-    assert refused.reason
+    alone = pane_restore.compose(_run(command, alias=alias), NOW, CLAUDE)
+    assert alone.line == bare
+    assert bool(alone.reason) is not bool(bare)
+
+
+@pytest.mark.feature("pane-restore")
+def test_the_harness_alone_comes_back_when_its_help_text_cannot_be_read() -> None:
+    nothing = pane_restore.Shapes({}, frozenset())
+    typed = _run("agenti --route work --effort high", alias="agentihooks claude")
+    assert pane_restore.compose(typed, NOW, nothing) == pane_restore.Plan(line=f"agenti --resume {NOW}")
+    plain = _run("agenti --dangerously-skip-permissions", alias="agentihooks claude")
+    line = f"agenti --dangerously-skip-permissions --resume {NOW}"
+    assert pane_restore.compose(plain, NOW, nothing) == pane_restore.Plan(line=line)
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_line_herdr_typed_from_the_stored_command_is_read_past_its_env_words() -> None:
+    typed = f"env CLAUDE_CONFIG_DIR=/profiles/work agentihooks claude --route work --resume {OLD}"
+    line = f"env CLAUDE_CONFIG_DIR=/profiles/work agentihooks claude --route work --resume {NOW}"
+    assert pane_restore.compose(_run(typed), NOW, CLAUDE) == pane_restore.Plan(line=line)
+    moved = pane_restore.compose(_run(typed), NOW, CLAUDE, pane_restore.Changes(route="spare"))
+    assert moved.line == f"env CLAUDE_CONFIG_DIR=/profiles/work agentihooks claude --route spare --resume {NOW}"
 
 
 @pytest.mark.feature("pane-restore")

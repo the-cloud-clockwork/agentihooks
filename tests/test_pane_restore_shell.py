@@ -298,12 +298,17 @@ def test_a_shell_that_replaces_the_pane_shell_closes_the_old_run_and_records_aga
 
 
 @pytest.mark.feature("pane-restore")
-def test_the_status_of_the_last_command_reaches_the_rest_of_the_prompt_command(shell, tmp_path: Path) -> None:
-    pane = shell(before=f"PROMPT_COMMAND='echo \"status $?\" >> {tmp_path}/seen'")
+@pytest.mark.parametrize("form", ["PROMPT_COMMAND='{seen}'", "PROMPT_COMMAND=('{seen}')"])
+def test_the_status_of_the_last_command_reaches_the_rest_of_the_prompt_command(
+    shell, tmp_path: Path, form: str
+) -> None:
+    pane = shell(before=form.format(seen=f'echo "status $?" >> {tmp_path}/seen'))
     pane.type("false")
     pane.type("true")
     assert (tmp_path / "seen").read_text().splitlines()[-2:] == ["status 1", "status 0"]
-    assert pane.lines()[1]["status"] == 0
+    assert [line["status"] for line in pane.lines() if line["event"] == "end"] == [0]
+    pane.type(f"declare -p PROMPT_COMMAND > {tmp_path}/declared")
+    assert (tmp_path / "declared").read_text().count("__ahp_prompt") == 1
 
 
 @pytest.mark.feature("pane-restore")

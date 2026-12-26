@@ -1065,7 +1065,10 @@ What a restore runs:
   stored for the pane, the one the [herdr section](#agentihooks-herdr)
   describes. That covers a line with `&&`, a pipe or a `$VARIABLE`, an option
   the help text does not name followed by a word, and a wrapper that is not
-  `claude`, `codex`, `agentihooks claude` or `agentihooks codex`.
+  `claude`, `codex`, `agentihooks claude` or `agentihooks codex`. When the hook
+  stored no command, a launch whose harness could be read comes back as typed
+  with none of its options, and any other line is named with the reason.
+  A line may start with assignments, or with `env` and assignments.
 - A one shot run (`claude -p`) and a subcommand are no session; a restore says
   so and runs nothing.
 - A conversation whose transcript file is gone starts fresh on the same line.

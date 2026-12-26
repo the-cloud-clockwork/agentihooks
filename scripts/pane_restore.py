@@ -304,8 +304,13 @@ def _split(line: str) -> list[Word] | None:
 
 
 def _body(words: Sequence[Word]) -> int:
-    """Where the command starts, after the assignments typed in front of it."""
-    return next((at for at, word in enumerate(words) if not ASSIGNMENT.match(word.value)), len(words))
+    """Where the command starts: after the assignments typed in front of it, and after ``env`` with assignments."""
+    start = next((at for at, word in enumerate(words) if not ASSIGNMENT.match(word.value)), len(words))
+    after = start + 1
+    if words[start:after] and words[start].value == "env" and words[after : after + 1]:
+        if ASSIGNMENT.match(words[after].value):
+            return after + _body(words[after:])
+    return start
 
 
 def _alias(run: Run, first: str) -> list[str]:
@@ -392,32 +397,38 @@ def _joined(words: Sequence[str], agent: str, conversation: str, changes: Change
     return " ".join([*words, *route, *map(shlex.quote, changes.extra), *resume])
 
 
-def _stored(run: Run, conversation: str, changes: Changes) -> Plan:
-    """The command the session hook stored for a run, on the conversation and the route asked for."""
+def _stored(run: Run, conversation: str, changes: Changes, typed: Typed | None) -> Plan:
+    """The command the session hook stored for a run, on the conversation and the route asked for; without one, the
+    harness as it was typed with none of its options."""
     selector = RESUME[run.agent][0]
-    if selector not in run.resume:
+    if selector in run.resume:
+        base = list(run.resume[: run.resume.index(selector)])
+        if changes.route and ROUTE in base[:-1]:
+            at = base.index(ROUTE)
+            del base[at : at + 2]
+        return Plan(line=_joined([shlex.quote(word) for word in base], run.agent, conversation, changes))
+    if typed is None:
         return Plan(reason=UNREAD)
-    base = list(run.resume[: run.resume.index(selector)])
-    if changes.route and ROUTE in base[:-1]:
-        at = base.index(ROUTE)
-        del base[at : at + 2]
-    return Plan(line=_joined([shlex.quote(word) for word in base], run.agent, conversation, changes))
+    return Plan(line=_joined([*typed.prefix, *typed.head], run.agent, conversation, changes))
 
 
 def compose(run: Run, conversation: str, known: Shapes, changes: Changes = Changes()) -> Plan:
     """The command line that brings a run back. An agent launch is its typed line without a prompt or an earlier
-    session selector, on the conversation given; a line that cannot be read safely gives way to the command the
-    session hook stored. A command that started no agent comes back as typed."""
+    session selector, on the conversation given. When a word of the line cannot be told, the command the session
+    hook stored takes its place, and without one the harness comes back as typed with none of its options. A command
+    that started no agent comes back as typed."""
     if run.agent not in RESUME:
         return Plan(line=" ".join([run.command, *map(shlex.quote, changes.extra)]))
     typed = _typed(run)
-    if typed is not None and typed.agent == run.agent:
+    if typed is not None and typed.agent != run.agent:
+        typed = None
+    if typed is not None:
         found = _sort(typed, known, bool(changes.route))
         if found.refusal:
             return Plan(reason=found.refusal)
         if not found.unsure:
             return Plan(line=_joined([*typed.prefix, *typed.head, *found.kept], run.agent, conversation, changes))
-    return _stored(run, conversation, changes)
+    return _stored(run, conversation, changes, typed)
 
 
 def _approved(run: Run, environ: Mapping[str, str]) -> bool:
