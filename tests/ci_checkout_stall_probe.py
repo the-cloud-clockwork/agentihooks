@@ -7,7 +7,7 @@ import random
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -39,7 +39,7 @@ def remote(tmp_path: Path) -> tuple[Path, str]:
 
 
 @contextmanager
-def serving(root: Path, send: Send) -> Iterator[int]:
+def serving(root: Path, send: Send) -> Generator[int]:
     """Serve the repositories below root over HTTP; send writes each pack large enough to hold the file."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -75,7 +75,7 @@ def serving(root: Path, send: Send) -> Iterator[int]:
 
         do_GET = do_POST = answer
 
-        def log_message(self, *_args: object) -> None:
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
