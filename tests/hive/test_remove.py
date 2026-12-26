@@ -28,6 +28,7 @@ from scripts.hive.placement import choose, place_master
 from scripts.inbox import exits
 from scripts.inbox.seats import SeatRegistry
 from scripts.inbox.store import InboxStore
+from scripts.storage.errors import StoreSilent
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger.ledger_workspace import folder
 
@@ -926,6 +927,84 @@ def test_a_stopping_hive_with_no_agents_orders_nothing(store: Any, tmp_path: Pat
     assert settled == f"hive {member} drained: every agent handed off, 0 ordered to hand off"
     assert clock.slept == 0
     assert _orders(store, "engineer@1") == []
+
+
+def _pausing(call: Callable[..., Any], clock: Clock, begin: float, end: float) -> Callable[..., Any]:
+    """``call``, unanswered by the store from ``begin`` until just before ``end`` on the clock of the drain."""
+
+    def asked(*args: Any, **kwargs: Any) -> Any:
+        if begin <= clock.now < end:
+            raise StoreSilent("no answer")
+        return call(*args, **kwargs)
+
+    return asked
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_stopping_hive_waits_on_for_its_agents_when_the_store_misses_answers(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 5)
+    looked = _pausing(store.handoff_envelope, clock, remove.POLL_S, 3 * remove.POLL_S)
+    monkeypatch.setattr(store, "handoff_envelope", looked)
+
+    settled = remove.settle(store, member, 3600, _host(clock, Run(), tmp_path))
+
+    assert settled == f"hive {member} drained: every agent handed off, 1 ordered to hand off"
+    assert clock.slept == 5
+    assert len(_orders(store, "engineer@1")) == 1
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_stopping_hive_starts_its_drain_once_the_store_answers(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 3)
+    monkeypatch.setattr(registry, "update", _pausing(registry.update, clock, 0, remove.POLL_S))
+
+    settled = remove.settle(store, member, 3600, _host(clock, Run(), tmp_path))
+
+    assert settled == f"hive {member} drained: every agent handed off, 1 ordered to hand off"
+    record = registry.show(store.redis, member)
+    assert record is not None
+    assert (record["draining"], len(record["drains"])) == ("yes", 1)
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_recovery_handoff_the_store_misses_is_written_once_it_answers(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.handoff import envelope
+
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 99)
+    monkeypatch.setattr(envelope, "build", lambda swarm, slug, agent, reason, rows, at, run: {"agent": agent.name})
+    monkeypatch.setattr(store, "put_handoff", _pausing(store.put_handoff, clock, 30, 45))
+
+    settled = remove.settle(store, member, 30, _host(clock, Run(), tmp_path))
+
+    assert settled.startswith(f"hive {member} stops after 30 seconds; engineer@1 did not hand off")
+    assert store.envelopes[(SLUG, "t1")] == {"agent": "engineer@1"}
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_store_silent_past_the_whole_wait_ends_the_drain_with_its_error(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 99)
+    monkeypatch.setattr(store, "handoff_envelope", _pausing(store.handoff_envelope, clock, 0, 10_000))
+
+    with pytest.raises(StoreSilent):
+        remove.settle(store, member, 600, _host(clock, Run(), tmp_path))
+
+    assert clock.now == 600
 
 
 @pytest.mark.feature("master-drain-order")

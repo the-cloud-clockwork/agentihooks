@@ -2,13 +2,17 @@
   "id": "hive-roll-loses-no-work",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-01-lost-work",
-  "behaviour": "A stopping hive pod with a live sibling orders its own agents to hand off and leaves the sibling's alone: an agent is picked by its recorded process namespace, else by the member of its join report, and one with neither counts as the leaving pod's own unless a live sibling lists it or it launched after the drain began. Recovery handoffs start 180 seconds before the wait ends, leaving at least 180 seconds to hand off and never cutting a shorter wait, and the roll order names the hive's other pod while orders sent with the old text are still known.",
+  "behaviour": "A stopping hive pod with a live sibling orders its own agents to hand off and leaves the sibling's alone: an agent is picked by its recorded process namespace, else by the member of its join report, and one with neither counts as the leaving pod's own unless a live sibling lists it or it launched after the drain began. Recovery handoffs start 180 seconds before the wait ends, leaving at least 180 seconds to hand off and never cutting a shorter wait, and the roll order names the hive's other pod while orders sent with the old text are still known. A look, an order or a recovery handoff the store does not answer is tried again every 15 seconds until the wait ends, so a pause of the message store ends no drain.",
   "seam": "scripts.hive.remove.settle and _unhanded with a leaving member, scripts.hive.handoff_order.ROLL and is_order",
   "tests": [
     "tests/hive/test_hive_roll_members.py::test_a_leaving_member_with_a_live_sibling_orders_its_own_hub_admitted_agent_and_not_the_siblings",
     "tests/hive/test_hive_roll_members.py::test_an_agent_that_records_a_namespace_is_picked_by_it_before_its_report",
     "tests/hive/test_hive_roll_members.py::test_an_agent_with_neither_mark_is_the_leaving_pods_unless_a_sibling_lists_it_or_it_launched_after_the_drain",
     "tests/hive/test_hive_roll_members.py::test_the_roll_order_names_the_other_pod_and_an_order_sent_with_the_old_text_is_still_an_order",
-    "tests/hive/test_remove.py::test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait"
+    "tests/hive/test_remove.py::test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait",
+    "tests/hive/test_remove.py::test_a_stopping_hive_waits_on_for_its_agents_when_the_store_misses_answers",
+    "tests/hive/test_remove.py::test_a_stopping_hive_starts_its_drain_once_the_store_answers",
+    "tests/hive/test_remove.py::test_a_recovery_handoff_the_store_misses_is_written_once_it_answers",
+    "tests/hive/test_remove.py::test_a_store_silent_past_the_whole_wait_ends_the_drain_with_its_error"
   ]
 }
