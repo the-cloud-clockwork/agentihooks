@@ -353,7 +353,7 @@ def notice_task(item):
     return found.group(1) if found else ""
 
 
-def settle_notices(inbox, agent, action):
+def settle_notices(inbox: InboxStore, agent: AgentRecord, action: str) -> None:
     """Close the open wait ended notices for the agent's task, naming the action it recorded on that task."""
     for world in inbox.worlds():
         for address in dict.fromkeys(filter(None, (agent.seat, agent.name))):
