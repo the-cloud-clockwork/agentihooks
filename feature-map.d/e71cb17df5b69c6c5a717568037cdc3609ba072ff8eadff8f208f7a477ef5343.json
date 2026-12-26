@@ -1,0 +1,19 @@
+{
+  "id": "landed-branch-leaves-github",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3206",
+  "behaviour": "Once dev holds the patch of every commit of a published branch, the GitHub branch goes with its worktree: when the hourly sweep removes the worktree of an ended owner, and when wt.sh done runs, with or without --pushed. agentihooks gc --landed REPO --branch NAME reports it and removes it with --enforce. A branch stays when it holds other work or a merge commit, when an open pull request uses it as head or base, when another worktree is on it or follows it, when it is dev, main, master, v1, the default branch, a merge queue branch or a plant branch, when it moved after it was judged, and when GitHub does not name the open pull requests.",
+  "seam": "hooks.lifecycle.landed.drop, hooks.lifecycle.act.apply, scripts.gc_cli.main and wt.sh done",
+  "tests": [
+    "tests/lifecycle/test_landed.py::test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stays",
+    "tests/lifecycle/test_landed.py::test_a_branch_with_a_merge_commit_stays",
+    "tests/lifecycle/test_landed.py::test_the_head_and_the_base_of_an_open_pull_request_stay",
+    "tests/lifecycle/test_landed.py::test_every_branch_stays_when_github_names_no_open_pull_requests",
+    "tests/lifecycle/test_landed.py::test_a_branch_no_agent_landed_stays_though_dev_holds_its_head",
+    "tests/lifecycle/test_landed.py::test_a_branch_that_moved_after_the_judgement_stays",
+    "tests/lifecycle/test_landed.py::test_the_sweep_removes_the_published_branch_of_an_ended_owner_only",
+    "tests/lifecycle/test_landed.py::test_the_command_reports_and_removes_only_with_enforce",
+    "tests/lifecycle/test_landed.py::test_a_repository_outside_github_is_left_alone",
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_hands_the_published_branch_to_the_landed_check"
+  ]
+}
