@@ -19,7 +19,8 @@
     "tests/test_ci_image_cleanup.py::test_a_manifest_that_cannot_be_read_stops_its_package",
     "tests/test_ci_image_cleanup.py::test_a_tag_the_listing_missed_stops_its_package",
     "tests/test_ci_image_cleanup.py::test_the_app_only_reads_and_the_workflow_token_only_deletes",
-    "tests/test_ci_image_cleanup.py::test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand",
-    "tests/test_ci_image_cleanup.py::test_every_published_package_is_cleaned"
+    "tests/test_ci_image_cleanup.py::test_a_listing_shorter_than_the_package_stops_it",
+    "tests/test_ci_image_cleanup.py::test_a_read_waits_as_long_as_github_asks",
+    "tests/test_ci_image_cleanup.py::test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand"
   ]
 }
