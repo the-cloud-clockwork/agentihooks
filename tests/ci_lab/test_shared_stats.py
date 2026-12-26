@@ -366,10 +366,16 @@ class Stoppable(Direct):
         return Outcome(code, log)
 
 
+def traced_file(body: bytes) -> str:
+    """Return the test file whose record an object holds."""
+    [name] = {test.partition("::")[0] for test in json.loads(gzip.decompress(body))["record"]["durations"]}
+    return name
+
+
 @pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
-@pytest.mark.parametrize("fault", ["stopped", "failed", "crashed"])
+@pytest.mark.parametrize(("fault", "lost"), [("stopped", 0), ("failed", 0), ("crashed", 0), ("failed", 1)])
 def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, fault: str
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, fault: str, lost: int
 ) -> None:
     monkeypatch.setattr(executors, "Sandbox", Stoppable)
     lab.files = tuple(f"tests/test_many_{index:02}.py" for index in range(MANY))
@@ -382,6 +388,9 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
 
     assert lab.grade("one")[0] == FAILED
     assert traced.read_text().split() == list(lab.files)
+    middle = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
+    for path in middle[:lost]:
+        del lab.bucket.bodies[path]
     stored = len(lab.bucket.bodies)
     assert MANY / 2 <= stored < MANY
 
