@@ -1260,6 +1260,40 @@ def test_each_batch_is_stored_before_the_next_one_is_collected(
     assert (out.count("save stopped at"), out.count("phase: test run"), out.count("phase: cache save")) == (1, 1, 1)
 
 
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+@pytest.mark.parametrize("red", [False, True])
+def test_batches_that_end_in_another_order_are_stored_and_answered_in_file_order(tmp_path: Path, red: bool) -> None:
+    import json
+
+    from scripts.ci_mutation import stats_cache
+
+    root = tmp_path / "repo"
+    files = [f"tests/test_{name}.py" for name in "abcde"]
+    _repository(root, {path: "def test_sample():\n    pass\n" for path in files})
+
+    def collect(chosen: list[str]) -> list[dict[str, Any]]:
+        ids = [f"{path}::test_sample" for path in chosen]
+        status = int(red and files[2] in chosen)
+        return [{"status": status, "tests": {"m.x_first": ids}, "durations": dict.fromkeys(ids, 1.0), "cpu": 2.0}]
+
+    def backwards(collect: Any, batches: list[list[str]]) -> Any:
+        assert batches == [files[:2], files[2:4], files[4:]]
+        return ((index, collect(batches[index])) for index in (2, 1, 0))
+
+    cache = tmp_path / "cache"
+    batches = stats_cache.Batches(2, backwards)
+    if red:
+        with pytest.raises(SystemExit, match="1"):
+            stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, batches)
+    else:
+        records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, batches)
+        assert [test for record in records for test in record["durations"]] == [
+            f"{path}::test_sample" for path in files
+        ]
+    stored = {test for path in cache.glob("*.json") for test in json.loads(path.read_text())["durations"]}
+    assert stored == {f"{path}::test_sample" for path in files if not red or path not in files[2:4]}
+
+
 def test_a_selected_test_id_keeps_its_own_tests_and_recollects_when_its_file_changes(tmp_path):
     import json
 

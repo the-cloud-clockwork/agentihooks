@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -504,6 +505,56 @@ def test_a_trace_child_leaves_this_process_as_it_was() -> None:
     [answer] = run_mutation.apart(trace)
     assert (answer["seen"], seen) == (1, [])
     assert answer["pid"] != os.getpid()
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+@pytest.mark.parametrize("red", ["crashed", "failed"])
+def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, red: str
+) -> None:
+    monkeypatch.setattr(run_mutation, "LANES", 2)
+
+    def trace(chosen: list[str]) -> list[dict[str, Any]]:
+        [name] = chosen
+        (tmp_path / name).touch()
+        until = time.monotonic() + 20
+        while name == "beside" and not (tmp_path / "ended").exists() and time.monotonic() < until:
+            time.sleep(0.01)
+        if name == "red":
+            while not (tmp_path / "beside").exists() and time.monotonic() < until:
+                time.sleep(0.01)
+            (tmp_path / "ended").touch()
+            if red == "crashed":
+                os._exit(5)
+        return [{"status": int(name == "red"), "name": name}]
+
+    seen: list[tuple[int, str]] = []
+    with pytest.raises(SystemExit) if red == "crashed" else contextlib.nullcontext() as ended:
+        for index, [record] in run_mutation.side_by_side(trace, [["red"], ["beside"], ["later"]]):
+            seen.append((index, record["name"]))
+
+    assert sorted(seen) == ([(1, "beside")] if red == "crashed" else [(0, "red"), (1, "beside")])
+    assert ended is None or ended.value.code == 5
+    assert not (tmp_path / "later").exists()
+    with pytest.raises(ChildProcessError):
+        os.waitpid(-1, os.WNOHANG)
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+def test_no_more_batches_than_lanes_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(run_mutation, "LANES", 2)
+
+    def trace(chosen: list[str]) -> list[dict[str, Any]]:
+        mark = tmp_path / chosen[0]
+        mark.touch()
+        time.sleep(0.2)
+        beside = len(list(tmp_path.iterdir()))
+        mark.unlink()
+        return [{"status": 0, "beside": beside}]
+
+    found = dict(run_mutation.side_by_side(trace, [[name] for name in "abcde"]))
+    assert sorted(found) == [0, 1, 2, 3, 4]
+    assert max(record["beside"] for [record] in found.values()) == 2
 
 
 def test_a_stats_request_returns_its_records(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -387,7 +387,9 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
     (lab.root / "fault").write_text(fault)
 
     assert lab.grade("one")[0] == FAILED
-    assert traced.read_text().split() == list(lab.files)
+    begun = traced.read_text().split()
+    assert len(begun) == len(set(begun))
+    assert set(begun) == set(lab.files) or fault == "stopped"
     if lost:
         [early] = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
         del lab.bucket.bodies[early]
@@ -402,9 +404,70 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
     outcome, report = lab.grade("two")
 
     assert outcome == PASSED
-    assert traced.read_text().split() == [name for name in lab.files if name not in stored]
+    assert sorted(traced.read_text().split()) == [name for name in lab.files if name not in stored]
     assert reached(report) == {f"{name}::test_fee" for name in lab.files}
     assert len(lab.bucket.bodies) == MANY
+
+
+TIMED = """import time
+from pathlib import Path
+
+from scripts.mutation_self_plant_sample import fee
+
+
+def test_fee():
+    with Path({log!r}).open("a") as log:
+        log.write("in {batch}\\n")
+        log.flush()
+        time.sleep(0.2)
+        log.write("out {batch}\\n")
+    assert fee(3, 2) == 7
+"""
+
+
+class Laned(Direct):
+    """A sandbox whose runner traces at most lanes batches at a time."""
+
+    lanes = 1
+
+    def run(self, argv: list[str], timeout: float) -> Outcome:
+        code = f"import sys; from {argv[2]} import main; import {argv[2]} as runner; runner.LANES = {self.lanes}"
+        return super().run([argv[0], "-c", f"{code}; sys.exit(main(sys.argv[1:]))", *argv[3:]], timeout)
+
+
+def content(body: bytes) -> dict[str, Any]:
+    """The object of a record without what a clock measured."""
+    found = json.loads(gzip.decompress(body))
+    record = found["record"]
+    kept = {name: value for name, value in record.items() if name not in {"cpu", "durations"}}
+    return {**found, "record": {**kept, "durations": sorted(record["durations"])}}
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+def test_batches_side_by_side_store_the_records_of_batches_in_turn(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(executors, "Sandbox", Laned)
+    log = lab.root / "log"
+    lab.files = tuple(f"tests/test_many_{index:02}.py" for index in range(2 * run_mutation.BATCH))
+    for index, name in enumerate(lab.files):
+        (lab.head / name).write_text(TIMED.format(log=str(log), batch=index // run_mutation.BATCH))
+    committed(lab.head, "many")
+
+    def graded(name: str, lanes: int) -> tuple[list[str], list[set[str]], dict[str, dict[str, Any]]]:
+        monkeypatch.setattr(Laned, "lanes", lanes)
+        lab.bucket.bodies.clear()
+        log.unlink(missing_ok=True)
+        outcome, report = lab.grade(name)
+        assert outcome == PASSED
+        order = [set(record["durations"]) for record in report["stats"]]
+        return log.read_text().splitlines(), order, {path: content(body) for path, body in lab.bucket.bodies.items()}
+
+    turns, order, records = graded("in-turn", 1)
+    beside, same_order, same_records = graded("side-by-side", 2)
+
+    assert turns.index("in 1") > max(index for index, line in enumerate(turns) if line == "out 0")
+    assert beside.index("in 1") < max(index for index, line in enumerate(beside) if line == "out 0")
+    assert len(records) == len(lab.files)
+    assert (same_order, same_records) == (order, records)
 
 
 @pytest.mark.feature("lab-stats-shared-between-workers")
