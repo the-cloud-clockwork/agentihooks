@@ -1,0 +1,14 @@
+{
+  "id": "lab-newer-push-ends-mutation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3193",
+  "behaviour": "Once a newer push to dev waits, the CI lab ends the pending stats and mutant units of the live dev grade before it without a verdict, so that grade closes on its other units and the newest push starts on the next pass. Its static units, a unit a worker runs and a unit another live grade holds stay, and the units of the newest push stay.",
+  "seam": "scripts.ci_lab.merged_retirement.overtake through Scheduler.tick over its fakes: its actions, the pending units, the posted checks and the live grades",
+  "tests": [
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_ends_the_pending_mutation_units_before_it_and_is_graded_on_the_next_pass",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_waits_for_the_static_units_and_the_leased_mutation_unit_before_it",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_mutation_unit_another_live_grade_holds_outlives_a_newer_push_to_dev",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_the_mutation_units_of_the_newest_push_to_dev_stay",
+    "tests/swarm/test_lab_queue_check.py::test_the_newer_push_check_fails_once_the_mutation_units_stay_or_the_static_unit_goes"
+  ]
+}
