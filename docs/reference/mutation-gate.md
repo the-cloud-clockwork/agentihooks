@@ -1973,7 +1973,7 @@ Any difference in one of these grades the file again:
 
 | Part | What it holds |
 |---|---|
-| The file | Its path, its content and its changed lines |
+| The file | Its path, its content and its changed lines. `code_of` in `scripts/ci_mutation/kept.py` leaves blank lines, comments and the order of consecutive imports out of the content of this and every other Python file of the key, so a change of those alone does not grade the file again. Still counted: a comment with `pragma`, a line inside a string, an import beside another statement, and the order of imports that bind one name to different things or import `*`. When a changed line of the file is blank or a comment inside an expression, a simple statement or a `match`, the whole text of the file counts as it is |
 | Its tests | The selected entries, the content of their test files, of every module under `tests/` they import at any depth, and of their conftests |
 | The grading code | `runner`, `selection`, `report` and `identity` in `scripts/ci_mutation` and every module of this repository that loads with them |
 | The tools | The mutmut and Python versions, `pyproject.toml`, `uv.lock`, `.github/test-requirements.lock`, `.github/test-excludes.txt` and `.github/test-constraints.txt` |
