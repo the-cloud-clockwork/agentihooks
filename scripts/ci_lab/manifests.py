@@ -282,10 +282,11 @@ class Background:
 
     def _searched(self, slug: str, commits: Sequence[str], now: float) -> str:
         """Return the first of the commits whose own search answers: the first commit's while it is kept, else one that
-        still runs or started less than `fresh_s` ago; the first commit when none does."""
+        started less than `fresh_s` ago, so a search that never ends holds no newer commit for longer; the first
+        commit when none does."""
         for commit in commits:
-            started, future = self.fetches.get((slug, commit), (now, None))
-            if future is not None and (commit == commits[0] or not future.done() or now - started < self.fresh_s):
+            started, _ = self.fetches.get((slug, commit), (None, None))
+            if started is not None and (commit == commits[0] or now - started < self.fresh_s):
                 return commit
         return commits[0]
 
