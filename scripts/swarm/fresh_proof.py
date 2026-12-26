@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
@@ -177,6 +177,7 @@ from scripts.feature_checks import (
     page_keeps_lab,
     page_words,
     pages_from_home,
+    passing_receipt_kept,
     phases_told_together,
     plain_profile,
     plan_global_first,
@@ -248,6 +249,7 @@ from scripts.feature_checks import (
     worker_tools_copy,
     workflow_secret_names,
 )
+from scripts.inbox.record_step import Script, step
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     coverage_ruling_check,
@@ -263,6 +265,9 @@ from scripts.swarm import (
     records_default_check,
 )
 from scripts.swarm.store import ROOT, SwarmError
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
@@ -1396,6 +1401,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "page-keeps-lab": page_keeps_lab.kept,
     "ledger-page-state-once": page_words.said_once,
     "pages-published-at-home": pages_from_home.published,
+    "passing-receipt-kept": passing_receipt_kept.kept,
     "phases-told-together": phases_told_together.once,
     "plain-profile-on-demand": plain_profile.on_demand,
     "plan-own-document": fresh_checks.plan_own_document,
@@ -1740,14 +1746,28 @@ def _answer(check: str) -> dict[str, Any]:
         return {"passed": False, "cannot_tell": str(reason)}
 
 
-def _note_builds(redis: Any, held: dict[str, dict[str, Any]]) -> None:
-    """Keep, once per landing, the first running build a session start saw holding a pending fix. A login that may not
-    write it proves no fix either, so its build is left out."""
+def _unless_proven(redis: Any, name: str, key: str, entry: dict[str, Any], value: dict[str, Any]) -> bool:
+    """Whether value was written to the hash name, which it is unless the kept receipt passed for the landing and check
+    of the pending entry. The compare and the write are one step, so a pass written meanwhile is seen."""
+
+    def body(commands: "Commands") -> bool:
+        kept = _load(commands.hget(RECEIPTS, key))
+        if kept.get("passed") and all(kept.get(part) == entry.get(part) for part in ("pr_url", "check")):
+            return False
+        commands.hset(name, key, json.dumps(value))
+        return True
+
+    return step(redis, body, Script("", (RECEIPTS, name)))
+
+
+def _note_builds(redis: Any, held: dict[str, dict[str, Any]], pending: dict[str, str]) -> None:
+    """Keep, once per landing, the first running build a session start saw holding a pending fix, and none for a fix
+    proven meanwhile. A login that may not write it proves no fix either, so its build is left out."""
     noted = hash_pages.picked(redis, BUILDS, held)
     with contextlib.suppress(NotPermitted):
         for key, build in held.items():
             if _load(noted.get(key)).get("pr_url") != build["pr_url"]:
-                redis.hset(BUILDS, key, json.dumps(build))
+                _unless_proven(redis, BUILDS, key, _load(pending[key]), build)
 
 
 def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
@@ -1773,7 +1793,8 @@ def record(
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
     """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
-    running build that holds each one still pending."""
+    running build that holds each one still pending. An answer that is no pass leaves a receipt that passed meanwhile
+    for the same landing and check, and is not returned."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1804,13 +1825,15 @@ def record(
             **_answer(entry["check"]),
             "at": int(time.time() * 1000),
         }
-        redis.hset(RECEIPTS, key, json.dumps(receipt))
         if receipt["passed"]:
+            redis.hset(RECEIPTS, key, json.dumps(receipt))
             redis.hdel(PENDING, key)
             redis.hdel(BUILDS, key)
             del held[key]
+        elif not _unless_proven(redis, RECEIPTS, key, entry, receipt):
+            continue
         written.append(receipt)
-    _note_builds(redis, held)
+    _note_builds(redis, held, pending)
     return written
 
 
