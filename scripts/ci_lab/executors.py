@@ -44,7 +44,7 @@ from scripts.ci_lab import (
     worktrees,
 )
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
-from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
+from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak, tree_peak
 from scripts.ci_lab.shared_stats import CALL_SECONDS, Shared
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
@@ -252,9 +252,12 @@ def lockfile_digest(tree: Path) -> str:
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:
     """Write a unit's JSON report into a fresh folder under root, with the peak resident bytes its sandboxed runs on
-    this thread reached as peak_memory_bytes, and return its path."""
+    this thread reached as peak_memory_bytes and the most all their processes held at one time as
+    tree_peak_memory_bytes, and return its path."""
     path = Path(tempfile.mkdtemp(dir=root)) / "report.json"
-    path.write_text(json.dumps({**record, "peak_memory_bytes": take_peak()}))
+    together = tree_peak()
+    peaks = {"peak_memory_bytes": take_peak(), "tree_peak_memory_bytes": together}
+    path.write_text(json.dumps({**record, **peaks}))
     return path
 
 
