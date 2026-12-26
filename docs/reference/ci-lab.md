@@ -3648,18 +3648,19 @@ manifest and test fingerprints.
 The manifest comes from `scheduler.StoredManifests`: the packed manifest at
 `lab/manifests/<owner>--<name>/<commit>.json` (`objects.manifest_folder`) of the first commit on
 the first parent chain of the head's base that has one. Runners cannot reach the lab store, so the
-lab pulls each manifest itself: a commit among the newest `MANIFEST_DEPTH` (10) of that chain with
-none stored goes through `manifests.fetch`, which finds the commit's gate run of the Tests
-workflow, one that started on the commit or else one of the hundred newest gate runs whose title names it, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
+lab pulls each manifest itself. Unless the base has one stored, one search, `manifests.nearest`, covers every
+commit of the chain ahead of the nearest stored one: it lists the hundred newest gate runs of the Tests workflow and
+the hundred newest `dep-manifest-packed` artifacts, takes the nearest commit a dev run graded, the one its title names
+or else the one it started on, that kept a live artifact, and downloads that archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
 unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
 however many heads expand on it. A kept manifest holds each repeated number, file path and escape
 reason once; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
-one packed manifest take. A commit without such a run or artifact, an expired artifact, an archive
-GitHub answers is gone (410) and a manifest recorded for another commit fetch
-nothing; a refused
+one packed manifest take. An expired artifact, an archive GitHub answers is gone (410), an artifact of a fork or
+of another branch and a manifest recorded for another commit are passed over. With none nearer, or when GitHub refuses
+or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
 raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
@@ -3668,16 +3669,15 @@ head's waiting entry counts these fetches in a row, and the `UNANSWERED_FETCHES`
 head as `cannot expand <head>: 10 fetches in a row got no answer or a server error, the
 last: <error>` and posts its failed `lab-shadow/required` check run naming them, so a head GitHub
 keeps failing ends with a lab status. Any other refusal drops the head with its reason. The service
-runs each fetch off the scheduler pass through
-`manifests.Background`, at most `WORKERS` (4) at once: while a fetch runs the call raises
+runs each search off the scheduler pass through
+`manifests.Background`, one per base and at most `WORKERS` (4) at once: while a search runs the call raises
 `manifests.FetchPending`, and the scheduler puts the head back in its lane with its quiet window
 unchanged, so the next pass reads the finished fetch and a manifest request GitHub never answers
 holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the
 head's expansion up to the manifest, its git reads included; the mirror's `git fetch` of a missing
-sha still runs on the pass. A failed fetch answers once; one that found a manifest answers every
-call for `FRESH_S` (300 seconds) after the fetch started, and one that found none answers for
-`ABSENT_S` (3600 seconds), so a search that passes one commit per pass keeps its first answers until
-it has passed the last commit of its depth. The gate run's artifact is kept 7 days, so a commit older
+sha still runs on the pass. So a head waits for one search, however far back its manifest lies. A failed search answers
+once; one that found a manifest answers every call for `FRESH_S` (300 seconds) after the search started, and one that
+found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept 7 days, so a commit older
 than that is answered only from the store. A head that needs test units and finds none fails with
 `no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
 never folds green on an empty unit job.
@@ -3845,7 +3845,7 @@ of `feature-map.json`.
 
 | Symptom | Cause | Check |
 |---|---|---|
-| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none of its newest 10 commits has a fetchable `dep-manifest-packed` artifact from a gate run of the Tests workflow | `gh run list --workflow test.yml --branch dev --event workflow_dispatch --limit 10` lists those runs; an artifact older than 7 days has expired |
+| A merge group, promotion or backfill head gets no grade and the log reads `cannot expand <head>: no dependency manifest at or before <base>` | No commit on the base's first parent chain has a manifest stored, and none has a live `dep-manifest-packed` artifact among the hundred newest | `gh run list --workflow test.yml --branch dev --event workflow_dispatch --limit 10` lists those runs; an artifact older than 7 days has expired |
 | `cannot expand <head>: 0 is less than the minimum of 1`, or another `jsonschema` message | The grader revision's `delivery.yaml` breaks its schema | [Configure the entry limit](#configure-the-entry-limit); run `delivery.lab` in a checkout of `<base>` |
 | A merge group runs every batch | A clause of `interaction.full_reason` holds, or the entries' changes invalidate every test | Run the [clause check](#check-which-clause-a-merge-group-took). When it prints `None`, either the `cache` clause held, which the script does not evaluate, or an entry changes a global input `dep_manifest.global_input` names, such as `pyproject.toml`, `.github/test-requirements.lock`, `.test_durations` or a `.py` file outside `hooks/`, `scripts/` and `tests/`, or a `tests/` module whose name does not start with `test_`; `git diff --name-only <base> <head>` names the files. The `cache` clause holds when more than half the manifest's tests sit in batches whose key has no stored verdict, as on a new or emptied store |
 | A merge group's `unit` job holds no test units and passes | No entry changes a file a manifest test reads, as in a group of documentation changes, and no entry adds a test module the manifest does not list | `git diff --name-only <base> <head>`; the result is expected |
@@ -3874,12 +3874,8 @@ a held head costs the pass none of that work. The head is then graded on the mer
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
 start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
 
-That preparation finds its manifest with `manifests.Search`, not with the fetch of the newest
-`MANIFEST_DEPTH` commits: direct landings put the nearest manifest hundreds of commits behind a base. Unless the
-base itself has one stored, it lists the hundred newest `dep-manifest-packed` artifacts and the hundred
-newest gate runs, takes the nearest commit of the chain ahead of the nearest stored one that kept a live manifest,
-downloads that one and stores it. With none nearer, or when GitHub refuses, the nearest stored manifest is used.
-The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
+That preparation finds its manifest with the same search, described under [Test units](#test-units), through
+`manifests.Search`, which waits for it on the preparation's own thread. The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
 that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
 manifest is used, and the head goes without units only when none is stored.
 

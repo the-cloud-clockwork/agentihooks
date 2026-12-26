@@ -88,13 +88,14 @@ from scripts.ci_lab.grade_state import Flags, Plan, Slot, State
 from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
-from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, noted, packed, shared_values
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, located, noted, packed, shared_values
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
     FetchPending,
     FetchRefused,
     FetchUnanswered,
+    Nearest,
     Search,
     load,
     parsed,
@@ -241,11 +242,9 @@ REPOSITORY = "CI_LAB_REPOSITORY"
 REINDEX_ON_START = "CI_LAB_REINDEX_ON_START"
 REDIS_GRACE = "CI_LAB_REDIS_GRACE_S"
 GITHUB_APP_SETTINGS = ("GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "GITHUB_APP_PRIVATE_KEY")
-MANIFEST_DEPTH = 10
 
 Needs = Mapping[str, Mapping[str, Any]]
 Manifests = Callable[[str, Sequence[str]], dict[str, Any] | None]
-Fetch = Callable[[str, str], bytes | None]
 Verdicts = Callable[[str, str], Verdict | None]
 UNPACK = cast("Callable[[dict[str, Any]], dict[str, Any]]", dep_manifest.unpack)
 
@@ -1997,36 +1996,30 @@ def frame(
 
 @dataclass(frozen=True)
 class StoredManifests:
-    """Packed dependency manifests in the lab object store, one per dev commit under `objects.manifest_folder`; one of
-    the newest `MANIFEST_DEPTH` commits with none stored is fetched from its dev push Tests run, off the scheduler pass
-    unless another fetch is given, and stored once. The notes of the files test batches opened outside them sit under
+    """Packed dependency manifests in the lab object store, one per dev commit under `objects.manifest_folder`; one
+    nearer than the nearest stored is searched for once per first commit, off the scheduler pass unless another fetch
+    is given, and stored once. The notes of the files test batches opened outside them sit under
     its `outside/<commit>/` folder, by the manifest commit their grade keyed on. `bases` keeps the last used ones
     unpacked, so a manifest is parsed once, by its fetch or its first read."""
 
     objects: Objects
-    fetch: Fetch = field(default_factory=lambda: Background(Fetcher()))
+    fetch: Nearest = field(default_factory=lambda: Background(Fetcher().nearest))
     bases: Bases = field(default_factory=Bases)
-    search: Callable[[str, Sequence[str]], tuple[str, bytes] | None] = field(
-        default_factory=lambda: Search(Fetcher().nearest)
-    )
+    search: Nearest = field(default_factory=lambda: Search(Fetcher().nearest))
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
-        of its test records, or among the newest one fetched, which no note names yet; None when none has. Each
+        of its test records, or of a nearer one the search fetched, which no note names yet; None when none has. Each
         commit's manifest key is looked up on its own, so a read never lists the whole folder. The answer shares its
         records with the kept manifest, so callers only read it."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
-        for index, commit in enumerate(commits):
-            path = f"{folder}{commit}.json"
-            if self.objects.exists(path):
-                base = self.bases(slug, commit, partial(self._unpacked, path))
-                return noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
-            packed = self.fetch(slug, commit) if index < MANIFEST_DEPTH else None
-            if packed is not None:
-                self.objects.write_once(path, packed)
-                return {**self.bases(slug, commit, partial(self._unpacked, path, packed))}
-        return None
+        found = located(self.objects, self.fetch, slug, commits, holds=True)
+        if found is None:
+            return None
+        commit, file = found
+        base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
+        return {**base} if file is not None else noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
