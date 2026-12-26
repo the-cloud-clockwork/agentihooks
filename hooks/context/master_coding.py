@@ -69,11 +69,8 @@ CREDENTIALS = re.compile(
 TEMPLATES = (".example", ".sample", ".template", ".dist")
 PROTECTION_REFUSAL = (
     "BLOCKED: the master never changes rulesets or branch protection and never deletes a repository, "
-    "inside the hotfix window or out of it."
-)
-UNREAD_REFUSAL = (
-    "BLOCKED: this call changes something on GitHub, and its endpoint or number cannot be read in the command, so it may "
-    "change a ruleset or a branch protection or delete a repository. Write the whole address out in plain text."
+    "inside the hotfix window or out of it. A change on GitHub whose endpoint or number cannot be read in the command "
+    "counts as one: write the whole address out in plain text."
 )
 
 
@@ -338,6 +335,5 @@ def protection_refusal(payload: dict[str, Any]) -> str:
     command = str((payload.get("tool_input") or {}).get("command"))
     if not is_master(payload.get("session_id")):
         return ""
-    if PROTECTION.search(command) or _changes_protection(command, str(payload.get("cwd") or "")):
-        return PROTECTION_REFUSAL
-    return UNREAD_REFUSAL if unread_change(command) else ""
+    changes = PROTECTION.search(command) or _changes_protection(command, str(payload.get("cwd") or ""))
+    return PROTECTION_REFUSAL if changes or unread_change(command) else ""

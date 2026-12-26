@@ -764,8 +764,8 @@ def test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and
 ) -> None:
     with pytest.raises(hook_manager.BlockAction) as refused:
         judged(command)
-    assert str(refused.value) == master_coding.UNREAD_REFUSAL
-    assert "cannot be read" in master_coding.UNREAD_REFUSAL
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+    assert "whose endpoint or number cannot be read" in master_coding.PROTECTION_REFUSAL
 
 
 @pytest.mark.feature("github-rule-hidden-forms")
