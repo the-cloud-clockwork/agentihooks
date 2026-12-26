@@ -368,8 +368,11 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
 
 
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
+@pytest.mark.parametrize(
+    "cut", [True] * 20 + [pytest.param(False, marks=pytest.mark.xfail(strict=True, raises=AssertionError))]
+)
 def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
-    policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
+    policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch, cut: bool
 ) -> None:
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", "maintenance.auto")
@@ -388,7 +391,8 @@ def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_i
         subprocess.run(["git", "-C", str(store), "repack", "-adq"], check=True)
         (pack,) = _packs(store)
         pack.chmod(0o600)
-        pack.write_bytes(pack.read_bytes()[:-30])
+        if cut:
+            pack.write_bytes(pack.read_bytes()[:-30])
         return 0
 
     def new(found: Mapping[str, str]) -> int:
