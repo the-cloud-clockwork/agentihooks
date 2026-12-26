@@ -50,6 +50,7 @@ POOL_HOLDER = "pool_holder"
 POOL_SKIP = "pool_skip"
 ITEM_KEYS = ("item", "history", "entry")
 ENDING = "ending"
+CLOSED_NAMES = "closed-names"
 CLOSED_LIFE_S = DEFAULT_TTL_MS // 1000
 OPEN_LIFE_S = 10 * 365 * 86_400
 SWEEP_ROWS = 1000
@@ -370,6 +371,22 @@ class InboxStore:
         for kind in ITEM_KEYS:
             pipe.expire(self.key(kind, item_id), OPEN_LIFE_S, xx=True)
         pipe.zrem(self.key(ENDING), _ending(item_id, address))
+        pipe.zrem(self.key(CLOSED_NAMES), _ending(item_id, address))
+
+    def note_closed(self, pipe: Any, item_id: str, address: str) -> None:
+        """Note an item that closed, for the hub: only its login may remove the item's send name from the bus."""
+        pipe.zadd(self.key(CLOSED_NAMES), {_ending(item_id, address): now_ms()})
+
+    def closed_names(self, now: int, limit: int) -> list[tuple[str, str]]:
+        """The id and the address of at most limit noted items, the one that waits longest first."""
+        rows: list[str] = self.redis.zrangebyscore(self.key(CLOSED_NAMES), "-inf", now, start=0, num=limit)
+        return [(item_id, address) for item_id, _, address in (row.partition("\n") for row in rows)]
+
+    def drop_note(self, item_id: str, address: str) -> None:
+        self.redis.zrem(self.key(CLOSED_NAMES), _ending(item_id, address))
+
+    def put_off_note(self, item_id: str, address: str, until: int) -> None:
+        self.redis.zadd(self.key(CLOSED_NAMES), {_ending(item_id, address): until}, xx=True)
 
     def endings(self, addresses: list[str]) -> dict[str, float]:
         """The closed items of addresses in the ending index and when each ends."""
@@ -987,6 +1004,7 @@ class InboxStore:
         pipe.rpush(self.key("history", item.id), transition)
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
+            self.note_closed(pipe, moved.id, moved.address)
         pipe.execute()
         return moved
 
@@ -1606,6 +1624,7 @@ class InboxStore:
         )
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
+            self.note_closed(pipe, moved.id, moved.address)
 
 
 def _ending(item_id: str, address: str) -> str:
