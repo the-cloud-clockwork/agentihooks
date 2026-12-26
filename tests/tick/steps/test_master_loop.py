@@ -352,7 +352,13 @@ def test_a_pass_without_tools_returns_no_actions(store: RedisStore, monkeypatch:
 @pytest.mark.feature("master-loop-seat-inbox")
 @pytest.mark.parametrize(
     ("beat_at", "gone"),
-    [(START, [f"- {master_loop.NONE}"]), (START - 2 * join_report.HEARTBEAT_MS - 1, [f"- t2 {OWNED}, owner {HIVED}"])],
+    [
+        (START, []),
+        (
+            START - 2 * join_report.HEARTBEAT_MS - 1,
+            [f"5. {master_loop.SECTIONS[4]}:", f"- t2 {OWNED}, owner {HIVED}"],
+        ),
+    ],
 )
 def test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_without_snapshots(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, beat_at: int, gone: list[str]
@@ -365,4 +371,44 @@ def test_a_pass_reads_the_owner_hive_heartbeat_through_the_store_and_a_view_with
         store, START, monkeypatch, view=Namespace(), extra={"agents": [agent], "doc": {"tasks": [*DOC["tasks"], owned]}}
     )
     lines = items(store)[0].text.splitlines()
-    assert lines[lines.index(f"5. {master_loop.SECTIONS[4]}:") + 1 :] == gone
+    assert lines[2:] == [f"2. {master_loop.SECTIONS[1]}:", "- t1 pr, owner engineer@one", *gone]
+
+
+def told_lines(store: RedisStore) -> list[list[str]]:
+    return [item.text.splitlines()[1:] for item in items(store)]
+
+
+@pytest.mark.feature("master-loop-duties-short")
+def test_the_next_window_names_a_new_task_and_counts_the_unchanged_one(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    view = Namespace(snapshots={})
+    second = {"id": "t2", "lane": "eng", "state": "open", "rank": "urgent"}
+    run(store, START, monkeypatch, view=view)
+    run(store, START + WINDOW, monkeypatch, view=view, extra={"doc": {"tasks": [*DOC["tasks"], second]}})
+    head, urgent = "New or changed since the last message:", f"2. {master_loop.SECTIONS[1]}:"
+    counted = ["Unchanged since the last message, or only counted:", f"- {master_loop.SECTIONS[1]}: 1"]
+    assert told_lines(store) == [
+        [head, urgent, "- t1 pr, owner engineer@one"],
+        [head, urgent, "- t2 open, owner none", *counted],
+    ]
+
+
+@pytest.mark.feature("master-loop-duties-short")
+def test_a_task_first_seen_while_a_lost_answer_is_retried_is_named_in_the_next_window(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = InboxStore.send
+
+    def lost(self: InboxStore, *args: Any, **fields: Any) -> Any:
+        send(self, *args, **fields)
+        raise TimeoutError("tool deadline expired")
+
+    later = {"doc": {"tasks": [*DOC["tasks"], {"id": "t2", "lane": "eng", "state": "open", "rank": "urgent"}]}}
+    monkeypatch.setattr(InboxStore, "send", lost)
+    run(store, START, monkeypatch)
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, START + 2 * MINUTE, monkeypatch, extra=later)
+    assert ["- t2 open, owner none" in lines for lines in told_lines(store)] == [False]
+    run(store, START + 2 * MINUTE + WINDOW, monkeypatch, extra=later)
+    assert ["- t2 open, owner none" in lines for lines in told_lines(store)] == [False, True]
