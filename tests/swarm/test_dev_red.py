@@ -91,6 +91,7 @@ def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_is_not_
     def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
         if "/jobs?" not in argv[2]:
             return subprocess.CompletedProcess(argv, 0, json.dumps({"id": 41, "conclusion": "failure"}), "")
+        assert argv[2].endswith("/runs/41/jobs?per_page=50")
         query = argv[argv.index("--jq") + 1]
         given = json.dumps({"jobs": jobs})
         answer = subprocess.run(["jq", "-r", query], input=given, capture_output=True, text=True, check=True)

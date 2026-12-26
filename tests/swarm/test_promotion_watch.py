@@ -143,7 +143,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
             assert argv == [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -232,7 +232,7 @@ def test_jobs_reads_every_job_of_the_run():
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -281,7 +281,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             [
                 "gh",
                 "api",
-                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=100",
+                "repos/{owner}/{repo}/actions/runs/900/jobs?per_page=50",
                 "--paginate",
                 "--jq",
                 JOBS_JQ,
@@ -376,7 +376,7 @@ def test_an_older_red_run_files_nothing_for_checks_a_newer_run_containing_its_he
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     compare = f"repos/{{owner}}/{{repo}}/compare/{SHA}...{NEWER['head_sha']}"
     assert (["gh", "api", compare, "--jq", "{status} | @json"], kwargs) in calls
-    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=100"
+    jobs = "repos/{owner}/{repo}/actions/runs/902/jobs?per_page=50"
     assert (["gh", "api", jobs, "--paginate", "--jq", JOBS_JQ, "--include"], kwargs) in calls
     assert ledger.added == []
     assert ledger.raised == []
@@ -2136,7 +2136,7 @@ def test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_
     ledger: Any = Ledger()
     assert refresh(store, ledger, lanes(runs, jobs, calls)) == []
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/970/jobs?per_page=50"
     ]
     assert ledger.added == [] and ledger.raised == []
 
@@ -2149,7 +2149,7 @@ def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) 
     refresh(store, Ledger(), lanes(runs, {980: []}, calls))
     refresh(store, Ledger(), lanes(runs, {980: []}, calls), NOW + UNTAKEN_CHECK_MS)
     assert [endpoint for endpoint in calls if "/jobs" in endpoint] == [
-        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=100"
+        "repos/{owner}/{repo}/actions/runs/980/jobs?per_page=50"
     ]
     assert calls.count(UNTAKEN_RUNS) == 2
 
@@ -2215,7 +2215,7 @@ def test_the_untaken_pass_reads_through_the_swarm_origin_prunes_stale_marks_and_
     ledger: Any = Ledger()
     config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
     promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, run)
-    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=100"
+    jobs_url = "repos/{owner}/{repo}/actions/runs/995/jobs?per_page=50"
     assert [
         (argv[2], "--paginate" in argv, argv[argv.index("--jq") + 1], kwargs.get("env", {}).get("GH_REPO"))
         for argv, kwargs in seen
