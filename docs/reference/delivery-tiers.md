@@ -140,7 +140,7 @@ Tests puts every gate run CI starts in the single `promotion-dev` concurrency gr
 `queue: single` and `cancel-in-progress: false`; a run started by hand gets a
 group of its own and is refused by `admission`. A running run always finishes;
 a newer gate run replaces only what waits, and `Start the gate` starts
-none for a commit older than one a proven gate already holds. A rerun of a gate uses `queue: max`, so it waits beside the waiting gate and replaces nothing. A red run holds
+none for a commit older than one a proven gate already holds. A rerun of a gate CI started uses `queue: max`, so it waits beside the waiting gate and replaces nothing. A red run holds
 only what waits behind it. The
 promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
