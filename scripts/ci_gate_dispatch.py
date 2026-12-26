@@ -14,6 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import quote
 
@@ -170,9 +171,28 @@ def start(repository: str, head: str) -> str:
     return f"Started the gate on {head} for everything since {base}"
 
 
+def graded_all(repository: str, run: dict[str, Any]) -> bool:
+    """Whether a finished mutation run graded every file it planned, read from its merged report, or from the report
+    of its only shard when that ran in the plan job. A cut run and one without a readable report did not."""
+    if run["conclusion"] in ("success", "cancelled"):
+        return run["conclusion"] == "success"
+    for name in ("mutation-report", "mutation-report-0"):
+        with TemporaryDirectory() as folder:
+            source = ("--repo", repository, "--name", name, "--dir", folder)
+            try:
+                _run("gh", "run", "download", str(run["id"]), *source)
+                report = json.loads((Path(folder) / "report.json").read_text())
+                if name == "mutation-report" or report["shard"]["total"] == 1:
+                    return not report["not_mutated"]
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                print(f"{name} of run {run['id']} cannot be read: {type(error).__name__}", file=sys.stderr)
+    return False
+
+
 def start_mutation(repository: str, base: str, head: str) -> str:
     """Start the mutation run of a gate beside it, unless one is unfinished. The next run also takes the commits no
-    run covered: it starts from the last run's head when that is older than the gate's base."""
+    run covered: it starts from the last run's head, or from its base when it did not grade every file it planned,
+    when that is older than the gate's base."""
     query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
     listed = _api(f"repos/{repository}/actions/workflows/{PROOFS}/runs?{query}")["workflow_runs"]
     runs = [(run, named) for run in listed if (named := MUTATED.fullmatch(run["display_title"]))]
@@ -183,7 +203,7 @@ def start_mutation(repository: str, base: str, head: str) -> str:
         run, named = runs[0]
         if named[1] == head and run["conclusion"] != "cancelled":
             return f"The mutation run of {head} is already finished"
-        covered = named[2] if run["conclusion"] == "cancelled" else named[1]
+        covered = named[1] if graded_all(repository, run) else named[2]
         base = covered if contains(base, covered) else base
     _run(
         "gh",
