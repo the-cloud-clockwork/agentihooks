@@ -111,7 +111,7 @@ def test_the_child_launches_with_the_force_and_in_the_deployment_its_dispatch_re
     assert child.deployment_for.call_count == (0 if forced else 1)
     launched = asking.inline.call_args
     assert launched.args == ("sw", config, asking.store, child.fenced, 5)
-    assert launched.kwargs == ({"forced": True} if forced else {})
+    assert launched.kwargs == {"forced": forced}
 
 
 @pytest.mark.feature("forced-master-launch-detached")

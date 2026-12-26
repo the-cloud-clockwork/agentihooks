@@ -592,8 +592,7 @@ def _coordinated_drop(slug: str, tools: Any) -> Callable[[str], Any]:
 def _respawn_front(
     slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, drop: Callable[[str], Any], forced: bool = False
 ) -> Any:
-    """Drop the front door's gone lead masters, then adopt a live one or launch the next; a forced launch goes to the
-    detached child, so it outlives the pass or command that asked for it."""
+    """Drop the front door's gone lead masters, then adopt a live one or launch the next."""
     from scripts.swarm import master_tick_launch
 
     live, actions = runtime.live_names(), []

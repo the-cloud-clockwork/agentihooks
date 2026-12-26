@@ -85,7 +85,6 @@ def run(store: Any, slug: str, token: str) -> list[str]:
     if not reservation or json.loads(reservation)["token"] != token:
         return []
     asked: dict[str, Any] = json.loads(reservation)
-    force: dict[str, bool] = {"forced": True} if asked.get("forced") else {}
     actions: list[str] = []
     try:
         held = lease.current(store, slug)
@@ -101,7 +100,8 @@ def run(store: Any, slug: str, token: str) -> list[str]:
                 asked.get("deployment") or controller.deployment_for(config, os.environ),
             )
             with lease.held_pass(store, slug, held):
-                actions = tick._master(slug, config, store, runtime, lease.now_ms(store), **force)  # pyright: ignore[reportPrivateUsage]
+                forced = bool(asked.get("forced"))
+                actions = tick._master(slug, config, store, runtime, lease.now_ms(store), forced=forced)  # pyright: ignore[reportPrivateUsage]
         return actions
     except Exception as exc:
         actions = [f"master launch failed: {exc}"]
