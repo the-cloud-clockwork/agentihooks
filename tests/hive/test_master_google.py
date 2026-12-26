@@ -425,6 +425,33 @@ def test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session(err
     assert opener.call_count == 2
 
 
+@pytest.mark.feature("master-google-accept-survives-errors")
+def test_a_failed_accept_is_reported_and_the_next_caller_is_answered_until_the_server_closes(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    caller = object()
+    failures = [OSError(24, "Too many open files"), (caller, None), OSError(9, "Bad file descriptor")]
+    server = Mock(accept=Mock(side_effect=failures), fileno=Mock(side_effect=[3, -1]))
+    answered = threading.Event()
+    calls: list[tuple[object, int]] = []
+    pauses: list[float] = []
+
+    def answer(conn: object, session: int) -> None:
+        calls.append((conn, session))
+        answered.set()
+
+    holder = master_google.Holder()
+    monkeypatch.setattr(holder, "answer", answer)
+    monkeypatch.setattr("time.sleep", pauses.append)
+    holder.serve(server, 7)
+    assert answered.wait(WAIT_S)
+    assert calls == [(caller, 7)]
+    assert pauses == [master_google.ACCEPT_RETRY_S]
+    printed = capfd.readouterr().err
+    assert printed.count("the Google sign in holder failed to take a caller") == 1
+    assert "Too many open files" in printed
+
+
 @pytest.mark.feature("master-google-launch")
 def test_a_token_that_ended_reads_nothing_more(start: Start, world: tuple[World, str]) -> None:
     world[0].accepting = False

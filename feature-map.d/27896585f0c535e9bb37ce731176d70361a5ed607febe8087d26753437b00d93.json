@@ -1,0 +1,13 @@
+{
+  "id": "mcp-watcher-survives-errors",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3148",
+  "rules": [
+    "endless-loop-catches-nothing"
+  ],
+  "behaviour": "The content watcher of the MCP serving process logs an error of its wait or of a reload with its traceback and keeps reloading changed documents, and a cancellation still ends it.",
+  "seam": "scripts.mcp_serving.watch._watch",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_a_failed_round_is_logged_and_the_next_round_still_reloads"
+  ]
+}

@@ -413,6 +413,47 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
     assert _watchers() == 0
 
 
+@pytest.mark.feature("mcp-watcher-survives-errors")
+@pytest.mark.parametrize(
+    ("failing", "expected"),
+    [
+        ("wait", ["wait", "pause 15.0", "refresh", "wait", "refresh", "wait"]),
+        ("refresh", ["wait", "refresh", "wait", "refresh", "wait"]),
+    ],
+)
+async def test_a_failed_round_is_logged_and_the_next_round_still_reloads(
+    failing: str, expected: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from scripts.mcp_serving import watch
+
+    steps: list[str] = []
+
+    def step(name: str) -> None:
+        steps.append(name)
+        if name == failing and steps.count(name) == 1:
+            raise ModuleNotFoundError(f"late import in {name}")
+
+    async def wait(_delay: float) -> None:
+        step("wait")
+        if steps.count("wait") > 2:
+            raise asyncio.CancelledError
+
+    async def refresh(_mcp: object) -> bool:
+        step("refresh")
+        return False
+
+    async def pause(delay: float) -> None:
+        steps.append(f"pause {delay}")
+
+    monkeypatch.setattr(watch, "scheduled_wait", wait)
+    monkeypatch.setattr(watch, "refresh", refresh)
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    with pytest.raises(asyncio.CancelledError):
+        await watch._watch(_server())
+    assert steps == expected
+    assert f"ModuleNotFoundError: late import in {failing}" in caplog.text
+
+
 @pytest.mark.feature("mcp-disclosure-reload")
 def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_path: Path) -> None:
     from hooks.mcp._library import Library
