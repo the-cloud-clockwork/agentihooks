@@ -6,7 +6,7 @@ from typing import Any
 from scripts.doctor import priming
 from scripts.inbox import note_age, warrant
 from scripts.inbox.seats import MATURITIES
-from scripts.swarm import expert_launch, naming
+from scripts.swarm import expert_launch, lane_lines, naming
 from scripts.swarm.store import ASSIST, DELEGATE, DISPATCH, FULL, MANUAL, MASTER, SLAVE
 from scripts.swarm_ledger import ledger_close, ledger_kinds, plan_read
 from scripts.swarm_v2 import masters
@@ -139,6 +139,7 @@ def build_master(slug: str, repo: str, name: str, task: dict[str, Any], autonomy
     lines += [
         *priming_lines(task),
         *operator_lines(slug),
+        *lane_lines.titled(lane_lines.NOW, task.get(lane_lines.OPEN, [])),
         *summary,
         "",
         f"Never run {ledger_read(slug)}: it downloads the whole ledger and slows every write for the swarm. Read "
@@ -441,6 +442,8 @@ def build(
     ]
     if task.get("description"):
         lines.append(task["description"])
+    if task.get(lane_lines.WORK):
+        lines.append(task[lane_lines.WORK])
     if task.get("plan_lines"):
         lines.append(plan_read.pointer(task))
     lines += contract_lines(task.get("contract") or {})
@@ -539,11 +542,12 @@ def carried(task: dict[str, Any]) -> dict[str, Any]:
 
 def handoff_lines(task: dict[str, Any]) -> list[str]:
     envelope: dict[str, Any] | None = task.get("handoff_envelope")
-    metadata = {key: value for key, value in (envelope or {}).items() if key != "orders"}
+    metadata = {key: value for key, value in (envelope or {}).items() if key not in ("orders", lane_lines.OPEN)}
     return [
         "Handoff runtime envelope:",
         json.dumps(metadata, indent=2) if envelope else "Missing runtime envelope.",
         *order_lines(envelope or {}),
+        *lane_lines.titled(lane_lines.AT_HANDOFF, (envelope or {}).get(lane_lines.OPEN, [])),
     ]
 
 
