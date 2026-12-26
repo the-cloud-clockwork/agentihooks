@@ -3064,18 +3064,19 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   paged listings, 100 open pull requests a page, each followed through its `next` links and
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
-  two pages moves a later one out of a single reading. `Scheduler._retire_heads` then forgets
+  two pages moves a later one out of a single reading. After them it reads the head of every branch
+  once, from one `git ls-remote` of the branches: git answers them all at one time, and the heads of
+  closed pull requests are not among them. `Scheduler._retire_heads` then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
-  no open pull request head or plant head of <repo>, dropped <n> pending units`, and each listed
+  no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
   repository one line counting the heads listed, its live pull request grades, the grades retired
   and the pending units dropped. When GitHub refuses a page, a listing is longer than 50 pages,
-  a `next` link leaves the GitHub API, five readings never agree, the App token is refused or a
-  row cannot be read, the listing raises an `OSError`: the pass
+  a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a
+  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the pass
   retires nothing of that repository and prints `cannot list the wanted heads of <repo>`; later
-  passes do not list again. A head pushed with a signed notice before its pull request exists is
-  in neither listing, so a restart retires its grade and the pull request's `opened` delivery
-  grades it again.
+  passes do not list again. A head pushed with a signed notice and no pull request keeps its grade
+  through a restart while a branch still names it.
 
 Known limits: a rerequested check run and a signed notice name no lane, so such a head still has
 its own lane, its sha, until its pull request delivers it, but a grade on a resolved merge

@@ -100,7 +100,7 @@ def test_the_first_pass_cancels_the_open_checks_of_a_head_nothing_wants(lab: Cal
     again = _restarted(run)
     again.tick(1100)
     assert _cancelled(again, posts) == [(HEAD_A, "types"), (HEAD_A, scheduler.REQUIRED)]
-    assert f"no open pull request head or plant head of {REPO}" in again.lab.poster.posts[-1][4].summary
+    assert f"no branch head or open pull request head of {REPO}" in again.lab.poster.posts[-1][4].summary
 
 
 @pytest.mark.feature("lab-retired-grade-ends-its-checks")

@@ -6,6 +6,7 @@
   "seam": "scripts.ci_lab.scheduler.Scheduler.tick on the first pass with the wanted port scripts.ci_lab.scheduler.build wires, over a git repository and a fake GitHub",
   "tests": [
     "tests/ci_lab/test_scheduler_start_branches.py::test_a_start_keeps_the_grade_of_a_live_branch_and_ends_the_grade_of_a_gone_one",
-    "tests/ci_lab/test_scheduler_start_branches.py::test_a_start_whose_branches_git_cannot_list_ends_no_grade_and_says_so"
+    "tests/ci_lab/test_scheduler_start_branches.py::test_a_start_whose_branches_git_cannot_list_ends_no_grade_and_says_so",
+    "tests/swarm/test_lab_queue_check.py::test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_stays"
   ]
 }

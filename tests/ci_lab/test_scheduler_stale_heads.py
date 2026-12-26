@@ -140,7 +140,7 @@ def _opened(run: Run, head: str) -> None:
 
 def _retired(run: str, head: str, dropped: int, repo: str = REPO) -> str:
     return (
-        f"retired {run}: {head} is no open pull request head or plant head of {repo}, dropped {dropped} pending units"
+        f"retired {run}: {head} is no branch head or open pull request head of {repo}, dropped {dropped} pending units"
     )
 
 
