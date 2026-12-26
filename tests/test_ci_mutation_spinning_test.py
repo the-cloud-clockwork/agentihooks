@@ -173,6 +173,26 @@ def test_the_watch_reads_no_process_that_is_not_its_child() -> None:
 
 
 @pytest.mark.feature("mutation-spinning-test-ended")
+def test_a_mutant_that_ended_before_the_signal_is_not_signalled_by_its_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    child = subprocess.Popen([sys.executable, "-I", "-c", "input()"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    sent: list[int] = []
+
+    def used(_pid: int) -> float:
+        child.communicate(timeout=60)
+        return 1.0
+
+    def kill(pid: int, _number: int) -> None:
+        sent.append(pid)
+
+    monkeypatch.setattr(timeouts, "used_seconds", used)
+    monkeypatch.setattr(timeouts.os, "kill", kill)
+    watch = timeouts.SpinWatch(SimpleNamespace())
+    timeouts.RUNNING.pack_into(watch.page, 0, 0.5, 0)
+    watch.end_when_spinning(child.pid, watch.page)
+    assert (sent, child.returncode) == ([], 1)
+
+
+@pytest.mark.feature("mutation-spinning-test-ended")
 @pytest.mark.parametrize("under_test,watched", [("stats", False), ("", False), ("scripts.a.x_f__mutmut_1", True)])
 def test_only_the_tests_of_a_mutant_are_watched(
     monkeypatch: pytest.MonkeyPatch, under_test: str, watched: bool

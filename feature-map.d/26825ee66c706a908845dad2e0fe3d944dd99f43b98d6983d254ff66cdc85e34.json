@@ -12,6 +12,7 @@
     "tests/test_ci_mutation_spinning_test.py::test_a_hang_the_retry_would_meet_again_is_not_run_twice",
     "tests/test_ci_mutation_spinning_test.py::test_the_retry_is_limited_by_the_tests_it_still_runs",
     "tests/test_ci_mutation_spinning_test.py::test_the_watch_reads_no_process_that_is_not_its_child",
+    "tests/test_ci_mutation_spinning_test.py::test_a_mutant_that_ended_before_the_signal_is_not_signalled_by_its_number",
     "tests/test_ci_mutation_spinning_test.py::test_only_the_tests_of_a_mutant_are_watched",
     "tests/swarm/test_mutation_hang_limit_check.py::test_the_hang_check_fails_once_a_limit_moves",
     "tests/swarm/test_mutation_hang_limit_check.py::test_the_hang_check_fails_once_the_watch_ends_no_mutant",

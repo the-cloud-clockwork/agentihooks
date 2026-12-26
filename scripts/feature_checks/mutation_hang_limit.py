@@ -59,7 +59,8 @@ def _ended_at(test: str, *readings: float) -> float | None:
 
     found.used_seconds = used
     found.time = SimpleNamespace(sleep=_nothing)
-    found.os = SimpleNamespace(times=lambda: (0.0,) * 5, kill=end)
+    found.os = SimpleNamespace(times=lambda: (0.0,) * 5, pidfd_open=int, close=_nothing)
+    found.signal = SimpleNamespace(SIGXCPU=signal.SIGXCPU, pidfd_send_signal=end)
     watch = found.SpinWatch(_engine())
     watch.note(test)
     watch.end_when_spinning(1, watch.page)
