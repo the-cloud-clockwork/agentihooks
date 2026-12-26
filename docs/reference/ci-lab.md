@@ -6384,7 +6384,9 @@ Python, still resolves its real prefix through the interpreter link and runs as 
 `venvs.grade` then takes the venv's own `hooks`, `scripts` and `profiles` out of the view and adds an
 import finder, loaded by a `.pth` file, that looks them up in the graded tree after the import path,
 as the editable install on GitHub Actions does. So a child process in another folder, or in a partial
-copy of the project, imports the graded code and never the copy the worker image was built with. A static
+copy of the project, imports the graded code and never the copy the worker image was built with. The finder answers
+`hooks`, `scripts`, `profiles` and what lies directly under them, the names the editable install's own finder answers, so
+a module missing from a nested package of a partial copy stays missing. A static
 unit runs on such a view too, `venv` in the unit's own folder, which `venvs.graded` makes for the tree the unit grades and
 removes when its gate ends, so a type checker that reads the view's `site-packages` finds no installed copy of
 the project. Mutation units run on the shared venv unchanged. A write that opens an existing file, or creates
