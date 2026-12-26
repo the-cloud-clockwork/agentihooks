@@ -170,6 +170,8 @@ def _ungraded(root: Path) -> None:
         f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof=type-gate",
     )
     named = "\n".join(touching[:REASON_LINES])
+    if more := len(touching[REASON_LINES:]):
+        named += f"\nand {more} more"
     raise SwarmError(
         f"dev gained Python that touches this landing and no type proof of the rebased tree is green, nothing was "
         f"pushed:\n{named}\nBefore you land this tree again, {following}"
