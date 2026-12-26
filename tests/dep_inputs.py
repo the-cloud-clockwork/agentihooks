@@ -623,21 +623,30 @@ class DepInputs:
 
     def helpers(self, path: str) -> set[str]:
         """The files under tests that a module's imports and plugins name. Each name is also looked for on disk, from
-        the root and beside the module, since a module can leave sys.modules while its importer keeps it."""
-        found = self.module_imports(path)[0]
-        asked = self.named.get(path, set())
-        cached = self.placed.get(path)
-        if cached is None or cached[0] != len(asked):
-            names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
-            places = {folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")}
-            cached = len(asked), {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
-            cached = len(asked), {file for file in cached[1] if file.startswith(TESTS) and self.file(self.root + file)}
-            self.placed[path] = cached
+        the root and beside the module, since a module can leave sys.modules while its importer keeps it. A source that
+        does not parse loads none."""
+        try:
+            found = self.module_imports(path)[0]
+            asked = self.named.get(path, set())
+            cached = self.placed.get(path)
+            if cached is None or cached[0] != len(asked):
+                names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
+                cached = self.placed[path] = len(asked), self.placed_files(path, names)
+        except (OSError, SyntaxError, ValueError):
+            return set()
         return cached[1] | {name for name in found if name.startswith(TESTS) and self.file(self.root + name)}
+
+    def placed_files(self, path: str, names: set[str]) -> set[str]:
+        """The files under tests that hold a module of one of the names, from the root or beside the path."""
+        places = {folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")}
+        files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
+        return {file for file in files if file.startswith(TESTS) and self.file(self.root + file)}
 
     def loads(self, path: str) -> list[str]:
         """The files under tests that a test module loads: itself, its conftests and packages, the plugins of the
         command line and every one these reach."""
+        if not path.startswith(TESTS):
+            return []
         followed = len(sys.modules), next(reversed(sys.modules), None), sum(map(len, self.named.values()))
         cached = self.loaded.get(path)
         if cached and cached[0] == followed:

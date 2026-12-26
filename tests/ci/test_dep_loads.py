@@ -95,6 +95,16 @@ def test_a_helper_beside_a_test_module_without_a_package_is_named(tmp_path: Path
 
 
 @pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_helper_that_does_not_parse_is_named_and_does_not_end_the_session(tmp_path: Path) -> None:
+    script = (
+        "import pytest\ndef test_one():\n    with pytest.raises(SyntaxError):\n        from tests import broken\n"
+        "        broken.VALUE\n"
+    )
+    files = {**PACKAGE, "tests/broken.py": "pytest_plugins = (\n", "tests/test_a.py": script}
+    assert loads(tmp_path, files) == {"tests/test_a.py": {"tests/__init__.py", "tests/broken.py", "tests/test_a.py"}}
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
 def test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module(tmp_path: Path) -> None:
     files = {
         **PACKAGE,

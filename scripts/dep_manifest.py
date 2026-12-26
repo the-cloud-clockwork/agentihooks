@@ -256,10 +256,10 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     index = {name: number for number, name in enumerate(units)}
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
-    held: dict[str, set[str] | None] = {}
+    loads: dict[str, set[str] | None] = {}
     for part in parts:
         for module in set(map(_module, part["tests"])):
-            _load(held, module, part.get("loaded", {}).get(module))
+            _load(loads, module, part.get("loaded", {}).get(module))
         numbers = [index[name] for name in part["units"]]
         for test, found in part["tests"].items():
             moved: dict[str, Any] = {**found, "units": [numbers[unit] for unit in found["units"]]}
@@ -274,7 +274,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "environment": environment,
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
-        "loaded": _loaded(held),
+        "loaded": _loaded(loads),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -541,37 +541,19 @@ def _module(test: str) -> str:
     return test.split("::", 1)[0]
 
 
-def _unrecorded(manifest: dict[str, Any]) -> set[str]:
-    """Return the tests of each module without a whole record, such as one whose tests a gate reused: it kept their
-    coverage but no report of what they read. A manifest from before the loaded map tells none."""
-    loaded: dict[str, list[str] | None] | None = manifest.get("loaded")
-    return set() if loaded is None else {test for test in manifest["tests"] if loaded.get(_module(test)) is None}
-
-
-def _loaders(manifest: dict[str, Any], path: str, new: bool) -> set[str]:
-    """Return the tests a changed helper reruns: those of each module that loaded it, or a file of its name when it is
-    new and can shadow that one, and those of each module without a whole record."""
-    loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
-    name = path.rsplit("/", 1)[-1]
-
-    def reruns(module: str) -> bool:
-        held = loaded.get(module)
-        return held is None or path in held or new and any(file.rsplit("/", 1)[-1] == name for file in held)
-
-    modules = {module for module in set(map(_module, manifest["tests"])) if reruns(module)}
-    return {test for test in manifest["tests"] if _module(test) in modules}
-
-
-def _changed_test_file(manifest: dict[str, Any], path: str, new: bool) -> set[str]:
-    """Return the tests a changed Python file under tests reruns."""
+def _rerun_modules(loaded: dict[str, list[str] | None], modules: set[str], path: str, new: bool) -> set[str]:
+    """Return the test modules a changed Python file under tests reruns: those that loaded it and, for a helper, those
+    without a whole record and those that loaded a file of its name, which a new one can shadow."""
     name = path.rsplit("/", 1)[-1]
     if name.startswith("test_"):
-        loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
-        modules = {path} | {module for module, held in loaded.items() if held is not None and path in held}
-        return {test for test in manifest["tests"] if _module(test) in modules}
+        return {path} | {module for module in modules if path in (loaded.get(module) or ())}
     if name == "conftest.py" or path in RECORDERS or new and name.removesuffix(".py") in sys.stdlib_module_names:
-        return set(manifest["tests"])
-    return _loaders(manifest, path, new)
+        return modules
+
+    def reruns(held: list[str] | None) -> bool:
+        return held is None or path in held or new and any(file.rsplit("/", 1)[-1] == name for file in held)
+
+    return {module for module in modules if reruns(loaded.get(module))}
 
 
 def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
@@ -581,7 +563,11 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
         if global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
     units = affected_units(manifest["units"], changed)
-    hit = _unrecorded(manifest)
+    hit: set[str] = set()
+    loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
+    modules = {_module(test) for test in tests}
+    # A test the gate reused left its coverage in the record but no report of what it read.
+    rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
     source_changed = False
     for path, old, new in changed:
         hit.update(test for test, found in tests.items() if path in found["files"] or path in found.get("outside", ()))
@@ -591,15 +577,14 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
                 continue
         if path.startswith("tests/") and path.endswith(".py"):
             source_changed = True
-            hit |= _changed_test_file(manifest, path, old is None)
+            rerun |= _rerun_modules(loaded, modules, path, old is None)
             continue
         if path.startswith((".github/", *EXAMPLES)):
-            modules = _reader_modules(tests, path, old is None or new is None)
-            hit.update(test for test in tests if test.split("::", 1)[0] in modules)
+            rerun |= _reader_modules(tests, path, old is None or new is None)
         if path.startswith(("tests/", ".github/", *EXAMPLES)):
             source_changed = True
     for test, found in tests.items():
-        if (source_changed and found["escapes"]) or units.intersection(found["units"]):
+        if (source_changed and found["escapes"]) or _module(test) in rerun or units.intersection(found["units"]):
             hit.add(test)
     return hit, None
 

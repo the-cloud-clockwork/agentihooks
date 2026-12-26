@@ -15,6 +15,7 @@
     "tests/ci/test_dep_loads.py::test_a_test_module_names_the_helper_it_loads_and_no_other",
     "tests/ci/test_dep_loads.py::test_a_helper_reached_through_a_helper_or_a_conftest_is_named",
     "tests/ci/test_dep_loads.py::test_a_helper_beside_a_test_module_without_a_package_is_named",
-    "tests/ci/test_dep_loads.py::test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module"
+    "tests/ci/test_dep_loads.py::test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module",
+    "tests/ci/test_dep_loads.py::test_a_helper_that_does_not_parse_is_named_and_does_not_end_the_session"
   ]
 }
