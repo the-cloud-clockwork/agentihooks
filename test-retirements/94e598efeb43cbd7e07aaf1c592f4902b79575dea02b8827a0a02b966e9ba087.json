@@ -1,0 +1,6 @@
+{
+  "tests/test_codeowners.py::test_gate_path_has_a_code_owner[scripts/ci_changelog_fragments.py]": {
+    "reader": "Standards reader",
+    "reason": "No workflow runs this module any more, so the list of workflow modules holds no such case; the owners file still covers its path."
+  }
+}

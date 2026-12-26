@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pr_admission.py::test_selection_fails_when_its_ruff_differs_from_the_pinned_lint_version": {
+    "reader": "Standards reader",
+    "reason": "The Tests workflow starts on no pull request, so the head removes the steps only a pull request could start, and this case held one of them."
+  }
+}

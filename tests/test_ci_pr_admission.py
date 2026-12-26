@@ -21,6 +21,7 @@ def test_both_unit_routes_wait_for_the_checked_selection(jobs: dict[str, Any]) -
         assert "needs.select.outputs.scope" in jobs[name]["if"]
     assert "github.event_name != 'pull_request'" in jobs["split"]["if"]
     assert jobs["select"]["needs"] == ["reuse", "admission", "queue-order"]
+    assert jobs["select"]["permissions"] == {"actions": "read", "contents": "read"}
     selected = jobs["unit-selected"]
     assert selected["needs"] == ["select", "lab-authority"]
     assert "needs.select.result == 'success'" in selected["if"]
