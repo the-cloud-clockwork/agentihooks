@@ -20,7 +20,8 @@ def _view(tasks: list[dict[str, Any]]) -> "readiness.Snapshot":
 
     doc: dict[str, Any] = {"tasks": tasks, "phases": [{"id": "p1", "depends_on": []}]}
     rows = {task["id"]: task for task in tasks}
-    return readiness.Snapshot(SLUG, rows, doc, hierarchy.project(doc)[0], "", lambda _: False, lambda _: True)
+    graph: dict[str, Any] = cast(Any, hierarchy).project(doc)[0]
+    return readiness.Snapshot(SLUG, rows, doc, graph, "", lambda _: False, lambda _: True)
 
 
 def taken_first() -> bool:
