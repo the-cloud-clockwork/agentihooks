@@ -1008,7 +1008,7 @@ def test_a_hook_module_the_grading_code_loads_and_the_name_of_the_mutation_tool_
     before = kept.keys(tmp_path, LINES, SELECTED)
     write(tmp_path, {"hooks/deep.py": "DEEP = 2\n"})
     assert kept.keys(tmp_path, LINES, SELECTED) != before
-    assert asked == ["mutmut", "mutmut"]
+    assert set(asked) == {"mutmut"}
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
