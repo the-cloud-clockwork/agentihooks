@@ -2,13 +2,17 @@
 
 From one pass snapshot it lists the focus records whose tasks are all claimed, in a pull request or done, the open
 urgent tasks, the blockers of every focused open pull request, the green unqueued pull requests of focused or urgent
-tasks and the pull request tasks whose owner is gone. It reports evidence only and changes nothing.
+tasks and the pull request tasks whose owner is gone. The text names what is new or changed since the last message and
+counts the rest. It reports evidence only and changes nothing.
 """
 
+import hashlib
+import json
+import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 
 from scripts.inbox.outbox import stable_id
 from scripts.inbox.seats import is_seat
@@ -23,6 +27,7 @@ from scripts.tick.ports.contracts import Inbox
 
 STEP = "master loop"
 MARK = "master-loop-sent"
+TOLD = "master-loop-told"
 WINDOW_MS = 1_200_000
 HELD = frozenset({"claimed", "pr"})
 SETTLED = HELD | {"done"}
@@ -39,6 +44,11 @@ SECTIONS = (
     "Green unqueued pull requests of focused or urgent tasks",
     "Pull request tasks whose owner is gone",
 )
+ALWAYS_NAMED = (4, 5)
+OWN_LINES = 3
+FRESH = "New or changed since the last message:"
+REST = "Unchanged since the last message, or only counted:"
+RED_GATE = re.compile(r"promo-(\d+)-\d+")
 
 
 @dataclass(frozen=True)
@@ -211,19 +221,63 @@ def digest(snap: Snapshot) -> Digest:
     )
 
 
-def text(slug: str, found: Digest) -> str:
-    """The inbox item text for swarm ``slug`` holding every section of ``found``, an empty one saying none."""
-    sections = (
-        [f"{row.target}: {', '.join(f'{task} {state}' for task, state in row.members)}" for row in found.focus],
-        [f"{row.task} {row.state}, owner {row.owner or NONE}" for row in found.urgent],
+def _focus_row(row: Focus) -> str:
+    going = [f"{task} {state}" for task, state in row.members if state != "done"]
+    done = len(row.members) - len(going)
+    return f"{row.target}: {', '.join([*going, *([f'{done} done'] if done else [])])}"
+
+
+def _finished(row: Focus) -> bool:
+    return all(state == "done" for _, state in row.members)
+
+
+def rows(found: Digest) -> tuple[list[str], ...]:
+    """The rows of each section of ``found`` that can be named, the urgent tasks without an owner first. A focus record
+    whose tasks are all done and a task of a red dev gate are only counted, so they have no row."""
+    urgent = sorted((row for row in found.urgent if not RED_GATE.match(row.task)), key=lambda row: bool(row.owner))
+    return (
+        [_focus_row(row) for row in found.focus if not _finished(row)],
+        [f"{row.task} {row.state}, owner {row.owner or NONE}" for row in urgent],
         [f"{row.task} {row.url}: {'; '.join(row.blockers)}" for row in found.pulls],
         [f"{row.task} {row.url}" for row in found.green],
         [f"{row.task} {row.url}, owner {row.owner or NONE}" for row in found.gone],
     )
-    lines = [HEADER.format(slug=slug)]
-    for number, (title, rows) in enumerate(zip(SECTIONS, sections), 1):
-        lines.append(f"{number}. {title}:")
-        lines += [f"- {row}" for row in rows or [NONE]]
+
+
+def _fingerprint(number: int, row: str) -> str:
+    return hashlib.sha256(f"{number} {row}".encode()).hexdigest()[:16]
+
+
+def told(found: Digest) -> frozenset[str]:
+    """A short fingerprint of every row of ``found``, kept to tell what changed when the next message is written."""
+    return frozenset(_fingerprint(number, row) for number, listed in enumerate(rows(found), 1) for row in listed)
+
+
+def _counted(found: Digest) -> list[str]:
+    lines: list[str] = []
+    if finished := sum(_finished(row) for row in found.focus):
+        lines.append(f"- Focus records whose tasks are all done: {finished}")
+    if gates := [int(gate[1]) for row in found.urgent if (gate := RED_GATE.match(row.task))]:
+        lines.append(f"- Tasks of red dev gates: {len(gates)}, the newest gate {max(gates)}")
+    return lines
+
+
+def text(slug: str, found: Digest, before: frozenset[str] = frozenset()) -> str:
+    """The inbox item text for swarm ``slug``: the rows of ``found`` whose fingerprint is not in ``before``, the
+    ``told`` of the last message, then the counts of the others. It never has more than 35 lines."""
+    fresh: list[str] = []
+    rest: list[str] = []
+    for number, (title, listed) in enumerate(zip(SECTIONS, rows(found), strict=True), 1):
+        new = [row for row in listed if _fingerprint(number, row) not in before]
+        same = [row for row in listed if _fingerprint(number, row) in before]
+        if new:
+            fresh += [f"{number}. {title}:", *(f"- {row}" for row in new[:OWN_LINES])]
+        if new[OWN_LINES:]:
+            fresh.append(f"- also: {' | '.join(new[OWN_LINES:])}")
+        if same:
+            rest.append(f"- {title}: {' | '.join(same) if number in ALWAYS_NAMED else len(same)}")
+    rest += _counted(found)
+    lines = [HEADER.format(slug=slug), FRESH, *(fresh or [f"- {NONE}"]), *([REST, *rest] if rest else [])]
     return "\n".join(lines)
 
 
@@ -242,17 +296,30 @@ def ref(slug: str, last: str | None) -> str:
     return f"{slug}:master-loop:{last or 'first'}"
 
 
-def deliver(inbox: Inbox, deadline: Deadline, slug: str, last: str | None, body: str) -> tuple[bool, str]:
+class Sent(NamedTuple):
+    """Whether the store holds the window's item, the action line and the text of the item it holds."""
+
+    accepted: bool
+    line: str
+    text: str
+
+
+def deliver(inbox: Inbox, deadline: Deadline, slug: str, last: str | None, body: str) -> Sent:
     """Send ``body`` to the master seat of ``slug`` under this window's identity and return whether the store holds
-    this window's item, a repeat answering the item it already held, with the action line. The inbox reroute, the
-    master pool or a handoff may have moved the item since, so any seat of ``slug`` closes the window."""
+    this window's item, a repeat answering the item it already held with the text of that earlier try. The inbox
+    reroute, the master pool or a handoff may have moved the item since, so any seat of ``slug`` closes the window."""
     wanted, named, seat = item_id(slug, last), ref(slug, last), f"master@{slug}"
     try:
         answer = inbox.send(seat, body, deadline=deadline, ref=named, item_id=wanted)
     except (InboxError, TimeoutError) as exc:
-        return False, f"could not send the master loop duties to {seat}: {exc}"
+        return Sent(False, f"could not send the master loop duties to {seat}: {exc}", "")
     held = (getattr(answer, "id", None), getattr(answer, "ref", None))
     address = str(getattr(answer, "address", ""))
     if held == (wanted, named) and is_seat(address) and address.endswith(f"@{slug}"):
-        return True, f"sent the master loop duties to {address}"
-    return False, f"message {wanted} holds another item; the master loop window stays open"
+        return Sent(True, f"sent the master loop duties to {address}", str(getattr(answer, "text", "")))
+    return Sent(False, f"message {wanted} holds another item; the master loop window stays open", "")
+
+
+def remembered(kept: str | None) -> frozenset[str]:
+    """The fingerprints the mark ``kept`` holds, none when no message was sent yet."""
+    return frozenset(json.loads(kept) if kept else ())
