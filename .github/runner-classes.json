@@ -25,7 +25,6 @@
   "hierarchy-cpu.yml/hierarchy": "batch",
   "hierarchy-cpu.yml/input-key": "light",
   "hierarchy-cpu.yml/load": "batch",
-  "hive-join.yml/smoke": "standard",
   "lab-check.yml/post": "light",
   "ledger-load.yml/compare": "standard",
   "ledger-load.yml/compare-grade": "light",

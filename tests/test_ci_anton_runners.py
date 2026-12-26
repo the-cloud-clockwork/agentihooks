@@ -179,8 +179,6 @@ MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
 MOVED[("runner-reachability.yml", "batch")] = BATCH
 
-if (WORKFLOWS / "hive-join.yml").exists():
-    MOVED[("hive-join.yml", "smoke")] = STANDARD
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = STANDARD
 

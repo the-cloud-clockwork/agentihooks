@@ -30,61 +30,12 @@ def fake(folder: Path, name: str, body: str) -> None:
 
 
 @pytest.mark.feature("lab-sandbox-bwrap-pull-request-tier")
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        ("scripts/ci_lab/sandbox.py", "true"),
-        ("scripts/ci_lab/run_static.py", "true"),
-        ("scripts/ci_lab/run_tests.py", "true"),
-        ("tests/ci_lab/test_sandbox.py", "true"),
-        ("tests/ci_lab/test_run_static.py", "true"),
-        ("tests/ci_lab/test_run_tests.py", "true"),
-        (".github/workflows/writer-lock.yml", "true"),
-        ("scripts/ci_lab/worker.py", "false"),
-        ("README.md", "false"),
-    ],
-)
-def test_lab_sandbox_selection(path: str, expected: str, tmp_path: Path) -> None:
-    step = next(step for step in workflow("writer-lock")["jobs"]["inputs"]["steps"] if step.get("id") == "lab-sandbox")
-    assert step["if"] == "github.event_name == 'pull_request'"
-    (tmp_path / "lab-sandbox-paths").write_bytes(path.encode() + b"\0")
-    fake(
-        tmp_path / "bin",
-        "git",
-        'case "$*" in *merge-base*) echo base ;; *) cat "$RUNNER_TEMP/lab-sandbox-paths" ;; esac\n',
-    )
-    output = tmp_path / "output"
-    subprocess.run(
-        [*SHELL, step["run"]],
-        env={
-            **os.environ,
-            "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
-            "RUNNER_TEMP": str(tmp_path),
-            "GITHUB_OUTPUT": str(output),
-            "PR_BASE": "base",
-            "PR_HEAD": "head",
-            "LAB_SANDBOX_INPUTS": step["env"]["LAB_SANDBOX_INPUTS"],
-        },
-        check=True,
-    )
-    assert output.read_text() == f"due={expected}\n"
-
-
-@pytest.mark.feature("lab-sandbox-bwrap-pull-request-tier")
-def test_the_lab_sandbox_job_feeds_the_required_gate_on_selected_pull_requests() -> None:
-    tests = workflow("test")["jobs"]
-    assert "writer-lock" in tests["gate-required"]["needs"]
-    assert tests["writer-lock"]["uses"] == "./.github/workflows/writer-lock.yml"
-    assert "github.event_name == 'pull_request'" in tests["writer-lock"]["if"]
+def test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock() -> None:
     jobs = workflow("writer-lock")["jobs"]
     job = jobs["lab-sandbox"]
     assert job["needs"] == ["inputs"]
-    assert job["if"] == (
-        "(github.event_name == 'pull_request' && needs.inputs.outputs.lab_sandbox == 'true')"
-        " || github.workflow == 'Writer lock'"
-    )
+    assert job["if"] == "github.workflow == 'Writer lock'"
     assert job["runs-on"] == "ubuntu-latest"
-    assert jobs["inputs"]["outputs"]["lab_sandbox"] == "${{ steps.lab-sandbox.outputs.due }}"
     assert "lab-sandbox" not in jobs["scenario"]["needs"]
 
 

@@ -19,15 +19,6 @@ _LEFT = {
     "proofs.yml/mutation-plan/Check out the protected grader",
     "proofs.yml/mutation-plan/Upload the mutation-plan step peak memory",
     "proofs.yml/mutation-shard/Mutate changed Python files",
-    "writer-lock.yml/events",
-    "writer-lock.yml/features",
-    "writer-lock.yml/hive-join",
-    "writer-lock.yml/tick",
-    "writer-lock.yml/inputs/Select events launch smoke inputs",
-    "writer-lock.yml/inputs/Select feature suite inputs",
-    "writer-lock.yml/inputs/Select hive join smoke inputs",
-    "writer-lock.yml/inputs/Select lab sandbox inputs",
-    "writer-lock.yml/inputs/Select tick guard inputs",
 }
 
 
