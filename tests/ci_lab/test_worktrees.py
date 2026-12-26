@@ -82,9 +82,10 @@ def test_fetch_takes_only_the_objects_the_node_mirror_lacks(
 
 
 @pytest.mark.feature("lab-store-incremental-fetch")
+@pytest.mark.parametrize("turn", range(20))
 @pytest.mark.parametrize("fallback", [False, True])
 def test_fetch_without_a_node_mirror_keeps_heads_and_takes_only_new_objects(
-    tmp_path: Path, origin: Path, fallback: bool
+    tmp_path: Path, origin: Path, fallback: bool, turn: int
 ) -> None:
     base = _commit(origin, "a", "\n".join(str(number) for number in range(10000)))
     store = tmp_path / "store"
