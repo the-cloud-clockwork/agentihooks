@@ -1202,7 +1202,8 @@ def test_the_statistics_job_of_the_mutation_run_decides_a_collection_change(
 
     proofs = ".github/workflows/proofs.yml"
     assert set(plan.COLLECTING_JOBS) == {plan.TEST_WORKFLOW, proofs}
-    [job] = jobs = plan.COLLECTING_JOBS[proofs]
+    job, jobs = "gate-mutation-stats", plan.COLLECTING_JOBS[proofs]
+    assert jobs == (job,)
     assert job in yaml.safe_load((Path(__file__).resolve().parents[1] / proofs).read_text())["jobs"]
     held: dict[str, dict[str, object]] = {job: {"steps": [{"run": "pytest"}]}, "tests": {"runs-on": "x"}}
     old = yaml.safe_dump({"jobs": held})
