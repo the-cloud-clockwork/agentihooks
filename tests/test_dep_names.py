@@ -146,6 +146,7 @@ def test_a_word_that_belongs_to_the_file_itself_or_to_another_module_is_no_use_o
         "from scripts import limits\n\n\ndef test_direct():\n    held = limits\n    assert held.run\n",
         "from scripts import limits\n\n\ndef test_direct(monkeypatch):\n    monkeypatch.setattr(limits, 'run', 1)\n",
         "def test_direct(monkeypatch):\n    monkeypatch.setattr('scripts.limits.run', 1)\n",
+        "from unittest import mock\n\nfrom scripts import limits\n\n\ndef test_direct():\n    mock.patch.multiple(limits, run=1)\n",
         "from scripts.table import limits\n\n\ndef test_direct():\n    assert limits.run\n",
         "from scripts import limits\n\n\ndef test_direct():\n    assert vars(limits)\n",
         "from scripts.limits import *\n\n\ndef test_direct():\n    assert run\n",
@@ -158,6 +159,7 @@ def test_a_word_that_belongs_to_the_file_itself_or_to_another_module_is_no_use_o
         "unknown-base",
         "text",
         "path-in-a-text",
+        "patched-by-keyword",
         "handed-on",
         "all-names",
         "star",
@@ -187,7 +189,7 @@ def visited(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     use = dep_names.Names.use
 
-    def counted(self: dep_names.Names, path: str, words: set[str]) -> None:
+    def counted(self: dep_names.Names, path: str, words: dict[str, set[str]]) -> None:
         seen.append(path)
         use(self, path, words)
 
