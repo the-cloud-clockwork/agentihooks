@@ -1,0 +1,29 @@
+rules:
+  - id: changelog-model-key-on-a-hosted-machine
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      A job that carries the changelog model key names a GitHub machine. From 29 November to 26 December the
+      explain job of the Changelog workflow stayed there on a recorded reason nobody read again after the cloud
+      runners it described were gone, so the gateway key and the Access pair left the owner's machines at every
+      release. Give the job the routed light home runner its sister job has.
+    paths:
+      include:
+        - '**/.github/workflows/*.yml'
+        - '**/.github/workflows/*.yaml'
+        - '**/changelog-model-key-on-a-hosted-machine.test.yaml'
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              $JOB:
+                ...
+                steps: $HOLDS
+          - pattern-inside: |
+              $JOB:
+                ...
+                env: $HOLDS
+      - metavariable-regex:
+          metavariable: $HOLDS
+          regex: (?s).*CHANGELOG_LITELLM_KEY.*
+      - pattern: |
+          runs-on: ubuntu-latest

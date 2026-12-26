@@ -14,14 +14,17 @@ LIGHT = {"conclusion": "success", "labels": ["anton-oss-light"]}
 HOSTED = {"conclusion": "success", "labels": ["ubuntu-latest"]}
 SKIPPED = {"conclusion": "skipped", "labels": ["ubuntu-latest"]}
 Job = dict[str, Any]
+ASKED = {"dev-push.yml": ("branch=dev", "event=push", "status=success"), "changelog.yml": ("status=success",)}
 
 
-def github(jobs: list[Job], total: int | None = None, runs: int = 1) -> Callable[[str, Any], Any]:
-    """GitHub's answers about the last green dev push, whose jobs come in pages of the size asked."""
+def github(
+    jobs: list[Job], total: int | None = None, runs: int = 1, workflow: str = "dev-push.yml"
+) -> Callable[[str, Any], Any]:
+    """GitHub's answers about the last green run of a workflow, whose jobs come in pages of the size asked."""
 
     def rest(path: str, _run: Any) -> Any:
-        if "/workflows/dev-push.yml/runs?" in path:
-            assert "branch=dev" in path and "event=push" in path and "status=success" in path
+        if f"/workflows/{workflow}/runs?" in path:
+            assert all(term in path for term in ASKED[workflow])
             return {"workflow_runs": [{"id": 7}] * runs}
         assert "/actions/runs/7/jobs?" in path
         asked = dict(pair.split("=") for pair in path.partition("?")[2].split("&"))

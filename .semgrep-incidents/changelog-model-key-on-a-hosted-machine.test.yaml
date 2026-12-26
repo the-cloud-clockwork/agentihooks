@@ -1,0 +1,38 @@
+name: fixture
+on:
+  release:
+    types: [published]
+jobs:
+  asks-from-a-hosted-machine:
+    # ruleid: changelog-model-key-on-a-hosted-machine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain every change of the release in 20 to 100 words
+        env:
+          CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  holds-the-key-for-every-step:
+    # ruleid: changelog-model-key-on-a-hosted-machine
+    runs-on: ubuntu-latest
+    env:
+      CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+    steps:
+      - run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  asks-from-home:
+    # ok: changelog-model-key-on-a-hosted-machine
+    runs-on: ${{ contains(fromJSON('["owner"]'), github.actor) && 'anton-oss-light' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Explain every change of the release in 20 to 100 words
+        env:
+          CHANGELOG_LITELLM_KEY: ${{ secrets.CHANGELOG_LITELLM_KEY }}
+        run: python -m scripts.release_changelog explain "$TAG" "$RUNNER_TEMP/section.md"
+
+  writes-without-the-key:
+    # ok: changelog-model-key-on-a-hosted-machine
+    runs-on: ubuntu-latest
+    steps:
+      - run: python -m scripts.release_changelog insert "$RUNNER_TEMP/section.md" "$RUNNER_TEMP/RELEASES.md"

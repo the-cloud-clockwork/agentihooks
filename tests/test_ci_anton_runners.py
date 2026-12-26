@@ -56,6 +56,7 @@ MOVED = {
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
+    ("changelog.yml", "explain"): LIGHT,
     ("chaos.yml", "chaos"): STANDARD,
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
@@ -194,7 +195,6 @@ TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("qu
 CLASSED = {
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
-    ("changelog.yml", "explain"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),
     ("protected-execution-fixture.yml", "execute_toolchain"),
@@ -416,12 +416,12 @@ def test_every_hosted_job_stays_on_a_hosted_runner():
     assert set(jobs) | behind | CONSOLIDATED == set(MOVED) | HOSTED | CONSOLIDATED
 
 
-@pytest.mark.feature("release-changelog-model-call-hosted")
-def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
+@pytest.mark.feature("release-changelog-model-call-at-home")
+def test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sister_jobs_home_runner() -> None:
     jobs = workflows()["changelog.yml"]["jobs"]
     carriers = sorted(job for job, spec in jobs.items() if "CHANGELOG_LITELLM_KEY" in json.dumps(spec))
     assert carriers == ["explain"]
-    assert jobs["explain"]["runs-on"] == "ubuntu-latest"
+    assert jobs["explain"]["runs-on"] == jobs["changelog"]["runs-on"] == pool(LIGHT)
     assert jobs["changelog"]["needs"] == "explain"
 
 

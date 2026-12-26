@@ -19216,6 +19216,11 @@
       "id": "quota-wait-no-session-cron",
       "reason": "The wait directive fired only on a spent five hour window. The operator ruled on 7 December 2026 that only the weekly quota gates, so the directive is gone; week-only-quota-handoff holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-handoff"
+    },
+    {
+      "id": "release-changelog-model-call-hosted",
+      "reason": "The country rule of the gateway refused cloud runner nodes that are gone since 16 December 2026; a home runner is admitted, so the explain job left the GitHub machine; release-changelog-model-call-at-home holds the new rule.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home"
     }
   ]
 }

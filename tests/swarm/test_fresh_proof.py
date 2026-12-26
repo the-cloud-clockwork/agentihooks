@@ -150,8 +150,12 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
-    settings, jobs = runner_settings(), github([HOME])
-    monkeypatch.setattr(merge_queue, "rest", lambda path, run: (jobs if "/actions/" in path else settings)(path, run))
+    settings, jobs, changelog = runner_settings(), github([HOME]), github([HOME], workflow="changelog.yml")
+
+    def rest(path: str, run: Any) -> Any:
+        return (changelog if "/changelog.yml/" in path else jobs if "/actions/" in path else settings)(path, run)
+
+    monkeypatch.setattr(merge_queue, "rest", rest)
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
