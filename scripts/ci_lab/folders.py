@@ -43,7 +43,7 @@ def matched(rules: Iterable[Mapping[str, Any]]) -> list[tuple[str, tuple[str, ..
 
 def _rules(environ: Mapping[str, str]) -> list[dict[str, Any]]:
     """Return the live expiry rules of the bucket the environment names, none when it has none."""
-    from botocore.exceptions import ClientError
+    from botocore.exceptions import ClientError  # pyright: ignore[reportMissingTypeStubs]
 
     from scripts.ci_lab import scheduler
 
