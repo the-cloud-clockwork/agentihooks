@@ -209,11 +209,12 @@ def test_a_need_no_carrier_holds_is_named(job: dict[str, Any], problem: str) -> 
 @pytest.mark.feature("protected-execution-caller-compatibility")
 def test_a_secret_one_job_owns_is_a_gap_of_that_job_beside_its_carrier(monkeypatch: pytest.MonkeyPatch) -> None:
     job = JOB | {"env": {"ID": "${{ secrets.TCC_CI_CLIENT_ID }}", "KEY": "${{ secrets.LOGIN }}"}}
-    monkeypatch.setitem(report.OWN, "LOGIN", "a.yml/build")
+    monkeypatch.setitem(report.OWN, "a.yml/build", frozenset({"LOGIN"}))
     owner = grade(job)
     assert (owner.recipe, owner.secrets) == ("job_apps", ("LOGIN", "TCC_CI_CLIENT_ID"))
     assert owner.problems == ("LOGIN belongs to this job alone and has no carrier",)
-    monkeypatch.setitem(report.OWN, "LOGIN", "b.yml/build")
+    monkeypatch.delitem(report.OWN, "a.yml/build")
+    monkeypatch.setitem(report.OWN, "b.yml/build", frozenset({"LOGIN"}))
     assert grade(job).problems == ("no job carrier holds LOGIN, TCC_CI_CLIENT_ID",)
 
 

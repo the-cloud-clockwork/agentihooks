@@ -197,7 +197,7 @@ def _direct(key: str, job: Node, workflow: Node, tree: Tree) -> Requirement:
     secrets = tuple(sorted(set(cast(list[str], REFERENCE.findall(json.dumps(job, default=str)))) - {TOKEN}))
     services = _names(job.get("services"))
     outputs = _names(job.get("outputs"))
-    own = [name for name in secrets if OWN.get(name) == key]
+    own = [name for name in secrets if name in OWN.get(key, ())]
     recipe = _recipe([name for name in secrets if name not in own], services)
     profile, pool = profile_of(granted), _pool(job.get("runs-on"))
     budget = _budget_problem(job.get(DEADLINE))
