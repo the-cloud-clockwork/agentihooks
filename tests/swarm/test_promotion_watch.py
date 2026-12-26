@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+import yaml
 
 from scripts import ci_jobs
 from scripts.inbox.store import InboxStore
@@ -126,7 +127,7 @@ def filed(store):
     return store.redis.hgetall(promotion_watch.key(SLUG, "jobs"))
 
 
-SUPERSEDED = "Dev advanced before Sonar analysis; this unscanned revision cannot be promoted."
+GATE_FAILED = "Quality Gate has FAILED (ERROR)."
 
 
 def sonar_run(message, extra_jobs=(), extra_steps=()):
@@ -135,8 +136,8 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
         "conclusion": "failure",
         "check_run_url": "https://api.github.com/repos/o/r/check-runs/123",
         "steps": [
-            {"name": "Check dev still points at this commit", "conclusion": "failure"},
-            {"name": "SonarQube scan", "conclusion": "skipped"},
+            {"name": "SonarQube Scan", "conclusion": "success"},
+            {"name": "SonarQube Quality Gate", "conclusion": "failure"},
             *extra_steps,
         ],
     }
@@ -177,21 +178,18 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
     return run
 
 
-def test_a_superseded_sonar_run_is_reported_without_fixers_or_alerts(store):
-    ledger = Ledger()
-    actions = refresh(store, ledger, sonar_run(SUPERSEDED))
-    assert actions == ["dev gate run 900 was superseded before Sonar analysis"]
-    assert ledger.added == []
-    assert ledger.raised == []
-    assert ledger.updates == []
-    assert ledger.closed == []
-    assert filed(store) == {}
-    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
+def test_every_step_the_watch_names_is_a_step_of_the_tests_workflow():
+    workflow = yaml.safe_load((Path(__file__).parents[2] / ".github/workflows/test.yml").read_text())
+    listed = {step.get("name") for job in workflow["jobs"].values() for step in job.get("steps") or []}
+    named = {name: step for name, step in vars(promotion_watch).items() if name.endswith("_STEP")}
+    assert named.pop("SETUP_STEP") == "Set up job"
+    assert {"TEST_STEP", "QUALITY_GATE_STEP"} <= set(named)
+    assert {name: step for name, step in named.items() if step not in listed} == {}
 
 
 @pytest.mark.parametrize(
     "message",
-    ["fatal: unable to access origin", "", SUPERSEDED + " extra error", "Process completed with exit code 1."],
+    ["fatal: unable to access origin", "", GATE_FAILED, "Process completed with exit code 1."],
 )
 def test_a_real_sonar_failure_still_files_a_fixer(store, message):
     ledger = Ledger()
@@ -202,12 +200,12 @@ def test_a_real_sonar_failure_still_files_a_fixer(store, message):
         "raised the promotion alert for dev gate run 900",
         "told the master about the new promotion causes of dev gate run 900",
     ]
-    assert filed(store)["promo-900-0"].startswith("sonar: Check dev still points at this commit")
+    assert filed(store)["promo-900-0"].startswith("sonar: SonarQube Quality Gate")
 
 
-def test_a_superseded_run_with_another_failed_job_still_files_real_fixers(store):
+def test_a_failed_sonar_job_files_its_fixer_beside_another_failed_job(store):
     ledger = Ledger()
-    refresh(store, ledger, sonar_run(SUPERSEDED, [{"name": "coverage-ratchet", "conclusion": "failure"}]))
+    refresh(store, ledger, sonar_run(GATE_FAILED, [{"name": "coverage-ratchet", "conclusion": "failure"}]))
     assert [fields["title"] for _, fields, _ in ledger.added] == [
         "Promotion red: coverage-ratchet",
         "Promotion red: sonar",
@@ -215,13 +213,13 @@ def test_a_superseded_run_with_another_failed_job_still_files_real_fixers(store)
     assert len(ledger.raised) == 1
 
 
-def test_another_failed_sonar_step_is_not_superseded(store):
+def test_a_sonar_job_with_two_failed_steps_files_one_fixer(store):
     ledger = Ledger()
     refresh(
         store,
         ledger,
         sonar_run(
-            SUPERSEDED,
+            GATE_FAILED,
             extra_steps=[
                 {"name": "Post checkout", "conclusion": "failure"},
             ],
@@ -430,13 +428,8 @@ def test_older_newer_runs_are_not_read_once_every_failed_check_passed(store):
     assert not any("/runs/902/" in argv[2] for argv, _ in calls)
 
 
-@pytest.mark.parametrize(
-    "read",
-    [lambda: sonar_run(SUPERSEDED), lambda: gh([RED], [{"name": "lint", "conclusion": "cancelled"}])],
-    ids=["superseded", "no failed job"],
-)
-def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store, read):
-    calls, inner = [], read()
+def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store):
+    calls, inner = [], gh([RED], [{"name": "lint", "conclusion": "cancelled"}])
 
     def run(argv, **kwargs):
         calls.append(argv[2])

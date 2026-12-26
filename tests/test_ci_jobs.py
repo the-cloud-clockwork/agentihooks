@@ -511,18 +511,6 @@ def test_a_carried_shard_that_never_finished_its_step_lost_its_runner(protected:
     assert promotion_watch.runner_lost(job("unit (3.12, 1)", "failure", protected=protected, steps=steps), "") is lost
 
 
-@pytest.mark.parametrize(("protected", "found"), [(True, True), (False, False)])
-def test_a_carried_sonar_job_reads_as_superseded_by_its_own_message(protected: bool, found: bool) -> None:
-    steps = [{"name": ci_jobs.CARRIER_STEP, "conclusion": "failure"}]
-    sonar = job("sonar", "failure", protected=protected, steps=steps, check_run_url="https://api.github.com/x/1")
-
-    def gh(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        note = {"annotation_level": "failure", "message": promotion_watch.SUPERSEDED}
-        return subprocess.CompletedProcess(argv, 0, json.dumps(note), "")
-
-    assert promotion_watch.superseded("/repo", sonar, gh) is found
-
-
 def test_a_protected_job_on_the_second_page_is_found() -> None:
     row = job(GATE, "failure")
     jobs = [*(job(f"unit ({n})") for n in range(ci_jobs.PAGE)), *behind(row)]
