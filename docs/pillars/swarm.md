@@ -612,7 +612,10 @@ lost access; they do not stop the master or change its authentication.
 | Codex master and its slave | A Codex account; see [the harness of the master lane](hives.md#the-harness-of-the-master-lane) |
 
 A login is valid when `claude auth status --text` exits zero and prints `Login method: Claude account`. The check runs
-without the routed credentials, at every master launch. A login that fails it is passed over and the current slot stays.
+at every master launch, without `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
+`ANTHROPIC_BASE_URL`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK`, any `AH_CC_TOKEN_<slug>` and
+any `CLAUDE_CODE_USE_*` variable. A login that fails it is passed over and the current slot stays; when it reads
+expired, the front door gets an inbox message that names the slot to sign in again.
 
 With no usable login a launch on the machine refuses and prints the reason. On hives the master waits, and the wait
 names each login that is at the master floor; see [Backend master seats](hives.md#backend-master-seats). Only the front
