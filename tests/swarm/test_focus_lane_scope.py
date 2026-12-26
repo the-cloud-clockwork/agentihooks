@@ -98,8 +98,11 @@ def test_a_lane_1_task_that_lane_2_work_waits_on_is_free_under_a_lane_1_focus() 
 
 @pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_task_the_ledger_view_does_not_hold_stays_held() -> None:
-    doc = ledger("phases/one")
-    assert freeze.claim_gate(task("ghost"), doc, hierarchy.project(doc)[0], "")
+    doc, ghost = ledger("phases/one"), task("ghost")
+    assert freeze.claim_gate(ghost, doc, hierarchy.project(doc)[0], "")
+    assert freeze.notice(doc, [ghost], "") == (
+        "The swarm has no task it may start: 1 open task is held by the focus on phase Lab work"
+    )
 
 
 @pytest.mark.feature("swarm-lane-focus-scope")

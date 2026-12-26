@@ -23,7 +23,8 @@ UNCACHED = object()
 def held(
     task: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix_phase: str, admitted_queue: Any = UNCACHED
 ) -> bool:
-    """An ordered focus with open work elsewhere, here or in the watched swarm, keeps a claim off the open task.
+    """An ordered focus with open work elsewhere in the task's swarm lane, or any in the watched swarm, keeps a claim
+    off the open task.
 
     admitted_queue carries a result of ``admitted(doc, graph)`` a caller already computed for this doc and
     graph, such as one checking every task in one pass, so repeated calls do not each pay to revalidate it.
@@ -270,11 +271,12 @@ def notice(doc: dict[str, Any], tasks: Iterable[dict[str, Any]], phase: str) -> 
 
 
 def _holding(task_ids: list[str], doc: dict[str, Any], graph: dict[str, Any]) -> list[str]:
-    """The targets of the ordered focuses with open work in a swarm lane one of the held tasks works in."""
+    """The targets of the ordered focuses with open work in a swarm lane one of the held tasks works in, or in any lane
+    when none of the held tasks works in a known one."""
     queue = admitted(doc, graph)
-    if queue is None:
+    if queue is None or not task_ids:
         return []
-    lanes = {queue.lanes[task_id] for task_id in task_ids if task_id in queue.lanes}
+    lanes = {queue.lanes[task_id] for task_id in task_ids if task_id in queue.lanes} or queue.closed
     working = [task for task in doc["tasks"] if queue.lanes.get(task["id"]) in lanes]
     records = [r for r in doc["freezes"] if r["verb"] == "focus" and ordered(r)]
     return [r["target"] for r in records if any(_open_focus(task, [r], graph) for task in working)]
