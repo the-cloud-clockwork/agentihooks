@@ -329,7 +329,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/coverage_baseline.py",
         "tests/coverage_ratchet.py",
         "tests/coverage_summary.py",
-        "tests/branch_record.py",
         "scripts/dep_manifest.py",
         "tests/dep_child.py",
         "tests/dep_git.py",
