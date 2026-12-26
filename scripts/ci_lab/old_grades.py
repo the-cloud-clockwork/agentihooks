@@ -8,6 +8,7 @@ wants. A part looks at `PER_PASS` grades, or at the share that ends the sweep in
 from __future__ import annotations
 
 import json
+import math
 from collections import defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -45,7 +46,7 @@ class Sweep:
         self.old: frozenset[str] | None = None
         self.pushes: list[str] = []
         self.pulls: list[tuple[str, str, str]] | None = None
-        self.passes = PASSES
+        self.passes_left = PASSES
 
     @pass_times.step("sweep")
     def begin(self, live: Callable[[], set[str]]) -> None:
@@ -61,18 +62,18 @@ class Sweep:
         waiting = 0
         if self.pulls is None:
             waiting = self._drop_waiting()
-            self._list()
+            self._name_grades()
         pulls = self.pulls or []
         if not (waiting or self.pushes or pulls):
             return []
-        size = max(PER_PASS, -(-(len(self.pushes) + len(pulls)) // self.passes))
+        size = max(PER_PASS, math.ceil((len(self.pushes) + len(pulls)) / self.passes_left))
         pushes = self.pushes[:size]
         end = size - len(pushes)
         while 0 < end < len(pulls) and pulls[end][:2] == pulls[end - 1][:2]:
             end += 1
         actions = [*self._retire_pushes(pushes, waiting), *self._retire_heads([run for *_, run in pulls[:end]])]
         self.pushes, self.pulls = self.pushes[len(pushes) :], pulls[end:]
-        self.passes -= 1
+        self.passes_left -= 1
         return actions
 
     def _drop_waiting(self) -> int:
@@ -90,7 +91,7 @@ class Sweep:
             client.hdel(WAITING, *names)
         return len(names)
 
-    def _list(self) -> None:
+    def _name_grades(self) -> None:
         """Name the grades to look at: the promotion grades whose summary names no branch, one the first pass started
         from a waiting head of such a push included, since intake takes no new one, and, with a listing port,
         the old pull request grades with no grade ref, by repository and head."""
