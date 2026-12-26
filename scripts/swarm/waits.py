@@ -62,7 +62,11 @@ def on_all(pairs: list[list[str]], task: str) -> dict[str, Any]:
     return {**held, "next": [target for _, target in others]}
 
 
-def checks_resolution(held, github, reread=None):
+def checks_resolution(
+    held: dict[str, Any],
+    github: Callable[[str], PullRequest | None],
+    reread: Callable[[str], PullRequest | None] | None = None,
+) -> str:
     target = held["target"]
     pull = github(target)
     if pull is None:
@@ -114,11 +118,13 @@ def required_green(target: str, head: str) -> bool:
     return pull.head == head and pull.resolved and not pull.red
 
 
-def _save_wait(redis, slug, name, previous, held, outcome, now_ms):
+def _save_wait(
+    redis: Any, slug: str, name: str, previous: str, held: dict[str, Any], outcome: str, now_ms: int
+) -> bool:
     prefix = scope.readings(redis, slug, name)
     key = idle.key(slug, "wait", name, prefix)
 
-    def update(pipe):
+    def update(pipe: Any) -> bool:
         if pipe.get(key) != previous:
             return False
         pipe.multi()
@@ -306,8 +312,8 @@ def end_pass(
     ran, as the time of the last completed pass, which the idle count trusts."""
     from scripts.swarm import pr_wait
 
-    ended = timing.timed(pr_wait.enforce_pass, store, slug, rows, github, now_ms, reread=reread)
     reads = Reads(rows, inbox, github, reread, Verdicts(slug, intent.NAME))
+    ended = timing.timed(pr_wait.enforce_pass, store, slug, reads, now_ms)
     for agent in store.agents(slug):
         try:
             held = idle.wait(store.redis, slug, agent.name)

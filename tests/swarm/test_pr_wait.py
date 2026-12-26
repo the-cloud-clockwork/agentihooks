@@ -183,7 +183,7 @@ def enforce(
     grade: Callable[[str], str] | None = None,
 ) -> list[str]:
     forge, grade = forge or (lambda repo, branch: ""), grade or (lambda head: "")
-    return pr_wait.enforce_pass(store, "sw", rows, pulls.get, now, forge, grade)
+    return pr_wait.enforce_pass(store, "sw", waits.Reads(rows, None, pulls.get, pulls.get), now, forge, grade)
 
 
 @pytest.mark.parametrize("pull, kind", [(OPEN, "checks"), (QUEUED, "merge")])
@@ -234,7 +234,8 @@ def test_the_tick_falls_back_to_the_pushed_branch_when_the_task_names_none(store
 def test_a_pull_request_off_github_gets_no_wait(store):
     mark(store)
     rows = {"t1": {"id": "t1", "pr_url": "https://gitlab.com/o/r/-/merge_requests/7"}}
-    assert pr_wait.enforce_pass(store, "sw", rows, lambda url: OPEN, 5_000, lambda repo, branch: "") == []
+    reads = waits.Reads(rows, None, lambda url: OPEN, lambda url: OPEN)
+    assert pr_wait.enforce_pass(store, "sw", reads, 5_000, lambda repo, branch: "") == []
     assert idle.wait(store.redis, "sw", ME) is None
 
 

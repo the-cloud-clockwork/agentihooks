@@ -152,34 +152,32 @@ def unchanged(redis: Any, slug: str, agent: str, url: str, pull: Any) -> bool:
 def enforce_pass(
     store: Any,
     slug: str,
-    rows: dict[str, dict[str, Any]],
-    github: Callable[[str], Any],
+    reads: waits.Reads,
     now_ms: int,
     forge: Callable[[str, str], str] = forge_pull,
     grade: Callable[[str], str] | None = None,
-    reread: Callable[[str], Any] | None = None,
 ) -> list[str]:
     """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head. A draft
-    whose head and result its agent was already woken for gets none, once ``reread`` shows the same; a push that read
+    whose head and result its agent was already woken for gets none, once ``reads.reread`` shows the same; a push that read
     cannot judge, or one made after ``now_ms``, stays marked for the next pass."""
     lab = grade or (lambda head: lab_grade(store.config(slug).lab_url, head))
     actions: list[str] = []
     for agent in store.agents(slug):
         try:
             pushed = read(store.redis, slug, agent.name)
-            if agent.state == "finished" or not pushed or agent.task not in rows:
+            if agent.state == "finished" or not pushed or agent.task not in reads.rows:
                 continue
             held = idle.wait(store.redis, slug, agent.name) or {}
             if holds_lab(held, pushed.get("pushed_head"), now_ms):
                 continue
             lookup = either(forge, lab, pushed.get("pushed_head") or "")
-            url = pull_of(store.redis, slug, agent.name, pushed, rows[agent.task], now_ms, lookup)
-            pull = github(url) if url and waits.PULL_URL.fullmatch(url) else None
+            url = pull_of(store.redis, slug, agent.name, pushed, reads.rows[agent.task], now_ms, lookup)
+            pull = reads.github(url) if url and waits.PULL_URL.fullmatch(url) else None
             if pull is None and not (url and lab_wait.GRADE_URL.fullmatch(url)):
                 continue
             known = pull is not None and unchanged(store.redis, slug, agent.name, url, pull)
             if known:
-                pull = (reread or github)(url) if int(pushed["pushed_at"]) <= now_ms else None
+                pull = reads.reread(url) if int(pushed["pushed_at"]) <= now_ms else None
                 if pull is None:
                     continue
                 known = unchanged(store.redis, slug, agent.name, url, pull)
