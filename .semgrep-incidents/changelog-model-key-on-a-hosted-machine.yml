@@ -5,8 +5,8 @@ rules:
     message: >-
       A job that carries the changelog model key has a runner line that names no home runner set. From 29 November
       to 26 December the explain job of the Changelog workflow stayed on a GitHub machine on a recorded reason nobody
-      read again after the cloud runners it described were gone, so the gateway key and the Access pair left the
-      owner's machines at every release. Give the job the routed light home runner its sister job has.
+      read again after the cloud runners it described went on 16 December, so the gateway key and the Access pair
+      left the owner's machines at every release. Give the job the routed light home runner its sister job has.
     paths:
       include:
         - '**/.github/workflows/*.yml'
