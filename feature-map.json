@@ -3221,7 +3221,10 @@
       "seam": "Records.names, under, notes, written and stored through nats_batch, on three real servers",
       "tests": [
         "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_behind",
-        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over"
+        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over",
+        "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_did_not_answer_for_three_seconds_is_asked_again",
+        "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_follow_is_believed_at_once",
+        "tests/events/test_listing_behind_nats.py::test_a_page_from_a_server_behind_the_leader_goes_on_to_what_the_leader_held"
       ]
     },
     {

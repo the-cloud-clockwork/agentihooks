@@ -8,13 +8,16 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as BusTimeout
+from nats.js import api
 
 from scripts.events import nats, nats_batch
 from scripts.events.config import BusConfig
@@ -29,33 +32,46 @@ FROZEN_ROUNDS = int(os.environ.get("LISTING_FROZEN_ROUNDS", "3"))
 VALUE = b"x" * 300
 RUN_S, REST_S = 0.004, 0.03
 SETTLE_S = 60
+ASKED_S = 0.05
 UNGUARDED = ("raw direct", "raw consumer")
 
 Listing = Callable[[Any, str, str], int]
 ROUTER = 1
 
 
-async def _raw_direct(nc: Any, root: str, answered: list[str]) -> int:
-    """How many records one direct answer brings, as the listing of the antoncore test took it. The message trace names
-    the server that answered: the one that handed the request to something else than a route."""
+async def _raw_page(nc: Any, asked: dict[str, Any], answered: list[str]) -> tuple[int, int, bool]:
+    """How many records one direct answer brings, the sequence after the last one and whether it says more are left."""
     answers, traces = await nc.subscribe(nc.new_inbox()), await nc.subscribe(nc.new_inbox())
     try:
-        asked = json.dumps({"multi_last": [f"{PREFIX}{root}.>"], "max_bytes": 8 << 20}).encode()
         trace = {"Nats-Trace-Dest": traces.subject}
-        await nc.publish(f"$JS.API.DIRECT.GET.{STREAM}", asked, reply=answers.subject, headers=trace)
-        found = 0
+        body = json.dumps(asked).encode()
+        await nc.publish(f"$JS.API.DIRECT.GET.{STREAM}", body, reply=answers.subject, headers=trace)
+        found, after = 0, asked["seq"]
         while not (headers := (await answers.next_msg(timeout=5)).headers or {}).get("Status"):
-            found += 1
-        answered.append(f"it ended with {dict(headers)}")
+            found, after = found + 1, int(headers["Nats-Sequence"]) + 1
+        assert headers["Status"] in ("204", "404"), headers
         with suppress(BusTimeout):
             while True:
-                one = json.loads((await traces.next_msg(timeout=0.5)).data)
-                if any(event["type"] == "eg" and event["kind"] != ROUTER for event in one.get("events") or []):
-                    answered.append(f"direct from {one['server']['name']}")
-        return found
+                one = json.loads((await traces.next_msg(timeout=0.3)).data)
+                events = one.get("events") or []
+                passed = [event.get("name") for event in events if event["type"] == "eg" and event["kind"] == ROUTER]
+                answered.append(f"{one['server']['name']} got it" + (f", passed it to {passed}" if passed else ""))
+        return found, after, int(headers.get("Nats-Num-Pending", 0)) > 0
     finally:
         await answers.unsubscribe()
         await traces.unsubscribe()
+
+
+async def _raw_direct(nc: Any, root: str, answered: list[str]) -> int:
+    """How many records a listing by sequence brings that ends once a server says that it has no more, as the listing
+    of the antoncore test did. The message trace names the servers the request went through; the one that did not pass
+    it on answered."""
+    total, after, more = 0, 1, True
+    while more:
+        asked = {"seq": after, "next_by_subj": f"{PREFIX}{root}.>", "batch": 1000, "max_bytes": 8 << 20}
+        found, after, more = await _raw_page(nc, asked, answered)
+        total += found
+    return total
 
 
 async def _raw_consumer(js: Any, root: str) -> int:
@@ -254,6 +270,7 @@ def test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_b
 @pytest.mark.timeout(600)
 @pytest.mark.feature("record-listing-whole-or-refused")
 def test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over(proof: _Proof) -> None:
+    """The former leader finds the request waiting when it wakes, before it hears of the new one."""
     ways = ["names", "under", "notes", "under by consumer", "wildcard"]
     try:
         for number in range(FROZEN_ROUNDS):
@@ -262,12 +279,99 @@ def test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_
                 other = next(name for name in proof.pids if name != old)
                 root = f"frozen-{number}-{ways.index(way)}"
                 os.kill(proof.pids[old], signal.SIGSTOP)
-                try:
-                    new = _settled(proof.buses[other], old)
-                    _write(proof.direct[new], root)
-                finally:
-                    os.kill(proof.pids[old], signal.SIGCONT)
-                proof.listed(way, number, root, old, "a former leader", leader=new, slow=old)
+                with ThreadPoolExecutor(1) as pool:
+                    try:
+                        new = _settled(proof.buses[other], old)
+                        _write(proof.direct[new], root)
+                        case = "a former leader"
+                        asked = pool.submit(proof.listed, way, number, root, old, case, leader=new, slow=old)
+                        time.sleep(ASKED_S)
+                    finally:
+                        os.kill(proof.pids[old], signal.SIGCONT)
+                    asked.result(60)
     finally:
         counts = proof.close()
     assert not _short(counts), counts
+
+
+def _described(monkeypatch: pytest.MonkeyPatch, *clusters: dict[str, Any]) -> Any:
+    """A connection whose stream is described by these answers in turn, each with its place as the last sequence."""
+    left = list(enumerate(clusters, 1))
+
+    async def request(*_: Any, **__: Any) -> SimpleNamespace:
+        place, cluster = left.pop(0) if len(left) > 1 else left[0]
+        return SimpleNamespace(data=json.dumps({"state": {"last_seq": place}, "cluster": cluster}).encode())
+
+    async def sleep(_: float) -> None:
+        return None
+
+    monkeypatch.setattr(nats_batch.asyncio, "sleep", sleep)
+    return SimpleNamespace(_nc=SimpleNamespace(request=request), _prefix="$JS.API")
+
+
+def _cluster(leader: str, *active_s: float) -> dict[str, Any]:
+    return {"leader": leader, "replicas": [{"name": str(at), "active": int(s * 1e9)} for at, s in enumerate(active_s)]}
+
+
+@pytest.mark.feature("record-listing-whole-or-refused")
+@pytest.mark.parametrize("silent", [(3, 3), (9, 60), (1, 3, 3, 3)], ids=["just", "long", "one of four"])
+def test_a_leader_most_servers_did_not_answer_for_three_seconds_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch, silent: tuple[float, ...]
+) -> None:
+    js = _described(monkeypatch, _cluster("old", *silent), _cluster("new", 0, 0))
+    assert asyncio.run(nats_batch.newest(js, "S")) == (2, "new")
+    with pytest.raises(BusTimeout):
+        asyncio.run(nats_batch.newest(_described(monkeypatch, _cluster("old", *silent)), "S"))
+
+
+@pytest.mark.feature("record-listing-whole-or-refused")
+@pytest.mark.parametrize("active", [(), (2.9, 60), (1, 1), (1, 2, 60)], ids=["alone", "one gone", "all", "of four"])
+def test_a_leader_most_servers_follow_is_believed_at_once(
+    monkeypatch: pytest.MonkeyPatch, active: tuple[float, ...]
+) -> None:
+    js = _described(monkeypatch, _cluster("lead", *active), _cluster("later"))
+    assert asyncio.run(nats_batch.newest(js, "S")) == (1, "lead")
+
+
+@pytest.mark.feature("record-listing-whole-or-refused")
+@pytest.mark.parametrize("size", [10, 3])
+def test_a_page_from_a_server_behind_the_leader_goes_on_to_what_the_leader_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    """The consumers read a second stream that holds the first two of the four records, under the same sequences."""
+    create, behind = nats_batch._consumer, "BEHIND"
+
+    async def elsewhere(js: Any, _: str, *rest: Any) -> tuple[Any, dict[str, Any]]:
+        sub, info = await create(js, behind, *rest)
+        return sub, {**info, "cluster": {"leader": "behind"}}
+
+    with nats_server.running(tmp_path / "one") as url:
+        bus: Any = nats.open_bus(BusConfig(backend="nats", url=url))
+
+        def store(subject: str) -> int:
+            return bus._loop.run(bus._js.publish(subject, b"")).seq
+
+        def page(begin: int) -> tuple[list[str], int]:
+            found, after = bus._loop.run(nats_batch.page_from(bus._js, "WHOLE", "whole.>", begin, size))
+            return [*found], after
+
+        try:
+            bus._loop.run(bus._js.add_stream(name="WHOLE", subjects=["whole.>"]))
+            moved = api.SubjectTransform(src="copy.>", dest="whole.>")
+            bus._loop.run(bus._js.add_stream(name=behind, subjects=["copy.>"], subject_transform=moved))
+            names = [f"whole.{number}" for number in range(4)]
+            assert [store(name) for name in names] == [1, 2, 3, 4]
+            assert [store(f"copy.{number}") for number in range(2)] == [1, 2]
+            monkeypatch.setattr(nats_batch, "_consumer", elsewhere)
+            with pytest.raises(BusTimeout):
+                page(1)
+            with ThreadPoolExecutor(1) as pool:
+                read = pool.submit(page, 1)
+                with pytest.raises(TimeoutError):
+                    read.result(0.5)
+                assert [store(f"copy.{number}") for number in (2, 3)] == [3, 4]
+                found, after = read.result(10)
+            assert (found, after) == ((names, 0) if size == 10 else (names[:3], 4))
+            assert after == 0 or page(after) == (names[3:], 0)
+        finally:
+            bus.close()
