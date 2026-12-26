@@ -16,6 +16,9 @@
     "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_sees_a_whole_text_then_its_line",
     "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_fails_once_every_firing_is_whole",
     "tests/swarm/test_seat_cron_text_check.py::test_the_registered_check_fails_once_a_compaction_keeps_the_line",
-    "tests/inbox/test_codex_pump.py::test_a_repeated_seat_cron_reaches_the_thread_as_one_line"
+    "tests/inbox/test_codex_pump.py::test_a_repeated_seat_cron_reaches_the_thread_as_one_line",
+    "tests/context/test_cron_texts.py::test_only_the_compaction_of_the_session_itself_lets_go_of_its_texts",
+    "tests/context/test_cron_texts.py::test_windows_loads_no_inbox_for_it",
+    "tests/context/test_cron_texts.py::test_a_store_that_fails_is_logged_and_the_compaction_goes_on"
   ]
 }
