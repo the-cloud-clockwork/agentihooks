@@ -29,6 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
         master_launch,
         prerequisite_wait,
     )
+    from scripts.swarm_v2 import stand_in
 
     probe_command = getattr(cli_module, "probe_command")
 
@@ -74,6 +75,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status").add_argument("--json", action="store_true")
     sub.add_parser("tasks").set_defaults(handler=tasks_read.command)
     sub.add_parser("launches").set_defaults(handler=launch_starts.command)
+    sub.add_parser("acting").set_defaults(handler=stand_in.command)
     sub.add_parser("probe").set_defaults(handler=probe_command)
     sub.add_parser("tick").set_defaults(handler=cmd_swarm_tick)
     report = sub.add_parser("tick-report")

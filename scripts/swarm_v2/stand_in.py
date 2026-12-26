@@ -1,0 +1,198 @@
+"""The stand in record: which master seat of a swarm acts as front door while the front door's hive is gone.
+
+With no record open the front door acts. Every write compares the epoch and raises it, and a close keeps it, so a writer
+that read an older record never wins. front_door.holds stays the question of who sits in the front door seat.
+"""
+
+import argparse
+import json
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from scripts.inbox.record_step import step
+from scripts.inbox.seats import is_seat, seat_address
+from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import masters
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
+
+ACTING, RETURNING = "acting", "returning"
+WORKING = "working"
+HISTORY_KEPT = 100
+
+
+@dataclass(frozen=True)
+class StandIn:
+    """The record of a swarm; without a state it is closed and says only its epoch and since when it is."""
+
+    seat: str = ""
+    hive: str = ""
+    home: str = ""
+    epoch: int = 0
+    state: str = ""
+    opened_at: int = 0
+    since: int = 0
+    reason: str = ""
+
+
+class Candidate(NamedTuple):
+    """A master seat that can stand in and the hive it runs on."""
+
+    seat: str
+    hive: str
+
+
+def _key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:stand-in"
+
+
+def _history_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:stand-in-history"
+
+
+def _parsed(raw: str | None) -> StandIn:
+    return StandIn(**json.loads(raw)) if raw else StandIn()
+
+
+def current(redis: Any, slug: str) -> StandIn:
+    return _parsed(redis.get(_key(slug)))
+
+
+def history(redis: Any, slug: str) -> list[dict[str, Any]]:
+    """Who acted from when on, oldest first: the seat, its hive, the epoch and the time."""
+    return [json.loads(row) for row in redis.lrange(_history_key(slug), 0, -1)]
+
+
+def acting_seat(redis: Any, slug: str) -> str:
+    return _seat(slug, current(redis, slug))
+
+
+def _seat(slug: str, record: StandIn) -> str:
+    return record.seat if record.state else seat_address(slug, MASTER)
+
+
+def acts(redis: Any, slug: str, seat: str) -> bool:
+    """Whether the seat does the front door's duties now. A master with no seat counts as the front door."""
+    return (seat or seat_address(slug, MASTER)) == acting_seat(redis, slug)
+
+
+def _write(redis: Any, slug: str, epoch: int, states: tuple[str, ...], change: Callable[[StandIn], StandIn]) -> bool:
+    """Store the changed record at the next epoch while it still is at epoch and in one of states; whether it did. A
+    change of who acts adds its line to the history in the same step."""
+    key, lines = _key(slug), _history_key(slug)
+
+    def body(commands: "Commands") -> bool:
+        held = _parsed(commands.get(key))
+        if held.epoch != epoch or held.state not in states:
+            return False
+        changed = replace(change(held), epoch=epoch + 1)
+        commands.set(key, json.dumps(asdict(changed)))
+        if changed.state != RETURNING:
+            hive = changed.hive if changed.state else held.home
+            line = {"seat": _seat(slug, changed), "hive": hive, "epoch": changed.epoch, "at": changed.since}
+            commands.rpush(lines, json.dumps(line))
+            commands.ltrim(lines, -HISTORY_KEPT, -1)
+        return True
+
+    return step(redis, body, (key, lines))
+
+
+def open_record(redis: Any, slug: str, epoch: int, to: Candidate, home_hive: str, reason: str, now_ms: int) -> bool:
+    opened = StandIn(to.seat, to.hive, home_hive, state=ACTING, opened_at=now_ms, since=now_ms, reason=reason)
+    return _write(redis, slug, epoch, ("",), lambda _: opened)
+
+
+def pass_on(redis: Any, slug: str, epoch: int, to: Candidate, now_ms: int) -> bool:
+    """Another seat takes over the duties of a stand in whose own hive is gone, also while they were returning."""
+    return _write(
+        redis,
+        slug,
+        epoch,
+        (ACTING, RETURNING),
+        lambda held: replace(held, seat=to.seat, hive=to.hive, state=ACTING, since=now_ms),
+    )
+
+
+def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
+    """The duties are on their way back; the stand in acts until the close."""
+    return _write(redis, slug, epoch, (ACTING,), lambda held: replace(held, state=RETURNING))
+
+
+def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
+    return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
+
+
+def home(store: RedisStore, config: SwarmConfig) -> str:
+    """The hive the front door belongs on: the one an open record names, else the first of the master hive list, else
+    the one the front door last ran on; empty when none is known."""
+    record = current(store.redis, config.slug)
+    if record.state:
+        return record.home
+    if config.master_hives:
+        return config.master_hives[0]
+    last = store.execution_occupants(config.slug).get(seat_address(config.slug, MASTER))
+    return _hive(last) if last else ""
+
+
+def _hive(agent: AgentRecord) -> str:
+    target: dict[str, Any] = agent.runtime_target
+    return agent.hive or target.get("host_id") or ""
+
+
+def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate | None:
+    """The lowest numbered live master seat on another beating hive than home. None when no home is known, and when that
+    seat is the front door's own, which then works elsewhere and needs nobody to stand in."""
+    slug, away = config.slug, home(store, config)
+    if not away:
+        return None
+    agents = store.agents(slug)
+    named = {agent.name: agent for agent in agents}
+    for seat, name in masters.held(store.redis, slug, agents).items():
+        agent = named.get(name)
+        if agent and is_seat(seat) and _hive(agent) != away and _live(store, agent, now_ms):
+            return None if seat == seat_address(slug, MASTER) else Candidate(seat, _hive(agent))
+    return None
+
+
+def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
+    """A working master with no login prompt open, on a hive that beats and whose newer reports still name it."""
+    from scripts.hive import registry, reports
+    from scripts.swarm import master_start
+
+    if agent.state != WORKING or agent.input_prompt or not _hive(agent):
+        return False
+    record = registry.show(store.redis, _hive(agent))
+    if record is None or not registry.live(record, now_ms):
+        return False
+    due = max(agent.started_at, agent.launched_at) + master_start.deadline_ms(agent)
+    return not reports.Reports(store.redis).leaves_out(agent, due)
+
+
+def line(redis: Any, slug: str) -> str:
+    return _line(slug, current(redis, slug))
+
+
+def _line(slug: str, record: StandIn) -> str:
+    said = f"acting seat  {_seat(slug, record)}  epoch {record.epoch}"
+    if not record.since:
+        return f"{said}  no stand in was ever open"
+    since = datetime.fromtimestamp(record.since / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    said = f"{said}  since {since}"
+    if not record.state:
+        return said
+    returning = ", the duties are returning" if record.state == RETURNING else ""
+    return f"{said}  stands in for hive {record.home}{returning}"
+
+
+def status_lines(store: RedisStore, slug: str) -> list[str]:
+    """The line of the acting command for swarm status, only while a record is open."""
+    record = current(store.redis, slug)
+    return [_line(slug, record)] if record.state else []
+
+
+def command(store: RedisStore, args: argparse.Namespace) -> None:
+    """agentihooks swarm SLUG acting: the seat that acts as front door, its epoch and since when."""
+    print(line(store.redis, args.slug))
