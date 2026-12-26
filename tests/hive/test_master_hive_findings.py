@@ -86,7 +86,7 @@ def test_the_finding_names_the_first_live_listed_hive_the_master_waits_on(monkey
 
 
 @pytest.mark.feature("master-hive-list-finding")
-@pytest.mark.parametrize(("seat", "hive"), [("master", "root"), ("master-2", "vm")])
+@pytest.mark.parametrize(("seat", "hive"), [("master", "root"), ("master-2", "root")])
 def test_the_finding_names_the_hive_of_the_seat_that_waits(
     monkeypatch: pytest.MonkeyPatch, seat: str, hive: str
 ) -> None:

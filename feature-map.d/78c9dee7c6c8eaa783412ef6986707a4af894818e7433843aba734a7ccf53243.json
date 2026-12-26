@@ -2,7 +2,7 @@
   "id": "master-hive-list-selector",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
-  "behaviour": "With a swarm master hive list set, hive launch selection gives every master, ordinary and successor launches, explicit routes, pinned successors and account retries, one hive: the front door the first live hive in the list that is not draining and has memory for one more agent, every other master seat the first such hive counted from the second entry with the first entry last, admitting the master role there; a hive with no memory reading counts as one with room, a placement takes its place in memory from the rest of the pass, and with no memory anywhere the seat takes the first open hive and never stays empty; when that hive is live but cannot take the master the master waits on it, and when no listed hive is live it waits, never spilling to an unlisted hive or through a hive's master swarms entry. An empty list keeps today's placement.",
+  "behaviour": "With a swarm master hive list set, hive launch selection gives every master, ordinary and successor launches, explicit routes, pinned successors and account retries, the first live hive in the list that is not draining and has memory for one more agent, the same for every master seat, admitting the master role there; a hive with no memory reading counts as one with room, a placement takes its place in memory from the rest of the pass, and with no memory anywhere the seat takes the first open hive and never stays empty; when that hive is live but cannot take the master the master goes on to the next listed one, and it waits, for the reason of the first, only when none can take it; when no listed hive is live it waits, never spilling to an unlisted hive or through a hive's master swarms entry. An empty list keeps today's placement.",
   "seam": "scripts.hive.placement.master_hosts and scripts.hive.launch.HiveLaunch.select for the master lane",
   "tests": [
     "tests/hive/test_master_hive_list.py::test_a_listed_live_root_takes_the_master_over_a_preferred_vm",
@@ -17,12 +17,16 @@
     "tests/hive/test_master_hive_list.py::test_worker_lanes_ignore_the_master_hive_list",
     "tests/hive/test_master_hive_list.py::test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_admitted",
     "tests/hive/test_master_hive_list.py::test_an_empty_list_keeps_master_swarms_admission",
-    "tests/hive/test_master_hive_list.py::test_a_numbered_master_takes_the_next_listed_hive_beside_the_front_door",
-    "tests/hive/test_master_hive_list.py::test_a_numbered_master_comes_back_to_the_first_hive_when_no_later_one_is_open",
-    "tests/hive/test_master_hive_list.py::test_each_seat_kind_keeps_its_hive_while_another_listed_hive_is_silent",
+    "tests/hive/test_master_hive_list.py::test_every_master_seat_takes_the_first_listed_hive",
+    "tests/hive/test_master_hive_list.py::test_a_numbered_master_takes_the_next_hive_when_the_first_is_not_open",
+    "tests/hive/test_master_hive_list.py::test_the_first_listed_hive_that_beats_is_chosen_whichever_is_silent",
     "tests/hive/test_master_hive_list.py::test_a_listed_hive_with_no_memory_left_passes_the_master_on_and_no_seat_stays_empty",
     "tests/hive/test_master_hive_list.py::test_two_masters_of_one_pass_do_not_share_the_last_place_in_memory",
-    "tests/hive/test_master_hive_list.py::test_the_memory_room_is_the_smaller_of_host_and_pod_under_the_line"
+    "tests/hive/test_master_hive_list.py::test_the_memory_room_is_the_smaller_of_host_and_pod_under_the_line",
+    "tests/hive/test_master_hive_list.py::test_a_listed_hive_that_excludes_masters_still_takes_one",
+    "tests/hive/test_master_hive_list.py::test_a_master_its_listed_hive_refuses_goes_on_to_the_next_one",
+    "tests/hive/test_master_hive_list.py::test_a_master_whose_launch_a_listed_hive_turned_away_goes_on_to_the_next_one",
+    "tests/hive/test_master_hive_list.py::test_a_master_every_listed_hive_refuses_waits_once_for_the_first"
   ],
   "rules": [
     "master-hive-list-bypass",

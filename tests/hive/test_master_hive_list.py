@@ -143,43 +143,37 @@ def test_the_second_master_seat_also_stays_on_the_listed_hive(setup: Any) -> Non
 
 
 @pytest.mark.feature("master-hive-list-selector")
-def test_a_numbered_master_takes_the_next_listed_hive_beside_the_front_door(setup: Any) -> None:
-    front = front_door(setup)
+def test_every_master_seat_takes_the_first_listed_hive(setup: Any) -> None:
+    front, second = front_door(setup), {"id": "master-2", "seat": "master-2@fixture"}
     vm_with_master_swarms(setup)
     root(setup, prefer={"master": 0})
-    config = listed(setup, "root", "vm")
-    assert setup.launcher.select(config, "master", front).hive == "root"
-    assert setup.launcher.select(config, "master", {"id": "master-2", "seat": "master-2@fixture"}).hive == "vm"
+    for names in (("root", "vm"), ("vm", "root")):
+        config = listed(setup, *names)
+        assert [setup.launcher.select(config, "master", task).hive for task in (front, second)] == [names[0]] * 2
 
 
 @pytest.mark.feature("master-hive-list-selector")
 @pytest.mark.parametrize("gone", [{"heartbeat_at": 1}, {"draining": "yes"}])
-def test_a_numbered_master_comes_back_to_the_first_hive_when_no_later_one_is_open(
-    setup: Any, gone: dict[str, Any]
-) -> None:
+def test_a_numbered_master_takes_the_next_hive_when_the_first_is_not_open(setup: Any, gone: dict[str, Any]) -> None:
     front_door(setup)
     vm_with_master_swarms(setup)
     write_hive(setup, id="vm", **gone)
     root(setup)
     task = {"id": "master-2", "seat": "master-2@fixture"}
-    assert setup.launcher.select(listed(setup, "root", "vm"), "master", task).hive == "root"
+    assert setup.launcher.select(listed(setup, "vm", "root"), "master", task).hive == "root"
 
 
 @pytest.mark.feature("master-hive-list-selector")
-@pytest.mark.parametrize(
-    ("gone", "front", "numbered"),
-    [("", "one", "two"), ("one", "two", "two"), ("two", "one", "three"), ("three", "one", "two")],
-)
-def test_each_seat_kind_keeps_its_hive_while_another_listed_hive_is_silent(
-    gone: str, front: str, numbered: str
-) -> None:
+@pytest.mark.parametrize(("gone", "chosen"), [("", "one"), ("one", "two"), ("two", "one"), ("three", "one")])
+def test_the_first_listed_hive_that_beats_is_chosen_whichever_is_silent(gone: str, chosen: str) -> None:
     from scripts.hive import placement, registry
 
     now = 10_000_000
     names = ["one", "two", "three"]
     hives = [{**registry._default(name, "no"), "heartbeat_at": 1 if name == gone else now} for name in names]
-    found = [placement.master_hosts(hives, names, now, lead) for lead in (True, False)]
-    assert [hosts[0]["id"] for hosts in found if isinstance(hosts, list)] == [front, numbered]
+    found = placement.master_hosts(hives, names, now)
+    assert isinstance(found, list)
+    assert [hive["id"] for hive in found] == [chosen]
 
 
 @pytest.mark.feature("master-hive-list-selector")
@@ -213,6 +207,63 @@ def test_a_listed_hive_with_no_memory_left_passes_the_master_on_and_no_seat_stay
     found = placement.master_hosts(hives, names, now)
     assert isinstance(found, list)
     assert [hive["id"] for hive in found] == [chosen]
+
+
+def server_with_a_closed_login(setup: Any) -> None:
+    from scripts.swarm.capacity import Account
+
+    login, slot = {"claude": "shut"}, {**LOGIN_SLOT, "account": "shut"}
+    write_hive(setup, id="server", ui="no", excluded=["master"], master_login=login, slots=[slot])
+    setup.herdr._quota_accounts.append(Account("claude", "shut", "CLOSED", 0, 80, 1, 0))
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize("seat", ["master", "master-2"])
+def test_a_listed_hive_that_excludes_masters_still_takes_one(setup: Any, seat: str) -> None:
+    front_door(setup)
+    root(setup)
+    write_hive(setup, id="server", ui="no", excluded=["master"], master_login={"claude": "login"}, slots=[LOGIN_SLOT])
+    task = {"id": seat, "seat": f"{seat}@fixture"}
+    assert setup.launcher.select(listed(setup, "server", "root"), "master", task).hive == "server"
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize("seat", ["master", "master-2"])
+def test_a_master_its_listed_hive_refuses_goes_on_to_the_next_one(setup: Any, seat: str) -> None:
+    from scripts.hive import placement_waits
+
+    front_door(setup)
+    vm_with_master_swarms(setup)
+    write_hive(setup, id="vm", draining="yes")
+    server_with_a_closed_login(setup)
+    root(setup)
+    task = {"id": seat, "seat": f"{seat}@fixture"}
+    assert setup.launcher.select(listed(setup, "vm", "server", "root"), "master", task).hive == "root"
+    assert placement_waits.read(setup.store, setup.config.slug) == {}
+
+
+@pytest.mark.feature("master-hive-list-selector")
+def test_a_master_whose_launch_a_listed_hive_turned_away_goes_on_to_the_next_one(setup: Any) -> None:
+    task = front_door(setup)
+    vm_with_master_swarms(setup)
+    root(setup)
+    assert setup.launcher._select(listed(setup, "vm", "root"), "master", task, excluded={"vm"}).hive == "root"
+
+
+@pytest.mark.feature("master-hive-list-selector")
+def test_a_master_every_listed_hive_refuses_waits_once_for_the_first(setup: Any) -> None:
+    from scripts.hive import placement, placement_waits
+
+    task = front_door(setup)
+    server_with_a_closed_login(setup)
+    root(setup, repos=["/elsewhere"])
+    config = listed(setup, "server", "root")
+    first = setup.launcher.select(listed(setup, "server"), "master", task)
+    assert isinstance(first, placement.Wait)
+    before = placement_waits.read(setup.store, setup.config.slug)["master"]
+    assert setup.launcher.select(config, "master", task) == first
+    after = placement_waits.read(setup.store, setup.config.slug)["master"]
+    assert (after["reason"], after["started_at"]) == (first.reason, before["started_at"])
 
 
 @pytest.mark.feature("master-hive-list-selector")
