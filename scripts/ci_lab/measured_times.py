@@ -26,7 +26,7 @@ def _moved(kept: float, newest: float) -> bool:
 
 class MeasuredTimes:
     """The kept seconds per test of each repository, read from the store once and saved when a grade completes. One
-    process writes them; beside another, as while a new scheduler starts, the later save wins."""
+    process writes them; as long as a second one runs beside it in a rollout, the later save wins."""
 
     def __init__(self, objects: Objects) -> None:
         self.objects = objects
