@@ -61,8 +61,9 @@ python scripts/docs_sanity.py --keywords-env DOCS_SANITY_KEYWORDS docs
 
 ## In this repository
 
-Two jobs run the check, both with the private keywords of the
-`DOCS_SANITY_KEYWORDS` secret:
+The [check before a push](prepush-gate.md#public-page-words-stage) scans the public
+files a branch changes, with the built in rules. Two jobs then run the check in
+GitHub, both with the private keywords of the `DOCS_SANITY_KEYWORDS` secret:
 
 - The `private-words` job of a push to `dev` scans the files under `docs`,
   `evidence` and `changelog.d` and the root `README.md` that changed since the
