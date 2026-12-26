@@ -2,7 +2,7 @@
   "id": "release-tag-newest-fresh-check",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-release-tag-race",
-  "behaviour": "A fresh session proves that the release tag of the lab worker, worker and swarm images holds the digest of the newest published release. An address that gives no answer, or an image not pushed yet, is recorded as not read instead of as a fault.",
+  "behaviour": "A fresh session proves that the release tag of the lab worker, worker, swarm and hive worker images holds the digest of the newest published release. An address that gives no answer, or an image not pushed yet, is recorded as not read instead of as a fault.",
   "seam": "scripts.feature_checks.release_tag_newest.held through fresh_proof.CHECKS over the answers of GitHub and the registry",
   "tests": [
     "tests/test_release_tag_newest_check.py::test_the_check_passes_only_while_every_release_tag_holds_the_newest_release",

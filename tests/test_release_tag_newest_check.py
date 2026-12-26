@@ -46,7 +46,10 @@ def public(behind: str = "", missing: str = "", latest: str = RELEASE) -> Callab
 
 
 @pytest.mark.feature("release-tag-newest-fresh-check")
-@pytest.mark.parametrize("behind", ["", "agentihooks-ci-lab-worker", "agentihooks-worker", "agentihooks-swarm"])
+@pytest.mark.parametrize(
+    "behind",
+    ["", "agentihooks-ci-lab-worker", "agentihooks-worker", "agentihooks-swarm", "agentihooks-hive-worker"],
+)
 def test_the_check_passes_only_while_every_release_tag_holds_the_newest_release(
     monkeypatch: pytest.MonkeyPatch, behind: str
 ) -> None:
