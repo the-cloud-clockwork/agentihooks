@@ -494,6 +494,15 @@ Reword the line, commit and run the check again. The private keywords are a GitH
 `DOCS_SANITY_KEYWORDS` in the environment only the built in rules run here, and the GitHub check still finds a private
 keyword. The stage is left out of a push that touches no such file and where the base holds no scanner or baseline.
 
+A page that loses a held word needs its number in `tests/DOCS_SANITY_BASELINE.json` lowered in the same push, since the
+unit suite demands an exact match. The stage compares the pages the push touches, deleted and renamed ones included,
+with the baseline of the push and names what to write:
+
+```text
+docs/held.md: lab-name: lower 3 to 2
+docs/gone.md: remove its entry, no held word is left
+```
+
 The stage is a hold with an expiry, as the other stages for one cause: it is retired when red dev runs per landing do
 not fall within 48 hours.
 

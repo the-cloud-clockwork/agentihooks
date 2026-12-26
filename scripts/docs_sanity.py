@@ -2,7 +2,7 @@
 
 Project agnostic apart from the built in lab name, and standard library only, so any repository can copy it.
 Usage: python docs_sanity.py [--keywords-env NAME] [--keywords-file PATH] [--exclude GLOB]
-       [--baseline PATH] [--write-baseline PATH] PATH...
+       [--baseline PATH] [--write-baseline PATH] [--stale] PATH...
 Keywords are read one per line or comma separated, so the private list lives in a CI secret or a
 file outside the repository and is never committed. A baseline holds the lab name and keyword hits
 each file already carries; only more than that fails. Every hit prints as file:line: rule, without
@@ -263,8 +263,38 @@ def beyond_baseline(hits: list[Hit], baseline: dict[str, dict[str, int]]) -> lis
     return [hit for hit in hits if counts[(hit.path, hit.rule)] > baseline.get(hit.path, {}).get(hit.rule, 0)]
 
 
+def stale_numbers(hits: Iterable[Hit], baseline: dict[str, dict[str, int]], paths: Iterable[str]) -> list[str]:
+    """Return one line per baseline number above the hits of a page at or under the given paths, a missing page too."""
+    roots = [Path(path).as_posix() for path in paths]
+    counts = count_hits(hits)
+    lines = []
+    for page, held in sorted(baseline.items()):
+        if not any(page == root or page.startswith(root + "/") for root in roots):
+            continue
+        found = counts.get(page, {})
+        if not found:
+            lines.append(f"{page}: remove its entry, no held word is left")
+            continue
+        for rule, number in sorted(held.items()):
+            if rule not in found:
+                lines.append(f"{page}: {rule}: remove {number}")
+            elif number > found[rule]:
+                lines.append(f"{page}: {rule}: lower {number} to {found[rule]}")
+    return lines
+
+
+def report_stale(found: list[Hit], baseline_path: str | None, paths: Iterable[str]) -> int:
+    """Print each stale number of the baseline and return 1 on any."""
+    lines = stale_numbers(found, load_baseline(baseline_path), paths)
+    for line in lines:
+        print(line)
+    print(f"docs sanity: {len(lines)} stale number(s) in {baseline_path}", file=sys.stderr)
+    return 1 if lines else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Scan the given paths, print each hit beyond the baseline as file:line: rule and return 1 on any."""
+    """Scan the given paths, print each hit beyond the baseline as file:line: rule and return 1 on any. With --stale
+    print each baseline number above the hits of those paths instead; a path that is gone then counts no hit."""
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="+")
     parser.add_argument("--keywords-env")
@@ -272,14 +302,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--baseline")
     parser.add_argument("--write-baseline")
+    parser.add_argument("--stale", action="store_true")
     args = parser.parse_args(argv)
-    sources = [*args.paths, args.keywords_file, args.baseline]
+    gone = [path for path in args.paths if not Path(path).exists()]
+    sources = [*([] if args.stale else gone), args.keywords_file, args.baseline]
     missing = [path for path in sources if path and not Path(path).exists()]
     if missing:
         print(f"docs sanity: no such path: {', '.join(missing)}", file=sys.stderr)
         return 2
     keywords = load_keywords(args.keywords_env, args.keywords_file)
-    found = scan(args.paths, keywords, args.exclude)
+    found = scan([path for path in args.paths if path not in gone], keywords, args.exclude)
+    if args.stale:
+        return report_stale(found, args.baseline, args.paths)
     if args.write_baseline:
         Path(args.write_baseline).write_text(json.dumps(count_hits(found), indent=2, sort_keys=True) + "\n")
     hits = beyond_baseline(found, load_baseline(args.baseline))

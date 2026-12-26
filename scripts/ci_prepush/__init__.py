@@ -448,18 +448,27 @@ def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 
 
 def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
-    """Return the step that refuses a word the docs sanity scanner refuses in a public page the branch adds or changes,
-    or none when it touches no such page, the merge base holds no scanner or baseline, or the hold is retired. Scanner
-    and baseline come from the merge base, as in the dev push job. Its number is the red dev push runs per landing,
-    which can be red for any cause, not only a refused word."""
-    turned = _git(root, "diff", "--name-only", "-z", "--diff-filter=d", merge_base, "HEAD", "--", *PUBLIC_PAGES)
-    pages = [name for name in turned.split("\0") if name]
+    """Return the steps that refuse a word the docs sanity scanner refuses in a public page the branch adds or changes
+    and a baseline number a touched page no longer needs, or none when it touches no such page, the merge base holds no
+    scanner or baseline, or the hold is retired. The words are graded by the scanner and baseline of the merge base, as
+    in the dev push job; the numbers by those of the push and without keywords, as in the unit suite. Its number is the
+    red dev push runs per landing, which can be red for any cause, not only a refused word."""
+    listing = ("diff", "--name-only", "-z", "--no-renames")
+    span = (merge_base, "HEAD", "--", *PUBLIC_PAGES)
+    touched = [name for name in _git(root, *listing, *span).split("\0") if name]
+    pages = [name for name in _git(root, *listing, "--diff-filter=d", *span).split("\0") if name]
     held = _git(root, "ls-tree", "--name-only", merge_base, WORDS_GRADER, WORDS_BASELINE).splitlines()
-    if not pages or len(held) < 2 or not hold_expiry.live(_redis(), DOCS_WORDS_HOLD):
+    if not touched or len(held) < 2 or not hold_expiry.live(_redis(), DOCS_WORDS_HOLD):
         return []
-    folder = _snapshot(root, merge_base, grade / "words-base", WORDS_GRADER, WORDS_BASELINE)
-    command = [sys.executable, "-I", str(folder / WORDS_GRADER), "--keywords-env", "DOCS_SANITY_KEYWORDS"]
-    return [("public page words", [*command, "--baseline", str(folder / WORDS_BASELINE), "--", *pages])]
+    steps = []
+    if pages:
+        folder = _snapshot(root, merge_base, grade / "words-base", WORDS_GRADER, WORDS_BASELINE)
+        command = [sys.executable, "-I", str(folder / WORDS_GRADER), "--keywords-env", "DOCS_SANITY_KEYWORDS"]
+        steps.append(("public page words", [*command, "--baseline", str(folder / WORDS_BASELINE), "--", *pages]))
+    if (root / WORDS_GRADER).is_file() and (root / WORDS_BASELINE).is_file():
+        command = [sys.executable, "-I", WORDS_GRADER, "--stale", "--baseline", WORDS_BASELINE, "--", *touched]
+        steps.append(("public page baseline", command))
+    return steps
 
 
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
