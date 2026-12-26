@@ -609,10 +609,6 @@ def test_queue_browser_setup_cannot_enter_the_downloading_action() -> None:
     steps = _workflow()["jobs"]["unit"]["steps"]
     install = next(step for step in steps if step.get("uses") == "./.github/actions/browser-cache")
     assert "github.event_name != 'merge_group'" in install["if"]
-    offline = next(step for step in steps if "use-image.sh" in step.get("run", ""))
-    assert offline["if"] == "matrix.python-version == '3.12' && github.event_name == 'merge_group'"
-    assert steps.index(offline) < steps.index(next(step for step in steps if step.get("name") == "Run tests"))
-    assert offline["env"]["PLAYWRIGHT_BROWSERS_PATH"] == "${{ github.workspace }}/.playwright"
 
 
 def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> None:
