@@ -178,7 +178,7 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
     environ[account_slots.PREVIOUS_ENV] = execution or (f"pid:{scope.machine}:{old.process.pid}" if old else "")
     environ[account_slots.EXECUTION_ENV] = uuid4().hex
     environ[MARK] = "1"
-    environ[MASTER] = "1" if scope.lane == "master" else "0"
+    environ[MASTER] = "1" if scope.lane in ("master", "slave") else "0"
 
 
 def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Scope:

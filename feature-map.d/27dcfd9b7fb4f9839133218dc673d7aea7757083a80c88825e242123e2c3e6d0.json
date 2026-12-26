@@ -18,7 +18,7 @@
     "tests/test_profile_binding_transfers.py::test_only_a_lane_keeps_its_recorded_effort",
     "tests/swarm/test_slave_seats.py::test_quota_open_unreserves_a_master_reserved_account_for_the_slave_lane_too",
     "tests/swarm/test_slave_seats.py::test_quota_account_picks_a_master_reserved_account_for_the_slave_lane_too",
-    "tests/swarm/test_interactive_routes.py::test_the_slave_lane_never_takes_the_native_login_route",
+    "tests/swarm/test_interactive_routes.py::test_a_claude_slave_takes_the_login_route_and_a_codex_one_its_slot",
     "tests/swarm/test_interactive_routes.py::test_spawn_holds_the_slave_lane_to_its_own_effort_range"
   ]
 }

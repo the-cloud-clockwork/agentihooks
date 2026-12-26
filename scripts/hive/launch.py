@@ -28,7 +28,7 @@ from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness
+from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness, slave_login
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -517,19 +517,17 @@ class HiveLaunch:
             harness = getattr(self.herdr, "_quota_tasks", {}).get(task["id"]) or "claude"
         if harness not in ("claude", "codex"):
             return self._record_wait(lane, task, placement.Wait(f"unsupported hive harness: {harness}", role))
-        rows = getattr(self.herdr, "_quota_accounts", None)
-        if rows is None:
-            if self._quota_accounts is None:
-                read: Callable[..., list[capacity.Account]] = getattr(
-                    self.herdr, "quota_accounts", None
-                ) or capacity.hive_accounts(self.store)
-                self._quota_accounts = read(dict(os.environ), now / 1000, refresh=False)
-            rows = self._quota_accounts
+        rows = self._account_rows(now)
         rows = [row for row in rows if f"{row.harness}:{row.name}" not in accounts]
-        rows = capacity.unreserved(rows) if lane == "master" else rows
+        rows = capacity.unreserved(rows) if lane in (placement.MASTER, SLAVE) else rows
         if lane == "master" and (_master_harness(config) == CLAUDE or not task.get("route_kind")):
             selected = self._master_selection(config, decision, hives, now, rows, task, accounts)
             return self._record_wait(lane, task, selected)
+        if lane == SLAVE and harness == CLAUDE:
+            live = slave_login.master_account(self.store, self.slug, task.get("seat", ""))
+            account = live or (task.get("launch_assignment") or {}).get("account", "")
+            shared = self._slave_selection(config, decision, hives, now, rows, account)
+            return self._record_wait(lane, task, shared)
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
@@ -583,6 +581,48 @@ class HiveLaunch:
             first=ranked,
             spill=choice.spill or placement.unhosted(role, list(placing.listed), placing.now, placing.aliases),
         )
+
+    def _account_rows(self, now: int) -> list[capacity.Account]:
+        rows: list[capacity.Account] | None = getattr(self.herdr, "_quota_accounts", None)
+        if rows is not None:
+            return rows
+        if self._quota_accounts is None:
+            read: Callable[..., list[capacity.Account]] = getattr(
+                self.herdr, "quota_accounts", None
+            ) or capacity.hive_accounts(self.store)
+            self._quota_accounts = read(dict(os.environ), now / 1000, refresh=False)
+        return self._quota_accounts
+
+    def _slave_selection(
+        self,
+        config: SwarmConfig,
+        decision: Any,
+        hives: list[dict[str, Any]],
+        now: int,
+        rows: list[capacity.Account],
+        account: str,
+    ) -> Selection | placement.Wait:
+        """Place a Claude slave only on the stored claude ai login of its master's ``account``, or make it wait."""
+        key = placement.account_key(account)
+        closed = frozenset(
+            placement.account_key(row.name) for row in rows if row.harness == CLAUDE and _master_closed(row)
+        )
+        shared = [
+            {**hive, "master_login": {CLAUDE: login}, "master_logins": []}
+            for hive in _master_logins(hives)
+            for login in placement.master_accounts(hive, CLAUDE)
+            if placement.account_key(login) == key
+        ]
+        found = placement.place_master(CLAUDE, "", config.repo, shared, now, closed=closed)
+        if not shared or found == placement.Wait(placement.NO_MASTER_LOGIN):
+            return placement.Wait(placement.slave_wait(account))
+        if isinstance(found, placement.Wait):
+            return found
+        matched = _matched_origin(hives, found.hive, config.repo)
+        if isinstance(matched, placement.Wait):
+            return matched
+        login = capacity.Account(CLAUDE, found.account, "room", 0, None, None, kind=placement.MASTER_LOGIN)
+        return Selection(decision, found.hive, login, found.route_kind, origin=matched)
 
     def _master_selection(
         self,

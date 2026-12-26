@@ -42,6 +42,7 @@ from scripts.swarm import (
     prompt,
     reaper,
     remote_control,
+    slave_login,
     timing,
 )
 from scripts.swarm.checkpoints import SWARM_HOME
@@ -227,8 +228,11 @@ def _unchosen(lane: str) -> str:
     return "claude" if lane == MASTER else ""
 
 
-def _login_harness(lane: str) -> str:
-    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided."""
+def _login_harness(lane: str, task: dict[str, Any]) -> str:
+    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided.
+    A slave keeps the one of its assignment, complete or not."""
+    if lane == SLAVE:
+        return (task.get("launch_assignment") or {}).get("harness", "")
     return "claude" if lane == MASTER and master_claude_login.logins() else ""
 
 
@@ -858,6 +862,8 @@ class HerdrRuntime:
     def _route_kind(self, lane: str, harness: str, task: dict[str, Any], forced: Sequence[str] = ()) -> str:
         if forced or master_claude_login.enabled(lane, harness):
             return "interactive"
+        if slave_login.shares(lane, harness):
+            return "interactive"
         return task.get("route_kind") or "subscription"
 
     def spawn(self, config: Any, lane: str, name: str, task: Any) -> Placed:
@@ -877,7 +883,7 @@ class HerdrRuntime:
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
         title = _titled(config.slug, lane, task.get("seat", ""))
         named = (MASTER, title[-1]) if title else (profile, name)
-        asked = want or requested or saved.get("harness") or _login_harness(lane)
+        asked = want or requested or saved.get("harness") or _login_harness(lane, task)
         forced = front_door_route.check(*named, [], asked)
         route_kind = self._route_kind(lane, asked, task, forced)
         quota_transfer = (task.get("handoff_envelope") or {}).get("reason") == "quota"
@@ -895,7 +901,7 @@ class HerdrRuntime:
             and (saved["harness"] != want if want else saved["harness"] == avoid)
         ) or _off_requirement(saved, task, admitted):
             saved = {}
-        if route_kind == "interactive" and lane == MASTER:
+        if route_kind == "interactive" and lane in MASTER_LANES:
             agent, reason = want or requested or saved.get("harness") or "claude", "interactive login"
         elif want and not saved:
             agent, reason = self.choose(want, environ)
@@ -907,6 +913,7 @@ class HerdrRuntime:
             agent, reason = planned, "fallthrough: quota reservation"
         agent = agent or _unchosen(lane)
         forced = front_door_route.check(*named, [], agent)
+        shared = slave_login.route(lane, agent, task.get("launch_assignment"))
         route_kind = self._route_kind(lane, agent, task, forced)
         if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
             raise SpawnError(reason, "unavailable")
@@ -973,7 +980,7 @@ class HerdrRuntime:
         front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)
         repick = route_kind != "interactive" and (hasattr(self, "_quota_accounts") or (admitted and quota_transfer))
-        route = forced or (
+        route = (forced or shared) or (
             ["--route", "interactive"]
             if route_kind == "interactive"
             else (["--route", saved["account"]] if not repick and _slot_room(task, agent, saved.get("account")) else [])
@@ -1067,7 +1074,8 @@ class HerdrRuntime:
         picked = expert_launch.pin(agent.lane, picked, agent.harness, agent.effort)
         front = front_door.holds(config.slug, agent.seat)
         login = bool(forced)
-        route = forced or (
+        shared = slave_login.route(agent.lane, agent.harness, {"account": agent.account})
+        route = (forced or shared) or (
             ["--route", "interactive"]
             if kind == "interactive"
             else (["--route", agent.account] if agent.account else [])

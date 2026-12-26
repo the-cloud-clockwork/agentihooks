@@ -190,24 +190,28 @@ def test_a_front_door_with_no_harness_set_takes_the_login_only_as_a_claude_maste
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
 @pytest.mark.parametrize(
-    "task,kind",
+    "harness,task,kind",
     [
-        ({"seat": "slave@proof"}, "subscription"),
-        ({"seat": "slave-2@proof"}, "subscription"),
-        ({"seat": "slave@proof", "route_kind": "interactive"}, "interactive"),
+        ("claude", {"seat": "slave@proof"}, "interactive"),
+        ("claude", {"seat": "slave-2@proof", "route_kind": "subscription"}, "interactive"),
+        ("codex", {"seat": "slave@proof"}, "subscription"),
     ],
 )
-def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, task, kind):
+def test_a_claude_slave_takes_the_login_route_and_a_codex_one_its_slot(tmp_path, harness, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
-    assert runtime._route_kind("slave", "claude", task) == kind
+    assert runtime._route_kind("slave", harness, task) == kind
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")
 @pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
 @pytest.mark.parametrize(("assigned", "effort"), [("xhigh", "high"), ("high", "high"), ("medium", "medium")])
 def test_spawn_holds_the_slave_lane_to_its_own_effort_range(
-    tmp_path: Path, seat: str, assigned: str, effort: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seat: str, assigned: str, effort: str
 ) -> None:
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "acct_a"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
     seen = []
 
     def run(argv, **kwargs):
