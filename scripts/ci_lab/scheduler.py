@@ -1654,6 +1654,7 @@ class Scheduler:
             posts_gate=plan.posts_gate,
             left_out=list(plan.left_out),
             elsewhere=list(plan.elsewhere),
+            ungraded=dict(plan.ungraded),
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -1996,19 +1997,21 @@ class Scheduler:
     def _output(self, state: State, check: str, status: str) -> Output:
         """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
         concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
-        revision, the head's commit page, the line a fallback grade's required check adds, on a gate's
+        revision, the head's commit page, the jobs a required check names as not graded and the line it adds for a
+        fallback grade, on a gate's
         check run the stored log of each failed static or test unit or why it shows none and, once completed, the
         report of its units."""
         refs = list(state.units) if check == REQUIRED else state.gates.get(check, [])
         slots = [state.units[ref] for ref in refs]
         units = tuple(Unit(slot.kind, slot.key, tuple(slot.members)) for slot in slots)
-        title = f"{CLASSES[state.tier]} grade {status}"
+        counted, named = release_gate.not_graded(state.ungraded if check == REQUIRED else {})
+        title = f"{CLASSES[state.tier]} grade {status}{counted}"
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
         summary += head_steps.line(name for unit in units if unit.kind == STATIC for name in unit.members)
-        summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check)
+        summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check) + named
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2393,7 +2396,8 @@ class MirrorExpander:
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
         toolchain = keyed(self.toolchain, self.image(), head)
         gates: dict[str, list[Unit]] = {}
-        discovered = discover(workflow, registry, self._workflows(mirror, grader))
+        workflows = self._workflows(mirror, grader)
+        discovered = discover(workflow, registry, workflows)
         left_out = removed_steps.names(request, discovered, base, head, partial(self._workflows, mirror, reading))
         listed = frozenset[str]()
         if request.tier < Priority.PROMOTION:
@@ -2422,7 +2426,13 @@ class MirrorExpander:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
         gates.update(pulled)
         decided = release_gate.ready(listed, gates, discovered, steps.blocked)
-        posts = decided and release_gate.flagged(request, mirror.fetch, partial(self._git, mirror))
+        posts = decided and release_gate.flagged(
+            request,
+            mirror.fetch,
+            partial(self._git, mirror),
+            listed,
+            lambda: (workflows, self._workflows(mirror, request.head)),
+        )
         gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
         tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
@@ -2433,7 +2443,8 @@ class MirrorExpander:
             sorted(listed),
             request.plant,
         )
-        plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts)
+        ungraded = release_gate.ungraded(workflows, plan.gates)
+        plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
         return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
