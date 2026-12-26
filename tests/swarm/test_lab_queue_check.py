@@ -1,12 +1,13 @@
 """The registered checks of the kept lab queue and of the load figures made from it fail once the lab reads the whole
 queue again or trusts a lost connection."""
 
+from collections.abc import Callable, Mapping
 from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import merged_retirement, queue, retired_checks, scheduler
-from scripts.feature_checks import lab_newer_push, lab_retired_checks, lab_start_branches
+from scripts.ci_lab import merged_retirement, queue, ref_listing, retired_checks, scheduler
+from scripts.feature_checks import lab_newer_push, lab_retired_checks, lab_shared_listing, lab_start_branches
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -83,3 +84,24 @@ def test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_sta
         assert not check()
     with patch.object(scheduler.stale_heads, "stale", return_value={}):
         assert not check()
+
+
+@pytest.mark.feature("lab-release-lists-refs-once-check")
+def test_the_listing_check_fails_once_each_head_lists_for_itself_or_a_later_step_lists_no_more() -> None:
+    check = lab_shared_listing.once
+    assert fresh_proof.CHECKS["lab-release-lists-refs-once"] is check
+    assert check()
+    kept: dict[str, Mapping[str, str]] = {}
+
+    def each(repo: str, read: Callable[[], Mapping[str, str]]) -> Mapping[str, str]:
+        return read()
+
+    def forever(repo: str, read: Callable[[], Mapping[str, str]]) -> Mapping[str, str]:
+        if repo not in kept:
+            kept[repo] = read()
+        return kept[repo]
+
+    for wrong in (each, forever):
+        kept.clear()
+        with patch.object(ref_listing, "once", wrong):
+            assert not check()
