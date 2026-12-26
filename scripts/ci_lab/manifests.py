@@ -211,7 +211,7 @@ def _kept(github: GitHub) -> dict[str, list[str]]:
         run = artifact["workflow_run"]
         own = run["head_branch"] == "dev" and run["head_repository_id"] == run["repository_id"]
         if own and not artifact["expired"]:
-            commit = titled.get(run["id"], run["head_sha"])
+            commit = titled.get(run["id"]) or run["head_sha"]
             found.setdefault(commit, []).append(f"actions/artifacts/{artifact['id']}/zip")
     return found
 
@@ -240,15 +240,17 @@ class Fetcher:
 
     def __call__(self, slug: str, commit: str) -> bytes | None:
         """Return the packed manifest of a dev commit of the owner/name repository, or None."""
-        if slug not in self.readers:
-            self.readers[slug] = self.reader(slug)
-        return fetch(self.readers[slug], commit)
+        return fetch(self._reader(slug), commit)
 
     def nearest(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
         """Return the first of the commits whose packed manifest the owner/name repository keeps, with it, or None."""
+        return nearest(self._reader(slug), commits)
+
+    def _reader(self, slug: str) -> GitHub:
+        """Return the repository's one reader, made on its first use."""
         if slug not in self.readers:
             self.readers[slug] = self.reader(slug)
-        return nearest(self.readers[slug], commits)
+        return self.readers[slug]
 
 
 class Search:

@@ -3874,8 +3874,9 @@ That preparation finds its manifest with `manifests.Search`, not with the fetch 
 base itself has one stored, it lists the hundred newest `dep-manifest-packed` artifacts and the hundred
 newest gate runs, takes the nearest commit of the chain ahead of the nearest stored one that kept a live manifest,
 downloads that one and stores it. With none nearer, or when GitHub refuses, the nearest stored manifest is used.
-The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives late
-still gives the head its units while the pass waits for nothing.
+The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
+that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
+manifest is used, and the head goes without units only when none is stored.
 
 A head graded without mutation units because they could not be built gets one line in the scheduler log,
 `no mutation units for <head> against <base>: <error>: <cause>`:
