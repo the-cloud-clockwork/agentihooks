@@ -584,7 +584,7 @@ def test_a_peak_between_two_readings_still_counts(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
-def test_the_pages_forked_children_share_count_once(tmp_path: Path) -> None:
+def test_the_pages_forked_children_share_count_once() -> None:
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
@@ -612,7 +612,7 @@ def test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memo
         folder = tmp_path / str(pid)
         folder.mkdir()
         (folder / "stat").write_text(f"{pid} (a) S 1 10 10 0\n")
-        (folder / "status").write_text("Name:\ta\nVmHWM:\t    100 kB\nVmRSS:\t    60 kB\n")
+        (folder / "status").write_text("Name:\ta kB\nVmHWM:\t    100 kB\nVmRSS:\t    60 kB\n")
         (folder / "smaps_rollup").write_text(share)
     assert sandbox.tree_bytes(10, tmp_path) == (25 + 40 + 100) * 1024
 

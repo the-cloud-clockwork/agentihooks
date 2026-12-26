@@ -121,11 +121,12 @@ resident set of any one process its sandboxed runs reaped, and the scheduler pub
 also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 seconds over every live process of the
 unit's tree: the share each has of its resident pages, so pages that forked children share count once, plus what it once
 held above them, so a peak between two readings still counts. On 26 December 2026 the own rules scan of Semgrep ran 34
-processes whose high water marks added up to 3257 MiB while they held 1075 MiB. A process that lives less than one
-reading is missed, and pages shared with processes outside the tree count in part. The scheduler publishes the highest
-of a kind and job since it started as `ci_lab_job_memory_high_bytes` and the units read as
-`ci_lab_job_memory_readings_total`: the two figures a new
-charge is set from. A job's `lease_history` keeps every
+processes whose high water marks added up to 3257 MiB while [they held 1075
+MiB](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51948706321). The figure can lie below the need: a
+process that lives less than one reading or leaves both the tree and the session is missed, and program files a
+neighbour also maps count in part, so a charge needs a margin. The scheduler publishes the highest of a kind and job
+since it started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two
+figures a new charge is set from. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,
 each with `leased_ms`, `heartbeat_ms`, `expires_ms` and `worker`. A lost job's history is printed as
 `ci-lab lost <job>: lease_history=<json>`.

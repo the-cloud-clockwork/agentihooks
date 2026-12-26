@@ -58,7 +58,7 @@ def _sizes(table: Path) -> dict[str, int]:
     """Return the sizes in bytes a process table names, none for a process that ended or that this one may not read."""
     with contextlib.suppress(OSError):
         rows = (line.split() for line in table.read_text().splitlines())
-        return {row[0].rstrip(":"): int(row[1]) * 1024 for row in rows if len(row) == 3 and row[2] == "kB"}
+        return {row[0].rstrip(":"): int(row[1]) * 1024 for row in rows if row[2:] == ["kB"] and row[1].isdecimal()}
     return {}
 
 
@@ -72,8 +72,8 @@ def _held(process: Path) -> int:
 
 
 def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
-    """Return the bytes the live processes that descend from root or share its session hold together, root included. A
-    page several processes share counts once, and what a process held between two readings still counts."""
+    """Return the bytes held together by the live processes that descend from root or whose session it leads, root
+    included. A page several processes share counts once, and what a process held between two readings still counts."""
     rows: dict[int, tuple[int, int]] = {}
     for folder in proc.iterdir():
         if folder.name.isdigit():
