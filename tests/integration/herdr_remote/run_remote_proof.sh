@@ -5,6 +5,7 @@ proof_root="${1:?work directory required}"
 proof_port="${HERDR_PROOF_PORT:-22488}"
 proof_herdr="${HERDR_PROOF_BINARY:-$(command -v herdr)}"
 proof_python="${HERDR_PROOF_PYTHON:-python3}"
+proof_sshd="${HERDR_PROOF_SSHD:-/usr/sbin/sshd}"
 proof_repo="$(git rev-parse --show-toplevel)"
 proof_pin="$proof_repo/scripts/packaging/herdr.json"
 proof_user="$(id -un)"
@@ -83,12 +84,36 @@ cleanup() {
 }
 trap cleanup EXIT
 
-/usr/sbin/sshd -f "$proof_root/sshd/sshd_config" -D -e 2> "$proof_root/sshd/sshd.log" &
+login_failed() {
+    record remote_login 1 "$1"
+    {
+        echo "the private remote login failed: $1"
+        echo "output of $proof_sshd:"
+        cat "$proof_root/sshd/sshd.log"
+    } >&2
+    exit 1
+}
+
+"$proof_sshd" -f "$proof_root/sshd/sshd_config" -D -e 2> "$proof_root/sshd/sshd.log" &
 sshd_pid=$!
+listening=no
 for _ in {1..50}; do
-    grep -q "Server listening" "$proof_root/sshd/sshd.log" && break
+    grep -q "Server listening" "$proof_root/sshd/sshd.log" && { listening=yes; break; }
+    kill -0 "$sshd_pid" 2>/dev/null || break
     sleep 0.1
 done
+if [[ "$listening" == no ]]; then
+    kill -0 "$sshd_pid" 2>/dev/null && login_failed "$proof_sshd did not listen on port $proof_port within 5 seconds"
+    sshd_exit=0
+    wait "$sshd_pid" || sshd_exit=$?
+    login_failed "$proof_sshd ended with exit $sshd_exit before it listened on port $proof_port"
+fi
+login_exit=0
+login_answer="$(env -i HOME="$proof_root/client" USER="$proof_user" PATH="$remote_path" TERM=dumb \
+    timeout 20 "$proof_root/client/bin/ssh" -o ConnectTimeout=10 -p "$proof_port" "$proof_user@127.0.0.1" true \
+    < /dev/null 2>&1)" || login_exit=$?
+[[ "$login_exit" == 0 ]] || login_failed "ssh ended with exit $login_exit: $login_answer"
+record remote_login 0 "$login_answer"
 
 start_server() {
     local leader=()
