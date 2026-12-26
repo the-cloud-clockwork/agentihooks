@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from hooks.connectors import brain
+from hooks.context import profile_chain
 from hooks.mcp import _peer, _session, build_server
 from scripts.swarm import brain_binding
 from tests.connectors.conftest import Homes, Install
@@ -70,6 +71,7 @@ def _offered(name: str) -> set[str]:
 async def test_a_session_that_was_not_refused_sees_and_calls_every_brain_tool(
     server: Any, home: Homes, launched: dict[str, str], monkeypatch: pytest.MonkeyPatch, binding: str
 ) -> None:
+    """The refusal in the server's own environment is no word about its callers."""
     launched[brain_binding.VARIABLE] = binding
     monkeypatch.setenv(brain_binding.VARIABLE, REFUSED)
     async with caller(server, home({"brain": {}, "notes": {}})) as client:
@@ -90,6 +92,21 @@ async def test_a_refused_session_sees_and_calls_no_brain_tool_and_keeps_every_ot
         assert await text_of(client, "notes_kb_search", query="one") == "one"
         with pytest.raises(Exception, match="(?i)not found|unknown"):
             await client.read_resource("notes://brain/today")
+
+
+@pytest.mark.feature("brain-proxy-session-parity")
+@pytest.mark.parametrize(
+    ("rendered", "shown"), [(REFUSED, set[str]()), (BOUND, _offered("brain")), ("null", _offered("brain"))]
+)
+async def test_a_caller_whose_process_says_nothing_is_judged_by_the_launch_its_home_was_rendered_for(
+    server: Any, home: Homes, launched: dict[str, str], rendered: str, shown: set[str]
+) -> None:
+    root = home({"brain": {}})
+    (root / profile_chain.RENDER_STAMP).write_text(json.dumps({"swarm_brain": json.loads(rendered)}))
+    async with caller(server, root) as client:
+        assert await _seen(client) == shown
+        launched[brain_binding.VARIABLE] = BOUND
+        assert await _seen(client) == _offered("brain")
 
 
 @pytest.mark.feature("brain-proxy-session-parity")

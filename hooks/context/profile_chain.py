@@ -291,6 +291,15 @@ def rendered_chain(home: Path) -> list[str]:
         return []
 
 
+def rendered_brain(home: Path) -> dict[str, Any]:
+    """The brain binding of the swarm launch the home was rendered for, empty when there was none."""
+    try:
+        stamp = json.loads((home / RENDER_STAMP).read_text())
+        return dict(stamp.get("render", stamp)["swarm_brain"])
+    except (AttributeError, OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def inherited(profile_dirs: list[tuple[str, Path]]) -> set[str]:
     return {parent for _, path in profile_dirs for parent in parents(path)}
 
