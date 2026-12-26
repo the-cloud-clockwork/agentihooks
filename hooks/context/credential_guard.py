@@ -25,7 +25,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import NamedTuple
 
 SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
@@ -154,6 +154,16 @@ ENVIRON_VALUE = re.compile(r"\bENVIRON\s*\[")
 GREP_FAMILY = {"grep", "egrep", "fgrep", "rg", "ack"}
 PAGERS = {"cat", "head", "tail", "less", "more", "bat", "tac", "nl"}
 WRAPPERS = {"docker", "podman", "nerdctl", "kubectl", "ssh"}
+ENV_DUMP_VERBS = frozenset({"env", "printenv", "export", "declare", "set", "compgen"})
+WRAPPER_EXEC_SUBCOMMAND = {"kubectl": "exec", "docker": "exec", "podman": "exec", "nerdctl": "exec"}
+COMPGEN_DUMP_FLAGS = frozenset({"-v", "-e"})
+PYTHON_VERBS = frozenset({"python", "python2", "python3"})
+PY_ENVIRON = re.compile(r"\bos\.environ\b")
+PY_ENVIRON_LEN_SAFE = re.compile(r"\blen\(\s*os\.environ\s*\)")
+RUBY_ENV = re.compile(r"\bENV\b")
+PERL_ENV = re.compile(r"%ENV\b")
+INDIRECT_DEREF = re.compile(r"\$\{!\s*[A-Za-z_][A-Za-z0-9_]*\s*\}")
+AWK_RAW_ENVIRON_LOOP = re.compile(r"for\s*\(\s*(\w+)\s+in\s+ENVIRON\s*\)\s*print\s+\1\b")
 GH_TOKEN_SUBCOMMANDS = {"status", "token"}
 GIT_READ_SUBCOMMANDS = {"diff", "show", "grep", "log", "blame", "cat-file", "difftool"}
 PATTERN_FLAGS = {"-e", "--regexp"}
@@ -557,19 +567,21 @@ def counts_only(stage):
     return False
 
 
-def pod_command(toks: list[str]) -> list[str]:
-    """The words after -- of a kubectl exec stage, the command the pod runs; the tokens themselves otherwise."""
-    if verb_of(toks) != "kubectl" or "--" not in toks:
-        return toks
-    end = toks.index("--")
-    return toks[end + 1 :] if "exec" in toks[:end] else toks
+def pipeline_dump_verdict(stages: list[str], what: str) -> str | None:
+    """None once a later stage reduces the pipeline to a pure count; else the dump's block reason."""
+    for stage in stages[1:]:
+        if counts_only(stage):
+            return None
+        if not any(p.search(stage) for p in NAME_STAGE) and not NEUTRAL_STAGE.search(stage):
+            break
+    return block(what, KIND_ENVIRONMENT)
 
 
 def env_dump_verdict(command: str) -> str | None:
     stages = split_stages(command)
     if not stages:
         return None
-    toks = pod_command(tokens_of(stages[0]))
+    toks = unwrapped(tokens_of(stages[0]))
     if not toks:
         return None
     verb = verb_of(toks)
@@ -582,6 +594,11 @@ def env_dump_verdict(command: str) -> str | None:
                 return block("printing the value of {}".format(name), KIND_ENVIRONMENT)
         return None
 
+    if verb == "compgen":
+        if len(stages) == 1 or not any(f in COMPGEN_DUMP_FLAGS for f in flags):
+            return None
+        return pipeline_dump_verdict(stages, "dumping the whole environment (compgen)")
+
     dump = (
         (verb == "env" and not args and not any(f.startswith("--") for f in flags))
         or (verb == "printenv" and not args)
@@ -592,15 +609,7 @@ def env_dump_verdict(command: str) -> str | None:
     if not dump:
         return None
 
-    for stage in stages[1:]:
-        if counts_only(stage):
-            return None
-        if not any(p.search(stage) for p in NAME_STAGE) and not NEUTRAL_STAGE.search(stage):
-            break
-    return block(
-        "dumping the whole environment ({})".format(verb),
-        KIND_ENVIRONMENT,
-    )
+    return pipeline_dump_verdict(stages, "dumping the whole environment ({})".format(verb))
 
 
 def proc_environ_verdict(command, cwd):
@@ -672,11 +681,30 @@ def untested_pieces(command: str) -> list[str]:
     return [*pieces, rest]
 
 
+def awk_shell_value_assignment(toks: list[str]) -> bool:
+    """True when a ``-v`` flag of an awk invocation assigns a shell-expanded value."""
+    rest = toks[verb_index(toks) + 1 :]
+    for i, tok in enumerate(rest):
+        if tok == "-v" and i + 1 < len(rest):
+            if "$" in rest[i + 1]:
+                return True
+        elif tok.startswith("-v") and len(tok) > 2 and "$" in tok[2:]:
+            return True
+    return False
+
+
 def awk_environ_verdict(command: str) -> str | None:
-    """Block reason when an awk stage of the command reads a value out of ENVIRON."""
+    """Block reason when an awk stage of the command reads, loops raw over, or shell-feeds an ENVIRON value."""
     for stage in split_outside_quotes(STAGE_DELIM, command)[::2]:
-        if verb_of(unwrapped(tokens_of(stage))) in AWKS and ENVIRON_VALUE.search(stage):
+        toks = unwrapped(tokens_of(stage))
+        if verb_of(toks) not in AWKS:
+            continue
+        if ENVIRON_VALUE.search(stage):
             return block("printing environment values (awk ENVIRON[...])", KIND_ENVIRONMENT)
+        if AWK_RAW_ENVIRON_LOOP.search(stage):
+            return block("listing environment names without the identifier filter (awk ENVIRON)", KIND_ENVIRONMENT)
+        if awk_shell_value_assignment(toks):
+            return block("assigning a shell-expanded value to an awk variable (-v)", KIND_ENVIRONMENT)
     return None
 
 
@@ -1048,6 +1076,66 @@ def gh_token_verdict(command: str) -> str | None:
     return None
 
 
+def python_environ_dump(stage: str) -> bool:
+    """True when the stage reads ``os.environ`` anywhere other than inside ``len(os.environ)``."""
+    occurrences = list(PY_ENVIRON.finditer(stage))
+    if not occurrences:
+        return False
+    safe_spans = [m.span() for m in PY_ENVIRON_LEN_SAFE.finditer(stage)]
+    return any(not any(start <= m.start() and m.end() <= end for start, end in safe_spans) for m in occurrences)
+
+
+def interpreter_environ_verdict(command: str) -> str | None:
+    """Block reason when an interpreter one-liner dumps the whole environment through its language's ENV object."""
+    stages = split_stages(command)
+    if not stages:
+        return None
+    verb = verb_of(tokens_of(stages[0]))
+    if verb in PYTHON_VERBS and python_environ_dump(stages[0]):
+        return block("dumping the environment (python os.environ)", KIND_ENVIRONMENT)
+    if verb == "ruby" and RUBY_ENV.search(stages[0]):
+        return block("dumping the environment (ruby ENV)", KIND_ENVIRONMENT)
+    if verb == "perl" and PERL_ENV.search(stages[0]):
+        return block("dumping the environment (perl %ENV)", KIND_ENVIRONMENT)
+    return None
+
+
+def indirect_expansion_verdict(command: str) -> str | None:
+    """Block reason when the command dereferences a variable whose name is itself held in another variable."""
+    if INDIRECT_DEREF.search(command):
+        return block("dereferencing a variable name held in another variable (indirect expansion)", KIND_ENVIRONMENT)
+    return None
+
+
+SEGMENT_CHECKS: tuple[Callable[[str], "str | None"], ...] = (
+    env_dump_verdict,
+    echo_secret_verdict,
+    awk_environ_verdict,
+    renderer_verdict,
+    gh_token_verdict,
+    interpreter_environ_verdict,
+    indirect_expansion_verdict,
+)
+
+
+def _substitution_checks() -> tuple[Callable[[str], "str | None"], ...]:
+    """Every segment check but renderer_verdict: its access-env sub-check counts an eval wrapper
+    against the raw command text, and a substitution body is read in isolation, without it."""
+    return tuple(check for check in SEGMENT_CHECKS if check is not renderer_verdict)
+
+
+SUBSTITUTION_CHECKS: tuple[Callable[[str], "str | None"], ...] = _substitution_checks()
+
+
+def checks_verdict(segment: str, checks: tuple[Callable[[str], "str | None"], ...] = SEGMENT_CHECKS) -> str | None:
+    """The first block reason among ``checks`` for the segment, or None."""
+    for check in checks:
+        reason = check(segment)
+        if reason:
+            return reason
+    return None
+
+
 class Context:
     def __init__(self, cwd="", recursive=False, allow_rewrite=False):
         self.cwd = cwd
@@ -1152,11 +1240,25 @@ def git_operand_tokens(body):
     return None
 
 
-def inner_command(toks):
-    """For container/remote wrappers, the tokens from the first reader-ish verb on."""
+def is_inner_verb(tok: str) -> bool:
+    base = tok.split("/")[-1]
+    return base in READER_VERBS or base in SOURCERS or base in INTERPRETERS or base in ENV_DUMP_VERBS
+
+
+def inner_command(toks: list[str]) -> list[str] | None:
+    """For container/remote wrappers, the tokens from the first reader-ish verb on.
+
+    A ``--`` marks everything after it as the exec'd command, so only its very next token is
+    checked there — a later one is an argument the command received, not a verb it names.
+    """
+    required = WRAPPER_EXEC_SUBCOMMAND.get(verb_of(toks))
+    if required and required not in toks:
+        return None
+    if "--" in toks:
+        start = toks.index("--") + 1
+        return toks[start:] if start < len(toks) and is_inner_verb(toks[start]) else None
     for i, tok in enumerate(toks[1:], 1):
-        base = tok.split("/")[-1]
-        if base in READER_VERBS or base in SOURCERS or base in INTERPRETERS:
+        if is_inner_verb(tok):
             return toks[i:]
     return None
 
@@ -1258,17 +1360,28 @@ def rewrite_stage(stage_text, verb):
     return VERB_PREFIX.sub(lambda m: m.group(1) + " " + excludes, stage_text, count=1)
 
 
-def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
+def stage_substitutions_verdict(stage_text: str, ctx: Context) -> Verdict:
+    """The verdict on each command or process substitution of a stage, checked as a command in its own right."""
     for body in substitutions(stage_text):
         inner = body.strip()
         if inner.startswith("<"):
             tok, kind = first_sensitive([inner[1:].strip()])
             if kind:
                 return read_block(tok, kind)
-        else:
-            v = segment_verdict(inner, Context(ctx.cwd, ctx.recursive, False))
-            if v.block:
-                return v
+            continue
+        reason = checks_verdict(inner, SUBSTITUTION_CHECKS)
+        if reason:
+            return Verdict(block=reason)
+        v = segment_verdict(inner, Context(ctx.cwd, ctx.recursive, False))
+        if v.block:
+            return v
+    return ALLOW
+
+
+def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
+    v = stage_substitutions_verdict(stage_text, ctx)
+    if v.block:
+        return v
 
     toks = tokens_of(stage_text)
     if not toks:
@@ -1437,6 +1550,9 @@ def body_verdict(body: str, ctx: Context, depth: int) -> Verdict:
     if v.block:
         return v
     for segment in split_outside_quotes(SEGMENT_DELIM, body)[::2]:
+        reason = checks_verdict(segment, SUBSTITUTION_CHECKS)
+        if reason:
+            return Verdict(block=reason)
         v = segment_verdict(segment, inner)
         if v.block:
             return v
@@ -1461,10 +1577,9 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
         seg = parts[i]
         if not seg.strip():
             continue
-        for check in (env_dump_verdict, echo_secret_verdict, awk_environ_verdict, renderer_verdict, gh_token_verdict):
-            reason = check(seg)
-            if reason:
-                return Verdict(block=reason)
+        reason = checks_verdict(seg)
+        if reason:
+            return Verdict(block=reason)
         v = heredoc_verdict(seg, heredocs, ctx)
         if not v.block:
             v = segment_verdict(seg, ctx)
