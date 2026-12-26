@@ -284,7 +284,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Master seat, launch and fallback
 
 - `scripts/swarm`: `affinity`, `lost_pane`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `seat_fence`, `take_master`, `tick_master`
-- `scripts/swarm_v2`: `front_door`, `revive_requests`, `stand_in`
+- `scripts/swarm_v2`: `front_door`, `lease_file`, `revive_requests`, `stand_in`
 - `scripts/tick/steps`: `master_loop`, `masters`
 
 ### Extra master seats and slave seats
@@ -359,7 +359,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Coordination gates
 
-- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
+- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `front_lease`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
 
 ### Agent inbox
 
@@ -421,7 +421,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Masters on hives
 
-- `scripts/hive`: `master_hive_findings`, `master_login_recovery`, `master_notice`
+- `scripts/hive`: `front_beat`, `master_hive_findings`, `master_login_recovery`, `master_notice`
 
 ### Scheduled workflow runs on hives
 

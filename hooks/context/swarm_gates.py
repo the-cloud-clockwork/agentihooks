@@ -32,7 +32,28 @@ def _seat(tool_name: str, tool_input: Any, session_id: str) -> str | None:
     return seat_fence.refusal(hook_redis.client(), name) or None
 
 
-GATES = (("claim watch", _claim), ("seat fence", _seat), ("context recycle gate", _recycle))
+def _lease(tool_name: str, tool_input: dict[str, Any], session_id: str) -> str | None:
+    """Deny a duty of the front door to a front door, or its slave, whose hive no longer renews its lease."""
+    from scripts.gates import entry, front_lease
+    from scripts.gates.base import Call
+
+    call = Call(tool=tool_name, tool_input=tool_input, session=session_id)
+    return entry.refused(front_lease.GATE, call, front_lease.environ(session_id))
+
+
+def lease_line(session_id: str) -> str:
+    """What the operator's text to a front door that may not act now is told with, empty for every other session."""
+    from scripts.gates import front_lease
+
+    return front_lease.line(session_id)
+
+
+GATES = (
+    ("claim watch", _claim),
+    ("seat fence", _seat),
+    ("front door lease", _lease),
+    ("context recycle gate", _recycle),
+)
 
 
 def pretool(tool_name: str, tool_input: dict, session_id: str) -> str | None:
