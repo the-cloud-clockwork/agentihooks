@@ -15,7 +15,7 @@ def _judged(path: str) -> tuple[set[str], str | None]:
         OTHER: {"units": [], "files": [], "escapes": False},
     }
     record: dict[str, object] = {"version": 2, "commit": "0" * 40, "units": [], "tests": tests}
-    return dep_manifest.invalidated(record, [(path, "before", "after")])
+    return dep_manifest.invalidated(record, dep_manifest.Changes([(path, "before", "after")], frozenset({LOCK})))
 
 
 def kept() -> bool:
