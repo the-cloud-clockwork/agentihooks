@@ -97,6 +97,7 @@ MOVED = {
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
     ("proofs.yml", "tests-leg"): BATCH,
+    ("proofs.yml", "tests-one"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("proofs.yml", "branch-dead-code"): LIGHT,
