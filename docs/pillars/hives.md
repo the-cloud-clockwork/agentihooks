@@ -1958,9 +1958,9 @@ The before window was read at 14:35 UTC and the after window runs from 15:20 to 
 its start, so not every drop in the master scale runs comes from the retry fix alone.
 
 The cause was found with the [tick step profiler](../reference/tick-engine-steps.md#profile-a-step). The regression
-test `test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription_slot` fails when a launch calls
+test `test_a_front_door_master_retry_leaves_a_full_native_login_for_a_stored_login` fails when a launch calls
 `_reselect` more than twice, or when its one retry does not end the native try with the full reservation reason
-and order the subscription slot, under the feature map entry `hive-master-refused-account-retry`. The Semgrep incident
+and order the stored login, under the feature map entry `hive-master-refused-account-retry`. The Semgrep incident
 rule `master-retry-drops-refused-accounts` flags a `_master_selection` call inside `_select` that does not pass the
 refused accounts.
 
