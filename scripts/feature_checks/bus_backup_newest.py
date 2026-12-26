@@ -35,20 +35,26 @@ class _Objects:
 
 
 class _Late:
-    """One stream on a server whose first answer for each record comes too late."""
+    """One stream on a server whose first answer about it and about each record comes too late."""
 
     def __init__(self, messages: int) -> None:
         self.messages = messages
         self.asked: set[int] = set()
 
-    async def stream_info(self, name: str) -> Any:
+    def _info(self) -> Any:
         from nats.js import api
 
         state = SimpleNamespace(messages=self.messages, first_seq=1, last_seq=self.messages)
-        return SimpleNamespace(config=api.StreamConfig(name=name), state=state, created=None)
+        return SimpleNamespace(config=api.StreamConfig(name=STREAM), state=state, created=None)
+
+    async def stream_info(self, name: str) -> Any:
+        if 0 not in self.asked:
+            self.asked.add(0)
+            raise TimeoutError
+        return self._info()
 
     async def streams_info(self, offset: int) -> list[Any]:
-        return [] if offset else [await self.stream_info(STREAM)]
+        return [] if offset else [self._info()]
 
     async def consumers_info(self, stream: str, offset: int) -> list[Any]:
         return []
