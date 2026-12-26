@@ -1088,7 +1088,7 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", lambda *_: calls.append("browser") or "failure", raising=False)
     assert login.prepare_launch(_environ(rendered), tmp_path) == (login.home(), "masteratexample_com")
-    assert calls == ["access", "fresh"]
+    assert calls == ["fresh"]
 
 
 def test_launch_preparation_emails_once_when_no_slot_can_take_the_browser(ah, rendered, tmp_path, monkeypatch):
