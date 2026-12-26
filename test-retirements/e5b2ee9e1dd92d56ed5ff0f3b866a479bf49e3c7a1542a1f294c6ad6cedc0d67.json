@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_pypi_retry.py::test_every_unit_install_tries_the_runner_wheelhouse_offline_before_pypi[unit-selected]": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}

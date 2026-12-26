@@ -1,0 +1,6 @@
+{
+  "tests/ci/test_pr_shards_lab_authority.py::test_shards_preserve_their_gate_decisions[unit-selected-${{ !cancelled() && github.event_name == 'pull_request' && needs.select.result == 'success' && needs.select.outputs.scope == 'selected' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit-selected'] != true }}]": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}
