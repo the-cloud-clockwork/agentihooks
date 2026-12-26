@@ -302,6 +302,28 @@ def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_
     assert all(not (held & set(keys)) or held <= set(keys) for keys, _ in calls)
     assert sorted(len(keys) for keys, _ in calls if fillers & set(keys)) == [1] * 40
     assert fillers | held <= set(exported["keys"])
+    assert {key: exported["keys"][key]["value"] for key in fillers} == dict.fromkeys(fillers, "held")
+    assert exported["keys"][inbox.key("item", item.id)]["value"]["text"] == "read me with my address"
+    assert eng in exported["members"][inbox.key("waiting")]
+
+
+@pytest.mark.feature("swarm-snapshot-batched-read")
+def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers() -> None:
+    from scripts.swarm import store as store_module
+
+    calls: list[tuple[list[str], dict[str, list[str]]]] = []
+    redis = dump_reads(calls)
+    redis.mset({key: f"value {key}" for key in "abcdef"})
+    redis.sadd("shared", "x", "y")
+    groups: list[tuple[list[str], dict[str, list[str]]]] = [
+        (["a", "b", "c", "d"], {"shared": ["x", "z"]}),
+        (["e"], {}),
+        (["f"], {"shared": ["y"]}),
+    ]
+    dumped, members = store_module._dump(redis, groups)
+    assert sorted(calls, key=lambda call: call[0]) == groups
+    assert {key: row["value"] for key, row in dumped.items()} == {key: f"value {key}" for key in "abcdef"}
+    assert members == {"shared": ["x", "y"]}
 
 
 def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:

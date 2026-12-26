@@ -28,6 +28,7 @@ test_snapshot.py::test_export_reads_no_key_of_another_swarm
 test_snapshot.py::test_a_delivery_closing_during_export_never_pairs_an_old_item_with_a_newer_journal
 test_snapshot.py::test_a_delivery_closing_during_export_never_leaves_its_address_waiting_without_pending_mail
 test_snapshot.py::test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one
+test_snapshot.py::test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers
 """
 LEFT_OUT = [f"tests/swarm/{name}" for name in (REPLACES_THE_SCRIPT + EXTENDS_THE_FAKE).split()]
 

@@ -2959,7 +2959,8 @@
         "snapshot-dump-unbatched-eval"
       ],
       "tests": [
-        "tests/swarm/test_snapshot.py::test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one"
+        "tests/swarm/test_snapshot.py::test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one",
+        "tests/swarm/test_snapshot.py::test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers"
       ]
     },
     {
