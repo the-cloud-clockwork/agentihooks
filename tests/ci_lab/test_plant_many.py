@@ -12,7 +12,7 @@ from scripts.ci_lab import plant_grade, plant_proofs, plant_publish
 from scripts.ci_lab.digests import GradeInputs, grade_key
 from tests.ci_lab.test_plant_publish import GitHub, git
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("lab-plants-one-clean-twin")]
+pytestmark = pytest.mark.unit
 REPOSITORY = "https://github.com/acme/widgets"
 ADDED = {"path": "tests/ci_lab/test_own.py", "before": "", "after": "healthy\n"}
 PLANTS: dict[str, dict[str, Any]] = {
@@ -111,6 +111,7 @@ def grade(root: Path, lab: Lab, *names: str, timeout_s: float = 600) -> dict[str
     return dict(plant_grade.prove_all(root, names, "HEAD", REPOSITORY, lab.ports(), timeout_s))
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_plants_without_twin_edits_share_one_clean_twin_of_their_base(root: Path) -> None:
     one, two, own = (plant_proofs.prepare(root, name, "HEAD") for name in PLANTS)
     assert one.green == two.green != own.green
@@ -121,6 +122,7 @@ def test_plants_without_twin_edits_share_one_clean_twin_of_their_base(root: Path
     assert plant_proofs.prepare(root, "one", "HEAD").green != one.green
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_the_shared_twin_has_a_branch_of_its_own_and_is_published_once(root: Path) -> None:
     api = GitHub(root)
     pairs = [plant_proofs.prepare(root, name, "HEAD") for name in PLANTS]
@@ -138,6 +140,7 @@ def test_the_shared_twin_has_a_branch_of_its_own_and_is_published_once(root: Pat
     assert messages.count("CI lab clean twin\n") == 1
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_twin_another_run_published_at_the_same_moment_is_taken(root: Path) -> None:
     api = GitHub(root)
     pair = plant_proofs.prepare(root, "one", "HEAD")
@@ -157,6 +160,7 @@ def test_a_twin_another_run_published_at_the_same_moment_is_taken(root: Path) ->
         plant_publish.publish(root, pair, pair.green, REPOSITORY, raced(pair.base))
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_every_plant_of_a_run_is_graded_together_on_one_clean_grade(root: Path) -> None:
     lab = Lab(root)
     lab.lasts = {"clean twin": 60, "one plant": 100, "two plant": 100, "own plant": 100}
@@ -169,6 +173,7 @@ def test_every_plant_of_a_run_is_graded_together_on_one_clean_grade(root: Path) 
     assert rows[0]["green_run"] == rows[1]["green_run"] != rows[2]["green_run"]
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_plant_that_is_not_caught_is_named_and_the_others_stand(root: Path) -> None:
     lab = Lab(root)
     lab.wrong = {"two plant"}
@@ -177,6 +182,7 @@ def test_a_plant_that_is_not_caught_is_named_and_the_others_stand(root: Path) ->
     assert "two plant grade has the wrong verdict" in str(results["two"])
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_red_clean_twin_stops_the_run_with_its_reason(root: Path) -> None:
     lab = Lab(root)
     lab.wrong = {"clean twin"}
@@ -187,6 +193,7 @@ def test_a_red_clean_twin_stops_the_run_with_its_reason(root: Path) -> None:
 
 
 @pytest.mark.parametrize("fault", ["unpushable", "unfinished"])
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_clean_twin_without_a_grade_stops_the_run(root: Path, fault: str) -> None:
     lab = Lab(root)
     if fault == "unpushable":
@@ -197,6 +204,7 @@ def test_a_clean_twin_without_a_grade_stops_the_run(root: Path, fault: str) -> N
     assert not [subject for subject in lab.pushed if subject.endswith("plant")]
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_red_twin_of_its_own_holds_back_its_plant_alone(root: Path) -> None:
     lab = Lab(root)
     lab.wrong = {"own twin"}
@@ -206,6 +214,7 @@ def test_a_red_twin_of_its_own_holds_back_its_plant_alone(root: Path) -> None:
     assert "own plant" not in lab.pushed
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_plant_the_base_or_github_refuses_leaves_the_others_graded(root: Path) -> None:
     fixture = root / plant_proofs.CATALOG / "one.json"
     fixture.write_text(json.dumps({**PLANTS["one"], "edits": [{"path": "sample.py", "before": "gone", "after": "1"}]}))
@@ -217,6 +226,7 @@ def test_a_plant_the_base_or_github_refuses_leaves_the_others_graded(root: Path)
     assert isinstance(results["own"], dict)
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_slow_plant_expires_alone_at_the_end_of_the_run(root: Path) -> None:
     lab = Lab(root)
     lab.lasts = {"one plant": 1000}
@@ -226,6 +236,7 @@ def test_a_slow_plant_expires_alone_at_the_end_of_the_run(root: Path) -> None:
     assert lab.now == 600
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_a_failed_read_is_tried_again_and_a_lasting_one_is_the_reason(root: Path) -> None:
     lab = Lab(root)
     lab.refused = {"one plant": plant_grade.READS - 1, "two plant": plant_grade.READS}
@@ -234,6 +245,7 @@ def test_a_failed_read_is_tried_again_and_a_lasting_one_is_the_reason(root: Path
     assert isinstance(results["two"], subprocess.CalledProcessError)
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_the_pause_between_reads_grows_with_the_grades_that_wait(root: Path) -> None:
     names = [f"many-{index}" for index in range(20)]
     for name in names:
@@ -246,6 +258,7 @@ def test_the_pause_between_reads_grows_with_the_grades_that_wait(root: Path) -> 
     assert {after - before for before, after in zip(pushes, pushes[1:], strict=False)} == {plant_grade.PUSH_PAUSE_S}
 
 
+@pytest.mark.feature("lab-plants-one-clean-twin")
 def test_the_command_names_each_result_and_is_red_for_one_uncaught_plant(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
