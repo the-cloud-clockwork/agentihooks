@@ -1605,7 +1605,7 @@ class InboxStore:
         pipe.watch(pending)
         return pipe.zscore(pending, item.id) is not None and pipe.zcard(pending) == 1
 
-    def stage_move(self, pipe, item, moved, by, last, indexed=True):
+    def stage_move(self, pipe: Any, item: Item, moved: Item, by: str, last: bool, indexed: bool = True) -> None:
         """pipe is already in MULTI; indexed=False keeps a delivered item out of the redelivery index."""
         pipe.hset(self.key("item", item.id), mapping=_fields(moved))
         if moved.state in CLOSED:
