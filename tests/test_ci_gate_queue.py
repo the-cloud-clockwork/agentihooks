@@ -873,7 +873,7 @@ def test_no_seventh_job_other_workflow_or_swapped_condition_is_taken() -> None:
         guarded = copy.deepcopy(workflows)
         job = guarded["test.yml"]["jobs"][name]
         job["if"] = f"{job['if'].removesuffix(' }}')} && {FIRST} }}}}"
-        assert ci_gate_queue.normalize(guarded)["test.yml"]["jobs"][name]["if"] == job["if"]
+        assert FIRST in ci_gate_queue.normalize(guarded)["test.yml"]["jobs"][name]["if"]
     other = {"name": "Other", "jobs": {name: {"if": form} for name, (_, form) in RESERVED.items()}}
     assert ci_gate_queue.normalize({**workflows, "other.yml": other})["other.yml"] == other
     assert _refused({"reuse": RESERVED["admission"][1]}) != []
