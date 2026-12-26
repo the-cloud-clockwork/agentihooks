@@ -2825,8 +2825,10 @@ of the error it raised.
    (`queue.RETENTION_MS`, six hours) and then expires; a requeue or a retry clears the expiry. If a grade has not collected a settled job
    within the retention, its slot is marked `dropped`. That happens only when passes fail for longer
    than the retention while the lease API keeps accepting completions.
-7. Finished jobs are collected. A job whose outcome `retry.decide` allows another run under
-   `lab.retry` goes back to pending with one more attempt, so a `crash` reruns once by default.
+7. Finished jobs are collected. One read (`settled` in the line of a slow pass) takes the states of
+   the open jobs of all live grades, and a grade with nothing to advance is not read; a job that
+   finishes after it waits for the next pass. A job whose outcome `retry.decide` allows another run
+   under `lab.retry` goes back to pending with one more attempt, so a `crash` reruns once by default.
    Otherwise a graded outcome with an uploaded report becomes a verdict in the
    store; `lost`, `crash` and `cannot_run` stay out of it: a gate whose units all passed except
    those concludes neutral, and one with a failed unit concludes failure whatever else it lost.
