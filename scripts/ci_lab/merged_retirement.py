@@ -220,7 +220,7 @@ def overtake(ports: Ports) -> list[str]:
             job for job in engine.queue.members(origin["head"], "pending") if job.split(":")[1] in s.MUTATION_KINDS
         }
         owners = _owners(ports, sorted(engine.client.smembers(s.LIVE) - {run})) if pending else None
-        dropped = set() if owners is None else set(engine.queue.retire(sorted(pending - owners)))
+        dropped = set[str]() if owners is None else set(engine.queue.retire(sorted(pending - owners)))
         state = engine.grade(run) if dropped else None
         if state is None:
             continue

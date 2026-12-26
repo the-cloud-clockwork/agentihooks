@@ -9,9 +9,9 @@ def ended() -> bool:
     from scripts.ci_lab import merged_retirement, scheduler
     from scripts.ci_lab.units import Priority, Unit
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
-    from scripts.swarm.fresh_proof import _LabRecords
+    from scripts.swarm import fresh_proof
 
-    records, repo, old = _LabRecords(), "https://github.com/example/repo", "a" * 40
+    records, repo, old = cast(Any, fresh_proof)._LabRecords(), "https://github.com/example/repo", "a" * 40
     records.put(GATE, ON_RECORDS.encode())
     client = StoreClient(lambda: cast(Any, records))
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
@@ -25,9 +25,8 @@ def ended() -> bool:
     client.set(f"{scheduler.LANES}{repo}|{scheduler.DEV}|{tier}", state.run)
     newer = {"lane": scheduler.DEV, "request": {"repo": repo, "head": "b" * 40, "tier": tier}}
     client.hset(scheduler.WAITING, "newer", json.dumps(newer))
-    ports = merged_retirement.Ports(
-        engine, engine._origins, engine._dev_reaches, engine._contributions, engine._drop, engine._forget
-    )
+    own = cast(Any, engine)
+    ports = merged_retirement.Ports(engine, own._origins, own._dev_reaches, own._contributions, own._drop, own._forget)
     merged_retirement.overtake(ports)
     after = engine.grade(state.run)
     outcomes = after and {name: slot.outcome for name, slot in after.units.items()}
