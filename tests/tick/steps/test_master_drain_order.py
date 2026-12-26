@@ -113,7 +113,7 @@ def test_a_lifted_drain_withdraws_the_order_and_a_new_drain_orders_again(store: 
 @pytest.mark.feature("master-drain-order")
 def test_a_master_a_hive_stop_already_ordered_off_gets_no_second_order(store: RedisStore) -> None:  # noqa: F811
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     text = handoff_order.ROLL.format(hive="home", slug="sw")
     InboxStore(store.redis).send(handoff_order.SENDER, front.name, text)
@@ -127,14 +127,30 @@ def test_a_hive_removal_reuses_the_drain_order_a_master_holds(store: RedisStore)
     from scripts.hive import remove
 
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     _drain(store, "home")
-    _pass(store)
+    assert _pass(store) == [f"ordered master {front.name} off draining hive home"]
     ordered: dict[tuple[str, str], str] = {}
     remove._order(InboxStore(store.redis), ordered, [("sw", front)], handoff_order.ORDER, "home")
     [order] = _orders(store, front)
     assert ordered == {("sw", front.name): order.id}
+    assert handoff_order.is_drain_order(order)
+
+
+@pytest.mark.feature("master-drain-order")
+@pytest.mark.parametrize(
+    ("sender", "text", "expected"),
+    [
+        (handoff_order.SENDER, handoff_order.LEAVE, True),
+        (handoff_order.SENDER, handoff_order.ROLL, False),
+        ("master@sw", handoff_order.LEAVE, False),
+    ],
+    ids=["drain-order", "roll-order", "another-sender"],
+)
+def test_only_a_drain_order_of_the_operator_is_a_drain_order(sender: str, text: str, expected: bool) -> None:
+    item = Item("1", sender, "front", text.format(hive="home", slug="sw"), "pending", NOW, NOW)
+    assert handoff_order.is_drain_order(item) is expected
 
 
 @pytest.mark.feature("master-drain-order")
