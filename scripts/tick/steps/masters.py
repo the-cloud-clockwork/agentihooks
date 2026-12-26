@@ -236,6 +236,7 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
 
 
 def _night_watch(slug: Any, store: Any, ledger: Any, runtime: Any, doc: Any, now_ms: Any, sleeping: Any) -> Any:
+    from scripts.swarm import master_tick_launch
     from scripts.swarm.health import night_watch
 
     def respawn() -> Any:
@@ -245,7 +246,7 @@ def _night_watch(slug: Any, store: Any, ledger: Any, runtime: Any, doc: Any, now
             finished = night_watch.tick_master.finish_dead_starting(store, slug, runtime, now_ms)
             if tick.master_start.read(store, slug).get("alerted"):
                 store.redis.delete(store.key(slug, "master-start"))
-            return finished + tick._master(slug, store.config(slug), store, runtime, now_ms, forced=True)
+            return finished + master_tick_launch.start(slug, store.config(slug), store, runtime, now_ms, forced=True)
 
     return night_watch.run(night_watch.Watch(store, slug, ledger, runtime, doc, now_ms, sleeping, respawn))
 
@@ -591,14 +592,17 @@ def _coordinated_drop(slug: str, tools: Any) -> Callable[[str], Any]:
 def _respawn_front(
     slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, drop: Callable[[str], Any], forced: bool = False
 ) -> Any:
-    """Drop the front door's gone lead masters, then adopt a live one or launch the next."""
+    """Drop the front door's gone lead masters, then adopt a live one or launch the next; a forced launch goes to the
+    detached child, so it outlives the pass or command that asked for it."""
+    from scripts.swarm import master_tick_launch
+
     live, actions = runtime.live_names(), []
     for agent in store.agents(slug):
         gone = agent.state not in ("finished", "starting") and agent.name not in live
         if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
             drop(agent.name)
             actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
-    launch = partial(tick._master, forced=True) if forced else tick._master
+    launch = partial(master_tick_launch.start, forced=True) if forced else tick._master
     return actions + (
         tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)
     )

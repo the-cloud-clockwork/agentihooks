@@ -1292,6 +1292,12 @@ is reserved, a pass starts no second expert for it and does not end the one that
 is starting. The child places nothing when the lineage ended, or the swarm was
 paused or fell into panic, after the pass started it.
 
+A forced launch of the front door master, asked by a revive in the `slave-seats` step, by the `master revive` command
+or by the night watch, goes to the detached child of the `tick master` step with `master_tick_launch.start(...,
+forced=True)`. The reservation keeps the force and the deployment of the asking runtime, and an earlier result nobody
+read stays for the `tick master` step. Launched in the asking step, it ended with a tick that is one process per pass
+and left the master launch lock standing for its five minutes.
+
 The `reap` step counts no starting agent lost while its seat is reserved, so a launch
 longer than the start grace of six minutes keeps its record and its seat.
 

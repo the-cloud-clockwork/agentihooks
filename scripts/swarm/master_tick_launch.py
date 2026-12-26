@@ -41,10 +41,10 @@ def release(store: Any, slug: str, reservation: str, actions: list[str] | None =
             return
 
 
-def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str]:
+def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: bool = False) -> list[str]:
     if config.state in ("stopping", "stopped"):
         return []
-    if result := store.redis.getdel(store.key(slug, "master-tick-result")):
+    if not forced and (result := store.redis.getdel(store.key(slug, "master-tick-result"))):
         return json.loads(result)
     if any(a.state != "finished" and master_seats.is_lead(slug, a) for a in store.agents(slug)):  # pyright: ignore[reportUnknownMemberType]
         return []
@@ -52,7 +52,8 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str
         return []
     held = getattr(runtime, "held", None)
     token = uuid.uuid4().hex
-    reservation = json.dumps({"token": token, "epoch": held.epoch if held else None})
+    asked = {"forced": True, "deployment": getattr(runtime, "deployment", None)} if forced else {}
+    reservation = json.dumps({"token": token, "epoch": held.epoch if held else None, **asked})
     if not store.redis.set(key(store, slug), reservation, nx=True, px=LIFETIME_MS):
         return []
     log: Path = SWARM_HOME / slug / "master-tick-launch.log"
@@ -80,11 +81,12 @@ def run(store: Any, slug: str, token: str) -> list[str]:
     reservation: str | None = store.redis.get(key(store, slug))
     if not reservation or json.loads(reservation)["token"] != token:
         return []
+    asked: dict[str, Any] = json.loads(reservation)
+    force: dict[str, bool] = {"forced": True} if asked.get("forced") else {}
     actions: list[str] = []
     try:
         held = lease.current(store, slug)
-        expected = json.loads(reservation)["epoch"]
-        if held is None or held.epoch != expected:
+        if held is None or held.epoch != asked["epoch"]:
             actions = ["master launch refused: the controller lease changed before dispatch"]
         else:
             config = store.config(slug)
@@ -93,10 +95,10 @@ def run(store: Any, slug: str, token: str) -> list[str]:
                 slug,
                 held,
                 routed(herdr=deferring(HerdrRuntime())),
-                controller.deployment_for(config, os.environ),
+                asked.get("deployment") or controller.deployment_for(config, os.environ),
             )
             with lease.held_pass(store, slug, held):
-                actions = tick._master(slug, config, store, runtime, lease.now_ms(store))  # pyright: ignore[reportPrivateUsage]
+                actions = tick._master(slug, config, store, runtime, lease.now_ms(store), **force)  # pyright: ignore[reportPrivateUsage]
         return actions
     except Exception as exc:
         actions = [f"master launch failed: {exc}"]
