@@ -2,6 +2,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shlex
 import stat
 import subprocess
@@ -175,6 +176,55 @@ def test_a_stack_that_names_its_bus_login_starts_with_the_overlay_that_hands_it_
     assert init(home, docker)[0] == 0
     assert docker.calls[2][docker.calls[2].index(overlay) - 1] == "--file"
     assert Path(overlay).read_bytes() == (stack_init.BUNDLED / "deploy/compose/bus-login.yaml").read_bytes()
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+def test_a_password_typed_in_place_of_the_record_stops_the_start_and_is_not_repeated(home: Path) -> None:
+    init(home, Docker())
+    client, typed = (stack(home) / "client.env").read_text(), secrets.token_hex(8)
+    with (stack(home) / ".env").open("a") as env:
+        env.write(f"SWARM_BUS_CREDENTIALS=swarm:{typed}\n")
+    docker = Docker()
+    code, out = init(home, docker)
+    assert code == 1
+    assert "SWARM_BUS_CREDENTIALS is not the name of an OpenBao record" in out
+    assert typed not in out
+    assert not [call for call in docker.calls if "up" in call]
+    assert (stack(home) / "client.env").read_text() == client
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+@pytest.mark.parametrize("adopted_too", [False, True])
+def test_compose_hands_every_process_the_reference_and_a_clean_address(tmp_path: Path, adopted_too: bool) -> None:
+    address, login = "nats://swarm.example:4222", "openbao:k8s/stack-bus"
+    generated, reader = secrets.token_hex(8), secrets.token_hex(8)
+    settings = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "SWARM_NATS_PASSWORD": generated,
+        "SWARM_BUS_URL": address,
+        "SWARM_ADOPT_BUS_URL": address,
+        "SWARM_BUS_CREDENTIALS": login,
+        "SWARM_OPENBAO_URL": "https://bao.example",
+        "SWARM_OPENBAO_TOKEN": reader,
+        **{key: value for key, value in ADOPTED.items() if adopted_too},
+    }
+    names = ["compose.yaml", stack_init.HOST, *([stack_init.ADOPTION] if adopted_too else []), stack_init.BUS_LOGIN]
+    files = [flag for name in names for flag in ("--file", str(stack_init.BUNDLED / name))]
+    rendered = subprocess.run(
+        ["docker", "compose", "--profile", "join", *files, "config", "--format", "json"],
+        env=settings,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    services = json.loads(rendered.stdout)["services"]
+    for service in ("swarm", "api", "controller", "hive"):
+        environment = services[service]["environment"]
+        assert environment["AGENTIHOOKS_BUS_URL"] == address
+        assert environment["AGENTIHOOKS_BUS_CREDENTIALS"] == login
+        assert (environment["OPENBAO_URL"], environment["OPENBAO_TOKEN"]) == ("https://bao.example", reader)
+        assert generated not in json.dumps(environment)
 
 
 ADOPTED_REDIS = "redis://swarm:" + "pw~x" + "@127.0.0.1:6379/0"
