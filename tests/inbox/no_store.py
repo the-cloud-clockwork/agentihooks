@@ -19,17 +19,17 @@ NO_STORE = {
 
 
 @contextmanager
-def stores_nothing(name: str) -> Iterator[None]:
-    """Fail, naming the test file name, once a store double kept a record in the block. The gate every store opens with
-    is none."""
+def stores_nothing(file: str) -> Iterator[None]:
+    """Fail, naming the test file, once a store double kept a record in the block. The gate every store opens with is
+    none."""
     from scripts.inbox.records import GATE, LAST_OF
     from tests.store_double_client import MemoryRecords
 
     kept: list[str] = []
     publish = MemoryRecords._publish
 
-    async def counted(records: "MemoryRecords", messages: "list[Message]", step: str) -> None:
-        await publish(records, messages, step)
+    async def counted(records: "MemoryRecords", messages: "list[Message]", name: str) -> None:
+        await publish(records, messages, name)
         written = [subject for subject, _, headers in messages if LAST_OF not in headers]
         kept.extend(subject for subject in written if subject != records._prefix + GATE)
 
@@ -37,6 +37,6 @@ def stores_nothing(name: str) -> Iterator[None]:
         patch.setattr(MemoryRecords, "_publish", counted)
         yield
     assert not kept, (
-        f"tests/inbox/{name} is listed in NO_STORE and stored {len(kept)} records; take it off the list, so that it runs "
-        "on NATS records too"
+        f"tests/inbox/{file} is listed in NO_STORE and stored something, {len(kept)} in all; take it off the list, so "
+        "that it runs on NATS records too"
     )
