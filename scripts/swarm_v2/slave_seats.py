@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from hooks.context import quota_refresh
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
@@ -30,7 +31,7 @@ from scripts.swarm import (
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
-from scripts.swarm_v2 import finished_seats, front_door, master_fence, masters, revive_requests
+from scripts.swarm_v2 import finished_seats, front_door, master_fence, masters, revive_requests, stand_in
 
 ENDED = "stopping"
 SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
@@ -277,11 +278,58 @@ def _is_bare(bare: str, lane: str) -> bool:
     return bare == lane or bare.startswith(f"{lane}-")
 
 
+def home_seat(redis: Any, address: str) -> str:
+    """The front door seat or its slave seat that address names, itself or as a session of it; '' for any other."""
+    seat = SeatRegistry(redis).known_seat(address) if naming.NAME_RE.fullmatch(address) else address
+    bare, at, _ = seat.partition("@")
+    return seat if at and bare in (MASTER, SLAVE) else ""
+
+
+def mail_seat(redis: Any, seat: str) -> str:
+    """The seat that gets the mail of a home seat: while another master stands in, that master for the front door seat,
+    and for its slave seat the slave beside that master or, with none live there, the master; else the seat itself."""
+    bare, _, slug = seat.partition("@")
+    record = stand_in.current(redis, slug)
+    if not record.state:
+        return seat
+    beside = slave_seat_address(slug, record.seat)
+    return beside if bare == SLAVE and _seated(redis, slug, beside) else record.seat
+
+
+def _acting(redis: Any, sender: str, address: str, ref: str) -> str:
+    """Where an item goes before the rules of reroute_item; a quota order is for one session, and a note the acting
+    pair marks for the front door waits at its seat."""
+    lane = address.partition("@")[0]
+    if not (_is_bare(lane, MASTER) or _is_bare(lane, SLAVE)) or ref.startswith(quota_refresh.ORDER):
+        return address
+    seat = home_seat(redis, address)
+    to = mail_seat(redis, seat) if seat else address
+    if to in (seat, address):
+        return address
+    if ref.startswith(stand_in.NOTE):
+        slug = seat.partition("@")[2]
+        master = stand_in.acting_seat(redis, slug)
+        if (SeatRegistry(redis).seat_of(sender) or sender) in (master, slave_seat_address(slug, master)):
+            return address
+    return to
+
+
+def stands_in(redis: Any, address: str, to: str) -> str:
+    """The words in the history of an item for address that reached to, a seat that stands in for it; '' for an item
+    that kept its pair."""
+    seat = home_seat(redis, address) if address != to else ""
+    if not seat or to.partition("@")[0] in (MASTER, SLAVE):
+        return ""
+    return stand_in.STANDS_IN.format(acting=to, seat=seat)
+
+
 def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
     """The live slave receives master seat items except operator, slave and ordinary master messages and the safety
     nudge, the master's own timer; a slave seat item from anyone but the operator, a master or a slave goes to its
     master seat while no slave is live there. A slave session name is no seat: while the session is live or has never
-    held a seat it keeps the item, and once it is gone the item goes by the seat it held."""
+    held a seat it keeps the item, and once it is gone the item goes by the seat it held. All of it holds for the
+    acting pair first while another master stands in for the front door."""
+    address = _acting(redis, sender, address, ref)
     bare, at, slug = address.partition("@")
     sender_bare = sender.partition("@")[0]
     if at and _is_bare(bare, SLAVE):
