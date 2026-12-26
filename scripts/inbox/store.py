@@ -1180,10 +1180,13 @@ class InboxStore:
                 return None
 
     def front_door_of(self, sender: str) -> tuple[str, bool]:
-        """The front door master seat of sender's swarm, '' outside a swarm, and whether sender holds it: only its
+        """The seat that acts as front door of sender's swarm, '' outside a swarm, and whether sender holds it: only its
         holder writes to the operator."""
+        from scripts.swarm_v2 import stand_in
+
         sender = self.names.resolve(sender)
-        door = master_of(sender, self.names)
+        home = master_of(sender, self.names)
+        door = stand_in.acting_seat(self.redis, home.partition("@")[2]) if home else ""
         held = sender if is_seat(sender) else self.seats.seat_of(sender)
         return door, bool(door) and held == door
 
@@ -1193,19 +1196,24 @@ class InboxStore:
             answer = self.send(replier, door, text, ref=item.id, fyi=fyi, item_id=answer_id)
         except DuplicateItem:
             answer = self.locate_anywhere(answer_id)
-        self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
+        if item.address != door:
+            self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
         return answer
+
+    def _taken_over(self, item: "Item", replier: str, door: str) -> bool:
+        """Whether the item of the operator moved from replier, the old front door, to the seat that acts for it."""
+        return item.sender == OPERATOR and item.address == door and self.acts_for(replier, master_of(door))
 
     def reply(self, item_id: str, replier: str, text: str, fyi: bool = False, answer_id: str = "") -> Item:
         from scripts.swarm.store_faults import Changed
 
         item = self.get(item_id)
         replier = self.names.resolve(replier)
-        if not self.acts_for(replier, item.address):
+        door, holds = self.front_door_of(replier)
+        if not self.acts_for(replier, item.address) and not self._taken_over(item, replier, door):
             raise InboxError(f"message {item_id} belongs to {item.address}, not {replier}")
         if not text.strip():
             raise InboxError("a reply needs text")
-        door, holds = self.front_door_of(replier)
         if item.sender == OPERATOR and door and not holds:
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")
