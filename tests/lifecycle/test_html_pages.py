@@ -198,6 +198,7 @@ def test_server_refuses_traversal_and_escaping_symlinks(repository: Path, tmp_pa
     (source / "escape.css").unlink()
     html_pages.save(page, repository)
     server = html_server.make_server(port=0)
+    server.daemon_threads = False
     thread = Thread(target=server.serve_forever)
     thread.start()
     try:
