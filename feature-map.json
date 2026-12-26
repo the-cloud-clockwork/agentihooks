@@ -12242,7 +12242,7 @@
       "id": "tick-spawn-metrics-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-spawn-pass-ports",
-      "behaviour": "The dispatcher log writes one gate log row and one dispatch metrics row for each action, the gate log write of the Tools metrics port is a metrics write a step must declare and appends each row until its deadline, a rescan of the processes port needs no effect, and the legacy Codex admission reads the process table it is given, never the host's.",
+      "behaviour": "The dispatcher log writes one gate log row and one dispatch metrics row for each action on its own host. In a tick step the gate log write of the Tools metrics port is a metrics write a step must declare and appends each row until its deadline, a rescan of the processes port needs no effect, and the legacy Codex admission reads the process table it is given, never the host's.",
       "seam": "scripts.swarm.dispatcher.log, scripts.tick.ports.contracts.Metrics.log and Processes.rescan",
       "tests": [
         "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_outside_a_pass_writes_the_host_gate_log_and_outbox",

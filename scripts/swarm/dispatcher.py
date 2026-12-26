@@ -522,10 +522,13 @@ def log(slug: str, actions: list[Any], now_ms: int) -> list[str]:
 
     if not actions:
         return []
-    for action in actions:
-        row = gate_log.Row(now_ms, AUTHOR, action.mode, AUTHOR, action.task.get("id", ""), action.rule, action.text)
-        gate_log.append(slug, row)
+    gated = [
+        gate_log.Row(now_ms, AUTHOR, action.mode, AUTHOR, action.task.get("id", ""), action.rule, action.text)
+        for action in actions
+    ]
     rows = [dispatch_row(slug, index, action, now_ms) for index, action in enumerate(actions)]
+    for row in gated:
+        gate_log.append(slug, row)
     return metrics.record(TABLE, rows, now_ms)
 
 
