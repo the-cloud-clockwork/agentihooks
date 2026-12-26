@@ -676,6 +676,13 @@ def test_a_worker_cannot_list_runs_in_a_counted_loop(
     )
 
 
+@pytest.fixture
+def gate_log(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """A worker with no declared wait and a gate log of its own."""
+    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
+    return worker
+
+
 SEATS = ["expert@abc123-0001", "slave@abc123-0002"]
 SEAT_WAITS = [
     ("gh run watch 123", "Independent GitHub watches spend the shared GitHub hourly quota."),
