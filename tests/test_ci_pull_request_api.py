@@ -336,6 +336,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/fixtures/ci_for_substitution/red.sh",
         "tests/flake_budget.py",
         "tests/integration/herdr_remote/run_in_worker_image.sh",
+        "tests/integration/herdr_remote/run_remote_proof.sh",
         "tests/integration/swarm_node/run_health_proof.sh",
         "tests/js_lcov.py",
         "tests/kind_request.py",
