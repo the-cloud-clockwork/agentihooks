@@ -3,12 +3,13 @@ import json
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from nats.errors import TimeoutError as BusTimeout
 
-from scripts.events import nats, nats_batch
+from scripts.events import nats, nats_batch, nkey
 from scripts.events.config import BusConfig
 from scripts.swarm.name_state import state_key
 from tests.events import nats_server
@@ -126,6 +127,47 @@ def test_many_reads_in_a_row_leave_no_reader_on_the_server(filled: Any) -> None:
         page, begin = filled._loop.run(nats_batch.page_from(js, "KV_batch", "$KV.batch.>", 1, 1))
         assert (list(page), begin) == ([a], 2)
     assert _readers_left(filled) == []
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_one_reader_gives_every_message_of_a_stream_in_order_and_is_gone_after(filled: Any) -> None:
+    filled._loop.run(filled._js.publish("$KV.batch.a", b"two", headers={"kept": "yes"}))
+
+    async def read(begin: int) -> list[tuple[int, str, bytes, dict[str, str]]]:
+        return [
+            (msg.metadata.sequence.stream, msg.subject, msg.data, dict(msg.headers or {}))
+            async for msg in nats_batch.messages_from(filled._js, "KV_batch", begin)
+        ]
+
+    last = (3, "$KV.batch.a", b"two", {"kept": "yes"})
+    found = filled._loop.run(read(1))
+    assert [(seq, subject, data) for seq, subject, data, _ in found] == [
+        (1, "$KV.batch.a", b"one"),
+        (2, "$KV.batch.mark", b""),
+        last[:3],
+    ]
+    assert filled._loop.run(read(3)) == [last]
+    assert filled._loop.run(read(4)) == []
+    assert _readers_left(filled) == []
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize(
+    ("allow", "may"),
+    [
+        (["$JS.API.CONSUMER.CREATE.S", "$JS.FC.S.>"], True),
+        (["$JS.API.CONSUMER.CREATE.S"], False),
+        (["$JS.FC.S.>"], False),
+        (["$JS.API.CONSUMER.CREATE.OTHER", "$JS.FC.OTHER.>"], False),
+    ],
+    ids=["both", "no pacing", "no reader", "another stream"],
+)
+def test_a_login_may_read_a_whole_stream_only_with_both_rights_on_it(allow: list[str], may: bool) -> None:
+    jwt = nkey.encode_jwt(nkey.create(nkey.ACCOUNT), "U", "reader", {"pub": {"allow": allow}})
+    bound: Any = SimpleNamespace(_nc=SimpleNamespace(_user_jwt_cb=jwt.encode), _prefix="$JS.API")
+    unbound: Any = SimpleNamespace(_nc=SimpleNamespace(), _prefix="$JS.API")
+    assert nats_batch.may_stream(bound, "S") is may
+    assert nats_batch.may_stream(unbound, "S")
 
 
 @pytest.mark.feature("bus-state-batch")
