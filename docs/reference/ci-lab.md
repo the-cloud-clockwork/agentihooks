@@ -2769,7 +2769,10 @@ large unit, the end of the list, another image, a stale worker or the name of th
    type check beside running lint units: it takes no unit queued behind that one until the unit is leased
    or dropped, while the other workers go on taking small units. The scheduler holds this in memory
    (`leases.Room`), and it lapses `leases.ROOM_MS` (15 seconds, three lease waits) after the worker's last
-   poll that kept it. A newer head of the lane drops the older
+   poll that kept it. A walk passes a unit another worker is claiming at that moment (`Queue.waiting`), and a
+   worker whose free memory is below the least charge gets its empty answer without a walk. The lease calls share one
+   process with the pass, so the scheduler sets Python's thread switch interval to `SWITCH_INTERVAL_S`, half a
+   millisecond, before it serves. A newer head of the lane drops the older
    head's held units. The
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of

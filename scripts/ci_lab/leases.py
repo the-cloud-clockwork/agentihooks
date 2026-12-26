@@ -161,9 +161,10 @@ class Leases:
         deadline: int | None = None,
     ) -> list[Grant]:
         """Claim fitting pending jobs in lease order. The walk stops at a job the worker keeps room for, and only a walk
-        that met none to its end gives the room up."""
+        that met none to its end gives the room up, as a worker does whose free memory no unit fits."""
         grants: list[Grant] = []
-        if free_slots <= 0:
+        if requirements.slots_for(free_slots, free_memory_bytes) <= 0:
+            self.room.leave(worker)
             return grants
         held: bool | None = None
         call = lease_times.current()

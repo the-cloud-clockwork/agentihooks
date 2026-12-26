@@ -155,6 +155,7 @@ class Queue:
         self.client = client
         self.turn = Lock()
         self._taken: dict[str, float] = {}
+        self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._enqueue = Change(client, queue_steps.enqueue, self.turn)
         self._drop = Change(client, queue_steps.drop, self.turn)
@@ -287,13 +288,13 @@ class Queue:
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
         """Yield the pending jobs in lease order, each with the call that reads its record. The order is taken once and
         the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job claimed since
-        is left out."""
+        or being claimed now is left out."""
         began = time.monotonic()
         order, read = self._order()
         for page in batched(order, PAGE):
             self._keep(page, read)
             for job, _ in page:
-                if self._taken.get(job, 0.0) < began:
+                if job not in self._claiming and self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
 
     def pending_slots(self) -> dict[str, int]:
@@ -391,10 +392,14 @@ class Queue:
             _job(""),
             max(resources.MEMORY.values()),
         ]
-        won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
-        if won:
-            now = time.monotonic()
-            self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
+        self._claiming.add(job.id)
+        try:
+            won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
+            if won:
+                now = time.monotonic()
+                self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
+        finally:
+            self._claiming.discard(job.id)
         return won
 
     def _held(self) -> list[str]:

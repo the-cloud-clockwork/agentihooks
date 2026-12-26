@@ -237,6 +237,7 @@ POST_HOLD_MS = 60_000
 INTERVAL_S = 2.0
 LEASE_TTL_MS = 120_000
 LEASE_POLL_MS = 500
+SWITCH_INTERVAL_S = 0.0005
 LEASE_STORE_LIMITS: dict[str, Any] = {"connect_timeout": 5, "read_timeout": 5, "retries": {"total_max_attempts": 1}}
 UNIT_ESTIMATE_S = 60.0
 READY_MS = 2 * lease_api.MAX_WAIT_MS
@@ -2858,6 +2859,7 @@ def _run_service(environ: Mapping[str, str], interval_s: float, passes: int) -> 
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
 
+    sys.setswitchinterval(SWITCH_INTERVAL_S)
     _ = load_runtime(Path(environ[contract.RUNTIME_CONFIG]))
     grace_s = float(environ.get(REDIS_GRACE) or redis_grace.DEFAULT_GRACE_S)
     client = lab_records.reached(partial(lab_records.opened, environ), grace_s)
