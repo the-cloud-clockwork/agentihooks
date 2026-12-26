@@ -183,21 +183,26 @@ async def erased(self: Any, sequence: int) -> None:
     await self._js.delete_msg(self._stream, sequence)
 
 
-def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[dict[str, Any]], list[str]]:
+def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[dict[str, Any]], list[str], bool]:
     """Puts an urgent task before LINE waiting ones on a server that stores on disk, in a storage block that offers since
-    gone have filled: the seconds the hub needs, the deletes it asks for and the line it leaves."""
+    gone have filled: the seconds the hub needs, the deletes it asks for, the line it leaves and whether the server kept
+    the file of that block instead of writing a new one."""
     normal = [task(f"n{number:02}") for number in range(LINE)]
     deletes: list[dict[str, Any]] = []
     with nats_server.running(folder / "nats", on_disk=True) as url:
         bus = nats.open_bus(BusConfig(backend="nats", url=url))
         try:
             hub = cast(Bus, bus)
-            queue = hub.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+            queue: Any = hub.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
             readiness.publish(hub, snapshot(doc(normal[:1])), T0)
             for number in range(7):
                 gone = readiness.offer(task(f"gone{number}"), snapshot(doc([])), T0)
                 assert queue.offer(replace(gone, data={**gone.data, "pad": "x" * 900_000}))
             assert len(readiness.publish(hub, snapshot(doc(normal)), T0)) == LINE - 1
+            files = [file for file in (folder / "nats").rglob("*.blk") if queue._stream in file.parts]
+            block = max(files, key=lambda file: int(file.stem))
+            held = folder / "held"
+            held.hardlink_to(block)
             client: Any = cast(Any, bus)._nc
             request = client.request
 
@@ -211,7 +216,7 @@ def rebuilt(folder: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[float, list[
             began = time.monotonic()
             readiness.publish(hub, better, T0 + 1)
             seconds = time.monotonic() - began
-            return seconds, deletes, drained(queue)
+            return seconds, deletes, drained(queue), held.samefile(block)
         finally:
             bus.close()
 
@@ -223,16 +228,17 @@ def test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one(
 ) -> None:
     in_order = ["urgent", *(f"n{number:02}" for number in range(LINE))]
     (tmp_path / "after").mkdir()
-    after, deletes, line = rebuilt(tmp_path / "after", monkeypatch)
+    after, deletes, line, kept = rebuilt(tmp_path / "after", monkeypatch)
     assert line == in_order
     assert [asked.get("no_erase") for asked in deletes] == [True] * LINE, f"{LINE} offers rebuilt in {after:.3f} s"
+    assert kept
     assert after < REBUILD_S
     monkeypatch.setattr(nats.NatsWorkQueue, "_delete", erased)
     (tmp_path / "before").mkdir()
-    before, deletes, line = rebuilt(tmp_path / "before", monkeypatch)
+    before, deletes, line, kept = rebuilt(tmp_path / "before", monkeypatch)
     assert line == in_order
     assert [asked.get("no_erase") for asked in deletes] == [None] * LINE
-    assert after < before
+    assert not kept
     warnings.warn(f"{LINE} offers rebuilt in {before:.3f} s before and {after:.3f} s after", stacklevel=1)
 
 
