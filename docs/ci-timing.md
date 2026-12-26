@@ -2140,7 +2140,7 @@ Two more jobs of the same run refuse what only the full gate would refuse later,
 | Job | What it refuses |
 |---|---|
 | `branch-dead-code` | Files under `hooks/` and `scripts/` with more unused names than the merge base with dev, by `scripts/dead_code.py`. It lists every unused name of such a file. |
-| `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore` are not scanned, except that a changed Python file under `tests/` is held to the outage rules for tests, the same list the full gate runs over every test file. |
+| `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore` are not scanned, except that a changed Python file under `tests/` is held to the outage rules for tests, the same list the full gate runs over every test file, and to its rule on test waits under ten seconds. |
 
 Each finding is an error with its file, line and rule, and a line in the run summary. GitHub shows ten errors of a step, the summary shows all. A finding fails the job in its last step, `Hold the landing on a new finding`, and turns the run red. A finding that dev already holds does not count, and a line the full gate accepts by its `nosemgrep` mark is accepted here.
 
