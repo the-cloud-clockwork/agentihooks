@@ -18,7 +18,11 @@
     "tests/hive/test_slave_on_master_login.py::test_the_early_check_asks_for_the_login_of_the_live_master",
     "tests/hive/test_slave_on_master_login.py::test_the_live_check_names_a_slave_off_the_login_of_its_master",
     "tests/hive/test_slave_on_master_login.py::test_a_slave_with_no_assignment_waits_and_says_it_has_no_account",
-    "tests/hive/test_slave_on_master_login.py::test_the_live_check_command_prints_what_it_found_and_fails_on_it"
+    "tests/hive/test_slave_on_master_login.py::test_the_live_check_command_prints_what_it_found_and_fails_on_it",
+    "tests/hive/test_slave_on_master_login.py::test_a_placed_slave_carries_the_login_its_profile_and_the_checkout_of_its_hive",
+    "tests/hive/test_slave_on_master_login.py::test_a_slave_whose_assignment_names_no_harness_leaves_it_undecided",
+    "tests/hive/test_slave_on_master_login.py::test_a_restore_keeps_a_slave_closed_whose_master_moved",
+    "tests/hive/test_slave_on_master_login.py::test_an_outage_never_resumes_a_slave_whose_master_moved"
   ],
   "semgrep_rule": "feature-slave-on-master-login",
   "live_check": [

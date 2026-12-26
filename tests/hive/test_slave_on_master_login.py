@@ -2,12 +2,12 @@
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
-from scripts.hive import launch, placement
-from scripts.swarm import resume, seat_spawn, slave_login
+from scripts.hive import launch, placement, placement_waits
+from scripts.swarm import resume, runtime, seat_spawn, slave_login
 from scripts.swarm.capacity import Account
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import SpawnError
@@ -17,6 +17,7 @@ from tests.hive.test_master_fallback_launch import master
 from tests.hive.test_master_no_token_seat import LOGINS
 from tests.store_double import StoreDouble
 from tests.swarm.test_every_master_route import _passed, _runner
+from tests.swarm.test_outage_resume import RecoveringRuntime
 from tests.swarm.test_runtime import _resuming
 
 pytestmark = pytest.mark.unit
@@ -71,6 +72,24 @@ def test_a_slave_waits_with_the_reason_and_takes_no_other_account(
     assert waited.reason.startswith(placement.SLAVE_LOGIN_WAIT)
     assert (account or "no account") in waited.reason
     assert seat_spawn.room_refused(SpawnError(waited.reason, "unavailable"))
+    assert placement_waits.read(setup.store, "fixture")["slave"]["lane"] == "slave"
+
+
+@pytest.mark.feature("slave-on-master-login")
+def test_a_placed_slave_carries_the_login_its_profile_and_the_checkout_of_its_hive(setup: Any) -> None:
+    task = slave_task(setup, "current")
+    setup.config = replace(setup.config, repo="/home/iamroot/dev/tcc-ecosystem/agentihooks")
+    checkout = "/home/worker/dev/agentihooks"
+    write_hive(setup, excluded=[], ui="yes", master_logins=LOGINS, repos=[checkout])
+    selected = setup.launcher.select(setup.config, "slave", task)
+    login = Account("claude", "current", "room", 0, None, None, kind=placement.MASTER_LOGIN)
+    profile = setup.herdr._profile_decision.return_value
+    assert (selected.account, selected.profile, selected.origin) == (login, profile, checkout)
+
+
+@pytest.mark.feature("slave-on-master-login")
+def test_a_slave_whose_assignment_names_no_harness_leaves_it_undecided() -> None:
+    assert cast(Any, runtime)._login_harness("slave", {"launch_assignment": {"account": "of_master"}}) == ""
 
 
 @pytest.mark.feature("slave-on-master-login")
@@ -187,6 +206,51 @@ def test_a_slave_does_not_reopen_on_an_account_its_master_left(account: str, apa
     store.put_agent("proof", lead)
     assert bool(slave_login.apart(store, "proof", dead_slave("of_master"))) is apart
     assert slave_login.apart(store, "proof", replace(dead_slave("x"), lane="eng")) == ""
+
+
+@pytest.fixture
+def left_behind(monkeypatch: pytest.MonkeyPatch) -> tuple[RedisStore, AgentRecord]:
+    """A dead slave whose own login is still open while its live master runs on another account."""
+    from scripts import master_claude_login
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "of_master"})
+    monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("proof", "/repo", max_eng=1, max_ci=1))
+    lead = AgentRecord("m-1", "master", "master", seat="master@proof", harness="claude", account="moved")
+    store.put_agent("proof", replace(lead, state="working"))
+    slave = dead_slave("of_master")
+    store.put_agent("proof", slave)
+    store.seats.occupy("slave@proof", slave.name, 0)
+    return store, slave
+
+
+@pytest.mark.feature("slave-on-master-login")
+def test_a_restore_keeps_a_slave_closed_whose_master_moved(
+    tmp_path: Path, left_behind: tuple[RedisStore, AgentRecord]
+) -> None:
+    store, slave = left_behind
+    reopening = RecoveringRuntime()
+    outcomes = resume.reopen(store, "proof", {slave.name: str(tmp_path)}, reopening, 1_000, "the ledger")
+    found = {outcome.name: (outcome.outcome, outcome.reason) for outcome in outcomes}
+    assert found[slave.name] == (resume.AWAITING, "its master runs on moved, not on of_master")
+    assert reopening.resumed == []
+
+
+@pytest.mark.feature("slave-on-master-login")
+def test_an_outage_never_resumes_a_slave_whose_master_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left_behind: tuple[RedisStore, AgentRecord]
+) -> None:
+    from scripts.swarm import snapshot
+
+    store, slave = left_behind
+    reopening = RecoveringRuntime()
+    monkeypatch.setattr(snapshot, "worktrees", lambda repo, names: {slave.name: str(tmp_path)})
+    monkeypatch.setattr(resume, "_recovery_current", lambda *_: True)
+    monkeypatch.setattr(resume, "_restart_from_handoff", lambda *_: "restarted from its handoff")
+    context = resume.RestoreContext(reopening, 1_000, "the ledger")
+    said = cast(Any, resume)._recover_process(store, "proof", slave, {}, context, "service is back")
+    assert (said, reopening.resumed) == ("restarted from its handoff", [])
 
 
 @pytest.mark.feature("slave-on-master-login")
