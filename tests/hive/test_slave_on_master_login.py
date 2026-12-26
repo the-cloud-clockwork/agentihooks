@@ -182,8 +182,9 @@ def test_the_early_check_asks_for_the_login_of_the_live_master(setup: Any) -> No
     assert waited == placement.Wait(placement.slave_wait(""))
     lead = AgentRecord("m-1", "master", "master", seat="master@fixture", harness="claude", account="spare")
     setup.store.put_agent("fixture", replace(lead, state="working"))
-    selected = setup.launcher.select(setup.config, "slave", task)
-    assert (selected.account.name, selected.route_kind) == ("spare", placement.MASTER_LOGIN)
+    for asked in (task, {**task, "launch_assignment": assigned("current")}):
+        selected = setup.launcher.select(setup.config, "slave", asked)
+        assert (selected.account.name, selected.route_kind) == ("spare", placement.MASTER_LOGIN)
 
 
 @pytest.mark.feature("slave-on-master-login")

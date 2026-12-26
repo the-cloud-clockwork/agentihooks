@@ -524,10 +524,9 @@ class HiveLaunch:
             selected = self._master_selection(config, decision, hives, now, rows, task, accounts)
             return self._record_wait(lane, task, selected)
         if lane == SLAVE and harness == CLAUDE:
-            held = task.get("launch_assignment") or {
-                "account": slave_login.master_account(self.store, self.slug, task.get("seat", ""))
-            }
-            shared = self._slave_selection(config, decision, hives, now, rows, held.get("account", ""))
+            live = slave_login.master_account(self.store, self.slug, task.get("seat", ""))
+            account = live or (task.get("launch_assignment") or {}).get("account", "")
+            shared = self._slave_selection(config, decision, hives, now, rows, account)
             return self._record_wait(lane, task, shared)
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
