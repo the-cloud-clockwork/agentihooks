@@ -71,7 +71,7 @@ def test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite() -> None:
     assert set(_workflow("dev-short.yml")["jobs"]) == SHORT
     assert _needs(jobs["short-set"]) == {"short"}
     assert jobs["short-set"]["if"] == "${{ always() && needs.short.result != 'cancelled' }}"
-    assert set(jobs) == {"short", "short-set", "gate", "hive-worker-contracts", *IMAGES}
+    assert set(jobs) == {"short", "short-set", "reserve", "gate", "hive-worker-contracts", *IMAGES}
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
@@ -232,14 +232,27 @@ def test_the_short_run_starts_the_gate_with_the_app_token() -> None:
     assert start["env"] == {"GH_TOKEN": f"${{{{ steps.{mint['id']}.outputs.token }}}}"}
 
 
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_push_reserves_its_gate_at_once_and_a_failure_of_it_never_reddens_the_round() -> None:
+    jobs = _workflow("dev-push.yml")["jobs"]
+    reserve, gate = jobs["reserve"], jobs["gate"]
+    assert not {"needs", "if", "concurrency"} & reserve.keys()
+    assert not any("reserve" in _needs(job) for job in jobs.values())
+    assert reserve["continue-on-error"] is True
+    assert all(step["continue-on-error"] is True for step in reserve["steps"])
+    checkout, mint, send = [{**step, "continue-on-error": None} for step in reserve["steps"]]
+    given = [
+        {**step, "continue-on-error": None} for step in gate["steps"] if "setup-python" not in step.get("uses", "")
+    ]
+    assert [checkout, mint] == given[:2]
+    assert send["run"] == 'python3 -m scripts.ci_gate_dispatch reserve --head "$GITHUB_SHA"'
+    assert send["env"] == given[2]["env"]
+
+
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
     concurrency = _workflow("test.yml")["concurrency"]
-    assert "(github.actor == 'tcc-main-ci[bot]' && 'promotion-dev' || " in concurrency["group"]
-    assert concurrency["queue"] == (
-        "${{ github.event_name == 'workflow_dispatch' && "
-        "(github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}"
-    )
+    assert concurrency == lanes.RESERVED_GATE_CONCURRENCY
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
 
 
@@ -302,7 +315,7 @@ def test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_t
     for name in SHORT - {"base", "tests"}:
         assert is_carried(checks["jobs"][name]), name
     direct = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
-    light = dict.fromkeys(("base", "short-set", "gate"), ci_runner_trust.home("light"))
+    light = dict.fromkeys(("base", "short-set", "reserve", "gate"), ci_runner_trust.home("light"))
     assert direct == {**light, "tests": ci_runner_trust.home("standard")}
     assert lanes.problems(dev) == lanes.problems(checks) == []
 
@@ -380,6 +393,7 @@ def test_a_leg_runs_the_shared_steps_on_the_pushed_commit_with_a_read_only_token
         ("dev-short.yml", "base", ["ci_gate_dispatch", "--help"]),
         ("dev-push.yml", "short-set", ["ci_gate_dispatch", "--help"]),
         ("dev-push.yml", "gate", ["ci_gate_dispatch", "--help"]),
+        ("dev-push.yml", "reserve", ["ci_gate_dispatch", "--help"]),
         ("swarm-dev-images.yml", "batch", ["swarm_dev_images", "release-tags", "2.0.0"]),
     ],
 )

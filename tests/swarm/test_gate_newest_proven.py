@@ -1,4 +1,4 @@
-"""The live check of the waiting gate answers no once any one of its three repairs is taken out."""
+"""The live check of the waiting gate answers no once any one of its repairs is taken out."""
 
 import shutil
 from collections.abc import Callable
@@ -16,6 +16,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 NAMES_A_COMMIT = '"$GITHUB_REF" == refs/heads/dev && -z "$GATE_HEAD"'
+RESERVED = ("admission", "reuse", "lab-authority", "lab-verdict", "gate-required", "test-summary")
 
 
 NEWER_GATE = gate.newer_gate
@@ -72,6 +73,9 @@ def test_the_check_fails_once_a_refused_start_ends_the_same_with_and_without_a_n
         ("admission", NAMES_A_COMMIT, "-n ''"),
         ("admission", '"$GITHUB_ACTOR" != "tcc-main-ci[bot]"', "-n ''"),
         ("admission", '"$GITHUB_ACTOR" != "tcc-main-ci[bot]"', "-n x"),
+        ("admission", '"$GITHUB_TRIGGERING_ACTOR" != "tcc-main-ci[bot]"', "-n ''"),
+        ("admission", '&& "$graded" == "$(folder "$GITHUB_SHA")"', ""),
+        *((job, " && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1)", "") for job in RESERVED),
         ("queue-order", "    if: github.event_name == 'merge_group'\n", "    env: {H: '${{ inputs.head }}'}\n"),
         (
             "feature-suite",
@@ -95,19 +99,33 @@ def test_the_check_fails_once_a_job_reads_the_sent_commit_before_admission_or_ad
     assert not gate_newest_proven.kept(tmp_path)
 
 
-@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.feature("gate-reserved-at-the-push")
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("github.actor == 'tcc-main-ci[bot]' && 'promotion-dev'", "'promotion-dev'"),
-        (" || github.run_attempt != 1", ""),
+        (" && github.run_attempt != 1 && 'promotion-dev'", " && 'promotion-dev'"),
+        ("github.actor == 'tcc-main-ci[bot]' && github.run_attempt", "github.run_attempt"),
+        (" || github.triggering_actor != 'tcc-main-ci[bot]') && 'max'", ") && 'max'"),
     ],
-    ids=["a-hand-start-joins-the-gate-group", "a-rerun-replaces-the-waiting-gate"],
+    ids=["a-reservation-joins-the-gate-group", "a-hand-start-joins-it", "a-hand-rerun-replaces-the-waiting-gate"],
 )
-def test_the_check_fails_once_a_run_by_hand_can_take_the_waiting_place(tmp_path: Path, old: str, new: str) -> None:
+def test_the_check_fails_once_the_reserved_block_is_weakened(tmp_path: Path, old: str, new: str) -> None:
     workflows = tmp_path / ".github/workflows"
     shutil.copytree(ROOT / ".github/workflows", workflows)
     text = (workflows / "test.yml").read_text()
     assert text.count(old) == 1
     (workflows / "test.yml").write_text(text.replace(old, new))
     assert not gate_newest_proven.kept(tmp_path)
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+@pytest.mark.parametrize(
+    "replaced",
+    [{"reservations": lambda runs: []}, {"workflow_files": lambda repository, commit: "same"}],
+    ids=["the-reservation-is-not-read", "the-workflow-files-are-not-compared"],
+)
+def test_the_check_fails_once_a_start_overlooks_the_reservation_or_its_workflow_files(
+    replaced: dict[str, Callable[..., Any]],
+) -> None:
+    with patch.multiple(gate, **replaced), patch.object(gate.time, "sleep"):
+        assert not gate_newest_proven.kept()
