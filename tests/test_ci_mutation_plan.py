@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts.ci_mutation import plan
 
@@ -1336,6 +1337,30 @@ def test_stats_parts_stop_at_two_waves_of_runners(tmp_path: Path, monkeypatch: p
     tests = _timed_tests(tmp_path, {f"n{index:03}": 300 for index in range(600)})
     assert plan.MAX_STATS_PARTS == 24
     assert plan.stats_part_count(tmp_path, tests, 60, 10) == (24, plan.slowest_bucket(tmp_path, tests, 24))
+
+
+@pytest.mark.feature("mutation-stats-count-fixed-job-time")
+@pytest.mark.parametrize(
+    ("files", "each", "expected"),
+    [(30, 64, (5, 128)), (90, 30, (6, 150)), (30, 100, (10, 100))],
+    ids=["measured-ten-jobs-of-64-seconds", "stops-under-the-bucket-bound", "keeps-the-count-past-the-bound"],
+)
+def test_stats_parts_count_the_fixed_time_of_a_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: int, each: int, expected: tuple[int, int]
+) -> None:
+    monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
+    tests = _timed_tests(tmp_path, {f"n{index:03}": each for index in range(files)})
+    parts, wall = plan.stats_part_count(tmp_path, tests, 60, 10)
+    assert (parts, wall) == (expected[0], pytest.approx(expected[1], abs=0.1))
+    split = plan.partition(tests, plan.file_seconds(tmp_path, tests), parts)
+    assert sorted(test for chosen in split for test in chosen) == tests
+
+
+@pytest.mark.feature("mutation-stats-count-fixed-job-time")
+def test_the_planner_knows_how_many_stats_parts_share_the_plan_job() -> None:
+    workflow = yaml.safe_load(Path(".github/workflows/proofs.yml").read_text())
+    collect = next(step for step in workflow["jobs"]["mutation-plan"]["steps"] if step.get("id") == "collect")
+    assert f'(( $(jq length <<< "$PARTS") <= {plan.SHARED_STATS_PARTS} ))' in collect["run"]
 
 
 def test_stats_parts_split_a_shared_group_across_parts_but_never_inside_one(tmp_path):
