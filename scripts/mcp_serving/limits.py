@@ -16,7 +16,7 @@ from hooks.mcp._session import caller_value
 from scripts.profiles import doctrine
 
 RESPONSE_LIMIT = 80_000
-PAGE = 50
+PAGE = 1000
 REQUESTS_PER_SECOND = 20.0
 BURST = 200
 CUT = f"\n\n[cut at {RESPONSE_LIMIT:,} characters: ask for a smaller part]"

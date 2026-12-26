@@ -100,7 +100,8 @@ until `MCP_STATELESS_HTTP` is `false`.
 
 ## Limits and visibility
 
-- An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 50.
+- An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 1,000, those of
+  `resource_list` in pages of fifty.
 - Each caller may send 20 requests a second, with a burst of 200.
 - A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
   a message.
