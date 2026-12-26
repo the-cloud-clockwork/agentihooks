@@ -201,9 +201,7 @@ def _admitted(jobs: dict[str, Any], leg: str, host: str, result: str, scope: str
 
 
 @pytest.mark.feature("pr-changelog-fragment-admission-first")
-@pytest.mark.parametrize(
-    ("scope", "legs"), [("full", ("split", "unit", "shard-check")), ("selected", ("unit-selected",))]
-)
+@pytest.mark.parametrize(("scope", "legs"), [("full", ("unit", "shard-check")), ("selected", ("unit-selected",))])
 def test_a_failed_fragment_check_admits_no_test_leg(scope: str, legs: tuple[str, ...]) -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     host = next(job_id for job_id, job in jobs.items() if STEP in [step.get("name") for step in job.get("steps", [])])

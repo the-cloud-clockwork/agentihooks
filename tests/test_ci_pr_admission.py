@@ -32,9 +32,10 @@ def test_pull_request_selection_waits_for_each_cheap_check(jobs, command):
 
 
 def test_both_unit_routes_wait_for_the_checked_selection(jobs: dict[str, Any]) -> None:
-    for name in ("split", "unit", "unit-selected"):
+    for name in ("unit", "unit-selected"):
         assert "select" in jobs[name]["needs"]
         assert "needs.select.outputs.scope" in jobs[name]["if"]
+    assert "github.event_name != 'pull_request'" in jobs["split"]["if"]
     assert jobs["select"]["needs"] == ["reuse", "admission", "queue-order"]
 
 

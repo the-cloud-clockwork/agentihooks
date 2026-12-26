@@ -25,7 +25,7 @@ UNIT = {DURATION_JOB, "split", "unit", "shard-check", "test-count", "collect", "
 )
 QUEUE = UNIT | {"queue-fail-fast", "lab-verdict", "lab-authority", "queue-order", "coverage-ratchet"}
 PULL_REQUEST = (
-    UNIT
+    UNIT - {"split"}
     | {
         "select",
         "lint",
@@ -46,8 +46,9 @@ PULL_REQUEST = (
     }
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
-SELECTED = PULL_REQUEST - {"split", "unit", "shard-check"} | {"unit-selected"}
+SELECTED = PULL_REQUEST - {"unit", "shard-check"} | {"unit-selected"}
 PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
+    "split",
     "admission",
     "type-gate",
     "install-smoke",

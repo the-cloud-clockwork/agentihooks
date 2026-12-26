@@ -1011,11 +1011,7 @@ def _workflow() -> dict:
 def test_shards_wait_only_on_the_durations_lookup() -> None:
     jobs = _workflow()["jobs"]
     assert "already-tested" not in jobs
-    assert jobs["split"]["needs"] in (
-        ["durations", "select", "reuse", "admission", "queue-order"],
-        ["select", "reuse", "admission", "queue-order"],
-        ["test-count", "select", "reuse", "admission", "queue-order"],
-    )
+    assert jobs["split"]["needs"] == ["admission", "queue-order"]
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
