@@ -55,10 +55,11 @@ def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
     if plan.get("by_file"):
         shards = files_together(shards, room)
         spread = beside_files(settled, shards)
+    idle = {name: held for name, held in plan["assignments"].items() if held == []}
     replanned = {
         **plan,
         **shards,
-        "assignments": {**shards["assignments"], **spread},
+        "assignments": {**idle, **shards["assignments"], **spread},
         "costs": {**shards["costs"], **dict.fromkeys(settled, 0.0)},
         "unit_costs": unit_costs,
         "splits": plan["splits"],

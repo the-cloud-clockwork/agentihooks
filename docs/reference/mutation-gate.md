@@ -1859,6 +1859,10 @@ Before it mutates anything, mutmut runs the selected tests against the unmutated
 
 This applies to every job that runs `python -m scripts.ci_mutation`: in the mutation run, each `gate-mutation-stats` part, the inline mutation step of a single shard `gate-mutation-stats` job, and each `mutation-shard`. Which tests run and how mutants are graded are unchanged.
 
+### A failing test in a gate that keeps results
+
+In a gate that keeps results and has more than one statistics part, a part with a failing test runs again without it, until it passes, names no new failing test or is out of time. It records the tests it set aside in `aside-N.json` beside its statistics. The measured plan then assigns no mutant of a file one of those tests is selected for. Each report names that file as not mutated with `a selected test fails on the code as it is` and the test, so the run stays red, and the other files are graded.
+
 ### How failing tests are read
 
 The runner reads the group's `run.log`, the output of the mutmut selection step, after that step exits nonzero. It keeps every line that starts with `FAILED` or `ERROR` and names a `.py` test id, which is pytest's short test summary format:

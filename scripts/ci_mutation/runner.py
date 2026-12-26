@@ -14,7 +14,7 @@ from typing import Any
 
 import tomlkit
 
-from scripts.ci_mutation import kept
+from scripts.ci_mutation import aside, kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.mutant_shards import function_name, holds, split_names, unit_cost
@@ -362,10 +362,29 @@ def timed(
     return results
 
 
-def left_by_plan(stats: SharedStats | None) -> set[str]:
-    """Name the modules the measured plan had no room for and left for the next gate."""
+def named_by_plan(stats: SharedStats | None) -> dict[str, str]:
+    """Give each module the measured plan does not grade its reason: no room in this gate, or a selected test fails."""
     path = stats.folder / "plan.json" if stats is not None and stats.part is None else None
-    return set(json.loads(path.read_text()).get("left", ())) if path is not None and path.is_file() else set()
+    plan: dict[str, Any] = json.loads(path.read_text()) if path is not None and path.is_file() else {}
+    failing: dict[str, list[str]] = plan.get("failing", {})
+    return {
+        **dict.fromkeys(plan.get("left", ()), kept.LEFT),
+        **{module: aside.reason(tests) for module, tests in failing.items()},
+    }
+
+
+def run_selection(command: list[str], work: Path, deadline: float, gate: SharedStats | None) -> int | None:
+    """Run the selection step; one of several statistics parts of a gate sets its failing tests aside."""
+    log = work / "run.log"
+
+    def run(without: list[str]) -> int | None:
+        if without:
+            shutil.rmtree(work / "mutants", ignore_errors=True)
+        return run_process([*command, *without], work, deadline - time.monotonic(), log)
+
+    if gate is None or gate.part is None or gate.part[1] == 1:
+        return run([])
+    return aside.run_without_failing(run, lambda: failing_tests(log), aside.record(gate.folder, gate.part[0]))
 
 
 def mutate_files(
@@ -412,12 +431,8 @@ def mutate_files(
                 shared.unlink()
                 return {}, reason
             stats_args = ["reuse", str(shared)]
-    status = run_process(
-        [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args],
-        work,
-        deadline - time.monotonic(),
-        log,
-    )
+    command = [sys.executable, "-m", "scripts.ci_mutation.selection", str(selection), *shard_args, *stats_args]
+    status = run_selection(command, work, deadline, stats if (root / kept.PLAN).is_file() else None)
     if status is None:
         return {}, "over budget"
     if status != 0:
@@ -566,8 +581,10 @@ def run_gate(
             failing += failing_tests(work / "run.log") if reason.startswith("mutmut failed") else []
         else:
             rows.update(results)
-    unplaced = left_by_plan(stats)
-    reasons.update({path: kept.LEFT for path in share.todo if path not in reasons and kept.module(path) in unplaced})
+    told = named_by_plan(stats)
+    reasons.update(
+        {path: told[name] for path in share.todo if path not in reasons and (name := kept.module(path)) in told}
+    )
     report.update({"failing_tests": list(dict.fromkeys(failing))} if failing else {})
     for path, lines in share.changes.items():
         if path in reasons:

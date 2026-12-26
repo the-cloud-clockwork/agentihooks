@@ -11,6 +11,7 @@ from typing import Any
 from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_mutation import kept
+from scripts.ci_mutation.aside import reaching, reason, recorded
 from scripts.ci_mutation.killers import KillMemory, is_direct
 from scripts.ci_mutation.mutant_shards import function_name
 from scripts.ci_mutation.plan import (
@@ -320,8 +321,25 @@ def measured_plan(
     return {**plan, "probe_shards": probe_shard_count(plan)} if plan["splits"] else plan
 
 
+def graded_names(
+    root: Path, scope: Mapping[str, tuple[set[int], list[str]]], aside: list[str]
+) -> tuple[list[str], dict[str, list[str]], list[str]]:
+    """Return the mutants to grade, the tests set aside per module they are selected for, and those modules' mutants."""
+    graded: list[str] = []
+    idle: list[str] = []
+    failing: dict[str, list[str]] = {}
+    for path, (lines, tests) in scope.items():
+        generated = selected_mutant_names(path, (root / path).read_text(), lines)
+        if stopped := reaching(aside, tests):
+            failing[kept.module(path)] = stopped
+        (idle if stopped else graded).extend(get_mutant_name(Path(path), name) for name in generated)
+    return graded, failing, idle
+
+
 def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
     measured, keys = [], []
+    failing: dict[str, list[str]] = {}
+    idle: dict[str, list[int]] = {}
     selected = {
         path: value
         for path, value in selected.items()
@@ -338,20 +356,24 @@ def refine_plan(root: Path, selected: dict, stats: SharedStats) -> dict:
         scope = {path: selected[path] for path in group}
         key = stats_key(stats.head, scope)
         keys.append(key)
-        results, reason = load_parts(stats.group(index).folder, key)
-        if reason:
-            raise ValueError(reason)
-        names = []
-        for path, (lines, _) in scope.items():
-            generated = selected_mutant_names(path, (root / path).read_text(), lines)
-            names.extend(get_mutant_name(Path(path), name) for name in generated)
+        results, refusal = load_parts(stats.group(index).folder, key)
+        if refusal:
+            raise ValueError(refusal)
+        names, stopped, unassigned = graded_names(root, scope, recorded(stats.group(index).folder))
+        failing.update(stopped)
+        idle.update((name, []) for name in unassigned)
         measured.append((names, results))
+    if failing and not any(names for names, _ in measured):
+        raise ValueError(f"no file is left to grade: {reason(sorted(set().union(*failing.values())))}")
     planned = root / ".mutation-direct.json"
     found: dict[str, list[str]] = json.loads(planned.read_text()) if planned.is_file() else {}
     direct = {get_mutant_name(Path(path), ""): tests for path, tests in found.items()}
     plan = measured_plan(measured, KillMemory(stats.folder / "killers"), direct=direct)
     if (root / kept.PLAN).is_file():
         plan = {**files_together(plan, SHARD_BUDGET), "by_file": True}
+    if failing:
+        plan = {**plan, "assignments": {**plan["assignments"], **idle}, "failing": failing}
+        print(f"::warning title=Mutation files not graded::A selected test fails: {', '.join(sorted(failing))}")
     return {
         **plan,
         "keys": keys,
@@ -435,7 +457,9 @@ def within_budget(plan: dict[str, Any], budget: float, again: Callable[[set[str]
     if not left:
         return plan
     print(f"::warning title=Mutation files left for the next gate::Over the shard budget: {', '.join(sorted(left))}")
-    dropped: dict[str, list[int]] = {name: [] for name in whole["assignments"] if name.rpartition(".")[0] in left}
+    dropped: dict[str, list[int]] = {
+        name: [] for name, held in whole["assignments"].items() if held == [] or name.rpartition(".")[0] in left
+    }
     return {**whole, **plan, "assignments": {**plan["assignments"], **dropped}, "left": sorted(left)}
 
 
