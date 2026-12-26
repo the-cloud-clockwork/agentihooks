@@ -2,12 +2,15 @@
   "id": "proof-legs-share-one-admission",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3117",
-  "behaviour": "The legs of a tests proof start on the one admission of their plan: none starts when it is red, cancelled, refused or missing, and each start asks again who started it before it takes a home machine.",
-  "seam": "the tests-leg job of proofs.yml and the authoritative output of proofs/tests-plan",
+  "behaviour": "A tests proof asks for one admission, in its plan, and its legs and its verdict start on it: none starts when it is red, cancelled, refused or missing, a refused plan is red itself, a red leg still gets its verdict, and each start asks again who started it before it takes a home machine.",
+  "seam": "the tests-leg and tests jobs of proofs.yml and the authoritative output of proofs/tests-plan",
   "tests": [
     "tests/test_ci_proofs.py::test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission",
-    "tests/test_ci_proofs.py::test_each_start_of_a_proof_leg_asks_again_who_started_it",
-    "tests/test_ci_proofs.py::test_the_tests_plan_passes_on_the_good_answer_only_from_a_home_machine",
-    "tests/test_ci_proofs.py::test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_only_token"
+    "tests/test_ci_proofs.py::test_each_start_after_the_plan_asks_again_who_started_it",
+    "tests/test_ci_proofs.py::test_the_tests_plan_passes_on_the_good_answer_from_a_home_machine_and_is_red_on_any_other",
+    "tests/test_ci_proofs.py::test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_only_token",
+    "tests/test_ci_proofs.py::test_the_verdict_starts_after_any_leg_result_but_only_on_the_good_answer_of_the_one_admission",
+    "tests/test_ci_proofs.py::test_only_the_plan_of_a_tests_proof_asks_for_an_admission",
+    "tests/test_ci_proofs.py::test_the_verdict_grades_the_dispatched_commit_with_a_read_only_token_and_no_secret"
   ]
 }

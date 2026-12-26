@@ -821,32 +821,38 @@ def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(proof: 
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize(("job", "home"), [("tests-leg", "anton-oss-batch"), ("tests", "anton-oss-light")])
 @pytest.mark.parametrize(
-    ("asked", "runner"),
+    ("asked", "trusted"),
     [
-        *((asked, "anton-oss-batch") for asked in TRUSTED_EVENTS),
-        *((asked, "ubuntu-latest") for asked in UNTRUSTED_EVENTS),
-        (event("workflow_dispatch", actor="stranger"), "ubuntu-latest"),
+        *((asked, True) for asked in TRUSTED_EVENTS),
+        *((asked, False) for asked in UNTRUSTED_EVENTS),
+        (event("workflow_dispatch", actor="stranger"), False),
     ],
 )
-def test_each_start_of_a_proof_leg_asks_again_who_started_it(asked: dict[str, Any], runner: str) -> None:
-    leg = _workflow()["jobs"]["tests-leg"]
-    assert "needs." not in leg["runs-on"]
-    assert resolve(leg["runs-on"], **asked) == runner
+def test_each_start_after_the_plan_asks_again_who_started_it(
+    job: str, home: str, asked: dict[str, Any], trusted: bool
+) -> None:
+    runner = _workflow()["jobs"][job]["runs-on"]
+    assert "needs." not in runner
+    assert resolve(runner, **asked) == (home if trusted else "ubuntu-latest")
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-@pytest.mark.parametrize(("machine", "answer"), [("self-hosted", "authoritative=true\n"), ("github-hosted", "")])
-def test_the_tests_plan_passes_on_the_good_answer_only_from_a_home_machine(
-    tmp_path: Path, machine: str, answer: str
+@pytest.mark.parametrize(
+    ("machine", "answer", "code"), [("self-hosted", "authoritative=true\n", 0), ("github-hosted", "", 1)]
+)
+def test_the_tests_plan_passes_on_the_good_answer_from_a_home_machine_and_is_red_on_any_other(
+    tmp_path: Path, machine: str, answer: str, code: int
 ) -> None:
     [step] = [step for step in _workflow()["jobs"]["tests-plan"]["steps"] if step.get("id") == "admitted"]
     assert "if" not in step
     output = tmp_path / "output"
     output.touch()
     environ = {**os.environ, "RUNNER_ENVIRONMENT": machine, "GITHUB_OUTPUT": str(output)}
-    subprocess.run(["bash", "-e", "-c", step["run"]], check=True, env=environ)
-    assert output.read_text() == answer
+    ran = subprocess.run(["bash", "-e", "-c", step["run"]], env=environ, capture_output=True, text=True)
+    assert (ran.returncode, output.read_text()) == (code, answer)
+    assert ("::error" in ran.stdout) is bool(code)
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
@@ -866,28 +872,55 @@ def test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
 def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports() -> None:
     verdict = _workflow()["jobs"]["tests"]
-    assert (verdict["if"], verdict["needs"], verdict["timeout-minutes"]) == (
-        "${{ !cancelled() && inputs.proof == 'tests' }}",
-        ["tests-plan", "tests-leg"],
-        15,
-    )
+    assert (verdict["needs"], verdict["timeout-minutes"]) == (["tests-plan", "tests-leg"], 15)
     download, grade, publish = verdict["steps"][2:]
     assert download["uses"] == "actions/download-artifact@v8.0.2"
     assert download["with"] == {"pattern": "proof-reports-leg-*", "path": "${{ runner.temp }}/proof-reports"}
     assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
     assert grade["env"] == {
-        "PLAN_RESULT": "${{ fromJSON(inputs.context).plan }}",
-        "LEGS_RESULT": "${{ fromJSON(inputs.context).legs }}",
-        "MATRIX": "${{ fromJSON(inputs.context).matrix }}",
-        "REQUESTED": "${{ fromJSON(inputs.context).paths }}",
+        "PLAN_RESULT": "${{ needs.tests-plan.result }}",
+        "LEGS_RESULT": "${{ needs.tests-leg.result }}",
+        "MATRIX": "${{ needs.tests-plan.outputs.matrix }}",
+        "REQUESTED": "${{ needs.tests-plan.outputs.paths }}",
     }
-    assert verdict["with"]["command"] == (
-        '{"job": "proofs/tests", "minutes": 15, "plan": ${{ toJSON(needs.tests-plan.result) }}, '
-        '"legs": ${{ toJSON(needs.tests-leg.result) }}, "matrix": ${{ toJSON(needs.tests-plan.outputs.matrix) }}, '
-        '"paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}}'
-    )
     assert (publish["if"], publish["uses"]) == ("always()", "actions/upload-artifact@v4")
     assert (publish["with"]["name"], publish["with"]["path"]) == (REPORT_ARTIFACT, download["with"]["path"])
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize(
+    ("proof", "answer", "cancelled", "starts"),
+    [
+        ("tests", "true", False, True),
+        ("tests", "true", True, False),
+        ("tests", "", False, False),
+        ("tests", "false", False, False),
+        ("mutation", "true", False, False),
+    ],
+)
+def test_the_verdict_starts_after_any_leg_result_but_only_on_the_good_answer_of_the_one_admission(
+    proof: str, answer: str, cancelled: bool, starts: bool
+) -> None:
+    verdict = _workflow()["jobs"]["tests"]
+    assert "uses" not in verdict
+    condition = verdict["if"].replace("inputs.proof", repr(proof)).replace("cancelled()", str(cancelled))
+    assert "needs.tests-leg" not in condition
+    assert resolve(condition, {"tests-plan.authoritative": answer}) is starts
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+def test_only_the_plan_of_a_tests_proof_asks_for_an_admission() -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
+    asks = [name for name in ("tests-plan", "tests-leg", "tests") if "uses" in jobs[name]]
+    assert asks == ["tests-plan"]
+
+
+@pytest.mark.feature("proof-legs-share-one-admission")
+def test_the_verdict_grades_the_dispatched_commit_with_a_read_only_token_and_no_secret() -> None:
+    verdict = _workflow()["jobs"]["tests"]
+    assert verdict["permissions"] == {"contents": "read"}
+    assert "secrets." not in json.dumps(verdict)
+    assert verdict["steps"][0]["with"] == {"ref": "${{ github.sha }}", "persist-credentials": False}
 
 
 def test_the_sandbox_proof_groups_share_the_suite_evenly():

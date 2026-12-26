@@ -23,7 +23,7 @@ LONE_FOLDER = {MUTATION}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
 REUSED_PLAN = ("workflows/test.yml", "sonar-prepare", "{reused-branch,reused}-3.12")
 UNAFFECTED = {
-    ("jobs/proofs/tests/action.yml", "runs", "proof-reports-leg-*"),
+    ("workflows/proofs.yml", "tests", "proof-reports-leg-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "load-pair-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "hierarchy-pair-*"),
     ("workflows/ledger-load.yml", "compare-grade", "compare-pair-*"),

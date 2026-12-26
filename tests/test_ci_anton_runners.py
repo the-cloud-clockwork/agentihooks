@@ -429,10 +429,10 @@ def test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sist
 @pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
     proofs = workflows()["proofs.yml"]["jobs"]
-    jobs = [proofs[job] for job in ("tests-plan", "tests")]
-    assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, LIGHT]
+    plan = proofs["tests-plan"]
+    assert (plan["uses"], CLASS_POOLS[plan["with"]["pool"]]) == (EXECUTOR_CALL, LIGHT)
     assert proofs["tests-leg"]["runs-on"] == pool(BATCH)
+    assert proofs["tests"]["runs-on"] == pool(LIGHT)
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
