@@ -109,6 +109,7 @@ MOVED = {
     ("dev-push.yml", "hive-worker-contracts"): LIGHT,
     ("dev-push.yml", "hive-worker-image"): STANDARD,
     ("dev-short.yml", "lint"): LIGHT,
+    ("dev-short.yml", "private-words"): LIGHT,
     ("dev-short.yml", "select"): STANDARD,
     ("dev-push.yml", "swarm-image"): STANDARD,
     ("dev-short.yml", "tests"): STANDARD,

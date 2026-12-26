@@ -22,8 +22,9 @@ from tests.test_ci_anton_runners import TRUSTED_EVENTS, UNTRUSTED_EVENTS, event,
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
 ON_DEV = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
-SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "select", "tests"}
+SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "private-words", "select", "tests"}
 LEG = ".github/jobs/proofs/focused-tests"
+PRIVATE_WORDS = "Keep internal addresses, identifiers and private keywords out of the changed public docs"
 IMAGES = {
     "swarm-image": "swarm-image/publish",
     "worker-image": "swarm-node-image/image",
@@ -422,7 +423,7 @@ def test_the_selection_starts_at_once_and_finds_the_last_green_short_run_in_ever
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-@pytest.mark.parametrize("job", ["docs", "lint", "select"])
+@pytest.mark.parametrize("job", ["docs", "lint", "private-words", "select"])
 @pytest.mark.parametrize(("age", "reached"), [(1, 3), (4, 6)])
 def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_base(
     tmp_path: Path, job: str, age: int, reached: int
@@ -453,3 +454,81 @@ def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_ba
     assert git(clone, "merge-base", base, "HEAD") == base
     assert git(clone, "rev-list", "--count", "HEAD") == str(reached)
     assert git(clone, "for-each-ref", "--format=%(refname)") == "refs/remotes/origin/dev"
+
+
+@pytest.mark.feature("dev-push-checks-private-words")
+def test_the_private_words_reach_one_job_of_a_dev_push_alone() -> None:
+    word = "DOCS_SANITY_KEYWORDS"
+    dev, short = _workflow("dev-push.yml"), _workflow("dev-short.yml")
+    assert _events(short)["workflow_call"]["secrets"][word] == {"required": False}
+    held = "${{ secrets." + word + " }}"
+    assert [name for name, job in dev["jobs"].items() if word in json.dumps(job)] == ["short"]
+    assert dev["jobs"]["short"]["secrets"][word] == held
+    assert [name for name, job in short["jobs"].items() if word in json.dumps(job)] == ["private-words"]
+    job = short["jobs"]["private-words"]
+    assert job["with"]["recipe"] == "job_docs"
+    assert job["secrets"][word] == held
+    steps = view(job)["steps"]
+    assert [step["name"] for step in steps if word in json.dumps(step)] == [PRIVATE_WORDS]
+
+
+@pytest.mark.feature("dev-push-checks-private-words")
+@pytest.mark.parametrize(
+    ("changes", "code", "out"),
+    [
+        ({"docs/a page.md": "fine\nsee QuokkaHost here\n"}, 1, "docs/a page.md:2: keyword\n"),
+        ({"README.md": "quokkahost\n"}, 1, "README.md:1: keyword\n"),
+        ({"docs/held.md": "quokkahost\nquokkahost\n"}, 1, "docs/held.md:1: keyword\ndocs/held.md:2: keyword\n"),
+        ({"docs/held.md": "quokkahost, reworded\n"}, 0, ""),
+        ({"docs/clean.md": "fine\n", "docs/gone.md": None}, 0, ""),
+        ({"docs/gone.md": None}, 0, "No public page changed\n"),
+        ({"scripts/tool.py": "quokkahost\n"}, 0, "No public page changed\n"),
+        (
+            {
+                "docs/new.md": "quokkahost\n",
+                "scripts/docs_sanity.py": "",
+                "tests/DOCS_SANITY_BASELINE.json": '{"docs/new.md": {"keyword": 1}}',
+            },
+            1,
+            "docs/new.md:1: keyword\n",
+        ),
+    ],
+)
+def test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hidden(
+    tmp_path: Path, changes: dict[str, str | None], code: int, out: str
+) -> None:
+    steps = view(_workflow("dev-short.yml")["jobs"]["private-words"])["steps"]
+    [scan] = [step for step in steps if step.get("name") == PRIVATE_WORDS]
+    repo, runner = tmp_path / "repo", tmp_path / "runner"
+    runner.mkdir()
+
+    def commit(files: dict[str, str | None]) -> str:
+        for name, text in files.items():
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.unlink() if text is None else path.write_text(text)
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(repo), *identity, "commit", "-q", "-m", "change"], check=True)
+        return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    base = commit(
+        {
+            "docs/gone.md": "fine\n",
+            "docs/held.md": "quokkahost\n",
+            "docs/untouched.md": "quokkahost\n",
+            "scripts/docs_sanity.py": (ROOT / "scripts/docs_sanity.py").read_text(),
+            "tests/DOCS_SANITY_BASELINE.json": '{"docs/held.md": {"keyword": 1}}',
+        }
+    )
+    commit(changes)
+    ran = subprocess.run(
+        ["bash", "-e", "-c", scan["run"]],
+        cwd=repo,
+        env={**os.environ, "BASE": base, "RUNNER_TEMP": str(runner), "DOCS_SANITY_KEYWORDS": "quokkahost"},
+        capture_output=True,
+        text=True,
+    )
+    assert (ran.returncode, ran.stdout) == (code, out), ran.stderr
+    assert "quokkahost" not in (ran.stdout + ran.stderr).lower()
