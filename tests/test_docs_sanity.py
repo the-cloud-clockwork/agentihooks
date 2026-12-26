@@ -312,6 +312,8 @@ def test_the_stale_flag_names_every_number_above_the_hits_of_the_given_pages(
     (tmp_path / "baseline.json").write_text(json.dumps({"docs/page.md": {"lab-name": 1}}), encoding="utf-8")
     assert docs_sanity.main([*flags, "docs", "docs/gone.md"]) == 0
     assert docs_sanity.main(["--stale", "--baseline", "absent.json", "docs"]) == 2
+    with pytest.raises(SystemExit, match="2"):
+        docs_sanity.main(["--stale", "docs"])
 
 
 @pytest.mark.feature("docs-sanity-scan")

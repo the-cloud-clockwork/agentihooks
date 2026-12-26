@@ -304,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--write-baseline")
     parser.add_argument("--stale", action="store_true")
     args = parser.parse_args(argv)
+    if args.stale and not args.baseline:
+        parser.error("--stale needs --baseline")
     gone = [path for path in args.paths if not Path(path).exists()]
     sources = [*([] if args.stale else gone), args.keywords_file, args.baseline]
     missing = [path for path in sources if path and not Path(path).exists()]
