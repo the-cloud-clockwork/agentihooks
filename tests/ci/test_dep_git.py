@@ -53,6 +53,12 @@ KEPT = {
     ),
     "linked": (
         "(tmp_path / 'link').symlink_to(ROOT)\n    start('git', 'status', '--short', cwd=tmp_path / 'link')",
+        "git",
+    ),
+    "opened": (
+        "with (made(tmp_path) / '.git/config').open('a') as config:\n"
+        "        config.write(f'[core]\\n    worktree = {ROOT}\\n')\n"
+        "    start('git', '--git-dir=one/.git', 'status', '--short', cwd=tmp_path)",
         "git:repository",
     ),
     "hook": (
