@@ -2,7 +2,7 @@
 the master launch lock and read the seat again inside it, so one seat never gets a second session."""
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -172,7 +172,9 @@ def unlocked(*_given: Any) -> Generator[str]:
 
 
 @pytest.mark.feature("master-resume-takes-lock")
-@pytest.mark.parametrize("fault", ["", "resume unlocked", "fill unlocked", "seat not read again"])
+@pytest.mark.parametrize(
+    "fault", ["", "resume unlocked", "fill unlocked", "lock kept through the launch", "seat not read again"]
+)
 def test_the_registered_check_fails_once_a_path_leaves_the_lock_or_the_second_look(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -180,7 +182,9 @@ def test_the_registered_check_fails_once_a_path_leaves_the_lock_or_the_second_lo
         monkeypatch.setattr(agent_steps, "_lost_master", lambda *_given: agent_steps.tick._lost())
     elif fault == "fill unlocked":
         monkeypatch.setattr(master_fill, "master_lock", SimpleNamespace(held=unlocked))
+    elif fault == "lock kept through the launch":
+        monkeypatch.setattr(ExitStack, "close", lambda _stack: None)
     elif fault:
         monkeypatch.setattr(master_fill, "_recorded_seats", lambda *_given: set[str]())
+    assert master_resume_lock.locked() is not bool(fault)
     assert fresh_proof.CHECKS["master-resume-takes-lock"] is master_resume_lock.locked
-    assert fresh_proof._observe("master-resume-takes-lock") is not bool(fault)

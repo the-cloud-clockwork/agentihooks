@@ -12,7 +12,7 @@ SLUG, NAME, SEAT_NAME = "probe", "probe-master", "master-2"
 NOW = 1_800_000_000_000
 REFUSED = "another starter holds the lock"
 LOCKED, STARTED, RELEASED = "locked", "started", "released"
-Path = Callable[[Any, Any], Any]
+Starter = Callable[[Any, Any], Any]
 
 
 def _agent() -> Any:
@@ -32,9 +32,14 @@ def _resume(store: Any, start: Callable[..., Any]) -> None:
 
 
 def _fill(store: Any, start: Callable[..., Any]) -> None:
-    """One numbered master seat filled by the detached launch."""
-    from scripts.swarm import seat_spawn
+    """One numbered master seat filled by the detached launch, whose session starts once its record is prepared."""
+    from scripts.handoff import transfers
+    from scripts.swarm import seat_spawn, tick
     from scripts.swarm_v2 import master_fill, masters
+
+    def place(*given: Any) -> Any:
+        given[-1](_agent())
+        return start()
 
     runtime, seats = MagicMock(), MagicMock()
     runtime.live_names.return_value = set[str]()
@@ -46,13 +51,15 @@ def _fill(store: Any, start: Callable[..., Any]) -> None:
             patch.object(masters, "MasterSeats", return_value=seats),
             patch.object(seat_spawn, "placed_elsewhere", return_value=""),
             patch.object(seat_spawn, "no_slot", return_value=""),
-            patch.object(master_fill, "place", start),
+            patch.object(transfers, "attach", return_value=None),
+            patch.object(tick, "primed", return_value={}),
+            patch.object(master_fill, "place", place),
         ):
             patched.enter_context(swapped)
         master_fill.launch(SLUG, store.config(SLUG), store, runtime, SEAT_NAME, {"owns": [], "masters": 2}, NOW)
 
 
-def _done(path: Path, recorded: bool, refusal: str = "") -> list[str]:
+def _done(path: Starter, recorded: bool, refusal: str = "") -> list[str]:
     """What ``path`` does, in order, where the lock answers ``refusal`` and the store holds the judged master or not."""
     from scripts.swarm import master_lock
 
@@ -76,10 +83,14 @@ def _done(path: Path, recorded: bool, refusal: str = "") -> list[str]:
 
 
 def locked() -> bool:
-    """Whether both paths start under the lock, start nothing when refused and nothing once the seat changed hands."""
+    """Whether both paths start under the lock, start nothing when refused and nothing once the seat changed hands,
+    and the fill gives the lock back before its session starts."""
     return all(
-        _done(path, needed) == [LOCKED, STARTED, RELEASED]
+        _done(path, needed) == order
         and STARTED not in _done(path, needed, REFUSED)
         and _done(path, not needed) == [LOCKED, RELEASED]
-        for path, needed in ((_resume, True), (_fill, False))
+        for path, needed, order in (
+            (_resume, True, [LOCKED, STARTED, RELEASED]),
+            (_fill, False, [LOCKED, RELEASED, STARTED]),
+        )
     )
