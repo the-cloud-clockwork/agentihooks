@@ -1,0 +1,13 @@
+{
+  "id": "forked-process-own-bus",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-forked-process-own-bus",
+  "behaviour": "A process split off with a fork opens its own connection to the message server on its first store call, also through a store client, a names, hives or scheduler store its parent opened, and that call answers at once. It closes nothing it inherited, so the parent keeps its connection, subscriptions and leases; an inherited bus refuses calls at once, and a child that never uses the store opens nothing and ends at once.",
+  "seam": "scripts.events.state._root, scripts.inbox.record_client.StoreClient.store and scripts.events.nats.NatsBus in a forked child, over a real NATS server",
+  "tests": [
+    "tests/events/test_forked_process_nats.py::test_the_first_store_call_of_a_forked_child_answers_at_once",
+    "tests/events/test_forked_process_nats.py::test_the_connection_the_subscription_and_the_lease_of_the_parent_go_on",
+    "tests/events/test_forked_process_nats.py::test_a_child_that_never_uses_the_store_opens_nothing_and_ends_at_once",
+    "tests/events/test_forked_process_nats.py::test_a_child_is_refused_by_an_inherited_bus_and_closes_nothing_of_it"
+  ]
+}
