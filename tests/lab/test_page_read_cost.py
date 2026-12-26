@@ -146,6 +146,18 @@ async def _measured(url: str) -> tuple[list[str], int]:
         f" a page {statistics.median(narrow[2]) * 1000:.1f} ms in the middle and {max(narrow[2]) * 1000:.1f} ms at most,"
         f" longest read beside {narrow[4] * 1000:.1f} ms",
     ]
+    nc = await _connected(url)
+    js, value = nc.jetstream(timeout=ASK_S), os.urandom(VALUE_BYTES)
+    for start in range(0, NAMES // 5, WRITE_PAGE):
+        names = range(start, start + WRITE_PAGE)
+        await asyncio.gather(*(js.publish(f"{PREFIX}k.item.{number:07d}", value, stream=STREAM) for number in names))
+    await nc.close()
+    again = await _paged(url, ">", NAMES)
+    rows.append(
+        f"pages of every subject after a fifth of the names was rewritten: {again[0]} records in {again[1]} requests,"
+        f" {again[3]:.1f} s, a page {statistics.median(again[2]) * 1000:.1f} ms in the middle and"
+        f" {max(again[2]) * 1000:.1f} ms at most, longest read beside {again[4] * 1000:.1f} ms"
+    )
     return rows, records
 
 
