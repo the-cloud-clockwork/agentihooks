@@ -63,6 +63,7 @@ from scripts.inbox.store import InboxError, InboxStore
 from scripts.review import gate as review_gate
 from scripts.swarm import (
     affinity,
+    after_save,
     agent_up,
     blockers,
     bottleneck,
@@ -2322,23 +2323,41 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             raise
         return _leave_waiting(store, args.slug, agent, link or url)
     _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
-    waits.settle_notices(InboxStore(store.redis), agent, "done")
-    _retire(store, args.slug, agent, "finished its task and exited")
-    doc_report.report(
-        InboxStore(store.redis), ledger, args.slug, closed, now_ms(), store.config(args.slug).watchdog_address
-    )
-    fallback = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
-    print(
-        json.dumps({"task": agent.task, "state": "done", **fallback, "next": "stop now; the swarm closes this session"})
-    )
+    steps = [
+        *_leaving(store, args.slug, agent, "done", "finished its task and exited"),
+        *_doc_report(store, ledger, args.slug, closed),
+    ]
+    said = {"pull_request": pull.fallback} if pull is not None and pull.fallback else {}
+    said.update(after_save.run(steps))
+    print(json.dumps({"task": agent.task, "state": "done", **said, "next": "stop now; the swarm closes this session"}))
+
+
+def _leaving(store: RedisStore, slug: str, agent: AgentRecord, action: str, exit_text: str) -> list[after_save.Step]:
+    """What ends the agent of a saved task, each step named by what stays open without it."""
+    return [
+        ("its wait notices", lambda: waits.settle_notices(InboxStore(store.redis), agent, action)),
+        ("its claim and seat", lambda: _free_seat(store, slug, agent)),
+        ("its open inbox items", lambda: _settle_mail(store, agent, exit_text)),
+    ]
+
+
+def _doc_report(store: RedisStore, ledger: LedgerClient, slug: str, task: dict[str, Any]) -> list[after_save.Step]:
+    if not task.get(doc_report.ITEMS):
+        return []
+    at = now_ms()
+
+    def send() -> str:
+        return doc_report.report(InboxStore(store.redis), ledger, slug, task, at, store.config(slug).watchdog_address)
+
+    return [("its doc item report", send)]
 
 
 def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str) -> None:
     """End the agent of a landed fix that waits for its fresh session check; the merge pass closes the task."""
-    waits.settle_notices(InboxStore(store.redis), agent, "a landing that waits for its fresh session check")
-    _retire(store, slug, agent, "landed its fix and exited")
+    action = "a landing that waits for its fresh session check"
+    left = after_save.run(_leaving(store, slug, agent, action, "landed its fix and exited"))
     after = "stop now; the swarm closes the task once its fresh session check passes, and closes this session"
-    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, "next": after}
+    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": link, **left, "next": after}
     print(json.dumps(found))
 
 
@@ -2729,8 +2748,16 @@ def _seat(agent):
 
 
 def _retire(store, slug, agent, exit_text):
+    _free_seat(store, slug, agent)
+    _settle_mail(store, agent, exit_text)
+
+
+def _free_seat(store: RedisStore, slug: str, agent: AgentRecord) -> None:
     store.release(slug, agent.task, agent.name)
-    store.put_agent(slug, replace(agent, state="finished"))
+    operator_grace.end(store, slug, agent)
+
+
+def _settle_mail(store: RedisStore, agent: AgentRecord, exit_text: str) -> None:
     exits.settle(InboxStore(store.redis), agent.name, agent.seat if agent.lane == DISPATCH else "", exit_text)
 
 
