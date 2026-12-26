@@ -15,6 +15,8 @@
 {{- $reload := list $join.tlsSecretName }}
 {{- with $signer.secretName }}
 {{- $reload = append $reload . }}
+{{- else }}
+{{- $reload = concat $reload ($.Values.envFromSecrets | default list) }}
 {{- end }}
 apiVersion: apps/v1
 kind: Deployment
@@ -97,6 +99,9 @@ spec:
             - name: AGENTIHOOKS_BUS_SCOPED
               value: "1"
             {{- end }}
+          {{- if not $signer.secretName }}
+          {{- include "swarm.envFrom" . | nindent 10 }}
+          {{- end }}
           ports:
             - name: join
               containerPort: {{ $join.port }}
