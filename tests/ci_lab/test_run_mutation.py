@@ -510,18 +510,18 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
 ) -> None:
     monkeypatch.setattr(run_mutation, "LANES", 2)
 
+    def reaped(name: str) -> bool:
+        mark = tmp_path / name
+        return mark.exists() and bool(text := mark.read_text()) and not Path(f"/proc/{text}").exists()
+
     def trace(chosen: list[str]) -> list[dict[str, Any]]:
         [name] = chosen
-        (tmp_path / name).touch()
+        (tmp_path / name).write_text(str(os.getpid()))
         until = time.monotonic() + 20
-        while name == "beside" and not (tmp_path / "ended").exists() and time.monotonic() < until:
+        while name == "beside" and not reaped("red") and time.monotonic() < until:
             time.sleep(0.01)
-        if name == "red":
-            while not (tmp_path / "beside").exists() and time.monotonic() < until:
-                time.sleep(0.01)
-            (tmp_path / "ended").touch()
-            if red == "crashed":
-                raise ValueError(red)
+        if name == "red" and red == "crashed":
+            raise ValueError(red)
         return [{"status": int(name == "red"), "name": name}]
 
     seen: list[tuple[int, str]] = []
@@ -529,7 +529,7 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
         for index, [record] in run_mutation.side_by_side(trace, [["red"], ["beside"], ["later"]]):
             seen.append((index, record["name"]))
 
-    assert sorted(seen) == ([(1, "beside")] if red == "crashed" else [(0, "red"), (1, "beside")])
+    assert seen == ([(1, "beside")] if red == "crashed" else [(0, "red"), (1, "beside")])
     assert ended is None or ended.value.code == run_mutation.CRASHED
     assert not (tmp_path / "later").exists()
     with pytest.raises(ChildProcessError):
@@ -539,18 +539,23 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
 @pytest.mark.feature("lab-stats-batches-side-by-side")
 def test_no_more_batches_than_lanes_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(run_mutation, "LANES", 2)
+    running = tmp_path / "running"
+    running.mkdir()
 
     def trace(chosen: list[str]) -> list[dict[str, Any]]:
-        mark = tmp_path / chosen[0]
-        mark.touch()
-        time.sleep(0.2)
-        beside = len(list(tmp_path.iterdir()))
-        mark.unlink()
-        return [{"status": 0, "beside": beside}]
+        [name] = chosen
+        (tmp_path / name).touch()
+        (running / name).touch()
+        until = time.monotonic() + 20
+        while name in "ab" and not (tmp_path / "ab".replace(name, "")).exists() and time.monotonic() < until:
+            time.sleep(0.01)
+        beside = len(list(running.iterdir()))
+        (running / name).unlink()
+        return [{"status": 0, "beside": beside, "waited": time.monotonic() >= until}]
 
     found = dict(run_mutation.side_by_side(trace, [[name] for name in "abcde"]))
     assert sorted(found) == [0, 1, 2, 3, 4]
-    assert max(record["beside"] for [record] in found.values()) == 2
+    assert all(record["beside"] <= 2 and not record["waited"] for [record] in found.values())
 
 
 def test_a_stats_request_returns_its_records(monkeypatch: pytest.MonkeyPatch) -> None:
