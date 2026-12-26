@@ -1,0 +1,26 @@
+{
+  "id": "master-login-browser-click",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/lr-browser-click",
+  "behaviour": "The authorization page of a claude ai login is clicked by one short agent session that holds only the browser server the bundle table names for the account. Code decides the outcome from what the session saw and did: success, captcha, signed out, wrong account, browser not reachable or timeout. A captcha, a sign in page and the page of another account are not clicked, and the link stands in no argument and stays in no file.",
+  "seam": "scripts.master_login_browser.authorize and its command, which take the link and the account and give the outcome the renew form receives",
+  "tests": [
+    "tests/test_master_login_browser.py::test_the_page_of_the_account_is_authorized_with_one_click",
+    "tests/test_master_login_browser.py::test_the_account_name_is_compared_and_not_its_spelling",
+    "tests/test_master_login_browser.py::test_a_captcha_in_place_of_the_page_is_left_alone",
+    "tests/test_master_login_browser.py::test_a_captcha_after_the_click_is_no_success",
+    "tests/test_master_login_browser.py::test_a_sign_in_page_is_signed_out",
+    "tests/test_master_login_browser.py::test_the_page_of_another_account_is_not_clicked",
+    "tests/test_master_login_browser.py::test_a_page_that_names_no_account_is_the_wrong_account",
+    "tests/test_master_login_browser.py::test_code_refuses_another_account_that_the_session_clicked",
+    "tests/test_master_login_browser.py::test_without_a_click_that_worked_there_is_no_success",
+    "tests/test_master_login_browser.py::test_a_browser_that_opens_no_page_is_not_reachable",
+    "tests/test_master_login_browser.py::test_an_account_with_no_browser_here_starts_no_session",
+    "tests/test_master_login_browser.py::test_a_browser_whose_token_is_unset_starts_no_session",
+    "tests/test_master_login_browser.py::test_the_time_limit_ends_the_session_and_all_it_started",
+    "tests/test_master_login_browser.py::test_the_session_holds_one_browser_and_only_its_tools",
+    "tests/test_master_login_browser.py::test_no_value_of_the_login_stands_in_an_argument_or_stays_on_disk",
+    "tests/test_master_login_browser.py::test_a_windows_browser_gets_a_folder_it_can_write_to",
+    "tests/test_master_login_browser.py::test_the_command_prints_the_outcome_and_nothing_of_the_link"
+  ]
+}
