@@ -42,7 +42,7 @@ def _own_objects(store: Path) -> set[str]:
 
 
 def _packs(store: Path) -> set[Path]:
-    return set((store / "objects/pack").glob("*.idx"))
+    return set((store / "objects/pack").glob("pack-*.idx"))
 
 
 def _registered(store: Path) -> list[str]:
@@ -90,6 +90,7 @@ def test_fetch_without_a_node_mirror_keeps_heads_and_takes_only_new_objects(
     store = tmp_path / "store"
     _git(tmp_path, "init", "-q", "--bare", str(store))
     _git(store, "config", "fetch.unpackLimit", "1")
+    _git(store, "config", "maintenance.auto", "false")
     remote = f"file://{origin}"
     mirror = worktrees.Mirror(
         node=tmp_path / "absent",
