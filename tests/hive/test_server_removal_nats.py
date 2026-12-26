@@ -131,8 +131,8 @@ async def leaves(four: Cluster) -> None:
     js = writer.jetstream(timeout=5)
     there = Placement(tags=[GONE])
     await again(lambda: js.add_stream(name="only-there", subjects=["only.>"], placement=there))
-    said = await until_said(four, f"{GONE} answers")
-    assert f"the group does not show {GONE} as stopped" in said
+    said = await until_said(four, f"the group does not show {GONE} as stopped")
+    assert f"{GONE} answers" in said
 
     four.stop(GONE)
     for name in STREAMS:
@@ -184,7 +184,8 @@ async def leaves(four: Cluster) -> None:
             await asyncio.sleep(0.2)
         assert "the group of 3, 2 must agree:" in said
         assert GONE not in said.split(f"removed {GONE}\n")[1]
-        assert f"{GONE} is no member of the group" in await removal(four, GONE)
+        await until_said(four, f"{GONE} is no member of the group")
+        assert "stays, nothing was changed" in await removal(four, GONE)
 
         four.stop(STAY[1])
         await asyncio.sleep(3)
