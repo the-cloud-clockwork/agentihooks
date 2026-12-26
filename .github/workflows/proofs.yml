@@ -1339,7 +1339,6 @@ jobs:
       shards: ${{ steps.refine.outputs.shards }}
       probe: ${{ steps.refine.outputs.probe }}
       probe_shards: ${{ steps.refine.outputs.probe_shards }}
-      lost: ${{ steps.refine.outputs.lost }}
     steps:
       - name: Check out the head history without file contents
         id: checkout
@@ -1902,9 +1901,8 @@ jobs:
         id: stats-arrival
         if: needs.mutation-plan.outputs.forwarded != 'true'
         env:
-          LOST: ${{ needs.mutation-refine.outputs.lost || '[]' }}
           STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
-        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --lost "$LOST"
+        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS"
 
       - name: Download the missing mutation stats parts
         timeout-minutes: 1
@@ -1926,13 +1924,6 @@ jobs:
         if: steps.download-the-missing-mutation-stats-parts.outcome == 'failure'
         uses: ./.workflow-revision/.github/actions/pattern-download
         with: *mutation-download-the-shared-mutation-stats
-
-      - name: Fail on a mutation stats producer whose part never arrived
-        if: steps.stats-arrival.outputs.missing != ''
-        env:
-          LOST: ${{ needs.mutation-refine.outputs.lost || '[]' }}
-          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
-        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --lost "$LOST" --required
 
       - name: Restore the tests that killed this branch's earlier mutants
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -1989,6 +1980,12 @@ jobs:
         if: steps.download-the-probed-mutation-plan.outcome == 'failure'
         uses: actions/download-artifact@v8.0.2
         with: *mutation-download-the-probed-mutation-plan
+
+      - name: Fail on a mutation stats producer whose part never arrived
+        if: steps.stats-arrival.outputs.missing != ''
+        env:
+          STATS_PARTS: ${{ needs.mutation-plan.outputs.stats_parts }}
+        run: python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --required
 
       # The protected copy grades the shard's rows, so a pull request cannot loosen how its own survivors grade.
       - name: Check out the protected mutation grader

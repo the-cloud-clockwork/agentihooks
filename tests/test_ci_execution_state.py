@@ -64,7 +64,7 @@ PRODUCERS = {
         "probe",
         "probe_shards",
     ),
-    "proofs.yml/mutation-refine": ("shards", "probe", "probe_shards", "lost"),
+    "proofs.yml/mutation-refine": ("shards", "probe", "probe_shards"),
     "proofs.yml/mutation-replan": ("shards",),
     "writer-lock.yml/inputs": ("hit", "key", "hive_join", "tick", "events", "features", "lab_sandbox"),
 }

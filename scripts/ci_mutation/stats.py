@@ -68,7 +68,7 @@ def parts_refusal(parts: list[dict[str, Any]], key: str, lost: Collection[int] =
     return ""
 
 
-def load_parts(folder: Path, key: str, lost: Collection[int] = ()) -> tuple[list[dict], str]:
+def load_parts(folder: Path, key: str, lost: Collection[int] = ()) -> tuple[list[dict[str, Any]], str]:
     files = sorted(folder.glob("part-*.json")) if folder.is_dir() else []
     if not files:
         return [], f"mutation stats missing: no stats part in {folder}"

@@ -72,9 +72,9 @@ def test_the_shard_downloads_a_missing_part_again_and_fails_on_its_producer_befo
     )
     parts = "${{ needs.mutation-plan.outputs.stats_parts }}"
     assert check["env"]["STATS_PARTS"] == required["env"]["STATS_PARTS"] == parts
-    assert check["env"]["LOST"] == required["env"]["LOST"] == "${{ needs.mutation-refine.outputs.lost || '[]' }}"
-    command = 'python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --lost "$LOST"'
-    assert (check["run"], required["run"]) == (command, f"{command} --required")
+    assert check["run"] == 'python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS"'
+    assert required["run"] == 'python -m scripts.ci_mutation.arrival .mutation-stats "$STATS_PARTS" --required'
+    assert names.index("Download the probed mutation plan, attempt 2") < names.index(required["name"])
     assert check["id"] == "stats-arrival"
     assert again["if"] == "steps.stats-arrival.outputs.missing != ''"
     assert required["if"] == again["if"]

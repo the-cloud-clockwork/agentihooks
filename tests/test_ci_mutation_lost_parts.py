@@ -136,23 +136,6 @@ def test_a_plan_with_no_file_left_is_refused_with_both_reasons(tmp_path: Path, m
 
 
 @pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
-@pytest.mark.parametrize("arrived", [[0, 1, 2], [0]])
-def test_the_refinement_hands_the_lost_parts_to_the_shards(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arrived: list[int]
-) -> None:
-    plan = refined(tmp_path, monkeypatch, arrived, [])
-    output = tmp_path / "output"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setattr("sys.argv", ["measured", "--bases", "base", "--stats", str(tmp_path / "stats")])
-    monkeypatch.setattr(measured, "discover_changes", lambda *args: {})
-    monkeypatch.setattr(measured.subprocess, "check_output", lambda *args, **kwargs: "head\n")
-    monkeypatch.setattr(measured, "refine_plan", lambda *args: plan)
-    assert measured.main() == 0
-    assert ("lost=[1, 2]\n" in output.read_text()) is (len(arrived) == 1)
-    assert ("lost=" in output.read_text()) is (len(arrived) == 1)
-
-
-@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
 def test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red(
     gate: Gate, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -196,9 +179,11 @@ def test_the_arrival_check_expects_no_part_the_plan_went_without(
 ) -> None:
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     (tmp_path / "collected-0").touch()
-    assert arrival([str(tmp_path), "[0, 1]", "--required", "--lost", "[1]"]) == 0
+    assert arrival([str(tmp_path), "[0, 1]", "--required"]) == 1
+    (tmp_path / "plan.json").write_text(json.dumps({"lost_parts": [1]}))
+    assert arrival([str(tmp_path), "[0, 1]", "--required"]) == 0
     assert "1 of 1; the plan went without gate-mutation-stats (1)" in capsys.readouterr().out
-    assert arrival([str(tmp_path), "[0, 1, 2]", "--required", "--lost", "[1]"]) == 1
+    assert arrival([str(tmp_path), "[0, 1, 2]", "--required"]) == 1
     assert "no part from gate-mutation-stats (2) reached" in capsys.readouterr().out
 
 

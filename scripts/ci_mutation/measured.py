@@ -528,8 +528,6 @@ def main() -> int:
         with Path(output).open("a") as stream:
             stream.write(f"shards={json.dumps(list(range(plan['shards'])))}\n")
             stream.write(f"probe={json.dumps(bool(plan['splits']))}\n")
-            if plan.get("lost_parts"):
-                stream.write(f"lost={json.dumps(plan['lost_parts'])}\n")
             if plan["splits"]:
                 stream.write(f"probe_shards={json.dumps(list(range(plan.get('probe_shards', plan['shards']))))}\n")
     return 0

@@ -16,20 +16,20 @@ def missing_producers(folder: Path, parts: list[int]) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     """Report missing stats producers to the job output; with --required, fail naming them as a producer error. The
-    parts the measured plan went without are not expected."""
+    parts the measured plan in the folder went without are not expected."""
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("parts", type=json.loads)
     parser.add_argument("--required", action="store_true")
-    parser.add_argument("--lost", type=json.loads, default=[])
     args = parser.parse_args(argv)
-    parts = [part for part in args.parts if part not in args.lost]
+    gone = lost.planned(args.folder)
+    parts = [part for part in args.parts if part not in gone]
     missing = missing_producers(args.folder, parts)
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:
             stream.write(f"missing={', '.join(missing)}\n")
     if not missing:
-        without = f"; the plan went without {lost.jobs(args.lost)}" if args.lost else ""
+        without = f"; the plan went without {lost.jobs(gone)}" if gone else ""
         print(f"Every mutation stats producer's part arrived: {len(parts)} of {len(parts)}{without}")
         return 0
     message = f"mutation stats producer error: no part from {', '.join(missing)} reached {args.folder}"

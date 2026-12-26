@@ -13,7 +13,6 @@
     "tests/test_ci_mutation_lost_parts.py::test_the_measured_plan_leaves_out_only_the_files_a_lost_part_held_a_test_of",
     "tests/test_ci_mutation_lost_parts.py::test_a_plan_with_every_part_names_no_lost_one",
     "tests/test_ci_mutation_lost_parts.py::test_a_plan_with_no_file_left_is_refused_with_both_reasons",
-    "tests/test_ci_mutation_lost_parts.py::test_the_refinement_hands_the_lost_parts_to_the_shards",
     "tests/test_ci_mutation_lost_parts.py::test_the_report_names_the_lost_job_and_the_graded_files_and_stays_red",
     "tests/test_ci_mutation_lost_parts.py::test_a_merge_that_graded_every_file_names_none",
     "tests/test_ci_mutation_lost_parts.py::test_the_arrival_check_expects_no_part_the_plan_went_without",
