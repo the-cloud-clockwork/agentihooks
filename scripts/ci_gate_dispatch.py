@@ -23,6 +23,7 @@ BRANCH = "dev"
 SHORT_RUN = "dev-push.yml"
 SHORT_SET = "Short set"
 GATE = "test.yml"
+PROMOTION = "promote / promote"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
 SINCE = re.compile(r"Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
@@ -116,6 +117,13 @@ def named_base(run: Mapping[str, Any]) -> str:
     return named[1] if named else ""
 
 
+def promoted(repository: str, run: Mapping[str, Any]) -> bool:
+    """Whether the promotion job of a gate run passed; GitHub lists a skipped one under another name."""
+    named = f"check_name={quote(PROMOTION, safe='')}"
+    checks = _api(f"repos/{repository}/check-suites/{run['check_suite_id']}/check-runs?{named}")["check_runs"]
+    return any(check["conclusion"] == "success" for check in checks)
+
+
 def workflow_files(repository: str, commit: str) -> str:
     """The tree of the commit's workflow files, which a run always takes from the tip of dev."""
     entries: list[dict[str, Any]] = _api(f"repos/{repository}/git/trees/{commit}")["tree"]
@@ -155,7 +163,9 @@ def start(repository: str, head: str) -> str:
     query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
     runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
     if any(
-        graded_head(run) == head and (run["status"] != "completed" or run["conclusion"] == "success") for run in runs
+        graded_head(run) == head
+        and (run["status"] != "completed" or run["conclusion"] == "success" and promoted(repository, run))
+        for run in runs
     ):
         return f"The gate already has a run for {head}"
     if newer := newer_gate(repository, head, runs):
