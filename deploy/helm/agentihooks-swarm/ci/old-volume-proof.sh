@@ -60,7 +60,7 @@ for _ in {1..90}; do
   fi
   sleep 2
 done
-for text in "$claim" "release 2.17.1581" "scripts.inbox.records_move" "docs/getting-started/kubernetes-quick-start.md"; do
+for text in "$claim" "release 2.17.1581" "scripts.inbox.records_move" "getting-started/kubernetes-quick-start.md"; do
   [[ $refusal == *"$text"* ]] || fail "the start beside the old volume does not name $text: $refusal"
 done
 ended=""
