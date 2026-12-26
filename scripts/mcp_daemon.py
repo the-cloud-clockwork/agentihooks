@@ -67,6 +67,7 @@ UNIT_NAME = "agentihooks-mcp.service"
 STATE_PATH = "/agentihooks/state"
 RELOAD_PATH = "/agentihooks/reload"
 STATE_WAIT_SECONDS = 10
+PORT_WAIT_SECONDS = 4
 
 NETWORK_TRANSPORTS = ("sse", "streamable-http")
 
@@ -640,7 +641,8 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
     # Liveness is checked before the port, deliberately. An open port is not proof
     # that OUR child is serving it — a daemon we failed to stop, or another
     # process, answers identically. Our own pid dying is unambiguous.
-    for _ in range(200):
+    deadline = time.monotonic() + PORT_WAIT_SECONDS
+    while time.monotonic() < deadline:
         if not pid_alive(pid):
             _clear_pidfile()
             return DaemonState(

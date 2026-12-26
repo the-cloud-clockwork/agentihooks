@@ -10,7 +10,9 @@ import os
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -643,20 +645,33 @@ def test_the_module_starts_the_server_without_loading_the_installer(state_dir: P
 
 
 @pytest.mark.feature("mcp-server-lean-start")
+@pytest.mark.parametrize("probe_seconds", [0.0, 0.25])
 def test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds(
-    state_dir: Path, monkeypatch: pytest.MonkeyPatch
+    state_dir: Path, monkeypatch: pytest.MonkeyPatch, probe_seconds: float
 ) -> None:
+    clock = [100.0]
     naps: list[float] = []
+
+    def nap(seconds: float) -> None:
+        naps.append(seconds)
+        clock[0] += seconds
+
+    def closed(*_: object, **__: object) -> bool:
+        clock[0] += probe_seconds
+        return False
+
     monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
     monkeypatch.setattr(mcp_daemon, "_stop_unlocked", lambda: False)
     monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *_: 777)
     monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
-    monkeypatch.setattr(mcp_daemon, "port_open", lambda *_, **__: False)
-    monkeypatch.setattr(mcp_daemon.time, "sleep", naps.append)
+    monkeypatch.setattr(mcp_daemon, "port_open", closed)
+    monkeypatch.setattr(
+        mcp_daemon, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=nap, strftime=time.strftime)
+    )
     state = mcp_daemon.ensure_running("sse", "/venv/bin/python", "/repo")
     assert "not answering yet" in state.detail
     assert max(naps) <= 0.02
-    assert sum(naps) == pytest.approx(4.0)
+    assert clock[0] - 100 == pytest.approx(4.0, abs=0.3)
 
 
 def test_pidfile_lives_where_clean_state_sweeps_it(state_dir):
