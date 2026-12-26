@@ -24,7 +24,7 @@ from scripts.swarm_ledger.repository import hierarchy
 
 pytestmark = pytest.mark.unit
 
-CONFIG = SimpleNamespace(name="config")
+CONFIG = SimpleNamespace(name="config", lane_weights=[60, 20, 20], lane_intents={})
 
 
 class Stop(Exception):
