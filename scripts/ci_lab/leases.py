@@ -9,7 +9,7 @@ from threading import Lock
 
 from scripts.ci_lab import lease_times, requirements
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
-from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
 from scripts.ci_lab.requirements import SOLO
@@ -122,7 +122,8 @@ class Leases:
         memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
         self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
         if grants:
-            step("pod")(self.pods)(worker, True)
+            with part("pod"):
+                self.pods(worker, True)
         return grants
 
     def _poll(
@@ -189,7 +190,8 @@ class Leases:
                 continue
             if deadline is not None and self.clock() >= deadline:
                 break
-            unit = replace(job.unit, manifest=step("manifest")(self.manifests)(job.unit))
+            with part("manifest"):
+                unit = replace(job.unit, manifest=self.manifests(job.unit))
             if deadline is not None and self.clock() >= deadline:
                 break
             if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
