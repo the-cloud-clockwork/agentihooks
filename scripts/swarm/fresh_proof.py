@@ -1196,6 +1196,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
     "hive-pod-parts": hive_pod_parts.read_as_one,
     "hive-proof-cluster-log": cluster_log_kept.kept,
+    "hive-proof-failed-start": cluster_log_kept.ends_at_once,
     "hive-release-heals-lost-result": rollout_lost_result.healed,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-silent-store": hive_silent_store.beats_again,
