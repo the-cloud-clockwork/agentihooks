@@ -19150,6 +19150,11 @@
       "id": "queue-shards-balance-cpu-seconds",
       "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
+    },
+    {
+      "id": "mutation-run-slot",
+      "reason": "No workflow named Mutation was ever added: the mutation jobs of a gate run in Proofs, whose per run group needs no slot; mutation-run-beside-the-next-gate holds the behaviour.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-gate-lane"
     }
   ]
 }
