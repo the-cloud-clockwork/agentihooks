@@ -2,7 +2,9 @@
 
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from itertools import islice
+from pathlib import Path
 from traceback import walk_stack
 from types import FrameType, SimpleNamespace
 
@@ -319,3 +321,155 @@ def test_trace_refusals_help_names_the_verb_and_that_hours_zero_keeps_every_row(
     assert "each guard that refused" in out.lower()
     assert "every row still kept" in out
     assert "14 days" in out
+
+
+def _stored(home: Path, session: str) -> dict[str, str]:
+    """The one row of a session at its literal place under the home, after its time was checked as UTC and now."""
+    [line] = (home / "refusals" / f"{session}.jsonl").read_text().splitlines()
+    row = json.loads(line)
+    assert abs(datetime.now(timezone.utc) - datetime.fromisoformat(row.pop("at"))) < timedelta(minutes=1)
+    return row
+
+
+def _home() -> Path:
+    from hooks import config
+
+    return Path(config.AGENTIHOOKS_HOME)
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_the_stored_row_of_a_block_holds_the_event_that_was_blocked() -> None:
+    refusal_trace.block("PermissionRequest", _blocked())
+    assert _stored(_home(), SID) == {
+        "guard": "test_refusal_trace._guard_refuses",
+        "event": "PermissionRequest",
+        "tool": "Bash",
+        "step": "",
+        "text": "BLOCKED: not here buffered context",
+    }
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.usefixtures("without_trampoline_frames")
+def test_the_stored_row_of_a_deny_holds_every_field_and_the_block_after_it_adds_none() -> None:
+    _prompt_guard()
+    refusal_trace.block("PermissionRequest", _blocked())
+    assert _stored(_home(), SID) == {
+        "guard": "test_refusal_trace._prompt_guard",
+        "event": "PermissionRequest",
+        "tool": "Bash",
+        "step": "",
+        "text": "the question tool is off",
+    }
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.usefixtures("without_trampoline_frames")
+def test_the_stored_row_of_an_unparsed_payload_holds_every_field_of_that_payload() -> None:
+    def parser() -> None:
+        refusal_trace.unparsed("not\nvalid JSON", {"session_id": "late", "tool_name": "Write"}, "PreToolUse")
+
+    parser()
+    assert _stored(_home(), "late") == {
+        "guard": "test_refusal_trace.parser",
+        "event": "PreToolUse",
+        "tool": "Write",
+        "step": "",
+        "text": "not valid JSON",
+    }
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_condition_on_a_payload_that_names_no_event_or_tool_stores_them_empty() -> None:
+    refusal_trace.condition({"session_id": SID}, "pre-bash.guard.sh", "pre", "no")
+    assert _stored(_home(), SID) == {
+        "guard": "condition pre-bash.guard.sh",
+        "event": "",
+        "tool": "",
+        "step": "pre",
+        "text": "no",
+    }
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_session_name_is_made_safe_for_the_file_and_keeps_its_letters() -> None:
+    refusal_trace.begin({**PAYLOAD, "session_id": "Team A/7"})
+    refusal_trace.block("PreToolUse", _blocked())
+    assert [path.name for path in (_home() / "refusals").iterdir()] == ["Team_A_7.jsonl"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_secret_is_not_written_when_the_secret_scan_is_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hooks.config.SECRETS_MODE", "off")
+    key = "AKIA" + "IOSFODNN7EXAMPLE"
+    refusal_trace.block("PreToolUse", BlockAction(f"no file may hold {key}"))
+    row = _stored(_home(), SID)
+    assert key not in row["text"]
+    assert row["text"].startswith("no file may hold [REDACTED:")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_refusal_is_recorded_when_the_home_does_not_exist_yet(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    home = tmp_path / "new" / "home"
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(home))
+    refusal_trace.block("PreToolUse", _blocked())
+    assert _stored(home, SID)["guard"] == "test_refusal_trace._guard_refuses"
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_block_that_was_never_raised_is_recorded_under_an_unknown_guard() -> None:
+    refusal_trace.block("PreToolUse", BlockAction("no"))
+    assert _stored(_home(), SID)["guard"] == "unknown"
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_record_that_cannot_be_written_is_named_in_the_hook_log_with_its_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    occupied = tmp_path / "a-file"
+    occupied.write_text("")
+    hook_log = tmp_path / "hooks.log"
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(occupied))
+    monkeypatch.setattr("hooks.common.LOG_ENABLED", True)
+    monkeypatch.setattr("hooks.common.LOG_FILE", str(hook_log))
+    refusal_trace.block("PreToolUse", _blocked())
+    [entry] = [json.loads(line) for line in hook_log.read_text().splitlines()]
+    assert entry["message"] == "refusal trace record failed"
+    assert list(entry["payload"]) == ["error"]
+    assert str(occupied / "refusals") in entry["payload"]["error"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_record_that_breaks_is_logged_with_what_broke_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("the record broke")
+
+    monkeypatch.setattr(refusal_trace, "_write", broken)
+    refusal_trace.block("PreToolUse", _blocked())
+    [record] = caplog.records
+    assert record.getMessage() == "refusal trace record failed"
+    assert record.exc_info and str(record.exc_info[1]) == "the record broke"
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_stored_row_without_a_time_is_counted_and_one_without_a_guard_is_not() -> None:
+    _past([("s1", "", "condition a.sh"), ("s1", "2026-12-25T10:00:00Z", "")])
+    assert refusal_trace.counts() == {"condition a.sh": {"count": 1, "last": ""}}
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_refusal_at_the_first_moment_of_the_window_is_counted() -> None:
+    at = "2026-12-25T10:00:00Z"
+    _past([("s1", at, "condition a.sh")])
+    assert refusal_trace.counts(since=at) == {"condition a.sh": {"count": 1, "last": at}}
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_the_start_of_the_window_is_that_many_hours_ago_in_utc() -> None:
+    start = refusal_trace.hours_ago(2)
+    assert start.endswith("Z")
+    assert abs(datetime.now(timezone.utc) - timedelta(hours=2) - datetime.fromisoformat(start)) < timedelta(minutes=1)
