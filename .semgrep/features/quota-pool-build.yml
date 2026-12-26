@@ -49,7 +49,7 @@ rules:
   - id: week-only-worker-caps
     languages: [python]
     severity: ERROR
-    message: Worker caps and account drain read the week window only; a five hour floor, the combined five hour and week cap, the five hour spend order or a five hour argument to the worker cap rebuilds the retired five hour gate.
+    message: Worker caps, account drain and the account ranking read the week window only; a five hour floor, the combined five hour and week cap, the five hour spend order, a five hour argument to the worker cap or a five hour reading in the margin or the rank order rebuilds the retired five hour gate.
     pattern-either:
       - pattern: session_bands.HANDOFF_FIVE
       - pattern: session_bands.FIVE_HOUR_BANDS
@@ -71,11 +71,25 @@ rules:
           - pattern-inside: |
               def draining(...):
                   ...
+      - pattern: _state($STATUS, five_hour, ...)
+      - pattern: balancer._state($STATUS, five, ...)
+      - pattern: $SORT(..., key=<... $RESULT.five_hour ...>, ...)
+      - patterns:
+          - pattern: $RESULT.five_hour
+          - pattern-inside: |
+              def rank_results(...):
+                  ...
+      - patterns:
+          - pattern: $ROW.five_hour_left
+          - pattern-inside: |
+              def _ordered(...):
+                  ...
     paths:
       include:
         - /scripts/session_bands.py
         - /scripts/quota_state.py
         - /scripts/claude_quota_balancer.py
+        - /scripts/claude_usage.py
         - /scripts/codex_router.py
         - /scripts/agents_quota.py
         - /scripts/swarm/

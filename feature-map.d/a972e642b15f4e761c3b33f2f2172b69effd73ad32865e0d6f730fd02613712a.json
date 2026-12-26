@@ -1,0 +1,15 @@
+{
+  "id": "codex-limit-bounds-repository-files",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-limit-text-true",
+  "behaviour": "agentihooks doctor --target codex compares project_doc_max_bytes with the instruction files of the repository it runs in, added together from the repository root to the working folder as Codex adds them, and reports them when they are over it. It never compares the global AGENTS.md, which Codex loads whole, and the install line names the repository files as what the limit bounds.",
+  "seam": "scripts.targets.codex_target.CodexAdapter.doctor and write_instructions",
+  "tests": [
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_a_long_global_file_is_no_finding",
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_repository_files_are_compared_as_codex_adds_them",
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_outside_a_repository_only_the_working_folder_counts",
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_the_limit_codex_applies_is_the_one_compared",
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_the_install_line_names_the_repository_files",
+    "tests/test_codex_limit_files.py::TestLimitBoundsRepositoryFiles::test_the_fresh_session_check_fails_on_each_fault"
+  ]
+}

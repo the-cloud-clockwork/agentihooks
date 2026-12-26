@@ -1,0 +1,11 @@
+{
+  "id": "swarm-status-lists-agents-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "One run of the swarm status command lists the agents of each swarm once and answers every later listing of the run from it; the next run, and every reader outside one, lists them afresh.",
+  "seam": "scripts.swarm.cli.cmd_status and scripts.swarm.agent_reads.one_listing",
+  "tests": [
+    "tests/swarm/test_status_member_reads.py::test_one_plain_status_run_lists_each_swarms_agents_once",
+    "tests/swarm/test_status_member_reads.py::test_agents_are_listed_afresh_outside_a_status_run"
+  ]
+}

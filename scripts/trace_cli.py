@@ -34,7 +34,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hooks.context import injection_trace, quarantine, trace_sweep
+from hooks.context import injection_trace, quarantine, refusal_trace, trace_sweep
 
 
 def _print_corrections(rows):
@@ -167,7 +167,17 @@ def release(argv):
     return 0
 
 
-VERBS = {"sweep": sweep, "confirm": confirm, "release": release}
+def refusals(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="agentihooks trace refusals")
+    parser.add_argument("--hours", type=float, default=0.0)
+    args = parser.parse_args(argv)
+    found = refusal_trace.counts(refusal_trace.hours_ago(args.hours) if args.hours else "")
+    for guard, seen in sorted(found.items(), key=lambda item: (-item[1]["count"], item[0])):
+        print(f"{guard}\t{seen['count']}\t{seen['last']}")
+    return 0
+
+
+VERBS = {"sweep": sweep, "confirm": confirm, "release": release, "refusals": refusals}
 
 
 if __name__ == "__main__":

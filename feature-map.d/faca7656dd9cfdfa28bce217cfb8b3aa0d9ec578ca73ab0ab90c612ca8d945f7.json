@@ -1,0 +1,11 @@
+{
+  "id": "lab-late-read-outlasts-a-fault",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
+  "behaviour": "When the release gate sums up and GitHub does not answer the read of the lab grades, because of the rate limit, a timeout, a network or a server fault, the read is repeated every ten seconds for at most one minute over all checks. The grade then read decides, so a red one stays red. A fault that outlasts the minute fails the gate, and any other error fails it at once.",
+  "seam": "scripts.ci_lab_verdict.main",
+  "tests": [
+    "tests/test_ci_lab_verdict_current.py::test_a_read_github_did_not_answer_is_repeated_and_the_grade_then_read_decides",
+    "tests/test_ci_lab_verdict_current.py::test_a_refused_read_fails_at_once_and_a_lasting_fault_after_a_minute"
+  ]
+}

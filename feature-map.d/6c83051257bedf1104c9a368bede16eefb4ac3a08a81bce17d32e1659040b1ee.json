@@ -1,0 +1,11 @@
+{
+  "id": "mutation-gate-statistics-in-one-wave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-mutation-start-late",
+  "behaviour": "A release gate on dev takes only as many files as the statistics parts of one wave of batch runners can hold, so no part waits for another one to end, and names the rest as left for the next gate. A file that needs more than one wave alone is still graded, last and alone.",
+  "seam": "scripts.ci_mutation.plan.main and scripts.ci_mutation.runner.run_gate over a faked GitHub API",
+  "tests": [
+    "tests/test_ci_mutation_kept.py::test_a_gate_takes_only_the_files_whose_statistics_fit_the_runners_of_one_wave",
+    "tests/test_ci_mutation_kept.py::test_a_gate_still_grades_a_file_whose_statistics_need_more_than_one_wave_alone"
+  ]
+}

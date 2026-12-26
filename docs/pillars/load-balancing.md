@@ -113,8 +113,10 @@ response header carries the fable window.
 
 When no account has a free place a swarm or hive slot launch fails. A launch
 outside both, such as the operator's own `agenti`, then takes the open account
-with the most room, the way the master does, so swarm agents filling every cap
-never lock him out of an account that still has quota. It still skips an account
+with the most of its week left, so swarm agents filling
+every cap never lock him out of an account that still has quota. With a Fable
+model the lower of the week and the Fable week counts. The five hour window is
+only shown and moves no account in this order. It still skips an account
 under 5% of its week, and when every account is closed it
 fails naming each account's real refusal. `agentihooks balance` and the
 Quota panel on the ledger page show each account's live sessions against its
@@ -751,7 +753,7 @@ waits or stops.
 | `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat | Injected on every tool call until done |
 | `QUOTA WAIT` | In a swarm, runs `agentihooks swarm <slug> wait <minutes> --reason "quota reset at <time>"`, at most 60 minutes, repeating until reset. Outside a swarm, creates a scheduler timer with `agentihooks timer add --at <time> --session <session id> <prompt>`. Both keep the two minute reset buffer. Tells the operator, stops | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA STOP` | Tells the operator to add another account or say "keep pushing" | Injected as an alert on every tool call; no tool is blocked |
-| `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session |
+| `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session, outside a pasted block |
 
 A window whose reset time has passed counts as empty, so a waiting session is
 released by the reset itself.

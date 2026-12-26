@@ -126,6 +126,31 @@ def test_conflict_discards_partial_pages_and_preserves_resource_projection(path)
     assert client.slugs == {"proof"}
 
 
+@pytest.mark.feature("ledger-export-pages-hash-once")
+def test_a_changed_collection_read_from_the_export_hashes_each_row_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    events = [{"id": f"e{index}", "text": "Event"} for index in range(350)]
+    snapshot = {"tasks": [], "_meta": {"events": events}}
+    expected, query = [], {"limit": 100}
+    while True:
+        page = resources.read(snapshot, "events", query)
+        expected.extend(page["data"])
+        if page["next_cursor"] is None:
+            break
+        query["cursor"] = page["next_cursor"]
+    hashed, dumps = [], resources.json.dumps
+
+    def counted(value, *args, **kwargs):
+        if kwargs.get("sort_keys"):
+            hashed.extend(value if isinstance(value, list) else [value])
+        return dumps(value, *args, **kwargs)
+
+    monkeypatch.setattr(resources.json, "dumps", counted)
+    conflict = http_error(409, b'{"error":{"code":"revision_conflict","message":"Changed"}}')
+    client = Scripted({"data": [{"id": "stale"}], "next_cursor": "old:1"}, conflict, {"data": snapshot})
+    assert client.collection("proof", "events") == expected
+    assert len(hashed) == len(events)
+
+
 @pytest.mark.parametrize(
     "status,body",
     [

@@ -19,7 +19,7 @@ def _jobs():
 @pytest.mark.parametrize("plan", ["success", "failure", "skipped", "cancelled"])
 @pytest.mark.parametrize("stats", ["success", "failure", "skipped", "cancelled"])
 def test_required_gate_grades_forwarded_reports_and_real_statistics(event, forwarded, plan, stats):
-    step = _jobs()["gate-required"]["steps"][0]
+    step = _jobs()["gate-required"]["steps"][-1]
     required = [
         "select",
         "collect",

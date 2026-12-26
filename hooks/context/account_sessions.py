@@ -7,7 +7,7 @@ are read; token values never leave this module.
 
 import hashlib
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
 TOKEN_PREFIX = "AH_CC_TOKEN_"
@@ -169,13 +169,15 @@ def pid_account(pid: int, proc: Path = _PROC, accounts: Mapping[str, str] | None
     return routed.get(_env_fingerprint(pid, proc, f"{TOKEN_PREFIX}{account}"), account)
 
 
-def pid_route(pid: int, proc: Path = _PROC) -> str:
-    """Route kind of the agent process ``pid`` from its variable names: api, interactive for a claude ai login, else
-    subscription."""
-    names = _env_names(pid, proc)
+def route_kind(names: Collection[str]) -> str:
+    """Route kind a session's variable names show: api, interactive for a claude ai login, else subscription."""
     if API_MARKER in names:
         return API_ACCOUNT
     return "interactive" if any(name.startswith(INTERACTIVE_PREFIX) for name in names) else "subscription"
+
+
+def pid_route(pid: int, proc: Path = _PROC) -> str:
+    return route_kind(_env_names(pid, proc))
 
 
 def session_account(pid: int, proc: Path = _PROC) -> str:

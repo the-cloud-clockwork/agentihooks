@@ -94,14 +94,15 @@ def test_sonar_takes_each_shards_coverage_after_the_producers_finish() -> None:
 def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     sonar, after = jobs["sonar"], jobs["sonar-after-unit"]
-    assert after["needs"] == ["select", "unit"]
+    assert after["needs"] == ["select", "unit", "admission"]
     assert after["steps"] == sonar["steps"]
     shared = ("timeout-minutes", "outputs", "permissions")
     assert {key: after[key] for key in shared} == {key: sonar[key] for key in shared}
     assert after["env"] == {key: value for key, value in sonar["env"].items() if key != "SONAR_HAND_OFF"}
     assert "||" not in after["if"]
     select = SimpleNamespace(result="success", outputs=SimpleNamespace(sonar="", scope="full"))
-    needs = {"select": select, "unit": SimpleNamespace(result="failure")}
+    admission = SimpleNamespace(result="success")
+    needs = {"select": select, "unit": SimpleNamespace(result="failure"), "admission": admission}
     events = ("push", "pull_request", "merge_group", "workflow_dispatch")
     assert [event for event in events if enabled(after["if"], event, needs)] == ["workflow_dispatch"]
     assert after["name"] == (
@@ -114,6 +115,20 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
         "sonar": 240,
         "sonar-after-unit": 570,
     }
+
+
+@pytest.mark.feature("failed-selection-hides-no-other-check")
+@pytest.mark.parametrize("name", ["sonar-after-unit", "dep-manifest"])
+@pytest.mark.parametrize(("admitted", "expected"), [("success", True), ("failure", False), ("skipped", False)])
+def test_a_gate_whose_selection_failed_still_runs_its_unit_readers(name: str, admitted: str, expected: bool) -> None:
+    job = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][name]
+    needs = {
+        "select": SimpleNamespace(result="failure", outputs=SimpleNamespace(sonar="", scope="")),
+        "unit": SimpleNamespace(result="success"),
+        "admission": SimpleNamespace(result=admitted),
+    }
+    assert {"unit", "admission"} <= set(job["needs"]) <= set(needs)
+    assert enabled(job["if"], "workflow_dispatch", needs) is expected
 
 
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")

@@ -60,6 +60,7 @@ def shown(hive: dict[str, Any], now_ms: int) -> bool:
     return now_ms - hive["heartbeat_at"] <= GONE_MS
 
 
+@ports.swarm().agent_reads.one_listing()
 def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
     launch = ports.hive().launch
     leads = masters(store)

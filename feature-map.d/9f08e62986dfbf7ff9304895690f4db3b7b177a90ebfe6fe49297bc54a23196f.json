@@ -1,0 +1,11 @@
+{
+  "id": "landed-commits-counted",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landed-commits-table",
+  "behaviour": "The fresh session check landed-commits-counted runs the installed landed mode twice against a stand in for GitHub and the metrics sink, and passes only when each repository's distinct rows and squash merges equal the commits the stand in holds, over two pages and a repository without dev.",
+  "seam": "scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/test_landed_commits_check.py::test_the_check_passes_on_the_mode_as_it_is",
+    "tests/test_landed_commits_check.py::test_the_check_refuses_a_mode_whose_counts_are_wrong"
+  ]
+}

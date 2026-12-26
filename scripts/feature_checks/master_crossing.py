@@ -2,6 +2,7 @@
 master, and that the master is refused once its seat is not live, asked of the installed fence over one task."""
 
 import os
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -16,15 +17,33 @@ def _same(name: str) -> str:
     return name
 
 
+def _posted(record: tuple[str, str, str, str]) -> list[tuple[Any, ...]]:
+    """The posts of the masters channel once the ledger's fence admitted ``record``."""
+    from scripts.swarm import seat_fence
+    from scripts.swarm_v2 import master_fence, masters_channel
+
+    slug, task, by, message = record
+    op = {"op": master_fence.MESSAGE, "id": message, "by": by, "item": f"tasks/{task}", "message": message}
+    ctx = SimpleNamespace(author=_same, meta={}, stamps={}, refused=[], rev=1, at=0)
+    with (
+        patch.object(seat_fence, "refusal", return_value=""),
+        patch.object(masters_channel, "MastersChannel") as channel,
+    ):
+        fence: Any = master_fence.Fence(slug, connect=MagicMock())
+        fence.apply(DOC, op, ctx, MagicMock(return_value=True))
+        fence.publish([])
+        return [call.args[1:4] for call in channel.return_value.decision.call_args_list]
+
+
 def _sent(sender: str, held: dict[str, str]) -> tuple[Any, ...]:
-    """What a message of ``sender`` to the holder leaves behind: the refusal, or the seat told and the record kept."""
+    """What a message of ``sender`` to the holder leaves behind: the refusal, or the inbox items, records and posts."""
     from scripts.inbox import seats as inbox_seats
     from scripts.inbox import store as inbox_store
     from scripts.swarm import ledger_client
     from scripts.swarm import store as swarm_store
-    from scripts.swarm_v2 import master_fence, masters, slave_seats
+    from scripts.swarm_v2 import master_fence, masters, masters_channel, slave_seats
 
-    assert slave_seats.master_of_slave, "loaded before the patches, so it keeps the real store"
+    assert slave_seats.master_of_slave and masters_channel.MastersChannel, "loaded before the patches"
     inbox: Any = MagicMock()
     inbox.receiver_task.return_value = TASK
     inbox.names.resolve.side_effect = _same
@@ -51,14 +70,18 @@ def _sent(sender: str, held: dict[str, str]) -> tuple[Any, ...]:
         except inbox_store.InboxError as exc:
             return (str(exc).partition(";")[0],)
         master_fence.crossed(inbox, crossing, MESSAGE)
-        lines = [(*call.args[:2], call.kwargs["fyi"]) for call in told.return_value.send.call_args_list]
-        return lines, [call.args for call in ledger.return_value.cross_message.call_args_list]
+        records = [call.args for call in ledger.return_value.cross_message.call_args_list]
+        posts = [post for kept in records for post in _posted(kept)]
+        return told.return_value.send.call_count, records, posts
 
 
 def crosses() -> bool:
-    """Whether seat two and its slave reach the holder with one line and one record, and an empty seat two does not."""
+    """Whether seat two and its slave reach the holder with one record, one post on the masters channel and no inbox
+    item for the owning seat, and an empty seat two does not."""
+    text = f"{SECOND} messaged the holder of tasks/{TASK} for {FRONT} in message {MESSAGE}"
     crossed = [
-        _sent(sender, HELD) == ([(sender, FRONT, True)], [(SLUG, TASK, sender, MESSAGE)]) for sender in (MASTER, SLAVE)
+        _sent(sender, HELD) == (0, [(SLUG, TASK, sender, MESSAGE)], [(SECOND, sender, text)])
+        for sender in (MASTER, SLAVE)
     ]
     empty = {seat: name for seat, name in HELD.items() if seat != SECOND}
     refused = (f"tasks/{TASK} belongs to {FRONT}, so {SECOND} cannot message its claimant",)

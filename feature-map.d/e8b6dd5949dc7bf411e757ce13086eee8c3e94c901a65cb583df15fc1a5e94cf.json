@@ -1,0 +1,26 @@
+{
+  "id": "week-only-account-ranking",
+  "origin": "operator",
+  "operator_words": "Weekly quota only; no five hour gate.",
+  "ordered_at": "2026-12-07",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-ranking",
+  "behaviour": "Claude accounts are ranked by the week left, and the Fable week where asked. An account with 99% of its five hour window and 20% of its week used ranks before one at 0% and 60%, in the balancer table and the overflow of an operator's own launch. An account the provider refuses ranks behind every other account with a reading and one with no week reading ranks last. Five hour readings are only shown.",
+  "seam": "scripts.claude_quota_balancer.rank_results, scripts.claude_quota_balancer.parse_probe, scripts.claude_usage.result, scripts.claude_quota_balancer.select_launch_credential",
+  "semgrep_rule": "week-only-worker-caps",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.claude_quota_balancer",
+    "--dry-run"
+  ],
+  "tests": [
+    "tests/test_week_only_ranking.py::test_a_spent_five_hour_window_ranks_before_an_account_with_less_of_its_week",
+    "tests/test_week_only_ranking.py::test_equal_weeks_rank_by_name_whatever_their_five_hour_windows_hold",
+    "tests/test_week_only_ranking.py::test_the_fable_week_still_ranks_when_asked_and_the_five_hour_window_does_not",
+    "tests/test_week_only_ranking.py::test_no_week_reading_ranks_last_behind_an_account_the_provider_refuses",
+    "tests/test_week_only_ranking.py::test_a_spent_five_hour_window_read_from_the_headers_ranks_on_the_week",
+    "tests/test_week_only_ranking.py::test_the_master_overflow_and_a_forced_master_take_the_most_week_left",
+    "tests/test_week_only_ranking.py::test_the_registered_check_passes_on_the_installed_order",
+    "tests/test_week_only_ranking.py::test_the_check_fails_once_the_five_hour_window_orders_accounts"
+  ]
+}

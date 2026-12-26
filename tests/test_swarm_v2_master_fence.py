@@ -131,6 +131,10 @@ def test_a_decision_is_posted_as_the_master_seat_that_made_it(world):
             {"op": "task_update", "item": "tasks/t1", "fields": {"state": "blocked"}},
             "master-2@sw set tasks/t1: state for master@sw",
         ),
+        (
+            {"op": "cross_message", "item": "tasks/t1", "message": "m1"},
+            "master-2@sw messaged the holder of tasks/t1 for master@sw in message m1",
+        ),
     ],
 )
 def test_the_masters_channel_line_names_the_owner_of_a_cross_write(op, text):

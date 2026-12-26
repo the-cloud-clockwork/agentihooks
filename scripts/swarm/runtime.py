@@ -222,6 +222,11 @@ def _titled(slug, lane, seat):
     return ["--title", masters.title(slug, seat)] if lane == MASTER else []
 
 
+def _unchosen(lane: str, slug: str, seat: str) -> str:
+    """The harness when no account of any harness is found: a front door still has the Claude login."""
+    return "claude" if lane == MASTER and front_door.holds(slug, seat) else ""
+
+
 def _launch_records(name):
     from scripts.codex_session.attach import launch_records
 
@@ -848,19 +853,11 @@ class HerdrRuntime:
     def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
-        if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):
+        if lane == MASTER and not harness and master_claude_login.logins():
+            harness = "claude"
+        if master_claude_login.enabled(lane, harness) and front_door.holds(slug, task.get("seat", "")):
             return "subscription" if self._master_account_spent() else "interactive"
-        explicit = task.get("route_kind")
-        if lane == SLAVE:
-            return explicit or "subscription"
-        front = front_door.holds(slug, task.get("seat", ""))
-        if explicit or lane != MASTER or harness not in ("", "claude") or not front:
-            return explicit or "subscription"
-        try:
-            native_login.check(os.environ, "native", self.run)
-        except native_login.LoginError:
-            return "subscription"
-        return "subscription" if self._master_account_spent() else "interactive"
+        return task.get("route_kind") or "subscription"
 
     def _master_account_spent(self) -> bool:
         from scripts.routing import master_account
@@ -927,13 +924,14 @@ class HerdrRuntime:
         else:
             agent, reason = self._fallback_choice(saved, profile, quota_transfer, environ, requested, avoid)
         full = reason == agent_choice.ALL_FULL and not task.get("forced")
-        if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
-            raise SpawnError(reason, "unavailable")
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
+        agent = agent or _unchosen(lane, config.slug, task.get("seat", ""))
         forced = front_door_route.check(profile, masters.title(config.slug, task.get("seat", "")), [], agent)
-        route_kind = "interactive" if forced else route_kind
+        route_kind = self._route_kind(lane, agent, task, config.slug, forced)
+        if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
+            raise SpawnError(reason, "unavailable")
         agent, reason = (
             (agent, reason)
             if route_kind == "interactive"
@@ -1017,7 +1015,6 @@ class HerdrRuntime:
                     *argv,
                     "--",
                     *route,
-                    *([front_door_route.FORCED] if forced and task.get("forced") else []),
                     *remote_control.arguments(rc),
                     *_model_args(
                         agent,

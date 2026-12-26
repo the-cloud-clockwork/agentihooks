@@ -1,0 +1,22 @@
+{
+  "id": "join-answer-own-bus",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-join-answer-own-nats",
+  "behaviour": "A hive that joins or refreshes against a join endpoint without a NATS signer, on a stack that keeps its keys in its own NATS, gets the store setting, the bus address, the bind flag, the scoped flag of a scoped stack and the bus login when it is an openbao: reference, and saves them in hive.env. An address that holds a login, a login file path and an inline login are never sent; the endpoint names the setting at start and never its value. A stack with a signer answers as before, a stack on Redis or on the memory bus sends none of them, and the saved bus settings of the endpoint's host are not used. An address the invite or the member's host names stays, and an invite to a scoped bus refuses the answer of an unscoped stack.",
+  "seam": "scripts.hive.server._grant, scripts.hive.cli.refresh_env, scripts.hive.join.enroll and scripts.hive.cli._serve",
+  "tests": [
+    "tests/hive/test_own_bus_answer.py::test_a_member_of_a_stack_on_its_own_nats_gets_its_store_and_bus",
+    "tests/hive/test_own_bus_answer.py::test_a_member_of_a_scoped_stack_is_told_so",
+    "tests/hive/test_own_bus_answer.py::test_a_login_goes_out_as_its_openbao_reference_and_replaces_a_kept_login",
+    "tests/hive/test_own_bus_answer.py::test_the_settings_stay_the_same_over_a_second_refresh",
+    "tests/hive/test_own_bus_answer.py::test_a_join_without_a_bus_address_in_its_invite_saves_the_stacks_own",
+    "tests/hive/test_own_bus_answer.py::test_the_address_of_an_invite_is_the_only_one_saved",
+    "tests/hive/test_own_bus_answer.py::test_an_invite_to_a_scoped_bus_refuses_an_unscoped_stack",
+    "tests/hive/test_own_bus_answer.py::test_an_address_the_host_names_by_hand_stays",
+    "tests/hive/test_own_bus_answer.py::test_no_login_value_is_sent",
+    "tests/hive/test_own_bus_answer.py::test_a_stack_that_is_not_on_its_own_nats_records_sends_no_bus",
+    "tests/hive/test_own_bus_answer.py::test_the_saved_bus_of_another_stack_on_the_endpoints_host_is_not_sent",
+    "tests/hive/test_own_bus_answer.py::test_a_stack_with_a_signer_answers_as_before",
+    "tests/hive/test_own_bus_answer.py::test_the_endpoint_names_the_setting_it_withholds_and_never_its_value"
+  ]
+}

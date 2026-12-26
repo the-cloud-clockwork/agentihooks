@@ -51,7 +51,6 @@ def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "logins", lambda: {})
     monkeypatch.setattr(master_claude_login, "signed_in", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: range(1, 4))
@@ -102,7 +101,6 @@ def test_recovery_inventory_requires_a_grant_and_an_account(monkeypatch: pytest.
     }
     reader = Mock(side_effect=lambda bao, number: copies.get(number, {}))
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: range(1, 6))
     monkeypatch.setattr(master_claude_login, "stored", reader)
     monkeypatch.setattr(recovery, "monotonic", lambda: 10.0)
@@ -120,7 +118,6 @@ def test_recovery_reads_through_the_hive_store_with_each_slot(monkeypatch: pytes
     account = Mock(return_value="remote")
     factory = Mock()
     monkeypatch.setattr(openbao_kv, "from_env", lambda given: bao if given is environ else None)
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: [3])
     monkeypatch.setattr(master_claude_login, "stored", stored)
     monkeypatch.setattr(master_claude_login, "login_account", account)
@@ -135,13 +132,9 @@ def test_recovery_reads_through_the_hive_store_with_each_slot(monkeypatch: pytes
 
 
 @pytest.mark.feature("hive-recovery-master-logins")
-@pytest.mark.parametrize(("configured", "disabled"), [(False, ""), (True, "disabled")])
-def test_unavailable_or_disabled_recovery_does_not_read_records(
-    monkeypatch: pytest.MonkeyPatch, configured: bool, disabled: str
-) -> None:
+def test_recovery_without_a_secret_store_reads_no_records(monkeypatch: pytest.MonkeyPatch) -> None:
     reader = Mock(side_effect=AssertionError("unexpected recovery read"))
-    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object() if configured else None)
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: disabled)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(master_claude_login, "stored", reader)
     monkeypatch.setattr(recovery, "_snapshot", (10.0, {1: "old"}))
     recovery.refresh({})
@@ -163,34 +156,25 @@ def test_recovery_identities_expire_and_callers_cannot_change_the_cache(
 
 
 @pytest.mark.feature("hive-recovery-master-logins")
-@pytest.mark.parametrize("disabled", [False, True])
-def test_local_logins_override_recovery_metadata_and_disabled_inventory_stays_empty(
-    monkeypatch: pytest.MonkeyPatch, disabled: bool
-) -> None:
+def test_local_logins_override_recovery_metadata(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(recovery, "_snapshot", (10.0, {1: "old", 2: "remote"}))
     monkeypatch.setattr(recovery, "monotonic", lambda: 10.0)
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "local", 3: "third"})
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "disabled" if disabled else "")
     monkeypatch.setattr(master_claude_login, "failed", lambda number: False)
     monkeypatch.setattr(master_claude_login, "preferred", lambda: {})
     monkeypatch.setattr(master_claude_login, "slot", lambda: 1)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 5.0, now))
-    assert daemon._master_login_inventory() == (
-        []
-        if disabled
-        else [
-            {"harness": "claude", "account": "local", "slot": 1, "week_left": 95.0},
-            {"harness": "claude", "account": "remote", "slot": 2, "week_left": 95.0},
-            {"harness": "claude", "account": "third", "slot": 3, "week_left": 95.0},
-        ]
-    )
+    assert daemon._master_login_inventory() == [
+        {"harness": "claude", "account": "local", "slot": 1, "week_left": 95.0},
+        {"harness": "claude", "account": "remote", "slot": 2, "week_left": 95.0},
+        {"harness": "claude", "account": "third", "slot": 3, "week_left": 95.0},
+    ]
 
 
 @pytest.mark.feature("hive-recovery-master-logins")
 def test_a_failed_recovery_read_preserves_local_inventory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
     monkeypatch.setattr(openbao_kv, "read", Mock(side_effect=openbao_kv.OpenBaoError(503, "unavailable")))
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: range(1, 3))
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "local"})
     monkeypatch.setattr(master_claude_login, "failed", lambda number: False)
@@ -208,7 +192,6 @@ def test_recovery_refresh_retries_only_after_its_interval(monkeypatch: pytest.Mo
     worker.is_alive.return_value = False
     factory = Mock(return_value=worker)
     monkeypatch.setattr(recovery.threading, "Thread", factory)
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
     assert recovery.start({}, None, 100.0, 159.9) == (None, 100.0)
     factory.assert_not_called()
@@ -237,7 +220,6 @@ def test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_read
     monkeypatch.setattr(config, "_deps", lambda: [])
     monkeypatch.setattr(openbao_kv, "read", unavailable_catalog)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: object())
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "numbers", lambda: range(1, 3))
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "local"})
     monkeypatch.setattr(master_claude_login, "failed", lambda number: False)

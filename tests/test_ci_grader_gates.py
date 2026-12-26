@@ -27,6 +27,7 @@ SCENARIOS = {"dev-unmoved": (False, False), "dev-moved": (True, False), "head-me
 EVENT_BASE_GRADERS = {
     ("test.yml", "lab-authority", "grader"),
     ("test.yml", "lab-verdict", "grader"),
+    ("test.yml", "gate-required", "grader"),
     ("test.yml", "select", "provenance-grader"),
     ("test.yml", "select", GRADER_CHECKOUT),
     ("test.yml", "sonar-prepare", "Carry the pull request runs' coverage of the reused tests"),
@@ -475,6 +476,25 @@ def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on
     call = (runner / "calls").read_text().split()
     assert call[:2] == ["scripts/ci_semgrep_floors.py", "check"]
     assert _git(repo, "rev-parse", call[call.index("--base") + 1]) == revisions["parent"]
+
+
+@pytest.mark.feature("type-gate-grader-from-the-released-base")
+@pytest.mark.parametrize("run,graded_by", [("gate", "event"), ("default base", "tip"), ("pull request", "event")])
+def test_the_type_gate_grader_is_the_revision_the_run_compares_with(tmp_path: Path, run: str, graded_by: str) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=True, merged=False)
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    step = _steps("test.yml", "type-gate")[GRADER_CHECKOUT]
+    assert "needs." not in step["env"]["GRADER"], (
+        "another job names the grader, so dev's newest commit can grade itself"
+    )
+    contexts = {
+        "gate": {"event_name": "workflow_dispatch", "inputs": {"base": revisions["event"]}},
+        "default base": {"event_name": "workflow_dispatch", "inputs": {"base": "origin/dev"}},
+        "pull request": _context(revisions["event"]),
+    }
+    _run_step(step, repo, runner, contexts[run])
+    assert _git(runner / "grader", "rev-parse", "HEAD") == revisions[graded_by]
 
 
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")

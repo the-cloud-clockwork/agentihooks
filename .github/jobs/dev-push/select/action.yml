@@ -16,9 +16,29 @@ runs:
         ref: ${{ github.sha }}
         fetch-depth: 300
         persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 100000
+        filter: tree:0
+        sparse-checkout: |
+          /scripts/__init__.py
+          /scripts/gh_config.py
+          /scripts/ci_gate_dispatch.py
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+        path: history
+    - name: Find the last green short run
+      id: base
+      env:
+        GH_TOKEN: ${{ github.token }}
+        BEFORE: ${{ github.event.before }}
+      shell: bash -e {0}
+      working-directory: history
+      run: python3 -m scripts.ci_gate_dispatch selection-base --head "$GITHUB_SHA" --before "$BEFORE"
     - name: Reach the base
       env:
-        BASE: ${{ fromJSON(inputs.context).base }}
+        BASE: ${{ steps.base.outputs.base }}
       shell: bash -e {0}
       run: git merge-base --is-ancestor "$BASE" HEAD 2>/dev/null || git fetch --no-tags --unshallow origin "$GITHUB_SHA"
     - uses: actions/setup-python@v5
@@ -47,7 +67,7 @@ runs:
     - name: Select the tests the change reaches
       id: select
       env:
-        BASE: ${{ fromJSON(inputs.context).base }}
+        BASE: ${{ steps.base.outputs.base }}
         CI_SELECT_REPOSITORY: ${{ github.repository }}
         GH_TOKEN: ${{ github.token }}
       shell: bash -e {0}

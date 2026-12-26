@@ -179,6 +179,13 @@ def measure(
         graded = [index for index, path in enumerate(run) if path in wanted]
         if graded:
             checks.append(run[: graded[-1] + 1])
+    return _counted(head, checks, wanted, found)
+
+
+def _counted(
+    head: Path, checks: list[list[str]], wanted: set[str], found: dict[str, list[dict[str, Any]]] | None = None
+) -> dict[str, int]:
+    """Run one checker process per list of sources and count the errors of the wanted ones, keeping them in `found`."""
     if not checks:
         return {}
     with ThreadPoolExecutor(worker_count()) as pool:
@@ -201,6 +208,21 @@ def measure(
             "lower the type gate's sources per run"
         )
     return dict(sorted(counts.items()))
+
+
+def compared(head: Path, files: list[str], allowed: dict[str, int]) -> dict[str, int]:
+    """Count the given sources for a grade against their allowed errors, reading no other source unless one is above.
+
+    The sources are first checked on their own, two hundred to a process. One above its allowed errors is counted in its
+    run of the head's every source layout, and once more alone, as `measure` and `settled` count it, so a source is
+    refused only by the counts its record was written with.
+    """
+    counts = _counted(head, [files[start : start + _RUN] for start in range(0, len(files), _RUN)], set(files))
+    above = [path for path, count in counts.items() if count > allowed.get(path, 0)]
+    if not above:
+        return counts
+    kept = {path: count for path, count in counts.items() if path not in above}
+    return dict(sorted({**kept, **settled(head, measure(head, above), allowed)}.items()))
 
 
 def settled(
@@ -568,10 +590,12 @@ def main(argv: list[str] | None = None) -> int:
         if base is not None:
             touched = graded(args.base, args.head, os.environ.get(DIRECT_IMPORTERS) != "1")
             checked = touched | edited(base, recorded or {})
-        head = measure(args.head, None if checked is None else [path for path in sources(args.head) if path in checked])
         held = recorded or {}
         allowed = held if base is None else {path: min(count, held.get(path, 0)) for path, count in base.items()}
-        head = settled(args.head, head, allowed)
+        if checked is None:
+            head = settled(args.head, measure(args.head), allowed)
+        else:
+            head = compared(args.head, [path for path in sources(args.head) if path in checked], allowed)
     except (GradeError, ValueError, KeyError, OSError) as exc:
         print(f"::error::{exc}")
         return 1

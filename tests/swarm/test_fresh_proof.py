@@ -80,7 +80,7 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.feature_checks import chart_refuses_redis, hive_image_claude
+    from scripts.feature_checks import chart_refuses_redis, hive_image_claude, ledger_light_imports, pages_from_home
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
@@ -97,20 +97,27 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
     from tests.swarm.test_lab_start_check import pod
     from tests.swarm.test_progress_email_store_check import with_email_skill
+    from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
     from tests.test_bundle_digests import digested_home
     from tests.test_bundle_rules_guard import loaded_bundle
+    from tests.test_dev_push_at_home_check import HOME, github
+    from tests.test_entry_light_imports import past_mutmut
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_operator_words_check import with_operator_rules
+    from tests.test_overlay_skills_check import with_worn_overlay
+    from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
+    with_browser_guard(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
     with_plain_profile(tmp_path / "bundle")
-    home = with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"))
+    with_worn_overlay(tmp_path / "bundle")
+    home = with_browser_rule(with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle")))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
@@ -131,9 +138,12 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
-    monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    settings, jobs = runner_settings(), github([HOME])
+    monkeypatch.setattr(merge_queue, "rest", lambda path, run: (jobs if "/actions/" in path else settings)(path, run))
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
+    monkeypatch.setattr(pages_from_home, "read", public())
+    monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):

@@ -2,7 +2,8 @@ import pytest
 
 from scripts import claude_quota_balancer as balancer
 from scripts import session_bands
-from scripts.swarm import capacity, drain_watch, quota_view
+from scripts.feature_checks import week_only_caps
+from scripts.swarm import capacity, drain_watch, fresh_proof, quota_view
 from scripts.swarm.health.findings import Limits
 from scripts.swarm_v2 import quota
 from scripts.swarm_v2.kubernetes import approved
@@ -80,3 +81,36 @@ def test_a_spent_five_hour_window_keeps_the_swarm_v2_cap_and_kubernetes_approval
     _observe(store, "akey", five_used=0.0, week_used=90.0)
     [drained] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
     assert (drained.state, drained.cap) == ("CLOSED", 0)
+
+
+@pytest.mark.feature("week-only-worker-caps")
+def test_the_registered_check_passes_on_the_installed_rule() -> None:
+    assert fresh_proof.CHECKS["week-only-worker-caps"] is week_only_caps.kept
+    assert week_only_caps.kept() is True
+
+
+@pytest.mark.feature("week-only-worker-caps")
+def test_the_check_fails_once_a_five_hour_gate_returns(monkeypatch: pytest.MonkeyPatch) -> None:
+    def lower(account: dict[str, float]) -> float:
+        return min(account["five_left"], account["week_left"])
+
+    for owner, name, gated in (
+        (session_bands, "worker_cap", lambda week_left, environ: 0),
+        (quota_view, "routing_left", lower),
+        (approved, "draining", lambda week: True),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(owner, name, gated)
+            assert week_only_caps.kept() is False
+
+
+@pytest.mark.feature("week-only-worker-caps")
+def test_the_check_fails_once_a_spent_week_no_longer_closes_or_drains(monkeypatch: pytest.MonkeyPatch) -> None:
+    for owner, name, open_ in (
+        (session_bands, "worker_cap", lambda week_left, environ: session_bands.HIVE_CEILING),
+        (drain_watch, "draining", lambda account, limits, now: False),
+        (approved, "draining", lambda week: False),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(owner, name, open_)
+            assert week_only_caps.kept() is False

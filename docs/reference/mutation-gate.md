@@ -28,26 +28,28 @@ The lab builds mutation units for pull request, hotfix, plant pull request, prom
 
 Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. The mutation jobs run in every full gate and keep their own colour: a survivor, a killed shard or a file left over is red in the run.
 
-`Gate — Required` still needs `mutation-plan`, `mutation-stats` and `mutation`, so it is red with them, on a pull request and in the full gate. In the full gate it no longer decides the release. `Promotion ready` does: the job runs the same check on every other need of `Gate — Required`, `promote` needs it, and `.github/scripts/promote.cjs` reads it as the grade. The `EXEMPT` list of that script names the mutation jobs and `Gate — Required`; every other job holds a release by its name, a new and unknown one too. `stage-budget` does not wait for mutation, or it would hold the release.
+`Gate — Required` neither needs nor reads the mutation jobs: `mutation-plan`, `mutation-stats` and `mutation` are not among its needs, its summing step sets `MUTATION` to `false` and has no `INLINE` input, and `.github/gate-wiring.json` names the three under `not_gates` with the reason and an owner. It is the grade of the release again: `Promotion ready` and `promote` need it, and `.github/scripts/promote.cjs` reads it. The `EXEMPT` list of that script names the mutation jobs and `test-summary`; every other job holds a release by its name, a new and unknown one too.
 
-Two releases at most may go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026. The first step of `Promotion ready` after it reads its needs asks GitHub for the number of commits on `main` since the last release before the decision, `47dfe22480`, and each release is one commit there. The job is red at two or more, and red when the number cannot be read. After one release it passes only a head whose `scripts/gate_protected.py` holds the exact bytes announced as blob `4f007b194d`, because the landing that ends the exception needs that grader on `main`; an ordinary head is held until then, and the error line says that it is no fault of the head. The landing that takes the mutation jobs out of `Gate — Required` removes that step and the exception with it.
+Two releases at most could go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026, while the mutation jobs were still among its needs. The step of `Promotion ready` that counted them went with those needs, and the exception with it: a red `Gate — Required` holds every release.
 
-`Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
+The change could land only after a release whose `scripts/gate_protected.py` accepts a `Gate — Required` without the mutation jobs, because the `lint` job of a full gate runs the protected grader of the last release on dev. No pull request starts Tests any more, so none can pass this gate with a surviving mutant.
 
-A dev gate that is already red starts no more mutation probes or shards, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need other required checks and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. A stage needs only checks whose chain of budgets ends early enough to keep the longest chain to `Gate — Required` inside the fifteen minutes of a run: the shards wait for `unit`, `helm-kind` and the image builds, the probes do not. `type-gate-tree`, `tick-scale`, `shard-check`, `coverage-ratchet` and `hierarchy-cpu` do not fit, and `sonar`, `dep-manifest`, `stage-budget`, `queue-fail-fast` and `launch-hotfix` end later than the shards could start, so a red one of them stops nothing. The plan, the statistics parts and the refined plan still run, and a shard that started finishes. With no shard run, `mutation` saves the test statistics the parts measured, on any event, and ends red, so `Gate — Required` is red too. Pull requests and branch dispatches wait for the same checks but mutate beside a red one as before.
+A dev gate that is already red starts no more mutation probes or shards, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need other required checks and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. A stage needs only checks whose chain of budgets ends early enough to keep the longest chain to `Gate — Required` inside the fifteen minutes of a run: the shards wait for `unit`, `helm-kind` and the image builds, the probes do not. `type-gate-tree`, `tick-scale`, `shard-check`, `coverage-ratchet` and `hierarchy-cpu` do not fit, and `sonar`, `dep-manifest`, `stage-budget` and `queue-fail-fast` end later than the shards could start, so a red one of them stops nothing. The plan, the statistics parts and the refined plan still run, and a shard that started finishes. With no shard run, `mutation` saves the test statistics the parts measured, on any event, and ends red; that holds no release. Pull requests and branch dispatches wait for the same checks but mutate beside a red one as before.
 
 The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
 
-A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
+A run whose only red jobs are mutation jobs still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it. A red `Gate — Required` counts as red there.
+
+## Self plant
+
+The `lint-actions` job of a full gate proves the mutation gate on a small sample: with the real test every mutant must be killed, with a weakened test the gate must fail. The three steps run at the end of the job, only when `scripts/ci_mutation` or another input of the gate changed since the base of the run, and `tests/mutation_self_plant/plant.py` of the protected grader grades them. Until 26 December 2026 22:00 UTC a failed plant is only reported, as an error and a warning on the run; from then on it fails `lint-actions`, and with it `Gate — Required` and `Promotion ready`. The install stops after 180 seconds and each plant after 120. The install leaves out `basedpyright`, whose Node package was the last and largest download of the plant and which the plant does not use. In the first two gate runs, with that download, the install took 70 seconds and more than 90, the plants 4 seconds, and the job without them took up to 247 of its 600 seconds.
 
 ## Required gate proof
 
-`mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
-in Tests. The dev rules require no status check
-(`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
-request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
-unless the plan forwards its result; `mutation` must succeed unless the
-plan grades inline in `mutation-stats`.
+`mutation-plan`, `mutation-stats` and `mutation` are no needs of
+`Gate — Required` in Tests ([Beside the release](#beside-the-release)). The dev
+rules require no status check (`.github/rulesets/dev-history.json`,
+`dev-no-delete.json`). The proof below ran while they were its needs.
 
 A full Tests dispatch starts only with `gate_plant=true` and serves a gate plant proof; no landing waits for one.
 
@@ -919,8 +921,10 @@ is the same as a shard's.
 
 ### Gate Required and graded bases
 
-Gate Required sets `INLINE` to `true` when `shards` and `stats_parts` are both
-`[0]`. With `INLINE` true it drops `mutation` from the jobs a pull request
+Until the mutation jobs left it ([Beside the release](#beside-the-release)),
+Gate Required set `INLINE` to `true` when `shards` and `stats_parts` were both
+`[0]`, and `scripts/ci_reuse.py` and `scripts/gate_protected.py` still hold that
+form. With `INLINE` true it drops `mutation` from the jobs a pull request
 requires and accepts that job as skipped; `mutation-plan` and `mutation-stats`
 must still succeed. A failed inline step fails `mutation-stats (0)`, so the
 gate fails as it would on a failed shard. The inline form came with
@@ -979,7 +983,7 @@ jq '{failed, not_mutated}' mutation-report/report.json
 | `mutation (0)` ran for a plan that printed one shard | The plan printed more than one `Stats parts`, or the run used a workflow revision older than pull request 5186. |
 | `mutation` skipped and no `mutation-report-0` | Read `mutation-plan`: a forwarded run uploads the report there, not in the statistics job. |
 | `mutation-stats (0)` failed after its stats part uploaded | The inline step failed; download `mutation-report-0`, which then holds the whole `.mutation-gate/` folder, and read [Clean baseline failures](#clean-baseline-failures) when no mutant was graded. |
-| Gate Required fails with `mutation` skipped | The plan had more than one shard or part, or `mutation-stats` did not succeed; the gate accepts a skipped `mutation` only when both outputs are `[0]`. |
+| Gate Required failed with `mutation` skipped, before the mutation jobs left it | The plan had more than one shard or part, or `mutation-stats` did not succeed; the gate accepts a skipped `mutation` only when both outputs are `[0]`. |
 | A later push regrades lines of an inline graded head | That head's statistics job did not succeed, or its run was not a pull request Tests run for that commit. |
 
 ### Single shard delivery evidence
@@ -1475,6 +1479,8 @@ A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull re
 | **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
 | **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>-seed`. The statistics the gate measures itself are saved without the suffix, and a cache key can be saved only once |
 
+The runner options in an entry's key name every changed file (`--mutated-path`), so two dev gates that change different files share no entry. In run [51816968533](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51816968533) every part restored the 910 records of the gate before and reused none.
+
 ### What the seed adds
 
 `scripts.ci_stats_seed` works in this order:
@@ -1627,7 +1633,7 @@ A branch is graded only on its own lines, so a dev refresh or a stacked branch d
 - **Weakened tests.** The narrowing never hides weakened tests. If the head changed `tests/` against a newer base beyond adding tests, every line that base excluded is graded again. Adding tests means new `test_` functions, or new `Test` classes holding only test methods, with only `pytest.mark` decorators, or imports in a new test file, and no reused or repeated name. An import added to an existing test file counts as a change, since it can shadow a fixture or builtin those tests use. Anything else counts as a change: an edit, a deletion, a rename, a skip marker, a fixture, a helper, a conftest or a data file.
 - **One list for every job.** The plan writes the resolved list as `bases`. The stats parts, shards and the proofs mutation take it with `--bases`, so every job grades the same mutants.
 
-- **Forwarding in the pull request plan.** When the pull request plan finds no changed Python file and grades that empty set itself, the plan job uploads the report as `mutation-report-0`. The `mutation-stats` and `mutation` jobs then run none of their own steps and still succeed, so Gate Required is unchanged. Measured on PR 3965: an empty change set spent 8 s in stats and 9 s in mutation in run 39019862061, against 25 s and 28 s in run 39018870323, with the same report. [Empty pull request runs](#empty-pull-request-runs) covers the conditions, what a forwarded run looks like and how to inspect one.
+- **Forwarding in the pull request plan.** When the pull request plan finds no changed Python file and grades that empty set itself, the plan job uploads the report as `mutation-report-0`. The `mutation-stats` and `mutation` jobs then run none of their own steps and still succeed. Measured on PR 3965: an empty change set spent 8 s in stats and 9 s in mutation in run 39019862061, against 25 s and 28 s in run 39018870323, with the same report. [Empty pull request runs](#empty-pull-request-runs) covers the conditions, what a forwarded run looks like and how to inspect one.
 
 Measured on dispatched proofs:
 
@@ -1640,7 +1646,7 @@ On the pull request that delivered this, the whole mutation chain finished 184 s
 
 ## Empty pull request runs
 
-On a pull request into dev and on a dispatched Tests run, mutation runs as three jobs of the Tests workflow: `mutation-plan`, then the `mutation-stats` matrix, then the `mutation` shard matrix. All three are needs of Gate Required. A change with no changed Python file needs no mutant work, so the plan job forwards its own grading of the empty set, `mutation-stats` succeeds after its runner setup steps, and `mutation` is skipped as for a [single shard plan](#single-shard-plans-in-the-statistics-job). This path applies to pull requests and dispatched runs.
+On a pull request into dev and on a dispatched Tests run, mutation runs as three jobs of the Tests workflow: `mutation-plan`, then the `mutation-stats` matrix, then the `mutation` shard matrix. None of the three is a need of Gate Required. A change with no changed Python file needs no mutant work, so the plan job forwards its own grading of the empty set, `mutation-stats` succeeds after its runner setup steps, and `mutation` is skipped as for a [single shard plan](#single-shard-plans-in-the-statistics-job). This path applies to pull requests and dispatched runs.
 
 ### When the plan forwards
 
@@ -1744,7 +1750,7 @@ behavior.
 | `mutation-plan` | Ends with `Forward the empty mutation report` | Planning; the forward step is skipped |
 | `mutation-stats (0)` | Succeeds after its runner setup and post steps; no `mutation-stats-*` artifact | Collects one stats part per matrix entry and uploads `mutation-stats-<part>` |
 | `mutation` | Skipped, since both matrices are `[0]`; uploads nothing | Mutates its shard and uploads `mutation-report-<shard>`, or is skipped when a [single shard plan](#single-shard-plans-in-the-statistics-job) mutates inside `mutation-stats (0)` |
-| Gate Required | Accepts the skipped `mutation` job because both outputs are `[0]` | Reads the same three job results, or the inline form for a single shard plan |
+| Gate Required | Does not read the mutation jobs | Does not read the mutation jobs |
 
 An empty change set gets the single entry `[0]` for both matrices from the plan, since it has no mutants to split.
 
@@ -1785,9 +1791,9 @@ cat mutation-report/report.json
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| `mutation-plan` fails at `Forward the empty mutation report` with no files found | The forward step requires `.mutation-gate/`, and the empty grading wrote nothing | Read the `Grade the empty change set` step log; Gate Required stays red because `mutation-stats` and `mutation` do not start after a failed plan |
+| `mutation-plan` fails at `Forward the empty mutation report` with no files found | The forward step requires `.mutation-gate/`, and the empty grading wrote nothing | Read the `Grade the empty change set` step log; `mutation-stats` and `mutation` do not start after a failed plan |
 | `mutation-plan` fails at `Grade the empty change set` | The empty grading exited nonzero | Fix the error named in the step log; the forward step still runs, and when it finds no files the grade step log is the evidence |
-| `mutation-stats` or `mutation` skipped rather than succeeded | `mutation-plan` did not succeed | Fix the plan failure; on a pull request into dev Gate Required needs all three mutation jobs to succeed, so a skipped one fails it |
+| `mutation-stats` or `mutation` skipped rather than succeeded | `mutation-plan` did not succeed | Fix the plan failure |
 
 `--head`, `--output` and `--budget` override the comparison head, evidence directory and total seconds. The default budget is eighteen minutes, leaving eight minutes for setup, both browser install attempts and evidence upload in the twenty six minute job. Over budget files and failed runs are named and fail the gate. All outcomes, including survivors on untouched lines, are recorded in `report.json`; CI uploads the complete evidence directory on success or failure.
 
@@ -1913,10 +1919,12 @@ The release gate on dev grades every line changed since the last promoted revisi
 ### One gate
 
 1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
-2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
+2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. It counts the mutants of a file when it comes to it, so the files after that one are not counted. A changed function without mutants therefore refuses the gate that takes its file, and until then the file is named as left over. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
 3. Every file left over is named in each report as not mutated, `left for the next gate`.
 4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor keeps the mutation job red until a test or a clearance covers it.
 5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
+
+The plan also prints the seconds of each of its phases, one line each, such as `Mutation plan seconds, kept results: 6.1`.
 
 The mutation jobs stay red while a file is left, a survivor is uncleared, a shard is missing or a mutant has no settled result, and a file left over is never reported as passed. Kept rows stay out of the shard measurements. The plan and the merge each print one line:
 
@@ -1953,7 +1961,7 @@ The plan reads the five newest `mutation-kept` artifacts of completed Tests runs
 
 ### Size of one gate
 
-`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard; the slowest early job of run 51409572628 took 202 seconds. The statistics parts are full at 24 parts whose buckets hold `STATS_BUCKET_SECONDS` each.
+`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 90 percent (`GATE_SHARD_FILL`) of 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard. The slowest early job took 202 seconds in run 51409572628 and 351 in run [51849468445](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51849468445). That run kept 240 seconds for it and filled the rest, so the replan refused the whole batch and no file was graded; now 360 are kept. The statistics parts are full at 90 percent (`GATE_STATS_FILL`) of 12 parts whose buckets hold `STATS_BUCKET_SECONDS` each, so all parts run at once and the uneven rest of a split adds no thirteenth. Run [51835602302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51835602302) had room for 24 parts: its 23 parts ran in two waves for 19 minutes. A file that needs more alone is graded last and alone, on up to 24 parts.
 
 ### Troubleshooting
 

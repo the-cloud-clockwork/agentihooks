@@ -46,7 +46,7 @@ tar -xzf "$archive" -C "$pulled"
 printf 'pulled %s version %s\n' "$chart" "$version"
 
 node="$(bash "$(dirname "$0")/pull-kind-node.sh")"
-kind create cluster --name "$cluster" --image "$node" &
+bash "$(dirname "$0")/create-kind-cluster.sh" "$cluster" "$node" &
 cluster_setup=$!
 deadline=$((SECONDS + ${IMAGE_WAIT_SECONDS:-1200}))
 until docker pull -q "$image"; do

@@ -516,6 +516,7 @@ def test_quota_transfer_routes_to_best_account_and_preserves_profile(
             "reason": "quota",
             "launch": {"profile": "engineer", "harness": "claude", "model": "opus", "effort": "high", "account": "old"},
         },
+        **({"seat": "master-2@sw"} if lane == "master" else {}),
     }
     placed = rt.spawn(config, lane, "engineer@a1b2c3-0002", task)
     assert placed.harness == target
@@ -540,6 +541,7 @@ def test_a_fresh_quota_handoff_without_accounts_is_refused(tmp_path, monkeypatch
         "title": "Continue task",
         "handoff": "Saved Handoff v2",
         "handoff_envelope": {"reason": "quota", "launch": LAUNCH},
+        **({"seat": "master-2@sw"} if lane == "master" else {}),
     }
     config = SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0, code="a1b2c3")
     with pytest.raises(runtime.SpawnError, match="no accounts were observed") as caught:
@@ -578,6 +580,7 @@ def test_a_master_quota_transfer_to_codex_starts_its_saved_effort_inside_the_ran
     rt = runtime.HerdrRuntime(home=tmp_path, choose=lambda *_: ("claude", "priority"))
     rt._quota_accounts = [account("old", state="DRAIN"), account("best", "codex", five=10, week=20)]
     seen = []
+    monkeypatch.setattr(rt, "_master_account_spent", lambda: True)
     monkeypatch.setattr(runtime.plugins, "claude_only", lambda _: False)
     monkeypatch.setattr(
         rt,

@@ -32,7 +32,6 @@ def test_beat_advertises_every_stored_login_and_the_best_legacy_account(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon.master_claude_login, "signed_in", lambda: "login")
-    monkeypatch.setattr(daemon.master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(daemon.master_claude_login, "logins", lambda: {1: "login", 4: "spare"})
     monkeypatch.setattr(daemon.master_claude_login, "failed", lambda number: False)
     monkeypatch.setattr(daemon.master_claude_login, "preferred", lambda: {})
@@ -74,7 +73,6 @@ def test_best_legacy_login_follows_the_launch_ranking(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon.master_claude_login, "signed_in", lambda: "login")
-    monkeypatch.setattr(daemon.master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(daemon.master_claude_login, "logins", lambda: {4: "spare", 1: "login"})
     monkeypatch.setattr(daemon.master_claude_login, "failed", lambda number: number in failed)
     monkeypatch.setattr(daemon.master_claude_login, "preferred", lambda: preferred)
@@ -180,7 +178,6 @@ def test_heartbeat_reads_the_quota_reset_clock(redis: Any, monkeypatch: pytest.M
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon.master_claude_login, "signed_in", lambda: "login")
-    monkeypatch.setattr(daemon.master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(daemon.master_claude_login, "logins", lambda: {1: "login", 4: "spare"})
     monkeypatch.setattr(daemon.master_claude_login, "failed", lambda number: False)
     monkeypatch.setattr(daemon.master_claude_login, "preferred", lambda: {})

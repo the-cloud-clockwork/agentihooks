@@ -17,7 +17,6 @@ def isolated(tmp_path, monkeypatch):
     from scripts.routing import native_login
 
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
     monkeypatch.setattr(native_login, "check", lambda *_: {"loggedIn": True, "authMethod": "claude.ai"})
@@ -36,31 +35,6 @@ def rendered(tmp_path):
     (out / "settings.json").write_text("{}")
     (out / login.CONFIG).write_text("{}")
     return out
-
-
-@pytest.mark.parametrize("slug", ["rig", "doctor"])
-def test_the_login_reads_only_the_setting_and_the_front_door_seat(monkeypatch, slug):
-    assert login.enabled(slug, f"master@{slug}", "master", "claude") is True
-    assert login.enabled(slug, "", "master", "claude") is True
-    for seat, lane, harness in (
-        (f"master-2@{slug}", "master", "claude"),
-        (f"master-3@{slug}", "master", "claude"),
-        (f"eng-1@{slug}", "eng", "claude"),
-        ("", "eng", "claude"),
-        (f"master@{slug}", "master", "codex"),
-    ):
-        assert login.enabled(slug, seat, lane, harness) is False
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", False)
-    assert login.enabled(slug, f"master@{slug}", "master", "claude") is False
-
-
-def test_the_setting_defaults_off_and_reads_the_environment(monkeypatch):
-    from hooks import config
-
-    monkeypatch.delenv("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", raising=False)
-    assert config._env_bool("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "false") is False
-    monkeypatch.setenv("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "true")
-    assert config._env_bool("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "false") is True
 
 
 def _environ(rendered, slug):

@@ -71,8 +71,9 @@ def refresh_env(environ: MutableMapping[str, str]) -> str:
         )
     body = {"ledger_credential": credential, **pod_identity.own(environ)}
     grant = _post(url, server.REFRESH_PATH, body, "refresh", environ)
-    from scripts.hive import join
+    from scripts.hive import join, own_bus
 
+    grant = own_bus.kept(grant, saved, environ, saved)
     join.save(registry.home(environ), url, {**grant, "ledger_credential": credential}, saved)
     ledger_ca.place(registry.home(environ), grant.get("ledger_ca"), environ)
     environ["AGENTIHOOKS_HIVE_ID"] = grant["id"]
@@ -418,7 +419,7 @@ def _root_bus(args: argparse.Namespace) -> str:
 
 
 def _serve(args: argparse.Namespace) -> int:
-    from scripts.hive import bus_revocations
+    from scripts.hive import bus_revocations, own_bus
 
     if bool(args.tls_cert) != bool(args.tls_key):
         raise auth.HiveError("--tls-cert and --tls-key go together")
@@ -430,6 +431,9 @@ def _serve(args: argparse.Namespace) -> int:
     auth.settle_masters(redis, os.environ)
     if signer is not None:
         bus_revocations.issued(redis)
+    elif name := own_bus.withheld(os.environ):
+        told = "only an openbao: reference is sent, so joining hives get no store and no bus setting"
+        print(f"hive serve: {name} holds a login; {told}", file=sys.stderr)
     httpd = server.make_server(
         redis,
         args.host,

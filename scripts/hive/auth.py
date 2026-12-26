@@ -660,7 +660,7 @@ def write_env(home: Path | str, url: str, grant: dict) -> Path:
     creds = Path(home) / NATS_CREDS_FILE
     if grant.get("nats_credentials"):
         grant = {**grant, "bus_credentials": str(write_private(creds, grant["nats_credentials"]))}
-    elif (kept := kept_bus(home, grant["id"])) is not None:
+    elif not grant.get("bus_credentials") and (kept := kept_bus(home, grant["id"])) is not None:
         grant = {**grant, **kept}
     else:
         creds.unlink(missing_ok=True)
@@ -685,11 +685,11 @@ def kept_bus(home: Path | str, member_id: str) -> dict | None:
 
 
 def env_text(url: str, grant: dict) -> str:
-    bus = (
-        f"AGENTIHOOKS_BUS_CREDENTIALS={grant['bus_credentials']}\nAGENTIHOOKS_BUS_BIND=1\n"
-        if grant.get("bus_credentials")
-        else ""
-    )
+    bus = f"AGENTIHOOKS_BUS_CREDENTIALS={grant['bus_credentials']}\n" if grant.get("bus_credentials") else ""
+    if grant.get("bus_credentials") or grant.get("bus_bind"):
+        bus += "AGENTIHOOKS_BUS_BIND=1\n"
+    if grant.get("swarm_store"):
+        bus += f"AGENTIHOOKS_SWARM_STORE={grant['swarm_store']}\n"
     if grant.get("bus_url"):
         bus += f"AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={grant['bus_url']}\n"
     if grant.get("bus_scoped"):

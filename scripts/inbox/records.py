@@ -207,7 +207,11 @@ def parts_of(key: str) -> list[str]:
 
 
 class Records:
-    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None) -> None:
+    def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None, believed_s: float = 0.0) -> None:
+        """With believed_s, what the stream's leader says about its last sequence is believed that long, and within it
+        every read, of one key too, is a direct answer of a server that holds at least what this reader needs:
+        that sequence, the one a later answer named or the one of this reader's own write. A login that may not ask for
+        direct answers reads from the leader whatever believed_s says."""
         self._bus = bus
         self._run_call = run
         self.bucket = bucket
@@ -217,6 +221,8 @@ class Records:
         self._api = nkey.api_name(bus._config.credentials)
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
         self._consumers = self._api == nkey.DEFAULT_API
+        self._believed_s = believed_s if self._direct else 0.0
+        self._needed, self._asked_at = -1, -math.inf
 
     @property
     def _by_consumer(self) -> bool:
@@ -276,8 +282,8 @@ class Records:
     async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
         """The gate is asked for with every page, because an answer that holds nothing does not say how far its server
         is. What an answer had no room for is asked for again. A login that may not ask for such an answer reads key by
-        key, so not of one moment."""
-        if len(keys) <= 1 or not self._direct:
+        key, so not of one moment. One key is asked of the leader, unless the leader is believed for a while."""
+        if not self._direct or (len(keys) <= 1 and not self._believed_s):
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
@@ -315,8 +321,30 @@ class Records:
         return {name: last for name, last in found.items() if last is not None}
 
     async def _newest(self) -> int:
-        """The sequence of the last message the stream's leader stored."""
-        return (await nats_batch.newest(self._bus._js, self._stream))[0]
+        """The sequence of the last message the stream's leader stored, or what this reader needs of a server while the
+        leader is believed."""
+        asked = time.monotonic()
+        if asked - self._asked_at < self._believed_s:
+            return self._needed
+        newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
+        if not self._believed_s:
+            return newest
+        self._asked_at = asked
+        return self._seen(newest)
+
+    def _seen(self, sequence: int) -> int:
+        """What this reader needs of a server, raised to a sequence one held; a reader that does not believe the leader
+        needs nothing."""
+        if self._believed_s:
+            self._needed = max(self._needed, sequence)
+        return self._needed
+
+    def _wrote(self, answer: dict[str, Any]) -> None:
+        """A server must hold what this reader stored. An answer that names no sequence has the leader asked again."""
+        if sequence := int(answer.get("seq") or 0):
+            self._seen(sequence)
+        else:
+            self._asked_at = -math.inf
 
     async def _caught_up(
         self, subjects: list[str], leader: asyncio.Future[int], **start: int
@@ -325,7 +353,7 @@ class Records:
         answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
         Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
         once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
-        its whole read."""
+        its whole read. A reader that believes the leader needs the sequence the answer names from then on."""
         found = await self._together(subjects, **start)
         ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
@@ -334,6 +362,7 @@ class Records:
                 break
             await asyncio.sleep(LAG_S * 2**turn)
             found = await self._together(subjects, **start)
+        self._seen(found[1])
         return found
 
     async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
@@ -398,10 +427,11 @@ class Records:
     async def _since(self, wanted: str, after: int, revision: int) -> dict[str, nats_batch.Last] | None:
         if not self._direct:
             return None
+        least = max(revision, self._needed)
         needed: asyncio.Future[int] = asyncio.get_running_loop().create_future()
-        needed.set_result(revision)
+        needed.set_result(least)
         found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
-        return found if upto >= revision and not left else None
+        return found if upto >= least and not left else None
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
@@ -434,8 +464,10 @@ class Records:
         """The subject of a message stored now, behind every one the server was sent before it."""
         mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
         answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
-        if error := json.loads(answer.data).get("error"):
+        stored: dict[str, Any] = json.loads(answer.data)
+        if error := stored.get("error"):
             raise APIError.from_error(error)
+        self._wrote(stored)
         return mark
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
@@ -611,8 +643,11 @@ class Records:
                 await nc.publish(subject, data, headers=batch)
                 continue
             answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
-            if answer.data and (error := json.loads(answer.data).get("error")):
+            stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
+            if error := stored.get("error"):
                 raise APIError.from_error(error)
+            if number == len(messages):
+                self._wrote(stored)
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
@@ -630,6 +665,8 @@ class Records:
                 raise
 
     def _holds(self, step: Step, name: str) -> bool:
+        """The leader is asked again first: the answer that named how far the write went was lost."""
+        self._asked_at = -math.inf
         found: list[nats_batch.Last | None] = self._run(self._last_all([*step.writes]))[0]
         return any(last is not None and name in _steps(last) for last in found)
 

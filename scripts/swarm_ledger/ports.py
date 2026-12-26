@@ -5,6 +5,7 @@ from typing import Any, Protocol, runtime_checkable
 
 @runtime_checkable
 class Swarm(Protocol):
+    agent_reads: Any
     naming: Any
     store: Any
     commands: Any

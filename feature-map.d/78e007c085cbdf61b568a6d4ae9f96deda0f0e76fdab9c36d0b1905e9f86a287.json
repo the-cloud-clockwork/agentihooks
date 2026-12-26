@@ -1,0 +1,18 @@
+{
+  "id": "hooks-read-own-agent-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hooks-read-own-agent-row",
+  "behaviour": "The hook after a tool call, the live master look up before one and the stop check read the agent rows they need by name, never the whole agent list or the whole set of executions, so what they ask of the store does not grow with the agents of the swarm. The rows are the ones the list holds, and the holders of the master seats name the same live masters as the whole list, a seat above the count and a seat its registry does not hold yet included.",
+  "seam": "RedisStore.agents_named and masters.seat_holders",
+  "tests": [
+    "tests/swarm/test_hook_agent_reads.py::test_a_list_read_whole_is_seen_here",
+    "tests/swarm/test_hook_agent_reads.py::test_the_hook_after_a_tool_reads_only_its_own_row",
+    "tests/swarm/test_hook_agent_reads.py::test_the_live_master_look_up_before_a_tool_reads_only_the_master_rows",
+    "tests/swarm/test_hook_agent_reads.py::test_the_stop_check_reads_only_the_row_of_the_agent_that_stops",
+    "tests/swarm/test_hook_agent_reads.py::test_the_rows_read_by_name_are_the_rows_of_the_list",
+    "tests/swarm/test_hook_agent_reads.py::test_a_swarm_kept_in_one_document_has_it_read_once_for_all_the_names",
+    "tests/swarm/test_hook_agent_reads.py::test_the_rows_of_the_seat_holders_name_the_live_masters_the_whole_list_names",
+    "tests/swarm/test_hook_agent_rows_check.py::test_the_check_fails_once_a_hook_reads_the_whole_list",
+    "tests/swarm/test_hook_agent_rows_check.py::test_the_check_fails_once_the_hooks_find_no_row"
+  ]
+}

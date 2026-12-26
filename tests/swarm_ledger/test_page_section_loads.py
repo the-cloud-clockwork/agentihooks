@@ -49,6 +49,21 @@ HISTORY = [
         "reason": "finished",
     }
 ]
+HIVES = [
+    {
+        "id": "desk",
+        "name": "hive readable",
+        "live": True,
+        "ui": "no",
+        "ephemeral": "no",
+        "excluded": [],
+        "cap": 5,
+        "max_agents": 5,
+        "agents": 2,
+        "master": None,
+    }
+]
+QUOTA = {"rows": [{"account": "account readable", "agent": "claude", "sessions": 2, "cap": 4}]}
 READS = [*(f"sections/{name}" for name in (*LISTS, *OBJECTS)), *OPEN]
 SWARM_READS = [f"swarm/{name}" for name in SWARM]
 VISIBLE = {
@@ -83,6 +98,8 @@ def section_page(browser: Any) -> Iterator[tuple[Any, dict[str, Any]]]:
             return route.fulfill(status=503, json={"error": {"message": "Unreadable"}})
         if resource == "events":
             return route.fulfill(body="event: heartbeat\ndata: {}\n\n", content_type="text/event-stream")
+        if resource == "api/v1/hives":
+            return route.fulfill(json={"data": HIVES, "revision": "r"})
         if resource == "summary":
             return route.fulfill(json={"data": summary, "revision": "r"})
         if resource.startswith("sections/"):
@@ -366,6 +383,47 @@ def test_the_page_holds_its_section_reads_to_the_read_cap(section_page: tuple[An
     page.wait_for_selector('[data-read-error="notes"]', state="attached", timeout=15000)
     page.wait_for_function("() => window.heldReads.length === 0 && window.mostReads > 0", timeout=15000)
     assert page.evaluate("window.mostReads") == cap
+
+
+LEDGER_READS_NEVER_ANSWER = """(() => {
+  const original = window.fetch;
+  const ledger = /\\/ledgers\\/[^/]+\\/(sections\\/|(tasks|phases|followups|alerts|slices|freezes|plans|notifications)\\?)/;
+  window.fetch = (url, options) => (ledger.test(String(url)) ? new Promise(() => {}) : original(url, options));
+})()"""
+
+
+@pytest.mark.feature("swarm-tab-tables-asked-first")
+@pytest.mark.browser
+def test_the_swarm_tables_fill_while_no_ledger_section_has_answered(
+    section_page: tuple[Any, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page, state = section_page
+    monkeypatch.setitem(SWARM, "quota", QUOTA)
+    page.add_init_script(LEDGER_READS_NEVER_ANSWER)
+    page.goto(f"{PAGE_URL}#swarm")
+    for table, text in {
+        "swarm-quota": "account readable",
+        "swarm-hives": "hive readable",
+        "swarm-agents": "engineer readable",
+    }.items():
+        page.wait_for_function(
+            "([id, text]) => document.getElementById(id).textContent.includes(text)", arg=[table, text], timeout=15000
+        )
+    assert {name: state["calls"][name] for name in ("api/v1/hives", "swarm/quota", "swarm/agents")} == {
+        "api/v1/hives": 1,
+        "swarm/quota": 1,
+        "swarm/agents": 1,
+    }
+
+
+@pytest.mark.feature("swarm-tab-tables-asked-first")
+@pytest.mark.browser
+def test_a_page_opened_on_the_ledger_tab_never_asks_the_hives(section_page: tuple[Any, dict[str, Any]]) -> None:
+    page, state = section_page
+    page.goto(PAGE_URL)
+    readable_siblings(page)
+    page.wait_for_function(SWARM_SETTLED, timeout=15000)
+    assert state["calls"]["api/v1/hives"] == 0
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")

@@ -1,0 +1,11 @@
+{
+  "id": "mutation-plan-leaves-out-old-file-contents",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-mutation-start-late",
+  "behaviour": "On a dev gate the mutation planning job checks out without the file contents of older commits, and fetches them only when it runs tests itself, since a test workspace cannot fetch a missing one. The statistics parts leave them out too. Every other mutation job that runs tests keeps every content, and so does every other event.",
+  "seam": "The steps of the mutation-plan job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_mutation_checkout.py::test_only_the_plan_and_the_statistics_parts_leave_old_file_contents_out_and_only_on_a_dev_gate",
+    "tests/test_ci_mutation_checkout.py::test_a_plan_that_runs_tests_fetches_the_old_file_contents_their_workspace_cannot_fetch"
+  ]
+}

@@ -352,14 +352,12 @@ def _window(info: dict[str, Any], name: str) -> QuotaWindow:
 
 def _state(
     provider_status: str,
-    five_hour: QuotaWindow,
     seven_day: QuotaWindow,
     fable: QuotaWindow | None = None,
 ) -> tuple[str, float | None]:
     if provider_status == "rejected":
         return "BLOCKED", 0.0
-    reported = [five_hour] if five_hour.used is not None else []
-    windows = [*reported, seven_day, *([fable] if fable is not None else [])]
+    windows = [seven_day, *([fable] if fable is not None else [])]
     usages = [window.used for window in windows if window.used is not None]
     if len(usages) != len(windows):
         return "UNKNOWN", None
@@ -407,7 +405,7 @@ def parse_probe(account: str, output: str, elapsed_ms: int, include_fable: bool 
     seven_day = _window(rate_info, "seven_day")
     fable = _window(rate_info, "seven_day_overage_included")
     provider_status = str(rate_info.get("status") or "unknown")
-    state, margin = _state(provider_status, five_hour, seven_day, fable if include_fable else None)
+    state, margin = _state(provider_status, seven_day, fable if include_fable else None)
     context_used = None
     if usage:
         context_used = sum(
@@ -776,10 +774,10 @@ def rank_results(results: list[ProbeResult], include_fable: bool = False) -> lis
         results,
         key=lambda result: (
             result.margin is None,
+            refused(result),
             -_metric(result.margin),
             -_metric(result.fable.remaining) if include_fable else 0,
             -_metric(result.seven_day.remaining),
-            -_metric(result.five_hour.remaining),
             result.account,
         ),
     )
@@ -878,8 +876,8 @@ def select_credential(
     )
 
 
-def select_master_credential(environ: Mapping[str, str], **options: Any) -> RouteDecision:
-    """The master takes a free seat, else the open account with the most room even when lane agents fill its cap."""
+def _overflow_credential(environ: Mapping[str, str], **options: Any) -> RouteDecision:
+    """An operator launch takes a free seat, else the open account with the most room even when lane agents fill its cap."""
     try:
         return select_credential(environ, **options)
     except RoutingError as exc:
@@ -893,20 +891,7 @@ def select_master_credential(environ: Mapping[str, str], **options: Any) -> Rout
         if not open_results:
             raise
         best = rank_results([result for result in open_results if result.account not in reserve] or open_results, fable)
-        return RouteDecision(
-            credential_for_slug(discover_credentials(environ), best[0].account), best[0], "master overflow"
-        )
-
-
-def forced_credential(environ: Mapping[str, str], refused: RoutingError, exclude: Iterable[str]) -> RouteDecision:
-    """The account with the most room among the probes a master selection ``refused``, even under every quota floor,
-    for a forced master start; ``refused`` again when every probed account is excluded."""
-    excluded = set(exclude)
-    found = [result for result in refused.results if result.account not in excluded]
-    if not found:
-        raise refused
-    best = rank_results(found)[0]
-    return RouteDecision(credential_for_slug(discover_credentials(environ), best.account), best, "forced master")
+        return RouteDecision(credential_for_slug(discover_credentials(environ), best[0].account), best[0], "overflow")
 
 
 def select_launch_credential(
@@ -919,7 +904,7 @@ def select_launch_credential(
     cache_file: Path | None = None,
     now: float | None = None,
 ) -> RouteDecision:
-    """A swarm or hive slot launch keeps the session cap; an operator launch overflows like the master.
+    """A swarm or hive slot launch keeps the session cap; an operator launch overflows past it.
 
     Both also route over the operator's token block, as the shell of a reused herdr pane may never have loaded it;
     a block token replaces the caller's value of the same name, as operator_env.fill renews it for every launcher.
@@ -936,7 +921,7 @@ def select_launch_credential(
     if environ.get("AGENTIHOOKS_SWARM") or environ.get("AGENTIHOOKS_SLOT_HIVE"):
         return select_credential(environ, **options)
     try:
-        return select_master_credential(environ, **options)
+        return _overflow_credential(environ, **options)
     except RoutingError as exc:
         if not exc.results:
             raise

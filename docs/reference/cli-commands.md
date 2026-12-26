@@ -199,7 +199,7 @@ agentihooks broadcast [OPTIONS] MESSAGE
 |------|---------|-------------|
 | `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
 | `-t`, `--ttl` | per severity | Time-to-live: `5m`, `30m`, `1h`, `8h`, `24h` |
-| `--persistent` | per severity | Re-inject on every hook event until TTL expires |
+| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
 | `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
 | `--list` | | Show all active broadcasts |
 | `--clear [ID]` | | Clear all broadcasts, or a specific one by ID |
@@ -497,7 +497,7 @@ agenti                          # fewest live sessions among accounts below thei
 agenti --route work             # force AH_CC_TOKEN_work, ignore the cap
 agenti --model fable            # Fable models also weigh the separate Fable quota
 agenti --route api              # force the api side; fails when no api endpoint is configured
-agenti --route claude-ai        # a stored claude ai login; only a front door master falls back to a token
+agenti --route claude-ai        # a stored claude ai login, never a token
 agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatever quota it has left
 ```
 
@@ -953,26 +953,31 @@ reopens its conversation in the same pane.
   `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The pane comes back on its own account
   and profile; when that account is no longer configured, the router says so in
   the pane and starts nothing. A session the router sent to the API or to an
-  interactive login names no account:
-  `agentihooks claude --agentihooks-fallback-bare --resume <id>`.
+  interactive login names that login instead: `--route api` or
+  `--route interactive`. When the endpoint or the login is gone, the router says
+  so and starts nothing.
+- A Claude pane on a stored claude ai login (routes `master-login` and
+  `claude-ai`) comes back as a shell with one line that says why and names the
+  conversation. Those logins belong to the masters, and the hook cannot tell a
+  master there from any other pane.
 - herdr takes the command once it has detected the agent, about a second after
   the start, and answers `resume_not_accepted` before that. The report is offered
   again every half second, at most 20 times.
 - herdr takes a resume command from 0.9.2 on; the pinned release is 0.9.5. An
   older client answers `unknown option: --`, and an older server still running
   under a new client answers ok and keeps nothing. In both cases a pane outside a
-  swarm reports its session id instead, and herdr types its own
-  `claude --resume <id>` or `codex resume <id>` into the restored shell: the
-  conversation comes back on the default login. `agentihooks init` never restarts
+  swarm and off the stored claude ai logins reports its session id instead, and
+  herdr types its own `claude --resume <id>` or `codex resume <id>` into the
+  restored shell: the conversation comes back on the default login. `agentihooks init` never restarts
   a running herdr server; `herdr status server` shows the version it runs.
 - A pane whose launcher exported `AGENTIHOOKS_RESUME_LAUNCHER` (for example
   `smith claude ultra`, which sets up the gateway in the shell) reports that
   launcher with the resume arguments: `smith claude ultra --resume <id>` or
   `<launcher> resume <id>` for Codex. herdr types it into the restored shell, so
   the conversation comes back with the same login and model.
-- A pane on an API key, Bedrock or a single default login with no launcher
-  reports nothing, and herdr runs its own `claude --resume <id>` or
-  `codex resume <id>`.
+- A pane the router did not start, on an API key, Bedrock or a single default
+  login, with no launcher reports nothing, and herdr runs its own
+  `claude --resume <id>` or `codex resume <id>`.
 - A swarm agent (`AGENTIHOOKS_SWARM`) reports a placeholder,
   `echo agentihooks swarm <slug> reopens <agent>`, so herdr brings its pane back
   as a shell and never resumes it on the default login. The swarm's reboot
@@ -2028,7 +2033,12 @@ The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `
 Each copy has a folder of its own under `message-server/`, named after its UTC time.
 
 It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
-with `FAILED: <reason>` and exit 1. It never prints content, a key or a login.
+with `FAILED: <reason>` and exit 1. Before each step it names the step and its stream on standard error, so the last of
+those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
+all. It never prints content, a key or a login.
+
+Every message is one request to the live server, so the streams named must be small enough to read, restore and compare
+in the time the run has.
 
 ## `agentihooks lint-claude`
 

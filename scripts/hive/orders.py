@@ -636,19 +636,6 @@ class Consumer:
         if current is None or current.execution_id != agent.execution_id:
             raise SwarmError("start names a replaced execution")
 
-    def front_door_refusal(self, order: Start, agent: AgentRecord) -> str:
-        from scripts import master_claude_login
-        from scripts.swarm_v2 import front_door
-
-        if order.lane != MASTER or not front_door.holds(order.slug, agent.seat):
-            return ""
-        if (
-            order.route_kind != master_claude_login.ROUTE
-            and (registry.show(self.store.redis, self.hive) or {}).get("ui") == "yes"
-        ):
-            return ""
-        return master_claude_login.unusable()
-
     def slot_account(self, order: Start) -> str:
         """The hive's own advertised name for the order's account, which the agent launcher looks up."""
         key = placement.account_key(order.slot)
@@ -659,8 +646,6 @@ class Consumer:
         return order.slot
 
     def launch(self, order: Start, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
-        if refused := self.front_door_refusal(order, agent):
-            return Ack("failed", {}, refused)
         config = self.store.config(order.slug)
         chosen = {**config.lanes.get(order.lane, {}), "agent": order.harness, "role": order.profile}
         config = replace(config, repo=task.get(ORIGIN) or config.repo, lanes={**config.lanes, order.lane: chosen})

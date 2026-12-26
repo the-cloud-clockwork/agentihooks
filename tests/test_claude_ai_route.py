@@ -170,6 +170,55 @@ def test_a_login_that_fails_its_native_check_falls_to_the_next(rendered, monkeyp
     assert executed[0][2][claude_ai.STORE] == str(login.home(2))
 
 
+@pytest.mark.feature("master-login-current-slot")
+def test_a_failed_login_with_room_is_tried_before_a_spent_one_and_warns_of_nothing(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _slot(1, SECOND)
+    _slot(2, PREFERRED)
+    monkeypatch.setattr(
+        master_logins, "left", _left({"thecloudclockworkatgmail_com": 1.0, "nestor_coltatgmail_com": 90.0})
+    )
+    login.mark_failed(2)
+    named = {1: "thecloudclockworkatgmail_com", 2: "nestor_coltatgmail_com"}
+    assert login.in_order(named, time.time()) == [1, 2]
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 2)
+    assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_start_moved_off_a_spent_fable_week_says_so_in_its_route_report(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    checked: list[tuple[str, str, str]],
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+) -> None:
+    from scripts import claude_quota_balancer as quota
+
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
+    empty = quota.QuotaWindow()
+    spent = quota.ProbeResult(
+        "nestor_coltatgmail_com",
+        "allowed",
+        "NORMAL",
+        80,
+        empty,
+        empty,
+        quota.QuotaWindow(100, int(time.time()) + 3600),
+    )
+    monkeypatch.setattr(quota, "cached_observations", lambda **_: [(time.time(), spent)])
+    report = tmp_path / "route"
+    claude_ai.launch_claude("/opt/claude", ["--model", "fable"], _environ(rendered), str(report))
+    assert executed[0][1][-2:] == ["--model", "opus"]
+    assert "model_swap=fable to opus: Fable week exhausted; reset " in report.read_text()
+
+
 class _Stdout:
     def __init__(self):
         self.text, self.flushed = "", ""
@@ -776,21 +825,6 @@ def _front_door(rendered):
     return _environ(rendered, AGENTIHOOKS_PROFILE="master")
 
 
-def test_an_expired_front_door_login_falls_back_to_a_quota_token_route(rendered, monkeypatch, executed, capsys):
-    def expired(environ, cwd):
-        raise login.LoginRefused(native_login.EXPIRED)
-
-    tokens = []
-    monkeypatch.setattr(claude_ai, "_front", expired)
-    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append((args, kwargs)))
-    environ = _front_door(rendered)
-    args = ["--name", "master 1 · rig", "--remote-control", "master 1 · rig"]
-    claude_ai.launch_claude("/opt/claude", args, environ, "/run/route")
-    assert tokens == [(("/opt/claude", args, environ, "/run/route"), {"forced": False})]
-    assert executed == []
-    assert capsys.readouterr() == ("", f"[agenti] claude ai login refused: {native_login.EXPIRED}\n")
-
-
 def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
     rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
 ) -> None:
@@ -802,188 +836,66 @@ def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
     assert executed[0][1] == install._claude_command("/opt/claude", [*login.SETTINGS, "--name", "master 1 · rig"])
 
 
-def test_a_refused_login_outside_the_front_door_still_fails_the_route(rendered, monkeypatch):
-    from scripts.claude_quota_balancer import RoutingError
-
-    def expired(environ, cwd):
-        raise login.LoginRefused(native_login.EXPIRED)
-
-    monkeypatch.setattr(claude_ai, "prepare", expired)
-    monkeypatch.setattr(login, "launch_token", lambda *args: pytest.fail("token fallback outside the front door"))
-    with pytest.raises(RoutingError) as raised:
-        claude_ai.launch_claude("/opt/claude", ["--name", "master 2 · rig"], _front_door(rendered), "")
-    assert str(raised.value) == native_login.EXPIRED
-
-
-FORCED = "--agentihooks-forced"
-FLOOR_HELD = (
-    "every stored master claude ai login is held by a live master (nestor_coltatgmail_com reserved at 2% of the week "
-    "left): add one with agentihooks claude login --master"
-)
-
-
-def _at_the_master_floor(monkeypatch: pytest.MonkeyPatch) -> None:
-    _slot(1, PREFERRED)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
-
-
-DRAINED_HELD = (
-    "every stored master claude ai login is held by a live master (thecloudclockworkatgmail_com drained): "
-    "add one with agentihooks claude login --master"
-)
-
-
-def _drained(monkeypatch: pytest.MonkeyPatch) -> None:
-    _slot(1, SECOND)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
-
-
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_front_door_launch_at_the_master_floor_starts_on_the_token_fallback(
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
+@pytest.mark.parametrize(("title", "chosen"), [("master 1 · rig", "_front"), ("master 2 · rig", "prepare")])
+def test_a_refused_login_fails_the_route_with_its_reason(
     rendered: Path,
     monkeypatch: pytest.MonkeyPatch,
     executed: list[tuple[str, list[str], dict[str, str]]],
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    title: str,
+    chosen: str,
+    flags: list[str],
 ) -> None:
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer as router
+    from scripts.claude_quota_balancer import RoutingError
 
-    _at_the_master_floor(monkeypatch)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
-    picked: list[dict[str, object]] = []
-    closed = [
-        router.ProbeResult(account, "ok", "CLOSED", margin, router.QuotaWindow(), router.QuotaWindow(used))
-        for account, margin, used in (("spentatexample_com", 1.0, 99.0), ("workeratexample_com", 3.0, 97.0))
-    ]
+    def expired(environ: dict[str, str], cwd: Path) -> None:
+        raise login.LoginRefused(native_login.EXPIRED)
 
-    def master(environ: dict[str, str], **options: object) -> router.RouteDecision:
-        picked.append(options)
-        raise router.RoutingError("no Claude account has a free session under its quota band", closed)
-
-    monkeypatch.setattr(router, "select_master_credential", master)
-    report = tmp_path / "route"
-    environ = {
-        **_front_door(rendered),
-        "AH_CC_TOKEN_spentatexample_com": "spent",
-        "AH_CC_TOKEN_workeratexample_com": "routed",
-    }
-    claude_ai.launch_claude("/opt/claude", [FORCED, "--name", "master 1 · rig"], environ, str(report))
-    assert picked == [{"claude_bin": "/opt/claude", "sessions": {}, "exclude": (router.API_ACCOUNT,)}]
-    assert report.read_text().splitlines() == [
-        "status=routed",
-        "account=workeratexample_com",
-        "placement=fallback",
-        "remote_control=off",
-    ]
-    binary, argv, env = executed[0]
-    assert (binary, FORCED in argv, env["CLAUDE_CODE_OAUTH_TOKEN"]) == ("/opt/claude", False, "routed")
-    assert argv[-2:] == ["--name", "master 1 · rig"]
-    out, err = capsys.readouterr()
-    assert out == "[agenti] account=workeratexample_com route=token-fallback remote-control=off\n"
-    assert f"[agenti] claude ai login refused: {FLOOR_HELD}" in err.splitlines()
-
-
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_launch_hands_the_token_fallback_a_forced_start_without_the_flag(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
-) -> None:
-    _at_the_master_floor(monkeypatch)
-    tokens: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append((args, kwargs)))
-    environ = _front_door(rendered)
-    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig", FORCED], environ, "/run/route")
-    assert tokens == [(("/opt/claude", ["--name", "master 1 · rig"], environ, "/run/route"), {"forced": True})]
+    monkeypatch.setattr(claude_ai, chosen, expired)
+    environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
+    with pytest.raises(RoutingError) as raised:
+        claude_ai.launch_claude("/opt/claude", [*flags, "--name", title], environ, "")
+    assert str(raised.value) == native_login.EXPIRED
     assert executed == []
 
 
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_launch_outside_the_front_door_also_takes_the_token_fallback(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.feature("master-login-no-token")
+def test_the_flag_of_an_older_forced_start_never_reaches_claude(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, executed: list[tuple[str, list[str], dict[str, str]]]
 ) -> None:
-    def spent(environ: dict[str, str], cwd: Path) -> None:
-        raise login.LoginRefused("no usable claude ai login: spent")
-
-    tokens: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    monkeypatch.setattr(claude_ai, "prepare", spent)
-    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append((args, kwargs)))
     environ = _front_door(rendered)
-    claude_ai.launch_claude("/opt/claude", [FORCED, "--name", "master 2 · rig"], environ, "")
-    assert tokens == [(("/opt/claude", ["--name", "master 2 · rig"], environ, ""), {"forced": True})]
+    monkeypatch.setattr(claude_ai, "_front", lambda environ, cwd: (dict(environ), "nestor_coltatgmail_com", 1))
+    claude_ai.launch_claude("/opt/claude", ["--agentihooks-forced", "--name", "master 1 · rig"], environ, "")
+    assert executed[0][1][-2:] == ["--name", "master 1 · rig"]
+    assert "--agentihooks-forced" not in executed[0][1]
 
 
 @pytest.mark.feature("forced-master-start")
-def test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
+def test_a_front_door_launch_at_the_master_floor_fails_the_route(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str]
 ) -> None:
     from scripts.claude_quota_balancer import RoutingError
 
-    _at_the_master_floor(monkeypatch)
-    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: pytest.fail("token fallback unforced"))
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
     with pytest.raises(RoutingError) as raised:
-        claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], _front_door(rendered), "")
-    assert str(raised.value) == FLOOR_HELD
-
-
-@pytest.mark.feature("front-door-drained-token-fallback")
-def test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback(
-    rendered: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    executed: list[tuple[str, list[str], dict[str, str]]],
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer as router
-
-    _drained(monkeypatch)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
-
-    def master(environ: dict[str, str], **options: object) -> router.RouteDecision:
-        return router.RouteDecision(router.Credential("AH_CC_TOKEN_workeratexample_com", "routed"), None, "cache")
-
-    monkeypatch.setattr(router, "select_master_credential", master)
-    report = tmp_path / "route"
-    environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
-    claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], environ, str(report))
-    assert report.read_text().splitlines() == [
-        "status=routed",
-        "account=workeratexample_com",
-        "placement=fallback",
-        "remote_control=off",
-    ]
-    binary, argv, env = executed[0]
-    assert (binary, FORCED in argv, env["CLAUDE_CODE_OAUTH_TOKEN"]) == ("/opt/claude", False, "routed")
-    out, err = capsys.readouterr()
-    assert out == "[agenti] account=workeratexample_com route=token-fallback remote-control=off\n"
-    assert f"[agenti] claude ai login refused: {DRAINED_HELD}" in err.splitlines()
-
-
-@pytest.mark.feature("front-door-drained-token-fallback")
-def test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route(
-    rendered: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.claude_quota_balancer import RoutingError
-
-    def drained(environ: dict[str, str], cwd: Path) -> None:
-        raise login.LoginRefused(DRAINED_HELD)
-
-    monkeypatch.setattr(claude_ai, "prepare", drained)
-    monkeypatch.setattr(
-        login, "launch_token", lambda *args, **kwargs: pytest.fail("token fallback outside the front door")
+        claude_ai.launch_claude("/opt/claude", [*flags, "--name", "master 1 · rig"], _front_door(rendered), "")
+    assert str(raised.value) == (
+        "every stored master claude ai login is held by a live master (nestor_coltatgmail_com reserved at 2% of the "
+        "week left): add one with agentihooks claude login --master"
     )
-    with pytest.raises(RoutingError) as raised:
-        claude_ai.launch_claude("/opt/claude", ["--name", "master 2 · rig"], _front_door(rendered), "")
-    assert str(raised.value) == DRAINED_HELD
 
 
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
-def test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_for_the_token_fallback(
+def test_a_front_door_start_refuses_a_second_login_at_the_hooks_week_line(
     rendered: Path,
     monkeypatch: pytest.MonkeyPatch,
     executed: list[tuple[str, list[str], dict[str, str]]],
 ) -> None:
     from hooks import config as hooks_config
+    from scripts.claude_quota_balancer import RoutingError
 
     _slot(1, PREFERRED)
     _slot(2, SECOND)
@@ -992,11 +904,9 @@ def test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_
     monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
     monkeypatch.setattr(native_login, "check", lambda *_args, **_kwargs: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", lambda *_: False)
-    tokens: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    monkeypatch.setattr(login, "launch_token", lambda *args, **kwargs: tokens.append((args, kwargs)))
     environ = {**_front_door(rendered), "AH_CC_TOKEN_workeratexample_com": "routed"}
-    claude_ai.launch_claude("/opt/claude", [FORCED, "--name", "master 1 · rig"], environ, "")
-    assert tokens == [(("/opt/claude", ["--name", "master 1 · rig"], environ, ""), {"forced": True})]
+    with pytest.raises(RoutingError, match="thecloudclockworkatgmail_com drained"):
+        claude_ai.launch_claude("/opt/claude", ["--name", "master 1 · rig"], environ, "")
     assert executed == []
 
 

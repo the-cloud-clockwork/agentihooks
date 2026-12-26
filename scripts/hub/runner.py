@@ -23,6 +23,7 @@ from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
+from scripts.hub.split_loops import SplitLoops
 from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
@@ -105,6 +106,7 @@ class HubRunner:
             for r in self._reactors
             if r.singleton
         }
+        self._split = SplitLoops(leases, self._leases, holder, lease_ttl_ms, clock)
         self._turns = {name: threading.Lock() for name in self._leases}
         self._holding: set[str] = set()
         self._lock = threading.Lock()
@@ -269,6 +271,7 @@ class HubRunner:
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
                     self._holding.add(name)
+                    self._split.took(name, self._leases[name].handed)
                 else:
                     self._holding.discard(name)
             return held
@@ -304,9 +307,39 @@ class HubRunner:
             print(f"hub: reactor {name} lease release failed", file=sys.stderr)
             traceback.print_exc()
 
+    def look(self, free: bool) -> None:
+        """Look whether the loops are split between this hub and another; FREE tells whether another hub is free."""
+        with self._lock:
+            own = frozenset(self._holding)
+        self._split.look(own, free)
+
+    def _gives(self, name: str) -> bool:
+        """Give the lease to the hub with the other loops when a split is ready to end. Only the loop of that reactor
+        asks, before its round, so no handler is at work; the turn keeps a renewal from taking it back."""
+        if not self._split.due(name):
+            return False
+        try:
+            with self._turns[name]:
+                home = self._split.home(name)
+                if not home:
+                    return False
+                if not self._leases[name].release():
+                    print(f"hub: the lease of reactor {name} is not given", file=sys.stderr)
+                    return False
+                with self._lock:
+                    self._holding.discard(name)
+        except Exception:
+            print(f"hub: the lease of reactor {name} is not given", file=sys.stderr)
+            traceback.print_exc()
+            return False
+        self._split.gave(name, home)
+        return True
+
     def _pass(self, reactor: Reactor, batch: int, timeout_ms: int) -> list[str]:
         singleton = reactor.name in self._leases
         guard = functools.partial(self._hold, reactor.name) if singleton else lambda: True
+        if singleton and (self._split.awaits(reactor.name) or self._gives(reactor.name)):
+            return ["standby"]
         if not guard():
             return ["standby"]
         outcomes = []
@@ -428,6 +461,11 @@ def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
         free.settle(hub.at_work)
     except Exception:
         print("hub: the free hub is not known", file=sys.stderr)
+        traceback.print_exc()
+    try:
+        hub.look(free.known)
+    except Exception:
+        print("hub: the leases of the other hub are not read", file=sys.stderr)
         traceback.print_exc()
 
 

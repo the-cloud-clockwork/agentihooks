@@ -10,10 +10,11 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from hooks.context import profile_chain
 from scripts.hive import join_report
-from scripts.swarm import hash_pages, live_binding, naming
+from scripts.swarm import agent_reads, hash_pages, live_binding, naming
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import AgentRecord, RedisStore
 
@@ -244,8 +245,12 @@ def report(store: RedisStore, slug: str, task: str) -> dict:
     return json.loads(raw) if raw else {}
 
 
-def reports(store: RedisStore, slug: str) -> list[dict]:
-    return [json.loads(raw) for raw in hash_pages.fields(store.redis, store.key(slug, "launch-check-reports")).values()]
+def reports(store: RedisStore, slug: str) -> list[dict[str, Any]]:
+    def read() -> list[dict[str, Any]]:
+        held = hash_pages.fields(store.redis, store.key(slug, "launch-check-reports"))
+        return [json.loads(raw) for raw in held.values()]
+
+    return agent_reads.shared(store.redis, slug, read, "launch-check-reports")
 
 
 def judged(store: RedisStore, slug: str) -> set[str]:
@@ -274,10 +279,7 @@ def told(found: dict, outcome: str) -> str:
 
 def findings(store: RedisStore, slug: str) -> list[Finding]:
     groups: dict[str, dict] = {}
-    reports = [
-        json.loads(raw) for raw in hash_pages.fields(store.redis, store.key(slug, "launch-check-reports")).values()
-    ]
-    for found in sorted(reports, key=lambda report: report["at"], reverse=True):
+    for found in sorted(reports(store, slug), key=lambda report: report["at"], reverse=True):
         for field, values in found["misses"].items():
             if field in REPORT_ONLY:
                 continue

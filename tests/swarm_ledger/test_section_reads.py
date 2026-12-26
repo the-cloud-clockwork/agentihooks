@@ -7,10 +7,23 @@ import pytest
 from scripts.swarm import commands
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_ledger.api import resources, routes, summary
+from scripts.swarm_ledger.repository import refresh
 from tests.swarm_ledger.test_api_v1 import SLUG, authority_live, live, request, stored
 from tests.swarm_ledger.test_summary_read import document
 
 __all__ = ["authority_live", "live", "commands", "routes"]
+
+
+@pytest.fixture(autouse=True)
+def every_part_read_afresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stored ledgers here are stand-ins with no change log, so each new generation reads every part again."""
+
+    def touched_parts(slug: str, since: int) -> tuple[int, set[str] | None]:
+        found = ledger_server.stored_ledgers().generation(slug)
+        return found, set() if found == since else None
+
+    monkeypatch.setattr(ledger_server.repository, "touched_parts", touched_parts, raising=False)
+    monkeypatch.setattr(refresh, "HELD", {})
 
 
 @pytest.mark.feature("ledger-section-reads")

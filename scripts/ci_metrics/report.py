@@ -48,6 +48,16 @@ LEAD = metrics_outbox.Table(
         ("runs", "Int64"),
     ),
 )
+LANDED = metrics_outbox.Table(
+    "ci_landed",
+    (
+        ("branch", "String"),
+        ("sha", "String"),
+        ("landed_ms", "Int64"),
+        ("pull_request", "Int64"),
+        ("author", "String"),
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -271,6 +281,25 @@ def lead_row(repo: str, item: Lead) -> dict[str, Any]:
         "minutes": item.minutes,
         "heads": item.heads,
         "runs": item.runs,
+    }
+
+
+def landed_row(repo: str, branch: str, sha: str, landed: datetime, pull_request: int, author: str) -> dict[str, Any]:
+    """One ci_landed row for a commit on a repository's integration branch."""
+    landed_ms = round(landed.timestamp() * 1000)
+    return {
+        "event_id": f"ci-landed:{repo}:{sha}",
+        "ledger": repo,
+        "ts_ms": landed_ms,
+        "plan": "",
+        "phase": "",
+        "slice": "",
+        "task": "",
+        "branch": branch,
+        "sha": sha,
+        "landed_ms": landed_ms,
+        "pull_request": pull_request,
+        "author": author,
     }
 
 

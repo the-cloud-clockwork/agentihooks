@@ -1,6 +1,6 @@
 {
   "gate": "semgrep/charts/api-rollouts-keep-one-pod-serving-without-surge-capacity",
-  "reason": "The API rollout default requests surge capacity: its parsed Deployment must have numeric zero surge",
+  "reason": "test_api_default_runs_two_pods_and_keeps_one_serving_through_a_rollout_and_a_drain: the API rollout default asks for surge capacity",
   "edits": [
     {
       "path": "deploy/helm/agentihooks-swarm/values.yaml",

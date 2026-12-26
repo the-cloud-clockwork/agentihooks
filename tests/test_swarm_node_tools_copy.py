@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -144,6 +145,18 @@ def test_every_locked_tool_is_named_by_the_copy_and_read_from_its_repository() -
     assert named == {tool["sha256"] for tool in resolved}
     assert f"copy_repository={REPOSITORY}\n" in (INPUTS / "base-copy.sh").read_text()
     assert f"--copies {REPOSITORY}\n" in (INPUTS / "Dockerfile").read_text()
+
+
+@pytest.mark.feature("controller-herdr-registry-copy")
+def test_the_controller_image_reads_herdr_from_the_registry_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    (line,) = [line for line in (ROOT / "Dockerfile").read_text().splitlines() if "install --tool herdr" in line]
+    arguments = shlex.split(line.replace("$TARGETARCH", "amd64"))[2:]
+    installed: list[dict] = []
+    monkeypatch.setattr(worker_image, "install_tools", lambda lock, *_: installed.append(lock["tools"]))
+    monkeypatch.setattr(sys, "argv", [*arguments, "--lock", str(INPUTS / "versions.lock")])
+    worker_image.main()
+    artifact = json.loads((INPUTS / "herdr.json").read_text())["artifact"]
+    assert installed == [{"herdr": {**artifact, "copy": REPOSITORY}}]
 
 
 @pytest.mark.feature("worker-tools-registry-copy")

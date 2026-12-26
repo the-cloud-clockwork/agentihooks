@@ -17,6 +17,9 @@
     "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_balancer_cap_and_an_open_launch",
     "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_swarm_capacity_row_open",
     "tests/test_week_only_caps.py::test_a_spent_five_hour_window_routes_on_the_week_and_does_not_drain",
-    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_swarm_v2_cap_and_kubernetes_approval"
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_swarm_v2_cap_and_kubernetes_approval",
+    "tests/test_week_only_caps.py::test_the_registered_check_passes_on_the_installed_rule",
+    "tests/test_week_only_caps.py::test_the_check_fails_once_a_five_hour_gate_returns",
+    "tests/test_week_only_caps.py::test_the_check_fails_once_a_spent_week_no_longer_closes_or_drains"
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "id": "size-measure-pool-holds-four",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-push-stop-overrun-first-run",
+  "behaviour": "The size measurement parses files in a pool of at most four processes, however many cores the host shows. Its default was one process per visible core, 32 on a runner allowed four, which starved the tests beside it: the push stop overrun test spent over 3.5 seconds before its gate could start and failed its first run. The number is fixed in the file because the push check runs that file alone, without the package that reads the core quota.",
+  "seam": "scripts.size_limits.measure",
+  "tests": [
+    "tests/test_size_limits.py::test_the_measure_pool_holds_four_processes",
+    "tests/test_size_limits.py::test_the_fresh_check_of_the_scan_fails_once_its_pool_has_no_size"
+  ]
+}

@@ -35,6 +35,7 @@ def pool(label):
 MOVED = {
     (EXECUTOR_FILE, "admission"): LIGHT,
     ("pages.yml", "build"): STANDARD,
+    ("pages.yml", "deploy"): LIGHT,
     ("publish-pypi.yml", "verify"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
@@ -51,6 +52,7 @@ MOVED = {
     ("swarm-dev-images.yml", "batch"): LIGHT,
     ("test.yml", "promotion-ready"): LIGHT,
     ("proofs.yml", "lab-plants"): LIGHT,
+    ("proofs.yml", "lab-plants-plan"): LIGHT,
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
@@ -69,6 +71,7 @@ MOVED = {
     ("codex-cache.yml", "seed"): STANDARD,
     ("coverage-stability.yml", "compare"): BATCH,
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
+    ("release-equivalence.yml", "compare"): QUEUED,
     ("tick-equivalence.yml", "tick-equivalence"): BATCH,
     ("helm-kind.yml", "kind"): QUEUED,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
@@ -87,6 +90,8 @@ MOVED = {
     ("proofs.yml", "tests-leg"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
+    ("proofs.yml", "branch-dead-code"): LIGHT,
+    ("proofs.yml", "branch-own-rules"): LIGHT,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): QUEUED,
@@ -151,7 +156,6 @@ MOVED = {
     ("test.yml", "sonar-after-unit"): QUEUED,
     ("test.yml", "dep-manifest"): QUEUED,
     ("test.yml", "split"): QUEUED,
-    ("test.yml", "launch-hotfix"): LIGHT,
     ("test.yml", "stage-budget"): LIGHT,
     ("test.yml", "test-count"): QUEUED,
     ("test.yml", "test-summary"): LIGHT,
@@ -174,13 +178,12 @@ MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
 MOVED[("runner-reachability.yml", "batch")] = BATCH
 
-# These exchange a GitHub OIDC token, which the Anton runners have timed out fetching.
 if (WORKFLOWS / "hive-join.yml").exists():
     MOVED[("hive-join.yml", "smoke")] = QUEUED
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = QUEUED
 
-OIDC = {("pages.yml", "deploy"), ("publish-pypi.yml", "publish")}
+OIDC = {("publish-pypi.yml", "publish")}
 
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
@@ -387,7 +390,7 @@ def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
 @pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"])
 def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
     pushed = event("push", ref="refs/heads/dev")
-    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow and (name, job) not in OIDC}
+    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}
     assert jobs
     assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == {
         job: MOVED[(workflow, job)] for job in jobs

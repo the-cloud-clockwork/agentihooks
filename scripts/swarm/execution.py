@@ -63,6 +63,15 @@ def _record(row: dict) -> AgentRecord:
     return AgentRecord(**row)
 
 
+def _listed(row: dict[str, Any], head: dict[str, Any] | None, desired: str | None) -> AgentRecord:
+    """An agent's row of the list with what its newest execution holds in place of it."""
+    if head is not None:
+        row = {key: value for key, value in row.items() if key not in LAUNCH_DETAILS}
+        row.update({field: head[field] for field in (*EXECUTION_FIELDS, *LAUNCH_DETAILS) if field in head})
+    row["desired_route_kind"] = desired or (head or {}).get("desired_route_kind", "")
+    return _record(row)
+
+
 def records_of(doc: dict) -> list[AgentRecord]:
     rows = {}
     for section in ("executions", "archive"):
@@ -217,20 +226,22 @@ class ExecutionRegistry:
         rows = fencing.read_executions(self.store, slug)
         attempts = [row for row in rows.values() if row["name"] in projections]
         heads = latest(attempts, "name")
-        result = []
-        for name, row in sorted(projections.items()):
-            if name in heads:
-                row = {key: value for key, value in row.items() if key not in LAUNCH_DETAILS}
-                row.update(
-                    {
-                        field: heads[name][field]
-                        for field in (*EXECUTION_FIELDS, *LAUNCH_DETAILS)
-                        if field in heads[name]
-                    }
-                )
-            row["desired_route_kind"] = desired.get(name) or heads.get(name, {}).get("desired_route_kind", "")
-            result.append(_record(row))
-        return result
+        return [_listed(row, heads.get(name), desired.get(name)) for name, row in sorted(projections.items())]
+
+    def agents_named(self, slug: str, names: Iterable[str]) -> list[AgentRecord]:
+        """The rows ``agents`` lists for names, each read by its name and never the whole list."""
+        wanted = sorted({*names} - {""})
+        if not wanted:
+            return []
+        redis: Any = self.store.redis
+        with redis.pipeline(transaction=False) as pipe:
+            pipe.hmget(self.store.key(slug, "agents"), wanted)
+            pipe.hmget(self.store.key(slug, "desired-routes"), wanted)
+            rows, routes = pipe.execute()
+        projections = {name: json.loads(raw) for name, raw in zip(wanted, rows, strict=True) if raw}
+        desired = dict(zip(wanted, routes, strict=True))
+        heads = fencing.head_rows(self.store, slug, fencing.BY_NAME, projections)
+        return [_listed(row, heads.get(name), desired[name]) for name, row in projections.items()]
 
     def current_task(self, slug: str, name: str, seat: str = "") -> str | None:
         """The task of the agent as its own row holds it now, None once it finished, ended, left or changed seat."""

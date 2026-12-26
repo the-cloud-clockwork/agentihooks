@@ -742,9 +742,9 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
     assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) == 90.0
 
 
-def test_tests_keep_dev_pull_request_and_integration_triggers():
+def test_tests_keep_the_queue_trigger_and_start_on_no_pull_request_or_push() -> None:
     triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
-    assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
+    assert "pull_request" not in triggers
     assert "push" not in triggers
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
 
@@ -978,7 +978,9 @@ def test_equivalence_runs_only_on_ledger_pull_requests_without_a_body_marker():
 def test_mutation_gate_plants_itself_whenever_its_code_changes():
     steps = _workflow()["jobs"]["lint-actions"]["steps"]
     [changed] = [step for step in steps if step.get("id") == "self-plant"]
-    assert changed["if"] == "${{ !cancelled() && github.event_name == 'pull_request' }}"
+    assert changed["if"] == (
+        "${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}"
+    )
     listed = changed["run"].split("for path in ", 1)[1].split("; do", 1)[0].replace("\\\n", " ").split()
     assert {"scripts/ci_mutation", "tests/mutation_self_plant", "hooks/context/conditions.py", "pyproject.toml"} <= set(
         listed
@@ -990,6 +992,7 @@ def test_mutation_gate_plants_itself_whenever_its_code_changes():
     assert 'exit "$failed"' in grade["run"]
     later = steps[steps.index(changed) + 1 : steps.index(grade) + 1]
     assert all("steps.self-plant.outputs.changed == 'true'" in step["if"] for step in later)
+    assert all(re.search(r"\btimeout \d+ (uv|python) ", step["run"]) for step in later)
     names = [step.get("name") for step in steps]
     assert names.index("Check out the protected grader") < names.index(changed["name"])
 
@@ -1345,8 +1348,8 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
     assert {
-        *("unit", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
-        *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions"),
+        *("unit", "mutation-plan", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
+        *("mutation-stats", "coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
     } <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
@@ -2358,6 +2361,8 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     assert checkout["with"] == {
         "fetch-depth": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
         " && 2147483647 || 0 }}",
+        "filter": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && 'blob:none' || '' }}",
         "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
     assert mutation["strategy"] == {
@@ -2426,13 +2431,18 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         )
         and step.get("with", {}).get("path") != ".mutation-stats-cache"
         and step.get("name") != "Restore latest dev durations"
+        and "actions/checkout@" not in step.get("uses", "")
     ]
     stats_steps = [
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
-        and step.get("name") != "Restore latest dev durations"
+        and step.get("name") not in ("Restore latest dev durations", "Fetch the old list a test reads")
+        and "actions/checkout@" not in step.get("uses", "")
     ]
+    checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]
+    assert len(checkouts) == 3
+    assert len({(step["with"]["ref"], step["with"]["fetch-depth"]) for step in checkouts}) == 1
     assert stats_steps[: len(setup)] == setup
     collect = stats_steps[len(setup)]
     cache_steps = [step for step in stats["steps"] if step.get("with", {}).get("path") == ".mutation-stats-cache"]
@@ -2477,7 +2487,7 @@ def test_a_one_part_one_shard_plan_mutates_inside_the_statistics_job():
         "(needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]')"
         in mutation["if"]
     )
-    assert jobs["gate-required"]["steps"][0]["env"]["INLINE"] == "${{ " + single + " }}"
+    assert "INLINE" not in jobs["gate-required"]["steps"][-1]["env"]
     names = [step.get("name") for step in stats["steps"]]
     mutate = stats["steps"][names.index("Mutate the only shard in the statistics job")]
     assert mutate["id"] == "mutate"
@@ -2725,14 +2735,18 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
         "needs.mutation-replan.result == 'success'",
         "steps.stats-arrival.outputs.missing != ''",
     )
+    first = stats["steps"][0]
+    assert first["id"] == "checkout" and "if" not in first and skipped in stats["if"]
     for job in (stats, mutation):
-        guarded = {step.get("id") for step in job["steps"] if step["if"] == skipped or step["if"] in unguarded}
+        steps = [step for step in job["steps"] if step is not first]
+        guarded = {step.get("id") for step in steps if step["if"] == skipped or step["if"] in unguarded}
+        guarded.add("checkout")
         assert all(
             step["if"] == skipped
             or step["if"] in unguarded
             or (retry := re.fullmatch(r"steps\.(.+)\.outcome == 'failure'", step["if"])) is not None
             and retry[1] in guarded
-            for step in job["steps"]
+            for step in steps
         )
     steps = {step.get("name"): step for step in mutation["steps"]}
     assert steps["Mutate changed Python files"]["if"] == f"github.event_name == 'pull_request' && {skipped}"

@@ -11,6 +11,7 @@
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_while_a_producer_is_no_gate_need",
     "tests/test_gate_protected_baseline_cancel.py::test_the_cancel_job_stays_refused_without_its_own_declaration",
     "tests/test_gate_protected_baseline_cancel.py::test_the_admission_reads_only_the_cancel_job_needs_never_its_body",
-    "tests/test_gate_protected_baseline_cancel.py::test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head"
+    "tests/test_gate_protected_baseline_cancel.py::test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head",
+    "tests/test_gate_protected_baseline_cancel.py::test_a_gate_without_the_mutation_jobs_admits_no_cancel_job"
   ]
 }

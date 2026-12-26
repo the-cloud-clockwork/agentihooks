@@ -2,7 +2,7 @@
   "id": "record-list-copies",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A process keeps each split list, hash and sorted set it read whole from the NATS records, up to 32 MB of them, and a later read of it asks only for its head record while the head keeps the revision it was read at. A hash that changed is read whole. Of a sorted set that changed only the parts written since are asked for, in one answer of a server that holds its head; when their members and the kept ones are not as many as the head counts, or no server can tell, it is read whole. Of a list that changed only the elements added or rewritten since are read, as its head names them; one whose element names were used again, or that an older release changed, is read whole, a read of its end alone keeps nothing, a read under WATCH uses no copy, and the copy used longest ago goes first. When one list of a read changes while the others are read, only that one is read again.",
+  "behaviour": "A process keeps each split list, hash and sorted set it read whole from the NATS records, up to 32 MB of them, and a later read of it asks only for its head record while the head keeps the revision it was read at. Of a hash or sorted set that changed only the parts written since are asked for, in one answer of a server that holds its head, so a service that holds the agent list is sent the changed rows; when their members and the kept ones are not as many as the head counts, or no server can tell, as for a hash of more than 1,024 names, it is read whole once. A lost connection drops every copy. Of a list that changed only the elements added or rewritten since are read, as its head names them; one whose element names were used again, or that an older release changed, is read whole, a read of its end alone keeps nothing, a read under WATCH uses no copy, and the copy used longest ago goes first. When one list of a read changes while the others are read, only that one is read again.",
   "seam": "scripts.inbox.record_store.RecordStore.read",
   "tests": [
     "tests/inbox/test_record_copies.py::test_a_list_read_whole_is_read_again_by_its_head_alone",
@@ -12,6 +12,10 @@
     "tests/inbox/test_record_copies.py::test_a_list_an_older_release_changed_is_read_whole",
     "tests/inbox/test_record_copies.py::test_a_read_that_saw_an_older_head_gets_nothing_of_a_newer_copy",
     "tests/inbox/test_record_copies.py::test_a_hash_read_whole_is_read_again_by_its_head_alone_until_it_changes",
+    "tests/inbox/test_record_copies.py::test_a_dropped_field_whose_mark_ended_makes_the_hash_be_read_whole_once",
+    "tests/inbox/test_record_copies.py::test_a_changed_hash_is_read_whole_once_when_no_server_tells_what_changed",
+    "tests/inbox/test_record_copies.py::test_the_names_of_a_held_hash_are_read_by_its_head_alone",
+    "tests/inbox/test_record_copies.py::test_a_long_field_that_grows_shrinks_and_goes_is_followed",
     "tests/inbox/test_record_copies.py::test_the_end_of_a_list_is_no_copy_of_it",
     "tests/inbox/test_record_copies.py::test_a_read_under_watch_uses_no_copy",
     "tests/inbox/test_record_copies.py::test_a_list_that_changes_during_a_read_is_the_only_one_read_again",
@@ -22,6 +26,11 @@
     "tests/inbox/test_record_copies.py::test_a_sorted_set_is_read_whole_when_no_server_tells_what_changed",
     "tests/inbox/test_record_copies.py::test_a_store_that_forgets_its_copies_reads_everything_again",
     "tests/inbox/test_record_copies.py::test_a_read_under_way_while_the_copies_are_forgotten_leaves_none_behind",
-    "tests/inbox/test_records_nats.py::test_only_the_records_written_since_are_sent_and_the_dropped_ones_named"
+    "tests/inbox/test_records_nats.py::test_only_the_records_written_since_are_sent_and_the_dropped_ones_named",
+    "tests/inbox/test_record_client.py::test_a_held_hash_is_read_whole_once_after_a_lost_connection",
+    "tests/inbox/test_record_client.py::test_a_connection_lost_while_the_changes_are_read_follows_no_copy",
+    "tests/inbox/test_record_client.py::test_a_connection_lost_while_the_head_is_read_lends_no_copy",
+    "tests/inbox/test_agent_changes_nats.py::test_a_service_is_sent_one_row_after_one_agent_changed",
+    "tests/swarm/test_agent_changes_check.py::test_the_agent_list_check_fails_once_one_change_reads_everything_or_a_lost_connection_reads_little"
   ]
 }

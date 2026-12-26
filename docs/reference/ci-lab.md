@@ -1779,7 +1779,9 @@ check's sender is the actor the trust list judges. The check's `details_url` nam
 `scripts.ci_lab.gate_runs` reads from GitHub. When GitHub does not answer, the scheduler prints
 `lab check <id> waits` and reads the event again at its next delivery; when it refuses the read, the event
 is terminated and the gate gets no lab grade. An event recorded without a link to
-its run is graded on the check's own head; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
+its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
+a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler
+reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
 the dev revision `main` names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
@@ -1790,7 +1792,7 @@ git or the App token cannot answer the read of that base, the gate waits with an
 start reads it again, under the limit of [unanswered fetches](#test-units), whose tenth in a row
 refuses the gate with that same line as its reason.
 The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
-only when its summary names the gate run's base, so the shadow grade of the same push never stands in
+only when its summary names the gate run's base, and read it on the commit the run's title names, so the shadow grade of the same push never stands in
 for it.
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
@@ -2689,8 +2691,14 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
-   `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
-   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
+   `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
+   negative mark (`Queue.enqueue`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
+   its sequence number, so it leases before the Semgrep and other units earlier branches still wait
+   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
+   `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
+   reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
+   order. The mutation units of a hotfix or pull request grade enter the pull request class
+   with the mark `queue.LAG` in the atomic enqueue (`Queue.enqueue`), so they lease after every
    unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
    the mark. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
@@ -2706,7 +2714,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   that was not reaped, except a release gate's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
    number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
@@ -3042,6 +3050,16 @@ steps the lab leaves to GitHub's own run: those of `static_gate_exclusions.json`
 step stays, even emptied, is graded and fails on the missing file. A removed step that runs no such script stays
 graded, and every other pull request or hotfix grade runs each step of its base. A gate head whose workflow files
 do not have the shape GitHub reads cannot be expanded and gets a failed check.
+
+The same two grades also run each step the graded commit adds, or writes with another command, env, condition,
+earlier step or matrix value (`scripts.ci_lab.head_steps`), beside every step of the base, so a commit adds to its
+grading and never loosens it. Such a unit is named `<job>/<step>@head`, its worker reads the step from the graded
+commit's tree, its key covers that whole tree, and the check text names it. A step of the commit that reads a secret
+or a context name the lab has not, whose condition or whose earlier step's condition reads the event name or the
+dispatched head, or that the catalog of the base or of the commit excludes, is not run: a gate run is dispatched and
+the lab reads it as a pull request, so such a condition could skip here a step GitHub runs. It is named as left to
+GitHub's own run. In a group the lab decides GitHub skips that run, so there the unit
+stays, the worker refuses it and the group ends without a verdict, which `lab-verdict` reads as a failure.
 
 Before it expands such a grade, the scheduler resolves the merge through `scripts.ci_lab.merges`: one GitHub
 read of the pull request and a git read of the merge's parents, run off the scheduler pass and bound in time,
@@ -3625,7 +3643,7 @@ The manifest comes from `scheduler.StoredManifests`: the packed manifest at
 the first parent chain of the head's base that has one. Runners cannot reach the lab store, so the
 lab pulls each manifest itself: a commit among the newest `MANIFEST_DEPTH` (10) of that chain with
 none stored goes through `manifests.fetch`, which finds the commit's gate run of the Tests
-workflow, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
+workflow, one that started on the commit or else one of the hundred newest gate runs whose title names it, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
@@ -4309,10 +4327,12 @@ publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 `python -m scripts.ci_lab_verdict current <grader root> <repo> <head> <app>` reads those checks once
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
-graded against another base publishes `failure`. `Gate — Required` does not call it yet: a gate run
-grades the workflow with the protected grader of the last promoted revision, so the announced
-`scripts/gate_protected.py` that admits the call lands after a promotion carries its announcement,
-and the workflow steps land after a promotion carries that grader.
+graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
+the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
+`success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
+never replaces a red check. A read GitHub does not answer, for the rate limit, a timeout, a network
+or a server fault, is repeated every 10 seconds (`RETRY_S`) for at most 60 (`AGAIN_S`) over all checks;
+a fault that lasts longer fails the gate.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
 non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and
@@ -4764,7 +4784,13 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
 3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
    and traces only the test files no record fits.
-4. The worker stores the records that run made and no object held.
+   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own, and keeps the
+   records of a batch in `CI_LAB_MUTATION_CACHE` when that batch ends green, before the next one starts.
+4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
+   unit's time limit, so the next worker traces only the files that are left.
+
+A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
+25 December 2026, against 8 seconds an average test file takes to trace.
 
 The key is the one of the test file's stats unit: the sha256 over the content of the test file and all it
 reaches, the configuration, the lockfile and the options. The object's name also covers the content of
@@ -6420,7 +6446,7 @@ green delivery run.
 | Checkout | Checks out `github.sha` without persisted credentials | |
 | Python and uv | Python 3.12, and uv `0.12.23` pinned by checksum with no cache | |
 | `Let bubblewrap create user and network namespaces` | Installs `bubblewrap` with apt only when `bwrap` is not on `PATH`, runs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, then probes `bwrap --dev-bind / / --unshare-net true` | The install, the sysctl or the probe exits non zero |
-| `Install dependencies` | `uv pip install --system` with `.github/test-requirements.lock` and `.github/test-excludes.txt`, through `.github/scripts/pypi-retry.sh`, which retries a package index outage until 150 seconds of backoff are spent, not counting the attempts | The install still fails after its retries |
+| `Install dependencies` | `uv pip install --system` with `.github/test-requirements.lock` and `.github/test-excludes.txt`, through `.github/scripts/pypi-retry.sh`, which retries a package index outage until 150 seconds of backoff are spent, not counting the attempts, and installs again every package an attempt cut at its time limit wrote | The install still fails after its retries |
 | `Run the lab sandbox tests under real bubblewrap` | `python -m pytest` over `tests/ci_lab/test_sandbox.py`, `tests/ci_lab/test_run_static.py` and `tests/ci_lab/test_run_tests.py` with `-n 0 -v -rs --tb=short`, its output copied to `$RUNNER_TEMP/lab-sandbox.log` | A test fails (exit 1), no test is collected (exit 5), or the log contains `SKIPPED` (exit 1) |
 
 The apt install reads only the Ubuntu archive source list, `/etc/apt/sources.list.d/ubuntu.sources`,
@@ -6663,8 +6689,17 @@ pushes, expired or incomplete grades and other failing gates fail the command. T
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
 
-Dispatch both plants with
-`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when
+The expected diagnostic is the `reason` of the plant up to its first colon. It must be text the check prints:
+a message, a test name or a rule id. `scripts.ci_lab.plant_texts` reads those from the scripts, inline Python
+and rule files the workflow step runs, and `tests/ci_lab/test_plant_expected_text.py` compares every plant with
+them, so a check that rewords its message turns that test red until the plant follows.
+The test reads source only: that the text reaches the log is shown by the plant's own proof.
+
+Dispatch any plants of the catalog by name with
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit> -f plants="lint.format-check lint.lint-check"`.
+Names are separated by spaces, and with no `plants` the proof grades `lint` and `gate-script`. The job `lab-plants-plan`
+checks every name against `tests/ci_lab/plants` first: an unknown one is refused by name, the run is red and no plant
+branch is pushed. The proof runs only when
 dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
 job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.

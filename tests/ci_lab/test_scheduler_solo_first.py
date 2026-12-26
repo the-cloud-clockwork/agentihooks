@@ -105,7 +105,7 @@ def test_backfill_with_one_free_slot_admits_the_solo_unit_of_its_grade_first(lab
 
 
 @pytest.mark.feature("lab-admits-the-solo-unit-of-a-grade-first")
-def test_the_solo_unit_of_a_later_grade_leaves_the_jobs_already_enqueued_in_their_place(
+def test_the_solo_unit_of_a_later_grade_goes_ahead_and_leaves_the_jobs_already_enqueued_in_their_order(
     lab: Callable[..., Run],
 ) -> None:
     older, newer, checker = unit(1), unit(2), typed(3)
@@ -114,4 +114,4 @@ def test_the_solo_unit_of_a_later_grade_leaves_the_jobs_already_enqueued_in_thei
     run.tick(1000)
     _pull(run, HEAD_B, lane="pr-2")
     run.tick(2000)
-    assert run.engine.queue.pending() == [*_jobs(HEAD_A, older), *_jobs(HEAD_B, checker, newer)]
+    assert run.engine.queue.pending() == [*_jobs(HEAD_B, checker), *_jobs(HEAD_A, older), *_jobs(HEAD_B, newer)]

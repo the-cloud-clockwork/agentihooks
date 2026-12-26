@@ -64,12 +64,12 @@ def _store():
     )
 
 
-def test_a_front_door_on_a_token_while_the_stored_login_has_room_fails(monkeypatch, capsys):
+def test_a_front_door_on_a_token_fails(monkeypatch, capsys):
     _stored(1, "one@example.com", "master@doctor-1")
     _room(monkeypatch, oneatexample_com=60.0)
     assert check.main(_store()) == 1
     shown = capsys.readouterr().out
-    assert "rig front door master@rig-1 runs on a quota token while the stored login oneatexample_com has room" in shown
+    assert "FAIL: rig front door master@rig-1 runs on no stored claude ai login" in shown
     assert "refreshToken" not in shown and "one@example.com" not in shown
 
 
@@ -82,12 +82,6 @@ def test_front_doors_sharing_the_preferred_login_pass(monkeypatch, capsys):
     shown = capsys.readouterr().out
     assert "rig front door master@rig-1 runs on the claude ai login oneatexample_com" in shown
     assert "master@doctor-2" not in shown
-
-
-def test_a_token_front_door_passes_when_every_stored_login_is_spent(monkeypatch):
-    _stored(1, "one@example.com", "master@doctor-1")
-    _room(monkeypatch, oneatexample_com=2.0)
-    assert check.violations(check.front_doors(_store()), check.ordered(1.0)) == []
 
 
 def test_front_doors_on_different_logins_fail_while_the_preferred_has_room(monkeypatch):
@@ -172,13 +166,14 @@ def test_default_main_reads_live_store_and_reports_all_routes(monkeypatch, capsy
         "stored logins in order: oneatexample_com 60% left, twoatexample_com 20% left",
         "doctor front door master@doctor-1 runs on the claude ai login oneatexample_com",
         "rig front door master@rig-1 runs on a quota token tokenatexample_com",
-        "FAIL: rig front door master@rig-1 runs on a quota token while the stored login oneatexample_com has room",
+        "FAIL: rig front door master@rig-1 runs on no stored claude ai login",
     ]
 
 
-def test_no_stored_logins_reports_unknown_token_route(capsys):
-    assert check.main(Store({"rig": [_agent("master@unknown")]})) == 0
+def test_no_stored_logins_fails_on_an_unknown_token_route(capsys):
+    assert check.main(Store({"rig": [_agent("master@unknown")]})) == 1
     assert capsys.readouterr().out.splitlines() == [
         "stored logins in order: none",
         "rig front door master@unknown runs on a quota token unknown",
+        "FAIL: rig front door master@unknown runs on no stored claude ai login",
     ]

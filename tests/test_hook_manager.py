@@ -557,6 +557,17 @@ class TestBlockActionIntegration:
         assert result.returncode == 2
         assert "BLOCKED" in result.stderr
 
+    @pytest.mark.feature("guard-refusal-record")
+    def test_a_blocked_call_leaves_one_refusal_row_naming_its_guard(self):
+        key = "AKIA" + "IOSFODNN7EXAMPLE"
+        result = self._run(self._bash_payload(f"echo 'KEY={key}' > /tmp/.env"))
+        assert result.returncode == 2
+        [line] = (Path(self._empty_home) / "refusals" / "test.jsonl").read_text().splitlines()
+        row = json.loads(line)
+        assert (row["event"], row["tool"]) == ("PreToolUse", "Bash")
+        assert row["guard"].startswith("hook_manager.")
+        assert row["text"].startswith("BLOCKED")
+
     def test_bash_inline_secret_exits_0(self):
         """Inline Bash secret (no file write) is noted but not blocked."""
         key_name = "aws_secret" + "_access_key"

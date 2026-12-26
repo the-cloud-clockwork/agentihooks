@@ -38,6 +38,8 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
         "    body = {'status': data['queue_ancestry'] if path.endswith('...head') else data['ancestry']}\n"
         "elif '/commits/' in path: body = {'sha': 'base', 'commit': {'tree': {'sha': 'tree'}}, 'parents': [{'sha': 'base'}]}\n"
         "elif path.endswith('/runs/222'): body = data['run']\n"
+        "elif path.endswith('/jobs') and int(query['per_page'][0]) > data['largest_page']:\n"
+        "    raise SystemExit('gh: Server Error (HTTP 502)')\n"
         "elif path.endswith('/jobs') and '--paginate' not in args:\n"
         "    size, page = int(query['per_page'][0]), int(query['page'][0])\n"
         "    body = {'jobs': data['jobs'][(page - 1) * size:page * size]}\n"
@@ -107,6 +109,7 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
             "ancestry": "ahead",
             "queue_ancestry": queue_ancestry,
             "jobs": jobs,
+            "largest_page": 100,
             "artifacts": [*(f"filler-{number}" for number in range(crowd)), "coverage-baseline", "durations-merged"],
         }
         changes = {
@@ -119,6 +122,7 @@ def lookup(tmp_path: Path) -> Callable[..., _LookupResult]:
             "branch": (source["run"], "head_branch", "feature"),
             "head": (source["run"], "head_sha", "other"),
             "artifact": (source, "artifacts", []),
+            "large-pages": (source, "largest_page", 30),
         }
         if fault in changes:
             target, key, value = changes[fault]
@@ -232,6 +236,18 @@ def test_lookup_finds_the_artifacts_past_the_first_page_of_a_crowded_run(
     result, output, _ = lookup(selector, crowd=104, conclusion="success")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "id=222\n" in output
+
+
+@pytest.mark.feature("baseline-lookups-ask-for-small-job-pages")
+@pytest.mark.parametrize("selector", _SELECTORS)
+@pytest.mark.parametrize("called", [None, ci_jobs.EXECUTOR], ids=["plain", "behind the executor"])
+def test_lookup_reads_the_jobs_of_a_run_github_cannot_list_in_large_pages(
+    lookup: Callable[..., _LookupResult], selector: tuple[str, str], called: str | None
+) -> None:
+    result, output, requests = lookup(selector, called=called, fault="large-pages")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "id=222\n" in output
+    assert "/jobs?per_page=100" not in requests
 
 
 @pytest.mark.parametrize("selector", _SELECTORS[:1])

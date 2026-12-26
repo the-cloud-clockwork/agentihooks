@@ -26,7 +26,7 @@ def _settled(state: str, cron: bool = False) -> tuple[list[str], int]:
     inbox.worlds.return_value = [inbox]
     inbox.seats.known_seat.return_value = SEAT
     inbox.open_items.side_effect = open_items
-    inbox.history.return_value = [{"by": NAME, "state": "delivered"}]
+    inbox.histories.return_value = {item.id: [{"by": NAME, "state": "delivered"}]}
     with (
         patch.object(naming, "NameRegistry") as names,
         patch.object(swarm_store, "RedisStore") as store,

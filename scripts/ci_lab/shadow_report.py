@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import scripts.ci_budget.rate_limit
+from scripts.ci_gate_dispatch import graded_head
 from scripts.ci_gate_shards import JOB_PAGE
 from scripts.ci_lab import shadow
 from scripts.ci_lab.webhooks import CHECK_PREFIX, DEV
@@ -81,7 +82,7 @@ HEADS = 50
 PRESENT = 48
 FIRST = 45
 INSIDE = 48
-SINCE = re.compile("Tests since ([0-9a-f]{40})")
+SINCE = re.compile("Tests (?:of [0-9a-f]{40} )?since ([0-9a-f]{40})")
 
 Fetch = Callable[[str], Mapping[str, Any]]
 
@@ -298,15 +299,17 @@ def pages(fetch: Fetch, path: str, field: str, per_page: int = PER_PAGE) -> Iter
 
 
 def runs_of(fetch: Fetch, repository: str, event: str) -> Iterator[Mapping[str, Any]]:
+    """Yield the newest completed Tests run of each commit the event graded, its head_sha that commit: the one its title
+    names on a gate run, else its own head."""
     seen: set[str] = set()
     runs = f"repos/{repository}/actions/workflows/{WORKFLOW}/runs?event={event}&status=completed"
     if event == GATE:
         runs += f"&branch={DEV}"
     for run in pages(fetch, runs, "workflow_runs"):
-        sha = str(run["head_sha"])
+        sha = graded_head(dict(run)) if event == GATE else str(run["head_sha"])
         if sha not in seen:
             seen.add(sha)
-            yield run
+            yield {**run, "head_sha": sha}
 
 
 def heads_of(fetch: Fetch, repository: str, event: str) -> Iterator[str]:

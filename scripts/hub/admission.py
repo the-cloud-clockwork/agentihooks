@@ -23,6 +23,7 @@ from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
 from scripts.hive import admission as hive_admission
+from scripts.hive.registry import KEPT_SLOTS_MS
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
 from scripts.hub.admission_keys import claiming as claiming_key
@@ -42,7 +43,7 @@ ADMITTED = "spoke-admission"
 ADMITTED_MS = 24 * 60 * 60 * 1000
 ANSWER_MS = account_slots.REQUEST_TIMEOUT_MS - 2_000
 TURN_MS, TURN_TRIES, TURN_WAIT_S = 30_000, 40, 0.05  # pragma: no mutate
-WAITING_KEPT_MS = 120_000
+WAITING_KEPT_MS = KEPT_SLOTS_MS
 BUSY = "another admission for the hive is in progress"
 SWARM_TURN = "admitting"
 SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
@@ -250,13 +251,18 @@ class Admission:
 
     def count_waiting(self) -> None:
         """Counts the root slots kept for the waiting tasks only the root hive takes, so a claim for the root hive waits
-        for no count of its own. A count that fails leaves one line and never raises: the last one is used until it is
+        for no count of its own, and records the count on the root hive, whose spokes leave those slots to such tasks.
+        A count or record that fails leaves one line and never raises: the last one is used until it is
         WAITING_KEPT_MS old."""
-        begun = self.clock()
+        from scripts.hive import registry
+
+        begun, failed = self.clock(), "waiting root tasks not counted"
         try:
-            self._waiting = self._counted(self.source.slugs()), begun
+            count = self._counted(self.source.slugs())
+            self._waiting, failed = (count, begun), "kept root slots not recorded on the root hive"
+            registry.keep_slots(self.store.redis, readiness.ROOT, count, begun)
         except (Exception, SystemExit) as exc:
-            print(f"hub: waiting root tasks not counted: {type(exc).__name__}: {exc}", file=sys.stderr)
+            print(f"hub: {failed}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def _counted(self, slugs: Iterable[str]) -> int:
         capabilities = readiness.declared(self.store, readiness.ROOT)

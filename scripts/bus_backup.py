@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Generator, Mapping
@@ -41,6 +42,10 @@ PAYLOAD = 64 << 20
 
 class Failed(Exception):
     pass
+
+
+def _tell(step: str) -> None:
+    print(step, file=sys.stderr, flush=True)
 
 
 def _setting(environ: Mapping[str, str], name: str) -> str:
@@ -137,7 +142,7 @@ def _throwaway() -> Generator[str]:
 def _restored(copy: _Copy, set_id: str) -> str:
     """Restore a copy into a throwaway server, print what each stream holds and return the line that says so."""
     with _throwaway() as url:
-        report = backup_jetstream.drill(copy, set_id, backup_jetstream.Server(url, replicas=1))
+        report = backup_jetstream.drill(copy, set_id, backup_jetstream.Server(url, replicas=1), False, _tell)
     if "error" in report:
         raise Failed(f"the copy does not restore: {report['error']}")
     if report["status"] != backup.VERIFIED:
@@ -158,7 +163,7 @@ def run(environ: Mapping[str, str]) -> str:
     server = backup_jetstream.Server(url, credentials_from(environ), inbox=environ.get(INBOX))
     now = time.time()
     copy = _Copy(objects, f"{datetime.fromtimestamp(now, UTC):%Y-%m-%dT%H%M%SZ}")
-    set_id = backup_jetstream.capture(server, copy, now, names)
+    set_id = backup_jetstream.capture(server, copy, now, names, _tell)
     line = _restored(copy, set_id)
     objects.write(copy.name + PROVEN, json.dumps({"set": set_id}).encode())
     return line

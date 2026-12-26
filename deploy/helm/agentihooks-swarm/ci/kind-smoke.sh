@@ -116,7 +116,7 @@ keep_layers() {
   keep_layers swarm terminal
 ) &
 build=$!
-{ node="$(bash "$chart/ci/pull-kind-node.sh")" && kind create cluster --name "$cluster" --image "$node"; } &
+{ node="$(bash "$chart/ci/pull-kind-node.sh")" && bash "$chart/ci/create-kind-cluster.sh" "$cluster" "$node"; } &
 cluster_setup=$!
 load_lock="$(mktemp)"
 trap finish EXIT
@@ -265,6 +265,9 @@ plant_hive_join 'the hive join volumes are' --set hive.join.tlsSecretName=other-
 plant_hive_join 'the hive join env is' --set hive.join.natsSigner.trustedOperator=OAOTHER
 plant_hive_join 'the hive join volumes are' --set hive.join.natsSigner.secretName=other-signer
 plant_hive_join 'the hive join tolerations are' --set-json 'hive.join.tolerations=[{"operator":"Exists"}]'
+unsigned="$chart/ci/kind-hive-join-no-signer.yaml"
+helm template "$release" "$chart" "${hive_join[@]}" -f "$unsigned" \
+  | python3 tests/chart_hive_join.py "$release" "${hive_values[@]}" "$unsigned"
 foreign="$chart/ci/kind-hive-join-foreign-ledger.yaml"
 helm template "$release" "$chart" "${hive_join[@]}" -f "$foreign" \
   | python3 tests/chart_hive_join.py "$release" "${hive_values[@]}" "$foreign"

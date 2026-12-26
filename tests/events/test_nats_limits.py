@@ -189,7 +189,7 @@ def test_reclaim_all_keeps_only_chunks_of_each_current_value() -> None:
     prefix = "$KV.b."
 
     def token(key: str, base: int) -> str:
-        return f"{nats_payload._owner(key)}.{base}.{'a' * 31}{base}"
+        return f"{nats_payload.owner(key)}.{base}.{'a' * 31}{base}"
 
     live, stale = token("deadlines", 4), token("deadlines", 2)
     staged, orphan = token("neighbour", 9), token("neighbour", 2)

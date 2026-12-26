@@ -71,7 +71,7 @@ def _master_snapshot(environ: dict, now: float) -> dict[str, tuple[float, balanc
         balancer.QuotaWindow(window.get("used_percentage"), window.get("resets_at"))
         for window in (limits.get("five_hour") or {}, limits.get("seven_day") or {})
     )
-    state, margin = balancer._state("allowed", five, week)
+    state, margin = balancer._state("allowed", week)
     return {master.slug: (at, balancer.ProbeResult(master.slug, "allowed", state, margin, five, week))}
 
 

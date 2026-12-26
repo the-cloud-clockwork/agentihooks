@@ -3,8 +3,10 @@ and lease API with a made up runner and store, no port and no network."""
 
 import importlib
 import json
+import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager, suppress
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -32,7 +34,7 @@ class _Lab:
     def __init__(self, root: Path, executors: Any, shared_stats: Any, stored_stats: Any) -> None:
         self.root, self.executors, self.shared_stats, self.stored_stats = root, executors, shared_stats, stored_stats
         self.objects: dict[str, bytes] = {}
-        self.silent = False
+        self.silent = self.stopped = False
         self.traced: list[str] = []
 
     def send(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
@@ -66,7 +68,7 @@ class _Lab:
         inputs = {TEST: stored.current_digest(TEST, {})}
         key = stored.identity(TEST, inputs, {}, False)
 
-        def run(*request: Any) -> tuple[dict[str, Any], Path]:
+        def run(*request: Any) -> tuple[dict[str, Any] | None, Path]:
             """Play the runner: name the record it lacks when asked to share, else trace and keep it."""
             found = stored.load(TEST)
             if found is None and request[-1].get("share"):
@@ -75,6 +77,8 @@ class _Lab:
                 self.traced.append(worker)
                 stored.save(TEST, RECORD, inputs, False)
                 found = RECORD
+                if self.stopped:
+                    return None, tree
             return {"stats": [found]}, tree
 
         pod = SimpleNamespace(records=self.shared_stats.Shared(Client("https://lab", 1.0), 30.0))
@@ -86,21 +90,64 @@ class _Lab:
             patch("builtins.print"),
         ):
             result, _ = self.executors._recorded(pod, settings, lease, tree, tree, tree, {})
-        return [record["tests"] for record in result["stats"]] == [RECORD["tests"]]
+        return result is not None and [record["tests"] for record in result["stats"]] == [RECORD["tests"]]
 
 
-def taken() -> bool:
-    """Whether a second worker traces nothing a first one recorded, while other content, a broken object and a silent
-    store each cost one trace and leave the answer as it is."""
+@contextmanager
+def _opened() -> Generator[_Lab]:
+    """Open the played lab on the installed worker, with stand ins for what only a test environment holds."""
     missing: dict[str, Any] = {} if find_spec("pytest") else {name: Mock() for name in TEST_ONLY}
     with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
         executors = importlib.import_module("scripts.ci_lab.executors")
         shared_stats = importlib.import_module("scripts.ci_lab.shared_stats")
         stored = importlib.import_module("scripts.ci_mutation.stats_dependencies").StoredStats
-        lab = _Lab(Path(folder), executors, shared_stats, stored)
+        yield _Lab(Path(folder), executors, shared_stats, stored)
+
+
+def taken() -> bool:
+    """Whether a second worker traces nothing a first one recorded, while other content, a broken object and a silent
+    store each cost one trace and leave the answer as it is."""
+    with _opened() as lab:
         answers = [lab.grade("first"), lab.grade("second"), lab.grade("other", "changed")]
         lab.objects = dict.fromkeys(lab.objects, b"broken")
         answers.append(lab.grade("broken"))
         lab.silent = True
         answers.append(lab.grade("silent"))
     return all(answers) and lab.traced == ["first", "other", "broken", "silent"]
+
+
+def _resumed() -> bool:
+    """Whether a trace that ends in its second batch keeps the first, so the next one traces only the second."""
+    stats_cache: Any = importlib.import_module("scripts.ci_mutation.stats_cache")
+    files = ["tests/test_one.py", "tests/test_two.py"]
+    traced: list[list[str]] = []
+
+    def trace(chosen: list[str]) -> list[dict[str, Any]]:
+        """Play one trace, whose second call ends red."""
+        traced.append(chosen)
+        tests = [f"{path}::test_probe" for path in chosen]
+        seconds = dict.fromkeys(tests, 0.1)
+        return [{"status": int(len(traced) == 2), "tests": {FUNCTION: tests}, "durations": seconds, "cpu": 0.1}]
+
+    with TemporaryDirectory() as folder, patch.object(stats_cache, "report"):
+        root = Path(folder) / "tree"
+        (root / "tests").mkdir(parents=True)
+        for path in files:
+            (root / path).write_text("def test_probe():\n    pass\n")
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        for _ in range(2):
+            with suppress(SystemExit):
+                stats_cache.collect_cached_stats(root, Path(folder) / "cache", {}, files, [], trace, 1)
+    return traced == [files[:1], files[1:], files[1:]]
+
+
+def kept_when_stopped() -> bool:
+    """Whether a trace that ends half way keeps the batches it finished, and a second worker takes the records of a
+    worker whose run was stopped."""
+    with _opened() as lab:
+        lab.stopped = True
+        first = lab.grade("first")
+        lab.stopped = False
+        second = lab.grade("second")
+    return not first and second and lab.traced == ["first"] and _resumed()
