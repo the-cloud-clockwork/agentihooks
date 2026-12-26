@@ -227,11 +227,14 @@ def test_nats_server_download_retries_fit_inside_every_step_timeout():
     lines = [line for step in action["runs"]["steps"] for line in step.get("run", "").splitlines()]
     curl = next(line.split() for line in lines if line.strip().startswith("curl "))
     flags = {flag: curl[i + 1] for i, flag in enumerate(curl[:-1]) if flag.startswith("--")}
-    attempts = int(flags["--retry"]) + 1
     restores = [step for step in action["runs"]["steps"] if step.get("uses", "").startswith("actions/cache/restore")]
     restore_seconds = sum(int(step["env"]["SEGMENT_DOWNLOAD_TIMEOUT_MINS"]) * 60 for step in restores)
-    budget = restore_seconds + attempts * (int(flags["--max-time"]) + int(flags["--retry-delay"]))
-    assert int(flags["--connect-timeout"]) < int(flags["--max-time"])
+    connect, one_try = int(flags["--connect-timeout"]), int(flags["--max-time"])
+    retries, delay, window = (int(flags[flag]) for flag in ("--retry", "--retry-delay", "--retry-max-time"))
+    budget = restore_seconds + window + delay + one_try
+    archive_bytes, slowest_seen = 7_551_163, 3_721_207 / 25
+    assert connect + archive_bytes / slowest_seen < one_try
+    assert retries * connect + (retries - 1) * delay < window
     steps = [
         step
         for pattern in ("*.yml", "*.yaml")
@@ -309,7 +312,7 @@ def test_nats_server_archive_is_cached_on_its_pinned_release_and_checksum():
     assert save["uses"] == "actions/cache/save@v4"
     assert (
         save["if"]
-        == "steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'"
+        == "steps.pin.outputs.installed != 'true' && steps.cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')"
     )
     assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.cache.outputs.cache-primary-key }}"}
 
