@@ -10,6 +10,7 @@ from scripts.ci_lab import scheduler
 from scripts.ci_lab.grade_hash import grade_fields
 from scripts.ci_lab.grade_state import Slot, State
 from scripts.storage.errors import StoreGone
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_grade_rewrite import records as records
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -166,7 +167,7 @@ def test_a_keep_on_records_counts_the_calls_of_its_read_and_of_its_write(
 def large(records: list[Any], grading: Run) -> State:
     state = grading.grade(HEAD_A)
     slots = {f"test:{number}": Slot("test", str(number), [f"tests/a.py::t{number}" * 20]) for number in range(600)}
-    grown = replace(state, units=slots)
+    grown = replace(state, units=slots, gates={"lint": [*slots]})
     grading.engine.client = records[0]
     grading.engine.save(grown)
     assert grading.engine.grade(grown.run) == grown
@@ -208,3 +209,11 @@ def test_a_keep_stores_its_grade_whole_when_another_writer_changed_it_meanwhile(
     monkeypatch.undo()
     assert raced
     assert records[1].hgetall(scheduler.GRADES + large.run) == grade_fields(asdict(replace(large, hold=77)))
+
+
+@pytest.mark.feature("lab-keep-reads-changes")
+def test_the_registered_check_fails_once_a_keep_reads_the_whole_grade(monkeypatch: pytest.MonkeyPatch) -> None:
+    check, stage = fresh_proof.CHECKS["lab-keep-reads-changes"], scheduler.stage_grade
+    assert check()
+    monkeypatch.setattr(scheduler, "stage_grade", lambda pipe, document, reader=None: stage(pipe, document))
+    assert not check()
