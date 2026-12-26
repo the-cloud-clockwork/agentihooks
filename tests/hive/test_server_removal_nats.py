@@ -5,6 +5,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -70,15 +71,11 @@ def asked() -> Asked:
 
 
 async def client(four: Cluster, **options: Any) -> Any:
-    import nats
-
-    from scripts.events.nats import auth_options
-
+    library: Any = import_module("nats")
     login = nats_trust.service_creds(four.signer.account, {"user": "writer"})
+    signed: Any = import_module("scripts.events.nats").auth_options(login)
     urls = [four.urls[name] for name in STAY]
-    return await nats.connect(
-        urls, max_reconnect_attempts=-1, reconnect_time_wait=0.1, **auth_options(login), **options
-    )
+    return await library.connect(urls, max_reconnect_attempts=-1, reconnect_time_wait=0.1, **signed, **options)
 
 
 async def again(call: Any) -> Any:
