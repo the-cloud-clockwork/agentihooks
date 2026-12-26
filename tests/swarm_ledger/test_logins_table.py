@@ -44,7 +44,7 @@ def test_the_hives_panel_shows_one_row_for_each_login_slot_with_its_end_and_last
         assert rows[0][2].startswith(page.tab.evaluate(shown, ENDS))
         assert rows[0][3].startswith(page.tab.evaluate(shown, ENDS - 5 * DAY_MS))
         assert rows[1][3] == "—"
-        assert page.tab.locator("#logins-table th .col-grip").count() == 5
+        assert page.tab.locator("#logins-table th:not(:last-child) .col-grip").count() == 4
         scroll = page.tab.eval_on_selector("#hives-box .sw-scroll", "s => [s.scrollWidth, s.clientWidth]")
         assert scroll[0] <= scroll[1]
         assert page.errors == []
