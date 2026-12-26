@@ -45,6 +45,35 @@ def closes_by_a_bare_id(ledger, slug, task_id):
     ledger.update_task(slug, task_id, dict(done_gate.DONE), by="swarm")
 
 
+def closes_a_batch_of_the_pinned(ledger, slug, tasks, pins):
+    texts: dict[str, str] = {}
+    for task in tasks:
+        if len(texts) >= 50:
+            continue
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            print(verdict.text)
+            continue
+        # ok: promotion-fixer-closes-pinned
+        texts[task["id"]] = "passed"
+    # ok: promotion-fixer-closes-pinned
+    ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
+
+
+def closes_a_batch_of_every_fixer(ledger, slug, tasks):
+    texts: dict[str, str] = {}
+    for task in tasks:
+        # ruleid: promotion-fixer-closes-pinned
+        texts[task["id"]] = "passed"
+    # ruleid: promotion-fixer-closes-pinned
+    ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
+
+
+def closes_a_given_batch(ledger, slug, tasks):
+    # ruleid: promotion-fixer-closes-pinned
+    ledger.finish_tasks(slug, {task["id"]: "passed" for task in tasks}, dict(done_gate.DONE), "swarm", ("open",))
+
+
 def files_without_the_contract(ledger, slug):
     # ruleid: promotion-fixer-carries-contract
     fields = {"task": "promo-1-0", "lane": "ci", "kind": "ci", "rank": "urgent"}
