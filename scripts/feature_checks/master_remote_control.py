@@ -44,7 +44,7 @@ def _titles(home: Path, lane: str, seat: str) -> tuple[str, str]:
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import AgentRecord, SwarmConfig
 
-    runtime = HerdrRuntime(home=home, run=Mock(), choose=lambda *_: ("claude", "open"), herdr=Mock())
+    runtime: Any = HerdrRuntime(home=home, run=Mock(), choose=lambda *_: ("claude", "open"), herdr=Mock())
     config, name = SwarmConfig(SLUG, str(home), 1, 1), f"{lane}@abcdef-0001"
     launch = LAUNCH if lane == "slave" else None
     task: dict[str, Any] = {"id": lane, "title": SLUG, "seat": seat, "launch_assignment": launch}
