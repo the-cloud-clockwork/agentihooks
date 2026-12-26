@@ -12,6 +12,8 @@
     "tests/test_ci_prepush_docs_words.py::test_a_private_keyword_of_the_environment_is_refused",
     "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_without_a_changed_page_or_without_the_scanner_or_its_baseline",
     "tests/test_ci_prepush_docs_words.py::test_the_step_runs_isolated_with_the_interpreter_of_the_check",
-    "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_once_its_hold_is_retired"
+    "tests/test_ci_prepush_docs_words.py::test_the_step_is_left_out_once_its_hold_is_retired",
+    "tests/test_prepush_docs_words_check.py::test_the_check_fails_once_the_step_is_gone_or_refuses_none_or_every_line",
+    "tests/test_prepush_docs_words_check.py::test_the_registered_docs_words_check_answers_with_the_refusal"
   ]
 }
