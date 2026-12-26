@@ -1865,12 +1865,7 @@ def test_the_dotenv_block_lists_only_real_keys(tmp_path: Path) -> None:
     assert "Keys defined (names only): TOKEN_NAME, OTHER\n" in block("reading .env", KIND_DOTENV, str(path))
 
 
-# Every other listing of the environment, besides the two documented in ENV_NAMES_SAFE and a
-# pure count, is refused: compgen piping, indirect expansion, a dump hidden behind a
-# substitution, an interpreter one-liner, an awk -v shell value, a raw ENVIRON name loop, and
-# a container/remote exec without an explicit shell.
 ENVIRONMENT_LISTING_GAPS = [
-    # compgen piped to anything but a pure count is refused; bare and counted stay allowed.
     ("compgen -v bare", "compgen -v", False),
     ("compgen -e bare", "compgen -e", False),
     ("compgen -v counted", "compgen -v | wc -l", False),
@@ -1881,17 +1876,14 @@ ENVIRONMENT_LISTING_GAPS = [
     ("compgen -v awk names", "compgen -v | awk -F= '{print $1}'", True),
     ("compgen -v head", "compgen -v | head -3", True),
     ("compgen -v xargs", "compgen -v | xargs echo", True),
-    # indirect expansion dereferences a name held in another variable; never a value to prove safe.
     ("indirect expansion in a loop", 'for v in $(compgen -v); do echo "${!v}"; done', True),
     ("indirect expansion of an exported name", 'for v in $(compgen -e); do echo "$v=${!v}"; done', True),
     ("indirect expansion of a literal name", 'v=DB_PASSWORD; echo "${!v}"', True),
     ("indirect name listing at", 'echo "${!prefix@}"', False),
     ("indirect name listing star", 'echo "${!prefix*}"', False),
-    # a dump hidden behind a substitution is still a dump.
     ("env hidden in a substitution", 'x="$(env)"; echo "$x"', True),
     ("env substitution as a loop header", 'for v in $(env); do echo "$v"; done', True),
     ("bare compgen hidden in a substitution stays allowed", "for v in $(compgen -v); do :; done", False),
-    # interpreter one-liners that dump the whole environment through their language's ENV object.
     ("python os.environ printed", "python3 -c 'import os; print(os.environ)'", True),
     ("python os.environ as a dict", "python3 -c 'print(dict(os.environ))'", True),
     ("python os.environ items loop", "python3 -c 'for k,v in os.environ.items(): print(k,v)'", True),
@@ -1901,16 +1893,13 @@ ENVIRONMENT_LISTING_GAPS = [
     ("perl %ENV printed", "perl -e 'print %ENV'", True),
     ("perl %ENV keys loop", "perl -e 'for (keys %ENV) {print}'", True),
     ("node process.env stays blocked", "node -e 'console.log(process.env)'", True),
-    # awk -v fed a shell-expanded value, or looping ENVIRON names with no identifier filter.
     ("awk -v shell value", "awk -v x=\"$SECRET\" 'BEGIN{print x}'", True),
     ("awk raw ENVIRON loop", "awk 'BEGIN{for(k in ENVIRON) print k}'", True),
     ("awk ENVIRON loop with a filter stays allowed", "awk 'BEGIN{for(k in ENVIRON) if(k ~ /LEDGER/) print k}'", False),
-    # a container or remote exec without an explicit shell still dumps the environment.
     ("docker exec env", "docker exec box env", True),
     ("podman exec env", "podman exec box env", True),
     ("ssh env", "ssh host env", True),
     ("ssh printenv", "ssh host printenv", True),
-    # must stay allowed: a hidden kubectl namespace or argument named "env" is not the verb.
     ("kubectl namespace literally named env", "kubectl -n env exec mypod -- ls", False),
     ("kubectl exec argument literally named env", "kubectl exec mypod -- ls env", False),
     ("kubectl create job is not a live exec", "kubectl create job probe --image=busybox -- env", False),
@@ -1922,4 +1911,8 @@ ENVIRONMENT_LISTING_GAPS = [
     "label,command,should_block", ENVIRONMENT_LISTING_GAPS, ids=[c[0] for c in ENVIRONMENT_LISTING_GAPS]
 )
 def test_environment_listing_gaps(label: str, command: str, should_block: bool) -> None:
+    """Every listing of the environment but the two documented safe forms is refused: compgen piped past a
+    count, indirect expansion, a dump hidden behind a substitution, an interpreter one-liner reading its
+    language's ENV object, an awk -v shell value, a raw ENVIRON name loop, and a container or remote exec
+    without an explicit shell."""
     assert (decide(_bash(command)) is not None) is should_block
