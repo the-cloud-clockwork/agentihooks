@@ -15,6 +15,7 @@ from scripts import ci_select, locked_tests
 from scripts.ci_mutation import scope
 from scripts.feature_map import entry_path
 from tests.shard_budget import step_seconds
+from tests.test_docs_sanity import PUBLIC
 
 pytestmark = pytest.mark.unit
 
@@ -593,6 +594,48 @@ def test_a_markdown_change_skips_tests_that_glob_other_files(repo: Path) -> None
 def test_a_source_change_does_not_select_the_tests_that_glob_markdown(repo: Path) -> None:
     write(repo, {"tests/test_journal.py": "DOCS = sorted(ROOT.rglob('*.md'))\n"})
     assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
+
+
+DOCS_CHECK = "tests/test_docs_sanity.py"
+SCANNED_PAGES = ["docs/unnamed.md", "docs/image.png", "evidence/run/result.json", "changelog.d/note.md", "README.md"]
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+@pytest.mark.parametrize("page", SCANNED_PAGES)
+def test_a_short_run_of_a_changed_public_page_takes_the_name_check(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, page: str
+) -> None:
+    write(repo, {DOCS_CHECK: "import os\n"})
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "name check")
+    assert short_selection(repo, monkeypatch, tmp_path, {page: "text\n"}) == ("selected", {DOCS_CHECK})
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_a_changed_public_page_adds_only_the_name_check_to_a_selection(repo: Path) -> None:
+    write(repo, {DOCS_CHECK: "import os\n"})
+    assert decide(repo, ["docs/unnamed.md"]) == ("selected", [[DOCS_CHECK]])
+    assert decide(repo, ["docs/unnamed.md", "hooks/sample.py"]) == ("selected", [[DOCS_CHECK, "tests/test_sample.py"]])
+    assert decide(repo, ["hooks/sample.py"]) == ("selected", [["tests/test_sample.py"]])
+    assert decide(repo, ["docsite/unnamed.md", "profiles/x/notes.md"]) == ("none", [])
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_the_name_check_replaces_neither_the_whole_suite_nor_the_fixed_set(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    write(repo, dict.fromkeys([*ci_select.SHORT_TESTS, DOCS_CHECK], "import os\n"))
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "fixed set")
+    changed = {"evidence/run/result.json": "{}\n", "scripts/lonely.py": "VALUE = 8\n"}
+    assert decide(repo, list(changed)) == ("full", [])
+    selection = short_selection(repo, monkeypatch, tmp_path, changed)
+    assert selection == ("selected", {DOCS_CHECK, *ci_select.SHORT_TESTS})
+
+
+@pytest.mark.feature("ci-select-public-docs-check")
+def test_the_selector_knows_every_root_the_name_check_scans() -> None:
+    assert ci_select.PUBLIC_DOCS == PUBLIC
 
 
 CATALOGUE_TEST = "tests/test_docs_tick.py"
