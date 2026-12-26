@@ -11,7 +11,9 @@ A Reach holds the words by which code can name something of another file, each w
 name the file's imports give, with leading dots for a relative one, ANYWHERE when they do not tell, or all the words of
 the text it stands in. Loose holds the dotted names code hands around as values, so that something else can be looked up
 on them out of sight. Flows tell where such a value goes: a module is followed into each parameter, attribute, key and
-fixture it is handed to, so that a parameter nothing hands it to is no use of its names.
+fixture it is handed to, so that a parameter nothing hands it to is no use of its names. A call of KEEPS hands nothing
+to code of this repository, and one of FILLS puts it in what it is called on. A module held under HANDS names is
+followed no further, nearest hands first.
 """
 
 import ast
@@ -34,12 +36,10 @@ PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
 DEFINED = re.compile(r"\b(?:def|class)\s+(\w+)")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
 BY_TEXT = frozenset({"setattr", "getattr", "hasattr", "delattr", "object"})
-# Calls that hand nothing they are given to code of this repository.
 KEEPS = BY_TEXT | ANY_NAME | {"cast", "multiple", "reload", "isinstance", "id", "repr", "str", "getsource", "getfile"}
 FILLS = frozenset({"append", "add", "insert", "extend", "update", "setdefault", "appendleft", "put", "put_nowait"})
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
-# A module held under more names than this is followed no further, nearest hands first.
 HANDS = 400
 Base = str | frozenset[str]
 Reach = frozenset[tuple[str, Base]]
@@ -290,21 +290,28 @@ class Hands:
             self.store(node.target, node.value)
         elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
             self.store(node.target, node.iter)
-        elif isinstance(node, ast.Dict):
+        elif isinstance(node, ast.Call):
+            self.call(node)
+        elif isinstance(node, (ast.Dict, ast.arguments)):
+            self.pair(node)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            self.fixture(node)
+
+    def pair(self, node: ast.Dict | ast.arguments) -> None:
+        if isinstance(node, ast.Dict):
             for key, value in zip(node.keys, node.values):
                 if isinstance(key, ast.Constant) and isinstance(key.value, str):
                     self.name(value, f".{key.value}", anywhere=True)
-        elif isinstance(node, ast.arguments):
-            last = [*node.posonlyargs, *node.args][::-1]
-            for part, value in [*zip(last, node.defaults[::-1]), *zip(node.kwonlyargs, node.kw_defaults)]:
-                self.name(value, part.arg)
-        elif isinstance(node, ast.Call):
-            self.call(node)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if any("fixture" in ast.unparse(mark) for mark in node.decorator_list):
-                for part in ast.walk(node):
-                    if isinstance(part, (ast.Return, ast.Yield)):
-                        self.name(part.value, node.name, anywhere=True)
+            return
+        last = [*node.posonlyargs, *node.args][::-1]
+        for part, value in [*zip(last, node.defaults[::-1]), *zip(node.kwonlyargs, node.kw_defaults)]:
+            self.name(value, part.arg)
+
+    def fixture(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        if any("fixture" in ast.unparse(mark) for mark in node.decorator_list):
+            for part in ast.walk(node):
+                if isinstance(part, (ast.Return, ast.Yield)):
+                    self.name(part.value, node.name, anywhere=True)
 
 
 def _taker(node: ast.FunctionDef | ast.AsyncFunctionDef, scope: str) -> Taker:
