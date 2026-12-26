@@ -24,7 +24,7 @@ from threading import Lock
 from typing import Any, BinaryIO
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests
+from scripts.ci_lab import expand_tests, pass_times
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
@@ -96,14 +96,18 @@ def in_place(root: Path, files: Sequence[str], options: Sequence[str], walks: Pa
 
 
 def _child(argv: Sequence[str], given: bytes) -> Any:
-    """Return what this module prints for argv in a child process given those bytes on standard input."""
-    done = subprocess.run(
-        [sys.executable, "-m", "scripts.ci_lab.mutation_build", *argv],
-        input=given,
-        stdout=subprocess.PIPE,
-        check=True,
-    )
-    return json.loads(done.stdout)
+    """Return what this module finds for argv in a child process given those bytes on standard input, and count the
+    child and the steps it counted in the preparation of this thread."""
+    with pass_times.part(f"{argv[0]} child"):
+        done = subprocess.run(
+            [sys.executable, "-m", "scripts.ci_lab.mutation_build", *argv],
+            input=given,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        answer, steps = json.loads(done.stdout)
+    pass_times.add(steps)
+    return answer
 
 
 def apart(root: Path, files: Sequence[str], options: Sequence[str], walks: Path | None = None) -> tuple[Unit, ...]:
@@ -157,11 +161,16 @@ def mutants(
     changes = scope.changes_since(root, since, reading)
     if not changes:
         return [], []
-    covering = expand_mutation.covering(root, manifest, expand_tests.fingerprints(manifest, contents), changes)
+    with pass_times.part("fingerprints"):
+        keys = expand_tests.fingerprints(manifest, contents)
+    with pass_times.part("covering"):
+        covering = expand_mutation.covering(root, manifest, keys, changes)
     changed = expand_mutation.changed_tests(root, since, reading)
-    keyed = expand_tests.unlisted_test_hashes(manifest, contents)
+    with pass_times.part("unlisted tests"):
+        keyed = expand_tests.unlisted_test_hashes(manifest, contents)
     keyed.update({path: expand_mutation.file_digest(root / path) for path in changed})
-    named = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
+    with pass_times.part("mutant units"):
+        named = expand_mutation.mutant_units(root, changes, covering, keyed, timeout=executors.UNIT_TIMEOUT_S)
     if not named:
         return [], []
     owners = {executors.function_of(unit.members[0]) for unit in named}
@@ -291,7 +300,8 @@ class Builds:
             self.builds.pop(_key(request), None)
 
     def _next(self) -> None:
-        """Run the most urgent build not begun yet, if any is left, and keep its units or its error."""
+        """Run the most urgent build not begun yet, if any is left, keep its units or its error and print the seconds of
+        its parts when it was slow."""
         with self.lock:
             waiting = [each for each in self.builds.values() if not each.begun]
             if not waiting:
@@ -299,7 +309,9 @@ class Builds:
             chosen = min(waiting, key=lambda each: (each.request.tier, each.order))
             chosen.begun = True
         try:
-            chosen.future.set_result(chosen.build(self.apart))
+            with pass_times.reported(f"preparation of {chosen.request.head}"):
+                gates = chosen.build(self.apart)
+            chosen.future.set_result(gates)
         except Exception as error:
             chosen.future.set_exception(error)
 
@@ -308,8 +320,8 @@ def _rows(found: Sequence[Unit]) -> list[Any]:
     return [[unit.kind, unit.key, unit.members] for unit in found]
 
 
-def main(argv: Sequence[str], given: BinaryIO) -> int:
-    """Print as JSON what the work argv names finds under the root it names: the stats units of the test files given
+def _answer(argv: Sequence[str], given: BinaryIO) -> Any:
+    """Return what the work argv names finds under the root it names: the stats units of the test files given
     as JSON, as rows of kind, key and members, whether the second of the two commits argv names changes a function
     mutants come from against the first, or, for the packed manifest given and the question in the file argv names, the
     traced test files and the rows of the mutant units."""
@@ -317,18 +329,25 @@ def main(argv: Sequence[str], given: BinaryIO) -> int:
     if work == CHANGED:
         from scripts.ci_lab import expand_mutation
 
-        print(json.dumps(expand_mutation.mutates(root, argv[2], argv[3])))
-        return 0
+        return expand_mutation.mutates(root, argv[2], argv[3])
     if work == STATS:
         listed = json.load(given)
         walks = Path(argv[2]) if len(argv) > 2 else None
-        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"], walks))))
-        return 0
+        return _rows(in_place(root, listed["files"], listed["options"], walks))
     wanted = json.loads(Path(argv[2]).read_text())
-    manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
-    found = contents(Path(wanted["store"]), wanted["files"])
+    with pass_times.part("manifest parse"):
+        manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
+    with pass_times.part("file contents"):
+        found = contents(Path(wanted["store"]), wanted["files"])
     files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
-    print(json.dumps([files, _rows(named)]))
+    return [files, _rows(named)]
+
+
+def main(argv: Sequence[str], given: BinaryIO) -> int:
+    """Print as JSON what `_answer` finds and the seconds of each step it took."""
+    with pass_times.counted() as steps:
+        answer = _answer(argv, given)
+    print(json.dumps([answer, steps]))
     return 0
 
 

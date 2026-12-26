@@ -1,0 +1,18 @@
+{
+  "id": "broadcast-record-forgets-ended-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-record-pruned",
+  "behaviour": "When a session ends, the delivery records of closed and dead sessions and sub agents leave the file every tool call reads and wait in a second file. A session that registers again under its id has its record back before its first broadcast and is not told again. A record whose session left the registry and that got no delivery for 24 hours is dropped from both files. Superseded, handed off and lately told unregistered sessions keep their record, a late end of the old process keeps a resumed session, and the registry keeps a local session past 24 hours while its process runs.",
+  "seam": "hooks.context.broadcast.heartbeat_sessions, _set_ended_aside, _bring_back, register_session, mark_session_closed",
+  "tests": [
+    "tests/context/test_broadcast_record_ended.py::test_an_ended_session_leaves_the_record_a_tool_call_reads",
+    "tests/context/test_broadcast_record_ended.py::test_a_sub_agent_whose_process_is_gone_leaves_the_record",
+    "tests/context/test_broadcast_record_ended.py::test_a_session_gone_from_the_registry_is_dropped",
+    "tests/context/test_broadcast_record_ended.py::test_a_resumed_session_is_not_told_again",
+    "tests/context/test_broadcast_record_ended.py::test_the_late_end_of_the_old_process_keeps_a_resumed_session",
+    "tests/context/test_broadcast_record_ended.py::test_a_session_that_may_still_run_keeps_its_record",
+    "tests/context/test_broadcast_record_ended.py::test_a_session_that_runs_past_a_day_keeps_its_record",
+    "tests/test_broadcast_record_ended_check.py::test_the_check_passes_on_the_installed_code",
+    "tests/test_broadcast_record_ended_check.py::test_the_check_fails_when_a_step_is_missing"
+  ]
+}

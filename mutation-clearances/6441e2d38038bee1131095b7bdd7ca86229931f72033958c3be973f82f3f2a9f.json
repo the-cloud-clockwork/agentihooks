@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x__rows:1123636c5998883a8fdffbf9f46a01278a7fb23959b315508dde3376c31317b8": {
+    "reader": "standards-reader",
+    "reason": "Every stored line comes from _write, whose json.dumps keeps its default ensure_ascii, and nothing else writes that folder. ASCII reads the same in utf-8 and in any ASCII compatible locale encoding."
+  }
+}

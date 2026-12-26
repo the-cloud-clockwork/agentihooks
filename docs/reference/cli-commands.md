@@ -290,6 +290,21 @@ agentihooks channel list
 
 ---
 
+## `agentihooks brain`
+
+Shows where this home gets its brain content, and reads it again.
+
+```bash
+agentihooks brain status
+agentihooks brain refresh
+```
+
+Where the profile home names a [brain connector](connectors.md#the-brain), both ask that connector: `status` prints its settings and what it reports, `refresh` publishes its blocks. Everywhere else the brain adapter answers. The home is the one this session runs with, or else the first installed one that holds doctrine.
+
+A connector that fails during `status` shows its `fault`. One that fails during `refresh` is named on stderr and the command exits 1, with nothing published by the adapter. When the named connector does not load, a warning on stderr says why and the adapter answers, as it does for the sessions of that home.
+
+---
+
 ## `agentihooks enforcement`
 
 Manage reminders told once at session start and once after each compaction. The `cadence` argument is kept for compatibility and ignored; `list` shows it as such. Global runtime entries live in `~/.agentihooks/enforcements.json`; `--local` scopes the operation to `<git-root>/.agentihooks/enforcements.json`.
@@ -1271,6 +1286,7 @@ agentihooks gc                     # report what is safe to remove
 agentihooks gc --enforce           # act on findings that are due: remove, snapshot to wip/, archive
 agentihooks gc --json              # full report; also written to ~/.agentihooks/gc-last.json
 agentihooks gc --path ~/scratchpad/myrepo
+agentihooks gc --landed REPO --branch NAME   # say whether dev holds the work of a published branch; --enforce removes it from GitHub
 agentihooks gc --install-timer     # hourly agentihooks scheduler cron (agentihooks install does this when LIFECYCLE_GC_ENABLED)
 agentihooks gc --remove-timer
 agentihooks lease <worktree>       # record the calling agent session as owner (wt.sh new calls this)
@@ -1289,6 +1305,7 @@ A path is actionable only when it is **unused** and **removing it loses nothing*
 
 - Unused: no live process has its cwd inside it, no lease holder is alive (pid + `/proc` start time + `boot_id`, or a live session file with the same `sessionId` and matching `procStart`), nothing in it changed recently (except a clean pushed worktree whose lease holders are all gone), and the machine has been up at least 2 h. A worktree untouched `WT_STALE_DAYS` days skips the process, git lock, git operation and uptime checks; only the primary checkout, a protected branch and a live lease holder keep it.
 - Worktrees: clean and reachable from a remote after 2 h idle (`remove`), or at once when its lease names holders and none is alive; dirty or unpushed after 24 h idle (`snapshot` — pushed to `wip/` first; in a scratch repository the snapshot is also kept as a local `wip/` branch and a failed push still removes the worktree); any worktree untouched `WT_STALE_DAYS` days (7, a non-numeric or non-positive value counts as 7), whatever holds it except a protected branch or a live owner. Primary checkouts and `dev`/`main`/`master` are never touched; git-locked worktrees and a merge/rebase in progress are kept until they go stale.
+- Published branches: when the sweep removes a worktree, and when `wt.sh done` does, the branch it published on GitHub goes too once `dev` holds the patch of each of its commits, under whatever hash the landing gave them. It stays when it holds other work or a merge commit, is the head or base of an open pull request, is protected, the default branch, a merge queue or a plant branch, when another worktree is on it or follows it, when it moved after it was judged, and when GitHub does not name the open pull requests.
 - Scratch task dirs (`~/scratchpad/<repo>/<task>`): idle past the root's `idle_days`, then the oldest dead dirs while the root is over `budget_gb`. A `.keep` file pins a dir; files at depth ≤ 2 are never touched.
 - Injection traces (`~/.agentihooks/injections/<session>.jsonl`): removed once the session is no longer live and the trace was last written more than `AGENTIHOOKS_TRACE_KEEP_DAYS` ago (default: the root's `idle_days`, 14). Liveness is checked again right before removal.
 - An action is `due` only after two sweeps at least 1 h apart in the same boot, except removal of a clean pushed worktree whose owner left, which is due on first sight. `--enforce` re-checks each due path against a fresh process snapshot right before acting.
@@ -2065,7 +2082,10 @@ agentihooks bus-backup check NAME    # restore the named copy again
 | `AGENTIHOOKS_BACKUP_INBOX` | Prefix the login may hear its answers on, when it has one of its own |
 | `SWARM_BACKUP_BUCKET`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY_ID`, `MINIO_SECRET_ACCESS_KEY` | The object store |
 
-The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>` alone. Consumers are not copied.
+The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>`. With
+`$JS.API.CONSUMER.CREATE.<stream>` and `$JS.FC.<stream>.>` as well, a stream comes through one short lived reader instead
+of one request for each message, which a stream of more than about 100,000 messages needs. The server drops that reader a
+second after the read, so the login needs no right to remove one. Consumers are not copied.
 The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `KV_hive-credentials`, are refused.
 Each copy has a folder of its own under `message-server/`, named after its UTC time.
 
@@ -2074,8 +2094,15 @@ with `FAILED: <reason>` and exit 1. Before each step it names the step and its s
 those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
 all. It never prints content, a key or a login.
 
-Every message is one request to the live server, so the streams named must be small enough to read, restore and compare
-in the time the run has.
+A copy passes through a file in the temporary folder, about one and a half times the size of its largest stream, and
+never sits whole in memory. What each big stream loses without a copy:
+
+| Stream | Lost without a copy |
+|--------|---------------------|
+| The inbox of a swarm, `AGENTIHOOKS-<swarm in hex>-h-<hash of STATE_inbox>` | The messages between its agents; nothing makes them again |
+| `KV_hub-github` | The pull requests followed for each swarm, its known repositories and the events still pending |
+| `KV_hub-versions` | Nothing, leave it out: it marks which events were handled, and no event is in a copy. Old marks beside a restored `KV_hub-github` could make the hub skip new events |
+| `KV_ci-lab-verdicts` | Nothing, leave it out: a unit without a verdict runs again, and `reindex` reads the stored reports |
 
 ## `agentihooks lint-claude`
 

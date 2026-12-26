@@ -19,12 +19,12 @@ from typing import Any, Callable
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from hooks.classifier.questions import MAX_QUESTIONS
-from scripts.gates import intent_history, lift, log
+from scripts.gates import intent_carry, intent_history, lift, log, plan_verdicts
 from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm import tick_activity, trace_plan
-from scripts.swarm_ledger import ledger_splits, plan_read
+from scripts.swarm_ledger import ledger_kinds, ledger_splits, plan_read
 
 NAME = "intent"
 PURPOSE = "intent-check"
@@ -180,6 +180,11 @@ def _split_fields(task, url):
 
 def _pull_subject(task, url):
     return f"{task}.{hashlib.sha256(url.encode()).hexdigest()}"
+
+
+def pull_verdict(slug: str, task_id: str, url: str, home: Path | None = None) -> dict[str, Any] | None:
+    """Return the verdict this machine's tick gave pull request ``url`` of the task, with the head it judged."""
+    return Verdicts(slug, f"{NAME}-pulls", home).read(_pull_subject(task_id, url))
 
 
 def _bind_pulls(state, task, url, doc):
@@ -933,6 +938,20 @@ def _stands(
     return record.get("ruled") == ruled or record.get("missing_work") == pieces
 
 
+def _pull_judged(task: dict[str, Any]) -> bool:
+    """Return whether the tick judges the pull request of ``task`` in place of its plan; a commit link holds none."""
+    url = task.get("pr_url")
+    return bool(url) and not ledger_kinds.COMMIT_LINK.fullmatch(url)
+
+
+def _standing(state: Verdicts, task: str) -> dict[str, Any] | None:
+    """Return the verdict of ``task`` on this machine, a refused plan's only once no shared one replaces it."""
+    record: dict[str, Any] | None = state.read(task)
+    if record and record["verdict"] == FAIL and record.get("planned"):
+        return plan_verdicts.newest(state, task, record)
+    return record
+
+
 def plan_check(
     slug: str,
     doc: dict[str, Any],
@@ -944,10 +963,10 @@ def plan_check(
 ) -> dict[str, str] | None:
     """Judge a traced plan once, and a failed one again on a scope or coverage ruling it was not judged on."""
     task = next((t for t in doc["tasks"] if t.get("id") == task_id), None)
-    if mode == "off" or task is None or task.get("pr_url"):
+    if mode == "off" or task is None or _pull_judged(task):
         return None
     verdicts = Verdicts(slug, NAME, home)
-    previous = verdicts.read(task_id)
+    previous = plan_verdicts.newest(verdicts, task_id, verdicts.read(task_id))
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
@@ -982,7 +1001,9 @@ def plan_check(
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
     }
-    verdicts.write(task_id, verdict, reason, now_ms, **fields)
+    record = verdicts.write(task_id, verdict, reason, now_ms, **fields)
+    if verdict != UNCHECKED:
+        plan_verdicts.share(slug, who, record, home)
     return {"verdict": verdict, "reason": reason}
 
 
@@ -1299,16 +1320,15 @@ class Check:
 
         self._save_pull(task, {**previous, "url": task["pr_url"]})
 
-    def _save_pull(self, task, record):
-        if task.get("split"):
-            fields = {key: value for key, value in record.items() if key not in ("verdict", "reason", "at")}
-            Verdicts(self.slug, f"{NAME}-pulls", self.home).write(
-                _pull_subject(task["id"], task["pr_url"]),
-                record["verdict"],
-                record["reason"],
-                record["at"],
-                **fields,
-            )
+    def _save_pull(self, task: dict[str, Any], record: dict[str, Any]) -> None:
+        fields = {key: value for key, value in record.items() if key not in ("verdict", "reason", "at")}
+        Verdicts(self.slug, f"{NAME}-pulls", self.home).write(
+            _pull_subject(task["id"], task["pr_url"]),
+            record["verdict"],
+            record["reason"],
+            record["at"],
+            **fields,
+        )
 
     def _failed(self, task, who, reason, rounds=0, merged=False):
         log.append(self.slug, log.Row.of(NAME, _fail_kind(self.mode), who, reason=reason), self.home)
@@ -1470,6 +1490,14 @@ def _next_step(who):
     )
 
 
+def _refuses(record: dict[str, Any], mode: str) -> bool:
+    """Return whether a judged fail still refuses: its pull request is at the head it judged and, when coaching, is
+    neither merged nor past its two fix rounds."""
+    if pr_head(record["url"]) != record["head"]:
+        return False
+    return mode != "coach" or not (record.get("coach_rounds", 0) >= 2 or pr_merged(record["url"]))
+
+
 class IntentGate:
     name = NAME
     default_mode = DEFAULT_MODE
@@ -1480,10 +1508,35 @@ class IntentGate:
     def matches(self, call):
         return call.tool == "Bash" and any(word in call.command for word in ("merge", "done", "ready"))
 
-    def decide(self, call, who, state, mode="enforce"):
+    def decide(self, call: Call, who: Who, state: Any, mode: str = "enforce") -> Decision:
+        """Judge the call by the records of this machine; one they let through is held against the verdicts the tick
+        gave on another machine, which only records what it would refuse."""
+        decision: Decision = self._judge(call, who, state, mode)
+        if decision.allowed and who.pinned and who.task:
+            self._record_carried(call, who, state, mode)
+        return decision
+
+    def _record_carried(self, call: Call, who: Who, state: Verdicts, mode: str) -> None:
+        """Write one observe row for the first carried fail that stands on a pull request the call merges or closes."""
+        commands = [words for words in simple_commands(call.command) if _gated(words)]
+        if not commands:
+            return
+        for record in intent_carry.copied(state.slug, who.name, who.task, state.home):
+            url = record["url"]
+            targets = [_named_target(words) for words in commands]
+            if record["verdict"] != FAIL or not any(target is None or _same_pull(target, url) for target in targets):
+                continue
+            own = pull_verdict(state.slug, who.task, url, state.home)
+            if (own and own["at"] >= record["at"]) or not _refuses(record, mode):
+                continue
+            reason = f"the tick's verdict would refuse {url} at {record['head'][:12]}: {record['reason']}"
+            log.append(state.slug, log.Row.of(NAME, "observe", who, call.tool, reason), state.home)
+            return
+
+    def _judge(self, call: Call, who: Who, state: Verdicts, mode: str) -> Decision:
         if not (who.pinned and who.task) or not any(map(_gated, simple_commands(call.command))):
             return Decision()
-        record = state.read(who.task)
+        record = _standing(state, who.task)
         pulls = Verdicts(state.slug, f"{NAME}-pulls", state.home)
         bound = pulls.read(who.task)
         call = self._resolve(call, bound or (record and record.get("split")))
@@ -1509,7 +1562,9 @@ class IntentGate:
                 urls = [url for url in bound["pulls"] if _same_pull(target, url)]
                 if len(urls) != 1:
                     return Decision.deny("Intent requires a pull request registered on this task.")
-                saved = pulls.read(_pull_subject(who.task, urls[0]))
+                carried = intent_carry.copied(state.slug, who.name, who.task, state.home)
+                sent = next((pull for pull in carried if pull["url"] == urls[0]), None)
+                saved = pulls.read(_pull_subject(who.task, urls[0])) or sent
                 if (
                     not saved
                     or not saved.get("head")
@@ -1599,14 +1654,14 @@ class IntentGate:
             return Decision()
         return self._pending(call, who, state, mode, record)
 
-    def _pending(self, call, who, state, mode, record):
+    def _pending(self, call: Call, who: Who, state: Verdicts, mode: str, record: dict[str, Any]) -> Decision:
         if record["reason"] == DRAFT:
             if _pr_field(call.command, "draft", self.run) != "false":
                 return Decision.deny(
                     f"intent for task {who.task} is judged once its pull request is ready for review. {_next_step(who)}"
                 )
             if state.read(who.task) != record:
-                return self.decide(call, who, state, mode)
+                return self._judge(call, who, state, mode)
             record = state.write(who.task, PENDING, RUNNING, int(self.clock() * 1000), phase=record.get("phase"))
         waited = int(self.clock() * 1000) - record["at"]
         if waited < GRACE_MS:

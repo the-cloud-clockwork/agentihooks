@@ -176,6 +176,50 @@ def test_a_pod_restarted_under_its_name_resumes_its_managed_codex_agent_once_and
     assert (recorded.member, recorded.pane_id) == ("pod-0", "new")
 
 
+def wants(pods: SimpleNamespace, count: int) -> None:
+    """The hive's record says how many pods its chart gives it."""
+    registry.beat(pods.redis, HIVE, {"heartbeat_at": pods.now, registry.WANTED: count})
+
+
+@pytest.mark.feature("hive-one-pod-resume")
+def test_the_new_pod_of_a_one_pod_hive_resumes_the_agent_its_old_pod_lost(pods: SimpleNamespace) -> None:
+    asked = order("resume", pods.agent)
+    pods.orders.command(HIVE, asked)
+    gone(pods, left="pod-new")
+    wants(pods, 1)
+    replacement = runtime()
+
+    poll(pods, "pod-new", replacement)
+
+    assert pods.orders.command_ack(HIVE, asked.id).status == "done"
+    replacement.recover.assert_called_once()
+    [recorded] = [each for each in pods.store.agents(SLUG) if each.name == pods.agent.name]
+    assert (recorded.member, recorded.pane_id) == ("pod-new", "new")
+
+
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize(
+    ("count", "live"),
+    [(2, ("pod-0", "pod-1")), (2, ("pod-1",)), (1, ("pod-0", "pod-1")), (1, ("pod-1", "pod-2"))],
+    ids=["living neighbour", "gone neighbour", "old pod still live", "another pod live"],
+)
+def test_a_pod_never_resumes_the_agent_of_another_unless_it_took_its_place_alone(
+    pods: SimpleNamespace, count: int, live: tuple[str, ...]
+) -> None:
+    pods.now += registry.LIVE_MS + 1
+    for pod in live:
+        registry.join(pods.redis, HIVE, pod, pods.now)
+    wants(pods, count)
+    pods.acting, neighbour = "pod-1", runtime()
+
+    answer = Consumer(pods.redis, HIVE, neighbour, pod="pod-1").command(order("resume", pods.agent))
+
+    assert answer.status == "failed"
+    assert not acted(neighbour)
+    [recorded] = [each for each in pods.store.agents(SLUG) if each.name == pods.agent.name]
+    assert (recorded.member, recorded.pane_id) == ("pod-0", "pane")
+
+
 @pytest.mark.feature("hive-pod-owner-acts")
 @pytest.mark.parametrize("known", [True, False])
 def test_a_reap_waits_for_the_pod_that_runs_the_named_agent(pods: SimpleNamespace, known: bool) -> None:

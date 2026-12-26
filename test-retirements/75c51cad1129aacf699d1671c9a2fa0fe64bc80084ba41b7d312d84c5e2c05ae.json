@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected_scm_pin.py::test_the_scm_pin_form_sets_or_drops_the_pin_on_every_pip_install_step_of_a_copy": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}

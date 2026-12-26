@@ -5208,7 +5208,7 @@ def _load_claude_runtime_env(*, shell_wins: bool = False) -> None:
     if env_file.is_file():
         from dotenv import dotenv_values
 
-        shell = set(os.environ) if shell_wins else runtime_env.shell_kept(os.environ)
+        shell = runtime_env.held(os.environ, shell_wins)
         companions = [f for f in sorted(env_file.parent.glob("*.env")) if f != env_file]
         for f in [env_file, *companions]:
             for k, v in dotenv_values(f).items():
@@ -5559,23 +5559,9 @@ def _cmd_channel(args: argparse.Namespace) -> None:
 def _cmd_brain(args: argparse.Namespace) -> None:
     """Handle the brain CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.brain_adapter import force_refresh, get_status
+    from scripts import brain_cli
 
-    if args.action == "status":
-        status = get_status()
-        print(f"  enabled:    {status.get('enabled')}")
-        print(f"  source:     {status.get('source_type')} → {status.get('source_path')}")
-        print(f"  channel:    {status.get('channel')}")
-        print(f"  entries:    {status.get('entry_count')}")
-        print(f"  hash:       {status.get('content_hash') or '(none)'}")
-        print(f"  refresh:    every {status.get('refresh_interval')} turns")
-
-    elif args.action == "refresh":
-        published = force_refresh()
-        if published:
-            print(f"{_GREEN}[OK]{_RESET} Brain content refreshed and published.")
-        else:
-            print("No changes (content unchanged or source empty).")
+    brain_cli.run(args)
 
 
 def _detect_active_profile() -> str:

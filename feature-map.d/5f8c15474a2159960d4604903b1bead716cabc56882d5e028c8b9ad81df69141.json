@@ -1,0 +1,12 @@
+{
+  "id": "lab-names-what-it-did-not-grade",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3233",
+  "behaviour": "The text of the CI lab's required check, posted by the scheduler or by the relay, names every job of the Tests workflow of the grader revision that the grade holds no unit of and says not graded: first those gate-required needs, then the others. Its title counts the needed ones. The conclusion stays that of the graded units, and the check of a single gate names none.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror and a recording poster, and scripts.ci_lab.relay.relay",
+  "tests": [
+    "tests/ci_lab/test_promotion_gate.py::test_the_required_check_names_each_job_the_lab_cannot_grade_and_says_not_graded",
+    "tests/ci_lab/test_promotion_gate.py::test_a_check_whose_units_all_passed_stays_green_and_still_names_what_it_did_not_grade",
+    "tests/ci_lab/test_relay.py::test_a_relayed_required_check_names_each_job_the_lab_did_not_grade"
+  ]
+}

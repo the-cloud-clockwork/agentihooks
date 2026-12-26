@@ -1,0 +1,6 @@
+{
+  "hooks/context/refusal_trace.py:hooks.context.refusal_trace.x_begin:4b0aa8dbd4cbe634a1abe958367c176b35f76e3d8c17bd01aa6b38c7ebf218e7": {
+    "reader": "standards-reader",
+    "reason": "carried and left are read only as truth values, in the two checks 'if not (_event[carried] or _event[left])' of block and decision. None and False are both false there, and neither value is compared by identity or stored."
+  }
+}

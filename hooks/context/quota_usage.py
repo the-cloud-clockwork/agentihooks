@@ -195,11 +195,7 @@ def quota_banner(session_id: str) -> str | None:
     ]
     if not lines:
         return None
-    width = 78
-    border = "═" * width
-    title = f"║  {_TITLE}".ljust(width + 1) + "║"
-    body = "\n".join((f"║  {line}".ljust(width + 1) + "║") for line in lines)
-    return f"╔{border}╗\n{title}\n╠{border}╣\n{body}\n╚{border}╝"
+    return "\n".join((_TITLE, *lines))
 
 
 def _bands(limits: Mapping[str, Any]) -> dict[str, int]:

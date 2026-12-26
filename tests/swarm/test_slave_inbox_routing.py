@@ -71,9 +71,9 @@ def test_send_reroutes_a_masters_item_to_its_live_slave(swarm: RedisStore, sende
 def test_deliver_accepts_the_rerouted_slave_address() -> None:
     answered = SimpleNamespace(id=item_id(SLUG, None), ref=ref(SLUG, None), address=SLAVE_FRONT)
     inbox = FakeInbox(answers={"send": answered})
-    ok, action = deliver(inbox, Deadline.after(5), SLUG, None, "duties")
-    assert ok is True
-    assert action == f"sent the master loop duties to {SLAVE_FRONT}"
+    sent = deliver(inbox, Deadline.after(5), SLUG, None, "duties")
+    assert sent.accepted is True
+    assert sent.line == f"sent the master loop duties to {SLAVE_FRONT}"
 
 
 @pytest.mark.feature("master-loop-confirms-pooled-item")

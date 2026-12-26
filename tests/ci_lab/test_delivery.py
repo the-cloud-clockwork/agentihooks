@@ -72,6 +72,25 @@ def test_all_mutants_is_kept(tmp_path: Path) -> None:
     assert delivery.lab(tree(tmp_path, block()))["mutation"]["mutants_per_changed_line"] == delivery.ALL_MUTANTS
 
 
+@pytest.mark.feature("lab-posts-gate-required")
+def test_the_lab_block_keeps_each_job_left_to_the_gate_run_with_its_reason(tmp_path: Path) -> None:
+    left = {"unit": "the promotion waits for the gate run"}
+    assert delivery.lab(tree(tmp_path, block(left_to_gate_run=left)))["left_to_gate_run"] == left
+
+
+@pytest.mark.feature("lab-posts-gate-required")
+@pytest.mark.parametrize(
+    ("left", "named"),
+    [({"unit": ""}, "left_to_gate_run"), (["unit"], "left_to_gate_run"), ({"no-such-job": "why"}, "no-such-job")],
+    ids=["no-reason", "a-list", "an-unknown-job"],
+)
+def test_a_job_left_to_the_gate_run_needs_a_reason_and_a_workflow_that_has_it(
+    tmp_path: Path, left: object, named: str
+) -> None:
+    with pytest.raises(delivery.DeliveryError, match=named):
+        delivery.lab(tree(tmp_path, block(left_to_gate_run=left)))
+
+
 @pytest.mark.parametrize(
     "lab",
     [

@@ -51,10 +51,10 @@ def test_existing_publication_contract_stays_exact(isolated: Path, monkeypatch: 
     target = _target(isolated)
     monkeypatch.setattr(openbao_kv, "read", lambda *args: ({}, 0))
     merge = Mock()
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(openbao_kv, "_call", merge)
     assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is True
-    entries = merge.call_args.args[2]
-    assert set(entries) == {"grant", "account", "epoch", "generation"}
+    entries = merge.call_args.args[2]["data"]
+    assert set(entries) == {"grant", "account", "epoch", "generation", "renewer"}
     assert entries["epoch"] == "4"
     assert entries["generation"] == "2000"
     assert json.loads(entries["grant"])["refreshToken"] == "synthetic-refresh"
@@ -149,7 +149,7 @@ def test_store_refusal_keeps_successful_completion(
     "stored,refresh,result,changed",
     [
         ({}, True, "published", True),
-        ({"epoch": "8", "generation": "3000"}, True, "superseded", False),
+        ({"grant": json.dumps({"expiresAt": 3000}), "epoch": "8", "generation": "3000"}, True, "superseded", False),
         ({}, False, "missing_refresh", False),
     ],
 )
@@ -167,7 +167,7 @@ def test_publication_records_each_existing_outcome(
     target = _target(isolated, refresh=refresh)
     monkeypatch.setattr(openbao_kv, "read", lambda *args: (stored, 0))
     merge = Mock()
-    monkeypatch.setattr(openbao_kv, "merge", merge)
+    monkeypatch.setattr(openbao_kv, "_call", merge)
     assert login.publish(cast(openbao_kv.OpenBao, "bao"), target, 4) is changed
     record = provenance.read(isolated, now=1)
     assert record["publication_result"] == result
@@ -179,7 +179,7 @@ def test_publication_records_each_existing_outcome(
     assert "synthetic" not in json.dumps(record)
 
 
-@pytest.mark.parametrize("operation", ["read", "merge"])
+@pytest.mark.parametrize("operation", ["read", "_call"])
 @pytest.mark.feature("master-login-provenance-passive")
 def test_publication_failure_records_only_a_fixed_result(
     isolated: Path, provenance: Any, monkeypatch: pytest.MonkeyPatch, operation: str
@@ -231,9 +231,9 @@ def test_publication_failure_records_only_a_fixed_result(
         (
             {"grant": json.dumps({"expiresAt": 1000}), "account": "{}", "epoch": "8", "generation": "1000"},
             True,
-            "restored",
-            True,
-            1000,
+            "local_newer",
+            False,
+            2000,
         ),
     ],
 )
@@ -578,6 +578,7 @@ def test_missing_and_identical_restore_preserve_force(isolated: Path, provenance
 @pytest.mark.feature("master-login-provenance-passive")
 def test_restore_without_cached_expiry_preserves_unknown_metadata(isolated: Path, provenance: Any) -> None:
     target = _target(isolated)
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {}}))
     assert login.restore({"grant": '{"refreshToken":"synthetic"}', "account": "{}"}, target, force=True) is True
     record = provenance.read(isolated)
     assert record["recovery_epoch"] is None

@@ -19,7 +19,6 @@ from scripts.inbox.record_bell import Bell
 from scripts.inbox.record_client import GATE, ON_RECORDS, Listener, StoreClient, StorePipeline
 from scripts.inbox.record_commands import COMMANDS
 from scripts.inbox.record_layout import HEADS
-from scripts.inbox.record_step import Script
 from scripts.inbox.record_store import STEP, Answering, Call, as_redis
 from scripts.inbox.records import LAST, LAST_OF, LIFE, NAMED, Message
 from tests import redis_key_guard
@@ -193,11 +192,12 @@ def _words(value: Any) -> list[Any]:
 
 
 def wire(call: Call) -> tuple[Any, ...]:
-    """A call as the command Redis would be sent: its name, its key and what follows, each option after its name."""
+    """A call as the command Redis would be sent: its name, its key and what follows, each option after its name. A step
+    is EVAL, the name of its body, how many keys it names and those keys."""
     name, args, kwargs = call
     if name == STEP:
-        script: Script = args[2]
-        return ("EVAL", script.text, len(script.keys), *script.keys, *script.args)
+        body, keys = args
+        return ("EVAL", getattr(body, "func", body).__qualname__, len(keys), *keys)
     sent = [RENAMED.get(name, name.upper())]
     for arg in args:
         sent += [] if arg is None else _words(arg)[:: -1 if name == "zadd" and isinstance(arg, Mapping) else 1]

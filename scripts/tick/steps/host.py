@@ -10,6 +10,7 @@ from itertools import count
 from threading import Lock
 from typing import Any, cast
 
+from scripts.gates import intent_carry
 from scripts.routing.reservation import LaunchSlots
 from scripts.swarm import (
     delivery,
@@ -224,6 +225,7 @@ def _intent_check(cli: Any, get: Get) -> None:
     judging["judged"] = cli._intent_pass(
         get("inbox"), get("store"), get("slug"), judging["doc"], get("ledger"), judging["config"]
     )
+    timing.call(intent_carry.publish, get("store"), get("slug"), judging["doc"], cli.now_ms())  # pyright: ignore[reportUnknownMemberType]
 
 
 def _reboot_pass(cli: Any, get: Get) -> Any:

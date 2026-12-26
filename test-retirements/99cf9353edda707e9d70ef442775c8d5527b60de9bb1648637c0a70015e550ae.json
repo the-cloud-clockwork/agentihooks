@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected_scm_pin.py::test_a_small_equivalence_form_admits_the_install_with_or_without_the_exact_scm_pin[other_value]": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}

@@ -120,6 +120,8 @@ class StateStore(Protocol):
 
     def update(self, key: str, value: bytes, revision: int) -> int: ...
 
+    def delete(self, key: str, revision: int) -> int: ...
+
     def watch(self, key: str, from_revision: int = 0) -> Iterator[StateEntry]: ...
 
 
@@ -137,3 +139,10 @@ class Bus(Protocol):
     def for_swarm(self, swarm: str) -> "Bus": ...
 
     def close(self) -> None: ...
+
+
+@runtime_checkable
+class OpensSwarms(Protocol):
+    def open_swarms(self, within_s: float) -> dict[str, str]:
+        """Opens every swarm's view within ``within_s`` seconds and returns why each that stayed closed did."""
+        ...

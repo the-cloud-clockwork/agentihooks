@@ -18,7 +18,7 @@ from scripts.events.factory import open_bus
 from scripts.events.nats_payload import KV_HEADER_BUDGET
 from scripts.inbox import record_client, record_sweep
 from scripts.inbox import records as records_module
-from scripts.inbox.record_client import GATE, ON_RECORDS, Script, StoreClient, step
+from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, step
 from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import STEP, STEPS_KEPT, Record
@@ -84,7 +84,7 @@ def test_a_step_that_failed_on_values_read_at_two_moments_runs_again(client: Sto
             raise StoreError("already claimed")
         return one
 
-    assert step(client, body, Script("unused")) == "2"
+    assert step(client, body) == "2"
 
 
 @pytest.mark.feature("swarm-record-store")
@@ -94,7 +94,7 @@ def test_a_step_that_failed_on_values_that_still_stand_raises(client: StoreClien
 
     both(client, "1")
     with pytest.raises(StoreError, match="claimed by 1"):
-        step(client, body, Script("unused"))
+        step(client, body)
 
 
 @pytest.mark.feature("swarm-record-store")

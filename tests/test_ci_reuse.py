@@ -256,10 +256,11 @@ def test_overwritten_metadata_cannot_claim_the_planted_tree_passed(full_source, 
 
 @pytest.mark.feature("reuse-job-fetches-only-dev-history")
 def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> None:
-    from scripts import ci_reuse, gate_protected
+    from scripts import ci_gate_queue, ci_reuse, gate_protected
 
     root = PROGRAM.parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    getattr(ci_gate_queue, "_unreserved")(workflow["jobs"])
     policy = json.loads((root / ".github/workflows/trusted-actors.json").read_text())
     gate = workflow["jobs"]["gate-required"]
     assert not gate_protected.MUTATION_NEEDS & set(gate["needs"])

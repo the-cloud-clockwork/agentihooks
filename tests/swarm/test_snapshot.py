@@ -2,7 +2,6 @@ import json
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, TextIO, cast
@@ -214,26 +213,29 @@ def test_export_leaves_out_the_tick_lock_and_keeps_its_other_keys(store: RedisSt
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
-def test_a_delivery_closing_during_export_never_pairs_an_old_item_with_a_newer_journal() -> None:
-    state, inbox, item_id, _ = close_mid_export(
-        lambda inbox, item_id, eng: (
-            lambda words: inbox.key("item", item_id) in words[1:] and words[0] not in ("TYPE", "EXISTS")
-        )
+@pytest.mark.parametrize("after_check", [False, True])
+def test_a_delivery_closing_during_export_never_pairs_an_old_item_with_a_newer_journal(
+    monkeypatch: pytest.MonkeyPatch, after_check: bool
+) -> None:
+    exports, inbox, item_id, _ = close_mid_export(monkeypatch, "item", after_check)
+    before, during, after = (
+        [state["keys"][inbox.key(kind, item_id)]["value"] for kind in ("item", "history")] for state in exports
     )
-    item_key, history_key = inbox.key("item", item_id), inbox.key("history", item_id)
-    keys, (before, after) = state["keys"], state["seen"]
-    assert before[item_key] != after[item_key]
-    pair = (keys[item_key]["value"], keys[history_key]["value"])
-    assert pair in ((before[item_key], before[history_key]), (after[item_key], after[history_key]))
+    assert all(old != new for old, new in zip(before, after))
+    assert during == (before if after_check else after)
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
-def test_a_delivery_closing_during_export_never_leaves_its_address_waiting_without_pending_mail() -> None:
-    state, inbox, _, eng = close_mid_export(
-        lambda inbox, item_id, eng: lambda words: words[:3] == ["SISMEMBER", inbox.key("waiting"), eng]
-    )
-    waiting = eng in state["members"].get(inbox.key("waiting"), [])
-    assert waiting == (inbox.key("pending", eng) in state["keys"])
+@pytest.mark.parametrize("after_check", [False, True])
+def test_a_delivery_closing_during_export_never_leaves_its_address_waiting_without_pending_mail(
+    monkeypatch: pytest.MonkeyPatch, after_check: bool
+) -> None:
+    exports, inbox, _, eng = close_mid_export(monkeypatch, "pending", after_check)
+    seen = [
+        (eng in state["members"].get(inbox.key("waiting"), []), inbox.key("pending", eng) in state["keys"])
+        for state in exports
+    ]
+    assert seen == [(True, True), (after_check, after_check), (False, False)]
 
 
 @pytest.mark.feature("swarm-snapshot-atomic-read")
@@ -254,40 +256,48 @@ def test_export_carries_each_shared_inbox_membership_of_the_swarm_and_none_of_an
 
 
 def close_mid_export(
-    trigger: Callable[[InboxStore, str, str], Callable[[list[str]], bool]],
-) -> tuple[dict[str, Any], InboxStore, str, str]:
-    """Export swarm sw while a delivery to its engineer closes right after the first command the trigger matches; the
-    export also carries what the item key and its history held before and after the close under seen."""
+    monkeypatch: pytest.MonkeyPatch, kind: str, after_check: bool
+) -> tuple[list[dict[str, Any]], InboxStore, str, str]:
+    """Swarm sw exported before, while and after a delivery to its engineer closes. The close lands at the first step
+    that read the engineer's item or pending key, as kind says: with after_check once the records found that step
+    unchanged, else just before they look. One reader takes the groups in their order, so a read of the address split
+    over several steps shows both states in one of the two."""
+    from scripts.inbox.record_layout import head_of
     from tests.store_double import StoreDouble, StoreServer
 
     server = StoreServer()
-    other = StoreDouble(server)
-
-    armed: list[Callable[[list[str]], bool]] = []
-
-    def on_command(*command: object) -> None:
-        if armed and armed[0]([str(word) for word in command]):
-            armed.clear()
-            inbox.close(item.id, eng, "done", "answered while the snapshot read")
-
-    server.on_command = on_command
-    store = RedisStore(StoreDouble(server))
+    store, inbox = RedisStore(StoreDouble(server)), InboxStore(StoreDouble(server))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
-    inbox = InboxStore(other)
     item = inbox.send("operator", eng, "close me while the snapshot reads")
-    read = [inbox.key("item", item.id), inbox.key("history", item.id)]
-    before = dict(zip(read, (other.hgetall(read[0]), other.lrange(read[1], 0, -1))))
-    armed.append(trigger(inbox, item.id, eng))
-    state = store.export("sw")
-    after = dict(zip(read, (other.hgetall(read[0]), other.lrange(read[1], 0, -1))))
-    return {**state, "seen": (before, after)}, inbox, item.id, eng
+    head = head_of(inbox.key(kind, {"item": item.id, "pending": eng}[kind]))
+    monkeypatch.setattr("scripts.swarm.store.DUMP_READERS", 1)
+    exports = [store.export("sw")]
+    records = server.records()
+    commit = records.commit
+
+    def closing(step: Any) -> None:
+        if head not in step.read:
+            return commit(step)
+        monkeypatch.setattr(records, "commit", commit)
+        if after_check:
+            commit(step)
+        inbox.close(item.id, eng, "done", "answered while the snapshot read")
+        if not after_check:
+            commit(step)
+
+    monkeypatch.setattr(records, "commit", closing)
+    exports += [store.export("sw"), store.export("sw")]
+    return exports, inbox, item.id, eng
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one() -> None:
+def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
-    store = RedisStore(dump_reads(calls))
+    steps: list[list[str]] = []
+    store = RedisStore(dump_reads(monkeypatch, calls, steps))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     inbox = InboxStore(store.redis)
@@ -297,6 +307,7 @@ def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_
     for shared in ("waiting", "indexed", "open-indexed"):
         store.redis.sadd(inbox.key(shared), *(agent.name for agent in store.agents("sw")))
     exported = store.export("sw")
+    assert sorted(steps) == sorted([*keys, *(key for key, words in sets.items() if words)] for keys, sets in calls)
     held = {inbox.key("item", item.id), inbox.key("history", item.id), inbox.key("pending", eng)}
     assert any(held <= set(keys) and eng in sets.get(inbox.key("waiting"), []) for keys, sets in calls)
     assert all(not (held & set(keys)) or held <= set(keys) for keys, _ in calls)
@@ -308,11 +319,12 @@ def test_an_export_reads_each_address_whole_in_one_step_and_never_two_groups_in_
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers() -> None:
+def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import store as store_module
 
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
-    redis = dump_reads(calls)
+    steps: list[list[str]] = []
+    redis = dump_reads(monkeypatch, calls, steps)
     redis.mset({key: f"value {key}" for key in "abcdef"})
     redis.sadd("shared", "x", "y")
     groups: list[tuple[list[str], dict[str, list[str]]]] = [
@@ -322,35 +334,33 @@ def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers() -> N
     ]
     dumped, members = store_module._dump(redis, groups)
     assert sorted(calls, key=lambda call: call[0]) == groups
+    assert sorted(steps) == [["a", "b", "c", "d", "shared"], ["e"], ["f", "shared"]]
     assert {key: row["value"] for key, row in dumped.items()} == {key: f"value {key}" for key in "abcdef"}
     assert members == {"shared": ["x", "y"]}
 
 
-def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:
-    """A store double that appends the keys and set checks of every DUMP_KEYS step it runs to calls."""
-    from scripts.swarm.store import DUMP_KEYS
+def dump_reads(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[list[str], dict[str, list[str]]]], steps: list[list[str]]
+) -> Any:
+    """A store double that adds the keys and set checks of every group an export reads to calls, and the keys of every
+    step that reads one to steps."""
+    from scripts.swarm import store as store_module
     from tests.store_double import StoreDouble
 
-    def on_command(*command: object) -> None:
-        if command[:2] == ("EVAL", DUMP_KEYS):
-            calls.append(dump_call([str(arg) for arg in command[2:]]))
+    read, name = store_module._dump_batch, f"{store_module._dump_batch.__qualname__}.<locals>.body"
 
+    def batch(redis: Any, keys: list[str], sets: dict[str, list[str]]) -> Any:
+        calls.append((keys, sets))
+        return read(redis, keys, sets)
+
+    def on_command(*command: Any) -> None:
+        if command[:2] == ("EVAL", name):
+            steps.append([*command[3:]])
+
+    monkeypatch.setattr(store_module, "_dump_batch", batch)
     double = StoreDouble()
     double.server.on_command = on_command
     return double
-
-
-def dump_call(words: list[str]) -> tuple[list[str], dict[str, list[str]]]:
-    """The keys one DUMP_KEYS script reads and the candidates it checks in each set, from its EVAL arguments."""
-    count = int(words[0])
-    keys, argv = words[1 : count + 1], words[count + 1 :]
-    values, at = int(argv[0]), 1
-    sets: dict[str, list[str]] = {}
-    for shared in keys[values:]:
-        size = int(argv[at])
-        sets[shared] = argv[at + 1 : at + 1 + size]
-        at += size + 1
-    return keys[:values], sets
 
 
 def test_snapshot_writes_one_document_with_the_ledger_and_worktrees(store, tmp_path, monkeypatch):

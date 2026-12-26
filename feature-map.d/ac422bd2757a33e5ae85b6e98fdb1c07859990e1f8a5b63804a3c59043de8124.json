@@ -1,0 +1,10 @@
+{
+  "id": "lab-release-lists-refs-once-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3228",
+  "behaviour": "The fresh session check lab-release-lists-refs-once starts three carried heads in each of two release steps of the installed CI lab over a git repository. It passes when each step lists the refs once, and fails when every head lists for itself or the second step takes the answer of the first.",
+  "seam": "scripts.feature_checks.lab_shared_listing.once, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_queue_check.py::test_the_listing_check_fails_once_each_head_lists_for_itself_or_a_later_step_lists_no_more"
+  ]
+}

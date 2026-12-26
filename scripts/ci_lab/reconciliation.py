@@ -7,6 +7,7 @@ the one call a scheduler pass makes, with the pull request reader the scheduler 
 """
 
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
@@ -22,6 +23,7 @@ PER_PASS = 4
 PLANT_READS = 20
 
 Tip = tuple[str, str, str]
+Found = tuple[list[HeadEvent], list[str]]
 
 
 class Reader(Protocol):
@@ -137,22 +139,44 @@ class PlantPushes:
 @dataclass
 class Reconciliation:
     """The time of a lab scheduler's last reconciliation, the commit times of the heads it is weighing, by repository
-    and head, and the pushes of the plant branch heads."""
+    and head, and the pushes of the plant branch heads.
 
+    With `beside`, `run` searches on one thread, one search at a time, and a later call returns what it found. Only
+    that thread then touches the commit times and the pushes."""
+
+    beside: bool = False
     last_ms: int | None = None
     commits: dict[tuple[str, str], int] = field(default_factory=dict)
     plants: PlantPushes = field(default_factory=PlantPushes)
+    pool: ThreadPoolExecutor = field(default_factory=lambda: ThreadPoolExecutor(1))
+    searching: Future[Found] | None = None
 
-    def run(
-        self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]
-    ) -> tuple[list[HeadEvent], list[str]]:
-        """Return the head events one scheduler pass takes in and the lines it prints, when a reconciliation is
-        due: the heads of the recent pull requests that `known(repo, head)` does not hold, each once however many
-        pull requests carry it, whose commit is fresh, up to `PER_PASS` of them, then the plant branch heads that
-        `PlantPushes` takes in. A commit time is kept while its head stays unknown and listed."""
+    def run(self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]) -> Found:
+        """Return the head events one scheduler pass takes in and the lines it prints: those of the reconciliation
+        that is due or, with `beside`, of the search an earlier pass started, once it ended. A head the lab came to know
+        while that search ran is left out, and the error that ended a search is raised here."""
+        if self.searching is not None:
+            return self._ended(self.searching, known)
         if not due(self.last_ms, now_ms):
             return [], []
         self.last_ms = now_ms
+        if not self.beside:
+            return self._search(reader, now_ms, served, known)
+        self.searching = self.pool.submit(self._search, reader, now_ms, served, known)
+        return [], []
+
+    def _ended(self, searching: Future[Found], known: Callable[[str, str], bool]) -> Found:
+        if not searching.done():
+            return [], []
+        self.searching = None
+        events, lines = searching.result()
+        return [event for event in events if not known(event.repo, event.head)], lines
+
+    def _search(self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]) -> Found:
+        """Return what one reconciliation finds: the heads of the recent pull requests that `known(repo, head)` does not
+        hold, each once however many pull requests carry it, whose commit is fresh, up to `PER_PASS` of them, then the
+        plant branch heads that `PlantPushes` takes in. A commit time is kept while its head stays unknown and
+        listed."""
         pulls, lines = _listed(reader, served)
         unknown: dict[tuple[str, str], HeadEvent] = {}
         for event in reconcile(recent(pulls, now_ms), known):

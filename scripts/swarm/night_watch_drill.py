@@ -25,6 +25,7 @@ NOT_SCRATCH = "{slug} is not a scratch proof swarm; the night watch drill never 
 NOT_RUNNING = "scratch swarm {slug} is {state}; the night watch drill runs on a running or paused scratch swarm"
 DRIVEN = ("running", "paused")
 SEAT_HELD = "a live master holds the front door seat of {slug}; the night watch drill needs an empty seat"
+LED_ELSEWHERE = "another hive leads {slug}; a drill runs on the hive that holds its controller lease"
 
 night_watch: Any = night_watch_module
 lifetime: Any = lifetime_module
@@ -73,6 +74,16 @@ def running(store: Any, slug: str) -> Any:
             part.store = view
             setattr(view, name, part)
     return view
+
+
+def fenced(store: Any, slug: str, runtime: Any) -> Any:
+    from scripts.swarm import controller, lease
+    from scripts.swarm.commands import hive_id
+
+    held = lease.acquire(store, slug, hive_id())
+    if held is None:
+        raise SwarmError(LED_ELSEWHERE.format(slug=slug))
+    return controller.FencedRuntime(store, slug, held, runtime, controller.LOCAL)
 
 
 def refusal(drill: Drill) -> str:
@@ -153,4 +164,6 @@ def command(store: Any, args: argparse.Namespace) -> None:
     slug: str = args.slug
     doc: dict[str, Any] = {"tasks": ledger.tasks(slug)}
     drill = Drill(store, slug, ledger, routed(herdr=HerdrRuntime()), doc, now_ms(), steps._night_watch)
+    if not refusal(drill):
+        drill = replace(drill, runtime=fenced(store, slug, drill.runtime))
     print(json.dumps(run(drill)))

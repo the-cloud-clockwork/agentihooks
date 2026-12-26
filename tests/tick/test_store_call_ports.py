@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm import timing
 from scripts.swarm.store import PREFIX
 from scripts.tick.adapters.calls import SpawnStoreCalls
@@ -138,14 +138,11 @@ def test_the_store_coordination_runs_the_named_store_operation() -> None:
 
 
 @pytest.mark.feature("store-steps-through-the-port")
-def test_a_step_through_the_port_runs_its_script_on_plain_redis_and_its_body_on_records() -> None:
+def test_a_step_through_the_port_hands_its_body_and_keys_to_the_client() -> None:
     raw = _Raw()
     store = SpawnStoreCalls(StoreCoordination(cast(Any, raw), "sw", "home"), DEADLINE, FakeInbox())
-    script = Script("return 1", ("k",), ("a",))
-    raw.redis = SimpleNamespace(eval=lambda *args: ("script", args))
-    assert step(store.redis, lambda commands: "body", script) == ("script", ("return 1", 1, "k", "a"))
-    raw.redis = SimpleNamespace(run_step=lambda body, script: body(None))
-    assert step(store.redis, lambda commands: "body", script) == "body"
+    raw.redis = SimpleNamespace(run_step=lambda body, keys: (body(None), keys))
+    assert step(store.redis, lambda commands: "body", ("k",)) == ("body", ("k",))
 
 
 @pytest.mark.parametrize("operation", ["_untyped", "redis.__class__"])

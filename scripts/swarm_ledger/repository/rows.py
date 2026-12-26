@@ -1,6 +1,6 @@
 import json
 from collections.abc import Iterator
-from typing import cast
+from typing import Any, cast
 
 from scripts.swarm_ledger import models
 
@@ -190,21 +190,31 @@ def read_rows(connection, slug: str) -> dict:
     return rows
 
 
-def load(connection, slug: str) -> object:
-    """assemble(read_rows(connection, slug)) without first collecting every stored row and its raw value text."""
+Placements = tuple[dict[str, Any], dict[str, list[tuple[int, str, Any]]]]
+
+
+def load(connection: Any, slug: str) -> Placements:
+    """Every stored container by path and the parsed children of each, read without first collecting every stored row
+    and its raw value text; ``placed`` builds the document from them once the read transaction ended."""
     read = getattr(connection, "stream", connection.execute)
-    containers = {}
+    containers: dict[str, Any] = {}
     for table in TABLES:
         for path, kind in read(f"SELECT path, kind FROM {table} WHERE slug=? AND kind<>'value'", (slug,)):
             containers[path] = [] if kind == "array" else {}
-    placed = {}
+    children: dict[str, list[tuple[int, str, Any]]] = {}
     for table in TABLES:
         for path, parent, key, position, kind, value in read(
             f"SELECT path, parent, key, position, kind, value FROM {table} WHERE slug=?", (slug,)
         ):
             child = json.loads(value) if kind == "value" else containers[path]
-            placed.setdefault(parent, []).append((position, key, child))
-    for parent, items in placed.items():
+            children.setdefault(parent, []).append((position, key, child))
+    return containers, children
+
+
+def placed(found: Placements) -> dict[str, Any]:
+    """The document assemble(read_rows(connection, slug)) gives, built in place from what ``load`` read."""
+    containers, children = found
+    for parent, items in children.items():
         container = containers.get(parent)
         items.sort(key=lambda item: item[0])
         if type(container) is list:

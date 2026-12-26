@@ -6,18 +6,18 @@ Redis, can still move them out, so the gate is read again and again and a client
 
 import contextlib
 import fnmatch
+import os
 import secrets
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
-from functools import cached_property, partial
+from functools import partial
 from importlib import import_module
 from typing import Any
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_buckets import Stores
-from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
 from scripts.inbox.records import GATE, Moment, Step
@@ -89,11 +89,16 @@ class StoreClient:
     def __init__(self, records: Callable[[], BucketRecords]) -> None:
         self.opens = records
         self._open, self._read_at = False, Moment()
+        self._stores: dict[int, Stores] = {}
 
-    @cached_property
+    @property
     def store(self) -> Stores:
-        with as_redis():
-            return Stores(self.opens())
+        """The store over the connection of this process; a forked child opens its own."""
+        pid = os.getpid()
+        if pid not in self._stores:
+            with as_redis():
+                self._stores[pid] = Stores(self.opens())
+        return self._stores[pid]
 
     def on_records(self) -> bool:
         """True while the gate says the keys are here, a refusal once it does not. An answer is used for MEMO_S; one that
@@ -142,8 +147,8 @@ class StoreClient:
         self.on_records()
         return (self.store.read if call[0] in record_commands.READS else self.store.transact)([call])[0]
 
-    def run_step(self, body: Callable[[Commands], Any], script: Script) -> Any:
-        return self._one((STEP, (body, script.keys, script), {}))
+    def run_step(self, body: Callable[[Commands], Any], keys: Sequence[str] = ()) -> Any:
+        return self._one((STEP, (body, keys), {}))
 
     def run_as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
         self.on_records()
@@ -307,8 +312,8 @@ class StorePipeline:
 
         return command
 
-    def run_step(self, body: Callable[[Commands], Any], script: Script) -> Any:
-        return self._add((STEP, (body, script.keys, script), {}))
+    def run_step(self, body: Callable[[Commands], Any], keys: Sequence[str] = ()) -> Any:
+        return self._add((STEP, (body, keys), {}))
 
     def _add(self, call: Call) -> Any:
         """A command between WATCH and MULTI answers at once; any other waits for execute."""

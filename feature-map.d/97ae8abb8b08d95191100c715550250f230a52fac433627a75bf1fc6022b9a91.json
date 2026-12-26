@@ -1,0 +1,13 @@
+{
+  "id": "no-store-script-texts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-script-texts-delete",
+  "behaviour": "Every atomic change of several store keys runs its Python body on NATS records. No Python file under scripts or hooks holds a Redis script text or calls a client method that runs one, and the check prints the file and the line of one that does.",
+  "seam": "scripts.inbox.record_step.step, and every tracked Python file under scripts and hooks, read by tests/test_no_script_texts.py",
+  "tests": [
+    "tests/test_no_script_texts.py::test_no_source_file_holds_a_script_text_or_sends_one",
+    "tests/test_no_script_texts.py::test_a_planted_script_is_found",
+    "tests/test_no_script_texts.py::test_source_without_a_script_is_left_alone",
+    "tests/test_no_script_texts.py::test_a_step_hands_its_body_and_keys_to_the_client_and_never_asks_for_another_way"
+  ]
+}

@@ -4,7 +4,10 @@ import asyncio
 import hashlib
 import json
 import os
+import threading
+import tracemalloc
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -441,6 +444,79 @@ def test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one(tmp_
     assert library.refresh() is True
     assert library.refresh() is False
     assert library.home(roots[1]) is kept
+
+
+@pytest.mark.feature("mcp-server-memory")
+def test_a_home_with_a_large_skill_file_is_read_without_holding_the_file(home: Path) -> None:
+    from hooks.mcp import _library
+
+    large = b"0123456789abcdef" * 2**16 * 12
+    (home / "doctrine" / "skills" / "handoff" / "large.bin").write_bytes(large)
+    _library._load(home, "")
+    tracemalloc.start()
+    try:
+        held = _library._load(home, "")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    found = held.skills["handoff"].manifest.files["large.bin"]
+    assert (found.digest, found.size) == ("sha256:" + hashlib.sha256(large).hexdigest(), len(large))
+    assert peak < len(large) / 4
+
+
+@pytest.mark.feature("mcp-server-memory")
+def test_installed_node_packages_of_a_skill_are_neither_listed_nor_watched(home: Path) -> None:
+    from hooks.mcp._library import Library
+
+    folder = home / "doctrine" / "skills" / "handoff"
+    package = folder / "scripts" / "node_modules" / "left-pad" / "index.js"
+    package.parent.mkdir(parents=True)
+    package.write_text("module.exports = 1")
+    (folder / "scripts" / "run.js").write_text("run")
+    library = Library()
+
+    files = set(library.home(home).skills["handoff"].manifest.files)
+    assert files == {"SKILL.md", "references/deep.md", "scripts/run.js"}
+    package.write_text("module.exports = 22")
+    assert library.refresh() is False
+    (folder / "scripts" / "run.js").write_text("run it")
+    assert library.refresh() is True
+
+
+@pytest.mark.feature("mcp-server-memory")
+def test_one_thread_reads_every_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.mcp import _library
+
+    readers: list[int] = []
+    whole = _library._load
+
+    def noted(root: Path, reloaded: str) -> Any:
+        readers.append(threading.get_ident())
+        return whole(root, reloaded)
+
+    monkeypatch.setattr(_library, "_load", noted)
+    roots = [write_home(tmp_path / name, {"rule/one": name}) for name in ("a", "b", "c", "d")]
+    library, together = _library.Library(), threading.Barrier(len(roots))
+
+    def ask(root: Path) -> Path:
+        together.wait(10)
+        return library.home(root).root
+
+    with ThreadPoolExecutor(len(roots)) as pool:
+        assert list(pool.map(ask, roots)) == roots
+    write_home(roots[0], {"rule/one": "changed", "rule/two": "new"})
+    assert library.refresh() is True
+    assert len(readers) == len(roots) + 1
+    assert len(set(readers)) == 1
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+def test_a_skill_that_holds_a_link_is_left_out(home: Path) -> None:
+    from hooks.mcp._library import Library
+
+    (home / "doctrine" / "skills" / "handoff" / "references" / "out.md").symlink_to(home / "doctrine" / "index.json")
+    assert Library().home(home).skills == {}
 
 
 @pytest.mark.feature("mcp-server-instructions")

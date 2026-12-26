@@ -23,6 +23,7 @@ STORE = login.SELECTORS[1]
 @pytest.fixture(autouse=True)
 def no_managed_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
+    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
 
 
 @pytest.fixture
@@ -378,17 +379,18 @@ class FakeBao:
         self.stored = dict(stored or {})
         self.writes = []
 
+    def kept(self, bao, path):
+        return self.stored if (bao, path) == ("bao", "agentihooks/master-claude-login") else {}
+
+    def update(self, bao, path, change):
+        entries = dict(change(dict(self.kept(bao, path))))
+        if entries and bao == "bao":
+            self.writes.append((path, entries))
+        return len(entries)
+
     def install(self, monkeypatch):
-        monkeypatch.setattr(
-            openbao_kv,
-            "read",
-            lambda bao, path: (self.stored if (bao, path) == ("bao", "agentihooks/master-claude-login") else {}, 3),
-        )
-        monkeypatch.setattr(
-            openbao_kv,
-            "merge",
-            lambda bao, path, entries: self.writes.append((path, dict(entries))) if bao == "bao" else None,
-        )
+        monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (self.kept(bao, path), 3))
+        monkeypatch.setattr(openbao_kv, "update", self.update)
         return self
 
 
@@ -406,14 +408,20 @@ def test_publish_stores_only_the_native_grant_and_account_with_its_epoch(tmp_pat
     assert bao.writes == [
         (
             "agentihooks/master-claude-login",
-            {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "epoch": "4", "generation": "2000"},
+            {
+                "grant": json.dumps(GRANT),
+                "account": json.dumps(MASTER_ACCOUNT),
+                "epoch": "4",
+                "generation": "2000",
+                "renewer": login.machine(),
+            },
         )
     ]
 
 
-@pytest.mark.parametrize(("epoch", "generation"), [("5", "0"), ("4", "2000"), ("4", "3000")])
-def test_publish_never_replaces_a_newer_or_equal_copy(tmp_path, monkeypatch, epoch, generation):
-    bao = FakeBao({"epoch": epoch, "generation": generation}).install(monkeypatch)
+@pytest.mark.parametrize(("epoch", "expires"), [("1", 2000), ("4", 2000), ("4", 3000)])
+def test_publish_never_replaces_a_newer_or_equal_copy(tmp_path, monkeypatch, epoch, expires):
+    bao = FakeBao({"grant": json.dumps({**GRANT, "expiresAt": expires}), "epoch": epoch}).install(monkeypatch)
     assert login.publish("bao", _home(tmp_path), 4) is False
     assert bao.writes == []
 
@@ -475,8 +483,8 @@ def test_restore_replaces_a_stale_local_grant_with_a_newer_stored_copy(tmp_path)
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: fresh}
     older = {"grant": json.dumps({**GRANT, "accessToken": "older"}), "account": "{}", "generation": "1000"}
     assert login.restore(older, target) is False
-    assert login.restore(older, target, force=True) is True
-    assert json.loads((target / login.CREDENTIALS).read_text())[login.GRANT]["accessToken"] == "older"
+    assert login.restore(older, target, force=True) is False
+    assert json.loads((target / login.CREDENTIALS).read_text())[login.GRANT]["accessToken"] == "fresh"
 
 
 def test_restore_skips_an_identical_copy_and_one_no_newer_than_the_local_grant(tmp_path):
@@ -493,8 +501,8 @@ def test_recover_restores_the_slot_that_owns_the_target(ah, monkeypatch):
     target.mkdir(parents=True)
     (target / login.CONFIG).write_text("{}")
     _login(target)
-    fresh = {**GRANT, "accessToken": "fresh"}
-    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
+    fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
+    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 2) else {})
     assert login.recover(target, {}) is True
@@ -531,7 +539,7 @@ def test_restore_reads_a_missing_expiry_and_generation_as_zero(tmp_path):
     newer = {"grant": json.dumps(GRANT), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
     assert login.restore(newer, target) is True
     (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {**GRANT, "expiresAt": 0}}))
-    unnumbered = {"grant": json.dumps({**GRANT, "accessToken": "other"}), "account": "{}"}
+    unnumbered = {"grant": json.dumps({"accessToken": "other", "refreshToken": "refresh"}), "account": "{}"}
     assert login.restore(unnumbered, target) is False
 
 
@@ -618,7 +626,7 @@ def test_keep_publishes_and_reports_a_failed_write(tmp_path, monkeypatch, capsys
     def sealed(*_):
         raise openbao_kv.OpenBaoError(503, "sealed")
 
-    monkeypatch.setattr(openbao_kv, "merge", sealed)
+    monkeypatch.setattr(openbao_kv, "update", sealed)
     assert login.keep("bao", target, 2) is False
     assert capsys.readouterr().err == "master login recovery copy not stored: OpenBao HTTP 503: sealed\n"
 
@@ -627,6 +635,7 @@ def test_a_checkpoint_publishes_only_from_the_master_login_home(ah, rendered, mo
     kept = []
     monkeypatch.setattr(login, "keep", lambda bao, target, epoch, number: kept.append((bao, target, epoch)) or True)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao" if environ.get("OPENBAO_URL") else None)
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: {})
     _seed(rendered)
     master = {"OPENBAO_URL": "u", STORE: str(login.home())}
     assert login.checkpoint(master) is True
@@ -1064,8 +1073,8 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     from scripts.routing import native_login
 
     _seed(rendered)
-    fresh = {**GRANT, "accessToken": "fresh"}
-    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "1"}
+    fresh = {**GRANT, "accessToken": "fresh", "expiresAt": 3000}
+    copy = {"grant": json.dumps(fresh), "account": json.dumps(MASTER_ACCOUNT), "generation": "3000"}
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
     monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if (bao, number) == ("bao", 1) else {})
     monkeypatch.setattr(login, "keep", lambda *_: False)
@@ -1081,7 +1090,7 @@ def test_launch_preparation_recovers_the_stored_login_before_any_browser_step(ah
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", lambda *_: calls.append("browser") or "failure", raising=False)
     assert login.prepare_launch(_environ(rendered), tmp_path) == (login.home(), "masteratexample_com")
-    assert calls == ["access", "fresh"]
+    assert calls == ["fresh"]
 
 
 def test_launch_preparation_emails_once_when_no_slot_can_take_the_browser(ah, rendered, tmp_path, monkeypatch):

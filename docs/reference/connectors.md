@@ -127,6 +127,13 @@ The brain still reaches a session through the adapter inside AgentiHooks. When a
 that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
 is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
 for `connector_status` and `connector_refresh` with the name `brain`.
+[`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
+
+What the connector tells a swarm task's session is counted in the consultation record as the adapter's text is: one
+record for each start and each refresh, without the text. It is `delivered` when the connector said something,
+`deduplicated` when it had nothing new for a session it already told, and `missing` when it failed or said nothing to a
+session that was told nothing. The fleet's feed age reads the file in which the connector keeps the feed it last read
+well, in `brain/connector` under the AgentiHooks home, so an unreachable brain shows as an ageing feed.
 
 A brain connector with a `proxy` puts the brain's tools on the shared server, where a home may already mount the brain
 as `agentibrain`. So that a session lists each tool once, the render asks the running shared server which tools a home

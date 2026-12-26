@@ -100,12 +100,17 @@ queue priority, available worker slots and the worker's free memory. Per class r
 `ci_lab_core_seconds_total`; see [Scheduler loop](#scheduler-loop).
 
 Memory admission: each unit carries a charge, `requirements.JOB_MEMORY` by the workflow job a static unit's first
-member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint` unit
-is charged 1 GiB; the `type-gate`, `semgrep` and `test-count` units keep the 3 GiB of their kind. On 24 December 2026
-the reports of one day held no lint process above 536 MiB, and the size check, the one lint gate that starts a process
-pool, reached 681 MiB over its whole process tree on 32 processors, the count of the largest lab node, so the lint charge
-leaves a margin of 343 MiB, about half the measured figure. That pool starts one process per processor, so a node with
-more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5 GiB and so runs up to three lint units at a time.
+member names, else `requirements.MEMORY` by kind (`memory_for` charges an unknown kind the largest entry). A `lint`
+unit is charged 1 GiB; a `semgrep` unit is charged 1.5 GiB; the `type-gate` and `test-count` units keep the 3 GiB of
+their kind. On 24 December 2026 the reports of one day held no lint process above 536 MiB, and the size check, the one
+lint gate that starts a process pool, reached 681 MiB over its whole process tree on 32 processors, the count of the
+largest lab node, so the lint charge leaves a margin of 343 MiB, about half the measured figure. That pool starts one
+process per processor, so a node with more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5
+GiB and so runs up to three lint units at a time. The 254 Semgrep units read live in one hour of 26 December 2026 held
+at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
+measured figure, and a worker runs two of them, or one beside two lint units. The own rules scan starts about one
+process per processor too, so a node with more than 32 needs a new reading. The test count held 1985 MiB at most, over
+only 16 readings, too few for a charge of its own.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
@@ -176,8 +181,10 @@ export CI_LAB_REPOSITORY=https://github.com/the-cloud-clockwork/agentihooks.git
 agentihooks ci-lab-scheduler
 ```
 
-`CI_LAB_URL` is the address consumers can reach; the relay uses it in grade links. It is
-required at startup and does not change the listener's bind address.
+`CI_LAB_URL` is the address consumers can reach: the grade links and the unit report links on check runs
+and pull requests take their host from it. Name an address those readers can open; a name that only the
+cluster resolves gives links that open nowhere else. It is required at startup and does not change the
+listener's bind address.
 
 The deployment must also inject `CI_LAB_MINIO_ACCESS_KEY`, `CI_LAB_MINIO_SECRET_KEY`, the
 scheduler's `GITHUB_APP_*` identity and any bus or repository authentication. Keep their values
@@ -300,7 +307,7 @@ per-node verification; a Ready cache pod alone does not prove either cache is wa
 | `CI_LAB_REINDEX_ON_START` | yes | no | Only the literal string `true` rebuilds missing verdict index entries from report objects before the listeners start and prints `reindexed N verdicts`; unset or any other value skips it. See [Recovery](#recovery) |
 | `CI_LAB_VERDICTS_ON_BUS` | yes | no | Only the literal string `true` keeps the verdict index in two event bus buckets of its own instead of the lab's records; see [Keep the index on the bus](#keep-the-index-on-the-bus) |
 | `CI_LAB_RUNTIME_CONFIG` | yes | no | Path of the mounted runtime config the scheduler validates at start before it connects anywhere; `python -m scripts.ci_lab runtime <path>` validates it separately |
-| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `<CI_LAB_URL>/grades/<sha>`; check runs link stored unit reports on port `9108` of its host |
+| `CI_LAB_URL` | yes | no | The lab scheduler address the relay builds each relayed check run's and draft pull request's grade link from, `/grades/<sha>` on port `9108` of its host, whatever port it names; check runs link stored unit reports on port `9108` of its host |
 | `CI_LAB_SCHEDULER_URL` | no | yes | Base address of the scheduler lease API |
 | `CI_LAB_SLOTS` | no | yes | Number of units the worker runs at once |
 | `CI_LAB_GIT_MIRROR` | yes | yes | Path of the shared git mirror the worker cuts worktrees from and the scheduler borrows objects from |
@@ -1807,6 +1814,12 @@ both of these hold:
 | Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
 | Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
 
+The scheduler records completed checks on one thread beside its pass (`BusInbox.beside`), since about 200 of them took
+ten seconds of a pass. Only a passed gate check, described next, is read inside the pass, so its commit is taken in at
+once. A check is acknowledged once it is recorded; one that fails is named as `lab check <id> is not recorded` and
+delivered again after 30 seconds, five times at most. While 300 checks (`beside.WAITING`) wait for that thread, intake
+fetches no further batch.
+
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
 [shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
 Actions among them as a gate head: a gate run on `dev` asks for a grade of the commit its title names
@@ -1839,8 +1852,8 @@ A pull request head also carries `lane` in its envelope data: the pull request's
 keys the head's lane on it, so a newer head of the pull request supersedes the older one. A push
 head carries `dev` as its lane, the only branch a push is recorded for, so a newer push to `dev`
 replaces the one waiting and starts once the grade of the one before it has ended: the lab finishes
-the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop), then takes
-the newest. A repository holds at most one waiting head of a push
+the test and static units of the dev head it grades, [ends its pending mutation units](#scheduler-loop),
+and after 30 minutes every pending unit, then takes the newest. A repository holds at most one waiting head of a push
 to `dev`. A push to `dev` and a pull request head also carry `sent_ms`, the time GitHub states for
 them: `pushed_at` of the repository or `updated_at` of the pull request. The scheduler keeps the
 newest one per repository, lane and pull request number at
@@ -2005,7 +2018,7 @@ covers where it runs, how it authenticates, its token and the client settings. I
 
 ```text
 $ git push -o branch=<branch> lab HEAD:refs/grade/<task>
-remote: lab grade: <CI_LAB_URL>/grades/<sha>
+remote: lab grade: http://<lab host>:9108/grades/<sha>
 ```
 
 A swarm agent makes this push with `agentihooks swarm <slug> publish --via lab`, which then waits on
@@ -2013,8 +2026,9 @@ the url before it pushes origin; see [Publishing through the lab](../pillars/swa
 [Workspaces that carry the lab remote](#workspaces-that-carry-the-lab-remote) covers where the `lab`
 remote comes from.
 
-The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route. The swarm reads it on port `9108` of
-its host, whatever port it names. The envelope carries the
+The url is the scheduler's [`/grades/<sha>`](#grades-of-a-commit) route on the metrics port of the host of
+`CI_LAB_URL`, built by `scripts.ci_lab.contract.grade_url` as every grade link the lab prints. The swarm
+reads it on port `9108` of its host, whatever port it names. The envelope carries the
 pushed `ref` and the `branch` push option, which becomes the head's scheduler lane when the
 envelope names no `lane`. Its id covers
 both, so the same head pushed again with another branch or to another grade ref is a new head
@@ -2068,7 +2082,7 @@ gh api "repos/<owner>/<repo>/commits/<sha>/check-runs?check_name=lab/<gate>" --j
 |---|---|
 | `CI_LAB_REPOSITORY` | The repository URL the head belongs to, in the `https://github.com/<owner>/<repo>` form GitHub deliveries use |
 | `CI_LAB_REMOTE_ACTOR` | The actor every pushed head is recorded under. It must be on the trust list, or the scheduler records the head without grading it |
-| `CI_LAB_URL` | The lab scheduler address a hive and the workstation can reach, used as the base of the grade url |
+| `CI_LAB_URL` | The lab scheduler address a hive and the workstation can reach, whose host the grade url names on port `9108` |
 | `AGENTIHOOKS_BUS`, `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_CREDENTIALS` | The bus the hook publishes on, opened with provisioning off |
 
 ### Workspaces that carry the lab remote
@@ -2304,6 +2318,11 @@ the lab` before the usual `received <head> on <lane>` line. A listing or a commi
 named in one line, `cannot list the open pull requests of <repo>: <error>` or `cannot read the commit
 <head> of <repo>: <error>`, takes in nothing for that repository or that head, and is tried again at
 the next reconciliation.
+
+The service runs the search on one thread beside the pass, one search at a time, so a slow GitHub answer holds no
+pass. The first pass after it ended takes in what it found and asks once more whether the lab knows each
+head, since its event may have arrived meanwhile. A newer head of the same lane stays. The two minutes
+count from the start of a search, and none starts while one runs.
 
 The same reconciliation lists the plant branches of each served repository (`webhooks.PLANT_PREFIX`),
 since a plant has no pull request. A plant head is a candidate when it was pushed within the last day
@@ -2671,8 +2690,27 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that names its seconds and those of its steps,
 the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
-beside the pass is not counted. Steps under 0.1 seconds are left out. A slow pass that a store error ends prints this
-line too, before the line of the error.
+beside the pass is not counted. Steps under 0.1 seconds are left out. Inside `test_units`, and inside
+`fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
+keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
+pass that a store error ends prints this line too, before the line of the error.
+
+Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
+on the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
+waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes
+the stored grade, from the copy the pass already holds while nobody changed it, `fields` compares it with the new one
+and `write` stores the difference. A call is one question to the record store, which may take many requests. A `changed`
+count as large as the grade means it was written anew. `tries` counts the tries of the write, 1 when no other writer met
+it, and `ended on` names the error that ended the keep.
+
+Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
+'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory 120, ended on
+the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
+pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
+themselves. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
+capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim. The call
+ends on full slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name
+of the error it raised.
 
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
@@ -2690,7 +2728,8 @@ line too, before the line of the error.
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
    default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
-   also waits while the lab grades an earlier one, whose pending mutation units its wait ends. While a pull request
+   also waits while the lab grades an earlier one, whose pending mutation units its wait ends, and all
+   its pending units once it is 30 minutes old. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for
    its test merge through `Ports.ahead`, which reads nothing, before it looks at any head and
    however few heads it then looks at, so the read at the end of the window
@@ -2699,7 +2738,11 @@ line too, before the line of the error.
    out its window the pass also lists the refs that carry it ahead (`reach.Reach`), on two threads beside the pass,
    since one listing takes 2 to 3.5 seconds. Those threads fetch nothing into the mirror the pass uses. A yes answers for five minutes (`reach.FRESH_S`), a listing that still runs
    holds the head for the next pass, and a no, a failure or an older answer is checked again in the pass, as is a hotfix
-   head, so a head is only turned away on a check of its own pass. A pass looks at up to
+   head, so a head is only turned away on a check of its own pass. The checks made in the pass share one
+   listing of a repository (`ref_listing.shared`), the head of `dev` included; those asked ahead on the two threads
+   list for themselves. The pass takes in its pushes first, so its listing is never older than the push of a head it
+   judges, and a head pushed later, to `dev` too, is judged by the next pass. A refused listing, or one that names no
+   ref, is not kept and turns no head away. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
    promotion, backfill) and, within a class, a release gate head or the promotion pull request into
@@ -2732,8 +2775,11 @@ line too, before the line of the error.
    type check beside running lint units: it takes no unit queued behind that one until the unit is leased
    or dropped, while the other workers go on taking small units. The scheduler holds this in memory
    (`leases.Room`), and it lapses `leases.ROOM_MS` (15 seconds, three lease waits) after the worker's last
-   poll that kept it. A newer head of the lane drops the older
-   head's held units. The
+   poll that kept it. A claim of a unit another worker is claiming at that moment is refused at once
+   (`Queue.claim`), and the walk goes on to the next one. A worker whose free memory is below the least
+   charge gets its empty answer without a walk. The lease calls share one process with the pass, so the
+   scheduler sets Python's thread switch interval to `SWITCH_INTERVAL_S`, half a millisecond, before it
+   serves. A newer head of the lane drops the older head's held units. The
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
    the grade holds one; the grade itself keeps its units in plan order. Each
@@ -2812,9 +2858,19 @@ line too, before the line of the error.
    promotion builds units for no other group, and GitHub's own run, which the promotion waits for
    too, grades the rest. It keeps `lab-shadow/required` when the list is empty, when a listed group
    has nothing to grade, when the lab cannot run a step of one, or when the graded commit removed
-   a step of one. A
+   a step of one. It also keeps that name while a job `gate-required` needs, in the `test.yml` of
+   the base or of the promoted commit, is neither in that list nor in the optional
+   `lab.left_to_gate_run` of the promoted `delivery.yaml`, a map of job id to the reason GitHub's
+   own run may hold it, and when either workflow has no such needs. The scheduler then prints
+   `the lab does not decide the release <head>: neither graded nor left to GitHub: <jobs>`. The lab
+   block refuses an empty reason and a job no workflow has. A scheduler that does not know the key
+   refuses the whole block, so the map lands only once the scheduler that reads it runs. A
    promotion pull request builds no mutation units, since the gate run on `dev` grades mutation for
-   that tree. The grade state keeps the list and the name, so a restarted scheduler names each
+   that tree. The text of every `required`, relayed ones included, names each job of the grader
+   revision's `test.yml` that the grade holds no unit of: `Not graded by the lab, though Gate —
+   Required needs them (<count>): <jobs>.` and `Not graded by the lab, other jobs (<count>): <jobs>.`,
+   and its title ends in `needed jobs not graded: <count>`. Its conclusion stays that of the graded
+   units, so a green `required` says nothing about the jobs it names. The grade state keeps the list and the name, so a restarted scheduler names each
    check run as it did before. A refused post ends nothing: the pass records
    `held <check> <status> on <head> for a later pass: <error>` and goes on grading, and the first
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
@@ -2946,7 +3002,10 @@ in enqueue order among themselves. A closed grade's document is deleted, the run
 head's set with its revision and demand record, then its origin is deleted. The pending jobs of its head are
 dropped, unless another live grade of any repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
-allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
+allow. Before the document is deleted `retired_checks.cancel` completes each check run the grade opened and left open
+as `cancelled`, with the reason as its text. A completed check run keeps its verdict, and a check another live grade
+of the head feeds is not touched. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
+and the grade is retired all the same. No evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
 repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
 heads, the pass retires nothing of that repository,
@@ -2974,16 +3033,19 @@ removes only pending jobs, and leaves active lease tokens and worker state intac
 unowned leases cannot reenter pending through retry or reap. A new durable owner may retain the
 same job. Cleanup removes the retired grade, origin, revision and demand and clears its lane only
 if the lane still names that run. Journal replay runs before admission after interruption or
-restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
+restart, so obsolete held work cannot return. Its open check runs end as `cancelled`. Retirement posts no verdict, passing tree or
 graded count, and preserves useful cached results.
 
 Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. Promotion
 units lease after every unit of a pull request grade, mutation units included, so on a busy lab the mutation units of
 one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
 grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
-units end `dropped`, so their checks conclude neutral. Its static and test units stay, as do a unit a worker runs and
-a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
-mutation units of <run>: <head> waits on dev`. A release gate reads its own grade in the pull request class, which
+units end `dropped`, so their checks conclude neutral. Its static and test units stay until that grade is 30 minutes
+old (`merged_retirement.LANE_HELD_MS`), then they end `dropped` too, and the kept flake rows of a dropped test unit go
+with them: at 5 units a minute the 3456 test units of one grade held the lane for hours. What stays is
+a unit a worker runs and a unit another live grade holds, and the grade closes once those have ended. The pass prints `ended <n> pending
+mutation units of <run>: <head> waits on dev`, or `ended <n> pending units of <run>, live for 30 minutes: <head> waits
+on dev`. A release gate reads its own grade in the pull request class, which
 this never touches. Later heads lose the cached results the dropped units would have stored.
 
 The lab also ends the work of pull request heads nobody wants graded any more, in three ways.
@@ -3006,7 +3068,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   request's base commit at its last head and repeats it when the pull request closes. It drops
   the waiting head of that base and forgets the lane's live grade when the close names that
   grade's base, with every other grade of the same head, base and lane and with the pending jobs
-  of that head unless another live grade grades the head. Nothing is posted. A waiting head or a grade pushed to a grade ref stays, and so does
+  of that head unless another live grade grades the head. The open check runs of each grade it
+  forgets end as `cancelled`. A waiting head or a grade pushed to a grade ref stays, and so does
   the same lane of the hotfix class. The pass prints `closed <lane> of <repo>:` and what it
   ended, or `nothing held`. A waiting head or a live grade of another base is the work of another
   pull request of the same head branch and stays. While the lane holds live grades of one head
@@ -3031,7 +3094,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   drops the pending units of that head unless another live grade grades it. It reads each promotion
   grade document once, one at a time: of a grade it retires it keeps only the head, and of a grade
   it keeps it holds the summary at the revision stored before the read, so the same pass reads that
-  grade again only when another writer stored it in between. Nothing is posted. One
+  grade again only when another writer stored it in between. The open check runs of each grade it
+  forgets end as `cancelled`. One
   line counts them, `retired the promotion grades of pushes that named no branch: <n> waiting heads
   dropped, <n> live grades retired, <n> pending units dropped`, and a pass that finds none prints
   no line.
@@ -3041,18 +3105,19 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   paged listings, 100 open pull requests a page, each followed through its `next` links and
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
-  two pages moves a later one out of a single reading. `Scheduler._retire_heads` then forgets
+  two pages moves a later one out of a single reading. After them it reads the head of every branch
+  once, from one `git ls-remote` of the branches: git answers them all at one time, and the
+  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. `Scheduler._retire_heads` then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
-  is forgotten. Each one prints `retired <run>: <head> is
-  no open pull request head or plant head of <repo>, dropped <n> pending units`, and each listed
+  is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
+  no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
   repository one line counting the heads listed, its live pull request grades, the grades retired
   and the pending units dropped. When GitHub refuses a page, a listing is longer than 50 pages,
-  a `next` link leaves the GitHub API, five readings never agree, the App token is refused or a
-  row cannot be read, the listing raises an `OSError`: the pass
+  a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a
+  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the pass
   retires nothing of that repository and prints `cannot list the wanted heads of <repo>`; later
-  passes do not list again. A head pushed with a signed notice before its pull request exists is
-  in neither listing, so a restart retires its grade and the pull request's `opened` delivery
-  grades it again.
+  passes do not list again. A head pushed with a signed notice and no pull request keeps its grade
+  through a restart while a branch still names it.
 
 Known limits: a rerequested check run and a signed notice name no lane, so such a head still has
 its own lane, its sha, until its pull request delivers it, but a grade on a resolved merge
@@ -3424,7 +3489,8 @@ merge `refs/pull/*/merge` GitHub builds and replaces, so a worker's lease API bu
 graded commit reaches a node, and so a
 worker cannot fetch a commit no such ref reaches, such as the head of an ejected merge group whose
 `gh-readonly-queue` branch is gone. Before the scheduler expands a released head it asks
-`MirrorExpander.reachable`, which lists those refs with `git ls-remote` and accepts the head when a
+`MirrorExpander.reachable`, which lists those refs with `git ls-remote`, once for all heads a pass
+releases, and accepts the head when a
 ref names it or when the dev branch head, fetched into the scheduler's mirror, descends from it. It
 never fetches the head itself, since GitHub may no longer serve it. Any non-zero exit of the
 ancestor check reads as not reachable, including the exit 128 git gives for a head the scheduler's
@@ -3713,9 +3779,10 @@ the lab's GitHub App scopes to actions read (`manifests.Actions`, one per reposi
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
 unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
-however many heads expand on it. A kept manifest holds each repeated number, file path and escape
-reason once; `python -m scripts.ci_lab.manifest_measure` prints the memory repeated expansions of
-one packed manifest take. An expired artifact, an archive GitHub answers is gone (410), an artifact of a fork or
+however many heads expand on it. A kept manifest holds each repeated number, file path and escape reason once and
+leaves out the lines each test ran, which no expansion reads; `python -m scripts.ci_lab.manifest_measure` prints the
+memory repeated expansions of one packed manifest take. An expired artifact, an archive GitHub answers is gone (410),
+an artifact of a fork or
 of another branch and a manifest recorded for another commit are passed over. With none nearer, or when GitHub refuses
 or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
@@ -3727,15 +3794,18 @@ head as `cannot expand <head>: 10 fetches in a row got no answer or a server err
 last: <error>` and posts its failed `lab-shadow/required` check run naming them, so a head GitHub
 keeps failing ends with a lab status. Any other refusal drops the head with its reason. The service
 runs each search off the scheduler pass through
-`manifests.Background`, one per base and at most `WORKERS` (4) at once: while a search runs the call raises
+`manifests.Background`, at most `WORKERS` (4) at once. A base joins the search of the nearest base before it that started
+less than `JOIN_S` (300) seconds ago, and starts its own when there is none, so pushes to `dev` that come faster than
+a search are still graded and a search that never ends holds them no longer than that. While a search runs the call raises
 `manifests.FetchPending`, and the scheduler puts the head back in its lane with its quiet window
 unchanged, so the next pass reads the finished fetch and a manifest request GitHub never answers
-holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the
-head's expansion up to the manifest, its git reads included; the mirror's `git fetch` of a missing
-sha still runs on the pass. So a head waits for one search, however far back its manifest lies. A failed search answers
-once; one that found a manifest answers every call for `FRESH_S` (300 seconds) after the search started, and one that
-found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept 7 days, so a commit older
-than that is answered only from the store. A head that needs test units and finds none fails with
+holds no pass from reaping leases or advancing grades. Until the fetch finishes each pass repeats the head's expansion
+up to the manifest, its git reads included; the mirror's `git fetch` of a missing sha still runs on the pass. So a
+head waits for one search, however far back its manifest lies. A failed search answers once; one that found a manifest
+answers every call for `FRESH_S` (300 seconds) after the search started, but lets the downloaded file go as soon as
+the lab store holds it, and one that found none answers for `ABSENT_S` (3600 seconds). The gate run's artifact is kept
+7 days, so a commit older than that is answered only from the store. A head that needs test units and finds none fails
+with
 `no dependency manifest at or before <base>` and is dropped with that reason, so a merge group
 never folds green on an empty unit job.
 
@@ -3935,7 +4005,9 @@ about 1.2 GiB at its peak, and each gives its memory back when it ends, so the s
 the pass spent on that head. The preparation is asked for before the static gates of the head are planned, so
 a held head costs the pass none of that work. The head is then graded on the merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished
-start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+start (`CUT_SHORT_STARTS`). A preparation of ten seconds or more ends with a line like that of a slow pass, also when it
+fails: `preparation of <head> took 116.0 s: stats child 60.2 s in 1, every module 41.0 s in 9, ...`. A child counts its
+own parts and prints them beside its answer, so the line holds them inside the seconds of that child. Plant, promotion and backfill heads still build theirs inside the pass.
 
 That preparation finds its manifest with the same search, described under [Test units](#test-units), through
 `manifests.Search`, which waits for it on the preparation's own thread. The preparation waits at most `SEARCH_WAIT_S` (180 seconds) for the search, so a manifest that arrives inside
@@ -5677,6 +5749,13 @@ its class, because `queue.Queue.tally` marks the attempt by its
 `attempts` number. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
 verdict, and both attempts count when both uploaded a report.
 
+A passed unit is counted on one thread beside the pass (`beside.Beside`), since one count took 0.4 to 0.7 seconds of a
+live pass; any other unit, and every unit while 300 counts wait (`beside.WAITING`), is counted in the pass. So the
+gauges of the last finished attempt may show a passed unit that ended before a failed one. A count that fails beside
+the pass is logged as `lab unit <job> is not counted`. These figures live in the scheduler's memory: a restart also
+loses the counts that still wait, at most 300, about three and a half minutes of counts at 0.7 seconds each. It loses
+no grade, and no unit is counted twice.
+
 ### Troubleshooting
 
 | Symptom | Cause | Check |
@@ -6586,6 +6665,22 @@ Paths match whole. A change to `scripts/ci_lab/worker.py`, or to any other modul
 `scripts/ci_lab`, does not select the job. With renames off, a file moved away from an input path
 shows as deleted under its old name, and that selects it.
 
+#### Daily run
+
+The `Lab sandbox` workflow (`.github/workflows/lab-sandbox.yml`) runs the same steps once a day at
+04:43 UTC on the newest `dev` head. GitHub starts a schedule from `main`, so a change to the
+workflow counts once it is released. A dispatch of it tests the branch it is started on. No landing
+and no gate waits for it. The swarm master hears of a scheduled run that failed, by name and link;
+see [Promotion](promotion.md). To run it by hand:
+
+```bash
+gh workflow run lab-sandbox.yml --ref <branch>
+```
+
+A step changed in the `lab-sandbox` job of `writer-lock.yml` changes here too:
+`test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev` in
+`tests/test_ci_lab_sandbox_pr.py` holds both equal.
+
 #### What the job does
 
 The job runs on `ubuntu-latest` with a 10 minute timeout. It finished in under 40 seconds in the
@@ -6736,8 +6831,8 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the six real bubblewrap tests. This job is the only place they run
-  in CI.
+- The unit shards still skip the six real bubblewrap tests. That job and its daily
+  run are the only places they run in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
   `scripts.ci_mutation.runner`, which `Sandbox` runs units through, `scripts.ci_lab.static_gates`, or

@@ -1,6 +1,7 @@
 import os
 import socket
 import stat
+from pathlib import Path
 
 import pytest
 
@@ -69,6 +70,16 @@ def test_client_settings_follow_the_stack_settings(tmp_path, fixed):
     assert stack_env.client_env(values) == f"{head}AGENTIHOOKS_BUS_URL=nats://{login}@127.0.0.1:4223\n"
     outside = {**values, "SWARM_BUS_URL": "tls://bus.example:4222"}
     assert stack_env.client_env(outside) == f"{head}AGENTIHOOKS_BUS_URL=tls://bus.example:4222\n"
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+def test_client_settings_name_the_login_of_a_stack_whose_address_holds_none(tmp_path: Path, fixed: None) -> None:
+    values = stack_env.settings(tmp_path / ".env")
+    named = {**values, "SWARM_BUS_URL": "nats://swarm.example:4222", "SWARM_BUS_CREDENTIALS": "openbao:k8s/stack-bus"}
+    assert stack_env.client_env(named).endswith(
+        "AGENTIHOOKS_BUS_URL=nats://swarm.example:4222\nAGENTIHOOKS_BUS_CREDENTIALS=openbao:k8s/stack-bus\n"
+    )
+    assert PASSWORD not in stack_env.client_env(named)
 
 
 def test_write_private_replaces_a_longer_file_and_makes_it_private(tmp_path):

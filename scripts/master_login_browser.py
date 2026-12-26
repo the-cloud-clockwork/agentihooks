@@ -1,0 +1,247 @@
+"""The authorization page of a claude ai login, clicked by one short agent session in the browser of the account.
+
+The session holds that one browser server and five of its tools, none of which types. It says what it saw; the outcome
+is decided here. The link reaches it on stdin and its stream is read from a pipe, so neither is written anywhere, and
+the page snapshots its browser server saves go to a folder that is removed with the session.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, cast
+
+from hooks.context import profile_chain
+from scripts import aicode_tokens
+from scripts.headless import claude, tiers
+from scripts.headless.request import SEALED, Request
+from scripts.master_login_chain import BUDGET
+from scripts.swarm_v2.resource_sampling import stop_group
+
+TABLES = "profiles/*/login-browsers.json"
+NAVIGATE, CLICK = "browser_navigate", "browser_click"
+TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")
+AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
+OTHER_ACCOUNT = "other_account"
+SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "page": {"type": "string", "enum": [AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN, OTHER_ACCOUNT, "other"]},
+        "account": {"type": "string"},
+    },
+    "required": ["page", "account"],
+    "additionalProperties": False,
+}
+ROLE = (
+    "You work one browser tab for the owner of the browser, who ordered this authorization of Claude Code. You type "
+    "nothing, solve no CAPTCHA, never sign out, never add or switch a Google account, open no second tab yourself and "
+    "never resize the window. You sign in only through the button Continue with Google, with the one account named to "
+    "you, and only while Google shows it as signed in."
+)
+ASK = """Open this link with browser_navigate in the one tab: {link}
+
+Take one browser_snapshot, then do what fits the page:
+- It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
+- It has a password field, or it asks to sign in and has no button Continue with Google: click nothing. page is sign_in.
+- It asks to sign in and has the button Continue with Google: take the way through Google below, one time only.
+- It asks to authorize Claude Code: put the email address of the account it shows in account, empty when it shows none.
+  Click its authorize button once, and only when that address is {email}. If it is another one or none, click nothing
+  and page is authorize.
+- Anything else, or the link does not open: page is other.
+
+After the click on the authorize button take no snapshot. Search the page once with browser_find and the regex
+/captcha|are you human/i: with a match, page is captcha. Without one, page is authorized when the authorize page is
+gone, else authorize. Only when the address of the new page is a code callback, click the target
+button:has-text("Copy") once.
+
+The way through Google:
+1. Click the button Continue with Google once and never again.
+2. Google opens in your tab or in a small window. Call browser_tabs with the action list: a tab that was not there
+   before is that window, go to it with the action select. Touch no other tab.
+3. Take one browser_snapshot before each click. While a page still loads take it again, up to three more times. Then:
+   - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
+   - It asks to type an address, or for a password, a passkey, a code, a phone or any other proof of who you are: click
+     nothing. page is sign_in.
+   - It lists accounts: look for the entry whose address is exactly {email}. Without one, click nothing and page is
+     other_account. When it is marked as signed out, click nothing and page is sign_in. Else click that entry once.
+     Never click Use another account or Remove an account.
+   - It asks whether to go on to Claude: when it shows another address than {email}, click nothing and page is
+     other_account. When it asks for more than the name, the address, the language and the picture of the account, click
+     nothing and page is other. Else click the one button that continues, such as Continue, once.
+   - Anything else: click nothing. page is other.
+4. When the window is gone or your tab is back at Claude, call browser_tabs with the action list and go to the tab that
+   shows Claude with the action select. Take one browser_snapshot. If it asks to sign in once more, click nothing and
+   page is sign_in. Else do what fits the page as above.
+
+Last, in every case, close your tab and each window Google opened, and no other, with browser_tabs and the action close,
+and answer. Never write the link, a code or a page address in your answer.
+"""
+
+
+class Outcome(StrEnum):
+    SUCCESS = "success"
+    CAPTCHA = "captcha"
+    SIGNED_OUT = "signed_out"
+    WRONG_ACCOUNT = "wrong_account"
+    BROWSER_NOT_REACHABLE = "browser_not_reachable"
+    TIMEOUT = "timeout"
+
+
+STOPS = {CAPTCHA: Outcome.CAPTCHA, SIGN_IN: Outcome.SIGNED_OUT, OTHER_ACCOUNT: Outcome.WRONG_ACCOUNT}
+
+
+@dataclass(frozen=True)
+class Browser:
+    email: str
+    name: str
+    command: str
+    args: tuple[str, ...]
+    env: tuple[tuple[str, str], ...]
+
+    def needs(self) -> list[str]:
+        return re.findall(r"\$\{(\w+)\}", " ".join((*self.args, *(value for _, value in self.env))))
+
+    def config(self, snapshots: str) -> str:
+        args = [*self.args, "--output-dir", _seen_from(self.command, snapshots)]
+        return json.dumps({"mcpServers": {self.name: {"command": self.command, "args": args, "env": dict(self.env)}}})
+
+
+@dataclass(frozen=True)
+class Seen:
+    worked: frozenset[str]
+    page: str
+    account: str
+
+
+def _seen_from(command: str, folder: str) -> str:
+    if not command.endswith(".exe"):
+        return folder
+    found = subprocess.run(["wslpath", "-w", folder], capture_output=True, text=True, check=True, timeout=10)
+    return found.stdout.strip()
+
+
+def _name(account: str) -> str:
+    try:
+        return aicode_tokens.slug(account)
+    except aicode_tokens.SlugError:
+        return ""
+
+
+def _registered(profile: Path, email: str, name: str) -> Browser | None:
+    entry = json.loads((profile / ".claude" / ".mcp.json").read_text())["mcpServers"].get(name)
+    if not entry:
+        return None
+    return Browser(email, name, entry["command"], tuple(entry["args"]), tuple(entry.get("env", {}).items()))
+
+
+def _browser(account: str) -> Browser | None:
+    state = cast("dict[str, Any]", cast("Any", profile_chain).read_state())
+    for _, root in profile_chain.bundle_roots(state):
+        for table in sorted(root.glob(TABLES)):
+            rows: dict[str, str] = json.loads(table.read_text())
+            for email, name in rows.items():
+                if _name(email) == _name(account):
+                    return _registered(table.parent, email, name)
+    return None
+
+
+def _command(browser: Browser, snapshots: str, environ: Mapping[str, str]) -> list[str]:
+    asked = Request(SEALED, ROLE, "", SCHEMA, tiers.model("claude", "low", environ), "low")
+    *sealed, _, _ = claude.command(asked)
+    allowed = ",".join(f"mcp__{browser.name}__{tool}" for tool in TOOLS)
+    return [
+        *(*sealed, "--mcp-config", browser.config(snapshots)),
+        *("--permission-mode", "dontAsk", "--allowedTools", allowed),
+    ]
+
+
+def _run(command: list[str], env: Mapping[str, str], asked: str, timeout: float) -> str | None:
+    with subprocess.Popen(
+        command,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        start_new_session=True,
+    ) as session:
+        try:
+            return session.communicate(asked, timeout=timeout)[0]
+        except subprocess.TimeoutExpired:
+            return None
+        finally:
+            stop_group(session.pid)
+
+
+def _events(stream: str) -> Iterator[dict[str, Any]]:
+    for line in stream.splitlines():
+        with suppress(ValueError):
+            event: object = json.loads(line)
+            if isinstance(event, dict):
+                yield cast("dict[str, Any]", event)
+
+
+def _seen(stream: str) -> Seen:
+    called: dict[str, str] = {}
+    worked: set[str] = set()
+    for event in _events(stream):
+        message = cast("dict[str, Any]", event.get("message") or {})
+        content: object = message.get("content")
+        for block in cast("list[dict[str, Any]]", content if isinstance(content, list) else []):
+            if block.get("type") == "tool_use":
+                called[block["id"]] = block["name"].rpartition("__")[2]
+            elif block.get("type") == "tool_result":
+                tool = called.get(block["tool_use_id"], "")
+                if not block.get("is_error"):
+                    worked.add(tool)
+                elif tool == CLICK:
+                    worked.discard(CLICK)
+    answer = claude.reply(stream)
+    said = cast("dict[str, str]", answer) if isinstance(answer, dict) else {}
+    return Seen(frozenset(worked), said.get("page", ""), said.get("account", ""))
+
+
+def _decide(seen: Seen, email: str) -> Outcome:
+    if NAVIGATE not in seen.worked:
+        return Outcome.BROWSER_NOT_REACHABLE
+    if seen.page in STOPS:
+        return STOPS[seen.page]
+    if seen.page in (AUTHORIZE, AUTHORIZED) and _name(seen.account) != _name(email):
+        return Outcome.WRONG_ACCOUNT
+    if seen.page == AUTHORIZED and CLICK in seen.worked:
+        return Outcome.SUCCESS
+    return Outcome.TIMEOUT
+
+
+def authorize(link: str, account: str, environ: Mapping[str, str], timeout: float = BUDGET.browser) -> Outcome:
+    browser = _browser(account)
+    if browser is None or not all(environ.get(name) for name in browser.needs()):
+        return Outcome.BROWSER_NOT_REACHABLE
+    env = {**claude.route(environ), **{name: environ[name] for name in browser.needs()}}
+    with tempfile.TemporaryDirectory(prefix="login-browser-", ignore_cleanup_errors=True) as snapshots:
+        command = _command(browser, snapshots, environ)
+        stream = _run(command, env, ASK.format(link=link, email=browser.email), timeout)
+    return Outcome.TIMEOUT if stream is None else _decide(_seen(stream), browser.email)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m scripts.master_login_browser",
+        description="Click the authorization page whose link stands on stdin, and print the outcome.",
+    )
+    parser.add_argument("account", help="the account, as its email or as the login list prints it")
+    outcome = authorize(sys.stdin.readline().strip(), parser.parse_args(argv).account, os.environ)
+    print(outcome)
+    return int(outcome is not Outcome.SUCCESS)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

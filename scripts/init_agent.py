@@ -22,6 +22,7 @@ from scripts import (
     herdr_panes,
     launch_admission,
     operator_env,
+    proof_own_ledger,
     runtime_env,
     session_bands,
 )
@@ -238,7 +239,8 @@ def _swarm_exports(environ: dict[str, str]) -> str:
     exports.update(runtime_env.proof_store(environ))
     exports["AGENTIHOOKS_LANGFUSE_ENABLED"] = "1"
     pin = "unset SWARM_SECRET\nexport AGENTIHOOKS_SWARM_LAUNCHER=$$\n"
-    return "".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items()) + pin
+    lines = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items())
+    return lines + proof_own_ledger.launcher_lines(environ) + pin
 
 
 def _quick_exports(environ: dict[str, str]) -> str:
@@ -260,11 +262,12 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
     keeps = environ.get(SPAWN) == "1" or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
     dropped = {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
     launch_env = {key: value for key, value in environ.items() if key not in dropped}
-    if launch_env.get("AGENTIHOOKS_SWARM"):
-        gateway = operator_env.values(environ).get("MCP_KEY_GATEWAY")
-        if gateway:
-            launch_env["MCP_KEY_GATEWAY"] = gateway
-    return {**launch_env, **runtime_env.proof_store(launch_env)}
+    files = operator_env.values(environ) if launch_env.get("AGENTIHOOKS_SWARM") else {}
+    if gateway := files.get("MCP_KEY_GATEWAY"):
+        launch_env["MCP_KEY_GATEWAY"] = gateway
+    if not runtime_env.proof_names(launch_env):
+        return launch_env
+    return proof_own_ledger.chosen({**launch_env, **runtime_env.proof_store(launch_env)}, files)
 
 
 def _bind_brain(environ: dict[str, str]) -> None:

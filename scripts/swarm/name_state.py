@@ -38,6 +38,9 @@ def forget() -> None:
     _OPENED.clear()
 
 
+state.after_fork(forget)
+
+
 def value(entry: StateEntry | None) -> Any:
     if entry is None:
         return MISSING

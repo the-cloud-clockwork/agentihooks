@@ -1,0 +1,11 @@
+{
+  "id": "lab-lease-skips-units-in-claim",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "A lab worker's lease walk passes a unit another worker is claiming at that moment and claims the next one, so workers that ask at once do not all wait for one refused claim after the other. A unit whose claim was refused or raised is offered again.",
+  "seam": "scripts.ci_lab.leases.Leases.lease over the store double",
+  "tests": [
+    "tests/ci_lab/test_lease_claims.py::test_a_worker_passes_a_unit_another_worker_is_claiming",
+    "tests/ci_lab/test_lease_claims.py::test_a_unit_whose_claim_failed_is_leased_by_the_next_worker"
+  ]
+}

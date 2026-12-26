@@ -24,6 +24,19 @@ def _five_hour_target_filter(candidate: object, limit: float) -> bool:
     return candidate.five_used < limit
 
 
+# ruleid: quota-handoff-reads-week-only
+class _FiveHourCandidate:
+    account: str
+    five_used: float | None
+    week_used: float | None
+
+
+# ok: quota-handoff-reads-week-only
+class _WeekCandidate:
+    account: str
+    week_used: float | None
+
+
 def _five_hour_window_left(account: object) -> float:
     # ruleid: quota-handoff-reads-week-only
     return account.five_left

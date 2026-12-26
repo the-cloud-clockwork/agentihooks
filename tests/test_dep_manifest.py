@@ -291,6 +291,39 @@ def test_a_part_without_the_map_leaves_its_test_modules_without_a_record() -> No
     assert merged["loaded"] == dict.fromkeys(_record_of_loads()["loaded"])
 
 
+@pytest.mark.feature("missing-helper-reruns-its-askers")
+def test_a_helper_that_appears_reruns_the_modules_that_asked_for_it_alone() -> None:
+    manifest = _record_of_loads()
+    del manifest["loaded"]["tests/test_d.py"], manifest["tests"]["tests/test_d.py::test_it"]
+    paths = ["tests/gone.py", "scripts/gone.py", "tests/test_gone.py"]
+    assert [_hit_modules(manifest, path, old=None) for path in paths] == ["", "", ""]
+    manifest["absent"] = {"tests/test_a.py": paths[:1], "tests/test_c.py": paths[1:]}
+    assert [_hit_modules(manifest, path, old=None) for path in paths] == ["a", "c", "c"]
+    assert _hit_modules(manifest, "tests/deep/gone.py", old=None) == ""
+    planned = dep_manifest.plan(manifest, [("tests/gone.py", None, "x")], "41")
+    assert planned["tests"] == ["tests/test_b.py::test_it", "tests/test_c.py::test_it"]
+
+
+@pytest.mark.feature("missing-helper-reruns-its-askers")
+def test_the_manifest_holds_the_missing_helpers_each_test_module_asked_for(tmp_path: Path) -> None:
+    def built(*asked: list[str] | None) -> dict[str, Any]:
+        rows = [
+            {"test": f"tests/test_a.py::test_{number}", "files": [], "escapes": False, "loaded": []}
+            | ({} if absent is None else {"absent": absent})
+            for number, absent in enumerate(asked)
+        ]
+        report = tmp_path / "part.jsonl"
+        report.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        return dep_manifest.build(tmp_path / ".coverage", [report], tmp_path, "c", "e")
+
+    first, second, none = built(["tests/one.py"], ["tests/late.py"], None), built(["tests/two.py"]), built(None)
+    assert first["absent"] == {"tests/test_a.py": ["tests/late.py", "tests/one.py"]}
+    assert "absent" not in none and "absent" not in dep_manifest.merge([none], "c", "e")
+    merged = dep_manifest.merge([first, second, none], "c", "e")
+    assert merged["absent"] == {"tests/test_a.py": ["tests/late.py", "tests/one.py", "tests/two.py"]}
+    assert dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(merged))))["absent"] == merged["absent"]
+
+
 @pytest.mark.feature("lab-verdict-outside-to-manifest")
 def test_a_change_to_a_file_a_test_opened_outside_its_record_invalidates_that_test() -> None:
     manifest = {
@@ -752,6 +785,28 @@ def test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_lef
     chosen = dep_manifest.plan(manifest, planted, "41", readers)
     assert asked == [True]
     assert (chosen["invalidated"], chosen["tests"]) == (2, ["tests/test_b.py::test_kept"])
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+@pytest.mark.parametrize(("left", "asks"), [(1, False), (2, True)])
+def test_the_plan_runs_the_last_tests_under_one_percent_and_follows_no_name_for_them(left: int, asks: bool) -> None:
+    tests: dict[str, Any] = {
+        f"tests/test_a.py::test_{n}": {"units": [0] if n >= left else [], "files": [], "escapes": False}
+        for n in range(200)
+    }
+    manifest: dict[str, Any] = {"commit": "c" * 40, "units": ["hooks/sample.py::double"], "tests": tests}
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("hooks/sample.py", SOURCE, SOURCE.replace("value * 2", "value * 3"))
+    ]
+    asked: list[bool] = []
+
+    def readers() -> set[str]:
+        asked.append(True)
+        return {"tests/test_a.py::test_0"}
+
+    chosen = dep_manifest.plan(manifest, changed, "41", readers)
+    assert asked == [True] * asks
+    assert (chosen["invalidated"], chosen["tests"]) == ((199, ["tests/test_a.py::test_1"]) if asks else (200, []))
 
 
 @pytest.mark.feature("test-plan-stops-once-nothing-is-left")
@@ -1602,6 +1657,37 @@ def test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_actio
     } <= changed.executed
     assert not changed.executed & {unused, ".github/coverage/combine.sh", ".github/scripts/promote.cjs"}
     assert dep_manifest.invalidated(_github_record(), changed) == (STARTS, None)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert dep_manifest.producers(jobs) == {
+        "unit",
+        "unit-rerun",
+        "unit-lost",
+        "unit-selected",
+        "split",
+        "collect",
+        "select",
+    }
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    counted = dep_manifest.producers(jobs)
+    handed = {name: {key: value for key, value in jobs[name].items() if key not in ("if", "needs")} for name in counted}
+    known = "|".join(sorted(counted))
+    read = re.compile(rf"\$\{{\{{(?:(?!\}}\}}).)*\bneeds\b(?!\.(?:{known})\.)")
+    assert {name for name, job in handed.items() if read.search(json.dumps(job))} == set()
+    steps = [step for name in dep_manifest.DECIDING_JOBS for step in jobs[name]["steps"]]
+    used = {step["uses"].split("@")[0] for step in steps if "uses" in step}
+    upload = "./.github/actions/retry-upload"
+    assert used == {"actions/checkout", "actions/setup-python", "actions/create-github-app-token", upload}
+    stored = [step["with"]["name"] for step in steps if step.get("uses") == upload]
+    assert stored == ["required-tree-${{ github.run_attempt }}"]
+    assert "github.event_name != 'merge_group'" in jobs["reuse"]["if"]
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")

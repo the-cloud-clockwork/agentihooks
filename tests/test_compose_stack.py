@@ -78,6 +78,7 @@ def test_swarm_init_ships_the_repository_stack_byte_for_byte():
     assert shipped == [
         "compose.yaml",
         "deploy/compose/adopt.yaml",
+        "deploy/compose/bus-login.yaml",
         "deploy/compose/host.yaml",
         "deploy/compose/ledger-front.conf",
         "deploy/compose/ledger-local-front.conf.template",

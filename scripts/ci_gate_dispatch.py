@@ -34,6 +34,8 @@ READERS = 16
 TIMEOUT_S = 60
 ATTEMPTS = 3
 BACKOFF_S = 5
+STARTER = "tcc-main-ci[bot]"
+SETTLE_READS = 24
 REFUSED = re.compile(r"HTTP 4\d\d")
 
 
@@ -149,44 +151,92 @@ def newer_gate(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
     return ""
 
 
-def start(repository: str, head: str) -> str:
-    """Start the gate on dev for the head, or say why there is nothing to grade."""
+def gate_runs(repository: str) -> list[dict[str, Any]]:
+    """The newest gate runs on dev, newest first; the first attempt of one only reserves its commit and runs no job."""
+    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
+    return _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
+
+
+def reservations(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The first attempts CI started that ran no job or have not ended yet."""
+    return [
+        run
+        for run in runs
+        if run["run_attempt"] == 1 and run["actor"]["login"] == STARTER and run["conclusion"] in (None, "skipped")
+    ]
+
+
+def dispatch(repository: str, base: str, head: str) -> None:
+    """Send the first attempt of the gate of the head."""
+    command = ("gh", "workflow", "run", GATE, "--repo", repository, "--ref", BRANCH)
+    _run(*command, "-f", "gate_plant=true", "-f", f"base={base}", "-f", f"head={head}")
+
+
+def settled(repository: str, head: str, passed: set[int]) -> dict[str, Any]:
+    """The ended reservation of the head that is none of the passed runs, since GitHub reruns only an ended run."""
+    for _ in range(SETTLE_READS):
+        for run in reservations(gate_runs(repository)):
+            if graded_head(run) == head and run["id"] not in passed and run["status"] == "completed":
+                return run
+        time.sleep(BACKOFF_S)
+    raise SystemExit(f"the reserved gate of {head} did not end, so it cannot be started")
+
+
+def abandoned(repository: str, runs: list[dict[str, Any]]) -> list[int]:
+    """The ended reservations whose round ended without a green short set, so nothing will start them."""
+    ended = {str(run["head_sha"]) for run in short_runs(repository) if run["status"] == "completed"}
+    return [
+        run["id"]
+        for run in reservations(runs)
+        if run["conclusion"] and graded_head(run) in ended and not graded(repository, graded_head(run))
+    ]
+
+
+def reserve(repository: str, head: str) -> str:
+    """Tie a gate run to the head while dev still holds its workflow files, and drop the reservations of red rounds."""
     base = gate_base(repository, head)
     if base == head:
         return f"{head} is already promoted; no gate run is due"
-    tip = str(_api(f"repos/{repository}/commits/{BRANCH}")["sha"])
-    if tip != head and workflow_files(repository, tip) != workflow_files(repository, head):
-        refused = f"{BRANCH} changed its workflow files after {head}, so no run can grade it"
-        if newer_round(repository, head, tip):
-            return f"{refused}; the round of a newer push starts the gate"
-        raise SystemExit(f"{refused}, and no newer push is left to start a gate")
-    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
-    runs = _api(f"repos/{repository}/actions/workflows/{GATE}/runs?{query}")["workflow_runs"]
+    runs = gate_runs(repository)
+    if any(run["actor"]["login"] == STARTER and graded_head(run) == head for run in runs):
+        return f"The gate already has a run for {head}"
+    dispatch(repository, base, head)
+    for number in abandoned(repository, runs):
+        _run("gh", "api", "-X", "DELETE", f"repos/{repository}/actions/runs/{number}")
+    return f"Reserved the gate on {head} for everything since {base}"
+
+
+def start(repository: str, head: str) -> str:
+    """Start the gate on dev for the head by running its reservation again, or say why there is nothing to grade."""
+    base = gate_base(repository, head)
+    if base == head:
+        return f"{head} is already promoted; no gate run is due"
+    runs = gate_runs(repository)
+    gates = [run for run in runs if run["run_attempt"] > 1]
     if any(
         graded_head(run) == head
         and (run["status"] != "completed" or (run["conclusion"] == "success" and promoted(repository, run)))
-        for run in runs
+        for run in gates
     ):
         return f"The gate already has a run for {head}"
-    if newer := newer_gate(repository, head, runs):
+    if newer := newer_gate(repository, head, gates):
         return f"The gate of the newer commit {newer} is not finished, so none starts for {head}"
-    _run(
-        "gh",
-        "workflow",
-        "run",
-        GATE,
-        "--repo",
-        repository,
-        "--ref",
-        BRANCH,
-        "-f",
-        "gate_plant=true",
-        "-f",
-        f"base={base}",
-        "-f",
-        f"head={head}",
-    )
-    return f"Started the gate on {head} for everything since {base}"
+    files = workflow_files(repository, head)
+    passed = {run["id"] for run in runs}
+    held = next((run for run in reservations(runs) if graded_head(run) == head), None)
+    if held is None or workflow_files(repository, held["head_sha"]) != files:
+        tip = str(_api(f"repos/{repository}/commits/{BRANCH}")["sha"])
+        if tip != head and workflow_files(repository, tip) != files:
+            refused = f"{BRANCH} changed its workflow files after {head}, so no run can grade it"
+            if newer_round(repository, head, tip):
+                return f"{refused}; the round of a newer push starts the gate"
+            raise SystemExit(f"{refused}, and no newer push is left to start a gate")
+        dispatch(repository, base, head)
+        held = settled(repository, head, passed)
+    elif held["status"] != "completed":
+        held = settled(repository, head, passed - {held["id"]})
+    _run("gh", "api", "-X", "POST", f"repos/{repository}/actions/runs/{held['id']}/rerun")
+    return f"Started the gate on {head} for everything since {named_base(held) or base}"
 
 
 def graded_all(repository: str, run: dict[str, Any]) -> bool:
@@ -244,13 +294,13 @@ def start_mutation(repository: str, base: str, head: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("selection-base", "publish", "start", "start-mutation"))
+    parser.add_argument("action", choices=("selection-base", "publish", "reserve", "start", "start-mutation"))
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--head", required=True)
     parser.add_argument("--before", default="")
     args = parser.parse_args(argv)
-    if args.action == "start":
-        print(start(args.repository, args.head))
+    if args.action in ("reserve", "start"):
+        print((reserve if args.action == "reserve" else start)(args.repository, args.head))
         return 0
     if args.action == "start-mutation":
         print(start_mutation(args.repository, args.before, args.head))

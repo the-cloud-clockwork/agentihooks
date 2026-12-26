@@ -57,6 +57,49 @@ def test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes(
     assert _changed()
 
 
+@pytest.fixture
+def noted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """The file of a loaded project module the start of the server noted, dated long before it."""
+    file = tmp_path / "scripts" / "pulled.py"
+    file.parent.mkdir()
+    file.write_text("old")
+    os.utime(file, (1, 1))
+    module = ModuleType("scripts.pulled")
+    module.__file__ = str(file)
+    monkeypatch.setitem(sys.modules, "scripts.pulled", module)
+    monkeypatch.setattr(_current, "FOUND", {})
+    monkeypatch.setattr(_current, "STARTED", time.time() - 60)
+    _current.remember(tmp_path)
+    return file
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+def test_a_hard_link_added_to_or_removed_from_a_file_the_start_noted_is_no_change(noted: Path) -> None:
+    link = noted.with_name("linked.py")
+    link.hardlink_to(noted)
+    assert not _changed()
+    link.unlink()
+    assert not _changed()
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+@pytest.mark.parametrize("change", ["write", "older copy in place", "copy of the same date", "removal"])
+def test_other_content_of_a_file_the_start_noted_is_a_change(noted: Path, change: str) -> None:
+    if change == "write":
+        noted.write_text("new")
+    elif change == "older copy in place":
+        noted.write_text("new")
+        os.utime(noted, (0, 0))
+    elif change == "copy of the same date":
+        copy = noted.with_name("copy.py")
+        copy.write_text("new")
+        os.utime(copy, (1, 1))
+        copy.replace(noted)
+    else:
+        noted.unlink()
+    assert _changed()
+
+
 @pytest.mark.feature("mcp-server-one-code-state")
 def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
@@ -204,3 +247,22 @@ def test_the_registered_check_needs_the_line_and_the_later_answer(
 ) -> None:
     monkeypatch.setattr(mcp_changed_code, "replayed", lambda: answers)
     assert fresh_proof.CHECKS["mcp-server-changed-code"]() is holds
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+@pytest.mark.parametrize("notes", [True, False])
+def test_the_registered_link_check_fails_on_a_server_that_notes_no_file(
+    monkeypatch: pytest.MonkeyPatch, notes: bool
+) -> None:
+    copied = mcp_changed_code.copied
+
+    @contextmanager
+    def forgetful() -> Generator[Path]:
+        with copied() as home:
+            with (home / "project/hooks/mcp/_current.py").open("a") as file:
+                file.write("\n\ndef remember() -> None:\n    return None\n")
+            yield home
+
+    if not notes:
+        monkeypatch.setattr(mcp_changed_code, "copied", forgetful)
+    assert fresh_proof.CHECKS["mcp-server-hard-link"]() is notes

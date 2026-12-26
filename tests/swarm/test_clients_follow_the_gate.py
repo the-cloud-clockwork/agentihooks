@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLIENTS = {
     "scripts/ci_lab/lab_records.py": "the lab's keys, which are in a bucket of their own",
     "scripts/feature_checks/agent_list_changes.py": "records held in memory for a live check",
+    "scripts/feature_checks/forked_process_bus.py": "a stand in connection for a live check, which asks no server",
     "scripts/feature_checks/held_draft_wake.py": "records held in memory for a live check",
     "scripts/feature_checks/swarm_without_redis.py": "the live check that the keys are read from NATS",
     "scripts/hive/daemon.py": "a hive's two clients, opened the way its source opens",
@@ -18,6 +19,7 @@ CLIENTS = {
 }
 RECORDS = {
     "scripts/ci_lab/lab_records.py": "the lab's bucket",
+    "scripts/feature_checks/forked_process_bus.py": "a stand in connection for a live check, which asks no server",
     "scripts/inbox/hook_records.py": "what a hook's client stands on",
     "scripts/inbox/record_client.py": "what every other client stands on",
     "scripts/inbox/record_store.py": "the bucket of logins beside the records themselves",

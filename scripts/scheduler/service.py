@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Event
-from typing import TextIO, cast
+from typing import Any, TextIO, cast
 from urllib.parse import urlsplit
 
 from scripts.scheduler.core import Scheduler
@@ -26,6 +26,9 @@ REFUSED = 4
 REFUSAL = "refused"
 STOPS = {UNREACHABLE: "its state store did not answer", REFUSED: "its state store refused its credential"}
 PASS_S = 1
+PROBE_S = 30
+WHOLE_S = 300
+PACKAGES = ("site-packages", "dist-packages")
 STARTER = "AGENTIHOOKS_SCHEDULER_STARTER"
 UNIT = "agentihooks-scheduler.service"
 UNIT_ENV = "AGENTIHOOKS_SCHEDULER_UNIT"
@@ -37,6 +40,10 @@ class AlreadyRunning(RuntimeError):
 
 class Refused(RuntimeError):
     """The state store refused the runner's credential, which no later pass can clear."""
+
+
+class PackageGone(RuntimeError):
+    """The installed package was taken away under a supervisor and no whole one came back in time."""
 
 
 def runtime_dir(environ: Mapping[str, str] | None = None) -> Path:
@@ -163,25 +170,29 @@ def _command(mode: str) -> list[str]:
 
 def supervise(stop: Event | None = None) -> int:
     stopped = stop if stop is not None else Event()
-    loaded = revision(ROOT)
+    loaded = build(ROOT)
+    follow = _Follow()
+    place = "package" if packaged(ROOT) else "checkout"
     starter = int(os.environ.get(STARTER) or 0)
     _mark_unit()
-    _take_over()
+    _take_over(stopped)
     with machine_lock("supervisor"):
         _identify(loaded)
         (runtime_dir() / REFUSAL).unlink(missing_ok=True)
         while not stopped.is_set():
-            child = subprocess.Popen(_command("run"), cwd=Path(__file__).resolve().parents[2])
+            if (whole := _whole(loaded, stopped, starter)) is None:
+                return 0
+            loaded = whole
+            child = subprocess.Popen(_command("run"), cwd=ROOT)
             while child.poll() is None:
                 if _ends(stopped, starter):
                     child.terminate()
                     child.wait()
                     return 0
-                current = revision(ROOT)
-                if current and current != loaded:
+                if current := follow.moved(loaded):
                     print(
                         f"the scheduler supervisor {os.getpid()} restarts its runner {child.pid}: "
-                        f"the checkout moved from {loaded} to {current}",
+                        f"the {place} moved from {loaded} to {current}",
                         file=sys.stderr,
                     )
                     child.terminate()
@@ -198,6 +209,51 @@ def supervise(stop: Event | None = None) -> int:
                 return 0
             print(f"the scheduler supervisor {os.getpid()} starts its runner again", file=sys.stderr)
     return 0
+
+
+class _Follow:
+    def __init__(self) -> None:
+        self.asked = -float(PROBE_S)
+
+    def moved(self, loaded: str) -> str:
+        """A build other than the loaded one that a runner can start from now; a package is probed once in PROBE_S."""
+        current = build(ROOT)
+        if not current or current == loaded:
+            return ""
+        if packaged(ROOT):
+            if time.monotonic() - self.asked < PROBE_S:
+                return ""
+            self.asked = time.monotonic()
+            if not _answers(current):
+                return ""
+        return current
+
+
+def _answers(current: str) -> bool:
+    """True when the installed package answers one probe and still is that build, so what it needs is in place too."""
+    try:
+        probed = subprocess.run(
+            _command("probe"), cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, timeout=PROBE_S
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return probed.returncode in (0, REFUSED) and build(ROOT) == current
+
+
+def _whole(loaded: str, stopped: Event, starter: int) -> str | None:
+    """The build the next runner starts from, waited for while an installed package is being replaced and named in the
+    record when it is a new one; None when the supervisor ends first."""
+    if not packaged(ROOT):
+        return loaded
+    deadline = time.monotonic() + WHOLE_S
+    while not (current := build(ROOT)) or (current != loaded and not _answers(current)):
+        if _ends(stopped, starter):
+            return None
+        if time.monotonic() >= deadline:
+            raise PackageGone(f"the installed package at {ROOT} did not come back within {WHOLE_S} seconds")
+    if current != loaded:
+        _identify(current)
+    return current
 
 
 def _ends(stopped: Event, starter: int) -> bool:
@@ -220,15 +276,35 @@ def _mark_unit() -> None:
     (directory / UNIT).write_text(UNIT)
 
 
-def _take_over() -> None:
-    """A supervisor started by its unit drains one started outside it, so systemd keeps owning the scheduler."""
-    if not os.environ.get(UNIT_ENV):
+def _take_over(stopped: Event) -> None:
+    """A supervisor started by its unit drains one started outside it, so systemd keeps owning the scheduler, and one of
+    an installed package waits for the end of one that names no build."""
+    unit = os.environ.get(UNIT_ENV)
+    if not unit and not packaged(ROOT):
         return
-    pid = int(cast(dict[str, int], holder(os.environ) or {}).get("pid") or 0)
-    if pid and pid != os.getpid():
+    held = holder(os.environ) or {}
+    pid = int(held.get("pid") or 0)
+    if not pid or pid == os.getpid():
+        return
+    if unit:
         print(f"the scheduler unit takes over from supervisor {pid}, started outside it", file=sys.stderr)
         if not drain(pid, os.environ):
             print(f"the scheduler supervisor {pid} still held its lock after {DRAIN_S} seconds", file=sys.stderr)
+    elif _nameless(held):
+        with machine_lock("successor"):
+            print(
+                f"the scheduler supervisor {os.getpid()} takes over from supervisor {pid}, which names no build",
+                file=sys.stderr,
+            )
+            while not drain(pid, os.environ) and not stopped.is_set():
+                if (holder(os.environ) or {}).get("pid") != pid:
+                    return
+                print(f"the scheduler supervisor {pid} still finishes its pass", file=sys.stderr)
+
+
+def _nameless(held: Mapping[str, object]) -> bool:
+    """True for a supervisor of this installed package whose record names no build, so it can never notice a new one."""
+    return held.get("root") == str(ROOT) and not held.get("revision") and bool(build(ROOT))
 
 
 def _unit_owns(directory: Path) -> bool:
@@ -253,6 +329,32 @@ def _identify(loaded: str) -> None:
     (runtime_dir() / RECORD).write_text(json.dumps(record))
 
 
+def packaged(root: Path | str) -> bool:
+    return Path(root).name in PACKAGES
+
+
+def build(root: Path | str) -> str:
+    """The commit of a checkout, or the commit or version of an installed package, empty while it is being replaced."""
+    return _package_build(Path(root)) if packaged(root) else revision(root)
+
+
+def _package_build(root: Path) -> str:
+    """What the installer recorded; it writes INSTALLER after every other file, so a package without it is not whole."""
+    found = list(root.glob("agentihooks-*.dist-info"))
+    if len(found) != 1 or not (found[0] / "INSTALLER").is_file():
+        return ""
+    origin: dict[str, dict[str, str]] = {}
+    try:
+        origin = json.loads((found[0] / "direct_url.json").read_text())
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError):
+        return ""
+    return origin.get("vcs_info", {}).get("commit_id") or found[0].name.removeprefix("agentihooks-").removesuffix(
+        ".dist-info"
+    )
+
+
 def revision(root: Path | str) -> str:
     try:
         shown = subprocess.run(
@@ -263,7 +365,7 @@ def revision(root: Path | str) -> str:
     return shown.stdout.strip() if shown.returncode == 0 else ""
 
 
-def holder(environ: Mapping[str, str]) -> dict | None:
+def holder(environ: Mapping[str, str]) -> dict[str, Any] | None:
     try:
         with machine_lock("supervisor", environ=environ):
             return None
@@ -278,7 +380,9 @@ def holder(environ: Mapping[str, str]) -> dict | None:
         record = json.loads((directory / RECORD).read_text())
     except (OSError, ValueError):
         return {"pid": pid}
-    return record if isinstance(record, dict) and record.get("pid") == pid else {"pid": pid}
+    if isinstance(record, dict) and (known := cast(dict[str, Any], record)).get("pid") == pid:
+        return known
+    return {"pid": pid}
 
 
 def drain(pid: int, environ: Mapping[str, str]) -> bool:
@@ -348,7 +452,8 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
         return False
     try:
         with machine_lock("startup", environ=active):
-            with machine_lock("supervisor", environ=active):
+            replaced = packaged(ROOT) and _nameless(holder(active) or {})
+            with machine_lock("successor" if replaced else "supervisor", environ=active):
                 pass
             if not _refusal_cleared(runtime_dir(active) / REFUSAL, active):
                 return False

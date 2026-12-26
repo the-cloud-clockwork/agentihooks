@@ -14,7 +14,7 @@ from hooks.connectors.settings import settings
 from hooks.targets import current_target
 
 if TYPE_CHECKING:
-    from hooks.connectors.host import Caller, Text
+    from hooks.connectors.host import Caller, Said, Text
 
 
 def _guarded(moment: str, session: str, cwd: str, step: Callable[[Caller], list[Text]]) -> list[Text]:
@@ -38,6 +38,18 @@ def _inject(texts: list[Text]) -> None:
         inject_context(text, also_log=False, skip_compression=True, kind=kind)
 
 
+def _counted(caller: Caller, said: Said, purpose: str) -> list[Text]:
+    """What the connectors said, after what the brain among them said is counted as one delivery."""
+    from hooks.connectors import brain
+
+    if brain.NAME in said.told or brain.NAME in said.faults:
+        from hooks.observability import consultation
+
+        told = said.told.get(brain.NAME)
+        consultation.connector(caller.session, None if told is None else "\n\n".join(told), purpose)
+    return said.texts
+
+
 def active() -> bool:
     from hooks.context.doctrine_triggers import session_home
 
@@ -51,7 +63,7 @@ def start(session: str, cwd: str) -> None:
         from hooks.connectors import contract, host
 
         host.begin(caller)
-        return host.ask(caller, contract.START, list(settings(caller.home))).texts
+        return _counted(caller, host.ask(caller, contract.START, list(settings(caller.home))), "task_transition")
 
     _inject(_guarded("start", session, cwd, step))
 
@@ -73,8 +85,9 @@ def tool_call(payload: dict[str, Any], session: str) -> list[Text]:
         from hooks.context.broadcast import get_broadcast_context
 
         said = host.ask(caller, contract.REFRESH, host.due(caller))
+        texts = _counted(caller, said, "refresh")
         published = get_broadcast_context(caller.session, said.created) if said.created else None
-        return [*said.texts, (host.KIND, published)] if published else said.texts
+        return [*texts, (host.KIND, published)] if published else texts
 
     speaker = str(payload.get("agent_id") or session)
     return _guarded("refresh", speaker, str(payload.get("cwd", "")), step)

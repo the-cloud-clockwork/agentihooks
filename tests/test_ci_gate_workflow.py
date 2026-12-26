@@ -97,7 +97,8 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
         "default": False,
     }
     admission = workflow["jobs"]["admission"]
-    assert admission["if"] == "github.event_name == 'workflow_dispatch'"
+    first = "github.ref == 'refs/heads/dev' && github.run_attempt == 1"
+    assert admission["if"] == f"github.event_name == 'workflow_dispatch' && !({first})"
     [_, step] = admission["steps"]
     assert step["name"] == "Require explicit gate plant intent for a full Tests dispatch"
     assert step["env"] == {

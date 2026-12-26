@@ -7,6 +7,7 @@ it may write the agent and execution records, so only this record proves which m
 import os
 import sys
 from functools import lru_cache
+from threading import Lock
 from typing import Any
 
 from scripts.auth import switch
@@ -72,17 +73,36 @@ def logged(member: str, slug: str, name: str) -> None:
     )
 
 
+@lru_cache(maxsize=4096)
+def unsaid(member: str, slug: str, named: str) -> Lock:
+    """A lock nobody releases: whoever takes it first says the refusal, once per process."""
+    return Lock()
+
+
+def refused(member: str, slug: str, named: str, placed: str | None) -> None:
+    """Say once per process that the member is refused the agent's token."""
+    if not unsaid(member, slug, named).acquire(blocking=False):
+        return
+    where = f"its placement names {placed}" if placed else "no placement names its hive"
+    print(f"hive agent token: refused {member} the token of {named} in {slug}, {where}", file=sys.stderr)
+
+
 def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
-    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced."""
+    """Whether the member runs the agent its record names it for; an unplaced one passes, logged, until enforced.
+
+    A member may write any text as an agent's name in its record, so the log shows only a name the swarm gives."""
     placed = hive_of(store, slug, name)
-    if placed is not None:
-        return placed == member
-    if _self_started(store.redis, member, name):
+    if placed == member:
         return True
-    if switch.placements_enforced(os.environ):
-        return False
-    logged(member, slug, name)
-    return True
+    named = name if naming.NAME_RE.fullmatch(name) else "an agent with a malformed name"
+    if placed is None:
+        if _self_started(store.redis, member, name):
+            return True
+        if not switch.placements_enforced(os.environ):
+            logged(member, slug, named)
+            return True
+    refused(member, slug, named, placed)
+    return False
 
 
 def settle(redis: Any, member: str, slug: str, name: str) -> None:

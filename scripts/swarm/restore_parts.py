@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from itertools import batched
 from typing import TYPE_CHECKING, Any
 
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE
 from scripts.swarm import held_key
 
@@ -30,14 +30,6 @@ LEASE_MS = 300_000
 PASS_WAIT_S = 180.0
 PAUSE_S = 1.0
 RUNS, UNFINISHED = "restore-runs", "restore-unfinished"
-NOT_ON_REDIS = "return redis.error_reply('a restore checks its lease only on NATS records')"
-DROP = """
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
-for place = 3, #KEYS do redis.call('DEL', KEYS[place]) end
-if ARGV[3] ~= '' then redis.call('SREM', KEYS[2], ARGV[3]) end
-return 1
-"""
 RUNNING = "a restore or a removal of swarm {slug} is running; wait until it ends"
 LOST = (
     "the restore or removal of swarm {slug} lost its lease and stopped; "
@@ -91,7 +83,7 @@ class _Lease:
 
     def stage(self, client: Any) -> None:
         """What each step of a restore on NATS records stages first: it renews the lease, or the step stores nothing."""
-        client.run_step(self._held, Script(NOT_ON_REDIS, (self.key,)))
+        step(client, self._held, (self.key,))
 
     def _held(self, commands: "Commands") -> None:
         from scripts.swarm.store import SwarmError
@@ -111,8 +103,7 @@ class _Lease:
                 commands.srem(self.index, unlist)
             return 1
 
-        script = Script(DROP, (self.key, self.index, *keys), (self.holder, LEASE_MS, unlist))
-        step(self.redis, body, script)
+        step(self.redis, body, (self.key, self.index, *keys))
 
 
 @contextmanager

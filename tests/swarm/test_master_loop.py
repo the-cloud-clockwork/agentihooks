@@ -255,16 +255,18 @@ def test_the_blockers_name_every_check_the_queue_the_release_and_each_open_depen
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
-def test_the_item_text_holds_every_section_and_says_none_for_an_empty_one() -> None:
+def test_the_item_text_names_only_filled_sections_and_says_none_without_any() -> None:
+    header = master_loop.HEADER.format(slug=SLUG)
+    empty = master_loop.text(SLUG, master_loop.Digest((), (), (), (), ()))
+    assert empty.splitlines() == [header, "New or changed since the last message:", f"- {master_loop.NONE}"]
     body = master_loop.text(SLUG, master_loop.digest(snapshot(ledger())))
     heads = [line for line in body.splitlines() if line[:1].isdigit()]
-    assert heads == [f"{n}. {title}:" for n, title in enumerate(master_loop.SECTIONS, 1)]
-    assert body.split("\n1. ")[1].splitlines()[1] == f"- {master_loop.NONE}"
+    assert heads == [f"{n}. {master_loop.SECTIONS[n - 1]}:" for n in (2, 4, 5)]
     assert f"- t7 {url('t7')}" in body.splitlines()
 
 
 @pytest.mark.feature("master-loop-seat-inbox")
-def test_the_item_text_lists_every_row_of_every_section() -> None:
+def test_the_item_text_lists_every_new_row_of_every_section() -> None:
     found = master_loop.Digest(
         (master_loop.Focus("phases/p1", (("t1", "pr"), ("t2", "done"))),),
         (master_loop.Urgent("t3", "open", ""),),
@@ -274,8 +276,9 @@ def test_the_item_text_lists_every_row_of_every_section() -> None:
     )
     assert master_loop.text(SLUG, found).splitlines() == [
         f"Master loop duties for swarm {SLUG}, computed by the tick from this pass. Evidence only: nothing was changed.",
+        "New or changed since the last message:",
         f"1. {master_loop.SECTIONS[0]}:",
-        "- phases/p1: t1 pr, t2 done",
+        "- phases/p1: t1 pr, 1 done",
         f"2. {master_loop.SECTIONS[1]}:",
         "- t3 open, owner none",
         f"3. {master_loop.SECTIONS[2]}:",
@@ -303,6 +306,7 @@ def test_an_inbox_answer_that_is_no_item_keeps_the_window_open() -> None:
     assert master_loop.deliver(FakeInbox(), Deadline.after(5), SLUG, None, "duties") == (
         False,
         f"message {held} holds another item; the master loop window stays open",
+        "",
     )
 
 

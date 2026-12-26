@@ -1,9 +1,9 @@
 {
   "id": "store-steps-through-the-port",
   "origin": "inventory",
-  "behaviour": "A step called through the tick's store port runs its script while the swarm's keys are in Redis and its body when they live in NATS records.",
+  "behaviour": "A step called through the tick's store port hands its body and the keys it reads together to the store client, which runs the body on NATS records.",
   "seam": "scripts.tick.adapters.calls.SpawnStoreCalls over StoreCoordination",
   "tests": [
-    "tests/tick/test_store_call_ports.py::test_a_step_through_the_port_runs_its_script_on_plain_redis_and_its_body_on_records"
+    "tests/tick/test_store_call_ports.py::test_a_step_through_the_port_hands_its_body_and_keys_to_the_client"
   ]
 }

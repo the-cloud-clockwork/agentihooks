@@ -15,8 +15,11 @@ from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext, api
 
 from hooks.memory import archive
-from scripts.events import nats_replicas
-from scripts.events.config import REPLICAS_ENV
+from scripts.events import nats_batch, nats_replicas
+from scripts.events.config import REPLICAS_ENV, BusConfig
+from scripts.events.factory import open_bus
+from scripts.events.subjects import stream_name
+from scripts.inbox.bus import Message, SeatInbox
 from scripts.swarm_v2 import backup, backup_jetstream
 from tests.events import nats_server
 
@@ -28,6 +31,8 @@ STATE = f"KV_{BUCKET}"
 FOREIGN = "FOREIGN"
 LIMITED = "AGENTIHOOKS-LIMITED"
 INTEREST = "AGENTIHOOKS-INTEREST"
+REPEATED = "AGENTIHOOKS-REPEATED"
+SEAT = "eng-1@rig"
 READER = "drill-reader"
 NOW = 1796400000.0
 PAGE = 256
@@ -364,7 +369,7 @@ def test_a_record_rewritten_during_the_copy_is_kept_once_as_its_newest(
     async def rewriting(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
         nonlocal calls
         calls += 1
-        if calls == 2:
+        if calls == 1:
             await js.publish(f"$KV.{BUCKET}.alpha", b"newest")
         return await read(js, stream, **request)
 
@@ -405,7 +410,7 @@ def test_a_stream_made_anew_during_the_copy_is_refused(
     async def remaking(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
         nonlocal calls
         calls += 1
-        if calls == 2:
+        if calls == 1:
             await js.delete_stream(EVENTS)
             await js.add_stream(name=EVENTS, subjects=["drill.>"])
         return await read(js, stream, **request)
@@ -450,6 +455,162 @@ def test_a_server_that_never_answers_a_read_ends_the_copy(
     with pytest.raises(TimeoutError):
         backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
     assert calls == backup_jetstream.TRIES
+
+
+def _counted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The streams single messages are asked of, one entry for each request."""
+    read = JetStreamContext.get_msg
+    asked: list[str] = []
+
+    async def counting(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        asked.append(stream)
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", counting)
+    return asked
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_copy_and_its_comparison_ask_for_one_message_alone_only_at_the_end_of_the_stream(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = _counted(monkeypatch)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    assert asked == [EVENTS]
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+    assert asked == [EVENTS]
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_login_that_may_make_no_reader_copies_one_message_at_a_time(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS, STATE])
+    asked = _counted(monkeypatch)
+    with monkeypatch.context() as login:
+        login.setattr(nats_batch, "may_stream", lambda *_: False)
+        set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS, STATE])
+    assert asked == [EVENTS] * 5 + [STATE] * 4
+    assert set_id == whole
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize(
+    ("silent", "given", "singles"),
+    [(1, 5, 1), (backup_jetstream.TRIES, 2 + backup_jetstream.TRIES, 3)],
+    ids=["once", "for good"],
+)
+def test_a_reader_that_falls_silent_is_made_again_after_its_last_message(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch, silent: int, given: int, singles: int
+) -> None:
+    whole = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    read = nats_batch._numbered  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    async def stopping(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if 3 <= calls < 3 + silent:
+            raise NatsTimeout
+        return await read(*args)
+
+    monkeypatch.setattr(nats_batch, "_numbered", stopping)
+    asked = _counted(monkeypatch)
+    assert backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS]) == whole
+    assert (calls, len(asked)) == (given, singles)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_record_rewritten_while_the_reader_sends_is_kept_once_as_its_newest(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = nats_batch._numbered  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    async def rewriting(js: JetStreamContext, *args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await js.publish(f"$KV.{BUCKET}.alpha", b"newest")
+        return await read(js, *args)
+
+    monkeypatch.setattr(nats_batch, "_numbered", rewriting)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [STATE])
+    monkeypatch.undo()
+    records = _records(store, _manifest(store, set_id)["streams"][STATE])
+    assert [record["seq"] for record in records] == [5, 6, 7]
+    assert base64.b64decode(records[-1]["data"]) == b"newest"
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_part_of_a_copy_ends_when_its_data_is_large_enough(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_jetstream, "CHUNK_BYTES", 13)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    chunks = _manifest(store, set_id)["streams"][EVENTS]["chunks"]
+    assert [len(json.loads(store.get(digest))) for digest in chunks] == [2, 2]
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+async def _repeated(url: str) -> None:
+    client = await nats.connect(url)
+    js = client.jetstream()
+    await js.add_stream(name=REPEATED, subjects=["repeated.>"], duplicate_window=0.1)
+    for index in range(3):
+        await js.publish(f"repeated.{index}", b"again", headers={"Nats-Msg-Id": "one"})
+        await asyncio.sleep(0.3)
+    await js.update_stream(replace((await js.stream_info(REPEATED)).config, duplicate_window=120.0))
+    await client.close()
+
+
+async def _window(url: str) -> float | None:
+    client = await nats.connect(url)
+    info = await client.jetstream().stream_info(REPEATED)
+    await client.close()
+    return info.config.duplicate_window
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_message_id_that_came_again_after_its_window_is_restored_each_time(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    asyncio.run(_repeated(source))
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [REPEATED])
+    assert _manifest(store, set_id)["streams"][REPEATED]["messages"] == 3
+    report = backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))
+    assert (report["status"], report["lost"]) == (backup.VERIFIED, {})
+    assert asyncio.run(_window(target)) == 120.0
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_restored_inbox_delivers_no_message_again_that_was_taken_before_the_copy(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    taken, waiting = Message("taken", "sender", "done"), Message("waiting", "sender", "still open")
+    live = open_bus(BusConfig(backend="nats", url=source, scoped=True))
+    try:
+        mail = SeatInbox(live, "rig")
+        reader = mail.consumer(SEAT, "old")
+        mail.send(SEAT, taken)
+        assert [reader.confirm(receipt) for receipt in reader.fetch(1, 1000)] == [True]
+        mail.send(SEAT, waiting)
+    finally:
+        live.close()
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [stream_name("rig", "STATE_inbox")])
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+    restored = open_bus(BusConfig(backend="nats", url=target, scoped=True))
+    try:
+        mail = SeatInbox(restored, "rig")
+        reader = mail.consumer(SEAT, "new")
+        assert reader.fetch(2, 300) == []
+        for message in (taken, waiting):
+            mail.send(SEAT, message)
+        assert [receipt.event.id for receipt in reader.fetch(2, 1000)] == ["waiting"]
+    finally:
+        restored.close()
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
@@ -544,6 +705,19 @@ def test_drill_fails_when_a_record_would_land_on_another_sequence(
         "status": backup.FAILED,
         "error": backup_jetstream.SHIFTED,
     }
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_drill_names_the_reason_when_the_server_refuses_a_message(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    def ending(records: list[dict]) -> list[dict]:
+        return [{**record, "headers": {**record["headers"], "Nats-TTL": "5s"}} for record in records]
+
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    report = backup_jetstream.drill(store, _planted(store, set_id, ending), backup_jetstream.Server(target))
+    assert report["status"] == backup.FAILED
+    assert "TTL" in report["error"]
 
 
 @pytest.mark.feature("jetstream-backup-restore")

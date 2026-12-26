@@ -55,10 +55,16 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
 
 UPLOAD = ".github/actions/upload/action.yml"
 LIVE: dict[str, Any] = {
-    "unit": {"needs": ["select"]},
-    "split": {},
-    "select": {"steps": [{"uses": "./.github/actions/upload"}]},
+    "unit": {"needs": ["select", "admission", "lab-authority"]},
+    "unit-rerun": {"needs": "unit-lost"},
+    "unit-lost": {"needs": ["unit"]},
+    "split": {"needs": ["admission", "queue-order"]},
+    "select": {"needs": ["reuse"], "steps": [{"uses": "./.github/actions/upload"}]},
     "collect": {},
+    "admission": {},
+    "queue-order": {},
+    "lab-authority": {},
+    "reuse": {},
     "lint": {},
 }
 GLOBAL = [UPLOAD, ".github/test-requirements.lock", ".github/workflows/test.yml", "pyproject.toml"]
@@ -150,7 +156,13 @@ def test_the_early_answer_names_a_file_under_tests_only_when_it_reruns_every_tes
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
-@pytest.mark.parametrize(("job", "reused"), [("lint", 1), ("unit", 0), ("split", 0), ("select", 0), ("collect", 0)])
+@pytest.mark.parametrize(
+    ("job", "reused"),
+    [
+        *((job, 1) for job in ("lint", "admission", "queue-order", "lab-authority", "reuse")),
+        *((job, 0) for job in ("unit", "unit-rerun", "unit-lost", "split", "select", "collect")),
+    ],
+)
 def test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: str, reused: int
 ) -> None:
@@ -200,6 +212,23 @@ def test_the_split_waits_for_the_step_after_every_artifact_the_selection_hands_i
     times = _named(split, "Download the queued run's dev durations")
     assert split[times]["if"] == f"steps.{wait['id']}.outputs.queued == 'true'"
     assert _named(split, WAIT) < times < _named(split, "Require successful early collection")
+
+
+@pytest.mark.feature("split-starts-beside-selection")
+def test_a_dispatched_gate_waits_for_the_selection_only_when_no_earlier_gate_kept_its_times() -> None:
+    jobs = _jobs()
+    split = jobs["split"]["steps"]
+    kept = _named(split, "Take the times an earlier gate kept")
+    step = split[kept]
+    assert step["uses"] == "actions/cache/restore@v4"
+    assert step["if"] == "github.event_name == 'workflow_dispatch'"
+    refresh = jobs["refresh-durations"]["steps"]
+    saved = refresh[_named(refresh, "Save merged durations to the cache")]["with"]
+    assert step["with"] == {**saved, "restore-keys": "durations-merged-"}
+    assert saved["key"].startswith(step["with"]["restore-keys"])
+    assert kept < _named(split, WAIT)
+    missed = f"github.event_name == 'workflow_dispatch' && steps.{step['id']}.outputs.cache-matched-key == ''"
+    assert split[_named(split, WAIT)]["if"] == f"github.event_name == 'merge_group' || ({missed})"
 
 
 DONE, HELD, RED = "success", None, "failure"

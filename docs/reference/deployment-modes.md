@@ -61,9 +61,10 @@ them. The hub that holds none keeps the lease `claims` and answers the claims of
 Every reactor runs on a loop of its own, so a reactor at work never holds back another. A hub without
 a lease tries it every five seconds. A stopping hub gives each lease back when that reactor's loop ends; a reactor still
 at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
-handled nothing rests as long as its round took, and at least two seconds. The first read of a hub that has just started
-opens the bus view of every swarm. First reads of 3 to 28 seconds were measured on 25 December 2026; the leases are
-taken meanwhile, the events wait.
+handled nothing rests as long as its round took, and at least two seconds. A hub opens the bus view of every swarm
+before it turns ready (see [How the hub marks itself serving](#how-the-hub-marks-itself-serving)), so its first read
+waits only for a swarm that did not open in time. Before that, first reads of 3 to 28 seconds were measured on
+25 December 2026, and the events waited. A swarm started later is opened by the next read.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 When a stall split the leases between two hubs, the one with fewer gives its own to the other within about a minute, so
@@ -75,7 +76,7 @@ With a remote ledger, `agentihooks hub run` first issues the replica its own ser
 | Reactor | Reacts to | Does |
 |---|---|---|
 | `timers` | `swarm.*.deadline.*` | Keeps scheduled deadlines and publishes `deadline.expired` when one is due. |
-| `inbox-wake` | `swarm.*.inbox-wake.requested` and a poll | Schedules the wake deadline for an inbox item and relays queued wake items onto the seat inbox. |
+| `inbox-wake` | `swarm.*.inbox-wake.requested` and a poll | Schedules the wake deadline for an inbox item and relays queued wake items onto the seat inbox. The same poll removes the send names of messages that closed (see [Durable seat inbox on the bus](seat-inbox-bus.md)). |
 | `inbox-wake-expiry` | `swarm.*.deadline.expired` | When the deadline expires, redelivers or wakes the item and schedules its next deadline. Sends no wake while an outage the tick published is open (see [Outage holds for agents the hub started](../pillars/hives.md#outage-holds-for-agents-the-hub-started)). |
 | `hive-loss` | `swarm.*.execution.started` | Publishes `execution.exited` for executions on a lost hive. |
 | `claim-lives` | `swarm.*.execution.started` | Counts each successful spoke launch once toward the task's three started lives cap. |
@@ -96,7 +97,8 @@ With a remote ledger, `agentihooks hub run` first issues the replica its own ser
 
 ### Hub readiness and rollouts
 
-A chart hub pod turns ready only once its replica has subscribed to slot requests. Every hive asks the hub for an account slot
+A chart hub pod turns ready only once its replica has subscribed to slot requests and has opened, or tried for 20
+seconds to open, the bus of every swarm. Every hive asks the hub for an account slot
 on `slots.<swarm>.<hive>`, and the hub answers in queue group `hub-slots` (see
 [Hub slot requests and the hive binding](swarm-bus-scope.md#hub-slot-requests-and-the-hive-binding)). A request
 that reaches NATS while no hub replica subscribes fails at once on the hive with
@@ -115,12 +117,16 @@ pod before the new one subscribes and leave the swarm with no slots responder.
    goes on.
 4. It subscribes its `slots.*.*` responder (queue group `hub-slots`) and its `exits.*.*` responder (queue group
    `hub-exits`), then its `grants.*.*` responder (queue group `hub-master-grants`).
-5. It creates the file, then starts its reactors and reads them again every 30 seconds.
+5. On the `nats` backend it opens the bus view of every swarm it finds, up to eight at a time and for at most 20
+   seconds, and logs `hub: opened the bus of every swarm in <n> seconds`. A swarm that did not open leaves one
+   `hub: the bus of swarm '<slug>' is not open yet: <reason>` line, and `hub: swarms not open after <n> seconds: <count>`
+   takes the place of the line above. The hub goes on, and its next read tries those swarms again.
+6. It creates the file, then starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,
-so its file stays absent. Readiness reports only that the hub subscribed once: the file stays while the process
-runs, so a replica that later loses NATS stays ready.
+so its file stays absent. Readiness reports only that the hub subscribed and tried to open every swarm once: the file
+stays while the process runs, so a replica that later loses NATS stays ready.
 
 #### What the chart sets
 
@@ -223,7 +229,7 @@ column, the probe command names `test -f /tmp/hub.serving`, and the last command
 |---|---|
 | `AGENTIHOOKS_BUS` | `memory` (default) or `nats`. |
 | `AGENTIHOOKS_BUS_URL` | The NATS URL; default `nats://127.0.0.1:4222`. |
-| `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. |
+| `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. Either may hold `user:password` instead, for a server with a password login: letters, digits, dot, `-` and `_` only. |
 | `AGENTIHOOKS_BUS_BIND` | `1` binds to streams and buckets the hub created, without creating any itself. |
 | `AGENTIHOOKS_BUS_REPLICAS` | Replica count of every stream and bucket a provisioning bus creates; default `1`. At start it raises each stream holding fewer replicas in place and keeps a higher count. Set it to the server count of a NATS cluster; a single server refuses more than one. |
 | `AGENTIHOOKS_BUS_COPIED_STORES` | Names of the state stores a provisioning bus creates with three replicas, separated by commas; default empty. `inbox` is the inbox of each swarm; a plain bucket goes by its own name, such as `names` or `hub-leases`. A store that exists is never changed by it, and an unknown name does nothing. Queues, events, dead letters, the swarm's records and a restore from a backup follow `AGENTIHOOKS_BUS_REPLICAS` instead. Fewer than three servers refuse to create a listed store. |
@@ -980,13 +986,17 @@ SWARM_BIND=198.51.100.5                               # the private interface, n
 SWARM_PUBLIC_URL=http://swarm.example.internal:8765
 SWARM_ALLOWED_HOSTS=swarm.example.internal:8765
 SWARM_NATS_PASSWORD=<from your secret store>          # starts with a letter; letters, digits, - and _
-SWARM_BUS_URL=nats://swarm:<that password>@nats:4222
+SWARM_BUS_URL=nats://swarm.example.internal:4222      # the address the hives reach, with no login
+SWARM_BUS_CREDENTIALS=openbao:k8s/swarm-bus           # its credentials field holds swarm:<that password>
+SWARM_OPENBAO_URL=https://openbao.example.internal
+SWARM_OPENBAO_TOKEN=<a token that reads that record>
 SWARM_TLS_DIR=./deploy/compose/tls                    # cert.pem, key.pem, ca.pem
 SWARM_CA_FILE=/tls/ca.pem
 ```
 
 ```bash
-docker compose --file compose.yaml --file deploy/compose/host.yaml --profile join up -d
+docker compose --file compose.yaml --file deploy/compose/host.yaml --file deploy/compose/bus-login.yaml \
+  --profile join up -d
 # on the UI hive, once each worker is reachable over ssh
 agentihooks hive add ssh://worker@worker-1:22 \
   --url https://swarm.example.internal:8770/hive/refresh
@@ -997,11 +1007,18 @@ agentihooks hive install
 - The ledger answers only the host names in `SWARM_PUBLIC_URL` and `SWARM_ALLOWED_HOSTS`.
 - `deploy/compose/host.yaml` publishes the stack's NATS on `SWARM_BIND:SWARM_NATS_PORT` (default port 4222) behind that
   login. The connection is not encrypted, so publish it only on an encrypted private network, such as a tailnet.
-- Each member reaches the swarm's keys there. The join answer never sends an address that holds a password
-  ([What the answer carries](../pillars/hives.md#what-the-answer-carries)), so set `AGENTIHOOKS_SWARM_STORE=records`,
-  `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL=nats://swarm:<that password>@swarm.example.internal:4222` in its
-  `~/.agentihooks/.env`. Every member then shares one login that may write every key; for a login per hive use the Helm
-  chart with `hive.join.natsSigner`.
+- `deploy/compose/bus-login.yaml` hands the stack's processes the reference to that login, and `SWARM_OPENBAO_URL` and
+  `SWARM_OPENBAO_TOKEN` to read it with, so give them a token that reads that record only. The join answer sends each
+  member the address, the store setting and the reference
+  ([What the answer carries](../pillars/hives.md#what-the-answer-carries)), so nobody writes them on the hive. The hive
+  reads the password with its own `OPENBAO_URL` and `OPENBAO_TOKEN`, so its token must read that record.
+- The stack's own services use `SWARM_BUS_URL` too, so its host name must resolve inside the containers.
+- A stack that keeps the password in its address (`SWARM_BUS_URL=nats://swarm:<that password>@nats:4222`, without
+  `bus-login.yaml`) runs as before, and its hives still get no store and no bus setting. To change it, write the record,
+  set the four settings above and start it with the overlay; `agentihooks swarm init` adds the overlay itself once `.env`
+  names `SWARM_BUS_CREDENTIALS`. Then take `AGENTIHOOKS_BUS_URL` out of each hive's `~/.agentihooks/.env`.
+- Every member shares one login that may write every key; for a login per hive use the Helm chart with
+  `hive.join.natsSigner`.
 - The hive endpoint always serves TLS. When the store stops answering, the endpoint
   answers 503 once a call to it times out after five seconds and keeps admitting requests; see
   [Hive endpoint limits](../pillars/hives.md#hive-endpoint-limits).

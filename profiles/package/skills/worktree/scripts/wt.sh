@@ -1,28 +1,19 @@
 #!/usr/bin/env bash
 # wt.sh — the one worktree lifecycle for every repo and every agentic session.
 #
-# Every worktree lives at  $WORKTREE_ROOT/<repo>/<name>  (default ~/dev/worktrees),
-# on branch <name>, cut from fresh origin/<base>, where <base> is WT_BASE_BRANCH (default dev). The repo is the primary checkout
-# of the git repo containing the current directory (or --repo DIR), so running
-# it from inside another worktree still resolves the real repo.
+# Every worktree lives at $WORKTREE_ROOT/<repo>/<name> (default ~/dev/worktrees) on branch <name>, cut from fresh
+# origin/<base> (WT_BASE_BRANCH, default dev). The repo is the primary checkout of the current directory or --repo DIR.
 #
 # Usage:
 #   wt.sh new  [name] [--repo DIR] [--from REF]  # worktree + branch <name> off fresh origin/<base> (or REF); prints the path
 #   wt.sh tmp  [name] [--repo DIR] [--from REF]  # throwaway detached worktree under <repo>/_tmp/; prints the path
 #   wt.sh ls   [--repo DIR | --all]           # branch, dirty, ahead/behind origin/<base>
 #   wt.sh done <name> [--repo DIR] [--force]  # remove a worktree + its local branch, fast-forward the primary checkout to origin/<base>
-#              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch
+#              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch unless its work is on origin/<base>
 #                                             # (<name> may be a _tmp path printed by 'tmp'; those are removed even if dirty)
 #   wt.sh root                                # print the worktree root
-#
-# When free space (the smaller of the worktree filesystem and, on WSL, /mnt/c) is below WT_MIN_FREE_GB (50) or
-# the repo already has WT_MAX_PER_REPO (60) worktrees, new and tmp first evict the oldest safe worktrees through
-# 'agentihooks gc --make-room' and refuse only when nothing safe is left. Both record the calling agent session
-# as owner through 'agentihooks lease' when agentihooks is installed.
-#
-# Names come from code: with agentihooks installed, new and tmp take the name 'agentihooks name' builds for the
-# calling session when none is given, and refuse a given name it did not build. Without agentihooks or outside an
-# agent session, the given name stands.
+# Below WT_MIN_FREE_GB (50) free or at WT_MAX_PER_REPO (60) worktrees, new and tmp first run 'agentihooks gc --make-room'.
+# With agentihooks installed they record the session as owner and refuse a name 'agentihooks name' did not build.
 set -euo pipefail
 
 die() { echo "wt: $*" >&2; exit 1; }
@@ -310,7 +301,8 @@ case "${cmd}" in
                 && git -C "${TARGET}" merge-base --is-ancestor HEAD "refs/remotes/origin/${BASE}" \
                 || die "published branch '${HEAD_BR}' is not on origin/${BASE} and has no confirmed merged pull request — worktree kept"
               git -C "${REPO}" merge-base --is-ancestor "${REMOTE_BRANCH%%[[:space:]]*}" "refs/remotes/origin/${BASE}" 2>/dev/null \
-                || { DROP_REMOTE=0; echo "wt: remote branch '${HEAD_BR}' holds commits that are not on origin/${BASE} — kept" >&2; }
+                || { DROP_REMOTE=0; command -v agentihooks >/dev/null 2>&1 \
+                  || echo "wt: remote branch '${HEAD_BR}' holds commits that are not on origin/${BASE} — kept" >&2; }
             fi
             DEFAULT_BR="$(git -C "${REPO}" ls-remote --symref origin HEAD)" \
               || die "cannot read the default branch of origin — worktree kept"
@@ -340,6 +332,9 @@ case "${cmd}" in
     git -C "${REPO}" worktree prune
     rmdir "${WT_DIR}/_tmp" 2>/dev/null || true
     rmdir "${WT_DIR}" 2>/dev/null || true
+    if [[ "${NAME}" != _tmp/* && "${DROP_REMOTE:-0}" -eq 0 && "${HEAD_BR}" != HEAD ]] && command -v agentihooks >/dev/null 2>&1; then
+      agentihooks gc --landed "${REPO}" --branch "${HEAD_BR}" --enforce >&2 || true
+    fi
     PRIMARY_BR="$(git -C "${REPO}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?')"
     if [[ "${PRIMARY_BR}" != "${BASE}" ]]; then
       echo "wt: primary checkout ${REPO} is on '${PRIMARY_BR}', not ${BASE} — local ${BASE} NOT synced" >&2
@@ -375,7 +370,7 @@ case "${cmd}" in
     ;;
 
   -h|--help|help)
-    sed -n '2,20p' "${BASH_SOURCE[0]}"
+    sed -n '2,16p' "${BASH_SOURCE[0]}"
     ;;
 
   *)

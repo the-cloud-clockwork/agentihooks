@@ -1292,7 +1292,9 @@ def test_every_gate_block_may_send_branch_dispatches_to_lanes_of_their_own(name:
         block["extra"] = True
     elif change == "push":
         updated["on" if "on" in updated else True]["push"] = {"branches": ["dev"]}
-    assert bool(lanes.problems(updated, None if change == "untrusted" else baseline)) == (change is not None)
+    found = lanes.problems(updated, None if change == "untrusted" else baseline)
+    assert bool(found) == (change is not None)
+    assert all("has no shared hosted lane concurrency group" in problem for problem in found)
 
 
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")

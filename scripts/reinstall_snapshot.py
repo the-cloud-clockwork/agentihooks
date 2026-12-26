@@ -26,6 +26,7 @@ STATE_FILES = frozenset(
         "active-sessions.json",
         "mcp-tool-cache.json",
         "broadcast_delivery_state.json",
+        "broadcast_delivery_ended.json",
     }
 )
 STATE_DIRS = frozenset({"controls_flags", "voice_flags", "prod_bypass", "force_refresh", "state"})

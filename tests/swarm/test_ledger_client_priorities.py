@@ -38,9 +38,9 @@ def test_clear_priorities_sends_every_clear_as_the_swarm_in_bounded_batches(monk
         return {"rejected": []}
 
     monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call))
-    count = ledger_client.CLEAR_BATCH + 1
+    count = ledger_client.OPS_LIMIT + 1
     ledger_client.LedgerClient().clear_priorities("demo", [(f"pr-{n}", "its item is done") for n in range(count)])
-    assert [len(batch) for _, batch in batches] == [ledger_client.CLEAR_BATCH, 1]
+    assert [len(batch) for _, batch in batches] == [ledger_client.OPS_LIMIT, 1]
     ops = [op for _, batch in batches for op in batch]
     assert {slug for slug, _ in batches} == {"demo"}
     assert [op["target"] for op in ops] == [f"pr-{n}" for n in range(count)]

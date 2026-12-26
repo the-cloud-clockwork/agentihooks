@@ -10,7 +10,7 @@ from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 
 if TYPE_CHECKING:
-    from scripts.swarm.tick import Ledger, Runtime
+    from scripts.swarm.tick import Ledger, Placed, Runtime
 
 
 def skip_binding(agent: AgentRecord, facts: dict, live: set[str]) -> bool:
@@ -152,6 +152,26 @@ RESUME_TEXT = (
 )
 
 
+def relaunched(agent: AgentRecord, placed: Placed, at: int) -> AgentRecord:
+    """The record of ``agent`` once its conversation reopened as ``placed``, launched ``at`` when that names no time."""
+    return replace(
+        agent,
+        pane_id=placed.pane_id,
+        launched_at=relaunched_at(agent, placed.launched_at or at),
+        idle_ticks=0,
+        account=placed.account or agent.account,
+        model=placed.model or agent.model,
+        effort=placed.effort or agent.effort,
+        model_source=placed.model_source or agent.model_source,
+        profile=placed.profile or agent.profile,
+        route_kind=placed.route_kind,
+        remote_control=placed.remote_control,
+        desired_route_kind=agent.desired_route_kind if placed.desired_route_kind is None else placed.desired_route_kind,
+        profile_decision={**agent.profile_decision, **placed.profile_decision},
+        launch_timings=placed.launch_timings,
+    )
+
+
 def reopen(
     slug: str,
     store: RedisStore,
@@ -181,24 +201,7 @@ def reopen(
             spawn_counts.placed(
                 store,
                 slug,
-                replace(
-                    agent,
-                    pane_id=placed.pane_id,
-                    launched_at=relaunched_at(agent, placed.launched_at or at),
-                    idle_ticks=0,
-                    account=placed.account or agent.account,
-                    model=placed.model or agent.model,
-                    effort=placed.effort or agent.effort,
-                    model_source=placed.model_source or agent.model_source,
-                    profile=placed.profile or agent.profile,
-                    route_kind=placed.route_kind,
-                    remote_control=placed.remote_control,
-                    desired_route_kind=agent.desired_route_kind
-                    if placed.desired_route_kind is None
-                    else placed.desired_route_kind,
-                    profile_decision={**agent.profile_decision, **placed.profile_decision},
-                    launch_timings=placed.launch_timings,
-                ),
+                relaunched(agent, placed, at),
                 runtime,
             )
             store.names.note(agent.name, session_id=agent.conversation_id)

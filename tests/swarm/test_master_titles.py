@@ -99,7 +99,8 @@ def test_a_doctor_front_door_launch_registers_remote_control_under_its_seat(tmp_
 
 
 def test_an_on_decision_names_the_front_door_seat_and_the_swarm():
-    assert remote_control.decision("master", "claude", "interactive", "doctor", True)["detail"] == "master 1 · doctor"
+    decided = remote_control.decision("master", "claude", "interactive", "doctor", True, "master@doctor")
+    assert decided["detail"] == "master 1 · doctor"
 
 
 def test_the_title_names_the_claude_session_and_the_herdr_tab(tmp_path, monkeypatch):

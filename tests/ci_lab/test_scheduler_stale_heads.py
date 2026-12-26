@@ -140,7 +140,7 @@ def _opened(run: Run, head: str) -> None:
 
 def _retired(run: str, head: str, dropped: int, repo: str = REPO) -> str:
     return (
-        f"retired {run}: {head} is no open pull request head or plant head of {repo}, dropped {dropped} pending units"
+        f"retired {run}: {head} is no branch head or open pull request head of {repo}, dropped {dropped} pending units"
     )
 
 
@@ -186,6 +186,10 @@ def _readings(*pulls: list[str]) -> Callable[[str], requests.Response]:
         return _answer(url, [PLANT] if url == PLANTS else [{"head": {"sha": head}} for head in next(turns)])
 
     return answer
+
+
+def _no_branches(repo: str) -> frozenset[str]:
+    return frozenset()
 
 
 def _twin_grades(run: Run) -> tuple[scheduler.State, scheduler.State]:
@@ -293,7 +297,7 @@ def test_a_closed_pull_request_drops_its_pending_units_and_forgets_its_run(lab: 
     assert run.lab.client.smembers(scheduler.LIVE) == set()
     assert run.lab.client.get(scheduler.GRADES + live) is None
     assert run.lab.client.hgetall(scheduler.ORIGINS) == {}
-    assert len(run.lab.poster.posts) == posts
+    assert {post[3] for post in run.lab.poster.posts[posts:]} == {"cancelled"}
     assert run.tick(1200) == []
 
 
@@ -323,7 +327,8 @@ def test_a_head_graded_again_after_its_grade_was_forgotten_opens_new_check_runs(
     assert [action for action in run.tick(1200) if action.startswith("posted")] == posts
     again = run.grade(HEAD_A)
     assert (again.run, again.runs) == (forgotten, {"lint": 4, "types": 5, scheduler.REQUIRED: 6})
-    assert calls == [("POST", CHECK_RUNS)] * 6
+    ended = [("PATCH", f"{CHECK_RUNS}/{number}") for number in ((2, 3) if stored else (1, 2, 3))]
+    assert calls == [("POST", CHECK_RUNS)] * 3 + ended + [("POST", CHECK_RUNS)] * 3
     assert run.lab.client.hgetall(scheduler.WAITING) == {}
 
 
@@ -928,7 +933,7 @@ def test_the_listing_reads_every_page_of_open_pull_requests_and_of_plant_branche
     pulls = [{"head": {"sha": f"{number:040x}"}} for number in range(101)]
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_listings(pulls, [PLANT]), asked))
-    heads = stale_heads.OpenHeads(Token)(REPO)
+    heads = stale_heads.OpenHeads(Token, _no_branches)(REPO)
     assert heads == frozenset({*(str(pull["head"]["sha"]) for pull in pulls), HEAD_B})
     assert asked == [(PULLS, BEARER), (PULLS_NEXT, BEARER), (PLANTS, BEARER)] * 2
 
@@ -939,7 +944,7 @@ def test_the_listings_are_read_again_until_two_readings_in_a_row_name_the_same_h
 ) -> None:
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_readings([HEAD_A], [HEAD_A, HEAD_C], [HEAD_A, HEAD_C]), asked))
-    assert stale_heads.OpenHeads(Token)(REPO) == frozenset({HEAD_A, HEAD_B, HEAD_C})
+    assert stale_heads.OpenHeads(Token, _no_branches)(REPO) == frozenset({HEAD_A, HEAD_B, HEAD_C})
     assert [url for url, _ in asked] == [PULLS, PLANTS] * 3
 
 
@@ -949,7 +954,7 @@ def test_a_reading_that_repeats_an_earlier_one_but_not_the_last_settles_nothing(
 ) -> None:
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_readings([HEAD_A], [HEAD_C], [HEAD_A], [HEAD_A]), asked))
-    assert stale_heads.OpenHeads(Token)(REPO) == frozenset({HEAD_A, HEAD_B})
+    assert stale_heads.OpenHeads(Token, _no_branches)(REPO) == frozenset({HEAD_A, HEAD_B})
     assert [url for url, _ in asked] == [PULLS, PLANTS] * 4
 
 
@@ -958,7 +963,7 @@ def test_the_listings_settle_on_the_last_reading_they_are_allowed(monkeypatch: p
     heads = [[f"{number:040x}"] for number in range(4)]
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_readings(*heads, heads[-1]), asked))
-    assert stale_heads.OpenHeads(Token)(REPO) == frozenset({heads[-1][0], HEAD_B})
+    assert stale_heads.OpenHeads(Token, _no_branches)(REPO) == frozenset({heads[-1][0], HEAD_B})
     assert [url for url, _ in asked] == [PULLS, PLANTS] * 5
 
 
@@ -968,7 +973,7 @@ def test_listings_that_never_repeat_raise_instead_of_naming_heads(monkeypatch: p
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_readings(*heads), asked))
     with pytest.raises(OSError, match=f"the listings of {SLUG} changed through 5 readings"):
-        stale_heads.OpenHeads(Token)(REPO)
+        stale_heads.OpenHeads(Token, _no_branches)(REPO)
     assert [url for url, _ in asked] == [PULLS, PLANTS] * 5
 
 
@@ -979,7 +984,7 @@ def test_a_next_link_outside_the_api_raises_and_sends_the_token_nowhere_else(
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(lambda url: _answer(url, [], ELSEWHERE), asked))
     with pytest.raises(OSError, match=f"pulls of {SLUG} continues outside {API}"):
-        stale_heads.OpenHeads(Token)(REPO)
+        stale_heads.OpenHeads(Token, _no_branches)(REPO)
     assert asked == [(PULLS, BEARER)]
 
 
@@ -987,7 +992,7 @@ def test_a_next_link_outside_the_api_raises_and_sends_the_token_nowhere_else(
 def test_the_listing_of_a_repository_url_asks_its_owner_and_name(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_listings([], []), asked))
-    assert stale_heads.OpenHeads(Token)(f"https://github.com/{SLUG}") == frozenset()
+    assert stale_heads.OpenHeads(Token, _no_branches)(f"https://github.com/{SLUG}") == frozenset()
     assert [url for url, _ in asked] == [PULLS, PLANTS] * 2
 
 
@@ -1001,7 +1006,7 @@ def test_a_listing_github_refuses_raises_instead_of_naming_fewer_heads(
         requests, "get", _github(lambda url: _answer(url, [], status=500 if url == refused else 200), asked)
     )
     with pytest.raises(requests.HTTPError):
-        stale_heads.OpenHeads(Token)(REPO)
+        stale_heads.OpenHeads(Token, _no_branches)(REPO)
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")
@@ -1012,7 +1017,7 @@ def test_a_listing_longer_than_its_page_cap_raises_instead_of_naming_fewer_heads
     endless = _github(lambda url: _answer(url, [{"head": {"sha": HEAD_A}}], PULLS_NEXT), asked)
     monkeypatch.setattr(requests, "get", endless)
     with pytest.raises(OSError, match=f"pulls of {SLUG} holds more than {stale_heads.PAGES} pages"):
-        stale_heads.OpenHeads(Token)(REPO)
+        stale_heads.OpenHeads(Token, _no_branches)(REPO)
     assert [url for url, _ in asked] == [PULLS, *[PULLS_NEXT] * (stale_heads.PAGES - 1)]
 
 
@@ -1021,7 +1026,7 @@ def test_a_listing_with_a_row_that_names_no_head_raises_an_os_error(monkeypatch:
     asked: list[Asked] = []
     monkeypatch.setattr(requests, "get", _github(_listings([{"number": 7}], []), asked))
     with pytest.raises(OSError, match=f"the listings of {SLUG} cannot be read: KeyError\\('head'\\)"):
-        stale_heads.OpenHeads(Token)(REPO)
+        stale_heads.OpenHeads(Token, _no_branches)(REPO)
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")
@@ -1035,7 +1040,7 @@ def test_a_listing_whose_token_is_refused_raises_an_os_error(monkeypatch: pytest
 
     monkeypatch.setattr(requests, "get", _github(_listings([], []), []))
     with pytest.raises(OSError, match=f"cannot be read: GitAuthRefused\\('no token for {SLUG}'\\)"):
-        stale_heads.OpenHeads(Refused)(REPO)
+        stale_heads.OpenHeads(Refused, _no_branches)(REPO)
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")
@@ -1043,7 +1048,7 @@ def test_a_listing_without_the_lab_app_settings_raises_an_os_error(monkeypatch: 
     for name in APP_SETTINGS:
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(OSError, match="cannot be read: KeyError\\('GITHUB_APP_ID'\\)"):
-        stale_heads.OpenHeads()(REPO)
+        stale_heads.OpenHeads(stale_heads.app, _no_branches)(REPO)
 
 
 @pytest.mark.feature("lab-retire-stale-pull-request-heads")

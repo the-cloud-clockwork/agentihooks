@@ -21,6 +21,7 @@ from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_
 Get = Callable[[str], Any]
 _IDENTITY_CONFLICT = "stale or changed execution identity"
 ENDED = "ended"
+RESUME_STARTER = "dead master resume"
 _LEFT: dict[str, set[str]] = {}
 
 
@@ -337,13 +338,8 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or _grace_held(judging, agent)
     ):
         return []
-    if tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-        with agent_reads.live():
-            if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
-                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
-                    return []
-                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    if (gone := _remote_gone(judging, agent)) is not None:
+        return gone
     ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
         return []
@@ -353,6 +349,8 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     if agent.runtime_backend != "local" or tick.reports.host(agent) or tick._elsewhere(agent):
         return tick.timing.timed(tick._watch_remote, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.name in live and agent.lane == tick.MASTER:
+        if _paneless(judging, agent):
+            return tick.timing.timed(_end_paneless, judging, agent)
         runtime.name_pane(agent)
         return tick.timing.timed(tick._watch_agent, slug, store, ledger, runtime, rows, agent, now_ms)
     if agent.name in live:
@@ -364,10 +362,69 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
     return _missing(judging, agent)
 
 
-def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
+def _paneless(judging: _Reaping, agent: AgentRecord) -> bool:
+    """Whether a live master has run on without its pane long enough to be held as gone, on values read again."""
+    from scripts.swarm import lost_pane
+
+    with agent_reads.live():
+        return tick.timing.timed(lost_pane.due, judging.store, judging.slug, agent, judging.now_ms)
+
+
+def _end_paneless(judging: _Reaping, agent: AgentRecord) -> list[str]:
+    """End the process a master left over and let its seat resume in its own conversation, under the master launch
+    lock so no other starter fills the seat meanwhile."""
+    from scripts.swarm import lost_pane, master_lock
+
+    slug, store, runtime = judging.slug, judging.store, judging.runtime
+    with master_lock.held(store, slug, lost_pane.STARTER) as refused:
+        if refused:
+            return [refused]
+        if lost_pane.holds(store, slug, agent, judging.now_ms):
+            return []
+        if not lost_pane.ended(agent, runtime, tick.reaper.scratch_homes(slug, agent.task)):
+            tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), judging.now_ms)
+            return [f"could not retire {agent.name}, retrying next tick"]
+        return [lost_pane.ENDED.format(name=agent.name), *_missing(judging, agent, locked=True)]
+
+
+def _paneless_away(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
+    """The actions on a master whose pane another hive reports gone, None when it goes as every other agent does."""
+    from scripts.swarm import lost_pane
+
+    slug, store = judging.slug, judging.store
+    if agent.lane != tick.MASTER or not tick.reports.host(agent) or tick._ended(agent, judging.rows):
+        return None
+    if tick.deliberate_exit.recorded(store, slug, agent.name) or tick._hive_lost(slug, store, agent, judging.now_ms):
+        return None
+    return tick.timing.timed(lost_pane.away, store, slug, agent, judging.now_ms)
+
+
+def _remote_gone(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
+    """The actions on an agent of another hive that is gone there, on values read again; None for one that is not, whose
+    minutes without a pane start again when it is a master."""
+    from scripts.swarm import lost_pane
+
+    slug, store, ledger, rows, now_ms = judging.slug, judging.store, judging.ledger, judging.rows, judging.now_ms
+    asked = (tick._remote_gone_reason, slug, store, judging.runtime, agent, now_ms)
+    if tick.timing.timed(*asked):
+        with agent_reads.live():
+            if reason := tick.timing.timed(*asked):
+                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
+                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+                    return []
+                if (kept := _paneless_away(judging, agent)) is not None:
+                    return kept
+                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    elif agent.lane == tick.MASTER and tick.reports.host(agent):
+        lost_pane.found(store, slug, agent)
+    return None
+
+
+def _missing(judging: _Reaping, agent: AgentRecord, locked: bool = False) -> list[str]:
     """Keep the lease of a local agent with no live process while its recovery is pending, or count it lost past the
     startup grace once its recovery, read again, is still not pending. One whose detached launch still reserves its
-    seat is not lost, however long that launch takes."""
+    seat is not lost, however long that launch takes. A master is lost and resumed under the master launch lock, which
+    a caller that is ``locked`` already holds."""
     from scripts.swarm import seat_launch
 
     slug, store, now_ms = judging.slug, judging.store, judging.now_ms
@@ -379,7 +436,25 @@ def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
         if pending or tick.resume.recovery_pending(store, slug, agent):
             store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
             return []
+        if agent.lane == tick.MASTER and not locked:
+            return _lost_master(judging, agent)
         return tick.timing.timed(tick._lost, slug, store, judging.ledger, judging.runtime, judging.rows, agent, now_ms)
+
+
+def _lost_master(judging: _Reaping, agent: AgentRecord) -> list[str]:
+    """Resume or drop a dead master under the master launch lock, or name the starter that holds it; nothing once
+    another start changed its record."""
+    from scripts.swarm import master_lock
+
+    slug, store = judging.slug, judging.store
+    with master_lock.held(store, slug, RESUME_STARTER) as refused:
+        if refused:
+            return [refused]
+        if agent not in store.agents(slug):
+            return []
+        return tick.timing.timed(
+            tick._lost, slug, store, judging.ledger, judging.runtime, judging.rows, agent, judging.now_ms
+        )
 
 
 def _grace_held(judging: _Reaping, agent: AgentRecord) -> bool:

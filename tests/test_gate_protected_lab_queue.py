@@ -43,6 +43,7 @@ def _gated(job: dict[str, Any]) -> dict[str, Any]:
 
 def _forms() -> tuple[Workflows, Workflows, ci_wiring.Wiring, dict[str, Any]]:
     workflows = copy.deepcopy(ci_wiring.load(_ROOT))
+    getattr(ci_gate_queue, "_unreserved")(workflows["test.yml"]["jobs"])
     job = _lab(workflows)
     if job["if"] == _GATE_EVENTS:
         job["if"] = _EVENTS
@@ -165,7 +166,9 @@ def test_a_queued_base_keeps_its_merge_group_rendering() -> None:
 
 @pytest.mark.feature("protected-grader-pins-gate-names")
 def test_the_repository_lab_job_is_the_gate_rendering_of_the_merge_group_job() -> None:
-    assert _lab(ci_wiring.load(_ROOT)) == _gated(_queued(_lab(_forms()[0])))
+    workflows = ci_wiring.load(_ROOT)
+    getattr(ci_gate_queue, "_unreserved")(workflows["test.yml"]["jobs"])
+    assert _lab(workflows) == _gated(_queued(_lab(_forms()[0])))
 
 
 @pytest.mark.feature("protected-grader-pins-gate-names")

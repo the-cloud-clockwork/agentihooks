@@ -19,6 +19,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.ci_lab.pass_times import step
 from scripts.ci_mutation import scope, stats_cache
 from scripts.ci_mutation.stats_cache import (
     Facts,
@@ -136,6 +137,7 @@ class KeptInputs(StatsInputs):
 
     folder: Path | None = None
 
+    @step("every module")
     def every_module(self) -> dict[str, str]:
         """Return the unmeasured closure of every module, walked once per content."""
         if self.modules_closure is None and self.folder is not None:
@@ -148,6 +150,7 @@ class KeptInputs(StatsInputs):
                     self._keep(file, closure)
         return super().every_module()
 
+    @step("module facts")
     def _read(self, content: dict[str, str | None], file: Path) -> None:
         """Read each module into the records the walk takes, parsing those alone whose facts file does not hold."""
         kept = KeptFacts(file)
@@ -161,6 +164,7 @@ class KeptInputs(StatsInputs):
             self.discovered[path] = scanned(facts.scans, facts.names, self.resources, matches)
         kept.save()
 
+    @step("tree hashes")
     def _content(self) -> dict[str, str | None]:
         """Return the sha256 of every file the walk can reach, None for one that is missing."""
         paths = set(self.modules.values()).union(*self.resources.values())
@@ -170,6 +174,7 @@ class KeptInputs(StatsInputs):
         """Name the walk by all that decides it."""
         return digest([reader(), sorted(self.modules.items()), content])
 
+    @step("kept walk")
     def _take(self, file: Path) -> bool:
         """Read the walk file holds into this object; False without one or when it is broken."""
         try:
@@ -192,6 +197,7 @@ class KeptInputs(StatsInputs):
         self.modules_closure = closure
         return True
 
+    @step("walk saved")
     def _keep(self, file: Path, closure: dict[str, str]) -> None:
         """Write the walk whole, since other units of the pod read the folder, and drop all but the newest KEPT."""
         every = set(self.modules.values())

@@ -512,6 +512,8 @@ def test_the_service_scheduler_lists_its_open_pull_requests_through_the_lab_app(
     reader = built.ports.open_pulls
     assert isinstance(reader, open_pulls.OpenPulls) and reader.auth is stale_heads.app
     assert built.tick(NOW) == []
+    assert built.reconciliation.searching is not None
+    assert built.reconciliation.searching.result(20) == ([], [])
     assert listed == [SLUG]
 
 

@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 
@@ -66,37 +66,6 @@ def decode(raw: str) -> Sample:
     return Sample(**json.loads(raw))
 
 
-APPLY = """
-local function field(raw, name)
-    return tonumber(string.match(raw, '"' .. name .. '": ([^,}]+)'))
-end
-local now = tonumber(ARGV[2])
-local tail = redis.call('LINDEX', KEYS[1], -1)
-local newest = nil
-if tail then
-    local reset = field(tail, 'week_resets_at')
-    if reset and reset <= now then
-        redis.call('DEL', KEYS[1])
-    else
-        newest = field(tail, 'observed_at')
-    end
-end
-if ARGV[1] == '' then
-    return 0
-end
-local reset = field(ARGV[1], 'week_resets_at')
-if reset and reset <= now then
-    return 0
-end
-if newest and field(ARGV[1], 'observed_at') <= newest then
-    return 0
-end
-redis.call('RPUSH', KEYS[1], ARGV[1])
-redis.call('LTRIM', KEYS[1], -tonumber(ARGV[3]), -1)
-return 1
-"""
-
-
 def _passed(resets_at: int | None, now: float) -> bool:
     return resets_at is not None and resets_at <= now
 
@@ -121,4 +90,4 @@ def append(client: Any, name: str, reading: Sample | None, now: float) -> int:
         commands.ltrim(name, -BOUND, -1)
         return 1
 
-    return step(client, body, Script(APPLY, (name,), (raw, now, BOUND)))
+    return step(client, body, (name,))

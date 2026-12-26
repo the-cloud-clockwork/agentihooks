@@ -4,11 +4,12 @@ antoncore."""
 import json
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from scripts import openbao_kv
 from scripts.hive import (
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
 
+T = TypeVar("T")
 POLL_S = 15
 RECOVERY_S = 180
 SAME_POD_MS = 5_000
@@ -271,33 +273,62 @@ def _order(
 
 def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str = "") -> str:
     """Drains hive, or only member while another live member of the hive takes its new agents. Recovery starts
-    RECOVERY_S before the wait ends, once the agents had at least RECOVERY_S, or the whole of a shorter wait."""
+    RECOVERY_S before the wait ends, once the agents had at least RECOVERY_S, or the whole of a shorter wait. A step
+    the store does not answer is tried again until the wait ends, since a drain that fails ends its pod at once."""
     from scripts.inbox.store import InboxStore
 
     client: Any = store.redis
-    if registry.show(client, hive) is None:
+    end = host.clock() + wait_s
+    if _answered(host, end, lambda: registry.show(client, hive)) is None:
         raise auth.HiveError(f"hive {hive} has no record to drain")
     since_ms = int(host.wall() * 1000)
     drain = registry.Drain(registry.drain_owner(), registry.STOPPING, int((host.wall() + wait_s) * 1000))
     own = host.namespace() if member else ""
     leaving = None
-    if own and registry.leave(client, hive, member, drain):
+    if own and _answered(host, end, lambda: registry.leave(client, hive, member, drain)):
         leaving = Leaving(member, own, since_ms, host.started())
     else:
-        master_notice.drained(store, hive, registry.update(client, hive, ["draining=yes"], drain=drain))
-    inbox, ordered = InboxStore(client), {}
+        record = _answered(host, end, lambda: registry.update(client, hive, ["draining=yes"], drain=drain))
+        _answered(host, end, lambda: master_notice.drained(store, hive, record))
+    inbox, ordered = InboxStore(client), dict[tuple[str, str], str]()
     handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
     deadline = host.clock() + handoff_s
-    while remaining := _unhanded(store, client, hive, leaving, int(host.wall() * 1000)):
-        _order(inbox, ordered, _undocumented(store, remaining), ROLL, hive)
+
+    def look() -> list[tuple[str, "AgentRecord"]]:
+        found = _unhanded(store, client, hive, leaving, int(host.wall() * 1000))
+        if found:
+            _order(inbox, ordered, _undocumented(store, found), ROLL, hive)
+        return found
+
+    while remaining := _answered(host, end, look):
         if host.clock() >= deadline:
             ended = _recover(store, hive, handoff_s, remaining, host)
             break
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
-    _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive))
+    _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
+
+
+def _answered(host: Host, end: float, step: Callable[[], T]) -> T:
+    """What ``step`` returns, tried again every POLL_S while the store misses an answer; from ``end`` on its error
+    stands."""
+    from scripts.events.bus import StateConflict
+    from scripts.hive import daemon_failures
+    from scripts.inbox.store import InboxError
+    from scripts.storage.errors import StoreError
+    from scripts.swarm.store import SwarmError
+
+    missed = (*daemon_failures.lost(), StoreError, StateConflict, SwarmError, InboxError)
+    while host.clock() < end:
+        try:
+            return step()
+        except missed as exc:
+            print(f"hive drain: no answer ({type(exc).__name__}: {exc}); trying again in {POLL_S} s", file=sys.stderr)
+            daemon_failures.reopen(exc)
+        host.sleep(POLL_S)
+    return step()
 
 
 def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
@@ -373,11 +404,11 @@ def _recover(
     from scripts.handoff import envelope, transfers
     from scripts.swarm_ledger.ledger_workspace import folder
 
-    at = int(host.wall() * 1000)
-    remaining = _undocumented(store, remaining)
-    if not remaining:
+    at, end = int(host.wall() * 1000), host.clock() + (RECOVERY_S if wait_s > RECOVERY_S else POLL_S)
+    left = _answered(host, end, lambda: _undocumented(store, remaining))
+    if not left:
         return f"hive {hive} stops after {wait_s} seconds; the operator still talked to a master that had handed off"
-    for slug, agent in remaining:
+    for slug, agent in left:
         text = RECOVERY.format(
             name=agent.name,
             task=agent.task,
@@ -386,10 +417,17 @@ def _recover(
             folder=folder(slug, agent.task),
             pushed=_pushed(agent, host),
         )
-        built = envelope.build(store, slug, agent, "exit", None, at, run=host.run)
-        store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope.orders_unread(built, agent))
-        transfers.record(store, slug, agent, "exit", text, at)
-    names = ", ".join(agent.name for _, agent in remaining)
+
+        def save(slug: str = slug, agent: "AgentRecord" = agent, text: str = text) -> None:
+            built = envelope.build(store, slug, agent, "exit", None, at, run=host.run)
+            store.put_handoff(slug, agent.task, text, seat=agent.seat, envelope=envelope.orders_unread(built, agent))
+
+        def note(slug: str = slug, agent: "AgentRecord" = agent, text: str = text) -> None:
+            transfers.record(store, slug, agent, "exit", text, at)
+
+        _answered(host, end, save)
+        _answered(host, end, note)
+    names = ", ".join(agent.name for _, agent in left)
     return (
         f"hive {hive} stops after {wait_s} seconds; {names} did not hand off, "
         "so each got a recovery handoff and its task reopens once the swarm retires it"

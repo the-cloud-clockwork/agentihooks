@@ -5,7 +5,10 @@ import json
 import os
 import time
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
+
+from scripts import proof_own_ledger
 
 HOSTED_ENV = "AGENTIHOOKS_HOSTED_LEDGER_URL"
 HOSTED_CREDENTIALS = ("AGENTIHOOKS_LEDGER_AGENT_TOKEN", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL")
@@ -22,7 +25,9 @@ def hosted(environ=os.environ) -> str:
     return url if _answers[url] else ""
 
 
-def address(environ=os.environ) -> str:
+def address(environ: Mapping[str, str] = os.environ) -> str:
+    if proof_own_ledger.own(environ):
+        return ""
     return environ.get(HOSTED_ENV, "").strip().rstrip("/")
 
 

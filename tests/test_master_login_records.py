@@ -17,6 +17,7 @@ TWO = {"emailAddress": "two@example.com"}
 def ah(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
     monkeypatch.delenv(login.SLOT_ENV, raising=False)
     return tmp_path / "ah"
 
@@ -36,6 +37,12 @@ class Bao:
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ: "bao")
         monkeypatch.setattr(openbao_kv, "read", self.read)
         monkeypatch.setattr(openbao_kv, "merge", self.merge)
+        monkeypatch.setattr(openbao_kv, "update", self.update)
+
+    def update(self, bao, path, change):
+        entries = dict(change(self.read(bao, path)[0]))
+        if entries:
+            self.merges.append((path, entries, ()))
 
     def read(self, bao, path):
         assert bao == "bao"
@@ -86,7 +93,7 @@ def test_a_second_slot_reads_and_writes_only_its_own_record(monkeypatch):
     assert login.stored("bao", 2) == {}
     assert login.checkpoint({login.SELECTORS[1]: str(login.home(2))}) is True
     entries = {"grant": json.dumps(GRANT), "account": json.dumps(TWO), "epoch": "3", "generation": "7"}
-    assert bao.merges == [("agentihooks/master-claude-login-2", entries, ())]
+    assert bao.merges == [("agentihooks/master-claude-login-2", {**entries, "renewer": login.machine()}, ())]
 
 
 def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered, tmp_path):
@@ -105,8 +112,7 @@ def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered
     assert (target, found) == (login.home(2), "twoatexample_com")
     assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: GRANT}
     assert store.all()["master-account-claude-2"] == "twoatexample_com"
-    assert [path for path, _, _ in bao.merges] == ["agentihooks/master-claude-login-2"]
-    assert bao.merges[0][1]["epoch"] == "5"
+    assert bao.merges == []
 
 
 def _environ(rendered, name="master@doctor-1"):
@@ -305,8 +311,8 @@ def test_a_master_is_offered_every_free_login_with_its_own_room(monkeypatch):
     used = {"oneatexample_com": (40.0, 98.0, 5.0), "threeatexample_com": (1.0, 2.0, 6.0)}
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account][:2], used[account][2] + 0 * now))
     assert quota_policy._login_accounts({"AGENTIHOOKS_AGENT_NAME": "master@rig-1"}) == [
-        Candidate("oneatexample_com", 40.0, 98.0, 0, 5.0, 1, login=True),
-        Candidate("threeatexample_com", 1.0, 2.0, 0, 6.0, 1, login=True),
+        Candidate("oneatexample_com", 98.0, 0, 5.0, 1, login=True),
+        Candidate("threeatexample_com", 2.0, 0, 6.0, 1, login=True),
     ]
 
 

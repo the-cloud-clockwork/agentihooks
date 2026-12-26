@@ -4,6 +4,7 @@ Loaded with `-p tests.browser_coverage`; idle unless JS_COVERAGE_DIR names the c
 xdist workers from erasing the other workers' Python coverage data.
 """
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -130,7 +131,9 @@ def track_greenlets(config, path: Path) -> None:
     import greenlet
 
     # Greenlet tracking runs a Python lookup on every call and return, so only test files that drive Playwright get it.
-    browser = drives_browser(config.rootpath, path.relative_to(config.rootpath).as_posix())
+    recorder = config.pluginmanager.getplugin("dep-inputs")
+    with recorder.aside() if recorder else contextlib.nullcontext():
+        browser = drives_browser(config.rootpath, path.relative_to(config.rootpath).as_posix())
     # Only this thread's tracer changes: restarting coverage would stop tracing threads that are already running.
     # Each item starts at the same depth with no measured frame live, so each mode resumes a stack that still matches.
     sys.gettrace().concur_id_func = greenlet.getcurrent if browser else None

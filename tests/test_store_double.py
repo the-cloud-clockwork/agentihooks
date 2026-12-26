@@ -367,7 +367,7 @@ def test_a_command_of_the_pipelines_can_be_wrapped_and_many_keys_set_at_once(
 
 @pytest.mark.feature("store-test-double")
 def test_the_hook_sees_a_script_and_a_command_it_fails_stores_nothing(double: Any) -> None:
-    from scripts.inbox.record_step import Script, step
+    from scripts.inbox.record_step import step
 
     seen: list[str] = []
 
@@ -376,9 +376,12 @@ def test_the_hook_sees_a_script_and_a_command_it_fails_stores_nothing(double: An
         if name in ("EVAL", "RPUSH"):
             raise StoreGone(f"{name} {rest[0]}")
 
+    def change(commands: Any) -> bool:
+        return commands.set("a", 1)
+
     double.server.on_command = refuse
-    with pytest.raises(StoreGone, match="EVAL return 1"):
-        step(double, lambda commands: commands.set("a", 1), Script("return 1", ("a",)))
+    with pytest.raises(StoreGone, match=r"EVAL .*\.change$"):
+        step(double, change, ("a",))
     pipe = double.pipeline().set("a", 1).rpush("b", 1)
     with pytest.raises(StoreGone, match="RPUSH b"):
         pipe.execute()

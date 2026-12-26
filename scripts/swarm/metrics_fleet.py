@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from hooks.connectors import brain
 from hooks.context import project_cache
 from scripts.events import state
 from scripts.events.bus import StateConflict
@@ -30,8 +31,8 @@ def feed_path() -> Path:
 
 
 def feed_at_ms() -> int:
-    path = feed_path()
-    return int(path.stat().st_mtime * 1000) if path.exists() else 0
+    read = [path.stat().st_mtime for path in (feed_path(), brain.feed_file()) if path.exists()]
+    return int(max(read, default=0) * 1000)
 
 
 def _pool(name: str) -> dict:

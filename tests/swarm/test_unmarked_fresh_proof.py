@@ -34,6 +34,7 @@ TEXT = (
     ".semgrep-guards/floors.json",
     ".semgrep-incidents/probe.py",
     "test-retirements/a.json",
+    "mutation-clearances/a.json",
 )
 CHECK = "fresh-receipt-rule"
 NAMED = "registered fresh session check"
@@ -124,6 +125,31 @@ def test_done_closes_a_landing_of_only_a_chart_ci_script_and_refuses_one_mixed_w
     refusal = capsys.readouterr().err
     assert beside in refusal and CHART_CI not in refusal
     github.landed(SHA, *TEXT, CHART_CI)
+    assert run("sw", "done", "--commit", COMMIT) == 0
+    assert seated[1].rows["t1"]["state"] == "done"
+
+
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
+@pytest.mark.parametrize(
+    "beside",
+    [
+        CODE,
+        "hooks/hook_manager.py",
+        "profiles/_base/settings.base.json",
+        "profiles/package/rules/durability.md",
+        "profiles/package/skills/pages/SKILL.md",
+    ],
+)
+def test_done_closes_a_landing_of_only_mutant_rulings_and_refuses_one_mixed_with_what_a_session_loads(
+    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str], beside: str
+) -> None:
+    ruling = "mutation-clearances/a.json"
+    github.landed(SHA, ruling, beside)
+    capsys.readouterr()
+    assert run("sw", "done", "--commit", COMMIT) == 1
+    refusal = capsys.readouterr().err
+    assert beside in refusal and ruling not in refusal
+    github.landed(SHA, ruling)
     assert run("sw", "done", "--commit", COMMIT) == 0
     assert seated[1].rows["t1"]["state"] == "done"
 
@@ -312,6 +338,7 @@ def test_a_visible_file_on_a_later_page_or_behind_a_rename_is_found(github: GitH
         ("profiles/package/templates/ci/promotion.yml", True),
         (CODE, True),
         ("scripts/ci_mutation/scope.py", True),
+        ("mutation-cleared.txt", True),
         ("CLAUDE.md", True),
         ("profiles/package/rules/durability.md", True),
         ("profiles/_base/settings.base.json", True),

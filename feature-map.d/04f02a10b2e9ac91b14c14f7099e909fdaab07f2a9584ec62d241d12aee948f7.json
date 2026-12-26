@@ -1,0 +1,10 @@
+{
+  "id": "lab-scheduler-switch-interval",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "The CI lab scheduler shortens Python's thread switch interval to half a millisecond before it serves, so a lease call beside a busy pass does not wait five milliseconds at each of its steps.",
+  "seam": "scripts.ci_lab.scheduler.main",
+  "tests": [
+    "tests/ci_lab/test_lease_claims.py::test_the_scheduler_shortens_the_thread_switch_interval_before_it_serves"
+  ]
+}

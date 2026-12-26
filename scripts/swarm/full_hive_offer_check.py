@@ -6,8 +6,9 @@ from typing import Any, cast
 from unittest.mock import Mock, patch
 
 
-def _opens_the_queue(cap: int) -> bool:
-    """Whether the hive's spoke asks the lane queue for an offer at that max agents."""
+def _opens_the_queue(cap: int, marked_ms_ago: int | None = None, waiting: bool = False) -> bool:
+    """Whether the hive's spoke asks the lane queue for an offer at that max agents, with the hub's mark of a room kept
+    for an expert that old, if any, and with an expert lineage that waits or none."""
     from scripts.hive import lanes, registry
     from scripts.hive.spoke import Spoke, SpokeConfig
     from scripts.swarm import capacity, expert_lineage
@@ -27,9 +28,13 @@ def _opens_the_queue(cap: int) -> bool:
         slots_left=lanes.HiveCount(store, "probe").left,
     )
     reading = {"cpus": 32, "load5": 0, "available_mb": 60_000}
+    record: dict[str, Any] = {"max_agents": cap, "excluded": []}
+    if marked_ms_ago is not None:
+        record["expert_room"] = {"count": 1, "at": registry.wall_ms() - marked_ms_ago}
+    lineages = [SimpleNamespace(id="expert-1")] if waiting else []
     with (
-        patch.object(registry, "show", return_value={"max_agents": cap, "excluded": []}),
-        patch.object(expert_lineage, "running", return_value=[]),
+        patch.object(registry, "show", return_value=record),
+        patch.object(expert_lineage, "running", return_value=lineages),
     ):
         Spoke(config, bus, Mock(), Mock(), lambda: reading, view=cast(Any, lambda: None)).poll()
     return bool(bus.queue.called)
@@ -38,3 +43,9 @@ def _opens_the_queue(cap: int) -> bool:
 def left_to_others() -> bool:
     """Whether a hive at its max agents and one with max agents zero ask for no offer, and one below asks."""
     return [_opens_the_queue(cap) for cap in (0, 1, 2)] == [False, False, True]
+
+
+def expert_room_left() -> bool:
+    """Whether a hive far below its max agents asks for no offer while the hub's mark that its last measured room is
+    kept for a waiting expert is fresh, and asks once the mark is two minutes old or no expert waits."""
+    return [_opens_the_queue(48, *mark) for mark in ((0, True), (120_000, True), (0, False))] == [False, True, True]

@@ -484,8 +484,9 @@ def jobs() -> dict[str, Any]:
 def test_the_job_reads_authority_only_from_the_protected_base() -> None:
     job = jobs()["lab-verdict"]
     assert job["if"] == (
-        "github.event_name == 'pull_request' || github.event_name == 'merge_group'"
-        " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group'"
+        " || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev')"
+        " && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1)"
     )
     assert "needs" not in job
     assert job["permissions"] == {"contents": "read"}
@@ -616,8 +617,8 @@ def test_a_gate_run_that_names_a_commit_counts_only_the_lab_checks_of_that_commi
 @pytest.mark.feature("lab-gate-head-grade")
 def test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    assert workflow["run-name"] == (
-        "${{ github.event_name == 'workflow_dispatch' && inputs.base && "
+    assert workflow["run-name"].endswith(
+        " || github.event_name == 'workflow_dispatch' && inputs.base && "
         "(inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || "
         "format('Tests since {0}', inputs.base)) || '' }}"
     )

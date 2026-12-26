@@ -259,13 +259,35 @@ the tree `HEAD` holds. A check that passes then prints one line unless that proo
 | `unfinished` | A proof of this tree still runs, one of its two static jobs included, and no green one has finished; the line links it. |
 | `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
 
-It is no hold: it never refuses the push. It says nothing when GitHub does not answer, when the answer is not there two
+The line is no hold: the check never refuses the push for it. It says nothing when GitHub does not answer, when the answer is not there two
 seconds after the last stage, or when the origin is not on GitHub.
 
 A finding of the two jobs adds a line of its own, `the type proof LINK holds the landing: FILE:LINE: RULE: TEXT`, as
 long as `HEAD` holds that file as the proof graded it. `agentihooks swarm <id> land` asks for the proof of the head it
 starts from, before its rebase, and refuses the push while such a finding stands. Repair the line, or run the proof again
 when a change in another file repaired it. A landing goes when GitHub does not answer.
+
+`land` also refuses the push when the Python `dev` gained since the landed code was last proven touches that code and no
+type proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
+one imports, or a file that imports the landed one, which is what the type proof grades. The refusal names each pair and
+the commands of the proof. The rebased head goes to a branch of its own, since no guard lets an agent force its old one:
+
+```text
+helper.py touches caller.py
+Before you land this tree again, prove it:
+git push origin HEAD:refs/heads/BRANCH-1a2b3c4d5e6f
+gh workflow run proofs.yml --ref BRANCH-1a2b3c4d5e6f -f proof=type-gate
+```
+
+| Case | What `land` does |
+|---|---|
+| The proof of the rebased tree still runs, or is red | Links that proof and names no second one. |
+| You land again without a green proof, also after you finished a conflicting rebase by hand | Refuses again: the commit of `dev` the code was proven on is kept in `land.stood` in the git folder of the worktree until the landing is through. |
+| The proof is green and `dev` gained more that does not touch the landed code | Lands. |
+| Only text or unrelated Python came in, or the landing changes no Python | Lands at once. |
+| The repository has no `proofs.yml`, or GitHub does not answer | Lands. |
+
+A name that reaches the landed code only through a third file is not seen here; the type gate on `dev` grades it.
 
 Each warned head adds one row to the gate log of the swarm on the machine the check ran on,
 `~/.agentihooks/swarm/<id>/gates/log.jsonl`:

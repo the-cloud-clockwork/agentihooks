@@ -35,7 +35,7 @@ def test_the_registered_check_fails_once_the_wait_ends_share_one_loop(monkeypatc
     def shared(*args: Any, **kwargs: Any) -> registry.Registry:
         found = configured(*args, **kwargs)
         ends = [reactor for reactor in found if reactor.name in wait_ends_leases.NAMES]
-        return registry.Registry([], own_loop=ends)
+        return registry.Registry(ends)
 
     monkeypatch.setattr(wait_ends_leases, "TAKEN_S", 0.5)
     monkeypatch.setattr(registry, "configured", shared)

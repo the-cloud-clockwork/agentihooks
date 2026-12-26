@@ -1,0 +1,24 @@
+{
+  "id": "scheduler-runner-reload-on-package-build",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-timer-service-new-build",
+  "behaviour": "Where agentihooks is an installed package, the scheduler supervisor names the commit or version its installer recorded, starts its runner again on a new build only once that build is whole and answered one probe, starts none from a half replaced package, and gives way to the installed build when it names none itself; the wait guard leaves a package supervisor that names its build to do so.",
+  "seam": "scripts.scheduler.service.build, supervise and ensure_running and scripts.swarm.timer.recycle",
+  "tests": [
+    "tests/scheduler/test_package_build.py::test_a_package_names_its_commit_or_its_version_once_its_installer_is_done",
+    "tests/scheduler/test_package_build.py::test_a_package_inside_a_checkout_never_names_the_commit_of_that_checkout",
+    "tests/scheduler/test_package_build.py::test_a_supervisor_starts_its_runner_from_a_new_package_build_and_names_it",
+    "tests/scheduler/test_package_build.py::test_a_new_package_build_that_does_not_answer_yet_leaves_the_old_runner_at_work",
+    "tests/scheduler/test_package_build.py::test_a_new_build_whose_store_refuses_the_credential_still_replaces_the_runner",
+    "tests/scheduler/test_package_build.py::test_a_runner_that_ends_while_its_package_is_replaced_starts_again_only_from_the_whole_new_one",
+    "tests/scheduler/test_package_build.py::test_a_supervisor_whose_package_never_comes_back_ends_and_frees_its_lock",
+    "tests/scheduler/test_package_build.py::test_a_caller_replaces_only_a_supervisor_of_its_own_package_that_names_no_build",
+    "tests/scheduler/test_package_build.py::test_a_caller_leaves_a_supervisor_that_names_no_build_while_the_package_is_half_replaced",
+    "tests/scheduler/test_package_build.py::test_a_successor_waits_until_the_pass_of_the_old_supervisor_is_over",
+    "tests/scheduler/test_package_build.py::test_a_successor_told_to_stop_waits_no_longer",
+    "tests/scheduler/test_package_build.py::test_a_successor_ends_when_another_supervisor_took_the_place_of_the_old_one",
+    "tests/scheduler/test_package_build.py::test_an_installed_service_takes_over_from_an_old_one_and_follows_the_next_update",
+    "tests/swarm/test_timer_install.py::test_guard_recycles_a_supervisor_of_an_installed_package_only_when_it_names_no_build",
+    "tests/swarm/test_timer_package_build_check.py::test_the_registered_check_fails_once_a_package_build_is_missed_or_taken_half_replaced"
+  ]
+}

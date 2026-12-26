@@ -1,12 +1,13 @@
 """The registered checks of the kept lab queue and of the load figures made from it fail once the lab reads the whole
 queue again or trusts a lost connection."""
 
+from collections.abc import Callable, Mapping
 from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import queue, scheduler
-from scripts.feature_checks import lab_newer_push
+from scripts.ci_lab import merged_retirement, queue, ref_listing, retired_checks, scheduler
+from scripts.feature_checks import lab_newer_push, lab_retired_checks, lab_shared_listing, lab_start_branches
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -50,3 +51,57 @@ def test_the_newer_push_check_fails_once_the_mutation_units_stay_or_the_static_u
         assert not check()
     with patch.object(scheduler, "MUTATION_KINDS", frozenset({"stats", "mutant", "static"})):
         assert not check()
+
+
+@pytest.mark.feature("lab-old-dev-grade-lets-go")
+def test_the_old_dev_grade_check_fails_once_its_units_stay_or_go_too_early() -> None:
+    check = fresh_proof.CHECKS["lab-old-dev-grade-lets-go"]
+    assert check()
+    with patch.object(queue.Queue, "retire", return_value=[]):
+        assert not check()
+    for limit in (0, 2 * merged_retirement.LANE_HELD_MS):
+        with patch.object(merged_retirement, "LANE_HELD_MS", limit):
+            assert not check()
+
+
+@pytest.mark.feature("lab-retired-grade-ends-its-checks")
+def test_the_retired_grade_check_fails_once_its_checks_stay_open() -> None:
+    check = lab_retired_checks.ended
+    assert fresh_proof.CHECKS["lab-retired-grade-ends-its-checks"] is check
+    assert check()
+    with patch.object(retired_checks, "cancel", return_value=[]):
+        assert not check()
+    with patch.object(lab_retired_checks._Posts, "post", side_effect=OSError("refused")):
+        assert not check()
+
+
+@pytest.mark.feature("lab-start-keeps-branch-grades")
+def test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_stays() -> None:
+    check = lab_start_branches.kept
+    assert fresh_proof.CHECKS["lab-start-keeps-branch-grades"] is check
+    assert check()
+    with patch.object(scheduler.MirrorExpander, "branches", return_value=frozenset()):
+        assert not check()
+    with patch.object(scheduler.stale_heads, "stale", return_value={}):
+        assert not check()
+
+
+@pytest.mark.feature("lab-release-lists-refs-once-check")
+def test_the_listing_check_fails_once_each_head_lists_for_itself_or_a_later_step_lists_no_more() -> None:
+    check = lab_shared_listing.once
+    assert fresh_proof.CHECKS["lab-release-lists-refs-once"] is check
+    assert check()
+    kept: dict[str, Mapping[str, str]] = {}
+
+    def each(repo: str, read: Callable[[], Mapping[str, str]]) -> Mapping[str, str]:
+        return read()
+
+    def forever(repo: str, read: Callable[[], Mapping[str, str]]) -> Mapping[str, str]:
+        if repo not in kept:
+            kept[repo] = read()
+        return kept[repo]
+
+    for wrong in (each, forever):
+        kept.clear()
+        with patch.object(ref_listing, "once", wrong):
+            assert not check()

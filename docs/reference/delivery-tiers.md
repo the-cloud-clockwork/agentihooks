@@ -132,11 +132,13 @@ few rows, so they cannot catch a step whose cost grows with stored data.
 
 ### Scheduling and runner isolation
 
-Tests puts every gate run CI starts in the single `promotion-dev` concurrency group, with
-`queue: single` and `cancel-in-progress: false`; a run started by hand gets a
-group of its own and is refused by `admission`. A running run always finishes;
-a newer gate run replaces only what waits, and `Start the gate` starts
-none for a commit older than one a proven gate already holds. A rerun of a gate CI started uses `queue: max`, so it waits beside the waiting gate and replaces nothing. A red run holds
+Tests puts every gate in the single `promotion-dev` concurrency group, with
+`queue: single` and `cancel-in-progress: false`: the second and later attempts
+of a run CI started. The first attempt only reserves its commit at the push,
+runs no job and has a group of its own, as has a run started by hand. A running
+gate always finishes; a newer gate replaces only what waits behind it, and
+`Start the gate` starts none for a commit older than one a proven gate already
+holds. A rerun by hand uses `queue: max` and replaces nothing. A red run holds
 only what waits behind it. The
 promotion job's `release-version` group serializes the release writes, and a
 graded head that is not ahead of the last promoted revision is refused, so an
@@ -562,7 +564,7 @@ The manifest lists only the tests of the `dev` commit it was stored for, so `scr
 
 ## Queue shard sizing
 
-A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no job sends work to the separate `anton-oss-queue` pool any more; only the frozen `writer-lock.yml` would still route a merge group to it. The merge queue of agentibrain-kernel `dev` follows the same admission.
+A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no workflow names the separate `anton-oss-queue` pool any more. The merge queue of agentibrain-kernel `dev` follows the same admission.
 
 agentihooks `dev` has no merge queue, so the shard sizing below is unused until one returns. Its numbers describe the `anton-oss-queue` pool of 48 runners; `MAX_SHARDS` in `tests/queue_shards.py` is 28 today, where the table and the plan outcomes below say 40. The queue shard planner, `tests.queue_shards`, never plans more shards than the pool holds, so no shard waits for another shard's runner to free up.
 

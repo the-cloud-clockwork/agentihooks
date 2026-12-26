@@ -44,6 +44,9 @@ def forget() -> None:
     _OPENED.clear()
 
 
+state.after_fork(forget)
+
+
 def _chosen(bucket: str, held: RedisStateStore) -> StateStore:
     if bucket in both_stores.buckets():
         leads = both_stores.nats_leads()

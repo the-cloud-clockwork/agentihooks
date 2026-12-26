@@ -1,6 +1,7 @@
 """The master loop step of the tick: once per twenty minute window the master seat gets one inbox item holding its
 computed duties, marked sent only once the inbox store holds that window's item."""
 
+import json
 from functools import partial
 from typing import Any
 
@@ -37,11 +38,15 @@ def _master_loop(cli: Any, get: Get) -> list[str]:
         partial(_hget, tools, deadline),
         now,
     )
-    body = master_loop.text(slug, master_loop.digest(snap))
-    accepted, line = master_loop.deliver(tools.inbox, deadline, slug, last, body)
-    if accepted:
+    found = master_loop.digest(snap)
+    before = master_loop.remembered(tools.coordination.marked(master_loop.TOLD, deadline=deadline))
+    body = master_loop.text(slug, found, before)
+    sent = master_loop.deliver(tools.inbox, deadline, slug, last, body)
+    if sent.accepted and sent.text == body:
+        tools.coordination.mark(master_loop.TOLD, json.dumps(sorted(master_loop.told(found))), deadline=deadline)
+    if sent.accepted:
         tools.coordination.mark(master_loop.MARK, now, deadline=deadline)
-    return [line]
+    return [sent.line]
 
 
 registry.register(

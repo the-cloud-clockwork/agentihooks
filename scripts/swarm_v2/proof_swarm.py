@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
+from scripts.proof_own_ledger import SERVED_KEY
 from scripts.swarm import naming
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import retention
@@ -74,12 +75,15 @@ def reconcile(
         if slug not in store.slugs():
             lines.append(_create(environ, store, slug, ledger, asked))
         _configured(environ, slug, ledger, asked, require)
+        store.redis.set(store.key(slug, SERVED_KEY), "1")
     for name, entry in listed.items():
         if name not in store.slugs():
             try:
                 lines.append(_create(environ, store, name, ledger, entry, entry["repo"]))
             except SwarmError as error:
                 lines.append(f"controller: scratch swarm {name} is not created: {error}")
+                continue
+        store.redis.set(store.key(name, SERVED_KEY), "1")
     return lines
 
 

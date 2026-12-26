@@ -397,82 +397,55 @@ def _waiting() -> registry.Reactor:
 
 
 @pytest.mark.feature("hub-wait-ends-own-loop")
-def test_a_held_poll_never_holds_a_wait_end_delivery(bus: Bus) -> None:
+@pytest.mark.parametrize("apart", [False, True], ids=["on the main lane", "on a loop of its own"])
+def test_a_held_poll_never_holds_a_wait_end_delivery(bus: Bus, monkeypatch: pytest.MonkeyPatch, apart: bool) -> None:
+    monkeypatch.setattr(runner, "QUIET_S", 0.01)
     held, polling, delivered = threading.Event(), threading.Event(), threading.Event()
-
-    def poll(guard: Callable[[], bool]) -> None:
-        polling.set()
-        held.wait(60)
-
-    reactors = registry.Registry(
-        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)],
-        own_loop=[
-            registry.Reactor("wait-ends-checks", "swarm.*.checks.completed", lambda _: delivered.set(), singleton=True)
-        ],
-    )
+    pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=_held_at(held, polling))
+    ends = replace(_waiting(), handler=lambda _: delivered.set())
+    reactors = registry.Registry([] if apart else [pulls], detached=[pulls, ends] if apart else [ends])
     hosted = runner.HubRunner(bus, reactors, "a", clock=Clock(), lease_ttl_ms=100)
-    passes: list[dict[str, list[str]]] = []
-    serving = threading.Thread(target=lambda: passes.append(hosted.run_once(timeout_ms=50)), daemon=True)
-    serving.start()
+    serving = _started(lambda: hosted.run_once(timeout_ms=50))
     try:
         assert polling.wait(10)
         bus.events.publish("swarm.s.checks.completed", event("e1", 1))
         assert delivered.wait(10)
+        assert not held.is_set()
     finally:
         held.set()
-        serving.join(10)
-    assert not serving.is_alive()
-    assert passes == [{"pulls": [], "wait-ends-checks": ["handled"]}]
+        hosted.stop()
+        assert _ended(serving)
 
 
 @pytest.mark.feature("hub-wait-ends-own-loop")
-def test_an_own_loop_reactor_on_standby_reports_standby_once_across_its_rounds(
-    bus: Bus, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(runner, "IDLE_S", 0.001)
-    leader = runner.HubRunner(bus, registry.Registry(own_loop=[_waiting()]), "b", clock=Clock(), lease_ttl_ms=100)
-    leader.run_once(timeout_ms=0)
-    rested = Counted()
-
-    def poll(guard: Callable[[], bool]) -> None:
-        deadline = time.monotonic() + 10
-        while rested.calls < 3 and time.monotonic() < deadline:
-            time.sleep(0.001)
-
-    reactors = registry.Registry(
-        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)], own_loop=[_waiting()]
-    )
-    standby = runner.HubRunner(bus, reactors, "a", clock=rested, lease_ttl_ms=100)
-    assert standby.run_once(timeout_ms=0) == {"pulls": [], "wait-ends-checks": ["standby"]}
-    assert rested.calls >= 3
-
-
-@pytest.mark.feature("hub-wait-ends-own-loop")
-def test_an_own_loop_on_standby_rests_the_idle_wait_and_ends_with_the_main_lane(
-    bus: Bus, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("outcome", ["standby", "failed"])
+def test_a_loop_rests_the_idle_wait_after_a_standby_or_failed_round_and_ends_at_the_stop(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     monkeypatch.setattr(runner, "IDLE_S", 60)
-    leader = runner.HubRunner(bus, registry.Registry(own_loop=[_waiting()]), "b", clock=Clock(), lease_ttl_ms=100)
-    leader.run_once(timeout_ms=0)
-    rested = Counted()
+    monkeypatch.setattr(runner, "QUIET_S", 0.0)
+    if outcome == "standby":
+        leader = runner.HubRunner(bus, registry.Registry([_waiting()]), "b", clock=Clock(), lease_ttl_ms=100)
+        leader.run_once(timeout_ms=0)
 
-    def poll(guard: Callable[[], bool]) -> None:
+    def poll(_: Callable[[], bool]) -> None:
+        raise RuntimeError("the poll failed")
+
+    rounds = Counted()
+    ends = replace(_waiting(), poll=poll)
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[ends]), "a", clock=rounds, lease_ttl_ms=100)
+    reported = list[str]()
+    try:
         deadline = time.monotonic() + 10
-        while not rested.calls and time.monotonic() < deadline:
-            time.sleep(0.001)
+        while not reported and time.monotonic() < deadline:
+            reported = hosted.run_once(timeout_ms=0).get("wait-ends-checks", [])
+            time.sleep(0.01)
         time.sleep(0.2)
-
-    reactors = registry.Registry(
-        [registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, poll=poll)], own_loop=[_waiting()]
-    )
-    standby = runner.HubRunner(bus, reactors, "a", clock=rested, lease_ttl_ms=100)
-    passes: list[dict[str, list[str]]] = []
-    serving = threading.Thread(target=lambda: passes.append(standby.run_once(timeout_ms=0)), daemon=True)
-    serving.start()
-    serving.join(30)
-    assert not serving.is_alive()
-    assert passes == [{"pulls": [], "wait-ends-checks": ["standby"]}]
-    assert rested.calls == 1
+        assert reported == [outcome]
+        assert hosted.run_once(timeout_ms=0) == {}
+        assert rounds.calls == 1
+    finally:
+        assert _ended(_started(hosted.stop))
 
 
 MAIN_LANE = {
@@ -514,7 +487,7 @@ def _detached_alive() -> bool:
 @pytest.mark.feature("hub-reconciler-detached-loop")
 def test_the_configured_hub_serves_no_reactor_on_the_main_lane(bus: Bus) -> None:
     reactors = registry.configured(bus)
-    assert {reactor.name for reactor in reactors} - reactors.own_loop == reactors.detached
+    assert {reactor.name for reactor in reactors} == reactors.detached
     assert {"reconciler", "record-sweep", "timers", "inbox-wake", "hive-loss", "lifecycle"} <= reactors.detached
 
 
@@ -663,10 +636,8 @@ def _doubled(
         for reactor in declared
         if reactor.name != without
     ]
-    apart = declared.own_loop | declared.detached
     return registry.Registry(
-        [reactor for reactor in doubles if reactor.name not in apart],
-        own_loop=[reactor for reactor in doubles if reactor.name in declared.own_loop],
+        [reactor for reactor in doubles if reactor.name not in declared.detached],
         detached=[reactor for reactor in doubles if reactor.name in declared.detached],
     )
 
@@ -807,94 +778,64 @@ def test_stop_gives_back_the_lease_of_an_ended_loop_and_a_working_one_gives_its_
 
 
 @pytest.mark.feature("hub-stop-bounded-beside-working-wait-end")
-@pytest.mark.parametrize("told", ["during the round", "during the wait for the wait ends"])
-def test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work(
-    bus: Bus, monkeypatch: pytest.MonkeyPatch, told: str
-) -> None:
+def test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "IDLE_S", 0.2)
     held, polling = threading.Event(), threading.Event()
 
     def poll(_: Callable[[], bool]) -> None:
         assert polling.wait(10)
-        if told == "during the round":
-            raise Stop
+        raise Stop
 
     ends = replace(_waiting(), poll=_held_at(held, polling))
     pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=poll)
-    hosted = runner.HubRunner(bus, registry.Registry([pulls], own_loop=[ends]), "a", clock=Clock(), lease_ttl_ms=100)
+    hosted = runner.HubRunner(bus, registry.Registry([pulls], detached=[ends]), "a", clock=Clock(), lease_ttl_ms=100)
     leases = bus.state(lease.BUCKET)
-
-    def interrupted(*_: object) -> None:
-        raise Stop
-
-    previous = signal.signal(signal.SIGALRM, interrupted)
-    giving_up = threading.Timer(10, held.set)
-    giving_up.start()
     try:
-        if told != "during the round":
-            signal.setitimer(signal.ITIMER_REAL, 0.5)
         with pytest.raises(Stop):
             hosted.run_once(timeout_ms=0)
-        assert not held.is_set()
-        hosted.stop()
+        assert _ended(_started(hosted.stop))
         assert not held.is_set()
         assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
         assert lease.read(leases, "reactor.wait-ends-checks") == lease.LeaseState("a", Clock().now + 100)
-        held.set()
-        deadline = time.monotonic() + 10
-        while lease.read(leases, "reactor.wait-ends-checks") != lease.LeaseState("a", 0):
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-        giving_up.cancel()
         held.set()
+    assert all(_ended(thread) for thread in threading.enumerate() if thread.name == runner.DETACHED_THREAD)
+    assert lease.read(leases, "reactor.wait-ends-checks") == lease.LeaseState("a", 0)
 
 
 @pytest.mark.feature("hub-stop-bounded-beside-working-wait-end")
 def test_no_second_hub_does_the_wait_end_a_stopping_hub_is_still_at(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runner, "IDLE_S", 0.2)
-    held, polling = threading.Event(), threading.Event()
+    held, polling, taken = threading.Event(), threading.Event(), threading.Event()
     beside: list[bool] = []
-
-    def interrupted(*_: object) -> None:
-        raise Stop
 
     def second(_: Callable[[], bool]) -> None:
         beside.append(not held.is_set())
+        taken.set()
 
-    def hub(holder: str, poll: Callable[[Callable[[], bool]], None]) -> runner.HubRunner:
-        declared = registry.Registry(own_loop=[replace(_waiting(), poll=poll)])
+    def serving(holder: str, poll: Callable[[Callable[[], bool]], None]) -> runner.HubRunner:
+        declared = registry.Registry(detached=[replace(_waiting(), poll=poll)])
         return runner.HubRunner(bus, declared, holder, clock=Clock(), lease_ttl_ms=100)
 
-    leaving, taking = hub("a", _held_at(held, polling)), hub("b", second)
-    leases = bus.state(lease.BUCKET)
-    previous = signal.signal(signal.SIGALRM, interrupted)
-    giving_up = threading.Timer(10, held.set)
-    giving_up.start()
+    leaving, taking = serving("a", _held_at(held, polling)), serving("b", second)
+    reported = list[str]()
     try:
-        signal.setitimer(signal.ITIMER_REAL, 0.5)
-        with pytest.raises(Stop):
-            leaving.run_once(timeout_ms=0)
-        assert polling.is_set()
+        leaving.run_once(timeout_ms=0)
+        assert polling.wait(10)
         leaving.stop()
-        taking.run_once(timeout_ms=0)
-        assert not held.is_set()
+        deadline = time.monotonic() + 10
+        while not reported and time.monotonic() < deadline:
+            reported = taking.run_once(timeout_ms=0).get("wait-ends-checks", [])
+            time.sleep(0.01)
+        assert reported == ["standby"]
         assert beside == []
         held.set()
-        deadline = time.monotonic() + 10
-        while lease.read(leases, "reactor.wait-ends-checks") != lease.LeaseState("a", 0):
-            assert time.monotonic() < deadline
-            time.sleep(0.01)
-        taking.run_once(timeout_ms=0)
-        assert beside
+        assert taken.wait(10)
         assert not any(beside)
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-        giving_up.cancel()
         held.set()
+        leaving.stop()
+        taking.stop()
 
 
 @pytest.mark.feature("hub-main-reactors-own-loops")
@@ -1367,6 +1308,71 @@ def test_the_hub_marks_itself_serving_only_after_its_slots_and_exits_responders_
     assert runner.main(["run", "--once"]) == 0
     assert seen == [("slots", False), ("exits", False), ("grants", False)]
     assert mark.is_file()
+
+
+def _hub_opening(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opening: Callable[[float], dict[str, str]]
+) -> tuple[Path, list[str]]:
+    """Set up one pass of a hub whose bus opens its swarms through OPENING; the serving file and what subscribed."""
+    mark = tmp_path / "hub.serving"
+    subscribed: list[str] = []
+    opened: Any = memory.open_bus(BusConfig())
+    opened.open_swarms = opening
+    monkeypatch.setenv("AGENTIHOOKS_HUB_SERVING_FILE", str(mark))
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: subscribed.append("slots"))
+    monkeypatch.setattr(runner.exits, "serve", lambda bus: subscribed.append("exits"))
+    monkeypatch.setattr(runner.master_grants, "serve", lambda bus: subscribed.append("grants"))
+    monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
+    return mark, subscribed
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_a_hub_is_not_ready_until_its_slowly_opening_bus_is_open(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[list[str], bool, float]] = []
+
+    def slowly(within_s: float) -> dict[str, str]:
+        time.sleep(0.2)
+        seen.append((list(subscribed), mark.exists(), within_s))
+        return {}
+
+    mark, subscribed = _hub_opening(monkeypatch, tmp_path, slowly)
+    assert runner.main(["run", "--once"]) == 0
+    assert seen == [(["slots", "exits", "grants"], False, 20.0)]
+    assert mark.is_file()
+    assert "hub: opened the bus of every swarm in " in capsys.readouterr().err
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_a_swarm_that_stays_closed_is_named_and_the_hub_becomes_ready(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mark, _ = _hub_opening(monkeypatch, tmp_path, lambda within_s: {"stuck": "TimeoutError: no answer"})
+    assert runner.main(["run", "--once"]) == 0
+    assert mark.is_file()
+    said = capsys.readouterr().err
+    assert "hub: the bus of swarm 'stuck' is not open yet: TimeoutError: no answer\n" in said
+    assert "hub: swarms not open after " in said and " seconds: 1\n" in said
+    assert "every swarm" not in said
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_an_opening_that_fails_as_a_whole_leaves_the_hub_ready(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fails(within_s: float) -> dict[str, str]:
+        raise RuntimeError("the swarms are not listed")
+
+    mark, _ = _hub_opening(monkeypatch, tmp_path, fails)
+    assert runner.main(["run", "--once"]) == 0
+    assert mark.is_file()
+    said = capsys.readouterr().err
+    assert "hub: the swarms are not opened before the first read\n" in said
+    assert "RuntimeError: the swarms are not listed" in said
 
 
 def test_the_hub_command_runs_the_registry_once_on_the_configured_bus(monkeypatch, capsys):
