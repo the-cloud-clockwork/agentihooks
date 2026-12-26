@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -189,6 +190,25 @@ def test_listing_shows_the_end_the_last_try_and_its_result_of_each_login(
     out = capsys.readouterr().out
     assert out.endswith(f", ends 2027-01-01 12:00 UTC, last try 2026-12-25 12:00 UTC: {result}\n")
     assert "made-up" not in out
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for number in (1, 2, 3, 4):
+        _stored(number, f"n{number}@example.com")
+    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": int((time.time() + 5 * 86_400) * 1000)}
+    (login.home(1) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    monkeypatch.setattr(login, "readers", lambda: {1: 3, 2: 1, 3: 0})
+    monkeypatch.setattr(login, "in_use", lambda number: number in (1, 2, 3))
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, now))
+    assert claude_login.main(["--list"], {}) == 0
+    lines = capsys.readouterr().out.splitlines()
+    states = [line.split(", 5h ")[0].partition("example_com, ")[2] for line in lines]
+    assert states == ["in use by 3 sessions", "in use by 1 session", "in use", "free"]
+    assert ", sessions read it, so its renewal waits until 20" in lines[0]
+    assert not any("waits" in line for line in lines[1:])
 
 
 def _console():

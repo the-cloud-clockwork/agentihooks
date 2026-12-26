@@ -132,6 +132,61 @@ def test_a_login_refused_long_before_its_date_is_due_at_once_and_first(refuse: C
     assert login_clock.due(NOW) == [1]
 
 
+def _read_by_sessions(monkeypatch: pytest.MonkeyPatch, *numbers: int) -> None:
+    monkeypatch.setattr(login, "in_use", lambda number: number in numbers)
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+@pytest.mark.parametrize(
+    ("days", "read", "succeeded", "due"),
+    [
+        (7, True, False, []),
+        (4.01, True, False, []),
+        (4, True, False, [2]),
+        (7, True, True, [2]),
+        (7, False, False, [2]),
+    ],
+    ids=["in use, seven days", "in use, before four days", "in use, four days", "in use, one success", "free"],
+)
+def test_a_slot_sessions_read_waits_until_a_sign_in_succeeded_or_four_days_before_its_end(
+    monkeypatch: pytest.MonkeyPatch, days: float, read: bool, succeeded: bool, due: list[int]
+) -> None:
+    _stored(2, days)
+    _tried(1, 24, renewal.SIGNED_IN if succeeded else CAPTCHA)
+    _read_by_sessions(monkeypatch, *([2] if read else []))
+    assert login_clock.due(NOW) == due
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+@pytest.mark.parametrize("refuse", [_failed_its_check, _renewal_refused, _emptied])
+def test_a_refused_login_is_due_at_once_also_while_sessions_read_it(
+    monkeypatch: pytest.MonkeyPatch, refuse: Callable[[], None]
+) -> None:
+    _stored(3, 20)
+    _read_by_sessions(monkeypatch, 3)
+    refuse()
+    assert login_clock.due(NOW) == [3]
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_a_slot_that_waits_says_so_once_with_its_latest_start_and_lets_a_free_slot_go(
+    started: Mock, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stored(1, 7)
+    _read_by_sessions(monkeypatch, 1)
+    assert not login_clock.start()
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 1
+    assert "slot 1 " in said[0]
+    assert "2026-12-28 12:21 UTC" in said[0]
+    _stored(2, 6)
+    assert login_clock.start()
+    assert capsys.readouterr().err == ""
+    _stored(1, 6)
+    login_clock.start()
+    assert "2026-12-27 12:21 UTC" in capsys.readouterr().err
+
+
 @pytest.mark.feature("master-login-renewal-clock")
 def test_the_check_starts_one_process_with_the_operator_settings_and_waits_for_nothing(started: Mock) -> None:
     _stored(1, 1)
@@ -280,10 +335,22 @@ def test_a_row_shows_the_end_and_the_last_try_of_a_slot_and_nothing_where_none_i
     _stored(2, 1)
     _stored(3, None)
     _tried(2, 1, CAPTCHA)
-    assert login_clock.shown(2) == {
+    assert login_clock.shown(2, {}) == {
         "ends": int((NOW + DAY_S) * 1000),
         "tried": int((NOW - HOUR_S) * 1000),
         "result": CAPTCHA,
     }
-    assert login_clock.shown(3) == {}
-    assert login_clock.shown(4) == {}
+    assert login_clock.shown(3, {}) == {}
+    assert login_clock.shown(4, {}) == {}
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_a_row_shows_the_sessions_that_read_a_slot_and_until_when_its_renewal_waits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(1, 7)
+    _stored(2, 20)
+    _read_by_sessions(monkeypatch, 1, 2)
+    waits = int((NOW + 3 * DAY_S + 21 * 60) * 1000)
+    assert login_clock.shown(1, {1: 3, 2: 0}) == {"ends": int((NOW + 7 * DAY_S) * 1000), "sessions": 3, "waits": waits}
+    assert login_clock.shown(2, {1: 3, 2: 0}) == {"ends": int((NOW + 20 * DAY_S) * 1000), "sessions": 0}

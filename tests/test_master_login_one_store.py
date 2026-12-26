@@ -824,6 +824,20 @@ def test_a_slot_is_in_use_while_a_live_process_reads_its_login(tmp_path: Path) -
     assert login.in_use(2, proc) is False
 
 
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_the_readers_of_a_slot_are_its_sessions_and_not_what_a_session_started(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    for pid, slot, name in ((41, 1, "claude"), (42, 1, "claude"), (43, 1, "bash"), (44, 3, "node"), (45, 0, "claude")):
+        (proc / str(pid)).mkdir(parents=True)
+        reads = f"{login.SELECTORS[1]}={login.home(slot)}" if slot else "OTHER=1"
+        (proc / str(pid) / "environ").write_bytes(f"PATH=/bin\0{reads}\0".encode())
+        (proc / str(pid) / "comm").write_text(f"{name}\n")
+        (proc / str(pid) / "cmdline").write_bytes(f"{name}\0".encode())
+    (proc / "self").mkdir()
+    assert login.readers(proc) == {1: 2, 3: 0}
+    assert [number for number in login.numbers() if login.in_use(number, proc)] == [1, 3]
+
+
 @pytest.mark.feature("master-login-one-store")
 def test_the_failed_mark_of_a_slot_keeps_its_own_file_beside_the_outcomes_of_a_sync() -> None:
     _slot(NEW)
