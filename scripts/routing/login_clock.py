@@ -8,24 +8,33 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from math import ceil
 from pathlib import Path
+from typing import cast
 
 from scripts import master_claude_login as login
 from scripts import master_login_browser, openbao_kv, operator_env
 from scripts import master_login_renewal as renewal
 
 RENEW_MS = 7 * 24 * 3600 * 1000
+LAST_MS = 4 * 24 * 3600 * 1000
 GAP_S = 6 * 3600
+MINUTE = 21
+WAITS = "login-waits.json"
 LOCK = "login-clock.lock"
 ROOT = Path(__file__).resolve().parents[2]
 UNCHANGED = "[agenti] master login slot {number} is unchanged: {reason}"
 LACKS = "[agenti] {at} master login slot {number} is due and its browser cannot start here, missing: {lacks}"
+HELD = (
+    "[agenti] {at} master login slot {number} is due, but sessions on this machine read it: its renewal waits until one "
+    "sign in has succeeded, and until {until} at the latest"
+)
 
 
-def due(now: float) -> list[int]:
-    """The slots to sign in again at ``now``: a refused login first, then the one that ends first. A slot tried within
-    the last six hours waits."""
+def _ripe(now: float) -> list[int]:
+    """The slots whose date or refusal asks for a new sign in at ``now``: a refused login first, then the one that ends
+    first. A slot tried within the last six hours waits."""
     waiting: list[tuple[bool, int, int]] = []
     for number in login.logins():
         found, ends, refused = renewal.last_try(number), login.refresh_expires(number), login.refused(number)
@@ -33,6 +42,28 @@ def due(now: float) -> list[int]:
         if (near or refused) and (found is None or now - found["at"] >= GAP_S):
             waiting.append((not refused, ends or 0, number))
     return [number for *_, number in sorted(waiting)]
+
+
+def held_back(now: float) -> dict[int, float]:
+    """The slots whose renewal waits at ``now`` because sessions here read their login, with the check that starts it at
+    the latest. Nobody knows yet whether a new sign in ends the login of running sessions, so they wait until one sign in
+    has succeeded or the login ends within four days. A refused login has nothing left to lose and never waits."""
+    if renewal.proven():
+        return {}
+    found: dict[int, float] = {}
+    for number in _ripe(now):
+        ends = login.refresh_expires(number)
+        if ends is None or ends - now * 1000 <= LAST_MS or login.refused(number) or not login.in_use(number):
+            continue
+        minute = MINUTE * 60
+        found[number] = ceil(((ends - LAST_MS) / 1000 - minute) / 3600) * 3600 + minute
+    return found
+
+
+def due(now: float) -> list[int]:
+    """The slots to sign in again at ``now``, in their order."""
+    held = held_back(now)
+    return [number for number in _ripe(now) if number not in held]
 
 
 def _chosen(environ: Mapping[str, str]) -> int | None:
@@ -49,9 +80,25 @@ def _say_what_lacks(waiting: list[int], environ: Mapping[str, str]) -> None:
             print(LACKS.format(at=at, number=number, lacks=", ".join(lacks)), file=sys.stderr)
 
 
+def _say_what_waits(now: float) -> None:
+    """One line for each login that waits, the first time it does."""
+    path, named = Path(login.hooks_config.AGENTIHOOKS_HOME) / WAITS, login.logins()
+    read = cast("Callable[[Path], dict[str, str]]", login._read)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    write = cast("Callable[[Path, dict[str, str]], None]", login._write)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    for number, by in held_back(now).items():
+        told, key = read(path), f"{named[number]}:{login.refresh_expires(number)}"
+        if told.get(str(number)) == key:
+            continue
+        at, until = (time.strftime(renewal.DATE, time.gmtime(moment)) for moment in (now, by))
+        print(HELD.format(at=at, number=number, until=until), file=sys.stderr)
+        write(path, {**told, str(number): key})
+
+
 def start() -> bool:
     """Start the renewal of a due slot whose browser is on this machine, and wait for nothing."""
-    waiting = due(time.time())
+    now = time.time()
+    _say_what_waits(now)
+    waiting = due(now)
     if not waiting:
         return False
     environ = dict(os.environ)
@@ -71,11 +118,15 @@ def start() -> bool:
     return True
 
 
-def shown(number: int) -> dict[str, object]:
-    """What the page shows of slot ``number``: its end, its last try and the result, each only where it is known."""
+def shown(number: int, read: Mapping[int, int]) -> dict[str, object]:
+    """What the page shows of slot ``number``, each only where it is known: its end, its last try and the result, the
+    sessions that read it out of ``read``, and until when its renewal waits for them."""
     ends, found = login.refresh_expires(number), renewal.last_try(number)
     tried = {"tried": int(found["at"] * 1000), "result": found["result"]} if found else {}
-    return {**({"ends": ends} if ends else {}), **tried}
+    used = {"sessions": read[number]} if number in read else {}
+    until = held_back(time.time()).get(number) if used else None
+    waits = {"waits": int(until * 1000)} if until else {}
+    return {**({"ends": ends} if ends else {}), **tried, **used, **waits}
 
 
 def _settled(environ: Mapping[str, str]) -> int | None:

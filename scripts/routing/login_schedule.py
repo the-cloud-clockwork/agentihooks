@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from scripts.events.bus import StateStore
 
 OWNER = "agentihooks master login check"
-CRON = "21 * * * *"
+CRON = f"{login_clock.MINUTE} * * * *"
 LIVE = ("ready", "active", "pending")
 LOCK_WAIT_S = 30
 TIMEOUT_S = 300
