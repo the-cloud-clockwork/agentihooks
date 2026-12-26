@@ -120,3 +120,23 @@ def test_the_fresh_session_check_fails_once_a_pod_acts_for_its_sibling_or_leaves
 
     assert fresh_proof.CHECKS["hive-pod-owner-acts"] is hive_pod_owner.left_to_owner
     assert hive_pod_owner.left_to_owner() is not bool(fault)
+
+
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize("fault", ["", "refuses", "takes a neighbour's agent", "ends it as lost"])
+def test_the_fresh_session_check_fails_once_a_new_single_pod_resumes_nothing_or_a_pair_resumes_its_neighbour(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import hive_pod_owner
+    from scripts.swarm import fresh_proof
+
+    if fault == "refuses":
+        monkeypatch.setattr(pod_owner, "took_over", lambda *args: False)
+    if fault == "takes a neighbour's agent":
+        monkeypatch.setattr(pod_owner, "took_over", lambda *args: True)
+    if fault == "ends it as lost":
+        monkeypatch.setattr(pod_owner, "one_place", lambda *args: False)
+        monkeypatch.setattr(pod_owner, "took_over", lambda redis, hive: pod_owner.alone(redis, hive))
+
+    assert fresh_proof.CHECKS["hive-one-pod-resume"] is hive_pod_owner.one_pod_resume
+    assert hive_pod_owner.one_pod_resume() is not bool(fault)

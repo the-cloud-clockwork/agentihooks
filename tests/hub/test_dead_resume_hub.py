@@ -217,6 +217,47 @@ def test_the_hive_reopens_the_conversation_in_the_same_seat(rig: SimpleNamespace
     assert rig.ledger.writes == rig.returned == []
 
 
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize("handed", [False, True])
+def test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, handed: bool
+) -> None:
+    from scripts.hive import pod_identity, presence, registry
+    from scripts.hub.hive_loss import HiveLoss
+
+    acting = ["pod-old"]
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    monkeypatch.setattr(registry, "member_name", lambda: acting[0])
+    monkeypatch.setattr(registry, "wall_ms", lambda: rig.clock())
+    redis = rig.store.redis
+    rig.store.put_agent("rig", replace(rig.agent, member="pod-old"))
+    if handed:
+        rig.store.put_handoff("rig", "task", "what is left", seat=rig.agent.seat)
+    loss = HiveLoss(rig.bus, rig.clock, rig.store)
+    loss._emit = lambda _bus, event: rig.life.handle(event)
+    loss.handle(replace(rig.started, data={**rig.started.data, "member": "pod-old"}))
+
+    def beat() -> None:
+        presence.beat(rig.bus, HIVE, rig.clock())
+        registry.beat(redis, HIVE, {"heartbeat_at": rig.clock(), registry.WANTED: 1})
+        registry.join(redis, HIVE, acting[0], rig.clock())
+
+    beat()
+    acting[0] = "pod-new"
+    for _ in range(20):
+        rig.clock.return_value += 5_000
+        beat()
+        loss.poll()
+    consumer, runtime = _hive(rig, _resumed())
+    consumer.poll_commands()
+
+    assert runtime.recover.called is not handed
+    assert [agent.member for agent in rig.store.agents("rig")] == ([] if handed else ["pod-new"])
+    assert len(rig.returned) == int(handed)
+    assert rig.row["state"] == ("open" if handed else "claimed")
+
+
 @pytest.mark.feature("hub-dead-resume")
 def test_the_hive_runs_a_resume_order_off_its_heartbeat_and_keeps_it_until_answered(rig: SimpleNamespace) -> None:
     from scripts.hive.orders import DONE, Orders
