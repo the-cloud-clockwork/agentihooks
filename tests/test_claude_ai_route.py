@@ -838,7 +838,9 @@ def test_a_front_door_launch_ignores_a_chosen_slot_and_never_passes_it_on(
 
 @pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
-@pytest.mark.parametrize(("title", "chosen"), [("master 1 · rig", "_front"), ("master 2 · rig", "prepare")])
+@pytest.mark.parametrize(
+    ("title", "chosen"), [("master 1 · rig", "_front"), ("master 2 · rig", "_front"), ("slave@rig", "prepare")]
+)
 def test_a_refused_login_fails_the_route_with_its_reason(
     rendered: Path,
     monkeypatch: pytest.MonkeyPatch,

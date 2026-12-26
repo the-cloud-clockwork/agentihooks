@@ -1027,8 +1027,8 @@ def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypat
     task = {"id": "master", "title": "Master", "seat": "master-2@sw"}
     placed = runtime.spawn(config, "master", "master@a1b2c3-0001", task)
     assert placed.harness == "claude"
-    assert placed.account == "open"
-    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "open")]
+    assert placed.account == "claude-ai"
+    assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "claude-ai")]
 
 
 @pytest.mark.parametrize("harness", ["claude", "auto"])

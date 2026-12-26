@@ -21,9 +21,7 @@ CHAT = "chat"
 CHAT_WRITES = ("add", "edit", "delete")
 NEEDS_OPERATOR = re.compile(r"^followups/[^/]+/needs_operator$")
 LOGIN_ROUTES = ("master-login", "interactive")
-FALLBACK = "fallback"
 CLAUDE_AI_LOGIN = "claude ai login"
-TOKEN_FALLBACK = "token fallback"
 API = "API"
 
 
@@ -37,14 +35,8 @@ def holds(slug: str, held: str) -> bool:
 
 
 def landed(agent: AgentRecord) -> str:
-    """The route a master landed on: the claude ai login, the token it fell back to when that login was wanted, or
-    nothing for a route no login launch wrote."""
-    login = agent.route_kind in LOGIN_ROUTES
-    if login and agent.placement != FALLBACK:
-        return CLAUDE_AI_LOGIN
-    wanted = login or agent.desired_route_kind == "interactive"
-    token = agent.placement == FALLBACK or agent.route_kind == "subscription"
-    return TOKEN_FALLBACK if wanted and token else ""
+    """The claude ai login when a master runs on it, or nothing for any other route."""
+    return CLAUDE_AI_LOGIN if agent.route_kind in LOGIN_ROUTES else ""
 
 
 def master_route(slug: str, agent: AgentRecord, held: list[str]) -> str:

@@ -2460,7 +2460,7 @@ def test_controller_records_the_remote_control_a_joined_hive_acknowledged(setup)
     setup.store.redis.hset(setup.store.key("fixture", "controller-starts"), "task", json.dumps(order.__dict__))
     setup.launcher.slots.reserve("claude:account", order.execution_id, 6, 300000)
     target = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
-    off = {"state": "off", "detail": "subscription token fallback"}
+    off = {"state": "off", "detail": "gateway"}
     metadata = {"pane_id": "pane", "profile_decision": {"pid": 12}, "remote_control": off}
     setup.launcher.orders.finish(order, Ack("live", target, "", metadata))
     result = setup.launcher.wait(order)

@@ -86,20 +86,13 @@ def blocker(
     has_quota: Any = account_quota,
 ) -> str:
     """Why the agent cannot reopen its own conversation; empty when it can."""
-    from scripts.swarm_v2 import front_door
-
     if not agent.conversation_id:
         return "no conversation id"
     if not worktree:
         return "no worktree"
     if not exists(worktree):
         return "worktree gone"
-    if (
-        agent.lane == MASTER
-        and agent.harness == "claude"
-        and agent.profile == "master"
-        and front_door.holds(agent.seat.removeprefix("master@"), agent.seat)
-    ):
+    if agent.lane == MASTER and agent.harness == "claude" and agent.profile == "master":
         return _master_login_blocker(agent.name)
     if agent.account and has_quota(agent.harness, agent.account) is False:
         return f"account {agent.account} out of quota"

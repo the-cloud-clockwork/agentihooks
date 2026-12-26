@@ -56,7 +56,7 @@ from scripts.swarm.pane import (
 )
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
-from scripts.swarm_v2 import front_door, masters, slave_seats
+from scripts.swarm_v2 import front_door, slave_seats
 
 MASTER_LANES = frozenset({MASTER, SLAVE})
 SPAWN_TIMEOUT_S = 300
@@ -222,9 +222,14 @@ def _titled(slug, lane, seat):
     return ["--title", masters.title(slug, seat)] if lane == MASTER else []
 
 
-def _unchosen(lane: str, slug: str, seat: str) -> str:
-    """The harness when no account of any harness is found: a front door still has the Claude login."""
-    return "claude" if lane == MASTER and front_door.holds(slug, seat) else ""
+def _unchosen(lane: str) -> str:
+    """The harness when no account of any harness is found: a master still has the Claude login."""
+    return "claude" if lane == MASTER else ""
+
+
+def _login_harness(lane: str) -> str:
+    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided."""
+    return "claude" if lane == MASTER and master_claude_login.logins() else ""
 
 
 def _launch_records(name):
@@ -850,34 +855,10 @@ class HerdrRuntime:
             return self._saved_choice(saved, profile, quota_transfer, environ)
         return self._rotation(requested, environ, _prefer(profile, avoid))
 
-    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
-        if forced:
+    def _route_kind(self, lane: str, harness: str, task: dict[str, Any], forced: Sequence[str] = ()) -> str:
+        if forced or master_claude_login.enabled(lane, harness):
             return "interactive"
-        if lane == MASTER and not harness and master_claude_login.logins():
-            harness = "claude"
-        if master_claude_login.enabled(lane, harness) and front_door.holds(slug, task.get("seat", "")):
-            return "subscription" if self._master_account_spent() else "interactive"
         return task.get("route_kind") or "subscription"
-
-    def _master_account_spent(self) -> bool:
-        from scripts.routing import master_account
-        from scripts.storage.errors import StoreError
-        from scripts.swarm import quota_handoff
-
-        if not hasattr(self, "_quota_accounts"):
-            return False
-        try:
-            declared = master_account.load(os.environ).get("claude")
-        except (OSError, StoreError):
-            return False
-        own = next(
-            (row for row in self._quota_accounts if declared and (row.harness, row.name) == ("claude", declared.slug)),
-            None,
-        )
-        thresholds = quota_handoff.Thresholds.from_env(dict(os.environ))
-        if own is None or (own.state != "CLOSED" and not quota_handoff.trigger(replace(own, reserved=""), thresholds)):
-            return False
-        return any(row.kind != "api" and row.name != own.name for row in self._quota_eligible("claude", MASTER))
 
     def spawn(self, config: Any, lane: str, name: str, task: Any) -> Placed:
         from scripts.hive import daemon
@@ -895,13 +876,10 @@ class HerdrRuntime:
             kind = "master affinity" if lane == MASTER else "lane harness"
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
         title = _titled(config.slug, lane, task.get("seat", ""))
-        forced = front_door_route.check(
-            profile,
-            masters.title(config.slug, task.get("seat", "")),
-            [],
-            want or requested or saved.get("harness", ""),
-        )
-        route_kind = self._route_kind(lane, want or requested or saved.get("harness", ""), task, config.slug, forced)
+        named = (MASTER, title[-1]) if title else (profile, name)
+        asked = want or requested or saved.get("harness") or _login_harness(lane)
+        forced = front_door_route.check(*named, [], asked)
+        route_kind = self._route_kind(lane, asked, task, forced)
         quota_transfer = (task.get("handoff_envelope") or {}).get("reason") == "quota"
         admitted = bool(relaunch and relaunch.get("account") and task.get("admitted_execution_id"))
         saved = (
@@ -927,9 +905,9 @@ class HerdrRuntime:
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
-        agent = agent or _unchosen(lane, config.slug, task.get("seat", ""))
-        forced = front_door_route.check(profile, masters.title(config.slug, task.get("seat", "")), [], agent)
-        route_kind = self._route_kind(lane, agent, task, config.slug, forced)
+        agent = agent or _unchosen(lane)
+        forced = front_door_route.check(*named, [], agent)
+        route_kind = self._route_kind(lane, agent, task, forced)
         if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
             raise SpawnError(reason, "unavailable")
         agent, reason = (
@@ -1040,14 +1018,11 @@ class HerdrRuntime:
             choice=agent_choice.choice_kind(reason),
             overlays=list(decision.overlays),
             route_kind=placed_kind,
-            remote_control=remote_control.landed(
-                remote_control.decision(lane, agent, placed_kind, config.slug, login) if front else {},
-                placed.placement,
-            ),
+            remote_control=remote_control.decision(lane, agent, placed_kind, config.slug, login) if front else {},
             desired_route_kind=None
             if lane != MASTER
             else "interactive"
-            if front and agent == "claude" and not task.get("route_kind")
+            if master_claude_login.enabled(lane, agent)
             else "",
         )
         return placed
@@ -1078,7 +1053,9 @@ class HerdrRuntime:
         )
         argv += _pinned(agent.overlays, agent.profile_decision.get("bundle_revision"))
         title = _titled(config.slug, agent.lane, agent.seat)
-        forced = front_door_route.check(agent.profile, masters.title(config.slug, agent.seat), [], agent.harness)
+        named = (MASTER, title[-1]) if title else (agent.profile, agent.name)
+        forced = front_door_route.check(*named, [], agent.harness)
+        kind = self._route_kind(agent.lane, agent.harness, {"route_kind": agent.route_kind}, forced)
         argv += title + self._restored(agent)
         defaults = _lane_default(agent.lane, agent.harness, config.lanes.get(agent.lane, {}), config)
         picked = model_pick.ModelPick(
@@ -1092,7 +1069,7 @@ class HerdrRuntime:
         login = bool(forced)
         route = forced or (
             ["--route", "interactive"]
-            if agent.route_kind == "interactive"
+            if kind == "interactive"
             else (["--route", agent.account] if agent.account else [])
         )
         model = _model_args(
@@ -1102,7 +1079,6 @@ class HerdrRuntime:
             effort_range.bounds(config, agent.lane, front),
             preserve=preserves_effort(bool(agent.effort), agent.lane),
         )
-        kind = "interactive" if login else agent.route_kind
         rc = remote_control.decision(agent.lane, agent.harness, kind, config.slug, login) if front else {}
         argv += ["--resume", agent.conversation_id, "--", *route, *remote_control.arguments(rc), *model]
         placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv)
@@ -1121,8 +1097,10 @@ class HerdrRuntime:
             profile_decision={**agent.profile_decision, **placed.profile_decision},
             overlays=agent.overlays,
             route_kind=kind,
-            remote_control=remote_control.landed(rc, placed.placement),
-            desired_route_kind=agent.desired_route_kind,
+            remote_control=rc,
+            desired_route_kind="interactive"
+            if master_claude_login.enabled(agent.lane, agent.harness)
+            else agent.desired_route_kind,
         )
 
     def _restored(self, agent: AgentRecord) -> list[str]:

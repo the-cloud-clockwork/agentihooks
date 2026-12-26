@@ -9,10 +9,8 @@ from scripts.swarm import runtime
 from tests.swarm.test_runtime import _passed, _resuming, validated
 
 
-@pytest.mark.parametrize("spent", [False, True])
-def test_front_door_ignores_token_capacity_and_forces_login(tmp_path, monkeypatch, spent):
+def test_front_door_ignores_token_capacity_and_forces_login(tmp_path):
     seen = []
-    monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: spent)
 
     def run(argv, **kwargs):
         seen.append(argv)
@@ -91,7 +89,6 @@ def test_codex_affinity_keeps_subscription_routing_with_native_claude_available(
 
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "codex")
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     seen = []
 
     def run(argv, **kwargs):
@@ -117,7 +114,6 @@ def test_a_custom_master_profile_takes_the_login(tmp_path, monkeypatch):
     from scripts.routing import native_login
 
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "")
     seen = []
 
@@ -145,7 +141,7 @@ def test_a_custom_master_profile_takes_the_login(tmp_path, monkeypatch):
             "handoff_envelope": {"launch": {"profile": "engineer", "harness": "claude"}},
         },
     )
-    assert _passed(seen[0])[:2] == ["--route", "interactive"]
+    assert _passed(seen[0])[:2] == ["--route", "claude-ai"]
     assert placed.route_kind == "interactive"
 
 
@@ -170,7 +166,6 @@ def _forced_runner(
 def test_a_forced_front_door_spawn_takes_the_claude_ai_route_like_any_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: dict[str, bool]
 ) -> None:
-    monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "")
     runner, config, seen = _forced_runner(tmp_path, {"master": {"agent": "claude"}}, lambda *_: pytest.fail("token"))
     runner.spawn(config, "master", "master@next", {"id": "master", "seat": "master@proof", **task})
@@ -187,7 +182,6 @@ def test_a_forced_master_off_the_interactive_route_is_never_refused_all_full(
 
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "codex")
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     runner, config, seen = _forced_runner(tmp_path, {"master": {}}, lambda *_: ("codex", runtime.agent_choice.ALL_FULL))
     with pytest.raises(runtime.SpawnError) as refused:
         runner.spawn(config, "master", "master@next", {"id": "master", "seat": "master@proof"})
