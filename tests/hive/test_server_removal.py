@@ -1,6 +1,6 @@
 """A stopped NATS server leaves the group only when nothing speaks against it, and each reason is named."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,8 +24,8 @@ statefulSet: {merge: {spec: {ordinals: {start: 1}}}}
 """
 
 
-def member(name: str, **told: Any) -> dict[str, Any]:
-    return {"name": name, "peer": server_removal.member_id(name), "current": True, "active": 0, **told}
+def member(server: str, **told: Any) -> dict[str, Any]:
+    return {"name": server, "peer": server_removal.member_id(server), "current": True, "active": 0, **told}
 
 
 def cluster(leader: str, *others: str) -> dict[str, Any]:
@@ -262,7 +262,12 @@ def test_the_command_hands_on_what_was_asked_and_needs_a_signer(
 
     dev, main = _files(memory_path)
     monkeypatch.setattr(server_removal, "run", run)
-    monkeypatch.setattr(nats_grant, "from_environ", lambda environ: SIGNER)
+    signers = iter([SIGNER, SIGNER, None])
+
+    def signer(environ: Mapping[str, str]) -> nats_grant.Signer | None:
+        return next(signers)
+
+    monkeypatch.setattr(nats_grant, "from_environ", signer)
     call = ["nats-remove-server", GONE, "--values", str(dev), "--released", str(main)]
     backup = ["--backup", HOURLY.name, HOURLY.schedule]
     assert cli.main([*call, *backup]) == 0
@@ -272,7 +277,6 @@ def test_the_command_hands_on_what_was_asked_and_needs_a_signer(
     with pytest.raises(SystemExit):
         cli.main(call)
     assert "--backup" in capsys.readouterr().err
-    monkeypatch.setattr(nats_grant, "from_environ", lambda environ: None)
     assert cli.main([*call, *backup]) == 1
     assert "must name the hub NATS signer" in capsys.readouterr().err
 
