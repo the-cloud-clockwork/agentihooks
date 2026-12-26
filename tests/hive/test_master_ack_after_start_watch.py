@@ -8,7 +8,7 @@ import pytest
 
 from tests.hive.test_controller_launch import begin_placed
 from tests.hive.test_controller_launch import setup as setup
-from tests.hive.test_master_fallback_launch import master
+from tests.hive.test_master_fallback_launch import signed_in
 
 if TYPE_CHECKING:
     from scripts.swarm_v2.runtime.base import Outcome
@@ -20,7 +20,7 @@ def launch_master(setup: SimpleNamespace) -> "Outcome":
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
     slug = setup.config.slug
-    task = master(setup)
+    task = signed_in(setup)
     name = setup.store.next_name(slug, "master")
     task.update(seat="master@fixture", controller_epoch=setup.held.epoch)
     master_start.begin(setup.store, slug, name, task, lease.now_ms(setup.store))

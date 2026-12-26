@@ -110,7 +110,7 @@ def test_a_slave_pinned_to_a_gone_hive_waits_for_its_masters_hive(setup: Any) ->
 
 @pytest.mark.feature("slave-seat-hive-placement")
 def test_the_master_hive_list_admits_the_slave_on_its_masters_listed_hive(setup: Any) -> None:
-    write_hive(setup, id="home", ui="no", excluded=["master"])
+    write_hive(setup, id="home", ui="no", excluded=["master"], master_login={"claude": "login"})
     config = setup.store.update(setup.config.slug, master_hives=["home"])
     fenced = _distributed(setup)
     assert fenced.runtime.hive_launch.select(config, "master", {"id": "master"}).hive == "home"
