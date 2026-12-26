@@ -6,6 +6,7 @@ from hooks.classifier import Answer, ClassifierUnavailable, DecisionResult
 from scripts.swarm import ledger_client, priority_sweep
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm_ledger.api import schemas
 from scripts.tick.steps import budgets
 from tests.doctor.test_doctor_cli import FileLedger, core, new_ledger, state
 
@@ -685,6 +686,32 @@ def test_a_thousand_stale_priorities_clear_inside_the_step_floor() -> None:
     assert sorted(op["target"] for ops in ledger.writes for op in ops) == sorted(f"p-tasks/t{n}" for n in range(count))
     assert wall < budgets.FLOORS["priorities sweep"].floor_s
     assert len(ledger.writes) <= -(-count // ledger_client.CLEAR_BATCH)
+
+
+class LimitedLedger(TimedLedger):
+    """A timed ledger that refuses, as the server does, a write its request schema refuses."""
+
+    def _call(self, slug: str, ops: list[dict] | None = None) -> dict:
+        schemas.validate(schemas.MUTATION, {"operation_id": "sweep", "ops": ops or [], "guards": {}})
+        return super()._call(slug, ops)
+
+
+@pytest.mark.feature("priorities-sweep-budget")
+@pytest.mark.parametrize(("count", "writes"), [(101, [100, 1]), (250, [100, 100, 50])])
+def test_a_sweep_of_any_size_clears_every_stale_priority_in_writes_the_ledger_takes(
+    count: int, writes: list[int]
+) -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    store.redis.set(store.key("d", priority_sweep.CURSOR), 0)
+    tasks = [{"id": f"t{n}", "state": "done"} for n in range(count)]
+    doc = {"tasks": tasks, "priorities": [row(f"tasks/t{n}") for n in range(count)], "_meta": {"rev": 1, "events": []}}
+    ledger = LimitedLedger()
+    actions = priority_sweep.priority_pass(store, "d", doc, ledger, judge=Judge(), github=no_github)
+    assert len(actions) == count
+    assert [op["target"] for ops in ledger.writes for op in ops] == [f"p-tasks/t{n}" for n in range(count)]
+    assert [len(ops) for ops in ledger.writes] == writes
 
 
 @pytest.mark.feature("priorities-sweep-budget")
