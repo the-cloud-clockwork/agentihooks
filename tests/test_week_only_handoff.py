@@ -1,6 +1,7 @@
 import json
 import time
-from dataclasses import asdict
+from dataclasses import asdict, fields
+from pathlib import Path
 
 import pytest
 
@@ -57,6 +58,59 @@ def test_decide_reads_the_week_only() -> None:
     assert decision is not None
     assert (decision.action, decision.trigger, decision.target) == ("handoff", "week", other)
     assert other.routing_left == 90.0
+
+
+@pytest.mark.feature("week-only-quota-handoff")
+@pytest.mark.parametrize("five", [{"used": 100.0, "resets_at": 4_000_000_000}, {"used": 10.0}, None, "absent"])
+@pytest.mark.parametrize(("week_used", "action"), [(97.0, None), (98.5, "handoff")])
+def test_an_older_router_cache_with_any_five_hour_window_gives_the_same_answer(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    five: dict[str, float] | str | None,
+    week_used: float,
+    action: str | None,
+) -> None:
+    from hooks.context import account_sessions, quota_usage
+    from scripts.routing import reservation
+
+    for name in ("AH_ROUTE_API", "AGENTIHOOKS_TARGET", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_FLEET_QUOTA"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    monkeypatch.setenv("AH_CC_TOKEN_beta", "available")
+    stored = {
+        "account": "beta",
+        "provider_status": "allowed",
+        "seven_day": {"used": 30.0, "resets_at": 4_000_000_000},
+        **({} if five == "absent" else {"five_hour": five}),
+    }
+    accounts = {"AH_CC_TOKEN_beta": {"observed_at": time.time(), "result": stored}}
+    cache = {"version": 1, "modes": {"normal": {"accounts": accounts}}}
+    (tmp_path / "claude-router-cache.json").write_text(json.dumps(cache), encoding="utf-8")
+    limits = {"five_hour": {"used_percentage": 100.0}, "seven_day": {"used_percentage": week_used}}
+    monkeypatch.setattr(quota_usage, "_load_native", lambda session_id: limits)
+    monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: "main")
+    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [])
+    decision = qp.evaluate("s")
+    assert (decision.action if decision else None) == action
+    if decision:
+        assert decision.target is not None
+        assert (decision.target.account, decision.target.week_used, decision.week_used) == ("beta", 30.0, week_used)
+
+
+@pytest.mark.feature("week-only-quota-handoff")
+def test_the_policy_carries_no_five_hour_figure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)
+    limits = {
+        "five_hour": {"used_percentage": 40.0, "resets_at": 4_000_000_000},
+        "seven_day": {"used_percentage": 92.0, "resets_at": 4_100_000_000},
+    }
+    monkeypatch.setattr(quota_usage, "_load_native", lambda session_id: limits)
+    assert [field.name for field in fields(qp.Candidate) if "five" in field.name] == []
+    assert qp._session_windows("s") == (92.0, 4_100_000_000)
 
 
 @pytest.mark.feature("week-only-quota-handoff")
