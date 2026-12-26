@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import expand_mutation, mutation_build, pass_times, scheduler
+from scripts.ci_lab import expand_mutation, mutation_build, pass_times, scheduler, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchPending
 from scripts.ci_lab.objects import LocalObjects
@@ -394,9 +394,33 @@ def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_
         assert expander.expand(head) == plain.expand(head)
         expander.builds.drop(head)
         kept.append({path.name: path.stat().st_mtime_ns for path in walks.iterdir()})
-    assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".walk"]
+    assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".facts", ".walk"]
     assert kept[1] == kept[0]
-    assert len(kept[2]) == 3
+    assert len(kept[2]) == 4
+
+
+@pytest.mark.feature("lab-source-hashes-kept")
+@pytest.mark.usefixtures("staticless")
+def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones(tmp_path: Path) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    texts = [fixtures.ALPHA.replace("return 1", f"return {number}") for number in (7, 8)]
+    commits = [fixtures._commit(suite.repo, {"scripts/alpha.py": text}) for text in texts]
+    heads = [suite.request(Priority.PULL_REQUEST, commit) for commit in commits]
+    walks = tmp_path / "walks"
+    expander = _building(tmp_path, suite, "beside", mutation_build.Builds(beside=True, walks=walks))
+    kept: list[set[str]] = []
+    for number, head in enumerate([heads[0], heads[0], heads[1]]):
+        with pytest.raises(mutation_build.Preparing):
+            expander.expand(head)
+        _settled(expander.builds)
+        plain = _building(tmp_path, suite, f"plain-{number}", mutation_build.Builds())
+        assert expander.expand(head) == plain.expand(head)
+        expander.builds.drop(head)
+        kept.append({line.partition(" ")[0] for line in (walks / sources.SOURCES).read_text().splitlines()})
+    assert kept[0]
+    assert kept[1] == kept[0]
+    assert len(kept[2] - kept[1]) == 1
 
 
 @pytest.mark.feature("lab-preparation-parts-line")

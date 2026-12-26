@@ -125,6 +125,7 @@ from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, char
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
+from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -2433,7 +2434,8 @@ class MirrorExpander:
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
+            with kept_in(self.builds.walks):
+                suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
@@ -2595,7 +2597,7 @@ class MirrorExpander:
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
-        with self._checkout(mirror, reading) as root:
+        with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
             found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
@@ -2634,7 +2636,7 @@ class MirrorExpander:
         mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            with self._checkout(mirror, reading) as root:
+            with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
                 with pass_times.part("manifest search"):

@@ -24,7 +24,7 @@ from threading import Lock
 from typing import Any, BinaryIO
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests, pass_times
+from scripts.ci_lab import expand_tests, pass_times, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
@@ -212,7 +212,14 @@ def units_apart(
     contents it reads from the store by blob id, so this process neither parses the manifest nor holds it. That child
     ended before the stats are asked for, so the memory of the two never adds up."""
     packed, notes = held
-    head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
+    head = {
+        "store": str(store),
+        "files": dict(files),
+        "notes": notes,
+        "since": since,
+        "reading": reading,
+        "walks": str(sources.folder() or ""),
+    }
     with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
         json.dump(head, asked)
         asked.flush()
@@ -339,7 +346,8 @@ def _answer(argv: Sequence[str], given: BinaryIO) -> Any:
         manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
     with pass_times.part("file contents"):
         found = contents(Path(wanted["store"]), wanted["files"])
-    files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
+    with sources.kept_in(Path(wanted["walks"]) if wanted["walks"] else None):
+        files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
     return [files, _rows(named)]
 
 
