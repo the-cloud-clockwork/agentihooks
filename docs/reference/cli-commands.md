@@ -1193,6 +1193,12 @@ agentihooks progress-email due agentihooks
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
 | `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+| `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
+| `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+
+Only a master holds the Google sign in, so a master saves the copy and the sender, on any
+computer, builds the email from it. See
+[Overdue progress email](../pillars/swarm.md#overdue-progress-email).
 
 A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
 brings its values into the record at its first command, while there is no record.
