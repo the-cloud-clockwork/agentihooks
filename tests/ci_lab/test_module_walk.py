@@ -373,6 +373,30 @@ def test_scans_that_find_the_same_files_are_matched_once(
 
 
 @pytest.mark.feature("lab-stats-kept-module-facts")
+@pytest.mark.parametrize("packaged", [False, True])
+@pytest.mark.parametrize("folders", [(), ("lacking/",), ("data/",), ("data/", "lacking/", "scripts/")])
+@pytest.mark.parametrize(
+    ("kind", "pattern"),
+    [
+        *((kind, None) for kind in ("iterdir", "listdir", "scandir", "walk", "iter_modules", "walk_packages")),
+        *(
+            (kind, pattern)
+            for kind in ("glob", "rglob")
+            for pattern in (None, "", "*", "*.json", "far.json", "*ar.json", "[!f]ar.json", "o*", "o?d]", "[od", "*[y]")
+        ),
+    ],
+)
+def test_a_scan_finds_the_files_the_stats_cache_matches_for_it(
+    kind: str, pattern: str | None, folders: tuple[str, ...], packaged: bool
+) -> None:
+    resources = resources_of([*FILES, "far.json", "data/bar.json", "scripts/odd]", "scripts/[od"])
+    scan, names = stats_cache.Scan(kind, folders, packaged, pattern), frozenset({"tests.test_twin", "os"})
+    endings = {"": set[str]().union(*resources.values())}
+    found = module_walk.found_by(module_walk.alike(scan, names, resources), resources, endings)
+    assert found == stats_cache.matched(scan, names if packaged else frozenset(), resources)
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
 def test_a_file_changed_and_changed_back_added_renamed_or_deleted_is_found_as_a_walk_that_keeps_nothing_does(
     tree: Path, tmp_path: Path
 ) -> None:

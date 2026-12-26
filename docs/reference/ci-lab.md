@@ -5026,10 +5026,11 @@ A walk over other content parses only the files that changed. The runner keeps w
 (its imports, its text constants, its folder scans and whether it loads a module under a computed name) as a line of
 `modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
 What those facts mean in a tree is worked out on every walk, where folder scans that find the same files are matched
-once: the folders the tree holds, whether the scan lists modules and else its pattern decide what it finds. A line that cannot be read is made again. The file keeps to
-64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
-(`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
-8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+once: the folders the tree holds, whether the scan lists modules and its pattern decide what it finds. A pattern that
+names no folder of the tree is tried only on the files that end as it does. A line that cannot be read is made again.
+The file keeps to 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used
+for seven days (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files
+took 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
 
 Keying the tests of a head reads the hashes of the functions, the class names and the imports of every source file the
 manifest names (`scripts.ci_lab.sources`). The scheduler keeps them the same way, as lines of `sources.facts` in the

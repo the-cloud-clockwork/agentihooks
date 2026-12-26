@@ -11,6 +11,7 @@ never kept with them.
 import ast
 import hashlib
 import json
+import re
 import sys
 import time
 import uuid
@@ -42,6 +43,7 @@ FACTS = "modules.facts"
 FACTS_DAYS = 7
 FACTS_BYTES = 64 * 1024 * 1024
 DAY_SECONDS = 86400
+WILDCARD = re.compile(r"[*?\[\]]")
 WALKERS = tuple(Path(str(name)) for name in (__file__, scope.__file__, stats_cache.__file__))
 
 
@@ -74,11 +76,21 @@ def decoded(text: str) -> Facts | None:
 
 def alike(scan: Scan, names: Iterable[str], resources: dict[str, set[str]]) -> Scan:
     """Return the one scan that stands for all that find the same files of this tree as the scan of a source file that
-    imports names: only the folders the tree has, whether it lists modules and else its pattern decide what it finds."""
+    imports names: only the folders the tree has, whether it lists modules and its pattern decide what it finds."""
     folders = {*scan.folders, *(name.replace(".", "/") + "/" for name in (names if scan.packaged else ()))}
-    listing = scan.kind in ("iter_modules", "walk_packages")
-    held = tuple(sorted(folder for folder in folders if folder in resources))
-    return Scan("iter_modules" if listing else "glob", held, False, None if listing else scan.pattern)
+    kind = "iter_modules" if scan.kind in ("iter_modules", "walk_packages") else "glob"
+    return Scan(kind, tuple(sorted(folder for folder in folders if folder in resources)), False, scan.pattern)
+
+
+def found_by(scan: Scan, resources: dict[str, set[str]], endings: dict[str, set[str]]) -> set[str]:
+    """Return the files of the tree a scan `alike` gave may find. A pattern that may meet any file is tried on those
+    alone that end as it does after its last wildcard: endings holds every file under "" and keeps those of each."""
+    if scan.folders or scan.pattern is None:
+        return stats_cache.matched(scan, frozenset(), resources)
+    ending = WILDCARD.split(scan.pattern)[-1]
+    if ending not in endings:
+        endings[ending] = {path for path in endings[""] if path.endswith(ending)}
+    return stats_cache.matched(scan, frozenset(), {"": endings[ending]})
 
 
 class KeptFacts:
@@ -185,12 +197,16 @@ class KeptInputs(StatsInputs):
         kept = KeptFacts(file)
         every = set(self.modules.values())
         matches: Matches = {}
+        endings = {"": set[str]().union(*self.resources.values())}
         for path in sorted(every - self.records[False].keys()):
             fingerprint, facts = kept.of(self.root, path, content[path])
             found = named_files(facts, self.modules, self.resources)
             unresolved: list[ast.AST] = [ast.Pass()] if facts.computed else []
             self.records[False][path] = (fingerprint, found | every if facts.computed else found, unresolved)
             scans = {alike(scan, facts.names, self.resources) for scan in facts.scans}
+            for scan in scans:
+                if (scan, frozenset()) not in matches:
+                    matches[scan, frozenset()] = found_by(scan, self.resources, endings)
             self.discovered[path] = scanned(scans, (), self.resources, matches)
         kept.save()
 
