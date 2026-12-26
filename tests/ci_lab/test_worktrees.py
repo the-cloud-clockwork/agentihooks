@@ -41,6 +41,10 @@ def _own_objects(store: Path) -> set[str]:
     return {f"{path.parent.name}{path.name}" for path in (store / "objects").glob("??/*")}
 
 
+def _packs(store: Path) -> set[Path]:
+    return set((store / "objects/pack").glob("*.idx"))
+
+
 def _registered(store: Path) -> list[str]:
     listed = _git(store, "worktree", "list", "--porcelain").splitlines()
     paths = (line.removeprefix("worktree ") for line in listed if line.startswith("worktree "))
@@ -95,10 +99,10 @@ def test_fetch_without_a_node_mirror_keeps_heads_and_takes_only_new_objects(
         repository=remote,
     )
     assert mirror.fetch(base) is True
-    before = set((store / "objects/pack").glob("*.idx"))
+    before = _packs(store)
     head = _commit(origin, "b", "b")
     assert mirror.fetch(head) is True
-    added = set((store / "objects/pack").glob("*.idx")) - before
+    added = _packs(store) - before
     assert len(added) == 1
     packed = _git(store, "verify-pack", "-v", str(added.pop()))
     assert f"{head} commit" in packed
@@ -107,6 +111,17 @@ def test_fetch_without_a_node_mirror_keeps_heads_and_takes_only_new_objects(
     assert mirror.fetch(base) is False
     assert mirror.fetch(head) is False
     assert not (store / "FETCH_HEAD").exists()
+
+
+def test_the_pack_count_skips_a_temporary_index_and_sees_a_second_finished_pack(tmp_path: Path) -> None:
+    folder = tmp_path / "objects/pack"
+    folder.mkdir(parents=True)
+    first, second = folder / "pack-a.idx", folder / "pack-b.idx"
+    first.touch()
+    (folder / ".tmp-2519-pack-b.idx").touch()
+    assert _packs(tmp_path) == {first}
+    second.touch()
+    assert _packs(tmp_path) == {first, second}
 
 
 @pytest.mark.feature("lab-store-incremental-fetch")
