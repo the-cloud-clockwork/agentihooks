@@ -174,7 +174,7 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
 
         runtime.retire(replace(agent, pane_id=placed.pane_id))
         current = seat_spawn.admitted_record(store, slug, agent)
-        if not seat_spawn.may_live(store, slug, runtime, current, exc, True, lease.now_ms(store)):
+        if not seat_spawn.may_live(store, slug, runtime, current, exc, False, lease.now_ms(store)):
             store.seats.record_exit(agent.name, seat, "its resumed record was refused")
             store.drop_agent(slug, agent.name)
         raise
