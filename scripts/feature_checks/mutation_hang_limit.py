@@ -54,15 +54,16 @@ def _ended_at(test: str, *readings: float) -> float | None:
         spent[0] = read.pop(0)
         return spent[0]
 
-    def end(_pid: int, sent: int) -> None:
+    def end(_handle: int, sent: int) -> None:
         ended.append((sent, spent[0]))
 
     found.used_seconds = used
     found.time = SimpleNamespace(sleep=_nothing)
-    found.os = SimpleNamespace(times=lambda: (0.0,) * 5, kill=end)
+    found.os = SimpleNamespace(times=lambda: (0.0,) * 5, close=_nothing)
+    found.signal = SimpleNamespace(SIGXCPU=signal.SIGXCPU, pidfd_send_signal=end)
     watch = found.SpinWatch(_engine())
     watch.note(test)
-    watch.end_when_spinning(1, watch.page)
+    watch.end_when_spinning(1, 2, watch.page)
     return ended[0][1] if [sent for sent, _ in ended] == [signal.SIGXCPU] else None
 
 

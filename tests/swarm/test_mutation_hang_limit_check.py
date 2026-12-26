@@ -24,7 +24,7 @@ print(mutation_hang_limit.held())
 pytestmark = pytest.mark.unit
 
 
-def _never_ends(self: object, pid: int, page: object) -> None:
+def _never_ends(self: object, pid: int, handle: int, page: object) -> None:
     return None
 
 
