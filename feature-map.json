@@ -10275,12 +10275,13 @@
       "id": "controller-pass-end-line",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-pass-end-log",
-      "behaviour": "Every controller pass that ends, whether it completed, ended on an unreachable ledger or ended on a Redis error inside the grace window, writes exactly one JSON line to standard output with event controller_pass_end, the pass number counted from one and its outcome ok, ledger_unreachable or redis_grace, so a start check can wait on pass end lines instead of fixed cadence sleeps.",
+      "behaviour": "Every controller pass that ends, whether it completed, ended on an unreachable ledger or ended on a Redis error inside the grace window, writes exactly one JSON line to standard output with event controller_pass_end, the pass number counted from one and its outcome ok, ledger_unreachable, ledger_storage or redis_grace, a failed one also with the step and the call that ended it, so a start check can wait on pass end lines instead of fixed cadence sleeps.",
       "seam": "scripts.swarm.controller._passes run loop standard output",
       "tests": [
         "tests/swarm/test_controller_pass_end.py::test_each_pass_writes_one_end_line_naming_its_number_and_outcome",
         "tests/swarm/test_controller_pass_end.py::test_a_single_pass_writes_its_end_line_before_returning",
         "tests/swarm/test_controller_pass_end.py::test_a_single_failed_pass_names_its_failure_in_the_end_line",
+        "tests/swarm/test_controller_pass_end.py::test_a_failed_pass_names_the_step_and_the_call_that_ended_it_and_a_good_one_names_neither",
         "tests/swarm/test_controller_pass_end.py::test_the_end_line_is_flushed_so_a_piped_log_reader_sees_it_at_once"
       ]
     },
@@ -12234,7 +12235,7 @@
       "id": "swarm-tick-pass-errors",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-pass-error-store",
-      "behaviour": "A tick pass that ends with an error, raised out of the pass or held by a step and ended as a failed pass, never a stop, keeps its pass id, end time and error text cut to a bound in the swarm store, newest first within a bounded count, off the pass row; the tick report reads them back from a fresh connection after a controller restart. A pass that Redis refuses writes none, since the store is down.",
+      "behaviour": "A tick pass that ends with an error, raised out of the pass or held by a step and ended as a failed pass, never a stop, keeps its pass id, end time and error text cut to a bound in the swarm store, newest first within a bounded count, off the pass row; the tick report reads them back from a fresh connection after a controller restart. A pass ended by a store that does not answer keeps one too when the store takes the write again as the pass ends.",
       "seam": "scripts.swarm.timing.pass_record and timing.failed, set by scripts.tick.steps.host.failed_pass, writing scripts.swarm.timing.pass_error, read back through scripts.swarm.tick_report.read and swarm tick-report",
       "tests": [
         "tests/swarm/test_tick_records.py::test_a_pass_error_is_read_back_from_the_store_after_a_controller_restart",
