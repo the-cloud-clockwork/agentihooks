@@ -1,0 +1,22 @@
+{
+  "id": "intent-verdict-reaches-hives",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-intent-verdict-reaches-hives",
+  "behaviour": "The tick puts the judged intent verdict of each pull request of a held task, with its url and head, on the shared progress mark of the holder, and the beat of the hive that runs the holder copies it to that machine. When a merge, done or ready passes the records of the machine but the copy holds a fail for the same task, pull request and head, the intent gate writes one observe row with what it would refuse and lets the call through. A split pull request with no record on the machine is judged by the copy. An older verdict never replaces a newer one, and a copy not renewed for three minutes counts for nothing.",
+  "seam": "scripts.gates.intent_carry publish, keep and copied, scripts.gates.intent IntentGate, scripts.tick.steps.host intent check, scripts.hive.orders Consumer.sync_workspaces",
+  "tests": [
+    "tests/gates/test_intent_hives.py::test_the_hive_records_the_call_a_fail_of_the_tick_would_refuse_and_lets_it_through",
+    "tests/gates/test_intent_hives.py::test_an_enforcing_swarm_records_on_a_hive_too",
+    "tests/gates/test_intent_hives.py::test_a_fail_belongs_to_its_head_its_pull_request_and_its_task",
+    "tests/gates/test_intent_hives.py::test_the_hive_follows_the_tick_from_a_fail_to_a_pass",
+    "tests/gates/test_intent_hives.py::test_a_fail_the_tick_no_longer_refuses_on_is_not_recorded",
+    "tests/gates/test_intent_hives.py::test_a_late_pass_of_an_older_tick_never_replaces_the_newer_verdict",
+    "tests/gates/test_intent_hives.py::test_a_late_beat_never_replaces_the_newer_copy",
+    "tests/gates/test_intent_hives.py::test_a_copy_no_beat_renews_records_nothing",
+    "tests/gates/test_intent_hives.py::test_the_next_agent_of_the_task_gets_the_verdict_of_the_one_before",
+    "tests/gates/test_intent_hives.py::test_an_unchanged_verdict_is_written_to_the_store_once",
+    "tests/gates/test_intent_hives.py::test_a_call_that_merges_nothing_never_asks_github",
+    "tests/gates/test_intent_hives.py::test_the_machine_of_the_tick_refuses_on_its_own_record_and_writes_no_second_row",
+    "tests/gates/test_intent_hives.py::test_a_split_pull_request_on_a_hive_is_judged_by_the_verdict_of_the_tick"
+  ]
+}
