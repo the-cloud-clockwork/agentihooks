@@ -75,6 +75,47 @@ def test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stay
 
 
 @pytest.mark.feature("landed-branch-leaves-github")
+def test_a_branch_that_differs_from_dev_in_whitespace_alone_stays(hub: Repo) -> None:
+    tree = hub.worktree("indented")
+    (tree / "code.py").write_text("if a:\n    b()\n    c()\n")
+    git(tree, "add", "code.py")
+    git(tree, "commit", "-q", "-m", "inside")
+    git(tree, "push", "-q", "-u", "origin", "indented")
+    (hub.primary / "code.py").write_text("if a:\n    b()\nc()\n")
+    git(hub.primary, "add", "code.py")
+    git(hub.primary, "commit", "-q", "-m", "outside")
+    git(hub.primary, "push", "-q", "origin", "dev")
+    assert landed.drop(hub.primary, ["indented"], act=True) == {"indented": "kept: it holds work that is not on dev"}
+    assert "indented" in heads(hub)
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_a_branch_that_cannot_be_judged_stays_and_hides_no_removal(hub: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("first", "second"):
+        land(hub, published(hub, name))
+    broken, judged = git(hub.origin, "rev-parse", "second"), landed.judge
+
+    def judge(primary: Path, dev: str, tip: str) -> str:
+        if tip == broken:
+            raise subprocess.TimeoutExpired("git log", 1)
+        return judged(primary, dev, tip)
+
+    monkeypatch.setattr(landed, "judge", judge)
+    said = landed.drop(hub.primary, ["first", "second"], act=True)
+    assert said["first"] == landed.REMOVED
+    assert said["second"].startswith("kept: ")
+    assert heads(hub) == {"dev", "second"}
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_a_worktree_whose_branch_cannot_be_read_holds_every_branch(hub: Repo) -> None:
+    tree = hub.worktree("unread")
+    Path(git(tree, "rev-parse", "--absolute-git-dir"), "HEAD").write_text("broken\n")
+    with pytest.raises(landed.Unread):
+        landed.unshared(hub.primary, ["done"])
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_branch_with_a_merge_commit_stays(hub: Repo) -> None:
     tree = published(hub, "joined")
     commit(hub.primary, "side")
