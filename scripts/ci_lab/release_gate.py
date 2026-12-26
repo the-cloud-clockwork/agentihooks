@@ -26,8 +26,10 @@ def _group(name: str) -> str:
 
 def needs(workflows: Mapping[str, Any]) -> dict[str, bool]:
     """Return every job of the Tests workflow but the one that sums up the gate, with whether that one needs it."""
-    jobs: Mapping[str, Any] = (workflows.get(WORKFLOW.name) or {}).get("jobs") or {}
-    needed: Sequence[str] = (jobs.get(GATE_JOB) or {}).get("needs") or ()
+    tests: Mapping[str, Any] = workflows.get(WORKFLOW.name, {})
+    jobs: Mapping[str, Any] = tests.get("jobs") or {}
+    gate: Mapping[str, Any] = jobs.get(GATE_JOB) or {}
+    needed: Sequence[str] = gate.get("needs") or ()
     held = {needed} if isinstance(needed, str) else set(needed)
     return {job: job in held for job in jobs if job != GATE_JOB}
 
