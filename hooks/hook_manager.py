@@ -1262,11 +1262,13 @@ def _operator_mode(payload: dict, typed: bool) -> None:
         return
     try:
         from hooks.common import inject_context
-        from hooks.context.operator_mode import notice
+        from hooks.context.operator_mode import automated_told, notice
+        from hooks.targets import emitter
 
         text = notice(payload, typed)
         if text:
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
+            emitter.when_last_sent(partial(automated_told, payload.get("session_id", ""), text))
     except Exception as e:
         log("operator mode failed", {"error": str(e)})
 
