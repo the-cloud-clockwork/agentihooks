@@ -428,9 +428,11 @@ def test_only_the_explain_job_carries_the_changelog_model_key_and_takes_its_sist
 
 @pytest.mark.feature("proofs-tests-job-runs-on-the-light-pool")
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
-    jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
+    proofs = workflows()["proofs.yml"]["jobs"]
+    jobs = [proofs[job] for job in ("tests-plan", "tests")]
     assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, BATCH, LIGHT]
+    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, LIGHT]
+    assert proofs["tests-leg"]["runs-on"] == pool(BATCH)
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")
@@ -439,13 +441,13 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     jobs = proofs["jobs"]
     assert "tests-docker" in proofs[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
     assert jobs["tests-docker"]["if"] == "inputs.proof == 'tests-docker'"
-    docker, leg = context(jobs["tests-docker"]), context(jobs["tests-leg"])
-    assert (jobs["tests-docker"]["uses"], jobs["tests-docker"]["with"]["pool"]) == (EXECUTOR_CALL, "standard")
-    assert docker == leg
-    held = {job: jobs[job]["with"]["command"] for job in ("tests-docker", "tests-leg")}
-    assert held["tests-docker"] == held["tests-leg"].replace("matrix.paths || inputs.tests", "inputs.tests").replace(
-        "${{ toJSON(matrix.leg) }}", "null"
-    )
+    docker, leg = jobs["tests-docker"], jobs["tests-leg"]
+    assert (docker["uses"], docker["with"]["pool"]) == (EXECUTOR_CALL, "standard")
+    assert leg["steps"][-1]["uses"] == f"./.github/jobs/{context(docker)['job']}"
+    assert leg["timeout-minutes"] == context(docker)["minutes"]
+    held = leg["steps"][-1]["with"]["context"]
+    asked = held.replace("matrix.paths || inputs.tests", "inputs.tests").replace("${{ toJSON(matrix.leg) }}", "null")
+    assert docker["with"]["command"] == asked.replace("{", '{"job": "proofs/focused-tests", "minutes": 15, ', 1)
 
 
 def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
