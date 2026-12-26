@@ -167,6 +167,10 @@ only a new sign in moves, then the end of the access, which each renewal moves.
 The holder epoch of a claim is kept in the record for the provenance file and
 orders nothing: a newer login of any machine is published, and an older login
 never replaces a newer one, in the record or in a slot folder, forced or not.
+The record is compared and written in one check-and-set step, so a login another
+machine published in between is not replaced either. A login saved without its
+sign in end date is ordered by the end of its access alone. Taking the stored
+login keeps every other entry of the login file.
 
 The record names its `renewer`, the machine that published the login. That
 machine holds the login whole. Every other machine holds it without the renewal
@@ -196,7 +200,20 @@ Exit 1 with the way `not published` means the record could not be written, and
 with `another account, left alone` that the slot here and its record hold logins
 of two accounts: neither replaces the other, and only a sign in with
 `agentihooks claude login --master --slot N` puts another account into a record.
-Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1.
+Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
+a record that could not be read ends it with `record not read`, exit 1, and no
+change. `--read` needs `--sync`, `--sync` needs `--master`, and a slot outside
+1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` exits 2.
+
+```bash
+python -m scripts.feature_checks.master_login_one_store
+```
+
+The live check reads every slot that holds a login file on the machine against
+its record and prints one line a slot, digests and times only. It exits 1 when a
+slot holds the renewal key though the record names another renewer, holds a
+login file without an access key while the record holds a login, or holds a
+login whose access ended while the record holds a newer one.
 Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
 login file on the machine is left alone; a launch restores it from the record.
 
