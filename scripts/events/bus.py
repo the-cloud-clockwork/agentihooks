@@ -141,8 +141,6 @@ class Bus(Protocol):
 
 @runtime_checkable
 class OpensSwarms(Protocol):
-    """A bus that opens the view of every swarm at once, which costs calls to a server."""
-
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Opens every swarm's view within ``within_s`` seconds and returns why each that stayed closed did."""
         ...

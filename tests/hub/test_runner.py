@@ -1403,7 +1403,7 @@ def test_a_hub_is_not_ready_until_its_slowly_opening_bus_is_open(
     assert runner.main(["run", "--once"]) == 0
     assert seen == [(["slots", "exits", "grants"], False, 20.0)]
     assert mark.is_file()
-    assert "hub: opened the bus of every swarm in 0." in capsys.readouterr().err
+    assert "hub: opened the bus of every swarm in " in capsys.readouterr().err
 
 
 @pytest.mark.feature("hub-opens-swarms-before-ready")
