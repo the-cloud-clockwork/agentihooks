@@ -9,6 +9,7 @@ import pytest
 from hooks.connectors.contract import Block, Event
 from hooks.context.brain_adapter import BrainEntry
 from hooks.context.broadcast import list_broadcasts
+from scripts import brain_cli
 from scripts import install as cli
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
@@ -31,7 +32,7 @@ ADAPTER_LINES = [
     "  hash:       (none)",
     "  refresh:    every None turns",
 ]
-PUBLISHED = f"{cli._GREEN}[OK]{cli._RESET} Brain content refreshed and published."
+PUBLISHED = f"{brain_cli.OK} Brain content refreshed and published."
 UNCHANGED = "No changes (content unchanged or source empty)."
 
 
