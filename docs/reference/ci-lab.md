@@ -4850,7 +4850,8 @@ A walk over other content parses only the files that changed. The runner keeps w
 `modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
 What those facts mean in a tree is worked out on every walk. A line that cannot be read is made again. The file keeps to
 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
-(`module_walk.FACTS_DAYS`).
+(`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
+8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
 
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
 25 December 2026, against 8 seconds an average test file takes to trace.
