@@ -28,6 +28,7 @@ MOVE_ATTEMPTS = 3
 SETTLED_EXITS = "exits-settled"
 REOPENED_EXITS = "exits-reopened"
 REOPENED_LIFE_S = 86_400
+OWED_NOTICES = "owed-notices"
 # The swarm Redis over TLS closes connections mid pipeline on reads of a thousand item rows or more.
 ROW_BATCH = 500
 RAMP_ROWS = 50
@@ -514,6 +515,17 @@ class InboxStore:
         """Agents mail opened at since a sweep last took them."""
         return set(self.redis.smembers(self.key(REOPENED_EXITS)))
 
+    def sweep_notes(self) -> tuple[set[str], dict[str, str]]:
+        """``reopened_exits`` and the notices still owed, by the withdrawn item each is about, read together."""
+        with self.redis.pipeline(transaction=False) as pipe:
+            pipe.smembers(self.key(REOPENED_EXITS))
+            pipe.hgetall(self.key(OWED_NOTICES))
+            reopened, owed = pipe.execute()
+        return set(reopened), owed
+
+    def strike_owed(self, item_id: str) -> None:
+        self.redis.hdel(self.key(OWED_NOTICES), item_id)
+
     def take_reopened(self, names: list[str]) -> None:
         self.redis.srem(self.key(REOPENED_EXITS), *names)
 
@@ -934,9 +946,17 @@ class InboxStore:
             world.settle(item_id, closer, kind, detail)
 
     def withdraw(
-        self, item_id: str, by: str, reason: str, expected_address: str = "", expected_receiver: str | None = ""
+        self,
+        item_id: str,
+        by: str,
+        reason: str,
+        expected_address: str = "",
+        expected_receiver: str | None = "",
+        *,
+        owed: str = "",
     ) -> Item | None:
-        return self.redirect(item_id, by, "", reason, expected_address, expected_receiver)
+        """owed is the text of the notice its sender is told, recorded with the withdrawal until it is sent."""
+        return self.redirect(item_id, by, "", reason, expected_address, expected_receiver, owed=owed)
 
     def redirect(
         self,
@@ -945,20 +965,29 @@ class InboxStore:
         address: str,
         reason: str,
         expected_address: str = "",
-        expected_receiver: str = "",
+        expected_receiver: str | None = "",
+        *,
+        owed: str = "",
     ) -> Item | None:
         """Return an open item to pending at another address; a swarm step, so no actor check."""
         from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
-                return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver)
+                return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver, owed)
             except Changed:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_redirect(
-        self, item_id: str, by: str, address: str, reason: str, expected_address: str, expected_receiver: str | None
+        self,
+        item_id: str,
+        by: str,
+        address: str,
+        reason: str,
+        expected_address: str,
+        expected_receiver: str | None,
+        owed: str,
     ) -> Item | None:
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
@@ -974,9 +1003,11 @@ class InboxStore:
                 entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
                 if last_taker(entries) != expected_receiver:
                     return None
-            return self._redirect_open(pipe, item, by, address, reason)
+            return self._redirect_open(pipe, item, by, address, reason, owed=owed)
 
-    def _redirect_open(self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "") -> Item:
+    def _redirect_open(
+        self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "", *, owed: str = ""
+    ) -> Item:
         dest = self.home_store(address)
         key = self.key("item", item.id)
         last = self.last_pending(pipe, item)
@@ -1005,6 +1036,8 @@ class InboxStore:
             pipe.srem(self.key("waiting"), item.address)
         if address:
             self.stage_pending(pipe, item, address)
+        if owed:
+            pipe.hset(self.key(OWED_NOTICES), item.id, owed)
         pipe.rpush(self.key("history", item.id), transition)
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
