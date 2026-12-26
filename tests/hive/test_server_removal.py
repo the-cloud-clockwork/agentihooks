@@ -117,6 +117,11 @@ def _split(reading: Reading) -> None:
     _meta(reading, "swarm-nats-1")["leader"] = "swarm-nats-1"
 
 
+def _leads(reading: Reading) -> None:
+    for name in KEPT:
+        _meta(reading, name)["leader"] = GONE
+
+
 def _behind(reading: Reading) -> None:
     _meta(reading)["replicas"][0]["current"] = False
 
@@ -203,6 +208,7 @@ def _backup_by_login(reading: Reading) -> None:
         (_no_member, [f"{GONE} is no member of the group", f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_another_size, [f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_split, ["the running servers do not name one of them as the group's leader"]),
+        (_leads, [f"{GONE} leads the group"]),
         (_behind, ["swarm-nats-1 is not current in the group"]),
         (_down, ["swarm-nats-1 is not current in the group"]),
         (_copy_there, [f"the stream KV_names names {GONE}", "the stream KV_names has a copy that is not level"]),
