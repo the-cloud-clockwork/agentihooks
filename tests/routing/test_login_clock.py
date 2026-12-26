@@ -33,6 +33,8 @@ def held(monkeypatch: pytest.MonkeyPatch) -> set[str]:
     accounts = {f"n{number}atexample_com" for number in login.numbers()}
     monkeypatch.setattr(login_clock.time, "time", lambda: NOW)
     monkeypatch.setattr(master_login_browser, "held", lambda account, environ: account in accounts)
+    monkeypatch.setattr(master_login_browser, "fill", lambda accounts, environ: None)
+    monkeypatch.setattr(master_login_browser, "missing", lambda account, environ: [])
     monkeypatch.setattr(operator_env, "fill", fill)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     return accounts
