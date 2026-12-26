@@ -1,4 +1,4 @@
 ### Changed
 
-- The clock of the stored claude ai logins holds back a slot whose login running sessions read, until one renewal by sign in has succeeded or the login ends within four days. It says so once in `login-check.log`, with the latest time it starts. A refused login still starts at once.
+- The clock of the stored claude ai logins holds back a slot whose login running sessions read. It starts such a slot only from 02:00 to 04:59 UTC, once one renewal by sign in has succeeded or the login ends within four and a half days, and at any hour from three and a half days before the end. It never starts one within five minutes after the operator typed in any session of the machine. It says so once in `login-check.log`, with the time it starts. A login whose renewal was refused or whose file was emptied still starts at once; one that only failed its check waits while sessions read it.
 - `agentihooks claude login --list` and the login table of the Hives panel say in use for a slot that sessions read, with their number, and until when its renewal waits. The list called such a slot free when no master held it.

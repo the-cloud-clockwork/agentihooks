@@ -9,16 +9,20 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
-from math import ceil
+from itertools import count
 from pathlib import Path
 from typing import cast
 
 from scripts import master_claude_login as login
 from scripts import master_login_browser, openbao_kv, operator_env
 from scripts import master_login_renewal as renewal
+from scripts.swarm import typed_time
 
 RENEW_MS = 7 * 24 * 3600 * 1000
-LAST_MS = 4 * 24 * 3600 * 1000
+IN_USE_MS = 9 * 12 * 3600 * 1000
+ANY_HOUR_MS = 7 * 12 * 3600 * 1000
+QUIET_HOURS = range(2, 5)
+TYPING_MS = 300_000
 GAP_S = 6 * 3600
 MINUTE = 21
 WAITS = "login-waits.json"
@@ -27,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[2]
 UNCHANGED = "[agenti] master login slot {number} is unchanged: {reason}"
 LACKS = "[agenti] {at} master login slot {number} is due and its browser cannot start here, missing: {lacks}"
 HELD = (
-    "[agenti] {at} master login slot {number} is due, but sessions on this machine read it: its renewal waits until one "
-    "sign in has succeeded, and until {until} at the latest"
+    "[agenti] {at} master login slot {number} is due, but sessions on this machine read it: its renewal waits until "
+    "{until} at the latest, an hour more each time the operator has just typed"
 )
 
 
@@ -44,19 +48,27 @@ def _ripe(now: float) -> list[int]:
     return [number for *_, number in sorted(waiting)]
 
 
+def _open(ends: int, at: float, proven: bool) -> bool:
+    """Whether the hour ``at`` may renew a login in use that ends at ``ends``: a quiet hour once a sign in has succeeded
+    or the end is near, and any hour close to the end."""
+    left = ends - at * 1000
+    return left <= ANY_HOUR_MS or (proven or left <= IN_USE_MS) and time.gmtime(at).tm_hour in QUIET_HOURS
+
+
 def held_back(now: float) -> dict[int, float]:
-    """The slots whose renewal waits at ``now`` because sessions here read their login, with the check that starts it at
-    the latest. Nobody knows yet whether a new sign in ends the login of running sessions, so they wait until one sign in
-    has succeeded or the login ends within four days. A refused login has nothing left to lose and never waits."""
-    if renewal.proven():
-        return {}
+    """The slots whose renewal waits at ``now`` because sessions here read their login, with the check that starts it.
+    Nobody knows yet whether a new sign in ends the login of running sessions, so it also never starts while the operator
+    just typed. A dead login has nothing left to lose and never waits; one that only failed a check may still live."""
+    proven, typed = renewal.proven(), typed_time.last_any()
+    typing = typed is not None and now * 1000 - typed < TYPING_MS
     found: dict[int, float] = {}
     for number in _ripe(now):
         ends = login.refresh_expires(number)
-        if ends is None or ends - now * 1000 <= LAST_MS or login.refused(number) or not login.in_use(number):
+        if ends is None or login.dead(number) or (_open(ends, now, proven) and not typing):
             continue
-        minute = MINUTE * 60
-        found[number] = ceil(((ends - LAST_MS) / 1000 - minute) / 3600) * 3600 + minute
+        if login.in_use(number):
+            following = now + 3600 - (now - MINUTE * 60) % 3600
+            found[number] = next(at for at in count(following, 3600) if _open(ends, at, proven))
     return found
 
 

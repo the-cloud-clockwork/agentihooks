@@ -191,13 +191,25 @@ def test_a_slot_in_use_is_left_to_the_next_hour_while_the_operator_typed_within_
 
 
 @pytest.mark.feature("master-login-clock-waits-in-use")
-@pytest.mark.parametrize("refuse", [_failed_its_check, _renewal_refused, _emptied])
+@pytest.mark.parametrize("refuse", [_renewal_refused, _emptied])
 def test_a_refused_login_is_due_at_once_also_while_sessions_read_it(
     monkeypatch: pytest.MonkeyPatch, refuse: Callable[[], None]
 ) -> None:
     _stored(3, 20)
     _read_by_sessions(monkeypatch, 3)
     refuse()
+    assert login_clock.due(NOW) == [3]
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_a_login_in_use_that_only_failed_a_check_waits_like_any_other_and_starts_once_it_is_free(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stored(3, 6)
+    _read_by_sessions(monkeypatch, 3)
+    login.mark_failed(3)
+    assert login_clock.due(NOW) == []
+    _read_by_sessions(monkeypatch)
     assert login_clock.due(NOW) == [3]
 
 
