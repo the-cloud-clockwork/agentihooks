@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from typing import Any, TypeVar
@@ -15,6 +16,7 @@ from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home
 from scripts.profiles import sidecar
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
+logger = logging.getLogger(__name__)
 SECONDS = 15.0
 INSTRUCTIONS_LIMIT = 2_000
 Greeting = TypeVar("Greeting", mt.InitializeResult, mt.DiscoverResult)
@@ -32,8 +34,15 @@ async def refresh(mcp: FastMCP[Any]) -> bool:
 
 async def _watch(mcp: FastMCP[Any]) -> None:
     while True:
-        await scheduled_wait(SECONDS)
-        await refresh(mcp)
+        try:
+            await scheduled_wait(SECONDS)
+        except Exception:
+            logger.exception("the wait of the content watcher failed")
+            await asyncio.sleep(SECONDS)
+        try:
+            await refresh(mcp)
+        except Exception:
+            logger.exception("the reload of the changed content failed")
 
 
 @asynccontextmanager
