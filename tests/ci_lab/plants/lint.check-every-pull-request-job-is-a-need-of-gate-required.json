@@ -9,8 +9,8 @@
     },
     {
       "path": ".github/runner-classes.json",
-      "before": "  \"test.yml/mutation-stats-seed\": \"light\",\n  \"test.yml/promotion-ready\": \"light\",\n",
-      "after": "  \"test.yml/mutation-stats-seed\": \"light\",\n  \"test.yml/plant-outside-gate\": \"hosted\",\n  \"test.yml/promotion-ready\": \"light\",\n"
+      "before": "  \"test.yml/mutation-start\": \"light\",\n  \"test.yml/promotion-ready\": \"light\",\n",
+      "after": "  \"test.yml/mutation-start\": \"light\",\n  \"test.yml/plant-outside-gate\": \"hosted\",\n  \"test.yml/promotion-ready\": \"light\",\n"
     },
     {
       "path": ".github/hosted-reasons.json",

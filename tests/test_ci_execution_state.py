@@ -52,20 +52,6 @@ PRODUCERS = {
     "test.yml/sonar": ("analysis",),
     "test.yml/sonar-after-unit": ("analysis",),
     "test.yml/queue-fail-fast": ("failed",),
-    "test.yml/mutation-plan": (
-        "shards",
-        "stats_parts",
-        "bases",
-        "browser",
-        "forwarded",
-        "selection",
-        "durations",
-        "collected",
-        "probe",
-        "probe_shards",
-    ),
-    "test.yml/mutation-refine": ("shards", "probe", "probe_shards"),
-    "test.yml/mutation-replan": ("shards",),
     "writer-lock.yml/inputs": ("hit", "key", "hive_join", "tick", "events", "features", "lab_sandbox"),
 }
 
