@@ -642,11 +642,11 @@ def plan(
     run: str,
     readers: Callable[[], set[str]] = set,
 ) -> dict[str, Any]:
-    """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which is
-    asked only while a test is left."""
+    """Return the tests a run may leave out: neither invalidated by the change nor among those readers names, which
+    takes longer than the last tests: under one percent left, they all run and it is not asked."""
     hit, cause = invalidated(manifest, changed)
-    if len(hit) < len(manifest["tests"]):
-        hit |= readers()
+    recorded = len(manifest["tests"])
+    hit |= set(manifest["tests"]) if (recorded - len(hit)) * 100 < recorded else readers()
     reused = sorted({node(test) for test in manifest["tests"] if test not in hit})
     return {"run": run, "commit": manifest["commit"], "global": cause, "invalidated": len(hit), "tests": reused}
 
