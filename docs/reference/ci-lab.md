@@ -2699,6 +2699,11 @@ printing of the actions. Inside `test_units`, and inside
 keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
+`settled` asks for each live grade whether it has anything to advance (`Queue.stand`). The pass reads the pending order
+once, under `order`, after it admitted units, and each grade with open units reads the leased jobs: a unit in either
+stands where the grade left it, and one in neither finished, was lost or is gone, so its grade is read and advanced. No
+unit's record is read for a grade that stays as it is.
+
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
 on the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
 waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes

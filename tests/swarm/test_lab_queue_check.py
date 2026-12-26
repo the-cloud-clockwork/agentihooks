@@ -1,13 +1,19 @@
 """The registered checks of the kept lab queue and of the load figures made from it fail once the lab reads the whole
 queue again or trusts a lost connection."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping, Sequence
 from unittest.mock import patch
 
 import pytest
 
 from scripts.ci_lab import merged_retirement, queue, ref_listing, retired_checks, scheduler
-from scripts.feature_checks import lab_newer_push, lab_retired_checks, lab_shared_listing, lab_start_branches
+from scripts.feature_checks import (
+    lab_newer_push,
+    lab_quiet_grades,
+    lab_retired_checks,
+    lab_shared_listing,
+    lab_start_branches,
+)
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -105,3 +111,19 @@ def test_the_listing_check_fails_once_each_head_lists_for_itself_or_a_later_step
         kept.clear()
         with patch.object(ref_listing, "once", wrong):
             assert not check()
+
+
+def _every_state(jobs: queue.Queue, waiting: Sequence[str], started: Sequence[str], pending: Container[str]) -> bool:
+    states = jobs.states([*waiting, *started])
+    return set(states[: len(waiting)]) <= {"pending"} and set(states[len(waiting) :]) <= {"pending", "leased"}
+
+
+@pytest.mark.feature("lab-quiet-pass-reads-no-unit-record-check")
+def test_the_quiet_grade_check_fails_once_each_unit_s_record_is_read_or_a_finished_unit_moves_nothing() -> None:
+    check = lab_quiet_grades.unread
+    assert fresh_proof.CHECKS["lab-quiet-pass-reads-no-unit-record"] is check
+    assert check()
+    with patch.object(queue.Queue, "stand", _every_state):
+        assert not check()
+    with patch.object(queue.Queue, "stand", return_value=True):
+        assert not check()

@@ -2,7 +2,7 @@
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from itertools import batched
@@ -361,6 +361,17 @@ class Queue:
         for job in jobs:
             pipe.hget(_job(job), "state")
         return pipe.execute()
+
+    def stand(self, waiting: Sequence[str], started: Sequence[str], pending: Container[str]) -> bool:
+        """Whether every waiting job is still pending and every started one pending or leased, told from the pending
+        jobs its caller read before and the leased ones read now. A job's place in either changes in the same step as
+        its state, so a job in neither finished, was lost or is gone, or moved since pending was read."""
+        if not waiting and not started:
+            return True
+        leased = set(self.leased())
+        return all(job in pending and job not in leased for job in waiting) and all(
+            job in leased or job in pending for job in started
+        )
 
     def held(self, jobs: Mapping[str, str]) -> dict[str, str]:
         """Return the entries whose job still has a record, whatever its state, all read at once."""
