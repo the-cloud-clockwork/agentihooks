@@ -1,0 +1,29 @@
+{
+  "id": "swarm-lane-property",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-field",
+  "behaviour": "A task and a phase of a swarm ledger carry swarm_lane, a whole number 1, 2 or 3, and no value means lane 1. Only the operator or a master sets it, and each set is stamped and recorded as a swarm lane set event; any other author is refused and told to propose a follow up. A task reads its own value, else that of the task it reviews, else its phase's, else 1.",
+  "seam": "scripts.swarm_ledger.ledger_swarm_lane check, apply and effective; the task and phase writes of the ledger, its operation schemas and its command line",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_task_with_no_value_reads_lane_1",
+    "tests/swarm_ledger/test_swarm_lane.py::test_the_operator_and_a_master_set_a_lane",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_set_leaves_the_role_lane_alone_and_a_repeat_records_nothing",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_set_on_an_unknown_item_is_rejected",
+    "tests/swarm_ledger/test_swarm_lane.py::test_any_other_author_is_refused_on_every_route",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_planner_adds_a_task_without_a_lane_and_is_refused_one_with_it",
+    "tests/swarm_ledger/test_swarm_lane.py::test_only_1_2_and_3_are_lanes",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_malformed_set_is_refused",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_stored_lane_outside_the_three_is_refused_when_the_ledger_is_read",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_master_sets_the_lane_through_the_task_and_phase_writes",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_phase_value_reaches_its_tasks_and_one_added_later",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_task_value_wins_over_its_phase",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_review_task_reads_the_lane_of_the_task_it_reviews",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_review_task_of_no_swarm_task_reads_lane_1",
+    "tests/swarm_ledger/test_swarm_lane.py::test_only_a_review_task_follows_the_task_its_text_names",
+    "tests/swarm_ledger/test_swarm_lane.py::test_a_follow_up_on_a_lane_2_task_reads_lane_1",
+    "tests/swarm_ledger/test_swarm_lane.py::test_the_operation_schemas_take_the_lane",
+    "tests/swarm_ledger/test_swarm_lane.py::test_the_command_line_adds_and_sets_the_lane",
+    "tests/swarm_ledger/test_swarm_lane.py::test_the_command_line_refuses_another_lane",
+    "tests/swarm_ledger/test_swarm_lane.py::test_task_set_names_the_pair_for_the_add_flag"
+  ]
+}

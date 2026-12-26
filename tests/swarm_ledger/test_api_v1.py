@@ -2536,6 +2536,7 @@ def test_cli_collection_consumers_read_all_pages(
         plan_slice="",
         not_duplicate="",
         covers_job="",
+        swarm_lane=None,
         change=None,
         repairs=None,
         fresh_check=None,
