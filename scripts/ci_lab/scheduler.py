@@ -2685,8 +2685,9 @@ def serve(
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
     action of both; a store or verdict index error ends only its pass, which prints one line naming the pass and the
-    error, and the next pass runs on schedule. A slow pass ends with the line of `pass_times`. Once store errors have failed every pass for grace_s seconds, print one
-    line naming that window and return 1; return 0 when the passes run out."""
+    error, and the next pass runs on schedule. A slow pass also prints the line of `pass_times`, before that error. Once
+    store errors have failed every pass for grace_s seconds, print one line naming that window and return 1; return 0
+    when the passes run out."""
     from scripts.storage.errors import StoreError
 
     outage = redis_grace.Outage(grace_s, clock)
