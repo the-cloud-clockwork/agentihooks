@@ -15,6 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from functools import cache
 from itertools import islice
 from pathlib import Path
@@ -22,7 +23,18 @@ from types import FrameType
 
 import pytest
 
-from tests.dep_child import HELPERS, LISTINGS, RUNNING, TRACE, digesting, entries, extending, started, unfollowed
+from tests.dep_child import (
+    HELPERS,
+    LISTINGS,
+    RUNNING,
+    TRACE,
+    digesting,
+    entries,
+    extending,
+    placed,
+    started,
+    unfollowed,
+)
 from tests.dep_git import untraced
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
@@ -248,8 +260,8 @@ class DepInputs:
             self.escape(self.current[1], kind, frame)
 
     def listed(self, path: object, frame: FrameType | None) -> None:
-        """Record a repository folder whose entries the code reads, by its name and a closing separator, and mark a
-        listing through a descriptor, which names no folder."""
+        """Record a repository folder whose entries the code reads, by its name and a closing separator, one listed
+        through a descriptor by the name the system gives it, and mark a listing that has no name."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if (
@@ -260,6 +272,9 @@ class DepInputs:
             and not self.collecting
         ):
             return
+        if isinstance(path, int):
+            with suppress(OSError):
+                path = placed("", path)
         if isinstance(path, (str, bytes)) or path is None:
             folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
             if self.kept({folder}):

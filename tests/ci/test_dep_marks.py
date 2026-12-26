@@ -168,12 +168,13 @@ def test_a_listed_repository_folder_is_recorded_by_name_without_a_mark(tmp_path:
         "test_lists": [],
         "test_own": [],
         "test_imports": [],
-        "test_descriptor": [("listing", "test_sample.py")],
+        "test_descriptor": [],
         "test_module": [],
     }
     [report] = (root / "inputs").glob("*.jsonl")
     files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
     assert (files["test_lists"], files["test_module"], files["test_own"]) == (["pages/"], ["./"], [])
+    assert files["test_descriptor"] == ["pages/"]
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")
