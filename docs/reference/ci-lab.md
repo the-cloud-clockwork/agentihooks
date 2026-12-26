@@ -2698,7 +2698,7 @@ pass that a store error ends prints this line too, before the line of the error.
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s on
 the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
 waited); 3700 units, held 3742 fields of 2100000 bytes, changed 12 of 4096 bytes, removed 0, tries 1`. The `read` takes
-the stored grade, `fields` compares it with the new one and `write` stores the difference. A call is one question to the
+the stored grade, from the copy the pass already holds while nobody changed it, `fields` compares it with the new one and `write` stores the difference. A call is one question to the
 record store, which may take many requests. A `changed` count as large as the grade means it was written anew. `tries`
 counts the tries of the write, 1 when no other writer met it, and `ended on` names the error that ended the keep.
 
