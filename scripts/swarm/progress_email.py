@@ -182,6 +182,19 @@ def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
     return None if entry is None else json.loads(entry.value)
 
 
+def answered(store: RedisStore) -> bool:
+    """Whether this session may be told to send: a session outside a swarm, or the agent in the seat that acts as front
+    door or in its slave seat. An agent that holds no seat may not."""
+    from scripts.seat_brief import sources
+    from scripts.swarm_v2 import slave_seats, stand_in
+
+    if (seat := sources.swarm_seat(os.environ)) is None:
+        return True
+    acting = stand_in.acting_seat(store.redis, seat.slug)
+    agent = seat.agent(store)
+    return agent is not None and agent.seat in (acting, slave_seats.slave_seat_address(seat.slug, acting))
+
+
 def main(argv: list[str]) -> int:
     """Run one action on a repository's record or on its copy of the doc; settings, sent and save-doc take their values
     as JSON on standard input. The recipient's address is left out of what read prints unless --address asks for it."""
@@ -197,11 +210,11 @@ def main(argv: list[str]) -> int:
     def act(record: Record) -> tuple[int, str]:
         match args.action:
             case "due":
-                return 0, "yes" if due(record, now) else "no"
+                return 0, "yes" if answered(store) and due(record, now) else "no"
             case "lock":
-                return (0, "locked") if lock(record, by, now) else (1, "refused")
+                return (0, "locked") if answered(store) and lock(record, by, now) else (1, "refused")
             case "renew":
-                return (0, "locked") if renew(record, by, now) else (1, "refused")
+                return (0, "locked") if answered(store) and renew(record, by, now) else (1, "refused")
             case "unlock":
                 unlock(record, by)
                 return 0, "unlocked"

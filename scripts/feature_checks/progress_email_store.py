@@ -30,6 +30,7 @@ def shared() -> bool:
     only the sender that took the send lock renews it, and a recorded send ends the due time on both, the address
     unshown."""
     from scripts.events.bus import StateEntry
+    from scripts.seat_brief import sources
     from scripts.swarm import fresh_checks, progress_email, seat_crons
 
     collect = cast(Any, fresh_checks)._progress_email_collect()
@@ -56,6 +57,7 @@ def shared() -> bool:
         patch.object(Path, "home", homes),
         patch.object(progress_email, "AtomicStateStore", Mock(return_value=states)),
         patch.object(progress_email.swarm_store, "connect", Mock()),
+        patch.object(sources, "swarm_seat", Mock(return_value=None)),
         patch.object(skill, "subprocess", Mock(run=_command)),
     ):
 

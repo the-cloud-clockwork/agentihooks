@@ -1222,6 +1222,12 @@ agentihooks progress-email due agentihooks
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
 
+Called by a swarm agent, `due`, `lock` and `renew` answer only the master seat that
+[acts as front door](../pillars/swarm.md) and its slave seat: `master@<swarm>` and
+`slave@<swarm>` while no stand in is open. Every other agent gets `no` or `refused`, so a
+sender that lost the duties during its work does not send. `sent` still records a mail that
+left as the duties moved.
+
 Only a master holds the Google sign in, so a master saves the copy and the sender, on any
 computer, builds the email from it. See
 [Overdue progress email](../pillars/swarm.md#overdue-progress-email).
