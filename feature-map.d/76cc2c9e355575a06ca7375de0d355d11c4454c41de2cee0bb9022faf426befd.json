@@ -1,0 +1,11 @@
+{
+  "id": "protected-grader-queue-steps-may-leave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3095",
+  "behaviour": "The protected grader accepts the Tests workflow with the 25 steps that only a merge queue runs and also a copy without them, on either side of the comparison. The steps it pins stay refused when they are cut: the reuse job, the duration provenance that starts the select job and the early watcher. An added or dropped gate need and a cut gate step are refused with the same problems whether the merge queue steps are there or not.",
+  "seam": "scripts.gate_protected.grade, scripts.ci_gate_queue.normalize and scripts.ci_branch_lanes.problems over the repository's Tests workflow",
+  "tests": [
+    "tests/test_ci_gate_queue.py::test_the_grader_accepts_the_tests_workflow_with_and_without_its_merge_queue_steps",
+    "tests/test_ci_gate_queue.py::test_every_other_row_is_graded_the_same_without_the_merge_queue_steps"
+  ]
+}
