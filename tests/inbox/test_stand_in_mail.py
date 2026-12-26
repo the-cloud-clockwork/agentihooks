@@ -372,8 +372,8 @@ def test_the_live_check_plays_the_move_and_fails_once_mail_stays_behind(
     def nothing(store: RedisStore, slug: str) -> list[str]:
         return []
 
-    def shared(**_: str) -> str:
-        return "nats"
+    def shared(*_: object, **__: object) -> str:
+        return "bus"
 
     def refused(bucket: str) -> None:
         raise AssertionError(f"the check opened the live store {bucket}")
