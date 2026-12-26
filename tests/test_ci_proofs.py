@@ -89,7 +89,7 @@ def test_the_lab_plants_proof_grades_every_named_plant_in_one_job(tmp_path: Path
     grade = job["steps"][-1]
     assert grade["env"] == {
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
-        "PLANTS": "${{ needs.lab-plants-plan.outputs.plants }}",
+        "PLANTS": "${{ needs.lab-plants-plan.outputs.matrix }}",
         "LAB_BASE": "${{ inputs.base }}",
         "LAB_REPOSITORY": "${{ github.server_url }}/${{ github.repository }}",
     }
@@ -119,7 +119,7 @@ def test_the_lab_plants_plan_checks_the_named_plants_before_any_job_holds_a_toke
     grade = _lab_plants()
     assert (plan["if"], plan["runs-on"]) == (grade["if"], grade["runs-on"])
     assert plan["permissions"] == {"contents": "read"}
-    assert plan["outputs"] == {"plants": "${{ steps.plan.outputs.plants }}"}
+    assert plan["outputs"] == {"matrix": "${{ steps.plan.outputs.matrix }}"}
     check = plan["steps"][-1]
     assert (check["id"], check["env"]) == ("plan", {"PLANTS": "${{ inputs.plants }}"})
     assert check["run"] == "python -m scripts.ci_lab.plant_names"

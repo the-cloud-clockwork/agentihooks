@@ -28,6 +28,6 @@ def refused_by_name() -> bool:
             for asked, planned in PLANNED.items():
                 output.write_text("")
                 accepted = plant_names.main({"PLANTS": asked, "GITHUB_OUTPUT": str(output)}) == 0
-                if not accepted or output.read_text() != f"plants={planned}\n":
+                if not accepted or output.read_text() != f"matrix={planned}\n":
                     return False
     return True

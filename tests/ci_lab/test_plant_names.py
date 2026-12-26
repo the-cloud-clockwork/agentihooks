@@ -35,7 +35,7 @@ def test_the_plan_names_each_requested_plant_once_and_the_two_static_plants_when
     output = tmp_path / "output"
     assert plant_names.main({"PLANTS": requested, "GITHUB_OUTPUT": str(output)}) == 0
     [line] = output.read_text().splitlines()
-    assert line == f"plants={' '.join(planned)}"
+    assert line == f"matrix={' '.join(planned)}"
 
 
 @pytest.mark.feature("lab-plants-proof-job")
@@ -58,7 +58,7 @@ def test_the_plan_accepts_every_plant_of_the_catalogue(tmp_path: Path, monkeypat
     assert len(names) > 2
     output = tmp_path / "output"
     assert plant_names.main({"PLANTS": " ".join(names), "GITHUB_OUTPUT": str(output)}) == 0
-    assert output.read_text() == f"plants={' '.join(names)}\n"
+    assert output.read_text() == f"matrix={' '.join(names)}\n"
 
 
 @pytest.mark.feature("lab-plants-proof-job")
@@ -75,7 +75,7 @@ def test_the_plan_command_runs_with_the_standard_library_alone(tmp_path: Path) -
         timeout=60,
     )
     assert (result.returncode, result.stderr) == (0, "")
-    assert output.read_text() == "plants=lint.lint-check\n"
+    assert output.read_text() == "matrix=lint.lint-check\n"
 
 
 @pytest.mark.feature("lab-plants-proof-job")

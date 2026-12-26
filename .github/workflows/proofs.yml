@@ -94,7 +94,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      plants: ${{ steps.plan.outputs.plants }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -139,7 +139,7 @@ jobs:
       - name: Grade the clean twin, then every plant, on the deployed lab
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          PLANTS: ${{ needs.lab-plants-plan.outputs.plants }}
+          PLANTS: ${{ needs.lab-plants-plan.outputs.matrix }}
           LAB_BASE: ${{ inputs.base }}
           LAB_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
         run: |
