@@ -37,7 +37,8 @@ def orphan(agent: AgentRecord) -> Process | None:
 
 def _carrying(name: str) -> int:
     """How many agent processes on this host carry ``name``."""
-    return sum(session.name == name for session in terminate_agent.sessions())
+    listed: list[terminate_agent.Session] = cast(Any, terminate_agent).sessions()
+    return [session.name for session in listed].count(name)
 
 
 def _lacks(kind: str, target: str) -> bool:
