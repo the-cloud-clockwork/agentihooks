@@ -471,12 +471,16 @@ def test_the_hive_keeper_tends_every_slot_that_holds_a_login_file(monkeypatch: p
 @pytest.mark.parametrize(
     ("record", "local", "fault"),
     [
-        (_record(NEW, renewer="workstation"), NEW, ""),
-        (_record(NEW, renewer="other-machine"), SHORT, ""),
+        (_record(FAR, renewer="workstation"), FAR, ""),
+        (
+            _record(FAR, renewer="other-machine"),
+            {key: value for key, value in FAR.items() if key != "refreshToken"},
+            "",
+        ),
         (_record(NEW, renewer="other-machine"), NEW, one_store.SECOND_RENEWER),
         (_record(NEW, renewer="other-machine"), EMPTIED, one_store.EMPTIED),
         (_record(RENEWED, renewer="other-machine"), SHORT, one_store.ENDED),
-        ({}, NEW, ""),
+        ({}, FAR, ""),
     ],
 )
 def test_the_live_check_names_the_slot_that_breaks_the_one_login_rule(
@@ -493,6 +497,28 @@ def test_the_live_check_names_the_slot_that_breaks_the_one_login_rule(
     printed = capsys.readouterr().out
     assert printed.startswith("FAIL: slot 1: here " if fault else "ok: slot 1: here ")
     assert not any(key in printed for key in ("new-access", "new-renewal", "renewed-access"))
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize(
+    ("used", "code", "opening", "ending"),
+    [(False, 0, "ended: slot 1: here ", "no session on it"), (True, 1, "FAIL: slot 1: here ", "under a live session")],
+)
+def test_the_live_check_never_calls_a_login_ok_whose_access_ended(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    used: bool,
+    code: int,
+    opening: str,
+    ending: str,
+) -> None:
+    Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(NEW)
+    _used(monkeypatch, used)
+    assert one_store.main({}) == code
+    printed = capsys.readouterr().out.rstrip()
+    assert printed.startswith(opening)
+    assert printed.endswith(ending)
 
 
 @pytest.mark.feature("master-login-one-store")
