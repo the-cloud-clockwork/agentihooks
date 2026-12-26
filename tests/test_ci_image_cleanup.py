@@ -13,7 +13,7 @@ import yaml
 
 from scripts import ci_image_cleanup as cleanup
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")]
+pytestmark = pytest.mark.unit
 
 NOW = datetime.now(UTC)
 APP = "agentihooks-worker"
@@ -126,6 +126,7 @@ def run(root: Path, *arguments: str, apply: bool = True) -> int:
     return cleanup.main(["--root", str(root), "--report", report, *arguments, *(["--apply"] if apply else [])])
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_untagged_part_of_a_tagged_image_is_kept(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2)
@@ -136,6 +137,7 @@ def test_an_untagged_part_of_a_tagged_image_is_kept(github: GitHub, tmp_path: Pa
     assert github.deleted == [5]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 @pytest.mark.parametrize("tag", ["lab", "dev", "release", "2.17.1582", "dev-1234567", "tools-1"])
 def test_every_tagged_version_stays(github: GitHub, tmp_path: Path, tag: str) -> None:
     github.add(1, tag, days=400)
@@ -143,6 +145,7 @@ def test_every_tagged_version_stays(github: GitHub, tmp_path: Path, tag: str) ->
     assert github.deleted == []
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_image_younger_than_fourteen_days_keeps_its_older_parts(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, parts=(1,), days=13)
@@ -151,6 +154,7 @@ def test_an_image_younger_than_fourteen_days_keeps_its_older_parts(github: GitHu
     assert github.deleted == [3]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_image_the_cluster_ran_is_kept_with_its_parts(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, parts=(1,))
@@ -160,6 +164,7 @@ def test_an_image_the_cluster_ran_is_kept_with_its_parts(github: GitHub, tmp_pat
     assert github.deleted == [3]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_digest_written_in_the_repository_is_kept(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     (tmp_path / "docs").mkdir()
@@ -168,6 +173,7 @@ def test_a_digest_written_in_the_repository_is_kept(github: GitHub, tmp_path: Pa
     assert github.deleted == []
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 @pytest.mark.parametrize(
     "lists",
     [
@@ -191,6 +197,7 @@ def test_nothing_is_deleted_unless_the_lists_cover_fifteen_days(
     assert "do not cover" in capsys.readouterr().out
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_lists_that_follow_each_other_cover_the_days_together(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.lists = [(running(999, start=8), "main"), (running(999, start=16, end=7), "dev")]
@@ -198,6 +205,7 @@ def test_lists_that_follow_each_other_cover_the_days_together(github: GitHub, tm
     assert github.deleted == [1]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_listing_names_the_versions_and_deletes_nothing(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, "dev")
@@ -206,6 +214,7 @@ def test_a_listing_names_the_versions_and_deletes_nothing(github: GitHub, tmp_pa
     assert json.loads((tmp_path / "report.json").read_text())["delete"] == {APP: [digest(1)]}
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_versions_on_every_page_are_read(github: GitHub, tmp_path: Path) -> None:
     for number in range(100, 350):
         github.add(number, f"t{number}")
@@ -214,6 +223,7 @@ def test_versions_on_every_page_are_read(github: GitHub, tmp_path: Path) -> None
     assert github.deleted == [1]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_image_goes_before_its_parts_and_the_budget_holds(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2)
@@ -223,6 +233,7 @@ def test_an_image_goes_before_its_parts_and_the_budget_holds(github: GitHub, tmp
     assert github.deleted == [3, 4, 1]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_image_tagged_since_the_list_keeps_its_parts(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, parts=(1,))
@@ -232,6 +243,7 @@ def test_an_image_tagged_since_the_list_keeps_its_parts(github: GitHub, tmp_path
     assert github.deleted == [3]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_refused_delete_fails_the_run_and_keeps_the_parts(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, parts=(1,))
@@ -241,6 +253,7 @@ def test_a_refused_delete_fails_the_run_and_keeps_the_parts(github: GitHub, tmp_
     assert github.deleted == [3]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_manifest_that_cannot_be_read_stops_its_package(
     github: GitHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -253,6 +266,7 @@ def test_a_manifest_that_cannot_be_read_stops_its_package(
     assert github.deleted == [3]
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_tag_the_listing_missed_stops_its_package(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.unseen = ["moved-while-reading"]
@@ -260,12 +274,14 @@ def test_a_tag_the_listing_missed_stops_its_package(github: GitHub, tmp_path: Pa
     assert github.deleted == []
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_the_app_only_reads_and_the_workflow_token_only_deletes(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     assert run(tmp_path) == 0
     assert set(github.tokens) == {("GET", "Bearer reader"), ("DELETE", "Bearer writer")}
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None:
     path = Path(__file__).parents[1] / ".github/workflows/image-cleanup.yml"
     workflow = yaml.safe_load(path.read_text())
@@ -282,6 +298,7 @@ def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None
     assert command.endswith("${{ inputs.delete && '--apply' || '' }}")
 
 
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_every_published_package_is_cleaned() -> None:
     assert set(cleanup.PACKAGES) == {
         "agentihooks-ci-lab-worker",
