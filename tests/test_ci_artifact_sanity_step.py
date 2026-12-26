@@ -18,6 +18,7 @@ from tests.swarm.hold_discovery import tracked
 
 ROOT = Path(__file__).resolve().parent.parent
 CHECKER = Path("scripts") / "swarm_ledger" / "artifact_sanity.py"
+INTERPRETER_INSTALLS = ("python -m pip install ", "uv pip install --system ")
 
 
 NO_PAGES = (
@@ -129,7 +130,7 @@ def _checker_packages() -> set[str]:
 def _interpreter_installs(run: str) -> set[str]:
     names: set[str] = set()
     for line in run.replace("\\\n", " ").splitlines():
-        if not line.lstrip().startswith("python -m pip install ") or any(mark in line for mark in "&;|"):
+        if not line.lstrip().startswith(INTERPRETER_INSTALLS) or any(mark in line for mark in "&;|"):
             continue
         words = iter(shlex.split(line)[4:])
         for word in words:
@@ -177,3 +178,26 @@ def test_the_lint_interpreter_installs_every_package_the_artifact_checker_import
         if not {canonicalize_name(dist) for dist in known.get(module, [module])} & installed
     ]
     assert missing == []
+
+
+@pytest.mark.feature("ci-artifact-playwright-runner-store")
+@pytest.mark.parametrize("stored", [True, False], ids=["runner with a wheel store", "hosted runner without one"])
+def test_the_artifact_check_install_reads_the_runner_wheel_store_when_there_is_one(
+    tmp_path: Path, stored: bool
+) -> None:
+    store, tools, calls = tmp_path / "wheelhouse", tmp_path / "bin", tmp_path / "calls"
+    if stored:
+        store.mkdir()
+    tools.mkdir()
+    for tool in ("uv", "python"):
+        (tools / tool).write_text(f'#!/bin/sh\necho "{tool} [$UV_FIND_LINKS] $*" >> "{calls}"\n')
+        (tools / tool).chmod(0o755)
+    env = {name: value for name, value in os.environ.items() if name != "UV_FIND_LINKS"}
+    env["PATH"] = f"{tools}{os.pathsep}{env['PATH']}"
+    script = _named(_lint_actions_steps(), "Install Playwright for artifact checks")["run"]
+    command = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script.replace("/opt/wheelhouse", str(store))]
+    subprocess.run(command, cwd=ROOT, env=env, check=True)
+    locks = "--constraint .github/ci-tools/browser-crypto.lock --constraint .github/ci-tools/lint-tools.lock"
+    pins = "playwright==1.63.0 orjson==3.13.0 jsonschema==4.25.1"
+    links = store if stored else ""
+    assert calls.read_text() == f"uv [{links}] pip install --system {locks} {pins}\n"
