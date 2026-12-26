@@ -971,6 +971,90 @@ def test_a_run_without_the_switch_keeps_nothing_and_plans_every_file(
     assert not (tmp_path / "merged/kept.json").exists()
 
 
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_an_import_loads_its_packages_and_a_relative_one_starts_at_the_folder_of_its_file(tmp_path: Path) -> None:
+    files = ["top.py", "top/__init__.py", "top/mid/__init__.py", "top/mid/low.py", "tests/near.py", "near.py"]
+    write(tmp_path, {**dict.fromkeys(files, "A = 1\n"), "tests/test_x.py": "from . import near\nimport top.mid.low\n"})
+    tree = kept.Tree(tmp_path)
+    assert list(tree.held("top.mid.low")) == files[:4]
+    assert tree.imports("tests/test_x.py") == {"tests/near.py", *files[:4]}
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_files_that_import_each_other_are_each_named_once(tmp_path: Path) -> None:
+    files = {
+        "tests/conftest.py": "",
+        "tests/one.py": "import tests.two\nimport scripts.far\n",
+        "tests/two.py": "import tests.one\n",
+        "scripts/far.py": "",
+    }
+    write(tmp_path, files)
+    reached = kept.Tree(tmp_path).reached(["tests/one.py", "tests/gone.py"], ("tests/",))
+    assert reached == ["tests/conftest.py", "tests/one.py", "tests/two.py"]
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_hook_module_the_grading_code_loads_and_the_name_of_the_mutation_tool_are_in_the_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def installed(name: str) -> str:
+        asked.append(name)
+        return "1"
+
+    monkeypatch.setattr(kept, "version", installed)
+    write(tmp_path, {**FILES, "scripts/base.py": "import hooks.deep\n", "hooks/deep.py": "DEEP = 1\n"})
+    before = kept.keys(tmp_path, LINES, SELECTED)
+    write(tmp_path, {"hooks/deep.py": "DEEP = 2\n"})
+    assert kept.keys(tmp_path, LINES, SELECTED) != before
+    assert asked == ["mutmut", "mutmut"]
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_record_with_an_unsettled_row_is_refused_with_its_reason(capsys: pytest.CaptureFixture[str]) -> None:
+    held: dict[str, list[dict[str, Any]]] = {}
+    kept.merge_record(held, packed({"bad": {"path": "scripts/b.py", "rows": [row("b1", "timeout")]}}))
+    assert held == {}
+    assert capsys.readouterr().out == (
+        "::warning title=Kept mutation results::One record cannot be read: ValueError: a kept row is not settled\n"
+    )
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_shard_records_the_keys_the_kept_files_and_the_rows_each_owes(tmp_path: Path) -> None:
+    rows = {"scripts/a.py": [row("a1"), row("a2")]}
+    kept.write_plan(tmp_path, dict.fromkeys(CHANGES, "key"), rows, ["scripts/b.py"])
+    share = kept.take(tmp_path, dict(CHANGES), 0, None)
+    assert share.record == {
+        "keys": {"scripts/a.py": "key", "scripts/b.py": "key"},
+        "kept": ["scripts/a.py"],
+        "planned": {"scripts/a.py": 2},
+    }
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_note_tells_a_kept_file_from_one_without_functions() -> None:
+    assert kept.note({"kept": ["a.py"]}, "a.py") == "kept from an earlier gate"
+    assert kept.note({"kept": ["a.py"]}, "b.py") == "no mutable functions"
+    assert kept.note({}, "a.py") == "no mutable functions"
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_the_merge_counts_the_files_kept_graded_left_and_not_completely_graded(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path, FILES)
+    planned = {"keys": dict.fromkeys(CHANGES, "exact-key"), "kept": ["scripts/a.py"], "not_mutated": []}
+    refused = {"not_mutated": [{"path": "d.py", "reason": kept.LEFT}, {"path": "e.py", "reason": "over budget"}]}
+    whole = {"scripts/a.py": [row("a1")], "scripts/b.py": [row("b1")]}
+    kept.save(tmp_path, tmp_path / "kept.json", [planned, refused], whole)
+    assert capsys.readouterr().out == (
+        "Mutation files kept from earlier gates: 1; graded by this gate: 1; left for the next gate: 1\n"
+        "Mutation files planned but not completely graded: 1\n"
+    )
+
+
 DEV_GATE = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
 
 
