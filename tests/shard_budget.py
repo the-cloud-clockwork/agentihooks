@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
-STEPS = {"unit": "Run tests", "unit-selected": "Run the selected tests"}
+STEPS = {"unit": "Run tests"}
 
 
 def step_seconds(job: str) -> int:
