@@ -204,7 +204,8 @@ def test_a_message_server_keeps_the_mark_only_when_its_start_can_reach_the_repos
     (root / "server.conf").write_text("{}")
     for name in ("bin", "script"):
         (scratch / name).mkdir(parents=True)
-    shutil.copy(str(shutil.which("true")), scratch / "bin" / "nats-server")
+    for folder in (scratch / "bin", root):
+        shutil.copy(str(shutil.which("true")), folder / "nats-server")
     (scratch / "script" / "nats-server").write_text("#!/bin/sh\nexit 0\n")
     (scratch / "script" / "nats-server").chmod(0o755)
     configs = {
@@ -212,6 +213,8 @@ def test_a_message_server_keeps_the_mark_only_when_its_start_can_reach_the_repos
         "include": "include ./more.conf",
         "root": '{"tls": {"cert_file": "' + str(root / "server.conf") + '"}}',
         "beside": "tls { cert_file: server.conf }",
+        "variable": "jetstream { store_dir: $STORE }",
+        "subject": '{"permissions": {"publish": ["$JS.API.>"]}}',
     }
     for name, text in configs.items():
         (scratch / f"{name}.conf").write_text(text)
@@ -222,13 +225,14 @@ def test_a_message_server_keeps_the_mark_only_when_its_start_can_reach_the_repos
         "word": (server, "-c", "server.conf"),
         "joined": (server, "--config=server.conf"),
         "script": (str(scratch / "script" / "nats-server"), "-js"),
+        "held": (str(root / "nats-server"), "-js"),
     }
     script = "".join(f"def test_{name}():\n    start(*{command!r})\n" for name, command in starts.items())
     nested = f"import subprocess; subprocess.run([{server!r}, '-js'], check=True)"
     script += f"def test_nested():\n    start(sys.executable, '-c', {nested!r})\n"
     rows = recorded(root, script, TMPDIR=str(scratch))
     mark = [["subprocess.Popen:nats-server", "test_sample.py", False]]
-    unmarked = {"plain", "own", "nested"}
+    unmarked = {"plain", "own", "subject", "nested"}
     assert {name.removeprefix("test_"): row.get("reasons") for name, row in rows.items()} == {
         name: None if name in unmarked else mark for name in (*starts, "nested")
     }

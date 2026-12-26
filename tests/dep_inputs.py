@@ -115,35 +115,42 @@ def unmatched(tree: ast.AST) -> Iterator[ast.AST]:
 
 
 def handing_on(tree: ast.AST) -> set[ast.AST]:
-    """The mentions of the import function in code that only wraps it: a name holds it and is used for nothing but a
-    call that hands on, whole and unread, the arguments of the function around it, and setattr puts a function in its
-    place. Such a wrapper asks for no module of its own."""
+    """The mentions of the import function in code that only wraps it: a name holds it for nothing but a call that hands
+    on, whole and unread, the arguments of the function around it, and that function is named once, where setattr puts
+    it in place. Such a wrapper asks for no module of its own."""
     nodes = list(ast.walk(tree))
+    names = [node for node in nodes if isinstance(node, ast.Name)]
+    placed_by: dict[str, ast.Call] = {}
+    for node in nodes:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setattr":
+            first, wrapper = [ast.unparse(part) for part in node.args[:2]], ast.unparse(node.args[-1])
+            if first == ["builtins", "'__import__'"] and [name.id for name in names].count(wrapper) == 1:
+                placed_by[wrapper] = node
     passed: set[ast.AST] = set()
+    found: set[ast.AST] = set()
     for function in nodes:
-        if not isinstance(function, ast.FunctionDef) or not (function.args.vararg and function.args.kwarg):
+        if not isinstance(function, ast.FunctionDef) or function.name not in placed_by:
             continue
-        given = function.args.vararg.arg, function.args.kwarg.arg
+        given = [part.arg for part in (function.args.vararg, function.args.kwarg) if part]
         inside = list(ast.walk(function))
         used = [node.id for node in inside if isinstance(node, ast.Name)]
-        if all(used.count(name) == 1 for name in given):
-            passed.update(
-                node.func
-                for node in inside
-                if isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and ast.unparse(node) == f"{node.func.id}(*{given[0]}, **{given[1]})"
-            )
-    found: set[ast.AST] = set()
+        calls = [
+            node.func
+            for node in inside
+            if len(given) == 2
+            and isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and ast.unparse(node) == f"{node.func.id}(*{given[0]}, **{given[1]})"
+        ]
+        if calls and all(used.count(name) == 1 for name in given):
+            passed.update(calls)
+            install = placed_by[function.name]
+            found.update((install, *install.args[:2]))
     for node in nodes:
         if isinstance(node, ast.Assign) and ast.unparse(node.value) == "builtins.__import__":
-            held = [name for name in nodes if isinstance(name, ast.Name) and name not in node.targets]
-            names = [target.id for target in node.targets if isinstance(target, ast.Name)]
-            if len(names) == len(node.targets) and all(name in passed for name in held if name.id in names):
+            held = [name for name in names if name.id == ast.unparse(node.targets[0]) and name is not node.targets[0]]
+            if len(node.targets) == 1 and held and all(name in passed for name in held):
                 found.update(ast.walk(node.value))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "setattr":
-            if [ast.unparse(part) for part in node.args[:2]] == ["builtins", "'__import__'"]:
-                found.update((node, *node.args[:2]))
     if found:
         found.update(node for node in nodes if isinstance(node, ast.alias) and node.name == "builtins")
     return found

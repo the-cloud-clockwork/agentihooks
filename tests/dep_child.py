@@ -148,11 +148,13 @@ def apart(command: list[str], base: str, environment: Mapping[Any, Any], roots: 
 
 
 def alone(program: str, words: list[str], base: str, roots: tuple[str, ...]) -> bool:
-    """Whether a message server starts on nothing of the repository: it is the program itself, no script of its name,
-    and neither its words nor the files these name include a file or name one of the repository."""
+    """Whether a message server starts on nothing of the repository: it is a program from elsewhere, no script of its
+    name, and neither its words nor the files these name include a file, take in a variable or name the repository."""
     import re
 
     roots = (*roots, *(os.path.join(os.path.realpath(root), "") for root in roots))
+    if program.startswith(roots) or os.path.realpath(program).startswith(roots):
+        return False
     texts = list(words)
     with open(program, "rb") as binary:
         if binary.read(4) != b"\x7fELF":
@@ -161,7 +163,7 @@ def alone(program: str, words: list[str], base: str, roots: tuple[str, ...]) -> 
         if identity(place := os.path.join(base, word)) and os.path.isfile(place):
             with open(place) as config:
                 texts.append(config.read())
-            if "include" in texts[-1]:
+            if re.search(r"include|(?<![\"'\w])\$\w", texts[-1]):
                 return False
     names = {name for text in texts for name in (text, *re.split(r"[\s\"'=:,;(){}\[\]]+", text)) if name}
     places = [os.path.join(base, name) for name in names if "\n" not in name]
