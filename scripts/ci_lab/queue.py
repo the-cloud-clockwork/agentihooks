@@ -300,17 +300,19 @@ class Queue:
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
 
-    def defer(self) -> list[str]:
-        """Move every stats and mutant job of the hotfix and pull request classes into the backfill class, where it
-        keeps its place by enqueue order, and return the jobs moved. A leased one takes the class into a requeue. They
-        waited from before a scheduler that enqueues them there."""
+    def defer(self, wanted: Mapping[str, int]) -> list[str]:
+        """Move every stats and mutant job of the hotfix and pull request classes behind dev and return the jobs moved:
+        into the class wanted names, of a merge group or dev push grade that needs the job too, else into the backfill
+        class. Each keeps its place by enqueue order, and a leased one takes the class into a requeue. They waited from
+        before a scheduler that enqueues them there."""
         order, read = self._order()
         self._keep(order, read)
         known = [read[job][1] for job, _ in order if job in read] + [*filter(None, self.jobs(self.leased()))]
         ahead = [job.id for job in known if job.rank <= PULL_REQUEST and job.unit.kind in {"stats", "mutant"}]
 
         def one(job: str, pipe: Any) -> None:
-            self._defer(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+            later = wanted.get(job, queue_steps.BACKFILL)
+            self._defer(keys=[_job(job), _key("pending")], args=[job, later], client=pipe)
 
         return self._in_steps("defer", ahead, one, transaction=False)
 

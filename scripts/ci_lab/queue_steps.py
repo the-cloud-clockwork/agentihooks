@@ -248,14 +248,15 @@ def demote(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
 
 def defer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, pending = keys
+    job, later = args
     rank, lag = redis.hmget(key, ["rank", "lag"])
     if rank is None or int(rank) >= QUEUE:
         return 0
-    redis.hset(key, "rank", BACKFILL)
+    redis.hset(key, "rank", later)
     redis.hdel(key, "lag")
-    if (placed := redis.zscore(pending, args[0])) is not None:
+    if (placed := redis.zscore(pending, job)) is not None:
         counter = int(placed) - int(lag or 0) - _score(0, int(rank))
-        redis.zadd(pending, {args[0]: _score(counter, BACKFILL)})
+        redis.zadd(pending, {job: _score(counter, later)})
     return 1
 
 

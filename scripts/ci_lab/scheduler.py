@@ -886,8 +886,8 @@ class Scheduler:
         )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: move the mutation units that waited before dev behind it, in the first pass alone, retire the
-        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
+        """Run one pass: retire the merge group grades whose merge group was ejected, move the mutation units that waited
+        before dev behind it, in the first pass alone, intake, end the pending mutation units of a dev grade a newer
         push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
         of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
         budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
@@ -898,8 +898,8 @@ class Scheduler:
         )
         replayed = merged_retirement.replay(retirement)
         actions = [
-            *self._defer(),
             *self._retire_groups(),
+            *self._defer(),
             *self._intake(now_ms),
             *merged_retirement.overtake(retirement, now_ms),
             *loads.due(self, now_ms),
@@ -921,10 +921,15 @@ class Scheduler:
 
     @pass_times.step("defer")
     def _defer(self) -> list[str]:
-        """Move the waiting mutation units of pull requests behind dev, once in the life of a scheduler."""
+        """Move the waiting mutation units of pull requests behind dev, once in the life of a scheduler. One that a live
+        merge group or dev push grade needs too goes into the class of that grade."""
         if self._deferred:
             return []
-        moved = self.queue.defer()
+        wanted: dict[str, int] = {}
+        for grade in self._contributions(sorted(self.client.smembers(LIVE))):
+            if grade.tier >= Priority.QUEUE:
+                wanted |= {job: min(grade.tier, wanted.get(job, grade.tier)) for job in grade.jobs}
+        moved = self.queue.defer(wanted)
         self._deferred = True
         return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
 

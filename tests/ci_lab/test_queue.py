@@ -624,13 +624,13 @@ def test_mutation_jobs_that_waited_before_dev_move_behind_it_and_a_dev_grade_tak
     jobs.enqueue([unit("d", kind="mutant"), unit("t")], "dev", {}, rank=3)
     assert take(jobs, "pull:mutant:l")
 
-    assert set(jobs.defer()) == {"pull:mutant:m", "pull:mutant:l", "fix:stats:s"}
+    assert set(jobs.defer({})) == {"pull:mutant:m", "pull:mutant:l", "fix:stats:s"}
     dev = ["pull:test:p", "dev:mutant:d", "dev:test:t"]
     assert jobs.pending() == [*dev, "pull:mutant:m", "fix:stats:s", "audit:test:a"]
     assert jobs.client.hmget(f"{queue.PREFIX}job:pull:mutant:m", ["rank", "lag"]) == ["4", None]
     assert jobs.reap(found(jobs, "pull:mutant:l"), 100, 1) == "pending"
     assert jobs.pending() == [*dev, "pull:mutant:l", "pull:mutant:m", "fix:stats:s", "audit:test:a"]
-    assert jobs.defer() == []
+    assert jobs.defer({}) == []
 
     jobs.enqueue([unit("m", kind="mutant")], "pull", {}, rank=3)
     assert jobs.pending()[:4] == ["pull:test:p", "pull:mutant:m", *dev[1:]]
