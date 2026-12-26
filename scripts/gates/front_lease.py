@@ -5,12 +5,13 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
+from scripts.gates import identity
 from scripts.gates.base import Call, Decision, Who
-from scripts.gates.identity import program_index, simple_commands
 from scripts.swarm.naming import MASTER_KINDS, lane_of
 
+SHELL = cast(Any, identity)
 NAME = "front-lease"
 MAIL_TOOL = "send_email"
 PAIR = MASTER_KINDS
@@ -57,11 +58,13 @@ class FrontLease:
     def matches(self, call: Call) -> bool:
         if call.tool.startswith("mcp__"):
             return call.tool.endswith(self.mail_tool)
-        named = call.tool == "Bash" and "agentihooks" in call.command
-        return named and any(map(self._duty, simple_commands(call.command)))
+        if call.tool != "Bash" or "agentihooks" not in call.command:
+            return False
+        commands: list[list[str]] = SHELL.simple_commands(call.command)
+        return any(map(self._duty, commands))
 
     def _duty(self, words: Sequence[str]) -> bool:
-        at = program_index(words)
+        at: int | None = SHELL.program_index(words)
         if at is None or PurePosixPath(words[at]).name != "agentihooks" or len(words) < at + 2:
             return False
         rest = iter(words[at + 2 :])
@@ -78,7 +81,7 @@ class FrontLease:
         if not in_front(who):
             return Decision()
         here = stand_in.may_act_here(who.swarm)
-        return Decision() if here.may else Decision.deny(f"{here.why}. This call is a duty of the front door.")
+        return Decision() if here.may else Decision(False, f"{here.why}. This call is a duty of the front door.")
 
 
 GATE = FrontLease(MAIL_TOOL, DUTIES)
@@ -90,8 +93,8 @@ def line(session_id: str) -> str:
     from scripts.swarm_v2 import stand_in
 
     env = environ(session_id)
-    who = Who.from_env(env)
-    if modes.mode(GATE, env, {}) != "enforce" or not in_front(who):
+    who: Who = cast(Any, Who).from_env(env)
+    if cast(Any, modes).mode(GATE, env, {}) != "enforce" or not in_front(who):
         return ""
     here = stand_in.may_act_here(who.swarm)
     return "" if here.may else TOLD.format(why=here.why)
