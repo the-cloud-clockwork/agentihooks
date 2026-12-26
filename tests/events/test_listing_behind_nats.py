@@ -229,7 +229,7 @@ def _short(counts: dict[str, Counter[str]]) -> dict[str, int]:
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.feature("swarm-record-store")
+@pytest.mark.feature("record-listing-whole-or-refused")
 def test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_behind(proof: _Proof) -> None:
     try:
         for number in range(ROUNDS):
@@ -252,7 +252,7 @@ def test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_b
 
 
 @pytest.mark.timeout(600)
-@pytest.mark.feature("swarm-record-store")
+@pytest.mark.feature("record-listing-whole-or-refused")
 def test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over(proof: _Proof) -> None:
     ways = ["names", "under", "notes", "under by consumer", "wildcard"]
     try:

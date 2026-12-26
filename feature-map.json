@@ -3214,6 +3214,17 @@
       ]
     },
     {
+      "id": "record-listing-whole-or-refused",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-listing-short-after-writes",
+      "behaviour": "A listing of records right after thousands of writes names every one of them or fails, also when the server that answers is behind the stream's leader or led the stream before it froze. It never answers with a part of the records as if they were all.",
+      "seam": "Records.names, under, notes, written and stored through nats_batch, on three real servers",
+      "tests": [
+        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_behind",
+        "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over"
+      ]
+    },
+    {
       "id": "bus-state-batch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2186",
