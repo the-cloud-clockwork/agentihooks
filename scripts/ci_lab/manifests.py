@@ -261,7 +261,8 @@ class Background:
 
     def __call__(self, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
         """Return the finished search of the commits of the owner/name repository, or raise FetchPending while it runs
-        and its error once it failed. The answer is the one of the first call that named their first commit."""
+        and its error once it failed. The answer is the one of the first call that named their first commit, or of the
+        search of a later one that `_searched` names, so commits that come faster than a search share one."""
         with self.lock:
             now = self.clock()
             self.fetches = {
@@ -269,15 +270,24 @@ class Background:
                 for key, (started, future) in self.fetches.items()
                 if not future.done() or now - started < self._kept_s(future)
             }
-            key = (slug, commits[0])
+            key = (slug, self._searched(slug, commits, now))
             if key not in self.fetches:
                 self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commits))
             future = self.fetches[key][1]
             if not future.done():
-                raise FetchPending(f"{slug} manifest of {commits[0]} is still fetching")
+                raise FetchPending(f"{slug} manifest of {key[1]} is still fetching")
             if future.exception() is not None:
                 del self.fetches[key]
         return future.result()
+
+    def _searched(self, slug: str, commits: Sequence[str], now: float) -> str:
+        """Return the first of the commits whose own search answers: the first commit's while it is kept, else one that
+        still runs or started less than `fresh_s` ago; the first commit when none does."""
+        for commit in commits:
+            started, future = self.fetches.get((slug, commit), (now, None))
+            if future is not None and (commit == commits[0] or not future.done() or now - started < self.fresh_s):
+                return commit
+        return commits[0]
 
     def _kept_s(self, future: Future[tuple[str, bytes] | None]) -> float:
         """Return how long after its start a finished fetch keeps answering: the absent window when it found no
