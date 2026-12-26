@@ -1861,7 +1861,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drill-promotion",
-      "behaviour": "deployed shape: the promotion swarm smoke runs the compose master drill in the built swarm image on its own ports: a scratch proof swarm with a live front door master, retired by the master drill, with a stand-in claude that reports the claude ai login route; the smoke fails unless the tick's night watch forced up a successor that held the front door seat on the claude ai login within thirty minutes.",
+      "behaviour": "deployed shape: the promotion swarm smoke runs the compose master drill in the built swarm image on its own ports: a scratch proof swarm with a live front door master, retired by the master drill, with a stand-in claude that reports the claude ai login route, fenced with the controller lease and handed to the real detached launch child; the smoke fails unless the tick's night watch forced up a successor that held the front door seat on the claude ai login within thirty minutes.",
       "seam": "scripts/packaging/compose-master-drill.sh through the swarm smoke workflow and scripts.swarm.master_drill.run",
       "tests": [
         "tests/test_compose_master_drill.py::test_the_swarm_image_job_runs_the_master_drill_on_the_built_image",
@@ -1876,7 +1876,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-17",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drill-promotion",
-      "behaviour": "deployed shape: agentihooks swarm SLUG master-drill retires the front door master of a running or paused scratch proof swarm through its runtime, leaving the seat empty, sets the night watch gate to enforce and steps the tick's own night watch pass once a minute on a drill clock from thirty minutes back; it stores and prints the minute a successor from the tick's own master launch holds the front door seat and that successor's route, recovered only for a claude ai login successor inside the thirty minutes. A live or stopped swarm, or a master the runtime cannot retire, is refused; a paused swarm stays paused.",
+      "behaviour": "deployed shape: agentihooks swarm SLUG master-drill retires the front door master of a running or paused scratch proof swarm through its runtime, leaving the seat empty, sets the night watch gate to enforce and steps the tick's own night watch pass once a minute on a drill clock from thirty minutes back, waiting out the detached launch a pass started; it stores and prints the minute a successor from the tick's own master launch holds the front door seat and that successor's route, recovered only for a claude ai login successor inside the thirty minutes. A live or stopped swarm, or a master the runtime cannot retire, is refused; a paused swarm stays paused.",
       "seam": "scripts.swarm.master_drill.run and scripts.swarm.master_drill.command through the swarm command parser and scripts.tick.steps.masters._night_watch",
       "tests": [
         "tests/swarm/test_master_drill.py::test_the_drill_retires_the_front_door_master_and_records_a_login_successor_forced_up_at_ten_minutes",

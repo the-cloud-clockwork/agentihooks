@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 import sys
+import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +16,7 @@ from scripts.swarm_v2 import masters as master_seats
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.master_tick_launch"
+POLL_S = 0.2
 RUNNING = "a detached launch of the front door master of swarm {slug} already runs, so no second one starts"
 
 
@@ -23,6 +26,12 @@ def key(store: Any, slug: str) -> str:
 
 def pending(store: Any, slug: str) -> bool:
     return bool(store.redis.exists(key(store, slug)))
+
+
+def settle(store: Any, slug: str) -> None:
+    ends = time.monotonic() + LIFETIME_MS / 1000
+    while pending(store, slug) and time.monotonic() < ends:
+        time.sleep(POLL_S)
 
 
 def release(store: Any, slug: str, reservation: str, actions: list[str] | None = None) -> None:
@@ -77,7 +86,7 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: boo
     return [f"started detached master launch {child.pid}"]
 
 
-def run(store: Any, slug: str, token: str) -> list[str]:
+def run(store: Any, slug: str, token: str, launcher: Callable[[], Any] | None = None) -> list[str]:
     from scripts.swarm import controller, lease, tick
     from scripts.swarm_v2.runtime.routed import routed
 
@@ -96,7 +105,7 @@ def run(store: Any, slug: str, token: str) -> list[str]:
                 store,
                 slug,
                 held,
-                routed(herdr=deferring(HerdrRuntime())),
+                launcher() if launcher else routed(herdr=deferring(HerdrRuntime())),
                 asked.get("deployment") or controller.deployment_for(config, os.environ),
             )
             with lease.held_pass(store, slug, held):
