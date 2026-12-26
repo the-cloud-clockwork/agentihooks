@@ -1,5 +1,5 @@
 name: Carried job proofs/focused-tests
-description: The steps the tests-one, tests-leg, tests-docker and coverage-carry jobs of proofs.yml and the test legs of dev-short.yml share. The protected executor runs them for tests-one, tests-docker and coverage-carry, the legs run them directly.
+description: The steps the tests-one, tests-leg and tests-docker jobs of proofs.yml and the test legs of dev-short.yml share. The protected executor runs them for tests-one and tests-docker, the legs run them directly.
 inputs:
   context:
     required: true

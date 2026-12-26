@@ -255,13 +255,6 @@ LEG = [
 ]
 
 
-def _branch_plan(tmp_path, tests):
-    path = tmp_path / "reused-branch.json"
-    run = {"run": 5, "attempt": 1, "commit": "c" * 40, "head": "d" * 40, "tests": tests}
-    path.write_text(json.dumps({"version": 1, "runs": [run], "tests": tests}))
-    return path
-
-
 def _grade(tmp_path, shards, *args, collected=ALL, hashed=True):
     collection = tmp_path / "collected.json"
     collection.write_text(json.dumps(collected))
@@ -288,41 +281,18 @@ def test_a_single_dev_plan_prints_exactly_the_line_it_printed_before(tmp_path):
     assert result.stdout == "4 collected tests, 0 ran zero times or more than once, 2 reused\n"
 
 
-def test_dev_and_pull_request_plans_together_skip_their_tests_and_the_rest_run_once(tmp_path):
-    dev, branch = _plan(tmp_path, [ALL[0]]), _branch_plan(tmp_path, [ALL[2]])
-    result = _grade(tmp_path, [[ALL[1]], [ALL[3]]], "--reused", str(dev), "--reused", str(branch))
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "4 collected tests, 0 ran zero times or more than once, 2 reused" in result.stdout
-
-
-def test_a_test_reused_from_a_pull_request_run_that_ran_is_red(tmp_path):
-    dev, branch = _plan(tmp_path, [ALL[0]]), _branch_plan(tmp_path, [ALL[2]])
-    result = _grade(tmp_path, [ALL[1:2], ALL[2:]], "--reused", str(dev), "--reused", str(branch))
-    assert result.returncode == 1
-    assert f"{ALL[2]} ran 1 times though reused" in result.stdout
-
-
-def test_a_test_neither_plan_reuses_must_still_run(tmp_path):
-    dev, branch = _plan(tmp_path, [ALL[0]]), _branch_plan(tmp_path, [ALL[2]])
-    result = _grade(tmp_path, [[ALL[1]]], "--reused", str(dev), "--reused", str(branch))
-    assert result.returncode == 1
-    assert f"{ALL[3]} ran 0 times" in result.stdout
-
-
-def test_one_leg_is_graded_against_its_own_files_and_counts_both_reuse_sources(tmp_path):
-    dev, branch = _plan(tmp_path, [LEG[0], LEG[3]]), _branch_plan(tmp_path, [LEG[1], LEG[4]])
-    args = ["--reused", str(dev), "--reused", str(branch), "--within", "tests/test_a.py", "--leg", "3"]
+def test_one_leg_is_graded_against_its_own_files_and_counts_its_reused_tests(tmp_path: Path) -> None:
+    args = ["--reused", str(_plan(tmp_path, [LEG[0], LEG[1], LEG[3]])), "--within", "tests/test_a.py", "--leg", "3"]
     result = _grade(tmp_path, [[LEG[2]]], *args, collected=LEG, hashed=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.splitlines() == [
         "3 collected tests, 0 ran zero times or more than once, 2 reused",
-        "Leg 3: ran 1, reused 1 from dev, 1 from pull request runs",
+        "Leg 3: ran 1, reused 2 from dev",
     ]
 
 
 def test_a_leg_is_red_for_its_own_test_that_did_not_run_and_silent_on_other_legs(tmp_path):
-    dev, branch = _plan(tmp_path, [LEG[0]]), _branch_plan(tmp_path, [LEG[1]])
-    args = ["--reused", str(dev), "--reused", str(branch), "--within", "tests/test_a.py", "--leg", "3"]
+    args = ["--reused", str(_plan(tmp_path, [LEG[0], LEG[1]])), "--within", "tests/test_a.py", "--leg", "3"]
     result = _grade(tmp_path, [[]], *args, collected=LEG, hashed=False)
     assert result.returncode == 1
     assert f"{LEG[2]} ran 0 times" in result.stdout
@@ -340,24 +310,15 @@ def test_a_leg_file_given_with_a_leading_dot_slash_still_names_its_tests(tmp_pat
     args = ["--reused", str(dev), "--within", "./tests/test_a.py", "--leg", "1"]
     result = _grade(tmp_path, [[LEG[2]]], *args, collected=LEG, hashed=False)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Leg 1: ran 1, reused 2 from dev, 0 from pull request runs" in result.stdout
+    assert "Leg 1: ran 1, reused 2 from dev" in result.stdout
 
 
-def test_a_deselect_output_counts_its_branch_tests_as_reused_from_pull_request_runs(tmp_path):
-    deselected = tmp_path / "reused.json"
-    deselected.write_text(json.dumps({"tests": [LEG[0], LEG[1]], "files": [], "branch": [LEG[1]]}))
-    args = ["--reused", str(deselected), "--within", "tests/test_a.py", "--leg", "2"]
-    result = _grade(tmp_path, [[LEG[2]]], *args, collected=LEG, hashed=False)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Leg 2: ran 1, reused 1 from dev, 1 from pull request runs" in result.stdout
-
-
-def test_an_unreadable_pull_request_plan_is_red_and_named(tmp_path):
-    dev, branch = _plan(tmp_path, [ALL[0]]), tmp_path / "reused-branch.json"
-    branch.write_text(json.dumps({"runs": []}))
-    result = _grade(tmp_path, [ALL[1:]], "--reused", str(dev), "--reused", str(branch))
+def test_an_unreadable_plan_is_red_and_named(tmp_path: Path) -> None:
+    plan = tmp_path / "reused-tests.json"
+    plan.write_text(json.dumps({"run": 5}))
+    result = _grade(tmp_path, [ALL], "--reused", str(plan))
     assert result.returncode == 1
-    assert f"::error::Cannot read the test plan at {branch}" in result.stdout
+    assert f"::error::Cannot read the test plan at {plan}" in result.stdout
 
 
 def test_a_leg_given_test_nodes_grades_only_the_tests_under_them():

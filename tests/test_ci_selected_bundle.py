@@ -1,15 +1,12 @@
-import argparse
 import json
 import os
 import subprocess
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
 
-from scripts import ci_branch_coverage, ci_branch_plan, ci_gate_summary
-from tests.test_ci_branch_plan import ENVIRONMENT, PULL, _record, _run
+from scripts import ci_gate_summary
 from tests.test_sonar_arrivals import Service, _arrive, arrivals
 
 pytestmark = pytest.mark.unit
@@ -35,65 +32,6 @@ def test_a_bundle_without_coverage_ends_its_leg_and_leaves_coverage_missing(tmp_
     assert left == []
     assert clock.now() == 0
     assert not list(tmp_path.rglob(".coverage"))
-
-
-@pytest.mark.feature("selected-unit-records-bundle")
-def test_branch_planning_accepts_bundles_and_historical_records(monkeypatch: pytest.MonkeyPatch) -> None:
-    bundle = {"name": "durations-3.12-1-1", "expired": False, "id": 1}
-    legacy = {"name": "branch-record-3.12-2-1", "expired": False, "id": 2}
-
-    def paged(endpoint: str, key: str) -> tuple[list[dict[str, Any]], int]:
-        if key == "artifacts":
-            return [bundle, legacy], 1
-        return [
-            {
-                "name": f"unit-selected (3.12, {leg})",
-                "run_attempt": 1,
-                "steps": [{"name": "Run the selected tests", "status": "completed", "conclusion": "success"}],
-            }
-            for leg in (1, 2)
-        ], 1
-
-    monkeypatch.setattr(ci_branch_plan, "_paged", paged)
-    items, required, _ = ci_branch_plan._listing("actions", {"id": 7, "run_attempt": 1})
-    assert items == [bundle, legacy]
-    assert required == {bundle["name"], legacy["name"]}
-    run = _run(7)
-    record = _record(run, "a" * 40)
-    args = argparse.Namespace(pull=PULL, environment=ENVIRONMENT)
-    assert ci_branch_plan._invalid(record, bundle["name"], run, args) is None
-    assert (
-        ci_branch_plan._invalid(record, "durations-3.12-1-2", run, args)
-        == "its leg and attempt do not match the artifact"
-    )
-
-
-@pytest.mark.feature("selected-unit-records-bundle")
-def test_a_missing_branch_record_warning_names_legacy_and_bundled_records(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    run = _run(7)
-    monkeypatch.setattr(ci_branch_plan, "_settled", lambda actions, args: ([run], 1))
-    monkeypatch.setattr(ci_branch_plan, "_listing", lambda actions, prior: ([], {"branch-record-3.12-1-1"}, 1))
-    assert ci_branch_plan.considered(argparse.Namespace(repository="owner/repo")) == ([], set())
-    warning = capsys.readouterr().out
-    assert "branch-record-3.12-1-1" in warning
-    assert "durations-3.12-1-1" in warning
-
-
-@pytest.mark.feature("selected-unit-records-bundle")
-def test_branch_coverage_reads_only_the_requested_attempt_of_bundles_and_legacy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    items = [
-        {"id": 1, "name": "durations-3.12-1-1", "expired": False},
-        {"id": 2, "name": "durations-3.12-1-2", "expired": False},
-        {"id": 3, "name": "branch-coverage-3.12-2-2", "expired": False},
-        {"id": 4, "name": "durations-3.12-3-2", "expired": True},
-        {"id": 5, "name": "durations-3.12-4", "expired": False},
-    ]
-    monkeypatch.setattr(ci_branch_coverage, "_api", lambda endpoint: json.dumps({"artifacts": items}).encode())
-    assert ci_branch_coverage.artifacts("owner/repo", 7, 2) == items[1:3]
 
 
 @pytest.mark.feature("selected-unit-records-bundle")
