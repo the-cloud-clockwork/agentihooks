@@ -13,6 +13,7 @@ from scripts.ci_executor.authority import SECRETS, TOKEN, contract_problems, pro
 from scripts.ci_runner_trust import EXECUTOR_FILE
 
 PUBLIC = "anton-oss"
+OWN = {"NTFY_WRITER_PASSWORD": "access-audit.yml/audit"}
 REFERENCE = re.compile(r"\bsecrets\.([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
 
 
@@ -47,7 +48,7 @@ def coverage_problems(holdings: Sequence[Holding]) -> list[str]:
         problems += [
             f"{holding.job}: {secret} is outside the named secret catalogue"
             for secret in holding.secrets
-            if secret not in SECRETS and secret != TOKEN
+            if secret not in SECRETS and secret != TOKEN and OWN.get(secret) != holding.job
         ]
     return problems
 
