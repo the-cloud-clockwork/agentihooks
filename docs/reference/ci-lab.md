@@ -5717,10 +5717,15 @@ An attempt that is run again leaves no trace in the verdict store: the scheduler
 report and log only for the final attempt, and only when that attempt is graded and uploaded a
 report. Each finished attempt with an uploaded report is still counted once in the unit metrics of
 its class, because `queue.Queue.tally` marks the attempt by its
-`attempts` number. A passed unit is counted on a thread beside the pass (`beside.Beside`), since one count took 0.7
-seconds of a live pass; any other unit, and every unit while 300 counts wait, is counted in the pass. A count that
-fails beside the pass is logged as `lab unit <job> is not counted`. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
+`attempts` number. With `retry: {failed: 1}`, a unit that fails and then passes stores one passing
 verdict, and both attempts count when both uploaded a report.
+
+A passed unit is counted on one thread beside the pass (`beside.Beside`), since one count took 0.4 to 0.7 seconds of a
+live pass; any other unit, and every unit while 300 counts wait (`beside.WAITING`), is counted in the pass. So the
+gauges of the last finished attempt may show a passed unit that ended before a failed one. A count that fails beside
+the pass is logged as `lab unit <job> is not counted`. These figures live in the scheduler's memory: a restart also
+loses the counts that still wait, at most 300, about three and a half minutes of counts at 0.7 seconds each. It loses
+no grade, and no unit is counted twice.
 
 ### Troubleshooting
 

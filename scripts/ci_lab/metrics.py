@@ -170,18 +170,21 @@ class Registry:
 
     def set(self, name: str, value: float, labels: Mapping[str, str] | None = None) -> None:
         """Set a gauge sample."""
-        metric = BY_NAME[name]
-        if metric.kind != "gauge" or isnan(value):
-            raise ValueError(f"{name} takes only a gauge value that is a number")
-        key = _labels(metric, labels or {})
+        key = self._gauge(name, value, labels or {})
         with self.lock:
             self.values[name][key] = float(value)
 
     def rise(self, name: str, value: float, labels: Mapping[str, str]) -> None:
         """Set a gauge sample unless it already holds a higher value, which another thread may raise meanwhile."""
-        key = _labels(BY_NAME[name], labels)
+        key = self._gauge(name, value, labels)
         with self.lock:
             self.values[name][key] = max(self.values[name].get(key, float(value)), float(value))
+
+    def _gauge(self, name: str, value: float, labels: Mapping[str, str]) -> tuple[tuple[str, str], ...]:
+        metric = BY_NAME[name]
+        if metric.kind != "gauge" or isnan(value):
+            raise ValueError(f"{name} takes only a gauge value that is a number")
+        return _labels(metric, labels)
 
     def inc(self, name: str, value: float = 1.0, labels: Mapping[str, str] | None = None) -> None:
         """Add a non negative amount to a counter sample."""
