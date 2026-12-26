@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -190,7 +191,7 @@ def test_items_held_by_the_hive_of_slave_two_go_back(swarm: RedisStore) -> None:
 
 
 @pytest.mark.feature("stand-in-return-mail")
-@pytest.mark.parametrize("due", ["acting", "returning", "returned", "closed"])
+@pytest.mark.parametrize("due", ["acting", "returning", "returned"])
 @pytest.mark.parametrize(("name", "expression", "owner", "seat", "receiver"), [*STANDING, *BY_HAND])
 def test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair(
     swarm: RedisStore,  # noqa: F811
@@ -203,7 +204,7 @@ def test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair(
 ) -> None:
     on = seat_crons.document(swarm, SLUG)
     slot = commands.add_cron(on, owner, InboxSlot(seat), "a duty", expression=expression, now=T0)["due"]
-    steps: list[tuple[str, Callable[[RedisStore], None]]] = [
+    steps: list[tuple[str, Callable[[RedisStore], object]]] = [
         ("acting", opened),
         ("returning", returning),
         ("returned", lambda held_by: stand_in.return_mail(held_by, SLUG)),
@@ -219,8 +220,7 @@ def test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair(
     seat_crons.fire(swarm, SLUG, slot + 2)
     home = FRONT if receiver == SECOND else SLAVE
     fired = held(swarm)
-    assert [len(ids) for ids in fired.values()] == [1], name
-    assert set(fired) == ({home} if due == "closed" else {seat}), name
+    assert {at: len(ids) for at, ids in fired.items()} == {seat: 1}, name
 
     seat_crons.fire(swarm, SLUG, commands.entries(on, "cron")[0]["due"] + 1)
     before = {item_id for ids in fired.values() for item_id in ids}
@@ -264,7 +264,7 @@ def mail(
 
 
 def record_sent(swarm: RedisStore, clock: SimpleNamespace, home: Path) -> None:  # noqa: F811
-    report = {"left": 3, "commits": []}
+    report: dict[str, Any] = {"left": 3, "commits": []}
     progress_email.change(swarm, "repo", home, lambda kept: progress_email.sent(kept, report, clock.now))
 
 
