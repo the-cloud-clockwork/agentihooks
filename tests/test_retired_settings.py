@@ -13,7 +13,7 @@ from tests.codex_fakes import BAO_TOKEN, BAO_URL, FakeBao
 ROOT = Path(__file__).parents[1]
 RETIRED = "AGENTIHOOKS_MASTER_CLAUDE_LOGIN"
 RECORD = f"/v1/secret/data/{bundle_origin.SETTINGS_PATH}"
-pytestmark = [pytest.mark.unit, pytest.mark.feature("retired-settings-leave")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -35,6 +35,7 @@ def overrides(path: Path) -> str:
         f'  {RETIRED} = "fixture-value\nsecond-line" # note\n',
     ],
 )
+@pytest.mark.feature("retired-settings-leave")
 def test_an_install_drops_a_retired_setting_and_keeps_every_other_line(
     env_file: Path, capsys: pytest.CaptureFixture[str], statement: str
 ) -> None:
@@ -50,6 +51,7 @@ def test_an_install_drops_a_retired_setting_and_keeps_every_other_line(
     assert "kept-value" not in printed
 
 
+@pytest.mark.feature("retired-settings-leave")
 def test_a_second_install_changes_nothing_and_names_no_retired_setting(
     env_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -74,6 +76,7 @@ def workstation(home: Path) -> dict[str, str]:
     }
 
 
+@pytest.mark.feature("retired-settings-leave")
 def test_hive_setup_takes_a_retired_setting_out_of_the_shared_record(tmp_path: Path) -> None:
     fake = FakeBao({RETIRED: "fixture-value", "KEPT_BY_HAND": "fixture-kept"}, version=2, path=RECORD)
     report = setup.publish(workstation(tmp_path), bundle_origin.SETTINGS_PATH, False, fake)
@@ -84,6 +87,7 @@ def test_hive_setup_takes_a_retired_setting_out_of_the_shared_record(tmp_path: P
     assert "fixture-value" not in report
 
 
+@pytest.mark.feature("retired-settings-leave")
 def test_a_dry_run_names_the_retired_setting_as_left_out(tmp_path: Path) -> None:
     report = setup.publish(workstation(tmp_path), bundle_origin.SETTINGS_PATH, True)
     written, left_out = report.split("; left out ", 1)
@@ -91,6 +95,7 @@ def test_a_dry_run_names_the_retired_setting_as_left_out(tmp_path: Path) -> None
     assert f"{RETIRED} (retired)" in left_out
 
 
+@pytest.mark.feature("retired-settings-leave")
 def test_no_code_reads_a_listed_name_and_the_compare_accepts_none() -> None:
     from scripts.hive import config
 
