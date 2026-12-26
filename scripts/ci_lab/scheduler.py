@@ -1051,7 +1051,9 @@ class Scheduler:
     def _open_states(self, runs: Sequence[str]) -> dict[str, str | None]:
         """Return the state of each open job of the summarised grades among the runs, all read at once."""
         quiets = [self._quiets[run] for run in runs if run in self._quiets]
-        jobs = [*{job: None for quiet in quiets if quiet.revision for job in (*quiet.waiting, *quiet.started)}]
+        jobs = list(
+            dict.fromkeys(job for quiet in quiets if quiet.revision for job in (*quiet.waiting, *quiet.started))
+        )
         return self._job_states(jobs) if jobs else {}
 
     def _settled(self, quiet: _Quiet, states: Mapping[str, str | None], now_ms: int) -> bool:
