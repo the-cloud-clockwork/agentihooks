@@ -25,12 +25,6 @@ def _jobs() -> dict[str, Any]:
             " && (github.event_name != 'pull_request' || needs.select.outputs.scope == 'full')"
             " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit'] != true }}",
         ),
-        (
-            "unit-selected",
-            "${{ !cancelled() && github.event_name == 'pull_request' && needs.select.result == 'success'"
-            " && needs.select.outputs.scope == 'selected'"
-            " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['unit-selected'] != true }}",
-        ),
     ],
 )
 def test_shards_preserve_their_gate_decisions(gate: str, condition: str) -> None:
@@ -66,12 +60,9 @@ def test_quick_authority_reads_only_the_protected_prefix() -> None:
 @pytest.mark.feature("pr-shards-lab-authority-quick")
 def test_shards_become_ready_without_the_lab_verdict_wait() -> None:
     jobs = _jobs()
-    for gate, needs in (
-        ("unit", ["split", "select", "admission", "lab-authority", "queue-order"]),
-        ("unit-selected", ["select", "lab-authority"]),
-    ):
-        assert jobs[gate]["needs"] == needs
-        assert f"fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true" in jobs[gate]["if"]
+    gate, needs = "unit", ["split", "select", "admission", "lab-authority", "queue-order"]
+    assert jobs[gate]["needs"] == needs
+    assert f"fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true" in jobs[gate]["if"]
 
 
 @pytest.mark.feature("gates-lab-authority-quick")
@@ -87,14 +78,13 @@ def test_only_the_verdict_readers_wait_for_the_lab_poll() -> None:
             "writer-lock",
             "test-count",
             "unit",
-            "unit-selected",
             "shard-check",
             "sonar",
             "docs",
             "lint",
             "type-gate",
         },
-        "lab-verdict": {"sonar-prepare", "stage-budget", "queue-fail-fast", "gate-required"},
+        "lab-verdict": {"stage-budget", "queue-fail-fast", "gate-required"},
     }
 
 

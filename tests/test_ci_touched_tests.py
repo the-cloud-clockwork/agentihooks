@@ -59,15 +59,13 @@ def run_in_a_worker(folder: Path, source: str) -> str:
 
 @pytest.mark.wall_clock
 @pytest.mark.feature("hung-test-stacks-in-job-log")
-@pytest.mark.parametrize("job", ["unit", "unit-selected"])
-def test_a_hung_worker_fails_before_the_step_timeout(tmp_path: Path, job: str) -> None:
+def test_a_hung_worker_fails_before_the_step_timeout(tmp_path: Path) -> None:
     import shlex
 
     import yaml
 
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    step_name = "Run tests" if job == "unit" else "Run the selected tests"
-    command = next(step["run"] for step in workflow["jobs"][job]["steps"] if step.get("name") == step_name)
+    command = next(step["run"] for step in workflow["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
     options = shlex.split(command)
     assert "--timeout=60" in options
     assert "--timeout-method=thread" in options

@@ -4424,7 +4424,6 @@ On a pull request into `dev` listing each gate gives:
 | A gate whose job has a step in `static_gate_exclusions.json`, which names none now | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
-| `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
 | `mutation` | `skipped` | Red unless the mutation shard [runs inline](mutation-gate.md#when-the-shard-runs-inline) |
 
 A merge group grade reads `lab.queue.authoritative` and posts `lab/<gate>` only for listed gates

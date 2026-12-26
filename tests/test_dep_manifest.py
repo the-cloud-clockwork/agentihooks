@@ -1693,7 +1693,7 @@ def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_python_the_unit_jobs_run_names_only_the_runner_classes_beside_the_lock_files() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs)])
+    text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs) if name in jobs])
     named = {f"{name.replace('.', '/')}.py" for name in re.findall(r"-m ((?:scripts|tests)[\w.]*\w)", text)}
     named |= set(re.findall(r"(?<![\w./-])(?:scripts|tests)/[\w/]+\.py", text))
     found: set[str] = set()

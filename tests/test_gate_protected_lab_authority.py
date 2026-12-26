@@ -10,6 +10,7 @@ import pytest
 
 from scripts import ci_runner_trust, ci_wiring, gate_protected
 from tests.ci.lab_wiring import edited_lab_condition
+from tests.helpers import dead_jobs
 from tests.test_gate_protected_lab_queue import _forms
 
 pytestmark = pytest.mark.unit
@@ -108,6 +109,7 @@ def _unwired() -> tuple[dict[str, Any], dict[str, Any], Any, Any]:
     workflows: dict[str, Any] = ci_wiring.load(ROOT)
     config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
     actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    workflows, config = dead_jobs.with_dead_jobs(workflows, config)
     _unwire(workflows, config)
     return workflows, copy.deepcopy(workflows), config, actors
 
@@ -252,6 +254,7 @@ def test_a_base_wiring_the_cut_job_holds_the_head_to_the_cut() -> None:
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
 def test_the_merge_group_rendering_cut_grades_green_beside_a_pull_request_lab_verdict_job() -> None:
     workflows, _, wiring, actors = _forms()
+    workflows, wiring = dead_jobs.with_dead_jobs(workflows, wiring)
     config: Any = wiring
     _unwire(workflows, config)
     head = copy.deepcopy(workflows)
@@ -338,6 +341,7 @@ def test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_re
     workflows: dict[str, Any] = ci_wiring.load(ROOT)
     config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
     actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    workflows, config = dead_jobs.with_dead_jobs(workflows, config)
     head = copy.deepcopy(workflows)
     job = head["test.yml"]["jobs"][gate]
     job["if"] = job["if"].replace(_clause(QUICK, gate), _clause(QUICK, "select"))
