@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
+from scripts.ci_lab import lease_times
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
 from scripts.inbox.record_step import step
@@ -68,7 +69,7 @@ class Change:
         together = (*keys, *ahead)
         if client is not None:
             return step(client, body, together)
-        with self.turn:
+        with lease_times.taken(self.turn):
             return step(self.client, body, together)
 
 

@@ -9,7 +9,7 @@ from itertools import batched
 from threading import Lock
 from typing import Any
 
-from scripts.ci_lab import queue_steps
+from scripts.ci_lab import lease_times, queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
 from scripts.ci_lab.pass_times import step
@@ -303,6 +303,7 @@ class Queue:
         self._keep(order, read)
         return {job: read[job][1].requirement.slots for job, _ in order if job in read}
 
+    @step("records")
     def _keep(self, order: Sequence[tuple[str, float]], read: dict[str, tuple[float, Job]]) -> None:
         """Read the jobs of order that read does not hold yet and add them to it, each with its score."""
         unread = [(job, score) for job, score in order if job not in read]
@@ -310,6 +311,7 @@ class Queue:
             if record is not None:
                 read[job] = (score, record)
 
+    @step("order")
     def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
         """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
         holds of a pending record changes only together with its score. A lost connection drops all that was kept; what a
@@ -367,6 +369,7 @@ class Queue:
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
+    @step("claim")
     def claim(
         self,
         job: Job,
@@ -429,9 +432,10 @@ class Queue:
         """Whether the worker holds a live lease on any job."""
         return any(self.client.hget(_job(job), "worker") == worker for job in self.leased())
 
+    @step("offer")
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
         """Record the free slots a worker offered on its latest lease poll and when."""
-        with self.turn:
+        with lease_times.taken(self.turn):
             self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:

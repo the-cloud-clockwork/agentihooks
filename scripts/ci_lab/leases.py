@@ -7,8 +7,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from threading import Lock
 
-from scripts.ci_lab import requirements
+from scripts.ci_lab import lease_times, requirements
 from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
 from scripts.ci_lab.requirements import SOLO
@@ -90,6 +91,7 @@ class Leases:
     retention_ms: int = RETENTION_MS
     room: Room = field(default_factory=Room)
 
+    @step("stale")
     def stale(self, worker: str) -> bool:
         """Whether the worker's pod runs a floating image other than the one the lab wants."""
         _, _, wanted = self.image().partition("@")
@@ -120,7 +122,7 @@ class Leases:
         memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
         self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
         if grants:
-            self.pods(worker, True)
+            step("pod")(self.pods)(worker, True)
         return grants
 
     def _poll(
@@ -144,6 +146,7 @@ class Leases:
                 return []
             self.sleep(min(self.poll_ms, left))
             if self.image() != wanted:
+                lease_times.current().ended = "another image"
                 return []
         return grants
 
@@ -162,27 +165,35 @@ class Leases:
         if free_slots <= 0:
             return grants
         held: bool | None = None
+        call = lease_times.current()
+        call.walks, call.ended = call.walks + 1, "the deadline"
         for job_id, read in self.queue.waiting():
             if deadline is not None and self.clock() >= deadline:
                 break
+            call.past += 1
             job = read()
             if job is None or job.requirement.slots > free_slots or not job.requirement.capabilities <= capabilities:
+                call.left_out["unfit"] += 1
                 continue
             if job.requirement.memory_bytes > free_memory_bytes:
                 if self._keeps_room(job, worker, free_memory_bytes, memory_bytes):
+                    call.ended = "room for a large unit"
                     break
+                call.left_out["memory"] += 1
                 continue
             token = secrets.token_hex(16)
             now = self.clock()
             expires_ms = now + self.ttl_ms
             if solo(job.unit) and (held := self._holds_solo(worker) if held is None else held):
+                call.left_out["solo"] += 1
                 continue
             if deadline is not None and self.clock() >= deadline:
                 break
-            unit = replace(job.unit, manifest=self.manifests(job.unit))
+            unit = replace(job.unit, manifest=step("manifest")(self.manifests)(job.unit))
             if deadline is not None and self.clock() >= deadline:
                 break
             if not self.queue.claim(job, worker, token, expires_ms, now, memory_bytes):
+                call.left_out["refused"] += 1
                 continue
             grants.append(
                 Grant(
@@ -202,8 +213,10 @@ class Leases:
             free_slots -= job.requirement.slots
             free_memory_bytes -= job.requirement.memory_bytes
             if free_slots <= 0:
+                call.ended = "full slots"
                 break
         else:
+            call.ended = "the end of the list"
             self.room.leave(worker)
         return grants
 
@@ -216,6 +229,7 @@ class Leases:
             return False
         return self.room.keep(worker, self.clock())
 
+    @step("solo")
     def _holds_solo(self, worker: str) -> bool:
         """Whether the worker holds a live lease on a solo unit, read from the records of every leased job."""
         leased = self.queue.jobs(self.queue.leased())

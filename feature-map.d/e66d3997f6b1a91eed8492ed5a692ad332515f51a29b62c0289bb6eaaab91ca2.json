@@ -5,12 +5,12 @@
   "behaviour": "The CI lab scheduler prints one line for each worker lease call: its seconds and those of its steps, the wait for the queue's turn among them, the waiting units its walks came past and left out with the reason, what ended the last walk, and what the worker asked for and was granted; also when the call raises.",
   "seam": "scripts.ci_lab.lease_api.respond over the store double and a clock the test moves",
   "tests": [
-    "tests/ci_lab/test_lease_call_line.py::test_a_call_names_what_was_asked_and_granted",
-    "tests/ci_lab/test_lease_call_line.py::test_a_walk_to_the_end_counts_why_it_left_units_out",
-    "tests/ci_lab/test_lease_call_line.py::test_a_walk_that_keeps_room_says_so",
-    "tests/ci_lab/test_lease_call_line.py::test_a_call_that_waited_counts_its_walks",
-    "tests/ci_lab/test_lease_call_line.py::test_a_walk_past_its_deadline_says_so",
-    "tests/ci_lab/test_lease_call_line.py::test_a_call_names_its_wait_for_the_turn_of_the_queue",
-    "tests/ci_lab/test_lease_call_line.py::test_a_call_that_raises_prints_its_line_and_still_raises"
+    "tests/ci_lab/test_lease_times.py::test_a_call_names_what_was_asked_and_granted",
+    "tests/ci_lab/test_lease_times.py::test_a_walk_to_the_end_counts_why_it_left_units_out",
+    "tests/ci_lab/test_lease_times.py::test_a_walk_that_keeps_room_says_so",
+    "tests/ci_lab/test_lease_times.py::test_a_call_that_waited_counts_its_walks",
+    "tests/ci_lab/test_lease_times.py::test_a_walk_past_its_deadline_says_so",
+    "tests/ci_lab/test_lease_times.py::test_a_call_names_its_wait_for_the_turn_of_the_queue",
+    "tests/ci_lab/test_lease_times.py::test_a_call_that_raises_prints_its_line_and_still_raises"
   ]
 }

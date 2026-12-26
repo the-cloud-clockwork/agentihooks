@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Protocol, TypeGuard
 from urllib.parse import parse_qs, urlsplit
 
-from scripts.ci_lab import control
+from scripts.ci_lab import control, lease_times
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.leases import Grant, Leases
 
@@ -151,13 +151,17 @@ def _lease(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Repl
     free_slots = _number(data, "free_slots")
     capabilities = _texts(data, "capabilities")
     wait_ms = min(_number(data, "wait_ms"), MAX_WAIT_MS)
-    if leases.stale(worker):
-        return STALE, {"error": "stale worker"}
-    free_memory = _number(data, "free_memory_bytes")
-    memory = _number(data, "memory_bytes")
-    if free_memory < 0 or free_memory > memory:
-        raise BadRequest
-    grants = leases.lease(worker, free_slots, capabilities, wait_ms, free_memory, memory)
+    with lease_times.reported(worker) as call:
+        call.free_slots, call.wait_ms = free_slots, wait_ms
+        if leases.stale(worker):
+            call.ended = "a stale worker"
+            return STALE, {"error": "stale worker"}
+        call.free_memory_bytes = free_memory = _number(data, "free_memory_bytes")
+        memory = _number(data, "memory_bytes")
+        if free_memory < 0 or free_memory > memory:
+            raise BadRequest
+        grants = leases.lease(worker, free_slots, capabilities, wait_ms, free_memory, memory)
+        call.granted = len(grants)
     return 200, {"leases": [_grant(grant) for grant in grants]}
 
 

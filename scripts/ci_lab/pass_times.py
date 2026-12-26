@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
 
-__all__ = ["SLOW_S", "add", "clock", "counted", "part", "reported", "step"]
+__all__ = ["SLOW_S", "add", "clock", "counted", "named", "part", "reported", "step"]
 
 SLOW_S = 10.0
 NAMED_S = 0.1
@@ -67,6 +67,13 @@ def counted() -> Generator[dict[str, list[float]]]:
         _steps.reset(token)
 
 
+def named(steps: Mapping[str, Sequence[float]]) -> str:
+    """The steps of `NAMED_S` or more with their seconds and calls, the longest first."""
+    longest = sorted(((sum(took), len(took), name) for name, took in steps.items()), key=lambda row: -row[0])
+    rows = [f"{name} {took:.1f} s in {calls}" for took, calls, name in longest if took >= NAMED_S]
+    return ", ".join(rows) or "no step named"
+
+
 @contextmanager
 def reported(work: str = "pass") -> Generator[None]:
     """Count the steps called inside and print them after the name of the work, the longest first, when the whole took
@@ -77,8 +84,4 @@ def reported(work: str = "pass") -> Generator[None]:
             yield
         finally:
             if (whole := clock() - began) >= SLOW_S:
-                longest = sorted(
-                    ((sum(took), len(took), name) for name, took in steps.items()), key=lambda row: -row[0]
-                )
-                named = [f"{name} {took:.1f} s in {calls}" for took, calls, name in longest if took >= NAMED_S]
-                print(f"{work} took {whole:.1f} s: {', '.join(named) or 'no step named'}", flush=True)
+                print(f"{work} took {whole:.1f} s: {named(steps)}", flush=True)

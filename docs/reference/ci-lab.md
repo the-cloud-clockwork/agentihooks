@@ -2693,6 +2693,13 @@ calls. A step's seconds include the steps it calls, so the steps add up to more 
 beside the pass is not counted. Steps under 0.1 seconds are left out. A slow pass that a store error ends prints this
 line too, before the line of the error.
 
+Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`):
+`lease call of 'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory
+120, ended on the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of
+a slow pass, and `turn` is the wait for the one turn all writes of the queue share. `past` counts the waiting units of all
+walks of the call. A unit is left out as `unfit` for its slots or capabilities, for its `memory`, as a second `solo` unit
+or as `refused` by the claim. The last walk ends on full slots, the deadline, room for a large unit or the end of the list.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the
