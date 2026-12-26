@@ -3054,8 +3054,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
   two pages moves a later one out of a single reading. After them it reads the head of every branch
-  once, from one `git ls-remote` of the branches: git answers them all at one time, and the heads of
-  closed pull requests are not among them. `Scheduler._retire_heads` then forgets
+  once, from one `git ls-remote` of the branches: git answers them all at one time, and the
+  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. `Scheduler._retire_heads` then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
