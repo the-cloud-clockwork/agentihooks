@@ -1161,13 +1161,15 @@ hours, whole and newest first, each pasted block cut to one line. The open time 
 stand above those words.
 
 `seat limits` prints the time limits the operator typed in the master pane that are
-still open, each with its id, its deadline, how long it has left or how late it is, since
-when an expert is on it, and
+still open, each with its id, its deadline, how long it has left or how late it is, which
+expert is on it since when, and
 his words. Code reads a limit from his typed words and keeps it at once, as one file
 beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one. A bare `in 8
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
 archive in 8 hours`) and none near it orders work. Past the deadline the
-master's guard refuses a builder until an expert was started. The swarm comes from the
+master's guard refuses a builder until an expert was started. An expert whose mission or
+prompt quotes his words or names the limit's id is on the limit from its start, before the
+deadline too, and `expert stop` takes it off. The swarm comes from the
 session, or from `--slug`. The master of a quick swarm has the same command: its limits
 stay in the quick folder, the quick tick tells it at half the time and at the deadline,
 in one message when a short limit ended between two checks, and `--slug`
