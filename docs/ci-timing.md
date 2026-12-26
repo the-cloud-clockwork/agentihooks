@@ -2365,7 +2365,7 @@ A shard listed with `success` stalled once and recovered; one listed with `failu
 
 ## Stalled downloads on every runner
 
-The runner image of the home runner sets carries the same limit for every job, in its system git settings: `http.lowSpeedLimit` 1000 and `http.lowSpeedTime` 60, set in `k8s/charts/arc-runners/Dockerfile` of antoncore. Any git download that stays under 1000 bytes a second for 60 seconds ends there, with no `env` block in the step. The `env` blocks described here win over the image and hold the same values. Jobs on GitHub's own machines have only their `env` block.
+The runner image of the home runner sets carries the same limit for every job, in its system git settings: `http.lowSpeedLimit` 1000 and `http.lowSpeedTime` 60, set in `k8s/charts/arc-runners/Dockerfile`. Any git download that stays under 1000 bytes a second for 60 seconds ends there, with no `env` block in the step. The `env` blocks described here win over the image and hold the same values. Jobs on GitHub's own machines have only their `env` block.
 
 `actions/checkout` tries a fetch three times but its `git checkout` once. The git script of the image, `checkout-git.sh`, runs that checkout command once more when it fails, so a clone without file contents recovers too.
 
