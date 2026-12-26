@@ -14,7 +14,7 @@ from scripts.scheduler.slots import InboxSlot
 from scripts.storage.errors import StoreGone
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-lost-start")]
+pytestmark = pytest.mark.unit
 
 SEAT = "session-proof"
 LEFT = 60
@@ -57,6 +57,7 @@ def delivered(state: CutStore) -> list[str]:
     return [item.text for item in InboxStore(state.redis).pending_items(SEAT)]
 
 
+@pytest.mark.feature("scheduler-lost-start")
 @pytest.mark.parametrize("writes", range(4))
 @pytest.mark.parametrize("module", ["timer", "reinstall"])
 def test_a_store_lost_between_the_steps_of_an_install_leaves_one_running_timer(
@@ -75,6 +76,7 @@ def test_a_store_lost_between_the_steps_of_an_install_leaves_one_running_timer(
     assert [slot["reference"] for slot in record["slots"]] == [f"hooks.lifecycle.{module}:sweep"]
 
 
+@pytest.mark.feature("scheduler-lost-start")
 @pytest.mark.parametrize("kind", ["cron", "interval"])
 def test_a_due_standing_record_left_ready_is_started_by_the_next_pass(
     state: CutStore, scheduler: Scheduler, kind: str
@@ -88,6 +90,7 @@ def test_a_due_standing_record_left_ready_is_started_by_the_next_pass(
     assert delivered(state) == ["tick"]
 
 
+@pytest.mark.feature("scheduler-lost-start")
 @pytest.mark.parametrize("kind", ["cron", "interval"])
 def test_a_record_left_ready_beside_its_running_twin_ends_and_runs_nothing(
     state: CutStore, scheduler: Scheduler, kind: str
@@ -100,6 +103,7 @@ def test_a_record_left_ready_beside_its_running_twin_ends_and_runs_nothing(
     assert delivered(state) == ["tick"]
 
 
+@pytest.mark.feature("scheduler-lost-start")
 def test_of_two_equal_records_left_ready_one_runs_and_another_job_of_the_owner_runs_too(
     scheduler: Scheduler,
 ) -> None:
@@ -110,6 +114,7 @@ def test_of_two_equal_records_left_ready_one_runs_and_another_job_of_the_owner_r
     assert other.state == "active"
 
 
+@pytest.mark.feature("scheduler-lost-start")
 def test_a_record_ready_on_purpose_is_not_started(scheduler: Scheduler) -> None:
     process = standing(scheduler, "interval", owner=PROCESS_OWNER)
     once = scheduler.timer(owner="operator", payload="once", delay=60, now=0)
@@ -119,6 +124,7 @@ def test_a_record_ready_on_purpose_is_not_started(scheduler: Scheduler) -> None:
     assert {entry.state for entry in (process, once, unconnected)} == {"ready"}
 
 
+@pytest.mark.feature("scheduler-lost-start")
 def test_a_record_still_being_made_is_left_to_its_maker(scheduler: Scheduler) -> None:
     fresh = standing(scheduler, "cron")
     assert scheduler.run_due(now=59 + LEFT) == 0
@@ -127,6 +133,7 @@ def test_a_record_still_being_made_is_left_to_its_maker(scheduler: Scheduler) ->
     assert fresh.state == "active"
 
 
+@pytest.mark.feature("scheduler-lost-start")
 def test_a_cron_added_by_command_is_stored_running_in_one_write(state: CutStore, scheduler: Scheduler) -> None:
     state.left = 1
     added = commands.add_cron(scheduler, "operator", InboxSlot(SEAT), "tick", expression="* * * * *", now=0)
