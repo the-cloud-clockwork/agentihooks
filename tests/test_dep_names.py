@@ -216,7 +216,7 @@ def test_a_module_of_the_same_name_in_another_folder_is_no_user() -> None:
     tree = {
         "scripts/lab/limits.py": old,
         "scripts/limits.py": "class Held:\n    pass\n",
-        "tests/test_direct.py": "from scripts import limits\n\n\ndef test_direct():\n    assert limits.Held().run\n",
+        "tests/test_direct.py": "from scripts import limits\n\n\ndef test_direct():\n    assert limits.Held.run\n",
     }
     changed: list[tuple[str, str | None, str | None]] = [("scripts/lab/limits.py", old, "run = 40\n")]
     assert dep_names.readers(_manifest(), changed, tree) == set()
@@ -264,6 +264,29 @@ def test_a_relative_import_means_the_module_beside_the_file(path: str, text: str
 )
 def test_a_file_that_can_hold_the_module_some_other_way_is_a_user(text: str) -> None:
     assert _uses(text, "run", table="from scripts import limits\n\n\ndef first():\n    return limits\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "hands",
+    [
+        "from scripts import limits, reader\n\nreader.show(limits)\n",
+        "from types import SimpleNamespace\n\nfrom scripts import limits\n\nPORT = SimpleNamespace(held=limits)\n",
+        "try:\n    from scripts import limits as held\nexcept ImportError:\n    held = None\n",
+    ],
+    ids=["argument", "attribute-of-an-object", "bound-twice"],
+)
+def test_a_module_handed_around_is_looked_for_in_files_that_never_import_it(hands: str) -> None:
+    reader = "def show(given):\n    return given.run\n"
+    text = "from scripts import reader\n\n\ndef test_direct():\n    assert reader.show\n"
+    old = "run = 4\n"
+    tree = {"scripts/limits.py": old, "scripts/reader.py": reader, "tests/test_direct.py": text}
+    manifest = _manifest(units=["scripts/reader.py::show"], loading=[])
+    manifest["tests"][TESTS["direct"]]["units"] = [0]
+    manifest["tests"][TESTS["far"]]["units"] = []
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/limits.py", old, "run = 40\n")]
+    assert dep_names.readers(manifest, changed, tree) == set()
+    assert dep_names.readers(manifest, changed, {**tree, "scripts/hands.py": hands}) == {TESTS["direct"]}
 
 
 @pytest.fixture

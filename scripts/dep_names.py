@@ -319,6 +319,7 @@ class Names:
         self.led: dict[tuple[str, str], bool] = {}
         self.given: dict[tuple[str, str], bool] = {}
         self.held: dict[tuple[str, str], bool] = {}
+        self.loose: dict[str, bool] = {}
         self.bodies: dict[tuple[str, str], Body] = {}
         self.tests: set[str] = set()
         for path, text in tree.items():
@@ -360,8 +361,9 @@ class Names:
 
     def users(self, path: str, names: set[str]) -> dict[str, set[str]]:
         """Return the files that can use one of the names, each with the words that say so."""
-        near = self.named[_called(path)]
-        whole = near.intersection(*(self.named[part] for part in PurePosixPath(path).parent.parts))
+        named = self.named[_called(path)]
+        near = self.tree.keys() if path in self.tree and self.wanders(path) else named
+        whole = named.intersection(*(self.named[part] for part in PurePosixPath(path).parent.parts))
         whole &= set[str]().union(*(self.named[name] for name in ANY_NAME))
         found = dict.fromkeys(near & set[str]().union(*(self.named[name] for name in names)), names)
         found.update(dict.fromkeys(whole, names | ANY_NAME))
@@ -409,11 +411,26 @@ class Names:
             )
         return known
 
+    def wanders(self, origin: str) -> bool:
+        """Whether any file hands a module around as a value, so that one which never imports it can hold it."""
+        if (known := self.loose.get(origin)) is None:
+            near = (path for path in self.named[_called(origin)] if path != origin and self.imports(path, origin))
+            known = self.loose[origin] = any(
+                self.around(self.full(target, path), origin) for path in near for target in read(self.tree[path]).loose
+            )
+        return known
+
     def obtains(self, path: str, origin: str) -> bool:
-        """Whether a file can hold another one's module, told without parsing it: it names that module itself, or takes
-        in something of a file that does."""
-        return self.imports(path, origin) or any(
-            self.leads(self.full(target, path), origin) for found in taken(self.tree[path]).values() for target in found
+        """Whether a file can hold another one's module, told without parsing it: it names that module itself, takes
+        in something of a file that does, or is one of all files once the module wanders."""
+        return (
+            self.imports(path, origin)
+            or self.wanders(origin)
+            or any(
+                self.leads(self.full(target, path), origin)
+                for found in taken(self.tree[path]).values()
+                for target in found
+            )
         )
 
     def leads(self, target: str, origin: str) -> bool:
@@ -467,7 +484,8 @@ class Names:
             text = self.tree[path]
             targets = {self.full(target, path) for found in taken(text).values() for target in found}
             known = self.held[path, origin] = (
-                any(self.around(self.full(target, path), origin) for target in read(text).loose)
+                self.wanders(origin)
+                or any(self.around(self.full(target, path), origin) for target in read(text).loose)
                 or (_called(origin) in words(text) and COMPUTED.search(text) is not None)
                 or any(self.gives(target, origin) or self.returns(target, origin) for target in targets)
             )
