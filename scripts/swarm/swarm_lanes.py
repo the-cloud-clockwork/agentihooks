@@ -54,8 +54,9 @@ def interleave(
 ) -> list[dict[str, Any]]:
     """The tasks with urgent ones first, then each next one from the lane furthest under its share of the seats.
 
-    The seats are the live agents and the tasks already placed. A lane with no task left lends its share to the
-    others by their weights. Tasks of one single lane keep the order they came in.
+    The seats are the live agents of the lanes with a task left and the tasks already placed in them, so a lane
+    with none left lends its share to the others by their weights. Tasks of one single lane keep the order they
+    came in.
     """
     given = list(tasks)
     if len({lane_of[task["id"]] for task in given}) < 2:
