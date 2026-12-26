@@ -18,6 +18,7 @@
     "tests/test_ci_lost_runner.py::test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open",
     "tests/test_ci_gate_dispatch.py::test_a_second_start_for_the_same_head_runs_only_after_a_cut_run",
     "tests/test_ci_gate_dispatch.py::test_a_red_mutation_run_that_left_a_file_is_taken_again_from_its_base",
+    "tests/test_ci_gate_dispatch.py::test_only_a_red_mutation_run_is_asked_for_its_report",
     "tests/test_ci_mutation_left_files.py::test_the_check_fails_on_a_start_that_does_not_read_what_was_left"
   ]
 }
