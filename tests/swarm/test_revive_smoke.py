@@ -21,7 +21,8 @@ ITEM, EPOCH_MS, NEVER = "wake-1", 1_000_000, 10.0**9
 SEATED, JUDGED, WHOLE, CLOSES = 60.0, 40.0, 60.0, 80.0
 LAUNCHED = 100.0
 NEVER_LAUNCHED = "the launch of the master never ends"
-UNSEATED = ("no slave comes", NEVER_LAUNCHED)
+BARE = "the first master holds no hive and no execution"
+UNSEATED = ("no slave comes", NEVER_LAUNCHED, BARE)
 GRACE_MS = 120_000
 LATE_MS = {
     "the tick revives it": 125_000,
@@ -38,14 +39,14 @@ DEAD: dict[str, Any] = {
     "harness": "codex",
     "model": "gpt-5",
     "effort": "medium",
-    "hive": "",
+    "hive": cut.HIVE,
     "pane_id": "w1:p2",
-    "execution_id": "",
+    "execution_id": "execution-1",
     "started_at": EPOCH_MS,
     "launched_at": EPOCH_MS,
 }
 NEXT = {**DEAD, "name": "master@5ea700-0002", "pane_id": "w1:p4"}
-SLAVE = {**DEAD, "name": "slave@5ea700-0001", "seat": f"slave@{revive.SLUG}", "pane_id": "w1:p3", "hive": cut.HIVE}
+SLAVE = {**DEAD, "name": "slave@5ea700-0001", "seat": f"slave@{revive.SLUG}", "pane_id": "w1:p3"}
 STAGES = [
     "master and slave seated",
     "master ended",
@@ -86,11 +87,13 @@ class Scene(revive.Swarm):
         stuck = wrong in ("the next master never sits", "the late master stays starting")
         whole = self.now >= began + WHOLE and not stuck
         closed = whole and self.now >= began + CLOSES
-        masters = [dict(DEAD)]
+        masters = [{**DEAD, "hive": "", "execution_id": ""} if wrong == BARE else dict(DEAD)]
         if back:
             masters = [{**NEXT, "started_at": since_ms + late, "state": "working" if whole else "starting"}]
         if back and wrong == "the next master gets no pane":
             masters[0]["pane_id"] = ""
+        if back and wrong == "the next master holds no execution":
+            masters[0]["execution_id"] = ""
         if back and wrong == "a second master comes":
             masters.append({**NEXT, "name": "master@5ea700-0003"})
         slaves = [dict(SLAVE)] if self.now >= SEATED and wrong != "no slave comes" else []
@@ -141,6 +144,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
     [
         ("no slave comes", "master and slave seated"),
         (NEVER_LAUNCHED, "master and slave seated"),
+        (BARE, "master and slave seated"),
         ("the master is never judged down", "slave woken"),
         ("the wake item never reaches the inbox", "slave woken"),
         ("a second wake item comes", "slave woken"),
@@ -151,6 +155,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("the master started before the wake", "master back by its slave"),
         ("the next master never sits", "master back by its slave"),
         ("the next master gets no pane", "master back by its slave"),
+        ("the next master holds no execution", "master back by its slave"),
         ("a second master comes", "master back by its slave"),
         ("the down record stays open", "seat held and episode closed"),
         ("the wake item stays open", "seat held and episode closed"),

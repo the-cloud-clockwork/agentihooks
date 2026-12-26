@@ -70,12 +70,6 @@ def launching(store: Any, slug: str, now_ms: int) -> list[str]:
     ]
 
 
-def sits(master: Mapping[str, Any]) -> bool:
-    """Whether the record shows a master at work in a pane. A master that ``master up`` starts whole on this computer
-    names no hive and no execution, so ``hand_start_smoke.whole`` is not asked of it."""
-    return master["state"] == "working" and bool(master["pane_id"])
-
-
 class Swarm(ABC):
     """The throwaway swarm of one run: how its master is started and ended, and what it shows."""
 
@@ -142,7 +136,7 @@ class Play:
         masters, slaves = seen[MASTER], seen[SLAVE]
         return (
             len(masters) == 1
-            and sits(masters[0])
+            and cut.whole(masters[0])
             and not seen["launching"]
             and len(slaves) == 1
             and bool(slaves[0]["pane_id"])
@@ -163,7 +157,7 @@ class Play:
         return {}
 
     def back(self, dead: Mapping[str, Any], since_ms: int) -> dict[str, Any]:
-        """The one other master of the seat once it is at work in a pane; Red as soon as its record shows a start
+        """The one other master of the seat once its record is whole; Red as soon as its record shows a start
         before the wake, which no slave made, or at or after the two minutes that end the slave's turn."""
         masters: list[dict[str, Any]] = self.see()[MASTER]
         if len(masters) != 1 or masters[0]["name"] == dead["name"]:
@@ -177,7 +171,7 @@ class Play:
             )
         if late >= REVIVE_GRACE_MS:
             raise Red(f"the next master started {late // 1000} s after the slave was woken, {TICK_DID_IT}")
-        return found if sits(found) else {}
+        return found if cut.whole(found) else {}
 
     def closed(self, item: str) -> bool:
         """Whether the down record is gone and its wake item is done."""
@@ -187,7 +181,7 @@ class Play:
     def holds(self, master: Mapping[str, Any], slave: Mapping[str, Any]) -> None:
         """Red when the seat holds another master, the woken slave left its seat or the page counts another hive."""
         masters, slaves, page = self.last[MASTER], self.last[SLAVE], self.last["page"]
-        if [one["name"] for one in masters] != [master["name"]] or not sits(masters[0]):
+        if [one["name"] for one in masters] != [master["name"]] or not cut.whole(masters[0]):
             raise Red("the next master did not stay whole in the seat")
         if [(one["name"], one["seat"]) for one in slaves] != [(slave["name"], slave["seat"])] or not slaves[0][
             "pane_id"
