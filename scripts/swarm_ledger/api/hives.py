@@ -4,6 +4,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import Any
 
+from scripts.events.bus import calls_within
 from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ports
 
@@ -31,6 +32,7 @@ PATCH = {
 }
 MISSING = "resource_missing"
 GONE_MS = 86400000
+READ_LIMIT_S = 10
 
 
 def pairs(payload: dict) -> list[str]:
@@ -62,6 +64,7 @@ def shown(hive: dict[str, Any], now_ms: int) -> bool:
     return now_ms - hive["heartbeat_at"] <= GONE_MS
 
 
+@calls_within(READ_LIMIT_S)
 @ports.swarm().agent_reads.one_listing()
 def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
     refused: dict[str, str] = {}
