@@ -215,7 +215,7 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
         bound = task_context.binding(swarm, task)
         if not bound or (receipt and not check(receipt, bound, time.time())):
             return
-    known = receipt["result"] if outcome == "deduplicated" and not pack else "missing"
+    unsaid = receipt["result"] if outcome == "deduplicated" and not pack else "missing"
     _delivered_event(
         session,
         task,
@@ -223,7 +223,7 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
         purpose,
         pack_bytes=len((pack or "").encode()),
         outcome=outcome,
-        retrieval=task_context.classify(pack) if pack else known,
+        retrieval=task_context.classify(pack) if pack else unsaid,
     )
 
 

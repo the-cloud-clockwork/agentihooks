@@ -69,8 +69,8 @@ def _outcomes(found: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
 
 @pytest.mark.feature("connector-brain-counted")
 def test_a_start_and_a_refresh_through_the_connector_are_one_record_each(served: Served, rows: Rows) -> None:
-    says = {"start": [Block(MEMORY), Block(SIGNAL, title="Signals")], "refresh": [Block(SIGNAL)]}
-    served(Fake(every=1, says=says))
+    fake = served(Fake(every=1))
+    fake.says = {"start": [Block(MEMORY), Block(SIGNAL, title="Signals")], "refresh": [Block(SIGNAL)]}
     lifecycle.start("one", "/w")
     assert lifecycle.tool_call({}, "one") == [("connector", SIGNAL)]
     found = rows()
