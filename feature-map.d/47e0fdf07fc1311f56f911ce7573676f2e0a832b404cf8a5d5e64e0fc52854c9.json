@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_mutation_plan.py::test_stats_parts_count_the_fixed_time_of_a_job",
     "tests/test_ci_mutation_plan.py::test_stats_parts_weigh_waiting_and_runner_seconds",
+    "tests/test_ci_mutation_plan.py::test_the_live_check_fails_once_the_fixed_time_is_not_counted",
     "tests/test_ci_mutation_plan.py::test_the_planner_knows_how_many_stats_parts_share_the_plan_job"
   ]
 }

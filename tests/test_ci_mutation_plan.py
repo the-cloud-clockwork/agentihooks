@@ -1372,6 +1372,16 @@ def test_stats_parts_weigh_waiting_and_runner_seconds(
 
 
 @pytest.mark.feature("mutation-stats-count-fixed-job-time")
+def test_the_live_check_fails_once_the_fixed_time_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["stats-jobs-count-fixed-time"]
+    assert check()
+    monkeypatch.setattr(plan, "STATS_JOB_FIXED_SECONDS", 0.0)
+    assert not check()
+
+
+@pytest.mark.feature("mutation-stats-count-fixed-job-time")
 def test_the_planner_knows_how_many_stats_parts_share_the_plan_job() -> None:
     workflow = yaml.safe_load(Path(".github/workflows/proofs.yml").read_text())
     collect = next(step for step in workflow["jobs"]["mutation-plan"]["steps"] if step.get("id") == "collect")
