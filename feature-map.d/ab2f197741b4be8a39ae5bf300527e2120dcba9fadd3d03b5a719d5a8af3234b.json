@@ -2,7 +2,7 @@
   "id": "test-plan-asks-global-changes-first",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-unit-tests-start-sooner",
-  "behaviour": "The test planner of a gate asks by file name whether a global input changed since the commit of the dev run it would reuse, before it downloads that run's record. A changed one ends the plan with no reused test and the run and commit still named, so the collection no longer waits for a record that every test would be run without. A change the names cannot decide, a run with failed unit shards and a commit the checkout lacks go on as before.",
+  "behaviour": "The test planner of a gate asks by file name whether a global input, a conftest.py or a file of the dependency recorder changed since the commit of the dev run it would reuse, before it downloads that run's record. A changed one ends the plan with no reused test and the run and commit still named, so the collection no longer waits for a record that every test would be run without. A change the names cannot decide, a run with failed unit shards and a commit the checkout lacks go on as before.",
   "seam": "scripts.dep_manifest.global_change, asked by scripts.ci_test_plan.find_record",
   "tests": [
     "tests/test_ci_split_start.py::test_a_changed_global_input_ends_the_plan_before_the_record_is_downloaded",
@@ -10,6 +10,7 @@
     "tests/test_ci_split_start.py::test_a_run_with_failed_unit_shards_never_ends_the_plan",
     "tests/test_ci_split_start.py::test_a_commit_the_checkout_lacks_is_no_global_change",
     "tests/test_ci_split_start.py::test_the_early_answer_never_calls_global_what_the_record_would_not",
+    "tests/test_ci_split_start.py::test_the_early_answer_names_a_file_under_tests_only_when_it_reruns_every_test",
     "tests/test_ci_plan_global_first.py::test_the_live_check_is_registered_and_passes",
     "tests/test_ci_plan_global_first.py::test_the_live_check_fails_once_the_planner_answers_the_same_for_every_change"
   ]

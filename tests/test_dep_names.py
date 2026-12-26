@@ -110,6 +110,44 @@ def test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it() -> 
     assert dep_names.readers(_manifest(), [change], tree) == set(TESTS.values())
 
 
+@pytest.fixture
+def visited(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The files the follower looks at, in order."""
+    seen: list[str] = []
+    use = dep_names.Names.use
+
+    def counted(self: dep_names.Names, path: str, words: set[str]) -> None:
+        seen.append(path)
+        use(self, path, words)
+
+    monkeypatch.setattr(dep_names.Names, "use", counted)
+    return seen
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_changed_name_the_top_conftest_uses_reruns_every_test_and_is_followed_no_further(visited: list[str]) -> None:
+    tree = {**TREE, "tests/conftest.py": "from scripts.limits import LIMIT\n"}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert dep_names.readers(_manifest(), [change], tree) == set(TESTS.values())
+    assert {"tests/conftest.py", "scripts/derived.py"} <= set(visited)
+    assert "scripts/user.py" not in visited
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_file_that_uses_names_of_two_changed_files_is_looked_at_once_a_round(visited: list[str]) -> None:
+    both = (
+        "from scripts.limits import OTHER\nfrom scripts.table import READY\n\n\ndef test_direct():\n    OTHER, READY\n"
+    )
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("scripts/limits.py", LIMITS, LIMITS.replace("OTHER = 4", "OTHER = 40")),
+        ("scripts/table.py", TREE["scripts/table.py"], "ROWS = []\nREADY = False\n"),
+    ]
+    tree = {path: text for path, text in TREE.items() if path.startswith("scripts/")}
+    found = dep_names.readers(_manifest(), changed, {**tree, "tests/test_direct.py": both})
+    assert found == {TESTS["direct"]}
+    assert visited.count("tests/test_direct.py") == 2
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 @pytest.mark.parametrize("broken", ["scripts/limits.py", "scripts/derived.py"])
 def test_a_file_that_does_not_parse_runs_every_test(broken: str) -> None:

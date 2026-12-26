@@ -728,6 +728,50 @@ def test_the_plan_reuses_every_test_the_change_left_valid_without_its_group_suff
     assert dep_manifest.plan(manifest, [(".github/workflows/test.yml", None, None)], "41")["tests"] == []
 
 
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_left() -> None:
+    manifest: dict[str, Any] = {
+        "commit": "c" * 40,
+        "units": ["hooks/sample.py::double"],
+        "tests": {"tests/test_a.py::test_double": {"units": [0], "files": [], "escapes": False}},
+    }
+    planted: list[tuple[str, str | None, str | None]] = [
+        ("hooks/sample.py", SOURCE, SOURCE.replace("value * 2", "value * 3"))
+    ]
+    asked: list[bool] = []
+
+    def readers() -> set[str]:
+        asked.append(True)
+        return {"tests/test_b.py::test_left"}
+
+    assert dep_manifest.plan(manifest, planted, "41", readers)["invalidated"] == 1
+    assert asked == []
+    for name in ("left", "kept"):
+        manifest["tests"][f"tests/test_b.py::test_{name}"] = {"units": [], "files": [], "escapes": False}
+    chosen = dep_manifest.plan(manifest, planted, "41", readers)
+    assert asked == [True]
+    assert (chosen["invalidated"], chosen["tests"]) == (2, ["tests/test_b.py::test_kept"])
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_a_changed_file_the_record_holds_no_unit_of_is_not_compared(monkeypatch: pytest.MonkeyPatch) -> None:
+    compared: list[str | None] = []
+
+    def units(old: str | None, new: str | None) -> set[str]:
+        compared.append(new)
+        return {"double"}
+
+    monkeypatch.setattr(dep_manifest, "changed_units", units)
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("tests/test_a.py", "", "other"),
+        ("hooks/sample.py", "", "recorded"),
+        ("hooks/sample.sh", "", "shell"),
+    ]
+    held = ["hooks/other.py::double", "hooks/sample.py::double", "hooks/sample.py::halve", "hooks/sample.sh::double"]
+    assert dep_manifest.affected_units(held, changed) == {1}
+    assert compared == ["recorded"]
+
+
 @pytest.fixture
 def bounded() -> Iterator[None]:
     """Raise TimeoutError in a test still running after five seconds, with no timeout plugin loaded."""
