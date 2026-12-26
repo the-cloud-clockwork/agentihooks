@@ -14,6 +14,7 @@ import yaml
 
 from scripts import ci_branch_lanes as lanes
 from scripts import ci_runner_trust
+from tests import mutation_run
 from tests.carried_jobs import is_carried, view
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -239,7 +240,7 @@ def test_one_gate_runs_at_a_time_and_only_the_newest_waits() -> None:
 
 @pytest.mark.feature("gate-statistics-leave-runners-to-dev-pushes")
 def test_the_gates_statistics_parts_take_at_most_twelve_runners_at_once() -> None:
-    strategy = _workflow("test.yml")["jobs"]["mutation-stats"]["strategy"]
+    strategy = mutation_run.jobs()["mutation-stats"]["strategy"]
     assert strategy["max-parallel"] == 12
     assert strategy["matrix"] == {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"}
 
