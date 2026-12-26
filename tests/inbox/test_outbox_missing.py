@@ -14,7 +14,6 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_outbox import Outage, lost
 
 pytestmark = pytest.mark.unit
-FEATURE = "inbox-outbox-missing-message"
 TRIES = 10
 
 
@@ -66,7 +65,7 @@ def desk(monkeypatch: pytest.MonkeyPatch) -> Desk:
     return Desk(monkeypatch)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_that_landed_on_the_readers_hive_before_the_answer_was_lost_is_known_as_delivered(
     desk: Desk, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -91,7 +90,7 @@ def test_a_reply_that_landed_on_the_readers_hive_before_the_answer_was_lost_is_k
     assert desk.got("bob") == [desk.store.get(asked.id)]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_waits_for_its_message_while_the_store_comes_back_and_holds_nobody(
     desk: Desk, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -119,7 +118,7 @@ def test_a_reply_waits_for_its_message_while_the_store_comes_back_and_holds_nobo
     assert outbox.status() == {"queued": 0, "retrying": 0, "set_aside": 0}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_only_tries_a_minute_apart_count_so_neither_a_busy_host_nor_a_long_outage_uses_them_up(desk: Desk) -> None:
     answer = desk.reply_while_away("nosuchitem")
     desk.replay()
@@ -129,7 +128,7 @@ def test_only_tries_a_minute_apart_count_so_neither_a_busy_host_nor_a_long_outag
     assert desk.replay().rejected == [(answer, "no message nosuchitem")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_the_text_of_a_reply_given_up_goes_once_to_the_reader_its_record_names(desk: Desk) -> None:
     answer = desk.reply_while_away("nosuchitem", "the build is green", to="alice")
     kept = outbox.path().read_text()
@@ -144,7 +143,7 @@ def test_the_text_of_a_reply_given_up_goes_once_to_the_reader_its_record_names(d
     assert (desk.got("bob"), lines(outbox.path()), outbox.skipped_path().exists()) == ([], [], False)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 @pytest.mark.parametrize("to", ["", "nobody"])
 def test_the_sender_of_a_reply_given_up_is_told_once_what_was_lost_when_no_reader_can_be_reached(
     desk: Desk, to: str
@@ -164,7 +163,7 @@ def test_the_sender_of_a_reply_given_up_is_told_once_what_was_lost_when_no_reade
     assert [json.loads(entry["line"])["item"] for entry in lines(outbox.skipped_path())] == [answer, answer]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_to_a_reader_the_store_does_not_know_waits_until_it_does(desk: Desk) -> None:
     asked = desk.store.send("carol", "bob", "can you review")
     answer = desk.reply_while_away(asked.id)
@@ -174,7 +173,7 @@ def test_a_reply_to_a_reader_the_store_does_not_know_waits_until_it_does(desk: D
     assert [item.id for item in desk.got("carol")] == [answer]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_refused_by_a_rule_is_set_aside_at_once_and_its_sender_told(desk: Desk) -> None:
     asked = desk.store.send("alice", "bob", "can you review")
     desk.store.close(asked.id, "alice", "cancel", "no longer needed")
@@ -185,7 +184,7 @@ def test_a_reply_refused_by_a_rule_is_set_aside_at_once_and_its_sender_told(desk
     assert reason in told.text and "looks good" in told.text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_reply_that_keeps_failing_unexpectedly_tells_its_sender_when_it_is_set_aside(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -199,7 +198,7 @@ def test_a_reply_that_keeps_failing_unexpectedly_tells_its_sender_when_it_is_set
     assert "disk gone" in told.text and "the build is green" in told.text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_a_store_lost_while_the_sender_is_told_keeps_the_reply_for_the_next_replay(desk: Desk) -> None:
     answer = desk.reply_while_away("nosuchitem")
     desk.replay(TRIES - 1)
@@ -210,7 +209,7 @@ def test_a_store_lost_while_the_sender_is_told_keeps_the_reply_for_the_next_repl
     assert len(desk.got("bob")) == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 def test_an_error_while_the_sender_is_told_holds_no_other_record(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     answer = desk.reply_while_away("nosuchitem")
     outbox.append(outbox.record("send", "bob", {"address": "alice", "text": "behind it", "fyi": False}))
@@ -228,7 +227,7 @@ def test_an_error_while_the_sender_is_told_holds_no_other_record(desk: Desk, mon
     assert [item.text for item in desk.got("alice")] == ["behind it"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("inbox-outbox-missing-message")
 @pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.usefixtures("mcp_sdk")
 def test_a_reply_the_channel_queues_names_the_sender_of_the_item_it_showed(
