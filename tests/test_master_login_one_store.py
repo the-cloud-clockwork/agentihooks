@@ -12,7 +12,7 @@ from scripts import master_claude_login as login
 from scripts.feature_checks import master_login_one_store as one_store
 from scripts.hive import master_login_recovery, scope
 from scripts.inbox import store as inbox_store
-from scripts.routing import login_expiry, login_schedule, native_login
+from scripts.routing import login_clock, login_schedule, native_login
 
 ACCOUNT = {"emailAddress": "master@example.com"}
 RECORD = "agentihooks/master-claude-login"
@@ -46,6 +46,7 @@ class Store:
         self.record = dict(record or {})
         self.writes = 0
         self.claims = 0
+        self.leases = 0
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ: self)
         monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (dict(self.record) if path == RECORD else {}, 1))
         monkeypatch.setattr(openbao_kv, "update", self.update)
@@ -54,6 +55,7 @@ class Store:
         entries = dict(change(dict(self.record)))
         held = self.record.get("renewer")
         self.claims += "grant" not in entries and entries.get("renewer", held) != held
+        self.leases += "grant" not in entries and "asked" in entries
         self.record |= entries
         self.writes += "grant" in entries
         return len(self.record)
@@ -356,7 +358,7 @@ def test_a_refused_renewal_of_an_idle_slot_takes_the_stored_login_again_and_is_n
     asked = _native(monkeypatch, None)
     _used(monkeypatch, False)
     assert login.tend({}, 1, now=ENDED) == "take"
-    assert _held(target) == NEW
+    assert _held(target) == SHORT
     assert login.tend({}, 1, now=ENDED) == "current"
     assert len(asked) == 1
     assert store.grant() == NEW
@@ -484,7 +486,7 @@ def test_a_refused_renewal_takes_the_stored_login_again_and_is_not_sent_twice(mo
     asked = _native(monkeypatch, None)
     _used(monkeypatch, True)
     assert login.tend({}, 1, now=DUE) == "take"
-    assert _held(target) == NEW
+    assert _held(target) == SHORT
     assert login.tend({}, 1, now=DUE) == "current"
     assert len(asked) == 1
     assert store.grant() == NEW
@@ -495,12 +497,16 @@ def _on(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str) -> None:
     monkeypatch.setattr(login, "machine", lambda: name)
 
 
+POD = [("KUBERNETES_SERVICE_HOST", "10.43.0.1"), ("AGENTIHOOKS_HIVE_CLUSTER_POD", "true")]
+
+
 @pytest.mark.feature("master-login-one-store")
 @pytest.mark.parametrize("renewer", ["", "workstation", "other-machine"])
+@pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
 def test_a_hive_in_a_cluster_pod_never_takes_the_renewal_though_a_login_file_lies_there(
-    monkeypatch: pytest.MonkeyPatch, renewer: str
+    monkeypatch: pytest.MonkeyPatch, renewer: str, told: tuple[str, str]
 ) -> None:
-    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
+    monkeypatch.setenv(*told)
     store = Store(monkeypatch, _record(NEW, renewer=renewer))
     target = _slot(NEW)
     asked = _native(monkeypatch, RENEWED)
@@ -512,6 +518,81 @@ def test_a_hive_in_a_cluster_pod_never_takes_the_renewal_though_a_login_file_lie
     assert login.for_launch(_bao(store), 1, store.record).get("renewer", "") == renewer
     assert store.claims == 0
     assert store.grant() == NEW
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize("renewer", ["", "workstation"])
+@pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
+def test_a_cluster_pod_that_holds_a_newer_login_publishes_it_and_never_names_itself_its_renewer(
+    monkeypatch: pytest.MonkeyPatch, renewer: str, told: tuple[str, str]
+) -> None:
+    monkeypatch.setenv(*told)
+    monkeypatch.setattr(login, "machine", lambda: "pod")
+    store = Store(monkeypatch, _record(NEW, renewer=renewer))
+    target = _slot(RENEWED)
+    asked = _native(monkeypatch, FAR)
+    assert login.tend({}, 1, now=DUE) == "publish"
+    assert store.grant() == RENEWED
+    assert store.record.get("renewer", "") == renewer
+    assert login.tend({}, 1, now=DUE) == "take"
+    assert _held(target) == {key: value for key, value in RENEWED.items() if key != "refreshToken"}
+    assert login.keep(_bao(store), _slot(FAR), 3, 1) is True
+    assert store.record.get("renewer", "") == renewer
+    assert asked == []
+    assert store.claims == 0
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_two_passes_of_one_machine_send_the_key_once_though_the_second_read_the_record_before_the_first_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    _slot(NEW)
+    asked: list[str] = []
+    first: list[str] = []
+
+    def unanswered(environ: Mapping[str, str], account: str) -> bool:
+        asked.append(environ[login.SELECTORS[1]])
+        return False
+
+    def update(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if not first:
+            first.append("under way")
+            first[0] = login.tend({}, 1, now=DUE)
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(native_login, "rejected", unanswered)
+    monkeypatch.setattr(openbao_kv, "update", update)
+    _used(monkeypatch, False)
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert first == ["current"]
+    assert len(asked) == 1
+    assert store.leases == 1
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_pass_takes_no_renewal_of_a_login_the_record_no_longer_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(NEW)
+    asked = _native(monkeypatch, RENEWED)
+
+    def update(bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        if store.grant() == NEW:
+            store.record |= _record(FAR, renewer="workstation")
+        return store.update(bao, path, change)
+
+    monkeypatch.setattr(openbao_kv, "update", update)
+    _used(monkeypatch, False)
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == []
+    assert store.leases == 0
+    assert "asked" not in store.record
+    assert _held(target) == NEW
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_time_of_one_request_outlasts_the_probe_that_sends_the_key() -> None:
+    assert login.REQUEST_S > native_login.PROBE_TIMEOUT_S
 
 
 @pytest.mark.feature("master-login-one-store")
@@ -532,7 +613,7 @@ def test_a_renewal_request_with_no_answer_marks_nothing_and_is_sent_again_after_
     assert login.tend({}, 1, now=DUE) == "current"
     assert login.tend({}, 1, now=DUE + login.REQUEST_S - 1) == "current"
     assert len(asked) == 1
-    assert login.refused(store.record) is False
+    assert login.marked(store.record) is False
     assert _held(target) == NEW
     assert login.tend({}, 1, now=DUE + login.REQUEST_S) == "current"
     assert len(asked) == 2
@@ -569,7 +650,10 @@ def test_a_refused_login_is_marked_in_the_record_beside_its_digest_and_no_machin
     _used(monkeypatch, False)
     assert login.tend({}, 1, now=DUE) == "take"
     assert store.record["refused"] == hashlib.sha256(b"new-access").hexdigest()[:12]
-    assert login.refused(store.record) is True
+    assert login.marked(store.record) is True
+    assert _held(login.home(1)) == SHORT
+    assert login.restore(store.record, _slot(None, 2)) is True
+    assert _held(login.home(2)) == SHORT
     _on(monkeypatch, tmp_path, "automation")
     _slot(SHORT)
     assert login.tend({}, 1, now=ENDED + 2 * login.REQUEST_S) == "current"
@@ -577,6 +661,30 @@ def test_a_refused_login_is_marked_in_the_record_beside_its_digest_and_no_machin
     assert len(asked) == 1
     assert store.record["renewer"] == "workstation"
     assert store.claims == 0
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_keeper_mirrors_the_mark_of_the_record_so_the_clock_takes_a_slot_refused_on_another_machine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    later: dict[str, object] = {**NEW, "refreshTokenExpiresAt": 4_000_000_000_000}
+    held = {key: value for key, value in later.items() if key != "refreshToken"}
+    marked = hashlib.sha256(b"new-access").hexdigest()[:12]
+    Store(monkeypatch, {**_record(later, renewer="workstation"), "refused": marked})
+    _on(monkeypatch, tmp_path, "automation")
+    target = _slot(held)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    assert login.refused(1) is False
+    assert login_clock.due(DUE) == []
+    assert login.tend({}, 1, now=DUE) == "current"
+    assert asked == []
+    assert login.refused(1) is True
+    assert login_clock.due(DUE) == [1]
+    signed_in = {**later, "accessToken": "signed-in-access", "refreshToken": "signed-in-renewal"}
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: signed_in}))
+    assert login.refused(1) is False
+    assert login_clock.due(DUE) == []
 
 
 @pytest.mark.feature("master-login-one-store")
@@ -590,10 +698,10 @@ def test_a_new_sign_in_clears_the_mark_of_a_refused_login_by_itself(monkeypatch:
     }
     renewed = {**signed_in, "accessToken": "next-access", "refreshToken": "next-renewal", "expiresAt": 30_000_000}
     store = Store(monkeypatch, {**_record(NEW, renewer="workstation"), "refused": marked, "asked": "-200"})
-    assert login.refused(store.record) is True
-    assert login.refused({**store.record, "refused": "0123456789ab"}) is False
+    assert login.marked(store.record) is True
+    assert login.marked({**store.record, "refused": "0123456789ab"}) is False
     assert login.publish(_bao(store), _slot(signed_in), 0) is True
-    assert login.refused(store.record) is False
+    assert login.marked(store.record) is False
     assert (store.record["refused"], store.record["asked"]) == ("", "")
     asked = _native(monkeypatch, renewed)
     _used(monkeypatch, False)
@@ -720,7 +828,7 @@ def _refused_slot(monkeypatch: pytest.MonkeyPatch, slugs: list[str]) -> tuple[St
 
 
 @pytest.mark.feature("master-login-one-store")
-def test_the_keeper_tells_the_front_door_of_each_swarm_once_of_a_login_whose_renewal_key_was_refused(
+def test_the_keeper_tells_the_front_door_of_each_swarm_of_a_refused_login_under_one_id_however_often_it_sends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _, item, marked = _refused_slot(monkeypatch, ["rig", "lab"])
@@ -735,11 +843,24 @@ def test_the_keeper_tells_the_front_door_of_each_swarm_once_of_a_login_whose_ren
     assert "--master --renew --slot 1" in text
     assert not any(key in text for key in ("new-access", "new-renewal"))
     monkeypatch.setattr(master_login_recovery, "_told", set[str]())
-    monkeypatch.setattr(login_expiry.socket, "gethostname", lambda: "automation")
     item.side_effect = inbox_store.DuplicateItem("sent before")
     master_login_recovery.refresh({})
     master_login_recovery.refresh({})
     assert [call.kwargs["item_id"] for call in item.call_args_list] == first * 2
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_the_keeper_counts_a_refused_login_as_told_only_once_a_swarm_got_the_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slugs: list[str] = []
+    _, item, _ = _refused_slot(monkeypatch, slugs)
+    master_login_recovery.refresh({})
+    assert item.call_count == 0
+    slugs.append("rig")
+    for _ in range(2):
+        master_login_recovery.refresh({})
+    assert item.call_count == 1
 
 
 @pytest.mark.feature("master-login-one-store")
