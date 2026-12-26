@@ -68,6 +68,16 @@ STARTED_GATE_CONCURRENCY = {
     "queue": "${{ github.event_name == 'workflow_dispatch' && "
     "(github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}",
 }
+RESERVED_GATE_CONCURRENCY = {
+    **GATE_CONCURRENCY,
+    "group": GATE_CONCURRENCY["group"].replace(
+        "'promotion-dev'",
+        "(github.actor == 'tcc-main-ci[bot]' && github.run_attempt != 1 && 'promotion-dev' || "
+        "format('gate-own-{0}', github.run_id))",
+    ),
+    "queue": "${{ github.event_name == 'workflow_dispatch' && "
+    "(github.ref != 'refs/heads/dev' || github.triggering_actor != 'tcc-main-ci[bot]') && 'max' || 'single' }}",
+}
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
@@ -192,7 +202,7 @@ def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
 
 
 def gate_group(block: object, found_events: list[Any]) -> bool:
-    admitted = (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY, STARTED_GATE_CONCURRENCY)
+    admitted = (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY, STARTED_GATE_CONCURRENCY, RESERVED_GATE_CONCURRENCY)
     return block in admitted and not any("push" in mapping(on) for on in found_events)
 
 
