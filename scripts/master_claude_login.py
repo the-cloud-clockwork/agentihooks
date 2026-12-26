@@ -93,6 +93,7 @@ OTHER = "another account, left alone"
 UNREAD = "record not read"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 RENEW_AHEAD_S = 285
+TAKEOVER_AHEAD_S = 120
 REFUSED = "renewal-refused.json"
 RENEWING = "renewal"
 
@@ -538,18 +539,20 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
         return FAILED if way(stored(bao, number), target) == PUBLISH else CURRENT
 
 
-def _ended(grant: Mapping[str, object], now: float) -> bool:
-    return order(grant)[1] <= now * 1000
+def _silent(grant: Mapping[str, object], now: float) -> bool:
+    """Whether the renewer of a stored login is silent: the access ends within two minutes, or has ended, and the
+    record still holds that login, though its renewer should have renewed it from five minutes before the end."""
+    return order(grant)[1] <= (now + TAKEOVER_AHEAD_S) * 1000
 
 
 def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
     """Take the renewal of slot ``number`` for this machine where no machine holds it: its record names no renewer,
-    or the access it stores has ended, which the renewer it names let happen. One compare and set decides between
-    machines. Returns the record as it stands afterwards."""
+    or the renewer it names is silent. The renewer field is the lease every machine shares, and one compare and set
+    decides between machines, so one holds it at a time. Returns the record as it stands afterwards."""
 
     def change(current: dict[str, str]) -> dict[str, str]:
         grant = stored_grant(current)
-        free = not current.get("renewer") or _ended(grant, now)
+        free = not current.get("renewer") or _silent(grant, now)
         return {"renewer": machine()} if grant and free and current.get("renewer") != machine() else {}
 
     try:
@@ -563,7 +566,7 @@ def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, s
     """The record a launch restores into a slot nobody here holds: with the renewal taken for this machine when no
     machine holds it, so the session starts on a login its Claude Code can renew."""
     grant, now = stored_grant(copy), time.time()
-    held = copy.get("renewer") and not _ended(grant, now)
+    held = copy.get("renewer") and not _silent(grant, now)
     return copy if bao is None or not grant or held else renewal(bao, number, now)
 
 
@@ -607,7 +610,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
         return found
     used = in_use(number)
     record = stored(bao, number)
-    if used and record.get("renewer") != machine() and _ended(stored_grant(record), now):
+    if used and record.get("renewer") != machine() and _silent(stored_grant(record), now):
         record = renewal(bao, number, now)
         with _locked(root(number)):
             restore(record, target)

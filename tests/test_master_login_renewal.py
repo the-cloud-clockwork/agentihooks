@@ -8,7 +8,7 @@ import fcntl
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -110,6 +110,11 @@ class Records:
         monkeypatch.setattr(openbao_kv, "from_env", lambda environ, opener=None: self)
         monkeypatch.setattr(openbao_kv, "read", self.read)
         monkeypatch.setattr(openbao_kv, "merge", self.merge)
+        monkeypatch.setattr(openbao_kv, "update", self.update)
+
+    def update(self, bao: object, path: str, change: Callable[[dict[str, str]], Mapping[str, str]]) -> int:
+        entries = dict(change(self.read(bao, path)[0]))
+        return self.merge(bao, path, entries) if entries else 0
 
     def read(self, bao: object, path: str) -> tuple[dict[str, str], int]:
         if self.fails == "read":
