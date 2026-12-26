@@ -970,7 +970,7 @@ jobs:
       contents: read
   execute_credentials:
     needs: admission
-    if: ${{ (needs.admission.outputs.recipe == 'credentials') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ (needs.admission.outputs.recipe == 'credentials') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -1280,7 +1280,7 @@ jobs:
       contents: read
   execute_job:
     needs: admission
-    if: ${{ needs.admission.outputs.recipe == 'job' || contains(fromJSON('["job_apps","job_agenticore","job_sonar","job_docs"]'), needs.admission.outputs.recipe) && !contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ needs.admission.outputs.recipe == 'job' || contains(fromJSON('["job_apps","job_agenticore","job_sonar","job_docs"]'), needs.admission.outputs.recipe) && !contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.admission.outputs.minutes) }}
     outputs:
@@ -1357,7 +1357,7 @@ jobs:
       with: *id001
   execute_job_apps:
     needs: admission
-    if: ${{ (needs.admission.outputs.recipe == 'job_apps') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ (needs.admission.outputs.recipe == 'job_apps') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.admission.outputs.minutes) }}
     outputs:
@@ -1436,7 +1436,7 @@ jobs:
       with: *id002
   execute_job_agenticore:
     needs: admission
-    if: ${{ (needs.admission.outputs.recipe == 'job_agenticore') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ (needs.admission.outputs.recipe == 'job_agenticore') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.admission.outputs.minutes) }}
     outputs:
@@ -1515,7 +1515,7 @@ jobs:
       with: *id003
   execute_job_sonar:
     needs: admission
-    if: ${{ (needs.admission.outputs.recipe == 'job_sonar') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ (needs.admission.outputs.recipe == 'job_sonar') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.admission.outputs.minutes) }}
     outputs:
@@ -1599,7 +1599,7 @@ jobs:
       with: *id004
   execute_job_docs:
     needs: admission
-    if: ${{ (needs.admission.outputs.recipe == 'job_docs') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light","anton-oss-queue"]'), needs.admission.outputs.runner) }}
+    if: ${{ (needs.admission.outputs.recipe == 'job_docs') && contains(fromJSON('["anton-oss","anton-oss-batch","anton-oss-light"]'), needs.admission.outputs.runner) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ fromJSON(needs.admission.outputs.minutes) }}
     outputs:

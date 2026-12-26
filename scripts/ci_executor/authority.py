@@ -4,7 +4,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, LEVELS, QUEUE_POOLS
+from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, LEVELS
 
 PROFILES: dict[str, dict[str, str]] = {
     "read": {"contents": "read"},
@@ -37,7 +37,7 @@ SECRETS = frozenset(
 )
 TOKEN = "GITHUB_TOKEN"
 ADMISSION = "admission"
-ADMITTED_POOLS = tuple(sorted({*CLASS_POOLS.values(), *QUEUE_POOLS.values()}))
+ADMITTED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
 TRUSTED = (
     "contains(fromJSON('"
     + json.dumps(list(ADMITTED_POOLS), separators=(",", ":"))
