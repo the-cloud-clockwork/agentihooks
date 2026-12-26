@@ -5,19 +5,21 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from itertools import count
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
-async def evict_forever(pool, wait):
+async def evict_forever(pool: Any, wait: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while True:
         await wait(60)
         await pool.evict_idle()
 
 
-async def evict_past_errors(pool, wait):
+async def evict_past_errors(pool: Any, wait: Any) -> None:
     # ok: endless-loop-catches-nothing
     while True:
         try:
@@ -28,7 +30,7 @@ async def evict_past_errors(pool, wait):
             await asyncio.sleep(60)
 
 
-async def cancelled(pool):
+async def cancelled(pool: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while True:
         try:
@@ -37,7 +39,7 @@ async def cancelled(pool):
             raise
 
 
-async def cancelled_around(pool):
+async def cancelled_around(pool: Any) -> None:
     try:
         # ruleid: endless-loop-catches-nothing
         while True:
@@ -47,13 +49,13 @@ async def cancelled_around(pool):
 
 
 class Holder:
-    def serve(self, server):
+    def serve(self, server: Any) -> None:
         # ruleid: endless-loop-catches-nothing
         while 1:
             conn, _ = server.accept()
             threading.Thread(target=self.answer, args=(conn,), daemon=True).start()
 
-    def serve_past_errors(self, server):
+    def serve_past_errors(self, server: Any) -> None:
         # ok: endless-loop-catches-nothing
         while True:
             try:
@@ -68,13 +70,13 @@ class Holder:
                 self.count()
 
 
-def renew(stop, redis):
+def renew(stop: Any, redis: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while not stop.is_set():
         redis.renew()
 
 
-def renew_until_stopped(stop, redis):
+def renew_until_stopped(stop: Any, redis: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while not stop.is_set():
         if stop.wait(5):
@@ -82,38 +84,38 @@ def renew_until_stopped(stop, redis):
         redis.renew()
 
 
-def beat(stop, redis):
+def beat(stop: Any, redis: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while not stop.wait(5):
         redis.beat()
 
 
-def rest(stop):
+def rest(stop: Any) -> None:
     # ok: endless-loop-catches-nothing
     while not stop.wait(5):
         pass
 
 
-def counted(work):
+def counted(work: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     for _ in itertools.count():
         work()
 
 
-def counted_by_name(work):
+def counted_by_name(work: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     for number in count(1):
         work(number)
 
 
-def passes_or_forever(work, passes=None):
+def passes_or_forever(work: Any, passes: Any = None) -> None:
     # ruleid: endless-loop-catches-nothing
     for _ in itertools.count() if passes is None else passes:
         work()
 
 
-def pages(read):
-    found = []
+def pages(read: Any) -> None:
+    found: list[Any] = []
     # ok: endless-loop-catches-nothing
     while True:
         page = read(len(found))
@@ -122,7 +124,7 @@ def pages(read):
             return
 
 
-def first_free(taken):
+def first_free(taken: Any) -> int:
     # ok: endless-loop-catches-nothing
     for number in itertools.count():
         if not taken(number):
@@ -130,13 +132,13 @@ def first_free(taken):
     return number
 
 
-def rows(cursor):
+def rows(cursor: Any) -> Iterator[Any]:
     # ok: endless-loop-catches-nothing
     while True:
         yield cursor.fetch()
 
 
-def suppressed(work):
+def suppressed(work: Any) -> None:
     # ok: endless-loop-catches-nothing
     while True:
         with contextlib.suppress(OSError):
@@ -144,7 +146,7 @@ def suppressed(work):
         time.sleep(1)
 
 
-def reported(work):
+def reported(work: Any) -> None:
     try:
         # ok: endless-loop-catches-nothing
         while True:
@@ -157,19 +159,19 @@ def reported(work):
         work.close()
 
 
-def run(work):
+def run(work: Any) -> None:
     # ok: endless-loop-catches-nothing
     while True:
         work()
 
 
-def one_life(work):
+def one_life(work: Any) -> None:
     # ok: endless-loop-catches-nothing
     while True:
         work()
 
 
-def keep(work):
+def keep(work: Any) -> None:
     # ok: endless-loop-catches-nothing
     while True:
         try:
@@ -179,29 +181,29 @@ def keep(work):
             time.sleep(1)
 
 
-def main(work, stop):
+def main(work: Any, stop: Any) -> None:
     # ok: endless-loop-catches-nothing
     while not stop.is_set():
         work()
 
 
 class Worker:
-    def start(self):
+    def start(self) -> None:
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def run(self):
+    def run(self) -> None:
         # ruleid: endless-loop-catches-nothing
         while True:
             self.work()
 
 
-def supervise(work):
+def supervise(work: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while True:
         work()
 
 
-def start_supervise(work):
+def start_supervise(work: Any) -> None:
     thread = threading.Thread(target=supervise, args=(work,), daemon=True)
     thread.start()
