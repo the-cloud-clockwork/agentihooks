@@ -88,7 +88,7 @@ def test_what_the_first_try_met(backlog: int, burners: int, monkeypatch: pytest.
         f"backlog {backlog} burners {burners} cpus {os.cpu_count()} kernel {platform.release()} rounds {rounds}"
         f" slow levels {slow} failed levels {len(lines)}\n"
         + "\n".join(f"{count} x {what}" for what, count in met.items())
-        + f"\ncounters {({name: after[name] - before[name] for name in NAMES})}\n"
+        + f"\ncounters { ({name: after[name] - before[name] for name in NAMES}) }\n"
         + "\n".join(lines[:10]),
         pytrace=False,
     )
