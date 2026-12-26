@@ -1,0 +1,15 @@
+{
+  "id": "lab-grade-links-open-port",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3200",
+  "behaviour": "Every grade link the CI lab prints names the metrics port on the host of CI_LAB_URL, whatever port and path prefix that setting has: the details link of each relayed check run, the body of the draft pull request and the line a pusher to the lab remote reads. The link opens the document the lease port answers for that commit, and the swarm reads it unchanged. A lab address with no valid port stops the lab remote's hook before it publishes a head.",
+  "seam": "scripts.ci_lab.contract.grade_url through scripts.ci_lab.relay.relay over recording ports, scripts.ci_lab.remote.post_receive.run over a recording publisher, scripts.swarm.lab_wait.address, HTTP GET on a served metrics port and the fresh check scripts.feature_checks.lab_grade_links.open_port",
+  "tests": [
+    "tests/ci_lab/test_grade_links.py::test_the_link_of_a_relayed_check_opens_the_grade_on_a_served_metrics_port",
+    "tests/ci_lab/test_grade_links.py::test_the_fresh_check_fails_once_a_printed_link_keeps_the_lease_port",
+    "tests/ci_lab/test_relay.py::test_a_green_grade_pushes_then_posts_every_check_run_completed_then_opens_the_draft_pull_request",
+    "tests/ci_lab/test_relay.py::test_relayed_check_runs_carry_the_grade_run_its_units_and_the_lab_grade_page",
+    "tests/ci_lab/test_remote.py::test_the_grade_url_names_the_metrics_port_of_the_lab_host_whatever_port_and_path_the_setting_has",
+    "tests/ci_lab/test_remote.py::test_a_lab_address_with_no_valid_port_is_refused_before_a_head_is_published"
+  ]
+}

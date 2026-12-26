@@ -37,6 +37,7 @@ OTHER = "d" * 40
 BASE = "b" * 40
 GRADER = "c" * 40
 LAB = "http://lab.example:8800"
+GRADE_PAGE = f"http://lab.example:9108/grades/{HEAD}"
 BRANCH = "engineer-1"
 REF = "refs/grade/t1"
 PULL = "https://github.com/acme/widgets/pull/9"
@@ -214,10 +215,11 @@ def test_a_notice_without_a_ref_is_not_pending() -> None:
     assert relay.pending(data) is None
 
 
+@pytest.mark.feature("lab-grade-links-open-port")
 def test_a_green_grade_pushes_then_posts_every_check_run_completed_then_opens_the_draft_pull_request() -> None:
     calls = Calls()
     actions = relay.relay(grade("success"), BRANCH, calls.ports(), LAB)
-    body = f"Relayed by the CI lab from grade run-7: {LAB}/grades/{HEAD}"
+    body = f"Relayed by the CI lab from grade run-7: {GRADE_PAGE}"
     assert calls.log == [
         ("pusher", REPO),
         ("push", HEAD, BRANCH),
@@ -252,11 +254,12 @@ def test_a_relayed_grade_holding_the_scheduler_s_own_check_run_ids_still_posts_e
     assert state.runs == {"lint": 41, "unit": 42, "required": 43, "lab/lint": 1, "lab/unit": 2, "lab/required": 3}
 
 
+@pytest.mark.feature("lab-grade-links-open-port")
 def test_relayed_check_runs_carry_the_grade_run_its_units_and_the_lab_grade_page() -> None:
     calls = Calls()
     relay.relay(grade("success"), BRANCH, calls.ports(), LAB)
     lint, unit, required = calls.outputs
-    details = f"{LAB}/grades/{HEAD}"
+    details = GRADE_PAGE
     assert lint == Output(
         "pull_request grade relayed",
         f"1 units of lint on {HEAD} against {BASE}, relayed from the lab grade",
@@ -346,7 +349,7 @@ def test_a_tick_holds_a_pending_head_until_a_grade_of_it_closes_then_relays_it_o
     assert actions[0] == f"pushed {HEAD} to {BRANCH}"
     assert actions[-1] == f"opened {PULL}"
     assert client.hgetall(relay.PENDING) == {}
-    assert {output.details for output in calls.outputs} == {f"{LAB}/grades/{HEAD}"}
+    assert {output.details for output in calls.outputs} == {GRADE_PAGE}
     assert engine.tick() == []
     assert [call for call in calls.log if call[0] == "push"] == [("push", HEAD, BRANCH)]
 

@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = "https://github.com/acme/widgets"
 ACTOR = "agenticore-app[bot]"
 LAB = "http://lab.example:8800"
+PAGES = "http://lab.example:9108"
 HEAD = "a" * 40
 OTHER = "d" * 40
 PARENT = "c" * 40
@@ -76,7 +77,7 @@ def test_a_grade_ref_push_publishes_a_lab_head_with_its_ref_and_branch_and_print
         "ref": "refs/grade/t1",
         "branch": "engineer-1",
     }
-    assert printed == [f"lab grade: {LAB}/grades/{HEAD}"]
+    assert printed == [f"lab grade: {PAGES}/grades/{HEAD}"]
 
 
 def test_the_base_push_option_wins_over_the_first_parent() -> None:
@@ -89,10 +90,20 @@ def test_a_push_without_options_grades_against_the_first_parent_with_no_branch()
     assert (entries[0][1].data["base"], entries[0][1].data["branch"]) == (PARENT, "")
 
 
-@pytest.mark.parametrize("lab", [LAB, "http://lab.example/X"])
-def test_the_grade_url_joins_a_lab_address_with_a_trailing_slash_once(lab: str) -> None:
-    _, printed = receive([f"{ZERO} {HEAD} refs/grade/t1"], {**ENVIRON, post_receive.LAB_URL: f"{lab}/"})
-    assert printed == [f"lab grade: {lab}/grades/{HEAD}"]
+@pytest.mark.feature("lab-grade-links-open-port")
+@pytest.mark.parametrize("lab", [LAB, f"{LAB}/", "http://lab.example/X/", PAGES])
+def test_the_grade_url_names_the_metrics_port_of_the_lab_host_whatever_port_and_path_the_setting_has(lab: str) -> None:
+    _, printed = receive([f"{ZERO} {HEAD} refs/grade/t1"], {**ENVIRON, post_receive.LAB_URL: lab})
+    assert printed == [f"lab grade: {PAGES}/grades/{HEAD}"]
+
+
+@pytest.mark.feature("lab-grade-links-open-port")
+def test_a_lab_address_with_no_valid_port_is_refused_before_a_head_is_published() -> None:
+    published, out = Published(), StringIO()
+    environ = {**ENVIRON, post_receive.LAB_URL: "http://lab.example:port"}
+    with pytest.raises(ValueError, match="[Pp]ort"):
+        post_receive.run([f"{ZERO} {HEAD} refs/grade/t1"], environ, published, parent, out)
+    assert (published.entries, out.getvalue()) == ([], "")
 
 
 @pytest.mark.parametrize(
@@ -131,9 +142,9 @@ def test_each_grade_ref_of_one_push_is_graded_and_a_blank_line_is_skipped() -> N
         (HEAD, "refs/grade/t1"),
         (OTHER, "refs/grade/t2"),
     ]
-    assert printed[0] == f"lab grade: {LAB}/grades/{HEAD}"
+    assert printed[0] == f"lab grade: {PAGES}/grades/{HEAD}"
     assert printed[1].startswith("lab remote: refs/heads/x is not graded")
-    assert printed[2] == f"lab grade: {LAB}/grades/{OTHER}"
+    assert printed[2] == f"lab grade: {PAGES}/grades/{OTHER}"
 
 
 def test_push_options_map_each_name_to_its_value_and_a_bare_name_to_empty_text() -> None:
@@ -167,7 +178,7 @@ def test_main_reads_the_ref_lines_from_stdin_and_prints_the_grade_url(
     monkeypatch.setattr(post_receive, "first_parent", parent)
     monkeypatch.setattr(post_receive, "open_bus", open_unprovisioned)
     assert post_receive.main(ENVIRON) == 0
-    assert capsys.readouterr().out == f"lab grade: {LAB}/grades/{HEAD}\n"
+    assert capsys.readouterr().out == f"lab grade: {PAGES}/grades/{HEAD}\n"
     assert [config.provision for config in opened] == [False]
 
 
@@ -227,7 +238,7 @@ def test_a_git_push_to_a_grade_ref_shows_the_grade_url_in_the_push_transcript(tm
     base = _commit(work, "first")
     head = _commit(work, "second")
     transcript = _git(work, "push", "-o", "branch=engineer-1", str(lab), "HEAD:refs/grade/t1", extra=ENVIRON)
-    assert f"remote: lab grade: {LAB}/grades/{head}" in transcript
+    assert f"remote: lab grade: {PAGES}/grades/{head}" in transcript
     [published] = [json.loads(line) for line in record.read_text().splitlines()]
     assert published["subject"] == "ci.lab.head.notice"
     assert {name: published["data"][name] for name in ("head", "base", "ref", "branch")} == {
