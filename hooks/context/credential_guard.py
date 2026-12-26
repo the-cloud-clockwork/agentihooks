@@ -1108,9 +1108,9 @@ def indirect_expansion_verdict(command: str) -> str | None:
 
 
 SEGMENT_CHECKS: tuple[Callable[[str], "str | None"], ...] = (
+    awk_environ_verdict,
     env_dump_verdict,
     echo_secret_verdict,
-    awk_environ_verdict,
     renderer_verdict,
     gh_token_verdict,
     interpreter_environ_verdict,
