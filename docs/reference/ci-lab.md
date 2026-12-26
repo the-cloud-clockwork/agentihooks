@@ -116,8 +116,9 @@ worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
 `ci_lab_unit_peak_memory_bytes`. A gate that runs processes side by side holds more than its largest one, so the report
-also carries `tree_peak_memory_bytes`, the most resident memory the unit's whole process tree held in readings taken
-every 0.1 seconds, shared pages counted once per process. The scheduler publishes the highest of a kind and job since it
+also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 seconds, each the sum of the most resident
+memory every live process of the unit's tree ever held. A peak between two readings still counts and shared pages count
+once per process, so the figure errs on the high side. The scheduler publishes the highest of a kind and job since it
 started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two figures a new
 charge is set from. A job's `lease_history` keeps every
 attempt: a reaped lease records `reaped_ms`, a finished attempt returned to pending by a retry records its `outcome`,

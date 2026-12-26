@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import resource
+import subprocess
 import sys
 import threading
 from concurrent.futures import Future
@@ -512,15 +513,34 @@ def test_the_tree_of_a_process_counts_its_descendants_and_its_session_and_no_oth
     from scripts.ci_lab import sandbox
 
     rows = {10: (1, 10, 100), 11: (10, 10, 20), 12: (11, 99, 3), 13: (1, 10, 4), 14: (1, 14, 5000)}
-    for pid, (parent, session, pages) in rows.items():
+    for pid, (parent, session, highest) in rows.items():
         folder = tmp_path / str(pid)
         folder.mkdir()
-        before = f"{pid} (a) b (c) S {parent} {pid} {session}"
-        (folder / "stat").write_text(f"{before} {' '.join(['0'] * 17)} {pages} 0\n")
+        (folder / "stat").write_text(f"{pid} (a) b (c) S {parent} {pid} {session} 0\n")
+        (folder / "status").write_text(f"Name:\ta\nVmHWM:\t    {highest} kB\nVmRSS:\t    1 kB\n")
+    ended = tmp_path / "16"
+    ended.mkdir()
+    (ended / "stat").write_text("16 (gone) Z 10 16 10 0\n")
+    (ended / "status").write_text("Name:\tgone\nState:\tZ (zombie)\n")
     (tmp_path / "15").mkdir()
     (tmp_path / "self").mkdir()
-    assert sandbox.tree_bytes(10, tmp_path) == 127 * resource.getpagesize()
+    assert sandbox.tree_bytes(10, tmp_path) == 127 * 1024
     assert sandbox.tree_bytes(77, tmp_path) == 0
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_peak_between_two_readings_still_counts(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    freed = "import sys, time; block = b'x' * int(sys.argv[1]); del block; print('freed', flush=True); time.sleep(30)"
+    with subprocess.Popen([sys.executable, "-c", freed, str(size)], stdout=subprocess.PIPE) as child:
+        try:
+            assert child.stdout is not None
+            assert child.stdout.readline() == b"freed\n"
+            assert sandbox.tree_bytes(child.pid) >= size
+        finally:
+            child.kill()
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
