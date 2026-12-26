@@ -520,6 +520,7 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
     def trace(chosen: list[str]) -> list[dict[str, Any]]:
         [name] = chosen
         (tmp_path / name).write_text(str(os.getpid()))
+        (tmp_path / "lanes").write_text(str(os.getppid()))
         until = time.monotonic() + 20
         while name == "beside" and not reaped("red") and time.monotonic() < until:
             time.sleep(0.01)
@@ -535,8 +536,7 @@ def test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other(
     assert seen == ([(1, "beside")] if red == "crashed" else [(0, "red"), (1, "beside")])
     assert ended is None or ended.value.code == run_mutation.CRASHED
     assert not (tmp_path / "later").exists()
-    with pytest.raises(ChildProcessError):
-        os.waitpid(-1, os.WNOHANG)
+    assert all(reaped(name) for name in ("red", "beside", "lanes"))
 
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")
