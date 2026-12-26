@@ -11,6 +11,13 @@ python -m scripts.drills.work_ledger compare before.json after.json
 
 Use the hub's existing NATS, swarm store and ledger environment. The snapshot opens claims, agents, reclaims and inbox items through the swarm store, so it reads them from NATS once they live there and needs no Redis then. Credentials stay in environment references and never enter the snapshot. `--swarm <slug>` limits the NATS and task capture to one swarm; use the same scope for both captures. The output file must be new.
 
+In the cluster both steps run as suspended jobs of the swarm application, started by hand and never by themselves.
+`kubectl -n agentihooks-swarm create job work-ledger-before --from=cronjob/agentihooks-swarm-work-ledger-snapshot` writes
+one snapshot to a private folder on worker-001, and
+`kubectl -n agentihooks-swarm create job work-ledger-compare --from=cronjob/agentihooks-swarm-work-ledger-compare`
+compares the two newest snapshots of that folder, names both in its log and fails on status 1. Both run the dev build
+the hub runs. Take no other snapshot between the two you mean to compare, and give every job a name of its own.
+
 The command reads existing per swarm JetStream streams and state, the swarm store's claims and inbox records, and ledger task states. It creates no stream or key, changes no record, publishes no work and acknowledges no delivery. Listing keys in the swarm store leaves two check messages in its records stream, as any listing there does; they hold no key and expire after a minute, so that stream's counters grow between captures. Use the hub's login: one that may not list streams fails the snapshot. An unreadable or missing required source fails capture with an error that names it, and no output file is written. Unscoped legacy bus storage must be migrated before this drill.
 
 The versioned JSON records stream message counts and first and last sequences, state revisions, execution starts, unacked inbox identities and claimed tasks. It excludes inbox text, launch prompts and credentials. Dead letter counts include logical letters; payload chunks remain visible in the stream counters but do not count as additional letters.

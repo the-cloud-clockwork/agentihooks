@@ -4427,7 +4427,8 @@ master runs on Codex, so the session that plays it needs a Codex quota token: a 
 claude ai login, which a throwaway computer must not share with a live master. The Claude case has tests but no live run.
 
 `python -m scripts.swarm.revive_smoke` plays a dead front door master brought back by its slave on the same kind of
-throwaway computer, in eight to nine minutes in its first two runs: `master up` runs whole, the slave sits, then every
+throwaway computer, in 208 seconds in its run of 26 December and eight to nine minutes before the launch of the next
+master ran detached: `master up` runs whole, the slave sits, then every
 process of that master on that computer is killed and nothing else, but only once its launch is over: its launch check
 has passed, no start of it is pending and the two minutes of its start deadline are gone. A master that ends inside its
 launch is a failed launch, which the tick starts again by itself with no word to the slave, so a run that ended it there
@@ -4435,7 +4436,9 @@ would not show the slave. The tick has to open the down record of the seat
 with its one wake item in the slave's inbox, and one other master has to be at work in a pane of the seat with a start
 earlier than the two minutes after which the tick revives the seat itself; a start at or after them is red and says
 the tick did it. The launch of the next master runs detached, so its record gets its pane as soon as the session sits:
-the run gives it four minutes, less than the five of the master launch lock, and is red after them. Then the down record has to be closed, the wake item done, the same slave still seated and the
+the run gives it four minutes, less than the five of the master launch lock, and is red after them. In the run of
+26 December the master was ended at second 121, the slave was woken at second 149 and the next master was whole at
+second 200, with the launch lock free again within 20 seconds. Then the down record has to be closed, the wake item done, the same slave still seated and the
 page has to count both under the hive `root` alone. No hive plays it by itself. It prints its record, with both master
 names, their harness and the seconds from the wake to the start, and ends with 1 when it is red. Its masters run on
 Codex for the same reason, so the session that plays it needs a Codex quota token and the Claude case stays with its
