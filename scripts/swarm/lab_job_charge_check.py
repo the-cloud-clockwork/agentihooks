@@ -1,5 +1,6 @@
 """The fresh session check that one CI lab worker runs a Semgrep unit beside another one."""
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -20,11 +21,15 @@ def side_by_side() -> bool:
     unit = Unit(kind="static", key=GATES, members=(GATES,))
     job = Job(GATES, "probe", unit, charged([unit])[GATES], "pending", 0, "", "")
 
+    def waiting() -> list[tuple[str, Callable[[], Job]]]:
+        return [(GATES, lambda: job)]
+
+    def claim(*_: object) -> bool:
+        return True
+
     def nothing(*_: object) -> list[Any]:
         return []
 
-    queue = SimpleNamespace(
-        waiting=lambda: [(GATES, lambda: job)], claim=lambda *_: True, offer=nothing, leased=nothing, jobs=nothing
-    )
+    queue = SimpleNamespace(waiting=waiting, claim=claim, offer=nothing, leased=nothing, jobs=nothing)
     lab = Leases(cast(Any, queue), 1, lambda: 0, lambda _: None, 1)
     return [grant.job for grant in lab.lease("worker", 4, frozenset(), 0, left, lent)] == [GATES]
