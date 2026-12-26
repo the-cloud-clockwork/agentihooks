@@ -637,6 +637,9 @@ def test_the_release_hook_waits_out_the_drain_of_every_pod_within_its_own_deadli
         )
         assert wait >= grace + 600
         assert one(objects, "Job", "-release")["spec"]["activeDeadlineSeconds"] > wait + probe
+        acquire = one(objects, "Job", "-acquire")["spec"]["template"]["spec"]["containers"][0]["command"]
+        held = acquire[acquire.index("--lease-seconds") + 1] if "--lease-seconds" in acquire else ROLLOUT.LEASE_SECONDS
+        assert wait + probe <= int(held)
         return wait
 
     assert waited() == 2100
