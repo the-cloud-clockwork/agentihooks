@@ -506,6 +506,26 @@ class HiveLaunch:
         hosts = placement.master_hosts(hives, listed, now) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
+    def _next_listed(
+        self,
+        config: SwarmConfig,
+        lane: str,
+        task: dict[str, Any],
+        hosts: list[dict[str, Any]],
+        selected: Selection | placement.Wait,
+        tried: tuple[set[str] | None, frozenset[str], placement.Wait | None],
+    ) -> Selection | placement.Wait:
+        """Send a master its listed hive refused on to the next listed one. With none left it waits for the reason of
+        the first. Any other selection comes back as it is."""
+        if lane != placement.MASTER or isinstance(selected, Selection):
+            return selected
+        excluded, accounts, held = tried
+        held = held or selected
+        rest = [name for name in config.master_hives if name not in {hive["id"] for hive in hosts}]
+        if not hosts or not rest:
+            return held
+        return self._select(replace(config, master_hives=rest), lane, task, excluded, accounts, held)
+
     def _select(
         self,
         config: SwarmConfig,
@@ -513,26 +533,7 @@ class HiveLaunch:
         task: dict[str, Any],
         excluded: set[str] | None = None,
         accounts: frozenset[str] = frozenset(),
-    ) -> Selection | placement.Wait:
-        """Select a hive and record the wait, if any. A master refused by its first open listed hive goes on to the
-        next listed one, and waits for the reason of the first only when none takes it."""
-        first = found = self._selected(config, lane, task, excluded, accounts)
-        rest = config
-        while lane == placement.MASTER and isinstance(found, placement.Wait) and len(rest.master_hives) > 1:
-            hosts, _ = self._placeable(rest, lane, task, lease.now_ms(self.store))
-            if not hosts:
-                break
-            rest = replace(rest, master_hives=[name for name in rest.master_hives if name != hosts[0]["id"]])
-            found = self._selected(rest, lane, task, excluded, accounts)
-        return self._record_wait(lane, task, first if isinstance(found, placement.Wait) else found)
-
-    def _selected(
-        self,
-        config: SwarmConfig,
-        lane: str,
-        task: dict[str, Any],
-        excluded: set[str] | None,
-        accounts: frozenset[str],
+        held: placement.Wait | None = None,
     ) -> Selection | placement.Wait:
         chosen = config.lanes.get(lane, {})
         saved = task.get("launch_assignment") or profile_choice.transfer(task)
@@ -546,29 +547,33 @@ class HiveLaunch:
         role = ROLE_PROFILES.get(profile, profile)
         hives, refused = _pinned(_by_origin(hives, config.repo), task, role) if waiting is None else ([], waiting)
         if refused:
-            return refused
+            return self._record_wait(lane, task, held or refused)
         listed = tuple(hives)
         hives = [hive for hive in hosting(hives, profile, advertised) if placement.hosts(lane, hive, (profile,))]
         required: str | None = task.get("requires_harness")
         pinned: str = chosen.get("agent") or "auto"
         if required and pinned not in ("auto", required):
-            return placement.Wait(f"lane harness {pinned} cannot run a task that requires {required}", role)
+            wait = placement.Wait(f"lane harness {pinned} cannot run a task that requires {required}", role)
+            return self._record_wait(lane, task, wait)
         lane_set = lane == placement.MASTER and pinned != "auto"
         harness = required or ("" if lane_set else saved.get("harness")) or pinned
         auto = harness == "auto"
         if auto:
             harness = getattr(self.herdr, "_quota_tasks", {}).get(task["id"]) or "claude"
         if harness not in ("claude", "codex"):
-            return placement.Wait(f"unsupported hive harness: {harness}", role)
+            return self._record_wait(lane, task, placement.Wait(f"unsupported hive harness: {harness}", role))
         rows = self._account_rows(now)
         rows = [row for row in rows if f"{row.harness}:{row.name}" not in accounts]
         rows = capacity.unreserved(rows) if lane in (placement.MASTER, SLAVE) else rows
         if lane == "master" and (_master_harness(config) == CLAUDE or not task.get("route_kind")):
-            return self._master_selection(config, decision, hives, now, rows, task, accounts)
+            selected = self._master_selection(config, decision, hives, now, rows, task, accounts)
+            selected = self._next_listed(config, lane, task, hosts, selected, (excluded, accounts, held))
+            return self._record_wait(lane, task, selected)
         if lane == SLAVE and harness == CLAUDE:
             live = slave_login.master_account(self.store, self.slug, task.get("seat", ""))
             account = live or (task.get("launch_assignment") or {}).get("account", "")
-            return self._slave_selection(config, decision, hives, now, rows, account)
+            shared = self._slave_selection(config, decision, hives, now, rows, account)
+            return self._record_wait(lane, task, shared)
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
 
@@ -584,7 +589,8 @@ class HiveLaunch:
         if auto and harness == "codex" and isinstance(found, placement.Wait):
             claude = self._account_selection(placing, "claude")
             found = claude if isinstance(claude, Selection) else found
-        return found
+        found = self._next_listed(config, lane, task, hosts, found, (excluded, accounts, held))
+        return self._record_wait(lane, task, found)
 
     def _account_selection(self, placing: _Placing, harness: str) -> Selection | placement.Wait:
         task, rows, role = placing.task, placing.rows, placing.role

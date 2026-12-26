@@ -243,6 +243,19 @@ def test_a_master_its_listed_hive_refuses_goes_on_to_the_next_one(setup: Any, se
 
 
 @pytest.mark.feature("master-hive-list-selector")
+def test_a_codex_master_with_a_route_goes_on_past_a_listed_hive_without_its_account(setup: Any) -> None:
+    from scripts.swarm.capacity import Account
+
+    task = {**front_door(setup), "route_kind": "subscription"}
+    setup.herdr._quota_accounts.append(Account("codex", "business", "room", 0, 80, 80, 6))
+    vm_with_master_swarms(setup)
+    root(setup, slots=[{"harness": "codex", "account": "business", "kind": "subscription"}])
+    config = replace(listed(setup, "vm", "root"), lanes={"master": {"agent": "codex"}})
+    selected = setup.launcher.select(config, "master", task)
+    assert (selected.hive, selected.account.name) == ("root", "business")
+
+
+@pytest.mark.feature("master-hive-list-selector")
 def test_a_master_whose_launch_a_listed_hive_turned_away_goes_on_to_the_next_one(setup: Any) -> None:
     task = front_door(setup)
     vm_with_master_swarms(setup)
