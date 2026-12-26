@@ -305,7 +305,7 @@ def test_an_entry_that_holds_no_verdict_runs_its_unit_and_the_next_put_replaces_
     index: Index, monkeypatch: pytest.MonkeyPatch, value: bytes, error: str
 ) -> None:
     printed: list[tuple[str, bool]] = []
-    monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
+    monkeypatch.setattr("builtins.print", lambda line, flush=False, file=None: printed.append((line, flush)))
     verdict = _verdict("test")
     name = f"test.{verdict.key}"
     index.store.put(verdict, {}, b"")
@@ -424,7 +424,7 @@ def test_a_verdict_that_cannot_be_written_ends_its_pass_and_the_next_pass_writes
     lab: Callable[..., Run], index: Index, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     printed: list[tuple[str, bool]] = []
-    monkeypatch.setattr("builtins.print", lambda line, flush=False: printed.append((line, flush)))
+    monkeypatch.setattr("builtins.print", lambda line, flush=False, file=None: printed.append((line, flush)))
     item = unit(1, "test")
     run = lab({HEAD_A: plan({"lint": (item,)})})
     _on_bus(run, index)
