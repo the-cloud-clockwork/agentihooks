@@ -15627,8 +15627,8 @@
       "id": "operator-presence-automated-prompts",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-presence-cron-prompts",
-      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator; a typed operator prompt opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
-      "seam": "operator_words.typed and operator_mode.notice on UserPromptSubmit, scheduled_prompts.record on PostToolUse",
+      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present.",
+      "seam": "operator_words.typed, operator_mode.notice and operator_mode.automated_told on UserPromptSubmit, operator_mode.reset on SessionStart, scheduled_prompts.record on PostToolUse",
       "tests": [
         "tests/context/test_scheduled_prompts.py::test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_presence",
         "tests/context/test_scheduled_prompts.py::test_a_cron_prompt_never_switches_presence_on_or_off",
@@ -15646,7 +15646,13 @@
         "tests/context/test_scheduled_prompts.py::test_session_end_drops_the_record_and_a_clear_keeps_the_agent_record",
         "tests/context/test_scheduled_prompts.py::test_each_owner_keeps_its_record_in_one_named_file_under_the_state_home",
         "tests/context/test_scheduled_prompts.py::test_a_record_creates_every_missing_parent_folder",
-        "tests/context/test_scheduled_prompts.py::test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_one_present"
+        "tests/context/test_scheduled_prompts.py::test_smoke_the_hook_entry_point_marks_a_cron_prompt_automated_and_a_typed_one_present",
+        "tests/context/test_scheduled_prompts.py::test_the_whole_automated_note_comes_once_then_one_short_line",
+        "tests/context/test_scheduled_prompts.py::test_the_first_automated_prompt_after_a_compaction_or_a_start_carries_the_whole_note",
+        "tests/context/test_scheduled_prompts.py::test_an_operator_who_was_present_does_not_bring_the_whole_note_back",
+        "tests/context/test_scheduled_prompts.py::test_a_note_that_never_left_the_hook_comes_whole_with_the_next_prompt",
+        "tests/test_automated_note_check.py::test_the_check_passes_on_the_installed_code",
+        "tests/test_automated_note_check.py::test_the_check_fails_when_the_whole_note_repeats_or_stays_away"
       ]
     },
     {

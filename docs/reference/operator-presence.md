@@ -145,6 +145,25 @@ Workers also receive the inbox and verified relay instruction described above.
 A master gets the same text ending `Never write to him first; answer only what
 he writes.`
 
+### The note on automated prompts
+
+A prompt the operator did not type, a session cron, a scheduled task, a nudge or
+a swarm delivery, carries a note beside the prompt, present or not. The first one
+of a session and the first one after a session start or a compaction carry it whole:
+
+```text
+Automated prompt: a session cron, scheduled task, nudge or swarm delivery fired this, not the operator. Act on it and write nothing to the operator.
+```
+
+Every other one carries one short line:
+
+```text
+Automated prompt, not the operator: act on it, write nothing to the operator.
+```
+
+A prompt the operator typed carries neither. A whole note that was cut from the
+prompt does not count as told, so the next automated prompt carries it.
+
 ### The question tool and permission prompts
 
 | Agent | Question tool while off |
