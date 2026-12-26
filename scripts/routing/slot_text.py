@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 from pathlib import Path
+from typing import cast
 
 SERVED = (
     "CLAUDE.md",
@@ -59,7 +60,8 @@ def _served(home: Path, name: str) -> object:
         return found
     if not isinstance(settings, dict):
         return found
-    return {key: value for key, value in settings.items() if key not in RUNTIME_SETTINGS}
+    kept = cast("dict[str, object]", settings)
+    return {key: value for key, value in kept.items() if key not in RUNTIME_SETTINGS}
 
 
 def stale(home: Path, source: Path) -> list[str]:
