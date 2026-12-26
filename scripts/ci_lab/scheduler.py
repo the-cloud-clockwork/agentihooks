@@ -972,6 +972,7 @@ class Scheduler:
         demand record in the same transaction, retried while another writer changes the grade."""
         self.client.transaction(partial(stage_grade, document=asdict(state)), GRADES + state.run)
 
+    @pass_times.step("keep")
     def _keep(self, state: State) -> None:
         """Store a grade the pass changed, as save does, and keep a live grade's summary at the revision it stored; a
         closed grade's summary goes with the next survey, which keeps live grades only."""
@@ -1010,6 +1011,7 @@ class Scheduler:
                 quiets[run] = _quiet(state, revision)
         self._quiets = quiets
 
+    @pass_times.step("settled")
     def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
         states = self.queue.states([*quiet.waiting, *quiet.started])
@@ -1084,6 +1086,7 @@ class Scheduler:
                 return True
         return any(not grade.get("error") for grade in self.grades_of(head))
 
+    @pass_times.step("hold")
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
         """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
         held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
@@ -1109,6 +1112,7 @@ class Scheduler:
 
     hold = _hold
 
+    @pass_times.step("covered")
     def _covered(self, request: GradeRequest, ref: str) -> str:
         """Return what already covers a bare-head request so it need not be held: another entry of the `WAITING`
         hash naming a pull request number of the same repository and head, or a live grade of that head already on
@@ -1214,6 +1218,7 @@ class Scheduler:
         self.client.hset(WAITING, name, json.dumps({**held, "unmerged": tries}))
         return f"the lab gives up on a merge of {head}: {error}"
 
+    @pass_times.step("ahead")
     def _ahead(self, windowed: Iterable[GradeRequest]) -> None:
         """Ask ahead for the test merge of each head still in its quiet window, through the port that reads
         nothing: only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a
@@ -1222,6 +1227,7 @@ class Scheduler:
             if request.pull_number and not request.plant:
                 self.ports.ahead(request.repo, request.pull_number, request.head)
 
+    @pass_times.step("waiting")
     def _waiting(self, now_ms: int) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]]]:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
         waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
@@ -1367,6 +1373,7 @@ class Scheduler:
             refusals = self._fail(request, f"{CLASSES[request.tier]} grade retired", reason, f"uncarried-{now_ms}")
         return "; ".join([f"retiring {request.head}: {reason}", *refusals])
 
+    @pass_times.step("origins")
     def _origins(self) -> dict[str, dict[str, Any]]:
         """Return the origin of every live grade by run: its class, repository, head and grade ref. A live grade with
         no origin recorded gets one from its grade document, and the origin of a run that is no longer live is
@@ -1822,6 +1829,7 @@ class Scheduler:
             self._keep(state)
         return actions
 
+    @pass_times.step("collect")
     def _collect(self, slot: Slot, job: Job | None, tiers: Mapping[str, int], state: State) -> None:
         """Take a finished job read for an open slot into it in the class of its tier; a vanished job was dropped."""
         if job is None:
@@ -1855,6 +1863,7 @@ class Scheduler:
             return False
         return rerun_rows.rerun(self.objects, job, self.queue.retry)
 
+    @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
         rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
@@ -1882,6 +1891,7 @@ class Scheduler:
         dropped test job that ran again; return the dropped jobs."""
         return rerun_rows.dropped(self.queue, self.objects, head, drop)
 
+    @pass_times.step("uploaded")
     def _uploaded(self, job: Job) -> tuple[dict[str, Any], bytes] | None:
         """Return the report and log a finished job's worker uploaded, the log empty when it uploaded none; None
         without a report."""
