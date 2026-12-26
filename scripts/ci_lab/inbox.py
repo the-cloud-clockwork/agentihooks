@@ -14,7 +14,7 @@ from scripts.events.bus import Consumer, Delivery
 
 __all__ = ["BATCH", "FETCH_MS", "BusInbox", "Head", "Inbox"]
 
-LOGGER = "scripts.ci_lab.scheduler"
+LOGGER_NAME = "scripts.ci_lab.scheduler"
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
@@ -86,7 +86,7 @@ class BusInbox:
                         self.unconfirmed.append(delivery)
                     continue
                 if missing := [name for name in HEAD_FIELDS if name not in data]:
-                    logging.getLogger(LOGGER).warning(
+                    logging.getLogger(LOGGER_NAME).warning(
                         "terminated lab head %s missing %s", delivery.event.id, ", ".join(missing)
                     )
                     delivery.term()
@@ -115,10 +115,10 @@ class BusInbox:
             self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchUnanswered as error:
-            logging.getLogger(LOGGER).warning("lab check %s waits: %s", delivery.event.id, error)
+            logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)
             return []
         except (FetchRefused, KeyError, TypeError) as error:
-            logging.getLogger(LOGGER).warning(
+            logging.getLogger(LOGGER_NAME).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
             )
             delivery.term()
