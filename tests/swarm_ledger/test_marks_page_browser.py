@@ -21,10 +21,10 @@ __all__ = ["browser"]
 
 
 @pytest.mark.feature("ledger-page-row-marks")
-@pytest.mark.parametrize(("field", "before", "after"), [("rank", "normal", "urgent")])
+@pytest.mark.parametrize(("field", "before", "after"), [("rank", "normal", "urgent"), ("swarm_lane", 1, 2)])
 @pytest.mark.browser
 def test_row_marks_survive_real_open_paging_and_a_focus_refresh(
-    browser: Any, field: str, before: str, after: str
+    browser: Any, field: str, before: str | int, after: str | int
 ) -> None:
     state = ledger_state(
         {
