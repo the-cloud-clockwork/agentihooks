@@ -4,13 +4,14 @@ scheduler stored it."""
 import logging
 import time
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import MISSING, dataclass, field, fields
 from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
 from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
 from scripts.ci_lab.pass_times import step
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads, names_gate
 from scripts.events.bus import Consumer, Delivery
 
 __all__ = ["BATCH", "FETCH_MS", "BusInbox", "Head", "Inbox"]
@@ -21,6 +22,7 @@ CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
 INTAKE_SECONDS = 10
+BESIDE = 300
 
 
 @dataclass(frozen=True)
@@ -51,7 +53,11 @@ def _unobserved(check: Mapping[str, Any]) -> None:
 
 
 class BusInbox:
-    """Lab head events read from the bus consumer of `ci.lab.head.>`, each acknowledged once stored, or terminated."""
+    """Lab head events read from the bus consumer of `ci.lab.head.>`, each acknowledged once stored, or terminated.
+
+    With `beside`, one thread records the completed checks that name no gate head, in delivery order, at about 45 ms
+    each. The bus delivers an unacknowledged check again after 30 seconds and drops it after its fifth delivery, so
+    intake fetches no further batch while `BESIDE` checks wait for that thread."""
 
     def __init__(
         self,
@@ -59,6 +65,7 @@ class BusInbox:
         batch: int = BATCH,
         timeout_ms: int = FETCH_MS,
         observe: Callable[[Mapping[str, Any]], object] = _unobserved,
+        beside: bool = False,
     ) -> None:
         self.consumer = consumer
         self.batch = batch
@@ -66,6 +73,30 @@ class BusInbox:
         self.observe = observe
         self.runs = gate_runs.Runs()
         self.unconfirmed: list[Delivery] = []
+        self.beside = beside
+        self.pool = ThreadPoolExecutor(1)
+        self.recording: list[Future[None]] = []
+
+    def _room(self) -> bool:
+        """Whether fewer than `BESIDE` checks wait to be recorded beside the pass."""
+        self.recording = [each for each in self.recording if not each.done()]
+        return len(self.recording) < BESIDE
+
+    def _apart(self, check: Mapping[str, Any]) -> bool:
+        """Whether a completed check is recorded beside the pass: every one but a check that names a gate head."""
+        try:
+            return self.beside and not names_gate(check)
+        except (KeyError, TypeError):
+            return True
+
+    def _record(self, delivery: Delivery, check: Mapping[str, Any]) -> None:
+        """Observe a check on the recording thread; one that fails stays unacknowledged, so the bus delivers it again."""
+        try:
+            self._observe(delivery, check)
+        except Exception as error:
+            logging.getLogger(LOGGER_NAME).warning(
+                "lab check %s is not recorded: %s: %s", delivery.event.id, type(error).__name__, error
+            )
 
     @step("inbox heads")
     def heads(self) -> list[Head]:
@@ -78,12 +109,14 @@ class BusInbox:
         self.unconfirmed = []
         self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and self._room():
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
-                    if gates := self._observe(delivery, data):
+                    if self._apart(data):
+                        self.recording.append(self.pool.submit(self._record, delivery, data))
+                    elif gates := self._observe(delivery, data):
                         heads += gates
                         self.unconfirmed.append(delivery)
                     continue

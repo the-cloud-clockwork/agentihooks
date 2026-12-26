@@ -1807,6 +1807,12 @@ both of these hold:
 | Signed notice on `/lab/head` | Every valid notice without an `action` | `ci.lab.head.notice` | As the notice names them | As the notice names it |
 | Signed rerequest notice on `/lab/head` | A valid notice whose `action` is `rerequested` and whose `pull_number` is a positive whole number | `ci.lab.head.check_run`, the head a GitHub rerequest of the check records, with the pull request number | As the notice names them | As the notice names it |
 
+The scheduler records completed checks on one thread beside its pass (`BusInbox.beside`), since about 200 of them took
+ten seconds of a pass. Only a passed gate check, described next, is read inside the pass, so its commit is taken in at
+once. A check is acknowledged once it is recorded; one that fails is named as `lab check <id> is not recorded` and
+delivered again after 30 seconds, five times at most. While 300 checks (`inbox.BESIDE`) wait for that thread, intake
+fetches no further batch.
+
 The receiver also records every completed check run as `ci.lab.head.check_completed`, for the
 [shadow comparison](#shadow-comparison). The scheduler reads the passed `lab-authority` job of GitHub
 Actions among them as a gate head: a gate run on `dev` asks for a grade of the commit its title names

@@ -1,6 +1,7 @@
 import json
 import logging
 from collections.abc import Iterator, Mapping
+from concurrent.futures import wait
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -63,6 +64,12 @@ def completed_check(
     payload = {"action": "completed", "repository": {"html_url": repo}, "sender": {"login": ACTOR}, "check_run": run}
     (event,) = head_events("check_run", payload)
     return envelope(event)
+
+
+def ticked(built: scheduler.Scheduler) -> None:
+    built.tick(1000)
+    assert isinstance(built.ports.inbox, scheduler.BusInbox)
+    assert not wait(built.ports.inbox.recording, 10).not_done
 
 
 def read_name(data: Mapping[str, Any]) -> str:
@@ -208,7 +215,7 @@ def test_the_built_scheduler_counts_a_lab_verdict_that_disagrees_with_actions_on
     ]
     client, objects = fake_redis(), LocalObjects(tmp_path / "objects")
     built = scheduler.build(environ, client, objects, Consumer([Delivery(check) for check in checks]))
-    built.tick(1000)
+    ticked(built)
     exposition = scrape(Run(Lab(client, objects, Inbox(), Expander({})), built), 1000)
     assert '\nci_lab_verdict_mismatch_total{gate="lint"} 1.0\n' in exposition
     assert client.keys(f"agentihooks-ci:shadow:lint:{HEAD_B}") == []
@@ -229,7 +236,7 @@ def test_a_scheduler_built_without_the_lab_app_acknowledges_completed_checks_unr
     deliveries = [Delivery(completed_check("lint", "success"))]
     client = fake_redis()
     built = scheduler.build(environ, client, LocalObjects(tmp_path / "objects"), Consumer([*deliveries]))
-    built.tick(1000)
+    ticked(built)
     assert [delivery.acked for delivery in deliveries] == [True]
     assert client.keys("agentihooks-ci:shadow*") == []
 
@@ -267,7 +274,7 @@ def test_the_built_scheduler_delivers_one_shadow_row_with_its_gate_head_and_both
     checks = [completed_check("lint", "success"), completed_check("lab-shadow/lint", "failure", app=LAB_APP)]
     consumer = Consumer([Delivery(check) for check in checks])
     built = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), consumer)
-    built.tick(1000)
+    ticked(built)
     assert clickhouse.inserted.wait(timeout=10)
     received = list(clickhouse.received)
     insert = "INSERT INTO swarm.lab_shadow FORMAT JSONEachRow"
@@ -288,6 +295,6 @@ def test_a_scheduler_built_without_a_metrics_writer_records_shadow_rows_and_star
     built = scheduler.build(
         environ, client, LocalObjects(tmp_path / "objects"), Consumer([Delivery(check) for check in checks])
     )
-    built.tick(1000)
+    ticked(built)
     assert client.hget(f"agentihooks-ci:shadow:lint:{HEAD_A}", "mismatch") == "1"
     assert intervals == []

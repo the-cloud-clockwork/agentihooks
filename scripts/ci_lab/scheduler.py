@@ -2672,7 +2672,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
             checks[repo] = Checks(repo, registry=scheduler.registry)
         return checks[repo]
 
-    inbox = BusInbox(consumer)
+    inbox = BusInbox(consumer, beside=True)
     hotfixes, pods = control.Priorities(client, _now_ms), worker_pods(environ)
     resolve_merges = merges.Background(merges.Resolver(expander.mirror))
     ports = Ports(
