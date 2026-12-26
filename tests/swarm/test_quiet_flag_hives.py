@@ -31,3 +31,11 @@ def test_the_quiet_flag_check_fails_once_a_flag_stays_behind_or_a_copy_hides_the
 def test_the_quiet_flag_check_fails_once_an_old_copy_still_refuses() -> None:
     with patch.object(quiet, "COPY_LASTS_MS", 60 * 60_000):
         assert not quiet_flag_hives.reached()
+
+
+@pytest.mark.feature("quiet-records-outlive-roll")
+def test_the_quiet_record_check_fails_once_the_line_stays_in_the_home_of_the_old_controller() -> None:
+    assert fresh_proof.CHECKS["quiet-records-outlive-roll"] is quiet_flag_hives.outlived
+    assert quiet_flag_hives.outlived()
+    with patch.object(quiet, "_keep", lambda *given: None):
+        assert not quiet_flag_hives.outlived()
