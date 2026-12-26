@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -157,7 +158,7 @@ def test_new_state_stream_records_history_and_import_barrier(importing):
 
 @pytest.mark.feature("new-stores-start-with-three-copies")
 def test_a_listed_inbox_another_process_made_with_one_copy_meanwhile_is_opened_as_it_is() -> None:
-    backend = root(provision=True)
+    backend: Any = root(provision=True)
     backend._config = BusConfig(copied=frozenset({"work"}))
     made = SimpleNamespace(config=SimpleNamespace(metadata={}, num_replicas=1), state=SimpleNamespace(messages=0))
     backend._js.stream_info.side_effect = [*[NotFoundError()] * 4, made, made]
