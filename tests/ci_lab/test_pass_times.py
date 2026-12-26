@@ -138,9 +138,10 @@ def test_the_line_names_every_part_of_letting_waiting_units_in_and_of_reading_th
     with pass_times.reported():
         run.tick(1000)
     line = capsys.readouterr().out
-    letting_in = ["leased slots", "offers", "held grades", "enqueue", "queue write", "demote", "order", "records"]
+    free = ["order", "records", "leased slots", "offers", "own image"]
+    letting_in = ["held grades", "enqueue", "queue write", "demote"]
     places = ["places", "pending names", "leased names", "checked records"]
-    assert [part for part in [*letting_in, *places] if f" {part} " not in line] == []
+    assert [part for part in [*free, *letting_in, *places] if f" {part} " not in line] == []
 
 
 @pytest.mark.feature("lab-scheduler-slow-pass-line")

@@ -952,7 +952,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=overdue,
-            image=self.image(),
+            image=pass_times.step("own image")(self.image)(),
         )
 
     @pass_times.step("demand")
