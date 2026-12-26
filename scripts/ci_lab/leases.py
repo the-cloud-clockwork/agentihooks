@@ -209,6 +209,7 @@ class Leases:
                     job.requirement.memory_bytes,
                 )
             )
+            call.granted += 1
             held = True if solo(job.unit) else held
             free_slots -= job.requirement.slots
             free_memory_bytes -= job.requirement.memory_bytes

@@ -11,6 +11,7 @@
     "tests/ci_lab/test_lease_times.py::test_a_call_that_waited_counts_its_walks",
     "tests/ci_lab/test_lease_times.py::test_a_walk_past_its_deadline_says_so",
     "tests/ci_lab/test_lease_times.py::test_a_call_names_its_wait_for_the_turn_of_the_queue",
-    "tests/ci_lab/test_lease_times.py::test_a_call_that_raises_prints_its_line_and_still_raises"
+    "tests/ci_lab/test_lease_times.py::test_a_call_that_raises_prints_its_line_and_still_raises",
+    "tests/ci_lab/test_lease_times.py::test_a_call_that_raises_after_a_claim_still_counts_the_grant"
   ]
 }

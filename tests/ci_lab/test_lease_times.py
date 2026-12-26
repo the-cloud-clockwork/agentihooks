@@ -131,3 +131,16 @@ def test_a_call_that_raises_prints_its_line_and_still_raises(lab: Lab, monkeypat
     with pytest.raises(ConnectionError):
         lab.ask()
     assert "ended on ConnectionError;" in lab.line()
+
+
+@pytest.mark.feature("lab-lease-call-line")
+def test_a_call_that_raises_after_a_claim_still_counts_the_grant(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.add(*small("a"))
+
+    def broken(worker: str, busy: bool) -> None:
+        raise ConnectionError("the cluster is gone")
+
+    monkeypatch.setattr(lab.leases, "pods", broken)
+    with pytest.raises(ConnectionError):
+        lab.ask(slots=1)
+    assert lab.line().endswith("granted 1")

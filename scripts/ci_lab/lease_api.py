@@ -161,7 +161,6 @@ def _lease(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Repl
         if free_memory < 0 or free_memory > memory:
             raise BadRequest
         grants = leases.lease(worker, free_slots, capabilities, wait_ms, free_memory, memory)
-        call.granted = len(grants)
     return 200, {"leases": [_grant(grant) for grant in grants]}
 
 
