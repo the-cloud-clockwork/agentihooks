@@ -177,6 +177,8 @@ LIVE_FIELDS = (
     "effort_min",
     "effort_max",
     "focus_weight",
+    "lane_weights",
+    "lane_intents",
     "claude_model",
     "codex_model",
 )

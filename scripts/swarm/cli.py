@@ -86,6 +86,7 @@ from scripts.swarm import (
     hive_release,
     idle,
     instruction_cli,
+    lane_settings,
     launch_check,
     ledger_events,
     ledger_layers,
@@ -247,7 +248,7 @@ ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
-OTHER_KEYS = ("autonomy", ledger_layers.ACTIVE)
+OTHER_KEYS = ("autonomy", ledger_layers.ACTIVE, *lane_settings.KEYS)
 PLACEMENT_NODES = "placement-nodes"
 TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
@@ -1302,6 +1303,8 @@ def setting(config: SwarmConfig, key: str) -> Any:
         return run_window.reading(config.window, key)
     if key == ledger_layers.ACTIVE:
         return ledger_layers.reading(LedgerClient(), config.slug)
+    if key in lane_settings.KEYS:
+        return lane_settings.reading(key, config.lane_weights, config.lane_intents)
     if key in LANE_KEYS:
         lane, field = LANE_KEYS[key]
         return config.lanes.get(lane, {}).get(field) or "unset"
@@ -1443,6 +1446,10 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             lanes.setdefault(lane, {})[field] = value
             changes["lanes"] = templates.lane_map(templates.parse({"name": "set", "lanes": lanes}))
             continue
+        if key in lane_settings.KEYS:
+            _master_or_operator(store, args, lane_settings.ONLY_MASTER)
+            changes.update(lane_settings.change(key, value, store.config(args.slug).lane_intents, changes))
+            continue
         if key == "autonomy":
             changes["autonomy"] = value
             continue
@@ -1472,7 +1479,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
-                f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
+                f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel, {lane_settings.FORM}"
             )
         changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)
@@ -1496,6 +1503,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
                 "review_share": config.review_share,
+                **lane_settings.report(config.lane_weights, config.lane_intents),
                 "autonomy": config.autonomy,
                 "snapshot_minutes": config.snapshot_minutes,
                 "effort_min": config.effort_min,
@@ -1641,7 +1649,7 @@ def cmd_status(store: Any, args: Any) -> None:
     tasks = doc["tasks"]
     found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
     print(
-        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
+        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  lane weights {lane_settings.shown(config.lane_weights)}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}{lane_settings.intent_text(config.lane_intents)}"
     )
     print(
         "gate modes  "
@@ -2791,7 +2799,7 @@ def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
-        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, "autonomy"}
+        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, *lane_settings.KEYS, "autonomy"}
         if len(argv) > 1 and argv[1].partition("=")[0] in settings:
             argv = [argv[0], "set", *argv[1:]]
         elif len(argv) == 3 and argv[2] == "up" and argv[1] != "master":

@@ -14,7 +14,7 @@ from scripts.events.config import refuse_redis
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import REOPENED_EXITS, InboxStore
-from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
+from scripts.swarm import default_models, effort_range, hook_process, lane_settings, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
 from scripts.swarm.keyspace import ROOT
@@ -150,6 +150,8 @@ class SwarmConfig:
     slave_harness: str = ""
     plan_cap_held: bool = False
     review_cap_held: bool = False
+    lane_weights: list[int] = field(default_factory=lambda: [*lane_settings.DEFAULT_WEIGHTS])
+    lane_intents: dict[int, str] = field(default_factory=dict[int, str])
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -169,6 +171,8 @@ class SwarmConfig:
         if self.engine != EVENTS_ENGINE:
             raise SwarmError("engine must be events")
         _check_master_hives(self.master_hives)
+        if refused := lane_settings.refusal(self.lane_weights, self.lane_intents):
+            raise SwarmError(refused)
 
 
 def scaling_refusal(config):
@@ -380,6 +384,8 @@ class RedisStore:
             raw.get("slave_harness", ""),
             raw.get("plan_cap_held") == "True",
             raw.get("review_cap_held") == "True",
+            json.loads(raw.get("lane_weights") or "null") or [*lane_settings.DEFAULT_WEIGHTS],
+            {int(lane): text for lane, text in json.loads(raw.get("lane_intents") or "{}").items()},
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
