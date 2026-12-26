@@ -1262,6 +1262,72 @@ def test_a_reserved_gate_joins_the_gate_group_when_a_run_ci_started_runs_again(
     assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
 
 
+GATE_BLOCKS = ("GATE_CONCURRENCY", "NAMED_GATE_CONCURRENCY", "STARTED_GATE_CONCURRENCY", "RESERVED_GATE_CONCURRENCY")
+
+
+def _with_dispatch_lanes(name: str) -> dict[str, Any]:
+    block: dict[str, Any] = getattr(lanes, name)
+    return {**block, "group": block["group"].replace("hosted-lane", "tests-dispatch-lane")}
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize("name", GATE_BLOCKS)
+@pytest.mark.parametrize("change", [None, "group", "gate", "queue", "cancel", "extra", "push", "untrusted"])
+def test_every_gate_block_may_send_branch_dispatches_to_lanes_of_their_own(name: str, change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    updated = copy.deepcopy(baseline)
+    block = _with_dispatch_lanes(name)
+    updated["concurrency"] = block
+    if change == "group":
+        block["group"] = block["group"].replace("tests-dispatch-lane", "other-dispatch-lane")
+    elif change == "gate":
+        block["group"] = block["group"].replace("'promotion-dev'", "'other-gate'")
+    elif change == "queue":
+        block["queue"] = "single"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "extra":
+        block["extra"] = True
+    elif change == "push":
+        updated["on" if "on" in updated else True]["push"] = {"branches": ["dev"]}
+    assert bool(lanes.problems(updated, None if change == "untrusted" else baseline)) == (change is not None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize("name", GATE_BLOCKS)
+def test_a_branch_dispatch_never_shares_a_lane_with_a_short_job_and_a_gate_keeps_its_lane(name: str) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    admitted = _with_dispatch_lanes(name)
+    assert lanes.gate_group(admitted, [{"workflow_dispatch": {}, "merge_group": None}])
+
+    def resolved(block: dict[str, Any], ref: str, run_id: int) -> dict[str, Any]:
+        return _resolve(
+            dict(block),
+            {"head": "a" * 40},
+            event_name="workflow_dispatch",
+            ref=ref,
+            actor="tcc-main-ci[bot]",
+            triggering_actor="tcc-main-ci[bot]",
+            run_attempt=2,
+            run_id=run_id,
+            event={},
+        )
+
+    runs = range(1000, 1010)
+    short = {_resolve({"group": lanes.GROUP, "queue": "max"}, run_id=run_id)["group"] for run_id in runs}
+    branch = [resolved(admitted, "refs/heads/task", run_id) for run_id in runs]
+    assert short == {f"hosted-lane-{lane}" for lane in "abc"}
+    assert {found["group"] for found in branch} == {f"tests-dispatch-lane-{lane}" for lane in "abc"}
+    assert {(found["queue"], found["cancel-in-progress"]) for found in branch} == {("max", False)}
+    for run_id in runs:
+        gate = resolved(admitted, "refs/heads/dev", run_id)
+        assert gate["group"] == "promotion-dev"
+        assert gate == resolved(getattr(lanes, name), "refs/heads/dev", run_id)
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:

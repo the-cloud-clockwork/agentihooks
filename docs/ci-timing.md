@@ -2061,6 +2061,9 @@ The Tests workflow may drop its push to `dev` and nothing else from its events.
 It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
 and a dispatch on any other branch stays on a hosted lane.
+The grader also admits every gate block with `hosted-lane` renamed to
+`tests-dispatch-lane`, so a dispatch on a branch can wait in three lanes of its
+own. The Tests workflow may take that form once a release carries the grader.
 
 To diagnose the branch grade, inspect its push run:
 
