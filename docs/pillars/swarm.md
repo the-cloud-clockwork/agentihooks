@@ -545,35 +545,28 @@ print(m and (m.name, m.execution_id, m.generation, m.started_at))'
 
 ### Interactive masters and Remote Control
 
-Claude masters prefer a valid native claude.ai login at launch and handoff;
-workers retain their token and API routing. Declare the master account and
-optional tier with `agentihooks balance master-account` as described under
-[reserved headroom](load-balancing.md#master-accounts-and-reserved-headroom).
-The declaration alone neither signs in nor enables Remote Control. A master on
-an interactive login has no token to probe; its quota reading comes from its
-own sessions, as described under
+Every Claude master, the front door and each backend seat, runs on a stored claude ai login, at launch, resume and
+handoff. It never runs on a pool token or the API, and no setting turns this off; with no usable login it is refused or
+waits. Workers run on token and API slots, and stop on the account of a live master at 70% of the week left; see
+[reserved headroom](load-balancing.md#master-accounts-and-reserved-headroom). A master on an interactive login has no
+token to probe; its quota reading comes from its own sessions, as described under
 [Quota readings for an interactive master account](load-balancing.md#quota-readings-for-an-interactive-master-account).
 
-A declared master account with 95 percent or more of its week used does not
-take a new master while another Claude account has a free seat: the master
-launches on token routing instead. A master already on the declared account
-gets a quota handoff at the same level, to a free claude.ai master login when one
-has room, otherwise to the open subscription account with the most room, never
-the API.
+All masters of a hive share its current login slot. They keep it until 98% of its week is used, or
+`AGENTIHOOKS_HANDOFF_WEEK_PCT` when that is lower, or until the primary login is down to its reserve. The quota policy
+then hands each seat off, and the successor takes the next numbered slot with room.
 
-For the lead Claude master to start and to appear in the Claude app, the
-operator signs in from their own terminal:
+For the Claude masters to start, and for the front door to appear in the Claude
+app, the operator signs in from their own terminal:
 
 ```bash
 agentihooks claude login --master
 ```
 
-The login is always on for every swarm on the machine. The front door master of
-each swarm uses the one private Claude config home, forces `claudeai` login and receives
-`--remote-control "master 1 · <id>"`. Pool masters and workers do not receive this login or the
-Remote Control flags. A failed private login, conflicting declared master
-account or live login holder refuses this route;
-it does not silently replace the selected private login. See
+The login is always on for every swarm on the machine. Each Claude master forces the `claudeai` login; the front door
+alone also receives `--remote-control "master 1 · <id>"`. Workers receive neither. A slave of a Claude master uses the
+login of its master, or waits. A login that is expired, drained or held is passed over for the next one, and the launch
+is refused when none is left. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
 
@@ -603,74 +596,38 @@ recorded launch decision:
 |---|---|
 | `Remote Control: on (master 1 · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
 | `Remote Control: off (flag), phone access unavailable` | The master did not launch on the master login route. |
-| `Remote Control: off (fallback auth), phone access unavailable` | The master uses subscription token authentication. |
-| `Remote Control: off (gateway), phone access unavailable` | The master uses the API route. |
-| `Remote Control: off (subscription token fallback), phone access unavailable` | The front door master asked for its native login, but the login chain ended on the subscription token fallback, so it launched without Remote Control. The master card shows the same reason. |
-| `master-fallback-auth/<seat>` | An active master wanted interactive authentication but runs on fallback auth: phone access is lost. Returning to interactive auth removes this finding. |
+| `Remote Control: off (gateway), phone access unavailable` | The recorded route of the master is not its claude ai login. |
+| `master-fallback-auth/<seat>` | The record of the front door names another route than its claude ai login: phone access is lost. Hand the seat off; the successor starts on a stored login, which removes this finding. |
 | `master-rc/<seat>` | A Remote Control failure notification was recorded since this master started: phone access is lost even if the launch decision was on. A `Remote Control back on` notification clears the recorded failure. |
 
 Codex masters have no Claude Remote Control decision. These findings report
 lost access; they do not stop the master or change its authentication.
 
-#### Auth fallback and move back
+#### Which login a master starts on
 
-This behavior covers one host: the login probe, the placement and the recorded
-route all belong to the machine running the swarm tick. It applies outside the
-explicitly enabled private login route.
+| Seat | Starts on |
+|---|---|
+| Any Claude master, whatever route its task orders | A stored claude ai login: the hive's current slot, else the next numbered one with room |
+| Slave of a Claude master | The login of its master; it waits while that login is spent or not stored |
+| Codex master and its slave | A Codex account; see [the harness of the master lane](hives.md#the-harness-of-the-master-lane) |
 
-| Master | Tries the login first | Records the desired interactive route |
-|---|---|---|
-| Front door Claude master (seat `master@<id>`, or no seat) with no ordered route | Yes | Yes |
-| Pool Claude master (`master-2@<id>` and later) with no ordered route | Yes | No |
-| Any master whose task orders a route (`route_kind`) | No: the ordered route is used | No |
-| Codex master, or the successor of a Codex master | No | No |
+A login is valid when `claude auth status --text` exits zero and prints `Login method: Claude account`. The check runs
+without the routed credentials, at every master launch. A login that fails it is passed over and the current slot stays.
 
-A master with no harness set takes the login on Claude. A master whose
-predecessor ran on Codex stays on Codex, unless its profile is Claude only.
+With no usable login a launch on the machine refuses and prints the reason. On hives the master waits, and the wait
+names each login that is at the master floor; see [Backend master seats](hives.md#backend-master-seats). Only the front
+door also starts on a hive that has no login stored, because that start signs one in.
 
-A login is valid when `claude auth status --text` exits zero and prints
-`Login method: Claude account`. The probe runs without the routed credentials:
-`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`,
-`ANTHROPIC_BASE_URL`, every `AH_CC_TOKEN_<slug>` and every `CLAUDE_CODE_USE_*`
-variable are removed. It runs when the route is chosen at every master spawn,
-including a handoff, a quota handoff and a recycle. A failed, timed out or
-expired check at that point sends the master to fallback placement. A master
-routed to the login is checked once more just before launch; a failure there
-refuses that launch as unavailable, and the
-[master outage](#master-outage-and-promotion) rules bring a master back.
-
-On fallback the master is placed with normal subscription token placement and
-configured API capacity under the
-[live share rules](load-balancing.md#live-share-weight). With the default API
-weight of zero, the order is interactive login, token pool, then API overflow;
-a nonzero weight can select API capacity earlier. The master may use room
-[reserved from workers](load-balancing.md#master-accounts-and-reserved-headroom),
-even when the declared master account is the only account with room. It cannot
-bypass a spent or otherwise ineligible account; if no permitted account has
-room, launch fails.
-
-A quota handoff whose successor finds a valid login skips the quota transfer to
-another token account and launches on the login. Without a valid login, the
-quota handoff moves to another account as for any agent.
-
-The desired route is stored per agent in the swarm's `desired-routes` record,
-outside the agent projection, and in the execution record. A resumed master
-keeps it, each new placement sets it again and dropping the agent removes it.
-The running master never changes credentials: the next handoff or recycle
-checks the login again and returns to it when it is valid, with no operator
-action. That successor launch clears `master-fallback-auth/<seat>`.
-
-Restore phone access after a fallback, in a shell with none of the routed
-credential variables above set:
+A running master never changes credentials. The next handoff or recycle reads the logins again. To give the masters a
+login:
 
 ```bash
-claude auth status --text                 # must print: Login method: Claude account
-claude auth login                         # renew the native login if it is expired
-agentihooks swarm <id> status             # master-fallback-auth/<seat> stays until the next master launch
+agentihooks claude login --master --list   # each stored login, its holder and its usage
+agentihooks claude login --master          # sign in the first empty slot
+agentihooks swarm <id> status              # the master starts at the next tick
 ```
 
-Renew the private login with `agentihooks claude login --master`; see
-[Master claude ai login](../reference/account-login.md#master-claude-ai-login).
+See [Master claude ai login](../reference/account-login.md#master-claude-ai-login).
 
 ### Master outage and promotion
 
@@ -811,8 +768,8 @@ execution by writing to Redis by hand.
 
 `swarm <id> set masters=N` gives a swarm N master seats: `master@<id>` is the lead, the address every single master
 swarm already uses, then `master-2@<id>` up to `master-N@<id>`. A swarm with no count has one seat and routes as
-before. On hives, only the front door seat `master@<id>` takes the hive's native Claude login; the other seats route
-on subscription or api slots, see [Backend master seats](hives.md#backend-master-seats). Code gives every ledger
+before. Every Claude master seat runs on a claude ai login its hive has stored, and several seats share one; see
+[Backend master seats](hives.md#backend-master-seats). Code gives every ledger
 phase one owning seat and saves the owners per swarm, so a restart reads the same owners. A phase keeps its owner
 while its seat exists, except that a seat add or removal rebalances: an added seat takes the busiest seats' last
 phases up to an even share, a removed seat's phases go to the seats owning fewest, and every other phase keeps its
@@ -864,7 +821,7 @@ never takes a token.
 
 Masters scale with the swarm so no single master drowns in inbox items. Claude and Codex masters behave
 identically: the same seats, pool, channel and duties, and both read the same master role text and swarm-master
-skill. Only a Claude front door takes the claude ai login and Remote Control. A swarm below one step behaves exactly as a single master swarm.
+skill. Every Claude master runs on a stored claude ai login; only the front door gets Remote Control. A swarm below one step behaves exactly as a single master swarm.
 
 - **Sizing.** With no `master-per` rule, the wanted count is one plus the unfinished engineer, CI and planner agents
   divided by `masters-step` (default 12), masters not counted: 0 to 11 agents one master, 12 two, 24 three. Every
@@ -891,8 +848,8 @@ skill. Only a Claude front door takes the claude ai login and Remote Control. A 
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
   operator: it receives page chat and every operator write, holds Priorities and,
-  on a Claude front door, takes the claude ai login and Remote Control; Codex masters take neither. A backend master's page chat write is refused
-  naming the front door, and its launch carries no login route and no Remote Control. The operator reaches a backend
+  on Claude, gets Remote Control. A backend master's page chat write is refused
+  naming the front door, and its launch carries no Remote Control. Codex masters take neither the login nor Remote Control. The operator reaches a backend
   master through its herdr pane, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
   `agentihooks swarm <id> masters-channel read`; only master seats send and read, and engineer, CI and planner
@@ -1174,7 +1131,7 @@ time, in seconds from the retire request to the retirement. Both are written to 
 | The count did not fall when agents finished. | The cool off has not run ten minutes at the lower count, or a rise restarted it. A count falls only past seats whose master has left; a master asked to hand off keeps its seat until it runs `swarm <id> handoff`. |
 | `master-2@<id>` still answers after the step changed. | The cool off has not run ten minutes, the asked master has not handed off yet, the swarm is stopping or stopped and so never shrinks, or a `master-per` rule overrides the step (run `set master-per=off`). |
 | The front door seat never retires. | That is by design: scaling only retires backend seats, highest number first. |
-| The count rose but `master-2@<id>` and up never launch, failing with `account reservation is full` on every tick. | Backend seats picked the front door's native login on a hive; see [Backend master seats](hives.md#backend-master-seats) for the cause and the fix. |
+| The count rose but `master-2@<id>` and up never launch, failing with `account reservation is full` on every tick. | The seats are Codex masters and every Codex account is full, or the controller runs a release from before every Claude master took a stored login; see [Backend master seats](hives.md#backend-master-seats). |
 | `master scale` burns tens of CPU seconds a pass, the steps that take the placement lock wait on it (`spawn` is abandoned at its budget on releases that have it), and one seat's launches all end `account reservation is full` for the same account. | A release without pull request 10731 retries a refused master launch on the same native login until the tick lock goes stale; see [Retry after a full account reservation](hives.md#retry-after-a-full-account-reservation). To find where any step spends its time, see [Profile a step](../reference/tick-engine-steps.md#profile-a-step). |
 
 ### Master inbox pool
@@ -1545,7 +1502,7 @@ A template is a JSON file: a `name`, a `compact_limit`, optional `links`, an opt
 | `role` | Replaces the lane's default role text in the agent's opening prompt; empty keeps the default. |
 | `cap` | The lane cap the swarm is created with. |
 | `profile` | The profile name recorded for the lane; review defaults to `reviewer`. |
-| `agent` | `claude`, `codex` or `auto`; `claude` and `codex` always spawn that harness; `auto` takes the harness of the account the session rotation picks: the eligible account with the fewest live sessions under its five hour band. Codex is one more account in the rotation, judged on its week alone with the top band. |
+| `agent` | `claude`, `codex` or `auto`; `claude` and `codex` always spawn that harness; `auto` takes the harness of the account the session rotation picks: the eligible account with the fewest live sessions and at least 5% of its week left. Codex is one more account in the rotation, judged on its week alone with the top band. |
 | `model`, `effort` | Passed to init-agent for the lane's agents. An `auto` effort on an eng, ci or review lane takes the model pick inside the task's size and rank band (see the classifier reference); elsewhere `auto` keeps init-agent's default, `medium`. A model of the other harness, such as `opus` on a Codex agent, launches on the swarm's model for the agent's harness with the lane's effort ([Lane models on the other harness](../reference/classifier.md#lane-models-on-the-other-harness)). The master lane ignores both: a master always launches on the frontier model at high effort for its harness, opus or gpt-6.1-sol. |
 | `kind` | The kind written to a task of this lane that has none when the tick claims it; `auto` writes nothing. |
 

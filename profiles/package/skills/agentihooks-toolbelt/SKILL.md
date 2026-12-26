@@ -333,6 +333,10 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
   to the eligible account with the fewest live sessions.
   When no account is eligible, no session starts. `--route <slug>` forces one
   account.
+- **Masters:** Every Claude master runs on a stored claude ai login, never on a
+  token, and keeps the current slot until 98% of its week is used.
+- **Workers:** they stop on the account of a live master at 70% of the week left;
+  a forced `--route` there is refused too.
 - **Status:** `agentihooks balance` shows `SESSIONS` per account from a
   live process scan; `agentihooks balance --current` names this session's
   account.
@@ -347,7 +351,7 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
 | Directive | Fires when | Do |
 |---|---|---|
 | `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
-| `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing" |
+| `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` |
 | `QUOTA PUSH` | The operator said "keep pushing" | Continue on this account until 100% |
 
 The five hour window decides nothing. A handoff target needs ≥ 20% of its week

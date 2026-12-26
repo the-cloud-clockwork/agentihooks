@@ -505,6 +505,13 @@ agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatev
 next numbered one with room, and prints
 `[agenti] account=<name> route=claude-ai slot=<n>`; see
 [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login).
+Every Claude master launches this way, whatever route or slot it was given, and
+keeps the current slot until 98% of its week is used.
+
+`--route <slug>` of a swarm or hive worker is refused on the account of a live
+master at 70% of the week left or less, with
+`reserved master slot: workers stop at 70% of the week left`; see
+[the worker line](../pillars/load-balancing.md#the-worker-line).
 
 The launch line reports `account`, `routing_left` and `sessions=n/cap`, or
 `account=api kind=api` for the api side. The api weight decides which side a
@@ -531,8 +538,8 @@ agentihooks balance set codex-api-max-sessions=4     # api session cap; none cle
 
 `balance set KEY=VALUE ...` takes the keys `claude-api-weight`,
 `codex-api-weight`, `claude-api-max-sessions`, `codex-api-max-sessions`,
-`master-account-claude`, `master-account-codex`, `master-tier-claude` and
-`master-tier-codex`. It validates every pair before writing, prints
+`master-account-claude` (and `master-account-claude-2` to `-5` for the other login
+slots), `master-account-codex`, `master-tier-claude` and `master-tier-codex`. It validates every pair before writing, prints
 `store=redis` or `store=file <path>` and one `key: before -> after` line per key,
 and exits 2 on an unknown key or an invalid value. See
 [Claude Account Load Balancing](../pillars/load-balancing.md#routing-settings).

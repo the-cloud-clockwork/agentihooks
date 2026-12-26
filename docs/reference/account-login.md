@@ -57,32 +57,30 @@ naming its path. With no login to use or adopt, the launch refuses without
 building an empty home. Recovery copies under
 `secret/agentihooks/master-claude/<slug>` are no longer read.
 
-The Claude front door master of every swarm, seat
-`master@<slug>` (or a master with no seat, which predates seats), launches
-and resumes on route `master-login` on the login kept in one private folder,
-`$AGENTIHOOKS_HOME/master-login/claude`. That folder holds the login file and
+Every Claude master of every swarm, the front door `master@<slug>` and the
+backend seats `master-2@<slug>` and up, launches and resumes with
+`--route claude-ai` on the login kept in the private folder of its slot,
+`$AGENTIHOOKS_HOME/master-login/claude` for slot 1. That folder holds the login file and
 the account file and nothing of the profile. The session runs in a folder of
 its own, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, whose entries are links
 to its rendered master profile, as a standalone session on a stored login
 does. What an older version copied into the login folder is set aside beside
 it as `copy-<time>`, never deleted, and not while another holder may still be
-running inside it. Pool master seats
-(`master-2@<slug>` and up) keep their routed quota tokens. A front door
-launched from an order on an explicit subscription or API route takes the
-login too, so every swarm's front door, the Doctor's included, registers
-Remote Control as `master 1 · <slug>`. `CLAUDE_CONFIG_DIR` points at the
+running inside it. A master launched from an order on an explicit subscription
+or API route takes the login too. The front door alone registers Remote Control,
+as `master 1 · <slug>`, the Doctor's included. `CLAUDE_CONFIG_DIR` points at the
 session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
 the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
 OAuth tokens, API keys, custom endpoints and provider selectors. Settings that
 bring back a credential, an `apiKeyHelper` or another login method refuse the
-launch. A login account
-that is also a worker quota token launches as the declared Claude master account
-(`agentihooks balance master-account`), and declares itself when none is
-declared; its live master then holds workers on that account at the reserved
-share of the week. Another account already declared master refuses the launch,
-naming both. The master gets `--remote-control`.
-Engineers, CI agents, planners, pool masters and Codex masters never take this route.
+launch. The launch declares its login account as the master account of that slot
+(`agentihooks balance master-account`) and replaces another account declared
+there. While the master runs, workers stop on that account at 70% of the week
+left; see
+[the worker line](../pillars/load-balancing.md#the-worker-line).
+A Claude slave runs on the slot of its master, or waits. Engineers, CI agents,
+planners and Codex masters never take this route.
 
 `agentihooks claude login --master` takes no slug and runs `claude auth login`
 in the first empty slot; `--slot N` logs slot N in again. Up to
@@ -224,7 +222,7 @@ Codex rotation.
   and a value outside 1 to `AGENTIHOOKS_MASTER_LOGIN_SLOTS` with
   `master login slot N is outside 1 to <cap>`. The flag never reaches Claude.
   `agentihooks claude login --master --list` shows which account each slot
-  holds. A front door master ignores it.
+  holds. A Claude master ignores it.
 - **Master slots stay free.** The session never writes the slot's claim, so a
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
@@ -282,12 +280,11 @@ A routed launch prints one line, then starts Claude:
 with `claude auth status --text`, which prints
 `Login method: Claude account` for a claude ai login.
 
-### Front door masters
+### Master launches
 
-A launch whose profile is `master` and whose `--name` is
-`master 1 · <slug>` is a swarm's front door. `init-agent` rewrites any route
-it was given to `--route claude-ai` for it, and
-the route then takes the master path instead. It claims a stored slot through master login placement (see
+A Claude launch whose profile is `master` is a master, whatever its number, unless
+its `--name` is a slave's. Any route it was given is rewritten to
+`--route claude-ai`, and the route then takes the master path instead. It claims a stored slot through master login placement (see
 [Master claude ai login](#master-claude-ai-login)): the primary reserve
 applies, the 10% drain floor does not. It then runs the
 `claude auth status --text` check and a live probe. When that login is
@@ -297,8 +294,11 @@ prefix, or one of these, and exits 3:
 
 - `no master claude ai login: run agentihooks claude login --master`
 - `every stored master claude ai login is held by a live master (...)`, listing
-  each slot as `<account> by <holder>` or `<account> reserved at <n>% of the
-  week left`
+  each slot as `<account> by <holder>`, `<account> drained` or
+  `<account> reserved at <n>% of the week left`
+
+After a failed browser sign in the reason ends with
+`; the browser login ended in <outcome>`.
 
 Every other launch follows the rules above.
 
