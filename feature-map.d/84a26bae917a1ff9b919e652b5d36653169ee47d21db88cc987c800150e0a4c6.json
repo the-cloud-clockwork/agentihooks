@@ -18,6 +18,10 @@
     "tests/gates/test_plan_verdicts.py::test_a_call_the_machines_own_verdict_lets_through_opens_no_store",
     "tests/gates/test_plan_verdicts.py::test_an_unanswered_check_is_not_shared_and_a_shared_verdict_lapses",
     "tests/gates/test_plan_verdicts.py::test_a_caller_that_names_its_home_keeps_to_it",
-    "tests/swarm/test_intent_ruling_machines.py::test_the_ruling_check_fails_once_a_verdict_stays_behind_or_any_newer_one_counts"
+    "tests/swarm/test_intent_ruling_machines.py::test_the_ruling_check_fails_once_a_verdict_stays_behind_or_any_newer_one_counts",
+    "tests/gates/test_plan_verdicts.py::test_a_ruling_counts_when_the_clock_of_the_machine_that_judged_it_runs_behind",
+    "tests/gates/test_plan_verdicts.py::test_a_pass_of_this_machine_outlives_a_refusal_of_the_same_plan_elsewhere",
+    "tests/gates/test_plan_verdicts.py::test_a_shared_verdict_nobody_can_read_leaves_the_refusal",
+    "tests/gates/test_plan_verdicts.py::test_a_ruling_without_a_time_counts_on_the_other_machine"
   ]
 }

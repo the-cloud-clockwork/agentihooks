@@ -142,6 +142,41 @@ def test_an_older_shared_verdict_never_replaces_a_newer_refusal(rig: SimpleNames
 
 
 @pytest.mark.feature("intent-ruling-every-machine")
+def test_a_ruling_counts_when_the_clock_of_the_machine_that_judged_it_runs_behind(rig: SimpleNamespace) -> None:
+    assert rig.trace(WORKSTATION) == "fail"
+    assert rig.trace(HIVE, SCOPE, at=NOW - 600_000) == "pass"
+    assert rig.done(WORKSTATION)
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_ruling_without_a_time_counts_on_the_other_machine(rig: SimpleNamespace) -> None:
+    untimed = {key: value for key, value in SCOPE.items() if key != "at"}
+    assert rig.trace(WORKSTATION) == "fail"
+    assert rig.trace(HIVE, untimed, at=NOW + 10) == "pass"
+    assert rig.done(WORKSTATION)
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_pass_of_this_machine_outlives_a_refusal_of_the_same_plan_elsewhere(rig: SimpleNamespace) -> None:
+    rig.unruled = PASSED
+    held, rig.down = rig.down, StoreSilent("no answer")
+    assert rig.trace(WORKSTATION) == "pass"
+    rig.down, rig.unruled = held, REFUSED
+    assert rig.trace(HIVE, at=NOW + 10) == "fail"
+    assert rig.trace(WORKSTATION, SCOPE, at=NOW + 20) == "pass"
+    assert rig.judged == 2
+    assert rig.done(WORKSTATION)
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
+def test_a_shared_verdict_nobody_can_read_leaves_the_refusal(rig: SimpleNamespace) -> None:
+    assert rig.trace(WORKSTATION) == "fail"
+    [key] = rig.client.scan_iter(match="*plan-verdict*")
+    rig.client.set(key, "{broken")
+    assert not rig.done(WORKSTATION)
+
+
+@pytest.mark.feature("intent-ruling-every-machine")
 @pytest.mark.parametrize("down", [StoreSilent("no answer"), NotPermitted("not this key")])
 def test_a_store_that_fails_changes_no_answer_and_is_counted(rig: SimpleNamespace, down: Exception) -> None:
     rig.down = down
