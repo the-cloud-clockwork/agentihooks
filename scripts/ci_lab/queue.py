@@ -155,22 +155,22 @@ class Queue:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.turn, self.offering = Lock(), Lock()
-        self.held = Holds(lambda: client.exists(_key("seq")))
+        self.holders = Holds(lambda: client.exists(_key("seq")))
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
-        self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.held)
-        self._drop = Change(client, queue_steps.drop, self.turn, self.held)
-        self._retire = Change(client, queue_steps.retire, self.turn, self.held)
-        self._claim = Change(client, queue_steps.claim, self.turn, self.held)
-        self._extend = Change(client, queue_steps.extend, self.turn, self.held)
-        self._crash = Change(client, queue_steps.crash, self.turn, self.held)
-        self._finish = Change(client, queue_steps.finish, self.turn, self.held)
-        self._reap = Change(client, queue_steps.reap, self.turn, self.held)
-        self._retry = Change(client, queue_steps.retry, self.turn, self.held)
+        self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.holders)
+        self._drop = Change(client, queue_steps.drop, self.turn, self.holders)
+        self._retire = Change(client, queue_steps.retire, self.turn, self.holders)
+        self._claim = Change(client, queue_steps.claim, self.turn, self.holders)
+        self._extend = Change(client, queue_steps.extend, self.turn, self.holders)
+        self._crash = Change(client, queue_steps.crash, self.turn, self.holders)
+        self._finish = Change(client, queue_steps.finish, self.turn, self.holders)
+        self._reap = Change(client, queue_steps.reap, self.turn, self.holders)
+        self._retry = Change(client, queue_steps.retry, self.turn, self.holders)
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
-        self._demote = Change(client, queue_steps.demote, self.turn, self.held)
+        self._demote = Change(client, queue_steps.demote, self.turn, self.holders)
 
     def enqueue(
         self,
@@ -263,7 +263,7 @@ class Queue:
             pipe = self.client.pipeline(transaction=transaction)
             for job in some:
                 stage(job, pipe)
-            with self.held.taken(self.turn, name):
+            with self.holders.taken(self.turn, name):
                 answers = pipe.execute()
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
@@ -282,7 +282,7 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
             self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
-        with self.held.taken(self.turn, "demote"):
+        with self.holders.taken(self.turn, "demote"):
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
 

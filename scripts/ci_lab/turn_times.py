@@ -12,9 +12,10 @@ from threading import Event, Thread
 
 from scripts.ci_lab import lease_times, pass_times
 
-__all__ = ["EVERY_S", "Holds", "clock"]
+__all__ = ["EVERY_S", "LINE", "Holds", "clock"]
 
 EVERY_S = 60.0
+LINE = "turn line"
 
 clock: Callable[[], float] = time.monotonic
 
@@ -37,8 +38,8 @@ def _timed(call: Callable[[], object]) -> str:
 
 
 class Holds:
-    """The seconds each kind of write held a turn. Given a store read, they are printed every `EVERY_S` on the thread
-    that then gives the turn back, once it is free again."""
+    """The seconds each kind of write held a turn. Given a store read, they are printed once `EVERY_S` passed, on a
+    thread of their own, so neither a slow store nor a failed read reaches the write that ended the time."""
 
     def __init__(self, read: Callable[[], object] | None = None) -> None:
         self._read = read
@@ -58,7 +59,7 @@ class Holds:
                     ended = self._count(name, began)
         finally:
             if ended is not None and self._read is not None:
-                self._print(*ended, self._read)
+                Thread(target=self._print, args=(*ended, self._read), name=LINE, daemon=True).start()
 
     def _count(self, name: str, began: float) -> tuple[float, dict[str, list[float]]] | None:
         """Count one hold; the seconds and holds since the last line when the next one is due."""

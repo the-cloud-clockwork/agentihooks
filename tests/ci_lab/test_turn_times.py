@@ -1,6 +1,7 @@
 import re
+import threading
 from itertools import count
-from threading import Lock
+from threading import Event, Lock
 
 import pytest
 
@@ -25,6 +26,13 @@ def seconds(monkeypatch: pytest.MonkeyPatch) -> Seconds:
     return clock
 
 
+def printed(capsys: pytest.CaptureFixture[str]) -> str:
+    for thread in threading.enumerate():
+        if thread.name == turn_times.LINE:
+            thread.join(10)
+    return capsys.readouterr().err
+
+
 @pytest.mark.feature("lab-queue-turn-line")
 def test_the_line_names_the_writes_that_held_the_turn_the_longest_first(
     capsys: pytest.CaptureFixture[str], seconds: Seconds
@@ -34,17 +42,17 @@ def test_the_line_names_the_writes_that_held_the_turn_the_longest_first(
         with holds.taken(Lock(), name):
             seconds.now += held
         seconds.now += 5.0
-    assert capsys.readouterr().err == ""
+    assert printed(capsys) == ""
     seconds.now = 59.0
     with holds.taken(Lock(), "claim"):
         seconds.now += 1.0
-    assert capsys.readouterr().err == (
+    assert printed(capsys) == (
         "turn of the queue held 37.0 of 60.0 s: enqueue 31.0 s in 1, extend 5.0 s in 2, claim 1.0 s in 1; "
         "a hand over between threads took 0 ms, a store read 0 ms\n"
     )
     with holds.taken(Lock(), "claim"):
         seconds.now += 1.0
-    assert capsys.readouterr().err == ""
+    assert printed(capsys) == ""
 
 
 @pytest.mark.feature("lab-queue-turn-line")
@@ -57,7 +65,19 @@ def test_a_store_read_that_fails_ends_no_write_and_is_named(
     holds = turn_times.Holds(read=silent)
     with holds.taken(Lock(), "claim"):
         seconds.now += turn_times.EVERY_S
-    assert capsys.readouterr().err.endswith("a store read StoreSilent\n")
+    assert printed(capsys).endswith("a store read StoreSilent\n")
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_a_store_read_that_hangs_holds_up_no_write(capsys: pytest.CaptureFixture[str], seconds: Seconds) -> None:
+    answered = Event()
+    holds = turn_times.Holds(read=lambda: answered.wait(10))
+    with holds.taken(Lock(), "claim"):
+        seconds.now += turn_times.EVERY_S
+    assert not answered.is_set()
+    assert capsys.readouterr().err == ""
+    answered.set()
+    assert "claim 60.0 s in 1;" in printed(capsys)
 
 
 @pytest.mark.feature("lab-queue-turn-line")
@@ -69,7 +89,7 @@ def test_a_write_that_raises_is_counted_and_gives_the_turn_back(
     with pytest.raises(StoreSilent), holds.taken(turn, "finish"):
         seconds.now += turn_times.EVERY_S
         raise StoreSilent("nats did not answer")
-    assert "finish 60.0 s in 1;" in capsys.readouterr().err
+    assert "finish 60.0 s in 1;" in printed(capsys)
     assert not turn.locked()
 
 
@@ -87,7 +107,7 @@ def test_every_write_of_the_queue_names_itself(
     jobs.drop("h1")
     for _ in range(int(turn_times.EVERY_S)):
         jobs.extend("gone", "token", 1)
-    [line, *_] = [row for row in capsys.readouterr().err.splitlines() if row.startswith("turn of the queue held ")]
+    [line, *_] = [row for row in printed(capsys).splitlines() if row.startswith("turn of the queue held ")]
     assert set(re.findall(r"(\w+) [\d.]+ s in \d+", line)) == {
         "enqueue",
         "demote",
