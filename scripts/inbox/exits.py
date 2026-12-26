@@ -81,10 +81,9 @@ def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> 
             inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
         elif names.entry(name).get("type") == "master":
             continue
-        elif (
-            inbox.withdraw(item.id, BY, f"cancelled: {name} {exit_text} before closing it", name) and item.sender != BY
-        ):
-            inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
+        else:
+            reason = f"cancelled: {name} {exit_text} before closing it"
+            _end_told(inbox, item, reason, _told(item, name, exit_text), name)
     if names.entry(name).get("type") != "master":
         _settle_taken_seat_mail(inbox, name, exit_text, bool(seat))
 
@@ -129,11 +128,68 @@ def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_
             inbox.settle(item.id, item.sender, "done", ended)
     elif goes_on:
         inbox.redirect(item.id, BY, held, f"{name} {exit_text}; back to {held} for its next occupant", held, name)
-    elif (
-        inbox.withdraw(item.id, BY, f"cancelled: {name} {exit_text} before closing it", held, name)
-        and item.sender != BY
-    ):
-        inbox.send(BY, notice_address(inbox, item), _told(item, name, exit_text), fyi=True)
+    else:
+        reason = f"cancelled: {name} {exit_text} before closing it"
+        _end_told(inbox, item, reason, _told(item, name, exit_text), held, name)
+
+
+def _end_told(
+    inbox: "InboxStore", item: "Item", reason: str, text: str, address: str, receiver: str | None = ""
+) -> None:
+    """Withdraw item and tell its sender; nobody is told of an item that moved meanwhile or that the swarm sent."""
+    owed = "" if item.sender == BY else text
+    if inbox.withdraw(item.id, BY, reason, address, receiver, owed=owed) and owed:
+        _tell(inbox, item, owed)
+
+
+def _tell(inbox: "InboxStore", item: "Item", text: str) -> None:
+    """Send the notice owed for a withdrawn item under an id of its own, so it is written once, and strike it. One that
+    another process writes at the same time stays owed until the next sweep finds it sent."""
+    from scripts.inbox.store import DuplicateItem
+    from scripts.storage.errors import Changed
+
+    try:
+        inbox.send(BY, notice_address(inbox, item), text, fyi=True, item_id=_notice_id(item.id))
+    except DuplicateItem:
+        pass
+    except Changed:
+        return
+    inbox.strike_owed(item.id)
+
+
+def _notice_id(item_id: str) -> str:
+    from scripts.inbox.outbox import stable_id
+
+    return stable_id("withdrawn", item_id)
+
+
+def _tell_owed(inbox: "InboxStore", owed: dict[str, str]) -> None:
+    """Send the notices a silent store kept from their senders. One that any inbox holds was sent, though its answer was
+    lost; one the inbox refuses stays owed, and one whose item ended its life is dropped."""
+    from scripts.inbox.store import Gone, InboxError
+
+    for item_id, text in owed.items():
+        try:
+            item = inbox.get(item_id)
+            if _was_sent(inbox, item_id):
+                inbox.strike_owed(item_id)
+            else:
+                _tell(inbox, item, text)
+        except Gone:
+            inbox.strike_owed(item_id)
+        except InboxError as exc:
+            said = f"agentihooks inbox: the notice of message {item_id} was refused and stays owed: {exc}"
+            print(said, file=sys.stderr)
+
+
+def _was_sent(inbox: "InboxStore", item_id: str) -> bool:
+    from scripts.inbox.store import Gone
+
+    try:
+        inbox.locate_anywhere(_notice_id(item_id))
+    except Gone:
+        return False
+    return True
 
 
 def _task_continues(inbox: "InboxStore", item: "Item", seat: str) -> bool:
@@ -278,17 +334,26 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
 
 def _take_reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> None:
     """Hand the swarm's agents that mail reached since the last sweep back to it, before their note is dropped."""
-    for world, names in _reopened(worlds, slug, store):
+    for world, names in _reopened(worlds, slug, store, _reopened_once_told):
         store.seats.reopen_exits(slug, names)
         worlds.run(world, lambda w: w.take_reopened(names))
 
 
-def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator[tuple[InboxStore, list[str]]]":
+def _reopened_once_told(inbox: "InboxStore") -> set[str]:
+    """The agents mail reached, once the notices the inbox still owes are sent; one read asks for both."""
+    reopened, owed = inbox.sweep_notes()
+    _tell_owed(inbox, owed)
+    return reopened
+
+
+def _reopened(
+    worlds: "_WorldPass", slug: str, store: "RedisStore", read: "Callable[[InboxStore], set[str]]"
+) -> "Iterator[tuple[InboxStore, list[str]]]":
     """Each world that notes agents of the swarm mail reached, with their names."""
     from scripts.swarm.naming import legacy_slug, parse
 
     for world in list(worlds.up):
-        reached = worlds.run(world, lambda w: w.reopened_exits())
+        reached = worlds.run(world, read)
         if not reached:
             continue
         code = store.names.code_of(slug)
@@ -302,7 +367,7 @@ def _reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> "Iterator
 def forget_swarm(inbox: "InboxStore", slug: str, store: "RedisStore") -> None:
     """Drop the notes of a removed swarm's agents that mail reached, while its code still names them."""
     worlds = _WorldPass(inbox.worlds())
-    for world, names in _reopened(worlds, slug, store):
+    for world, names in _reopened(worlds, slug, store, lambda w: w.reopened_exits()):
         worlds.run(world, lambda w: w.take_reopened(names))
 
 
@@ -456,14 +521,8 @@ def _settle_peer_mail(
             if owner in active:
                 continue
             exit_text = f"left its seat and task {item.task}"
-            if inbox.withdraw(
-                item.id,
-                BY,
-                f"cancelled: {owner or agent.seat} {exit_text} before closing it",
-                agent.seat,
-                owner or None,
-            ):
-                inbox.send(BY, notice_address(inbox, item), _told(item, owner, exit_text), fyi=True)
+            reason = f"cancelled: {owner or agent.seat} {exit_text} before closing it"
+            _end_told(inbox, item, reason, _told(item, owner, exit_text), agent.seat, owner or None)
 
 
 def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", slug: str, seats: set[str]) -> None:
@@ -475,16 +534,17 @@ def _settle_unfillable(inbox: "InboxStore", store: "RedisStore", slug: str, seat
             continue
         for item in inbox.open_items(seat):
             reason = f"cancelled: {seat} can get no successor: {why}"
-            if not inbox.withdraw(item.id, BY, reason, seat):
+            text = (
+                f"{seat} can get no successor: {why}, so your message {item.id}: "
+                f"{item.text.splitlines()[0][:200]} is closed. "
+                "Send it to whoever carries that work on if it still matters."
+            )
+            owed = "" if item.sender == BY else text
+            if not inbox.withdraw(item.id, BY, reason, seat, owed=owed):
                 continue
             _withdraw_escalations(inbox, item.id, seat)
-            if item.sender != BY:
-                text = (
-                    f"{seat} can get no successor: {why}, so your message {item.id}: "
-                    f"{item.text.splitlines()[0][:200]} is closed. "
-                    "Send it to whoever carries that work on if it still matters."
-                )
-                inbox.send(BY, notice_address(inbox, item), text, fyi=True)
+            if owed:
+                _tell(inbox, item, owed)
 
 
 def _withdraw_escalations(inbox: "InboxStore", item_id: str, seat: str) -> None:

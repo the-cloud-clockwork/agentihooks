@@ -1157,8 +1157,11 @@ def exits_batched_reads() -> bool:
         pipes: list[Any] = []
 
         def answer(command: str, key: str) -> Any:
+            if command == "smembers":
+                return set[str]()
             if command == "hgetall":
-                return {"occupant": holders[key.rpartition(":")[2]], "generation": "1"}
+                held = holders.get(key.rpartition(":")[2])
+                return {"occupant": held, "generation": "1"} if held else {}
             return int(command == "zcard" and key.endswith(":open:eng-0@probe"))
 
         def pipeline(**options: Any) -> Any:
@@ -1185,7 +1188,8 @@ def exits_batched_reads() -> bool:
             patch.object(store, "agents", return_value=agents) as listed,
         ):
             cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
-        seated = sum(command == "hgetall" for pipe in pipes for command, _, _ in pipe.method_calls)
+        asked = [args[0] for pipe in pipes for command, args, _ in pipe.method_calls if command == "hgetall"]
+        seated = sum(key.rpartition(":")[2] in holders for key in asked)
         return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
 
     return requests(8) == requests(1)
