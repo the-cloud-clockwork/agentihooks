@@ -1192,7 +1192,8 @@ def _lab_keep_reads_changes() -> bool:
     from scripts.ci_lab.grade_state import Slot, State
 
     records, units = _LabRecords(), {f"test:{number}": Slot("test", str(number), []) for number in range(450)}
-    engine, other = (scheduler.Scheduler(_lab_client(records), *cast(Any, (None, None, None))) for _ in range(2))
+    lab: Any = scheduler.Scheduler
+    engine, other = (lab(_lab_client(records), None, None, None) for _ in range(2))
     state = State("run", "o/r", "a" * 40, "b" * 40, 0, "lane", "", "", scheduler.Flags(), {}, [], units=units)
     engine.save(state)
     engine.grade("run")
