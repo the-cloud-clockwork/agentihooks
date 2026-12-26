@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_gate_workflow.py::test_fetching_the_dev_count_record_never_fails_and_writes_only_a_dev_record[branch]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue and the Tests workflow starts on no pull request, so the head removes the steps only those could start, and this case held one of them."
+  }
+}
