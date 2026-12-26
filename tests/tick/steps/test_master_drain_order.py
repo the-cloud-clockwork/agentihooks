@@ -127,14 +127,15 @@ def test_a_hive_removal_reuses_the_drain_order_a_master_holds(store: RedisStore)
     from scripts.hive import remove
 
     hive(store, "home")
-    hive(store, "vm")
+    hive(store, "vm", login="one")
     front = seated(store, on="home")
     _drain(store, "home")
     _pass(store)
+    [held] = _orders(store, front)
     ordered: dict[tuple[str, str], str] = {}
     remove._order(InboxStore(store.redis), ordered, [("sw", front)], handoff_order.ORDER, "home")
-    [order] = _orders(store, front)
-    assert ordered == {("sw", front.name): order.id}
+    assert ordered == {("sw", front.name): held.id}
+    assert [order.id for order in _orders(store, front)] == [held.id]
 
 
 @pytest.mark.feature("master-drain-order")
