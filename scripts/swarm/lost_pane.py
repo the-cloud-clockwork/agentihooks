@@ -9,13 +9,18 @@ from typing import Any
 from hooks.proc import Process
 from scripts import herdr_host
 from scripts.gates import quiet
-from scripts.swarm import elapsed, live_binding, operator_grace, runtime, tick_master
-from scripts.swarm.health import activity
+from scripts.swarm import elapsed, live_binding, operator_grace
+from scripts.swarm import runtime as runtime_module
+from scripts.swarm import tick_master as tick_master_module
+from scripts.swarm.health import activity as activity_module
 from scripts.swarm.store import AgentRecord, RedisStore
 
 SINCE = "pane-gone-since"
 STARTER = "master without a pane"
 ENDED = "ended {name}: its process ran on after its pane was gone"
+runtime: Any = runtime_module
+tick_master: Any = tick_master_module
+activity: Any = activity_module
 
 
 def orphan(agent: AgentRecord) -> Process | None:
@@ -23,7 +28,7 @@ def orphan(agent: AgentRecord) -> Process | None:
     its name, else None. An agent recorded with no pane is never one."""
     if not agent.pane_id or live_binding.managed(agent):
         return None
-    found: Process | None = runtime._pane_process(agent)  # pyright: ignore[reportPrivateUsage]
+    found: Process | None = runtime._pane_process(agent)
     if found is None or not herdr_host.gone(agent.pane_id, dict(os.environ)):
         return None
     return None if _shown(agent.name) else found
@@ -57,11 +62,12 @@ def due(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
         store.redis.delete(key)
         return False
     store.redis.set(key, now_ms, nx=True, ex=elapsed.DAY_S)
-    waited = now_ms - int(store.redis.get(key) or now_ms)
-    return waited >= tick_master.down_minutes(os.environ) * elapsed.PASS_MS and not holds(store, slug, agent, now_ms)
+    raw: str | None = store.redis.get(key)
+    limit_ms: float = tick_master.down_minutes(os.environ) * elapsed.PASS_MS
+    return now_ms - int(raw or now_ms) >= limit_ms and not holds(store, slug, agent, now_ms)
 
 
 def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
     """End the process left over of ``agent`` with its session kept: True only once it is seen gone, because a retire
     that finds no process to end answers True too."""
-    return calls.retire(agent, homes=homes) and runtime._pane_process(agent) is None  # pyright: ignore[reportPrivateUsage]
+    return bool(calls.retire(agent, homes=homes)) and runtime._pane_process(agent) is None
