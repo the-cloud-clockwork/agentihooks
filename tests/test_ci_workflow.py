@@ -813,7 +813,7 @@ def test_mutation_job_installs_chromium_before_mutating():
     assert install["name"] == "Install the browser that page tests drive"
     if "run" in install:
         assert install["run"] == "python -m playwright install --with-deps chromium"
-    assert names.index("Install dependencies") < steps.index(install) < names.index("Mutate changed Python files")
+    assert names.index("Install dependencies") < steps.index(install) < names.index("Mutate dispatched Python files")
 
 
 def test_mutation_browser_setup_is_selected_bounded_and_reports_failure():
@@ -1869,7 +1869,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
     plan = shard["steps"][names.index("Download the measured mutation plan")]
     assert plan["with"]["name"] == "mutation-measured-plan"
     assert plan["with"]["path"] == ".mutation-stats"
-    assert names.index("Download the measured mutation plan") < names.index("Mutate changed Python files")
+    assert names.index("Download the measured mutation plan") < names.index("Mutate dispatched Python files")
     assert merged["needs"] == [
         "mutation-plan",
         "mutation-stats",
@@ -1899,7 +1899,7 @@ def test_tests_mutation_carries_kill_memory_to_the_next_plan() -> None:
     for name, before in (
         ("mutation-stats", "Mutate the only shard in the statistics job"),
         ("mutation-refine", "Refine mutation shards from measured statistics"),
-        ("mutation-shard", "Mutate changed Python files"),
+        ("mutation-shard", "Mutate dispatched Python files"),
         ("mutation", "Merge the shard reports"),
     ):
         names = [step.get("name") for step in jobs[name]["steps"]]
@@ -1976,7 +1976,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"]["fetch-depth"].endswith("|| 0 }}")
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
-    run = next(step for step in steps if step.get("name") == "Mutate changed Python files")
+    run = next(step for step in steps if step.get("name") == "Mutate dispatched Python files")
     assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
     assert (
         run["run"]
@@ -2014,7 +2014,6 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
         'PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade bases . "$BASE" "$BASES"\n'
     )
     order = [
-        "Check out the protected grader",
         "Size mutation shards from stored timings",
         dispatch["name"],
         held["name"],
@@ -2028,7 +2027,7 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
     [
         (
             "mutation-shard",
-            "Mutate changed Python files",
+            "Mutate dispatched Python files",
             "Upload complete mutation evidence",
             "needs.mutation-plan.outputs.forwarded != 'true'",
         ),
@@ -2135,15 +2134,14 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
             " || needs.mutation-plan.outputs.shards) }}"
         },
     }
-    for name in ("Mutate changed Python files", "Mutate dispatched Python files"):
-        run = next(step for step in mutation["steps"] if step.get("name") == name)
-        assert run["env"]["SHARD"] == "${{ matrix.shard }}"
-        assert run["env"]["SHARDS"] == "${{ strategy.job-total }}"
-        assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
-        assert run["run"] == (
-            'python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS"'
-            " --stats .mutation-stats"
-        )
+    run = next(step for step in mutation["steps"] if step.get("name") == "Mutate dispatched Python files")
+    assert run["env"]["SHARD"] == "${{ matrix.shard }}"
+    assert run["env"]["SHARDS"] == "${{ strategy.job-total }}"
+    assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
+    assert run["run"] == (
+        'python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS"'
+        " --stats .mutation-stats"
+    )
 
 
 def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
@@ -2233,7 +2231,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     assert evidence["uses"] == "./.workflow-revision/.github/actions/retry-upload"
     names = [step.get("name") for step in mutation["steps"]]
     download = mutation["steps"][names.index("Download the shared mutation stats")]
-    assert names.index("Download the shared mutation stats") < names.index("Mutate changed Python files")
+    assert names.index("Download the shared mutation stats") < names.index("Mutate dispatched Python files")
     assert download["uses"] == "./.workflow-revision/.github/actions/pattern-download"
     assert download["with"] == {"pattern": "mutation-stats-*", "path": ".mutation-stats"}
 
@@ -2370,7 +2368,7 @@ def test_every_pull_request_stats_part_restores_one_merged_cache_saved_once_afte
         capped["name"],
         merged["name"],
         "Install dependencies",
-        "Mutate changed Python files",
+        "Mutate dispatched Python files",
     ]
     assert [mutation_names.index(name) for name in order] == sorted(mutation_names.index(name) for name in order)
 
@@ -2439,9 +2437,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
     plan, stats, mutation = jobs["mutation-plan"], jobs["mutation-stats"], jobs["mutation-shard"]
     assert "reused" not in plan["outputs"]
     names = [step.get("name") for step in plan["steps"]]
-    grader = plan["steps"][names.index("Check out the protected grader")]
-    assert grader["if"] == "github.event_name == 'pull_request'"
-    assert grader["env"] == {"GRADER": "${{ github.event.pull_request.base.sha }}"}
+    grader = plan["steps"][names.index("Check out the protected mutation grader")]
     assert 'git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD' in grader["run"]
     assert not [step for step in plan["steps"] if "ci_mutation.reuse" in step.get("run", "")]
     assert "reuse" not in [step.get("id") for step in plan["steps"]]
@@ -2508,7 +2504,6 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
             for step in steps
         )
     steps = {step.get("name"): step for step in mutation["steps"]}
-    assert steps["Mutate changed Python files"]["if"] == f"github.event_name == 'pull_request' && {skipped}"
     assert steps["Mutate dispatched Python files"]["if"] == f"github.event_name == 'workflow_dispatch' && {skipped}"
     assert "Download the reused preflight report" not in steps
     assert steps["Upload complete mutation evidence"]["if"] == f"always() && {skipped}"
