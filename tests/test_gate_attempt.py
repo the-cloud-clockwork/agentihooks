@@ -4,13 +4,14 @@ import pytest
 
 from scripts import gate_attempt
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("gate-readers-know-reservation")]
+pytestmark = pytest.mark.unit
 
 
 def gate(attempt: int, conclusion: str | None, event: str = "workflow_dispatch") -> dict[str, Any]:
     return {"event": event, "run_attempt": attempt, "conclusion": conclusion}
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
 @pytest.mark.parametrize(
     ("run", "counts", "answered", "starts", "follows"),
     [
@@ -36,6 +37,7 @@ def test_the_attempt_of_a_gate_that_counts(
     assert found == (counts, answered, starts, follows)
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
 @pytest.mark.parametrize(("conclusion", "counts"), [("skipped", False), ("failure", True)])
 def test_a_listed_row_without_event_and_attempt_is_read_by_its_conclusion(conclusion: str, counts: bool) -> None:
     row = {"id": 7, "conclusion": conclusion}
