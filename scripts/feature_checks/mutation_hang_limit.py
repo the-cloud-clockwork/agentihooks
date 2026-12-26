@@ -58,7 +58,7 @@ def _ended_at(test: str, *readings: float) -> float | None:
         ended.append((sent, spent[0]))
 
     found.used_seconds = used
-    found.time = SimpleNamespace(sleep=lambda _seconds: None)
+    found.time = SimpleNamespace(sleep=_nothing)
     found.os = SimpleNamespace(times=lambda: (0.0,) * 5, kill=end)
     watch = found.SpinWatch(_engine())
     watch.note(test)
@@ -71,16 +71,24 @@ def _retry_limit() -> float | None:
     found, engine = limits(), _engine()
     given: list[float] = []
 
+    retries: list[int] = []
+
     def limited(*, pid: int, timeout_s: float) -> None:
         given.append(timeout_s)
 
-    found.used_seconds = lambda _pid: None
-    engine.os = SimpleNamespace(waitstatus_to_exitcode=lambda status: status, fork=lambda: 2, retries=[])
+    def ended(status: int) -> int:
+        return status
+
+    def killer(_name: str) -> str:
+        return "killer"
+
+    found.used_seconds = _nothing
+    engine.os = SimpleNamespace(waitstatus_to_exitcode=ended, fork=lambda: 2, retries=retries)
     engine.status_by_exit_code = {36: "timeout"}
     engine.mangled_name_from_mutant_name = lambda _name: "function"
     engine.register_timeout = limited
     engine.PytestRunner = type("PytestRunner", (), {"execute_pytest": None})
-    memory = SimpleNamespace(killer=lambda _name: "killer")
+    memory = SimpleNamespace(killer=killer)
     with found.retry_timeouts(engine, memory, 0, None, None) as retry:
         found.SourceFileMutationData().register_pid(pid=1, key="mutant")
         retry(1, 36)
