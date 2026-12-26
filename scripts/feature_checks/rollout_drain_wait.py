@@ -50,5 +50,5 @@ def waited_out() -> bool:
 
     with patch.object(rollout, "PROBE_INTERVAL_SECONDS", 0.01):
         drained, lost = run(DRAINING_READS, 30), run(float("inf"), 0.05)
-    marks = lost.lease["metadata"].get("annotations") or {}
+    marks: dict[str, Any] = lost.lease["metadata"].get("annotations", {})
     return drained.freed == 1 and lost.freed == 0 and marks.get(rollout.RELEASE_FAILED_ANNOTATION) == "1"

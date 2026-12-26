@@ -1300,7 +1300,7 @@ def test_a_worker_that_never_serves_ends_the_wait_at_its_limit_and_keeps_the_lea
         release_hook(monkeypatch, module, cluster, wait)
     assert stopped.value.code == module.NEVER_SERVED_EXIT == 75
     assert "replacement hive is not serving; rollout ownership retained" in capsys.readouterr().out
-    assert clock.now == 1000 + wait
+    assert clock.now == wait
     module.abandon(cluster, "default", "shared", "first")
     assert cluster.lease["spec"]["holderIdentity"] == "first"
     assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
@@ -1330,7 +1330,7 @@ def test_a_refused_read_in_the_wait_fails_the_try_so_the_job_can_retry(monkeypat
     answered = cluster.request
 
     def refused(method: str, path: str, body: Any = None) -> Any:
-        if "deployments" in path and clock.now == 1300:
+        if "deployments" in path and clock.now == 300:
             raise RuntimeError("Kubernetes refused rollout request: 500")
         return answered(method, path, body)
 
