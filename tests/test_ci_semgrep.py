@@ -594,6 +594,23 @@ def test_unbounded_read_rule_covers_tick_code_and_lists_each_exception_with_a_ta
     assert fixture.count("# ok: tick-unbounded-store-read") == 10
 
 
+@pytest.mark.feature("check-https-address")
+def test_no_fresh_session_check_holds_an_invented_plain_http_address() -> None:
+    path = _ROOT / ".semgrep/features/check-https-address.yml"
+    (rule,) = yaml.safe_load(path.read_text())["rules"]
+    fixture = path.with_suffix(".test.py")
+    assert rule["id"] == "feature-check-https-address"
+    assert rule["severity"] == "ERROR"
+    assert rule["paths"] == {"include": ["/scripts/feature_checks/**", fixture.name]}
+    refused = re.compile(rule["pattern-regex"])
+    lines = fixture.read_text().splitlines()
+    marked = [(mark.split()[1], bool(refused.search(line))) for mark, line in zip(lines, lines[1:]) if "# " in mark]
+    assert marked == [("ruleid:", True)] * 5 + [("ok:", False)] * 6
+    checks = sorted((_ROOT / "scripts/feature_checks").rglob("*.py"))
+    assert len(checks) > 100
+    assert [check.name for check in checks if refused.search(check.read_text())] == []
+
+
 def test_ledger_write_rules_carry_no_exceptions() -> None:
     source = (_ROOT / ".semgrep/ledger-server-writes.yml").read_text()
     rules = {rule["id"]: rule for rule in yaml.safe_load(source)["rules"]}
