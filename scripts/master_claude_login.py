@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from hooks import config as hooks_config
-from hooks.context import profile_chain
+from hooks.context import account_sessions, profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
@@ -634,16 +634,24 @@ def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, s
     return copy if bao is None or not grant or held else renewal(bao, number, now)
 
 
-def in_use(number: int, proc: Path = homes.PROC) -> bool:
-    """Whether a live process on this machine reads the login of slot ``number``."""
-    wanted = f"{SELECTORS[1]}={home(number)}".encode()
+def readers(proc: Path = homes.PROC) -> dict[int, int]:
+    """Each slot whose login a live process on this machine reads, with how many Claude sessions are among them."""
+    wanted = {f"{SELECTORS[1]}={home(number)}".encode(): number for number in numbers()}
+    found: dict[int, int] = {}
     for entry in proc.iterdir():
         try:
-            if entry.name.isdigit() and wanted in (entry / "environ").read_bytes().split(b"\0"):
-                return True
+            held = wanted.keys() & set((entry / "environ").read_bytes().split(b"\0")) if entry.name.isdigit() else ()
         except OSError:
             continue
-    return False
+        for key in held:
+            session = account_sessions._is_interactive_claude(int(entry.name), proc)  # pyright: ignore[reportPrivateUsage]
+            found[wanted[key]] = found.get(wanted[key], 0) + session
+    return found
+
+
+def in_use(number: int, proc: Path = homes.PROC) -> bool:
+    """Whether a live process on this machine reads the login of slot ``number``."""
+    return number in readers(proc)
 
 
 def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:
