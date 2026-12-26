@@ -1,8 +1,6 @@
-"""The entries a login folder serves as instructions, compared by text with their source and brought up to date."""
+"""The entries a login folder serves as instructions, compared by text with their source."""
 
 import json
-import os
-import shutil
 from pathlib import Path
 from typing import cast
 
@@ -71,29 +69,3 @@ def stale(home: Path, source: Path) -> list[str]:
         for name in (*SERVED, DOCTRINE, *entries(home, source))
         if (home / name).resolve() != (source / name).resolve() and _served(home, name) != _served(source, name)
     ]
-
-
-def _copy(source: Path, target: Path) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir() and not source.is_symlink():
-        shutil.copytree(source, target, symlinks=True)
-    else:
-        shutil.copy2(source, target, follow_symlinks=False)
-
-
-def refresh(home: Path, source: Path, staging: Path, stale_names: list[str]) -> None:
-    """Swap the named entries of ``home`` for copies of the ones of ``source``; everything else in ``home`` stays."""
-    shutil.rmtree(staging, ignore_errors=True)
-    for name in stale_names:
-        fresh, held = staging / "fresh" / name, home / name
-        wanted = os.path.lexists(source / name)
-        if wanted:
-            _copy(source / name, fresh)
-        if os.path.lexists(held) and (not wanted or held.is_dir() or fresh.is_dir()):
-            dropped = staging / "dropped" / name
-            dropped.parent.mkdir(parents=True, exist_ok=True)
-            held.rename(dropped)
-        if wanted:
-            held.parent.mkdir(exist_ok=True)
-            fresh.replace(held)
-    shutil.rmtree(staging, ignore_errors=True)
