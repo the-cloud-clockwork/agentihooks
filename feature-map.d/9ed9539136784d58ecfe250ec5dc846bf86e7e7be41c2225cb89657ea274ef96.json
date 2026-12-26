@@ -1,0 +1,13 @@
+{
+  "id": "mutation-statistics-part-retried-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3179",
+  "behaviour": "A statistics part of a mutation run whose selection step dies without naming a failing test runs that step once more in the time its budget has left, in a job of its own and as a process inside mutation-plan, and the log names the part, its exit status and its last line. A part that names a failing test or ran out of time is not run again by this, a part that dies again stays red and names its files, and a mutation shard runs once.",
+  "seam": "scripts.ci_mutation.runner.run_selection, reached through scripts.ci_mutation.__main__ by the collect steps of mutation-plan and gate-mutation-stats in .github/workflows/proofs.yml",
+  "tests": [
+    "tests/test_ci_mutation_stats_died.py::test_a_part_that_dies_without_a_failing_test_runs_once_more_and_ends_green",
+    "tests/test_ci_mutation_stats_died.py::test_a_part_that_fails_a_test_runs_out_of_time_or_dies_again_stays_red_and_names_its_files",
+    "tests/test_ci_mutation_stats_died.py::test_a_part_that_dies_silently_is_told_without_a_last_line",
+    "tests/test_ci_mutation_stats_died.py::test_a_mutation_shard_that_dies_is_not_run_again"
+  ]
+}
