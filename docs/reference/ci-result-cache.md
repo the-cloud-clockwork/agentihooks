@@ -569,7 +569,7 @@ gh run view "$RUN" --log | grep -E "Python 3\.1[12]: ran [0-9]+, reused|fell bac
 
 ## Pull request branch reuse as delivered
 
-The Tests workflow starts on no pull request, so none of the pull request paths below runs today. They stay in the workflow until the released protected grader accepts a gate without the `unit-selected` and `sonar-prepare` jobs they feed.
+The Tests workflow starts on no pull request, so this reuse no longer runs. The `unit-selected` and `sonar-prepare` jobs, the branch records of the unit shards and the coverage carry of `sonar` left the workflow; this section keeps how it worked and what the remaining `collect` and `shard-check` steps read.
 
 A Tests run of a pull request into dev from a branch of this repository skips every test that passed on an earlier Tests run of the same pull request, at any earlier head and including runs a newer push cancelled, when nothing the test depended on changed between that earlier run's commit and the current head. The dependencies are measured at the earlier run's own commit, not taken from the dev record, because the pull request may have changed what the test calls. Both scopes take part: the selected legs of a narrowed run and the twenty unit shards of a full scope run. Issue [#7644](https://github.com/the-cloud-clockwork/agentihooks/issues/7644).
 
@@ -577,16 +577,10 @@ A Tests run of a pull request into dev from a branch of this repository skips ev
 
 | Job | Step | Code from | Does |
 |---|---|---|---|
-| `unit`, `unit-selected` | `Run tests`, `Run the selected tests` | head | Runs pytest with `--cov-context=test -p tests.dep_inputs -p tests.pass_record` on the command line, `DEP_INPUTS_DIR=dep-inputs` and `CI_RESULTS=ci-results` |
-| `unit`, `unit-selected` | `Record this leg's passed tests` | head | Builds `branch-record/record.json` with `python -m tests.branch_record` |
-| `unit` | `Upload this leg's branch record`, `Upload this leg's branch coverage` | none | Publish `branch-record-3.12-<leg>-<attempt>` and `branch-coverage-3.12-<leg>-<attempt>` |
-| `unit-selected` | `Prepare selected test records`, `Upload selected test records` | head for preparation | Publish `durations-3.12-<leg>-<attempt>` with coverage, the branch record, durations, elapsed time and flakes |
+| `unit` | `Run tests` | head | Runs pytest with `--cov-context=test -p tests.dep_inputs -p tests.pass_record` on the command line, `DEP_INPUTS_DIR=dep-inputs` and `CI_RESULTS=ci-results` |
 | `collect` | `Plan the tests whose inputs did not change` | grader, `origin/dev` | Runs `scripts.ci_branch_plan` after `scripts.ci_test_plan` |
 | `collect` | `Deselect the reused tests` | grader | Deselects the dev plan and the branch plan together |
-| `unit-selected` | `Wait for the early collection`, `Adopt the reused tests from the protected grader` | grader | Hands the leg the deselected tests as `CI_REUSED` |
-| `unit-selected` | `Check every selected test ran once or was reused` | grader | Grades the leg |
 | `shard-check` | `Download the pull request runs' test plan` and the check and summary steps | base | Grades the full scope shards against both plans |
-| `sonar` | `Carry the pull request runs' coverage of the reused tests` | the pull request's base commit | Carries the reused tests' coverage from the earlier runs |
 
 ### Record
 
@@ -691,7 +685,7 @@ Proofs run [39352981080](https://github.com/the-cloud-clockwork/agentihooks/acti
 
 `tests/browser_coverage.py` implements `pytest_load_initial_conftests` as a wrapper hook. When `PYTEST_XDIST_WORKER` is set, which xdist does only in a worker, it sets `early_config.known_args_namespace.cov_append = True` before pytest-cov reads its options. A worker's pytest-cov then skips `cov.erase()`. The controller has no `PYTEST_XDIST_WORKER`, so it still erases old data once at the start of the run, and a fresh run never mixes in data left by an earlier one.
 
-The plugin is loaded with `-p tests.browser_coverage`. The 3.12 legs of the `unit` and `unit-selected` jobs in `.github/workflows/test.yml` pass it in `PYTEST_ADDOPTS` beside the `--cov` options:
+The plugin is loaded with `-p tests.browser_coverage`. The 3.12 legs of the `unit` job in `.github/workflows/test.yml` pass it in `PYTEST_ADDOPTS` beside the `--cov` options:
 
 {% raw %}
 ```yaml

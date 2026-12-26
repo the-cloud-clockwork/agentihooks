@@ -58,7 +58,7 @@ def test_select_keeps_its_protected_provenance_context():
     assert "env" not in workflow
     exported = [index for index, step in enumerate(select["steps"]) if step.get("run") == EXPORTED]
     assert exported == [5]
-    assert select["steps"][6]["uses"] == "actions/cache/restore@v4"
+    assert select["steps"][6]["uses"] == "actions/create-github-app-token@v3.2.0"
 
 
 def test_git_reads_maintenance_off_from_the_environment(tmp_path):

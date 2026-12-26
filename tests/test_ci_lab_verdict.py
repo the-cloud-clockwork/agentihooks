@@ -518,6 +518,7 @@ def test_the_job_publishes_a_result_for_every_declared_lab_gate() -> None:
     declared = json.loads((ROOT / ".github/gate-wiring.json").read_text())["lab_gates"]
     gates = {entry.removeprefix("lab/") for entry in declared}
     assert outputs.pop("authoritative") == "${{ steps.authority.outputs.authoritative }}"
+    assert outputs.pop("lab_unit-selected") == "${{ steps.verdict.outputs['lab_unit-selected'] }}"
     assert outputs == {f"lab_{gate}": f"${{{{ steps.verdict.outputs['lab_{gate}'] }}}}" for gate in gates}
 
 

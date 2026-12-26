@@ -92,7 +92,7 @@ def test_test_summary_never_delays_required_grading():
     assert steps[0]["name"] == "Require every gate to succeed"
     summary = jobs["test-summary"]
     assert summary["if"] == "${{ always() }}"
-    assert set(summary["needs"]) == {"unit", "unit-selected"}
+    assert set(summary["needs"]) == {"unit"}
     assert summary.get("name", "test-summary") != "Gate — Required"
     assert "test-summary" not in gate["needs"]
     assert all("test-summary" not in job.get("needs", []) for job in jobs.values())
@@ -107,22 +107,6 @@ def test_the_test_summary_downloads_every_report_in_one_step() -> None:
         "Download this run's test reports, attempt 2",
     ]
     assert [step["with"] for step in downloads] == [{"pattern": "{durations,flakes}-3.*", "path": "test-reports"}] * 2
-
-
-def test_selected_tests_publish_the_existing_duration_and_flake_formats() -> None:
-    workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
-    steps = workflow["jobs"]["unit-selected"]["steps"]
-    run = next(step for step in steps if step.get("name") == "Run the selected tests")
-    assert "--store-durations --durations-path durations.json" in run["run"]
-    uploads = [step for step in steps if step.get("uses", "").endswith("/.github/actions/retry-upload")]
-    assert len(uploads) == 1
-    upload = uploads[0]
-    for filename in ("durations.json", "flakes.jsonl"):
-        assert filename in upload["with"]["path"]
-    assert "always()" in upload["if"]
-    assert upload["with"]["after-cancel"] is True
-    assert "matrix.python-version" in upload["with"]["name"]
-    assert "matrix.leg" in upload["with"]["name"]
 
 
 @pytest.mark.parametrize("phase", ["setup", "call", "teardown"])
