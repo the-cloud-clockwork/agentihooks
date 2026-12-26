@@ -137,6 +137,10 @@ class Refusals:
         found = (text for at, text in reversed(self._seen) if at >= since and any(mark in text for mark in marks))
         return next(found, None)
 
+    def newest(self) -> str:
+        """The last violation the server reported, or empty text."""
+        return self._seen[-1][1] if self._seen else ""
+
 
 def publishes(credentials: str | None, subject: str) -> bool:
     """Whether the credential's own claims let it publish the subject; no credential means no claims restrict it."""
@@ -953,6 +957,10 @@ class NatsBus:
             if view is None:
                 view = self._views[swarm] = NatsScopedBus(self, swarm)
             return view
+
+    def refused(self) -> str:
+        """What the server last refused this connection, or empty text."""
+        return self._refusals.newest()
 
     def _logs(self, kind: str) -> list[EventLog]:
         from .nats_scope import discover_swarms

@@ -7,11 +7,16 @@ from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep, time
 
+from hooks.common import log
 from hooks.context.account_sessions import agent_pid
+from scripts.events.bus import calls_within
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.swarm.naming import master_lane
 
 VARIABLE = "AGENTIHOOKS_CLAIM_FENCE"
+SWARM = "AGENTIHOOKS_SWARM"
+READ_S = 0.5
 ATTEMPTS = 3
 DELAY = 0.2
 BOUND = 1.0
@@ -27,16 +32,31 @@ def terminate(pid: int) -> None:
             pass
 
 
+def report(raw: str, refusal: str) -> None:
+    """Log a refused claim read, once per claim generation."""
+    path = marker(raw).with_suffix(".refused")
+    with suppress(OSError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch(exist_ok=False)
+        log("claim fence read refused", {"swarm": os.environ.get(SWARM), "refusal": refusal})
+
+
 def owned(raw: str) -> bool | None:
     """Return whether the pinned claim is still held, or None when the bus read fails."""
     try:
         claim = json.loads(raw)
         bus = open_bus(BusConfig.from_environ())
         try:
-            entry = bus.state("spoke-work").get(claim["key"])
+            with calls_within(READ_S):
+                entry = bus.for_swarm(os.environ[SWARM]).state("spoke-work").get(claim["key"])
             current = json.loads(entry.value) if entry else {}
             revision = current.get("claim_revision", entry.revision if entry else None)
             return current.get("state") in ("launching", "started") and revision == claim["revision"]
+        except Exception as error:
+            refusal = str(error) if isinstance(error, PermissionError) else getattr(bus, "refused", str)()
+            if refusal:
+                report(raw, refusal)
+            raise
         finally:
             bus.close()
     except Exception:
@@ -88,7 +108,9 @@ def remember(raw: str) -> None:
 
 def check(payload: dict) -> str | None:
     raw = os.environ.get(VARIABLE)
-    if not raw or payload.get("hook_event_name") == "SessionEnd" or fresh(raw):
+    if not raw or not os.environ.get(SWARM) or payload.get("hook_event_name") == "SessionEnd":
+        return None
+    if master_lane(os.environ.get("AGENTIHOOKS_AGENT_NAME", "")) or fresh(raw):
         return None
     held = bounded(raw)
     if held:
