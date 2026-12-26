@@ -796,9 +796,9 @@ for (const [label, jobs, said, red, open] of [
   ['green mutation jobs', [['mutation', 'success'], ['mutation-probe', 'skipped']],
     'The integration grade passed for the verified snapshot tree.', 'none', 'none'],
   ['a gate that skipped its mutation jobs', [['mutation-plan', 'skipped'], ['mutation', 'skipped'], ['mutation-start', 'success']],
-    'Gate — Required passed. Mutation is not graded: a run of its own starts after the release.', 'none', 'none'],
+    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
   ['a gate that names no mutation job', [],
-    'Gate — Required passed. Mutation is not graded: a run of its own starts after the release.', 'none', 'none'],
+    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
 ]) {
   test(`the status on main and the promotion summary name ${label}`, async () => {
     const f = unstableFixture();

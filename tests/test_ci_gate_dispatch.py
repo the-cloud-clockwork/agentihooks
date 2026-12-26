@@ -313,6 +313,17 @@ def test_no_mutation_run_starts_while_one_is_unfinished(
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(("conclusion", "starts"), [("success", 0), ("failure", 0), ("cancelled", 1)])
+def test_a_second_start_for_the_same_head_runs_only_after_a_cut_run(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, conclusion: str, starts: int
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[2], commits[1], conclusion=conclusion)])
+    said = gate.start_mutation(REPOSITORY, commits[1], commits[2])
+    assert len(ran) == starts
+    assert (said == f"The mutation run of {commits[2]} is already finished") is not bool(starts)
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
 @pytest.mark.parametrize(
     ("last", "conclusion", "since"),
     [

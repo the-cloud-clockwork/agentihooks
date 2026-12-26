@@ -15,6 +15,7 @@
     "tests/contracts/ci_tiers/test_workflow.py::test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade",
     "tests/contracts/ci_tiers/test_workflow.py::test_the_closing_mutation_job_runs_and_says_not_graded_when_the_statistics_did_not_end",
     "tests/test_ci_lost_runner.py::test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proof",
-    "tests/test_ci_lost_runner.py::test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open"
+    "tests/test_ci_lost_runner.py::test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open",
+    "tests/test_ci_gate_dispatch.py::test_a_second_start_for_the_same_head_runs_only_after_a_cut_run"
   ]
 }
