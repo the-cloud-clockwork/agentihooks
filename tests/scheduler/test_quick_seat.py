@@ -13,7 +13,7 @@ from scripts.scheduler.slots import InboxSlot, QuickSlot, restore
 from tests.quick import live_swarm
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("session-cron-block")]
+pytestmark = pytest.mark.unit
 
 OWNER = f"{live_swarm.QUICK_ID}-eng-1"
 SOCKET = "/run/herdr.sock"
