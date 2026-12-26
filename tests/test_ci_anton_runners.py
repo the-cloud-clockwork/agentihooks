@@ -149,6 +149,7 @@ MOVED = {
     ("test.yml", "mutation-shard"): BATCH,
     ("test.yml", "mutation-stats"): DOCKER_ROUTED,
     ("test.yml", "mutation-stats-seed"): LIGHT,
+    ("test.yml", "mutation-start"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
     ("count-record.yml" if (WORKFLOWS / "count-record.yml").exists() else "test.yml", "count-record"): STANDARD,

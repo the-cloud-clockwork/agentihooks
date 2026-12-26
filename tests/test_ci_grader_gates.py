@@ -35,6 +35,9 @@ EVENT_BASE_GRADERS = {
     ("test.yml", "mutation-plan", GRADER_CHECKOUT),
     ("test.yml", "mutation-stats", "Check out the protected mutation grader"),
     ("test.yml", "mutation-shard", "Check out the protected mutation grader"),
+    ("proofs.yml", "mutation-plan", GRADER_CHECKOUT),
+    ("proofs.yml", "gate-mutation-stats", "Check out the protected mutation grader"),
+    ("proofs.yml", "mutation-shard", "Check out the protected mutation grader"),
 }
 FOR_LOOP = "Refuse a command substitution as a for loop word list"
 CHART_STEPS = {

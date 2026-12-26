@@ -47,7 +47,8 @@ PULL_REQUEST = (
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
 SELECTED = PULL_REQUEST - {"unit", "shard-check"} | {"unit-selected"}
-PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
+MUTATION = {name for name in PULL_REQUEST if name.startswith("mutation")} | {"mutation-stats-seed"}
+PROMOTION = (PULL_REQUEST - {"sonar-prepare"} - MUTATION) | {
     "split",
     "admission",
     "type-gate",
@@ -61,7 +62,7 @@ PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "promote",
     "promotion-ready",
     "refresh-durations",
-    "mutation-stats-seed",
+    "mutation-start",
     "flake-budget",
     "swarm-image",
     "worker-image",
@@ -271,7 +272,7 @@ def _beside() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The mutation jobs of the gate, those of Proofs under the names of the gate, and the whole Proofs workflow."""
     folder = ROOT / ".github/workflows"
     jobs = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
-    gate = {name: job for name, job in jobs.items() if name.startswith("mutation")}
+    gate = {name: job for name, job in jobs.items() if name in MUTATION}
     text = (folder / "proofs.yml").read_text()
     renamed = yaml.safe_load(text.replace("needs.gate-mutation", "needs.mutation"))["jobs"]
     return gate, {name: renamed[TAKEN.get(name, name)] for name in gate}, yaml.safe_load(text)
@@ -312,6 +313,47 @@ def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_c
         "${{ inputs.proof == 'mutation-gate' && "
         "format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}"
     )
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade() -> None:
+    assert len(MUTATION) == 8
+    assert not MUTATION & jobs_for("workflow_dispatch")
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    start = jobs["mutation-start"]
+    assert set(start["needs"]) == {"gate-required", "promote"}
+    for grade in ("success", "failure", "cancelled", "skipped"):
+        for promoted in ("success", "failure", "skipped"):
+            needs = {"gate-required": SimpleNamespace(result=grade), "promote": SimpleNamespace(result=promoted)}
+            assert enabled(start["if"], "workflow_dispatch", needs) is (grade == "success")
+            assert not enabled(start["if"], "workflow_dispatch", needs, ref="refs/heads/task")
+            assert not enabled(start["if"], "pull_request", needs)
+    assert not [name for name, job in jobs.items() if "mutation-start" in job.get("needs", [])]
+    step = start["steps"][-1]
+    assert (step["env"]["BASE"], step["env"]["HEAD"]) == ("${{ inputs.base }}", "${{ inputs.head || github.sha }}")
+    assert step["run"].endswith('ci_gate_dispatch start-mutation --before "$BASE" --head "$HEAD"')
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize("collected", ["true", "false"])
+@pytest.mark.parametrize("stats", ["success", "failure", "cancelled", "skipped"])
+def test_the_closing_mutation_job_runs_and_says_not_graded_when_the_statistics_did_not_end(
+    stats: str, collected: str
+) -> None:
+    _, beside, _ = _beside()
+    closing = beside["mutation"]
+    outputs = SimpleNamespace(shards="[0, 1]", stats_parts="[0, 1]", collected=collected, forwarded="false")
+    needs = {
+        "mutation-plan": SimpleNamespace(result="success", outputs=outputs),
+        "mutation-stats": SimpleNamespace(result=stats),
+        "mutation-shard": SimpleNamespace(result="skipped"),
+    }
+    assert enabled(closing["if"], "workflow_dispatch", needs)
+    last = closing["steps"][-1]
+    assert enabled(last["if"], "workflow_dispatch", needs)
+    assert last["env"]["STATS"] == "${{ needs.mutation-stats.result }}"
+    assert "::error::Not graded:" in last["run"]
+    assert last["run"].rstrip().endswith("exit 1")
 
 
 def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_promotion_form() -> None:

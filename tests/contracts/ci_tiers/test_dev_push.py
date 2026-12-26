@@ -32,7 +32,7 @@ MOVED = {
     "tick-pattern-tree",
     "sonar-after-unit",
     "refresh-durations",
-    "mutation-stats-seed",
+    "mutation-start",
     "flake-budget",
     "coverage-baseline",
     "promotion-ready",

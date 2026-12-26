@@ -166,6 +166,7 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "promotion-ready",
         "refresh-durations",
         "mutation-stats-seed",
+        "mutation-start",
         "count-record",
         "flake-budget",
         "coverage-baseline",
