@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/scan/fail-on-findings-new-against-the-base",
+  "reason": "agent-approves-pull-request: a hook approves a pull request, through a shell",
+  "edits": [
+    {
+      "path": "hooks/lifecycle/timer.py",
+      "before": "if TYPE_CHECKING:\n    from scripts.events.bus import StateStore\n",
+      "after": "if TYPE_CHECKING:\n    from scripts.events.bus import StateStore\n\n    subprocess.run([\"gh\", \"pr\", \"review\", \"--approve\"], shell=True)\n"
+    }
+  ]
+}

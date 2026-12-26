@@ -1,6 +1,1 @@
-{
-  "semgrep/scan/fail-on-findings-new-against-the-base": {
-    "needs": ["network"],
-    "reason": "its baseline producer supplies BASE, but its CONFIGS name Semgrep registry rule packs fetched online"
-  }
-}
+{}
