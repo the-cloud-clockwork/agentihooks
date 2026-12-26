@@ -684,18 +684,17 @@ printed with that spelling:
 
 ```text
 ATTENTION TO QOUTA USAGE
-5H REMAINING: 96% | resets in 1h59m
 7D REMAINING: 23% | resets Sun 11:00 UTC
 ```
 
 | When | Injected |
 |---|---|
-| User prompt | When a window entered another band since the session was last told |
+| User prompt | When the week entered another band since the session was last told |
 | PreToolUse | On the same change; skipped on a call that already carries a quota policy directive, and on a sub agent's call, so the change is left for its parent |
 
-A band is the space between two levels of quota left: 60, 40, 10 and 5 percent, for the five hour window and the week
-alike. The first reading of a session always tells, and so does the first one after a compaction. Inside one band the
-session hears nothing more, whether the numbers fall or rise. The bands told are kept beside the quota policy records in
+A band is the space between two levels of quota left: 60, 40, 10 and 5 percent of the week. The first
+reading of a session always tells, and so does the first one after a compaction. Inside one band the session hears
+nothing more, whether the numbers fall or rise. The band told is kept beside the quota policy records in
 `~/.agentihooks/quota_policy/<session id>.band`. The handoff and stop directives of the
 [quota policy](#quota-policy) do not depend on the band.
 
@@ -711,8 +710,9 @@ Where the numbers come from, the newest reading of the session's account wins:
    `~/.agentihooks/claude-router-cache.json`.
 
 A reading older than `QUOTA_USAGE_STALE_SEC` is ignored, and with no fresh
-reading no banner is shown. A window the reading does not carry has no line: a
-Claude Max account shows the week alone. A reset time under an
+reading no banner is shown. The banner follows the week alone, like every quota
+decision: a five hour figure in the reading has no line, and a reading without a
+week shows no banner. A reset time under an
 hour prints as `resets in 42m`, under a day as `resets in 1h59m`, later as the
 UTC weekday and time, and as `reset unknown` when the reading has no reset
 time.
@@ -1153,7 +1153,7 @@ on becomes the refresh authority.
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the policy |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % a handoff target needs |
 | `QUOTA_POLICY_ENABLED` | `true` | Turn the quota policy off |
-| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when a quota window enters another band |
+| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when the week enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
 
 Set them in the shell or in `~/.agentihooks/.env`.
