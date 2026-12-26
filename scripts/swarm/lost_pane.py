@@ -79,6 +79,7 @@ def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
     left = orphan(agent)
     if left is None:
         return False
-    validation = {**agent.profile_decision.get("validation", {}), "pid": left.pid}
-    aimed = replace(agent, profile_decision={**agent.profile_decision, "validation": validation})
+    decision: dict[str, Any] = {**agent.profile_decision}
+    recorded: dict[str, Any] = decision.get("validation") or {}
+    aimed = replace(agent, profile_decision={**decision, "validation": {**recorded, "pid": left.pid}})
     return bool(calls.retire(aimed, homes=homes)) and _carrying(agent.name) == 0
