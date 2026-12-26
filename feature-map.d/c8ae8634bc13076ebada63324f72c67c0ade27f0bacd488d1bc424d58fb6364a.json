@@ -1,0 +1,11 @@
+{
+  "id": "lab-start-keeps-branch-grades",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-start-keeps-branch-grades",
+  "behaviour": "A start of the CI lab scheduler keeps the live grade of a pushed branch that has no pull request, with its pending units: the first pass reads the branch heads of each repository it lists, in one git listing, beside the open pull request heads. A grade whose branch is gone still ends with its open check runs cancelled, though a closed pull request still names its head, and a branch listing git refuses retires nothing of that repository and is named.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick on the first pass with the wanted port scripts.ci_lab.scheduler.build wires, over a git repository and a fake GitHub",
+  "tests": [
+    "tests/ci_lab/test_scheduler_start_branches.py::test_a_start_keeps_the_grade_of_a_live_branch_and_ends_the_grade_of_a_gone_one",
+    "tests/ci_lab/test_scheduler_start_branches.py::test_a_start_whose_branches_git_cannot_list_ends_no_grade_and_says_so"
+  ]
+}
