@@ -270,7 +270,7 @@ def test_the_lab_decides_no_release_while_a_job_the_gate_needs_is_neither_graded
     name: str,
 ) -> None:
     repo = origin[0]
-    main = _commit(repo, {TESTS: workflow(*base)})
+    main = _commit(repo, {TESTS: workflow(*base), "docs/base.md": "base\n"})
     flagged = json.dumps({"lab": {**LISTED, "gate_required": True, "left_to_gate_run": left}})
     graded = _commit(repo, {"delivery.yaml": flagged, TESTS: workflow(*own), "src/a.py": "a = 3\n"})
     lane = f"promotion/{graded}"
