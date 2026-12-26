@@ -13,7 +13,6 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.hive.test_spoke import live_readiness as live_readiness
 from tests.hive.test_spoke import rig as rig
 
-FEATURE = "hive-take-lane-cap"
 SLUG = "rig"
 
 
@@ -36,7 +35,7 @@ def wired(rig: Any, store: Any) -> None:
     rig.renew = built.committed.count.renew
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-take-lane-cap")
 @pytest.mark.parametrize("state", ["working", "starting"])
 def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, store: Any, state: str) -> None:
     store.put_agent(SLUG, AgentRecord("one", "eng", "other", hive="hive-b", state=state))
@@ -50,7 +49,7 @@ def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, sto
     assert rig.spoke.poll() == "started"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-take-lane-cap")
 def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: Any) -> None:
     store.put_agent(SLUG, AgentRecord("one", "ci", "other", hive="hive-b"))
     wired(rig, store)
@@ -58,7 +57,7 @@ def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: An
     assert rig.spoke.poll() == "started"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-take-lane-cap")
 @pytest.mark.parametrize("left, outcome", [("task-a", "started"), ("task-b", "empty")])
 def test_a_full_lane_with_a_left_place_takes_only_the_offer_it_was_left_to(
     rig: Any, store: Any, left: str, outcome: str
@@ -73,7 +72,7 @@ def test_a_full_lane_with_a_left_place_takes_only_the_offer_it_was_left_to(
     assert rig.tasks.request.called is (outcome == "started")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-take-lane-cap")
 def test_an_offer_the_hub_holds_for_its_lane_goes_back_with_its_delivery_unspent(rig: Any) -> None:
     rig.tasks.request.side_effect = admission.Held("30 of 30 ci agents", 5_000)
 
@@ -87,7 +86,7 @@ def test_an_offer_the_hub_holds_for_its_lane_goes_back_with_its_delivery_unspent
     rig.tasks.reopen.assert_not_called()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-take-lane-cap")
 def test_a_store_without_records_reads_no_ceiling_and_holds_by_the_configured_cap() -> None:
     config = SwarmConfig(SLUG, "/repo", 1, 1, engine="events")
     agents = [AgentRecord("one", "eng", "other", hive="hive-b")]

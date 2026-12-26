@@ -17,7 +17,6 @@ from tests.hub.test_admission_swarm_cap import second_hub
 from tests.swarm.test_readiness import task
 
 NOW = 7_000
-FEATURE = "hub-admission-lane-cap"
 CI = {"task": "t2", "lane": "ci"}
 
 
@@ -54,7 +53,7 @@ def words(answer: Any) -> str:
     return answer["held"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 @pytest.mark.parametrize("state", ["working", "starting", "idle"])
 def test_an_offer_of_a_lane_at_its_cap_is_held_before_the_claim_and_spends_no_delivery(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str], state: str
@@ -72,7 +71,7 @@ def test_an_offer_of_a_lane_at_its_cap_is_held_before_the_claim_and_spends_no_de
     assert len(rig.store.agents(SLUG)) == 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_an_offer_one_below_the_lane_cap_is_admitted_and_ended_agents_hold_no_place(rig: SimpleNamespace) -> None:
     agent(rig, "ci", "a")
     agent(rig, "ci", "b", "finished")
@@ -80,7 +79,7 @@ def test_an_offer_one_below_the_lane_cap_is_admitted_and_ended_agents_hold_no_pl
     assert rig.admitter.admit(SLUG, ask(**CI))["hive"] == "hive-a"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_a_full_ci_lane_holds_no_engineer_offer(rig: SimpleNamespace) -> None:
     for each in ("a", "b", "c"):
         agent(rig, "ci", each)
@@ -89,7 +88,7 @@ def test_a_full_ci_lane_holds_no_engineer_offer(rig: SimpleNamespace) -> None:
     assert words(rig.admitter.admit(SLUG, ask(**CI))) == "3 of 2 ci agents"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 @pytest.mark.parametrize("scaling, held", [("auto", "1 of 1 ci agents"), ("manual", "")])
 def test_the_cap_is_the_autoscaled_ceiling_only_under_automatic_scaling(
     rig: SimpleNamespace, scaling: str, held: str
@@ -103,7 +102,7 @@ def test_the_cap_is_the_autoscaled_ceiling_only_under_automatic_scaling(
     assert rig.admitter.admit(SLUG, ask(**CI)).get("held", "") == held
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_a_stored_plan_cap_of_zero_still_starts_the_one_planner_of_the_plan_floor(rig: SimpleNamespace) -> None:
     rig.store.update(SLUG, max_plan=0, scaling="manual")
     offered(rig, "p1", "plan")
@@ -113,7 +112,7 @@ def test_a_stored_plan_cap_of_zero_still_starts_the_one_planner_of_the_plan_floo
     assert words(rig.admitter.admit(SLUG, ask(task="p2", lane="plan"))) == "1 of 1 plan agents"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_place_of_a_lane(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,7 +133,7 @@ def test_two_hubs_admitting_for_two_hives_never_both_claim_the_last_place_of_a_l
     assert words(other.admit(SLUG, ask(hive="hive-b", task="t3", lane="ci"))) == "2 of 2 ci agents"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 @pytest.mark.parametrize("others", [1, 3])
 def test_the_successor_of_a_handoff_gets_the_place_its_predecessor_left(rig: SimpleNamespace, others: int) -> None:
     offered(rig, "t3")
@@ -149,7 +148,7 @@ def test_the_successor_of_a_handoff_gets_the_place_its_predecessor_left(rig: Sim
     assert len(rig.store.agents(SLUG)) == others + 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_a_predecessor_still_listed_holds_no_place_against_its_own_successor(rig: SimpleNamespace) -> None:
     offered(rig, "t3")
     agent(rig, "ci", "a")
@@ -159,7 +158,7 @@ def test_a_predecessor_still_listed_holds_no_place_against_its_own_successor(rig
     assert rig.admitter.admit(SLUG, ask(**CI))["hive"] == "hive-a"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 @pytest.mark.parametrize("reason, at", [("exit", NOW - 1_000), ("recycle", NOW - preempt.ANSWER_MS)])
 def test_a_parked_task_and_an_old_handoff_keep_no_place(rig: SimpleNamespace, reason: str, at: int) -> None:
     offered(rig, "t3")
@@ -169,7 +168,7 @@ def test_a_parked_task_and_an_old_handoff_keep_no_place(rig: SimpleNamespace, re
     assert rig.admitter.admit(SLUG, ask(task="t3", lane="ci"))["hive"] == "hive-a"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that_gave_it(rig: SimpleNamespace) -> None:
     offered(rig, "t3")
     agent(rig, "ci", "a")
@@ -185,7 +184,7 @@ def test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that
     assert rig.admitter.admit(SLUG, urgent)["hive"] == "hive-a"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-admission-lane-cap")
 def test_a_lane_cap_of_zero_starts_no_agent_and_keeps_no_place(rig: SimpleNamespace) -> None:
     rig.store.update(SLUG, max_ci=0, scaling="manual")
     handed_off(rig, agent(rig, "ci", "t2"), "t2")
