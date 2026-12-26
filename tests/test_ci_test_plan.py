@@ -745,6 +745,75 @@ def test_the_before_flag_reaches_the_record_lookup(monkeypatch, tmp_path):
     assert json.loads(out.read_text())["run"] == "1"
 
 
+def _gate_plan(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, commits: dict[int, str], head: str) -> str:
+    """The run whose record a gate created before every one of them plans from."""
+    runs = [_run(run_id, head_sha=commit) for run_id, commit in commits.items()]
+    _github(
+        monkeypatch, runs, manifests={run_id: {**_manifest(run_id), "commit": sha} for run_id, sha in commits.items()}
+    )
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    out = tmp_path / "p.json"
+    args = ["--repository", REPOSITORY, "--head", head, "--before", "2026-10-16T00:00:00Z", "--repo", str(tmp_path)]
+    assert ci_test_plan.main([*args, "--out", str(out)], gate=True) == 0
+    return str(json.loads(out.read_text())["run"])
+
+
+@pytest.fixture
+def history(tmp_path: Path) -> list[str]:
+    """Three commits, each on the one before."""
+
+    def git(*args: str) -> str:
+        identity = ["-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    git("init", "-q")
+    commits: list[str] = []
+    for step in range(3):
+        git("commit", "-q", "--allow-empty", "-m", str(step))
+        commits.append(git("rev-parse", "HEAD"))
+    return commits
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_a_gate_reserved_at_the_push_plans_from_a_record_written_after_that(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, history: list[str]
+) -> None:
+    assert _gate_plan(monkeypatch, tmp_path, {3: history[1], 1: history[0]}, history[2]) == "3"
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_a_gate_passes_over_the_record_of_a_commit_outside_its_history(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, history: list[str]
+) -> None:
+    assert _gate_plan(monkeypatch, tmp_path, {3: history[2], 2: "f" * 40, 1: history[0]}, history[1]) == "1"
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("event", "searched"), [("workflow_dispatch", 1), ("pull_request", 0), ("merge_group", 0)])
+def test_only_a_gate_plans_past_the_creation_of_its_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], event: str, searched: int
+) -> None:
+    head = subprocess.run(["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    def gh_api(args: list[str], timeout: int) -> subprocess.CompletedProcess[bytes]:
+        found = {"artifacts": []} if "/artifacts" in args[0] else {"workflow_runs": [_run(1, head_sha=head)]}
+        return subprocess.CompletedProcess(args, 0, json.dumps(found).encode())
+
+    monkeypatch.setattr(ci_test_plan.rate_limit, "gh_api", gh_api)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    flags = ["--repository", REPOSITORY, "--head", head, "--before", "2026-10-16T00:00:00Z"]
+    monkeypatch.setattr(sys, "argv", ["ci_test_plan", *flags, "--out", str(tmp_path / "p.json")])
+    try:
+        with pytest.raises(SystemExit) as ended:
+            runpy.run_path(str(ci_test_plan.__file__), run_name="__main__")
+    finally:
+        gc.enable()
+    assert ended.value.code == 0
+    assert f"Searched {searched} dev push runs" in capsys.readouterr().out
+
+
 def _packed_zip(manifest):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
