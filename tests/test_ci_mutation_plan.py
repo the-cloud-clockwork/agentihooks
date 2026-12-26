@@ -1373,12 +1373,13 @@ def test_stats_parts_weigh_waiting_and_runner_seconds(
 
 @pytest.mark.feature("mutation-stats-count-fixed-job-time")
 def test_the_live_check_fails_once_the_fixed_time_is_not_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import stats_job_count
     from scripts.swarm import fresh_proof
 
-    check = fresh_proof.CHECKS["stats-jobs-count-fixed-time"]
-    assert check()
+    assert fresh_proof.CHECKS["stats-jobs-count-fixed-time"] is stats_job_count.counted
+    assert stats_job_count.counted()
     monkeypatch.setattr(plan, "STATS_JOB_FIXED_SECONDS", 0.0)
-    assert not check()
+    assert not stats_job_count.counted()
 
 
 @pytest.mark.feature("mutation-stats-count-fixed-job-time")
