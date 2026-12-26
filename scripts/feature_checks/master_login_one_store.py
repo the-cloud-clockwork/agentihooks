@@ -12,21 +12,23 @@ from scripts import openbao_kv
 SECOND_RENEWER = "holds the renewal key though the record names another renewer"
 EMPTIED = "holds a login file without an access key while the record holds a login"
 ENDED = "holds a login whose access ended while the record holds a newer one"
+LOST = "holds a login whose access ended under a live session"
+IDLE = "no session on it"
 NONE = "no stored master login on this machine, or no OpenBao address and token"
 
 
-def fault(record: Mapping[str, str], local: Mapping[str, object], now: float) -> str:
-    """Why a slot breaks the one login rule against its record, empty when it holds."""
+def fault(record: Mapping[str, str], local: Mapping[str, object], now: float, used: bool = False) -> str:
+    """Why a slot breaks the one login rule against its record, or holds an ended login while a session here reads
+    it; empty when it holds."""
     kept = login.stored_grant(record)
-    if not kept:
-        return ""
-    if local.get(login.RENEWAL) and (record.get("renewer") or login.machine()) != login.machine():
+    ended = bool(local.get("accessToken")) and login.order(local)[1] <= now * 1000
+    if kept and local.get(login.RENEWAL) and (record.get("renewer") or login.machine()) != login.machine():
         return SECOND_RENEWER
-    if not local.get("accessToken"):
+    if kept and not local.get("accessToken"):
         return EMPTIED
-    if login.after(kept, local) and login.order(local)[1] <= now * 1000:
+    if kept and ended and login.after(kept, local):
         return ENDED
-    return ""
+    return LOST if ended and used else ""
 
 
 def main(environ: Mapping[str, str] | None = None) -> int:
@@ -36,13 +38,16 @@ def main(environ: Mapping[str, str] | None = None) -> int:
     if bao is None or not slots:
         print(NONE)
         return 0
-    failed = 0
+    failed, now = 0, time.time()
     for number in slots:
         record = login.stored(bao, number)
         here, kept = login.marks(bao, number)
-        found = fault(record, login.slot_grant(number), time.time())
+        local = login.slot_grant(number)
+        found = fault(record, local, now, login.in_use(number))
         failed += bool(found)
-        print(f"{'FAIL' if found else 'ok'}: slot {number}: here {here}; stored {kept}{': ' + found if found else ''}")
+        idle = IDLE if not found and local.get("accessToken") and login.order(local)[1] <= now * 1000 else ""
+        state, note = "FAIL" if found else "ended" if idle else "ok", found or idle
+        print(f"{state}: slot {number}: here {here}; stored {kept}{': ' + note if note else ''}")
     return int(bool(failed))
 
 
