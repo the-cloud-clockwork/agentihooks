@@ -1,15 +1,20 @@
 """The short run's selection base and the gate's base and start."""
 
 import json
+import os
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from threading import Barrier
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import ci_gate_dispatch as gate
 
+ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "o/r"
 
 
@@ -269,6 +274,56 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
     )
     _answers(monkeypatch, message=f"Graded dev revision: {commits[1]}", tip=commits[3], gates=[{**run, **where}])
     assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
+
+
+def _start_job(root: Path, commits: list[str], gate_run: dict[str, Any]) -> tuple[str, list[str]]:
+    """Run the start step of the Dev push workflow for commits[2] beside one gate run of it: its words, its starts."""
+    tools, started = root / "tools", root / "started"
+    tools.mkdir()
+    answers = {
+        "*/commits/main": {"commit": {"message": f"Graded dev revision: {commits[1]}"}},
+        "*/commits/dev": {"sha": commits[3]},
+        "*/git/trees/*": {"tree": [{"path": ".github", "sha": "same"}]},
+        "*/workflows/test.yml/runs*": {"workflow_runs": [{"head_sha": commits[3], **gate_run}]},
+    }
+    cases = "\n".join(f"  {path}) echo {shlex.quote(json.dumps(answer))};;" for path, answer in answers.items())
+    scripts = {
+        "gh": f'[[ "$1" == api ]] || {{ echo "$*" >> {shlex.quote(str(started))}; exit; }}\n'
+        f'case "$2" in\n{cases}\n  *) exit 9;;\nesac',
+        "python": f'exec {shlex.quote(sys.executable)} "$@"',
+    }
+    for name, body in scripts.items():
+        (tools / name).write_text(f"#!/usr/bin/env bash\n{body}\n")
+        (tools / name).chmod(0o755)
+    step = yaml.safe_load((ROOT / ".github/workflows/dev-push.yml").read_text())["jobs"]["gate"]["steps"][-1]
+    given = {"GITHUB_SHA": commits[2], "GITHUB_REPOSITORY": REPOSITORY, "PYTHONPATH": str(ROOT)}
+    env = {**os.environ, **given, "PATH": f"{tools}:{os.environ['PATH']}"}
+    ran = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=root, env=env, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    return ran.stdout.strip(), started.read_text().splitlines() if started.exists() else []
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_the_start_job_run_again_after_a_red_gate_starts_a_new_one(
+    commits: list[str], tmp_path: Path, conclusion: str
+) -> None:
+    red = {"status": "completed", "conclusion": conclusion, "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, red)
+    assert said == f"Started the gate on {commits[2]} for everything since {commits[1]}"
+    assert started == [
+        f"workflow run test.yml --repo {REPOSITORY} --ref dev -f gate_plant=true -f base={commits[1]} -f head={commits[2]}"
+    ]
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("status", ["pending", "queued", "in_progress"])
+def test_the_start_job_run_again_beside_a_running_gate_starts_no_second_one(
+    commits: list[str], tmp_path: Path, status: str
+) -> None:
+    running = {"status": status, "conclusion": None, "display_title": _title(commits[2])}
+    said, started = _start_job(tmp_path, commits, running)
+    assert (said, started) == (f"The gate already has a run for {commits[2]}", [])
 
 
 GRADED = {"mutation-report": {"files": [], "not_mutated": []}}
