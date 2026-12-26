@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -31,9 +32,10 @@ def safe_process_signals(monkeypatch):
     monkeypatch.setattr(server.os, "kill", send)
 
 
+@pytest.mark.parametrize("load", [0, 4, 8, 16])
 @pytest.mark.parametrize("release_socket", [False, True])
 def test_client_waits_for_a_reloading_server_without_starting_another(
-    tmp_path, monkeypatch, release_socket, ledger_port
+    tmp_path, monkeypatch, release_socket, ledger_port, load
 ):
     port = ledger_port
     base = f"http://127.0.0.1:{port}"
@@ -72,15 +74,43 @@ def test_client_waits_for_a_reloading_server_without_starting_another(
                 assert time.monotonic() < deadline
                 time.sleep(0.01)
             urlopen = server.ledger_link.urllib.request.urlopen
+            began = time.monotonic()
+            asked = []
 
             def impatient(request, timeout, **options):
-                return urlopen(request, timeout=min(timeout, 0.05), **options)
+                at = time.monotonic()
+                try:
+                    answer = urlopen(request, timeout=min(timeout, 0.05), **options)
+                except Exception as error:
+                    asked.append((round(at - began, 2), type(getattr(error, "reason", error)).__name__))
+                    raise
+                asked.append((round(at - began, 2), "answered"))
+                return answer
 
-            with patch.object(server.ledger_link.urllib.request, "urlopen", side_effect=impatient):
-                assert server.ledger_link.serving(url=base) is None
-                with patch.object(server.subprocess, "Popen") as start:
-                    server.ensure()
-                    start.assert_not_called()
+            burners = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(load)]
+            try:
+                with patch.object(server.ledger_link.urllib.request, "urlopen", side_effect=impatient):
+                    assert server.ledger_link.serving(url=base) is None
+                    with patch.object(server.subprocess, "Popen") as start:
+                        try:
+                            server.ensure()
+                        finally:
+                            kinds = {
+                                kind: [t for t, k in asked if k == kind] for kind in dict.fromkeys(k for _, k in asked)
+                            }
+                            said = {kind: (len(ts), ts[0], ts[-1]) for kind, ts in kinds.items()}
+                            while server.ledger_link.serving(url=base) is None and time.monotonic() < began + 40:
+                                time.sleep(0.05)
+                            warnings.warn(
+                                f"load {load}: requests of ensure as kind (count, first s, last s) {said}; "
+                                f"first answer within 0.05 s at {time.monotonic() - began:.2f} s",
+                                stacklevel=1,
+                            )
+                        start.assert_not_called()
+            finally:
+                for burner in burners:
+                    burner.kill()
+                    burner.wait()
             assert server.ledger_link.serving(url=base) == str(tmp_path)
             assert child.poll() is None
         finally:
