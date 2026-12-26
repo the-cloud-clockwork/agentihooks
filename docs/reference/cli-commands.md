@@ -2080,7 +2080,10 @@ agentihooks bus-backup check NAME    # restore the named copy again
 | `AGENTIHOOKS_BACKUP_INBOX` | Prefix the login may hear its answers on, when it has one of its own |
 | `SWARM_BACKUP_BUCKET`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY_ID`, `MINIO_SECRET_ACCESS_KEY` | The object store |
 
-The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>` alone. Consumers are not copied.
+The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>`. With
+`$JS.API.CONSUMER.CREATE.<stream>`, `$JS.API.CONSUMER.DELETE.<stream>.*` and `$JS.FC.<stream>.>` as well, a stream comes
+through one short lived reader instead of one request for each message, which a stream of more than about 100,000
+messages needs. Consumers are not copied.
 The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `KV_hive-credentials`, are refused.
 Each copy has a folder of its own under `message-server/`, named after its UTC time.
 
@@ -2089,8 +2092,16 @@ with `FAILED: <reason>` and exit 1. Before each step it names the step and its s
 those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
 all. It never prints content, a key or a login.
 
-Every message is one request to the live server, so the streams named must be small enough to read, restore and compare
-in the time the run has.
+A copy passes through a file in the temporary folder, about one and a half times the size of its largest stream, and
+never sits whole in memory. Name the event stream of a swarm before `KV_hub-versions`, and that before `KV_hub-github`:
+a restored event is then marked as handled when it was, and no mark is newer than the record it belongs to.
+
+| Stream | Lost without a copy |
+|--------|---------------------|
+| Event stream of a swarm | The history of its events and the ones no reactor handled yet; the outbox deletes what it sent |
+| `KV_hub-versions` | Which events were handled; every restored event would run through every reactor again |
+| `KV_hub-github` | The pull requests followed for each swarm, its known repositories and the events still pending |
+| `KV_ci-lab-verdicts` | Nothing: a unit without a verdict runs again, and `reindex` reads the stored reports. It needs no copy |
 
 ## `agentihooks lint-claude`
 
