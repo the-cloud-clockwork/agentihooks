@@ -1,0 +1,102 @@
+"""A task opened again after its hive was lost keeps its place while the hub offers the waiting tasks again."""
+
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from scripts.events import memory, nats
+from scripts.events.bus import Bus
+from scripts.events.config import BusConfig, QueuePolicy
+from scripts.events.envelope import Envelope
+from scripts.hive import presence
+from scripts.hub.readiness import Readiness
+from scripts.swarm import readiness
+from tests.hub.test_hive_loss import T0, advance, rig  # noqa: F401
+from tests.hub.test_readiness import backend, source
+from tests.swarm.test_readiness import SLUG, doc, snapshot, task
+
+WINDOW = BusConfig().dedupe_window_ms
+SLOW_PASS_MS = 58_000
+
+
+@pytest.fixture
+def waiting(rig: SimpleNamespace) -> list[dict[str, Any]]:  # noqa: F811
+    """The task a lost hive gave back, ahead of three later follow ups."""
+    assert rig.first.spoke.poll() == "started"
+    rig.hub.run_once()
+    advance(rig, T0 + presence.TTL_MS)
+    assert rig.row["state"] == "open"
+    lost: dict[str, Any] = {**task("task"), **rig.row, "claim_generation": 4, "follow_up": True}
+    return [lost, *(task(f"later-{n}", follow_up=True) for n in range(3))]
+
+
+def test_a_slow_hub_pass_keeps_the_offer_of_a_task_opened_again_after_its_hive_was_lost(
+    waiting: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [T0]
+    _, store, ledger = source()
+    bus = memory.open_bus(BusConfig(), clock=lambda: now[0])
+    hub = Readiness(cast(Bus, bus), readiness.Source(store, ledger), clock=lambda: now[0])
+    queue = bus.queue(readiness.queue_name("rig", "eng"), QueuePolicy())
+    withdraw, slow = memory.MemoryWorkQueue.withdraw, iter([SLOW_PASS_MS])
+
+    def slow_once(self: memory.MemoryWorkQueue, stale: Any) -> int:
+        now[0] += next(slow, 0)
+        return withdraw(self, stale)
+
+    def line() -> set[str]:
+        held: set[str] = set()
+
+        def read(event: Envelope) -> bool:
+            held.add(event.key)
+            return False
+
+        queue.withdraw(read)
+        return held
+
+    monkeypatch.setattr(memory.MemoryWorkQueue, "withdraw", slow_once)
+    ledger.state.return_value = doc(waiting)
+    hub.poll()
+    placed = now[0]
+    assert placed == T0 + SLOW_PASS_MS
+    ledger.state.return_value = doc([*waiting, task("urgent", rank="urgent")])
+    now[0] = T0 + WINDOW
+    hub.poll()
+    assert line() == {"task", "later-0", "later-1", "later-2", "urgent"}
+    now[0] = placed + WINDOW
+    hub.poll()
+    taken = [queue.take(0) for _ in range(5)]
+    assert [delivery and delivery.event.key for delivery in taken] == [
+        "urgent",
+        "task",
+        "later-0",
+        "later-1",
+        "later-2",
+    ]
+    bus.close()
+
+
+def test_a_hive_that_takes_during_a_hub_pass_gets_the_task_opened_again_not_a_later_one(
+    waiting: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken: list[str] = []
+    with backend("nats", tmp_path) as opened:
+        bus = cast(Bus, opened)
+        queue = bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy())
+        assert readiness.publish(bus, snapshot(doc(waiting)), T0)[0] == f"ready:{SLUG}:task:4"
+        withdrawn = nats.NatsWorkQueue._withdrawn
+
+        def take_after_the_first(self: nats.NatsWorkQueue, sequence: int, stale: Any) -> bool:
+            gone = withdrawn(self, sequence, stale)
+            if gone and not taken:
+                delivery = queue.take(1000)
+                assert delivery is not None
+                taken.append(delivery.event.key)
+            return gone
+
+        monkeypatch.setattr(nats.NatsWorkQueue, "_withdrawn", take_after_the_first)
+        better = snapshot(doc([*waiting, task("urgent", rank="urgent")]))
+        assert f"ready:{SLUG}:urgent:0" in readiness.publish(bus, better, T0 + WINDOW)
+    assert taken == ["task"]
