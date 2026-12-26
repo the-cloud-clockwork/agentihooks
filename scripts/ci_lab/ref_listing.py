@@ -1,8 +1,7 @@
 """The branch and pull request head refs of each repository, listed once for every head one release step starts.
 
-No listing names the head it is asked for, so 20 slow passes of 26 December 2026 asked for the same refs 27 times, up to
-seven times in one pass, at about 1.9 seconds each. The scheduler takes in the pushes of a pass before that step, so its
-listing is never older than the push of a head the step looks at.
+The scheduler takes in the pushes of a pass before that step, so its listing is never older than the push of a head the
+step looks at. Only the thread that entered `shared` shares: a check asked beside the pass lists for itself.
 """
 
 from collections.abc import Callable, Generator, Mapping
