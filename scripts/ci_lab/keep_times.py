@@ -13,9 +13,10 @@ from dataclasses import dataclass, field
 from scripts.ci_lab import pass_times
 from scripts.inbox import store_calls
 
-__all__ = ["Keep", "lap", "reported", "sized"]
+__all__ = ["Keep", "lap", "reported", "sized", "tried"]
 
 ASKS = ("read", "write")
+AFTER = {"": "document", "document": "read", "read": "fields", "fields": "write", "write": "read"}
 
 
 @dataclass
@@ -46,14 +47,15 @@ class Keep:
 
     def __post_init__(self) -> None:
         self._last, self._calls, self._waited_s = self.began, 0, 0.0
+        self.part = ""
 
     def lap(self, name: str) -> None:
-        """Count the time and the store calls since the last lap under the name."""
         now, found = pass_times.clock(), self.laps.setdefault(name, Lap())
         found.seconds += now - self._last
         found.calls += self.asked.calls - self._calls
         found.waited_s += self.asked.seconds - self._waited_s
         self._last, self._calls, self._waited_s = now, self.asked.calls, self.asked.seconds
+        self.part = name
 
     def line(self, processor_s: float) -> str:
         parts = ", ".join(lap.text(name) for name, lap in self.laps.items())
@@ -72,6 +74,12 @@ def lap(name: str) -> None:
         keep.lap(name)
 
 
+def tried() -> None:
+    """Begin a try of the keep this thread runs; the time since a staged one was the write another writer refused."""
+    if (keep := _keep.get()) is not None and keep.part == "fields":
+        keep.lap("write")
+
+
 def sized(held: Mapping[str, str], changed: Mapping[str, str], gone: Sized) -> None:
     """Name what one try of the keep this thread runs found stored and what it changes."""
     if (keep := _keep.get()) is not None:
@@ -84,7 +92,7 @@ def sized(held: Mapping[str, str], changed: Mapping[str, str], gone: Sized) -> N
 
 @contextmanager
 def reported(run: str, units: int) -> Generator[None]:
-    """Print the line of the grade stored inside, one the store refused too; what is left at the end is its write."""
+    """Print the line of the grade stored inside, one the store refused too."""
     keep = Keep(run, units, store_calls.Count(store_calls.CURRENT.get()))
     token, used = _keep.set(keep), time.thread_time()
     try:
@@ -95,5 +103,5 @@ def reported(run: str, units: int) -> Generator[None]:
         raise
     finally:
         _keep.reset(token)
-        keep.lap("write")
+        keep.lap(AFTER[keep.part])
         print(keep.line(time.thread_time() - used), file=sys.stderr, flush=True)

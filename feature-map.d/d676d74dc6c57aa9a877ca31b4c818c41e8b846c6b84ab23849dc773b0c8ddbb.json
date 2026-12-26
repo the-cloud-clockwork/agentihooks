@@ -8,6 +8,7 @@
     "tests/ci_lab/test_keep_times.py::test_a_kept_grade_names_its_parts_its_sizes_and_what_changed",
     "tests/ci_lab/test_keep_times.py::test_a_keep_that_met_another_writer_counts_its_tries",
     "tests/ci_lab/test_keep_times.py::test_a_keep_the_store_refuses_prints_its_line_and_still_raises",
+    "tests/ci_lab/test_keep_times.py::test_a_refused_read_is_named_as_a_read",
     "tests/ci_lab/test_keep_times.py::test_a_save_outside_the_keep_step_prints_no_line",
     "tests/ci_lab/test_keep_times.py::test_a_keep_on_records_counts_the_calls_of_its_read_and_of_its_write"
   ]

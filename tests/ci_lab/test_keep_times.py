@@ -32,6 +32,12 @@ def size(fields: dict[str, str]) -> int:
     return sum(map(len, fields.values()))
 
 
+def calls(capsys: pytest.CaptureFixture[str]) -> tuple[int, int]:
+    [line] = lines(capsys)
+    read, write = re.findall(r"\((\d+) calls", line)
+    return int(read), int(write)
+
+
 @pytest.mark.feature("lab-keep-line")
 def test_a_kept_grade_names_its_parts_its_sizes_and_what_changed(
     grading: Run, capsys: pytest.CaptureFixture[str]
@@ -100,6 +106,24 @@ def test_a_keep_the_store_refuses_prints_its_line_and_still_raises(
 
 
 @pytest.mark.feature("lab-keep-line")
+def test_a_refused_read_is_named_as_a_read(
+    grading: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(*_: Any) -> NoReturn:
+        raise StoreGone("Connection reset by peer")
+
+    state = grading.grade(HEAD_A)
+    monkeypatch.setattr(scheduler, "stored_grade", refused)
+    capsys.readouterr()
+    with pytest.raises(StoreGone):
+        grading.engine._keep(state)
+    [line] = lines(capsys)
+    assert line.endswith(
+        "document N s, read N s (0 calls, N s waited); 2 units, nothing staged, tries 0, ended on StoreGone"
+    )
+
+
+@pytest.mark.feature("lab-keep-line")
 def test_a_save_outside_the_keep_step_prints_no_line(grading: Run, capsys: pytest.CaptureFixture[str]) -> None:
     state = grading.grade(HEAD_A)
     capsys.readouterr()
@@ -109,14 +133,25 @@ def test_a_save_outside_the_keep_step_prints_no_line(grading: Run, capsys: pytes
 
 @pytest.mark.feature("lab-keep-line")
 def test_a_keep_on_records_counts_the_calls_of_its_read_and_of_its_write(
-    records: list[Any], grading: Run, capsys: pytest.CaptureFixture[str]
+    records: list[Any], grading: Run, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    state = grading.grade(HEAD_A)
+    state, other = grading.grade(HEAD_A), records[1]
     grading.engine.client = records[0]
     grading.engine.save(state)
     capsys.readouterr()
     grading.engine._keep(replace(state, hold=77))
-    [line] = lines(capsys)
-    counts = [int(count) for count in re.findall(r"\((\d+) calls", line)]
-    assert len(counts) == 2
-    assert all(counts)
+    alone = calls(capsys)
+    assert all(alone)
+    stage, raced = scheduler.stage_fields, list[str]()
+
+    def racing(*args: Any) -> None:
+        stage(*args)
+        if not raced:
+            raced.append(state.run)
+            other.hset(scheduler.GRADES + state.run, "hold", json.dumps(1))
+
+    monkeypatch.setattr(scheduler, "stage_fields", racing)
+    grading.engine._keep(replace(state, hold=78))
+    met = calls(capsys)
+    assert raced
+    assert met[1] > alone[1]
