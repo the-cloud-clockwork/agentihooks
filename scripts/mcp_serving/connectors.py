@@ -6,13 +6,14 @@ its home names. For any other caller the connector is not even asked, so a proxy
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from fastmcp import FastMCP
 from fastmcp.server.providers import FastMCPProvider, Provider
-from fastmcp.server.providers.proxy import ProxyClient, ProxyProvider
 
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors import contract, discovery
@@ -23,21 +24,43 @@ from scripts.mcp_serving.visibility import names_connector
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
     from fastmcp.resources import Resource, ResourceTemplate
+    from fastmcp.server.providers.proxy import ProxyProvider
     from fastmcp.tools import Tool
     from fastmcp.utilities.versions import VersionSpec
+
+
+LOAD_S = 30.0
 
 
 class CallerConnector(Provider):
     """What one connector offers, for the callers whose home names it."""
 
-    def __init__(self, name: str, inner: Provider) -> None:
+    def __init__(self, name: str, offer: Provider | Callable[[], Provider]) -> None:
         super().__init__()
         self._name = name
-        self._inner = inner
+        self._inner = offer if isinstance(offer, Provider) else Provider()
+        self._later = None if isinstance(offer, Provider) else offer
+        self._loading = asyncio.Lock()
         self._failed = False
 
     async def _open(self) -> bool:
-        return not self._failed and await names_connector(self._name)
+        if self._failed or not await names_connector(self._name):
+            return False
+        await self._load()
+        return not self._failed
+
+    async def _load(self) -> None:
+        """Make a provider that was left for its first caller; one that does not load stays away, by its name."""
+        async with self._loading:
+            if self._later is None:
+                return
+            made = await asyncio.to_thread(attempt, self._later, LOAD_S)
+            self._later = None
+            if made.answer is None:
+                self._failed = True
+                log("connector proxy did not load", {"connector": self._name, "fault": made.fault})
+            else:
+                self._inner = made.answer
 
     async def _list_tools(self) -> Sequence[Tool]:
         return await self._inner.list_tools() if await self._open() else []
@@ -91,6 +114,7 @@ def namespace(name: str) -> str:
 
 def _proxy(target: Any) -> ProxyProvider:
     """A proxy that sends only what the connector configured: the caller's own headers never reach the other server."""
+    from fastmcp.server.providers.proxy import ProxyClient, ProxyProvider
 
     def client() -> ProxyClient[Any]:
         return ProxyClient[Any](target, forward_incoming_headers=False, mode="auto")
@@ -98,8 +122,8 @@ def _proxy(target: Any) -> ProxyProvider:
     return ProxyProvider(client)
 
 
-def _offered(connector: Connector) -> Provider | None:
-    """The provider a connector brings, else the proxy it asks for, else None."""
+def _offered(connector: Connector) -> Provider | Callable[[], Provider] | None:
+    """The provider a connector brings, else what makes the proxy it asks for, else None."""
     for facet in contract.FACETS:
         offer: Callable[[], object] | None = getattr(connector, facet, None)
         if offer is None:
@@ -109,7 +133,7 @@ def _offered(connector: Connector) -> Provider | None:
         if outcome.fault:
             raise ConnectorError(f"its {facet} fails: {outcome.fault}")
         if facet == contract.PROXY:
-            return _proxy(found)
+            return partial(_proxy, found)
         if isinstance(found, FastMCP):
             return FastMCPProvider(cast("FastMCP[Any]", found))
         if isinstance(found, Provider):
