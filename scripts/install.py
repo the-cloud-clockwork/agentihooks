@@ -3814,9 +3814,8 @@ def _install_cli_tool() -> None:
         print("       Then re-run: uv run agentihooks init")
         return
 
-    packages = tool_deps.connector_packages()
-    cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]", *packages]
-    label = " ".join(["uv tool install --editable .[nats]", *packages])
+    cmd = [uv, "tool", "install", "--editable", "--force", ".[nats]", *tool_deps.connector_packages()]
+    label = " ".join(["uv tool install --editable", *cmd[5:]])
     result = subprocess.run(cmd, cwd=str(AGENTIHOOKS_ROOT), capture_output=True, text=True)
     if result.returncode == 0:
         _cprint(f"  [OK] CLI installed via: {label}")
