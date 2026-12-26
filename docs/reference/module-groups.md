@@ -113,7 +113,7 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Unread key audit | Lists the swarm's keys no code reads | 1 | 180 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs | unknown |
 | Record moves called from live code | One time moves that a live module, check or workflow still imports | 5 | 642 | `scripts/events/nats.py`, `.github/workflows/writer-lock.yml`, `scripts/doctor/cli.py` and 5 more | None seen: each runs only when it meets old records | unknown |
 | Move commands run by hand | One time moves of records that a person starts | 5 | 636 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The plan guard allows `storage_migration/shared` as a command | unknown |
-| Coordination gates | Refuses a coordination failure at the call that would commit it | 31 | 5833 | `scripts/swarm/cli.py`, `scripts/swarm/status.py`, `hooks/hook_manager.py` and 104 more | On 23 December the first read, recon, build and claim stop gates each refused a call of this page's author; `quiet.quiet_pass` 85 runs | works |
+| Coordination gates | Refuses a coordination failure at the call that would commit it | 32 | 6378 | `scripts/swarm/cli.py`, `scripts/swarm/status.py`, `hooks/hook_manager.py` and 104 more | On 23 December the first read, recon, build and claim stop gates each refused a call of this page's author; `quiet.quiet_pass` 85 runs | works |
 | Agent inbox | Durable messages between sessions, seats and the operator | 21 | 6179 | `scripts/swarm/cli.py`, `hooks/context/inbox_delivery.py`, `profiles/package/classifiers/trace-plan.corpus.yaml` and 137 more | Tick report: `exits.sweep` 87 runs, `wake.maintenance` 67, `InboxStore.send` 24. Prometheus, 7 days: 10637 deliveries to `hub-inbox-wake` | works |
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
 | Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
@@ -359,7 +359,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Coordination gates
 
-- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `identity`, `import_failure`, `intent`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
+- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
 
 ### Agent inbox
 

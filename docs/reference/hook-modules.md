@@ -162,7 +162,7 @@ The cases and their output are in
 | `first_read_mark` | Records that the seat brief was read, which opens `first_read` | A seat was refused before the read and let through after it, 24 December | works |
 | `first_read_reset` | Closes `first_read` again at a new start | Played on 25 December: `first_read` let a call through, and refused the same call after a compaction | works |
 | `identity_pin` | Refuses a command under another agent's name | 5 live refusals, last on 23 December | works |
-| `intent_gate` | Refuses a pull request that does not fit its task | 11 live refusals, last on 23 December | works |
+| `intent_gate` | Refuses a pull request that does not fit its task; on a hive it records what the tick's verdict would refuse | 11 live refusals, last on 23 December | works |
 | `ledger_ui` | Sends back ledger page text that explains instead of stating | 3 live refusals, last on 1 December | works |
 | `no_code_edits` | Refuses edit tools of the read only roles | 1 live refusal on the workstation, in a master session on 2 December | works |
 | `no_dev_pull_request` | Refuses a master's pull request into dev | Played on 25 December: refused `gh pr create` into dev from a slave seat, and let one into main through | works |
