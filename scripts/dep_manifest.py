@@ -270,9 +270,8 @@ def global_change(repo: Path, base: str, head: str) -> str | None:
         paths = _git(repo, "diff", "--no-renames", "--name-only", base, head).splitlines()
     except subprocess.SubprocessError:
         return None
-    # A workflow file is global by its content and the record's version, so its name alone decides nothing.
-    decided = [path for path in paths if path.endswith(".py") or not path.startswith(".github/workflows/")]
-    return next((path for path in decided if _global(path)), None)
+    decided_by_name = [path for path in paths if path.endswith(".py") or not path.startswith(".github/workflows/")]
+    return next((path for path in decided_by_name if _global(path)), None)
 
 
 def workflow_execution_changed(old: str | None, new: str | None) -> bool:
