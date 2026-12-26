@@ -21,7 +21,7 @@ from hooks.context import profile_chain
 from scripts import master_login_browser as browser
 from scripts.headless import claude
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-login-browser-click")]
+pytestmark = pytest.mark.unit
 
 EMAIL = "holder@example.com"
 ACCOUNT = "holderatexample_com"
