@@ -1,0 +1,19 @@
+{
+  "id": "stand-in-operator-answers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-operator-answers",
+  "behaviour": "While a stand in record is open the master seat it names answers the operator: it writes page chat and its reply to an item of the operator posts. Every other master's page chat write, the front door's and an unseated master's included, is refused naming the acting seat, and every other agent's answer to an item of the operator goes to the acting seat with the item. An answer the front door queued while it was cut off meets the same check at replay, also when its item already moved to the acting seat, and then leaves that item as the acting seat holds it. No master, acting or not, writes to the operator first. With no record open, and again after its close, the front door answers.",
+  "seam": "scripts.swarm_v2.front_door.Door.apply, InboxStore.front_door_of and InboxStore.reply",
+  "tests": [
+    "tests/inbox/test_operator_front_door.py::test_the_acting_seat_reply_to_an_operator_item_posts",
+    "tests/inbox/test_operator_front_door.py::test_any_other_answer_to_an_operator_item_goes_to_the_acting_seat_with_his_item",
+    "tests/inbox/test_operator_front_door.py::test_no_master_writes_to_the_operator_first_while_another_stands_in",
+    "tests/inbox/test_operator_front_door.py::test_a_queued_answer_of_the_old_front_door_is_referred_at_replay",
+    "tests/inbox/test_operator_front_door.py::test_only_the_old_front_door_answers_an_item_that_moved_away_from_it",
+    "tests/inbox/test_operator_front_door.py::test_the_front_door_answers_the_operator_again_after_the_close",
+    "tests/test_swarm_v2_front_door.py::test_the_acting_master_answers_an_operator_line",
+    "tests/test_swarm_v2_front_door.py::test_every_other_master_is_refused_naming_the_acting_seat",
+    "tests/test_swarm_v2_front_door.py::test_the_acting_master_never_starts_a_chat_line_or_asks",
+    "tests/test_swarm_v2_front_door.py::test_the_front_door_answers_the_chat_again_after_the_close"
+  ]
+}
