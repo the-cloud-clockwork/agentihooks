@@ -165,7 +165,7 @@ def branchless(tier: int, lane: str, head: str, ref: str) -> bool:
 
 
 def unbranched(waiting: int, live: int, dropped: int) -> str:
-    """Return the line counting the promotion work of pushes that named no branch that a first pass retired: the
+    """Return the line counting the promotion work of pushes that named no branch that a part of the sweep retired: the
     waiting heads dropped, the live grades retired and the pending units dropped."""
     return (
         f"retired the promotion grades of pushes that named no branch: {waiting} waiting heads dropped, "
