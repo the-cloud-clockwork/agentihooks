@@ -706,10 +706,10 @@ def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(
         "if path == f'{root}/workflows/test.yml/runs':\n"
         "    size = int(asked.pop('per_page'))\n"
         "    assert asked == {'event': 'workflow_dispatch', 'branch': 'dev', 'status': 'completed'}\n"
-        f"    page = json.dumps({{'workflow_runs': json.loads({json.dumps(json.dumps(runs))})[:size]}})\n"
+        f"    page = json.dumps({{'workflow_runs': {runs!r}[:size]}})\n"
         "    sys.exit(subprocess.run(['jq', '-r', sys.argv[sys.argv.index('--jq') + 1]], input=page, text=True).returncode)\n"
         "assert path == f'{root}/runs/123/jobs'\n"
-        f"print({json.dumps(json.dumps({'jobs': jobs}))})\n",
+        f"print(json.dumps({{'jobs': {jobs!r}}}))\n",
     )
     result = _live(tmp_path)
     assert (result.returncode, result.stdout.strip()) == ((0, "true") if finished else (5, "")), result.stderr

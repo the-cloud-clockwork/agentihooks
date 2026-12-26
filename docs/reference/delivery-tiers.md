@@ -204,7 +204,7 @@ Inspect the last attempt of the latest completed gate run, including jobs beyond
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
 read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
-  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] | "\(.id) \(.run_attempt)"')
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] // error("No finished gate run on dev") | "\(.id) \(.run_attempt)"')
 gh api --paginate "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
   --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or startswith("promote /")) | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
 ```
@@ -279,7 +279,7 @@ Check which of these jobs the newest gate run ran:
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
 read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
-  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] | "\(.id) \(.run_attempt)"')
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] // error("No finished gate run on dev") | "\(.id) \(.run_attempt)"')
 gh api "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
   | grep -E '^(lint|semgrep|test-count|sonar|Gate)'
 ```
