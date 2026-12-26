@@ -154,6 +154,11 @@ def test_lint_setup_python_caches_pip_keyed_on_pyproject():
     assert step["env"]["SEGMENT_DOWNLOAD_TIMEOUT_MINS"] == "1"
 
 
+def test_lint_actions_sets_up_python_without_a_package_cache() -> None:
+    (step,) = _setup_python_steps("lint-actions")
+    assert step["with"] == {"python-version": "3.12"}
+
+
 def _tests_workflow_steps() -> list[dict]:
     jobs = {**load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"], **mutation_run.jobs()}
     steps = [step for job in jobs.values() for step in job.get("steps", [])]
