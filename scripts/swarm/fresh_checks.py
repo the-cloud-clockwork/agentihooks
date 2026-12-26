@@ -1995,9 +1995,9 @@ def mutation_kept_results() -> bool:
     )
 
 
-def ops_commit_close() -> bool:
-    """Whether an operations task closes on the commit it records only once dev holds it, and a commit given beside a
-    recorded pull request still waits for that pull request."""
+def ops_commit_close(kind: str = "ops") -> bool:
+    """Whether an operations task, or one of another ``kind``, closes on the commit it records only once dev holds it,
+    and a commit given beside a recorded pull request still waits for that pull request."""
     from scripts.swarm import done_gate
 
     pull = "https://github.com/o/r/pull/9"
@@ -2005,12 +2005,17 @@ def ops_commit_close() -> bool:
     proof = {"command": "probe", "output": "ok"}
 
     def refused(recorded: str, given: str, message: str) -> str:
-        task = {"id": "probe", "kind": "ops", "pr_url": recorded, "proof": proof}
+        task = {"id": "probe", "kind": kind, "pr_url": recorded, "proof": proof}
         url, judged = done_gate.landing(task, task, None, given)
         return done_gate.refuse(task, task, url, judged, lambda _: SimpleNamespace(state="OPEN"), lambda _: message)
 
     closes = not refused(commit, "", "task probe") and not refused("", commit, "task probe")
     return closes and "is not on dev" in refused(commit, "", "") and "not merged" in refused(pull, commit, "task probe")
+
+
+def tune_commit_close() -> bool:
+    """Whether a tune task closes on its commit as an operations task does."""
+    return ops_commit_close("tune")
 
 
 def troubleshoot_commit_close() -> bool:

@@ -1655,6 +1655,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "told-record-names-section": told_record.names_section,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
+    "tune-commit-close": fresh_checks.tune_commit_close,
     "type-gate-borders": type_gate_borders.kept,
     "unloaded-repo-fix-closes": _unloaded_repo_fix,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
