@@ -1,0 +1,10 @@
+{
+  "id": "controller-moves-record-lead",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3162",
+  "behaviour": "The controller credential may ask the message server to move the lead of the swarm records and of the login records, by the two exact subjects the antoncore controller user holds and no wildcard, and a hive member credential may move no lead.",
+  "seam": "scripts.hive.nats_grant.controller_claims and member_claims",
+  "tests": [
+    "tests/hive/test_nats_grant.py::test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores"
+  ]
+}
