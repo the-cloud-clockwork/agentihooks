@@ -31,8 +31,9 @@ def refresh(environ: Mapping[str, str]) -> None:
 
 def _tell(refused: Mapping[int, tuple[str, str]]) -> None:
     """Tell the front door seat of every running swarm, once, of each stored login whose renewal key the service
-    refused. The mark stands in the record every machine reads, so a hive member, whose items the inbox relay
-    refuses, leaves the telling to the hive that is none."""
+    refused; a login counts as told once every running swarm, at least one, got its item. The mark stands in the
+    record every machine reads, so a hive member, whose items the inbox relay refuses, leaves the telling to the
+    hive that is none."""
     from scripts.routing import login_expiry, login_schedule
 
     waiting = {number: found for number, found in refused.items() if found[1] not in _told}
@@ -40,7 +41,7 @@ def _tell(refused: Mapping[int, tuple[str, str]]) -> None:
         return
     slugs = login_schedule.running()
     for number, (account, marked) in waiting.items():
-        if all([login_expiry.warn_refused(slug, number, account, marked) for slug in slugs]):
+        if slugs and all([login_expiry.warn_refused(slug, number, account, marked) for slug in slugs]):
             _told.add(marked)
 
 
