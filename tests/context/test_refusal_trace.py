@@ -309,12 +309,12 @@ def test_a_refusal_outside_a_hook_process_is_not_recorded(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("guard-refusal-record")
-def test_trace_docstring_lists_the_refusals_verb() -> None:
-    assert "agentihooks trace refusals" in trace_cli.__doc__
-
-
-@pytest.mark.feature("guard-refusal-record")
-def test_trace_refusals_help_explains_hours_zero_means_all_time(capsys: pytest.CaptureFixture[str]) -> None:
+def test_trace_refusals_help_names_the_verb_and_that_hours_zero_means_all_time(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert "refusals" in trace_cli.VERBS
     with pytest.raises(SystemExit):
         trace(["refusals", "--help"])
-    assert "all time" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "each guard that refused" in out.lower()
+    assert "all time" in out

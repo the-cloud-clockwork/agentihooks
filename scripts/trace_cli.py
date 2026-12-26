@@ -16,9 +16,6 @@ agentihooks trace confirm SOURCE [--quote WORDS]              the operator confi
                                                               runs the sweep with --apply for it
 agentihooks trace release SOURCE [--quote WORDS]              the operator releases a source held whole after
                                                               its second confirmed correction
-agentihooks trace refusals [--hours N]                       each guard that refused, how often, and the time of
-                                                              its last refusal; --hours 0, the default, means all
-                                                              time, otherwise only the last N hours
 
 SESSION defaults to CLAUDE_CODE_SESSION_ID. Layers: bundle, profile,
 enforcement, condition, broadcast, brain, rule, doctrine, culture, recap,
