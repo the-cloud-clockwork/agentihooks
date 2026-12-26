@@ -260,7 +260,8 @@ def _rebuild(folder: Path, config: Path) -> Path:
 
 
 def _aside(folder: Path, target: Path) -> None:
-    extra = [entry for entry in target.iterdir() if not entry.name.startswith((CREDENTIALS, CONFIG))]
+    own = (CREDENTIALS, CONFIG)
+    extra = [entry for entry in target.iterdir() if entry.is_symlink() or not entry.name.startswith(own)]
     if extra:
         aside = folder / f"copy-{time.time_ns()}"
         aside.mkdir(mode=PRIVATE_DIR)
