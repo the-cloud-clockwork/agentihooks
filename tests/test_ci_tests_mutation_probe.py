@@ -1,20 +1,14 @@
-from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
+
+from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 
-_ROOT = Path(__file__).parent.parent
-
-
-def _jobs() -> dict[str, Any]:
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-
 
 def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors() -> None:
-    jobs = _jobs()
+    jobs = mutation_run.jobs()
     refine, probe, replan, shard = (
         jobs["mutation-refine"],
         jobs["mutation-probe"],
@@ -25,8 +19,7 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
     assert refine["outputs"]["probe_shards"] == "${{ steps.refine.outputs.probe_shards }}"
     assert probe["needs"][:2] == ["mutation-plan", "mutation-refine"]
     assert probe["if"] == (
-        "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' "
-        "&& contains(needs.*.result, 'failure')) && (needs.mutation-refine.result == 'success' || (needs.mutation-plan.result == 'success' "
+        "${{ !cancelled() && (needs.mutation-refine.result == 'success' || (needs.mutation-plan.result == 'success' "
         "&& needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-refine.outputs.probe || "
         "needs.mutation-plan.outputs.probe) == 'true' && (needs.mutation-refine.outputs.probe_shards || "
         "needs.mutation-plan.outputs.probe_shards) != '' }}"
@@ -56,13 +49,12 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
     sized = replan_steps["Size the shards from the mutants the early tests left"]
     assert sized["run"] == "python -m scripts.ci_mutation.probed --stats .mutation-stats --budget 1080"
     assert replan_steps["Upload the probed mutation plan"]["with"]["name"] == "mutation-plan-probed"
-    assert shard["needs"][:6] == [
+    assert shard["needs"] == [
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
         "mutation-probe",
         "mutation-replan",
-        "admission",
     ]
     assert shard["if"].endswith(
         "&& (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}"
@@ -79,7 +71,7 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
 
 
 def test_tests_mutation_joins_plan_with_the_planning_install_and_replan_checks_out_one_commit() -> None:
-    jobs = _jobs()
+    jobs = mutation_run.jobs()
 
     def install(name: str) -> dict[str, Any]:
         return next(step for step in jobs[name]["steps"] if step.get("name") == "Install dependencies")
@@ -95,7 +87,7 @@ def test_tests_mutation_joins_plan_with_the_planning_install_and_replan_checks_o
 
 @pytest.mark.feature("mutation-refine-fetches-only-the-head-history")
 def test_mutation_refine_checks_out_only_the_head_history_without_file_contents() -> None:
-    steps = _jobs()["mutation-refine"]["steps"]
+    steps = mutation_run.jobs()["mutation-refine"]["steps"]
     checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout")]
     assert checkouts
     for checkout in checkouts:
@@ -110,7 +102,7 @@ def test_mutation_refine_checks_out_only_the_head_history_without_file_contents(
 def test_every_mutation_refine_fetch_negotiates_from_the_head() -> None:
     fetches = [
         line.split()
-        for step in _jobs()["mutation-refine"]["steps"]
+        for step in mutation_run.jobs()["mutation-refine"]["steps"]
         for line in step.get("run", "").splitlines()
         if {"git", "fetch"} <= set(line.split())
     ]

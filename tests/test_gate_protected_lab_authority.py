@@ -27,7 +27,6 @@ GATES = (
     "docs",
     "lint",
     "type-gate",
-    "mutation",
     *SHARDS,
 )
 EXEMPTION = f"test.yml/{QUICK}"

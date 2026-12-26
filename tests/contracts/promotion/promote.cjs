@@ -740,16 +740,17 @@ test('an unstable snapshot merges without reading the checks or statuses of the 
   assert.equal(f.pages.find(args => args.run_id === 42).filter, 'latest');
 });
 
-const BESIDE = ['mutation-stats-seed', 'mutation-plan', 'mutation-stats (3)', 'mutation-refine', 'mutation-probe (0)',
-  'mutation-replan', 'mutation-shard (47)', 'mutation', 'mutation-start'];
+const BESIDE = ['mutation-start', 'test-summary'];
+const UNGRADED = 'Mutation is not graded here, only in a run of its own.';
 
 for (const [label, job] of [
   ['a red unit shard', { name: 'unit (3.12, 4)', status: 'completed', conclusion: 'failure' }],
   ['a unit shard that still runs', { name: 'unit (3.12, 4)', status: 'in_progress', conclusion: null }],
+  ['a red mutation job', { name: 'mutation-shard (47)', status: 'completed', conclusion: 'failure' }],
   ['an unknown red job', { name: 'mutation-extra', status: 'completed', conclusion: 'failure' }],
   ['an unknown red matrix job', { name: 'extra (mutation)', status: 'completed', conclusion: 'failure' }],
 ]) {
-  test(`${label} beside red mutation jobs blocks promotion`, async () => {
+  test(`${label} beside red exempt jobs blocks promotion`, async () => {
     const f = unstableFixture();
     BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
     f.jobs.push({ id: 75, run_id: 42, ...job });
@@ -763,7 +764,7 @@ for (const [label, alter] of [
   ['cancelled', grade => { grade.conclusion = 'cancelled'; }],
   ['missing', (grade, f) => { f.jobs.splice(f.jobs.indexOf(grade), 1); }],
 ]) {
-  test(`a ${label} Gate Required holds the release while every mutation job is green`, async () => {
+  test(`a ${label} Gate Required holds the release while every exempt job is green`, async () => {
     const f = unstableFixture();
     BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'success' }));
     alter(f.jobs.find(job => job.name === 'Gate — Required'), f);
@@ -773,7 +774,7 @@ for (const [label, alter] of [
   });
 }
 
-for (const name of [...BESIDE, 'test-summary']) {
+for (const name of BESIDE) {
   for (const outcome of ['queued', 'in_progress', 'failure', 'cancelled']) {
     test(`an exempt side job never holds the release: ${name} ${outcome}`, async () => {
       const f = unstableFixture();
@@ -789,16 +790,12 @@ for (const name of [...BESIDE, 'test-summary']) {
 }
 
 for (const [label, jobs, said, red, open] of [
-  ['red mutation jobs', [['mutation-shard (47)', 'failure'], ['mutation-shard (3)', 'cancelled'], ['mutation', 'failure']],
-    'Gate — Required passed. Red beside it: mutation, mutation-shard.', 'mutation, mutation-shard', 'none'],
-  ['mutation jobs that still run', [['mutation-stats (3)', null], ['mutation', 'success']],
-    'Gate — Required passed. Not finished: mutation-stats.', 'none', 'mutation-stats'],
-  ['green mutation jobs', [['mutation', 'success'], ['mutation-probe', 'skipped']],
-    'The integration grade passed for the verified snapshot tree.', 'none', 'none'],
-  ['a gate that skipped its mutation jobs', [['mutation-plan', 'skipped'], ['mutation', 'skipped'], ['mutation-start', 'success']],
-    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
-  ['a gate that names no mutation job', [],
-    'Gate — Required passed. Mutation is not graded here, only in a run of its own.', 'none', 'none'],
+  ['red exempt jobs', [['mutation-start', 'failure'], ['test-summary', 'cancelled']],
+    `Gate — Required passed. Red beside it: mutation-start, test-summary. ${UNGRADED}`, 'mutation-start, test-summary', 'none'],
+  ['an exempt job that still runs', [['mutation-start', null], ['test-summary', 'success']],
+    `Gate — Required passed. Not finished: mutation-start. ${UNGRADED}`, 'none', 'mutation-start'],
+  ['a gate that started its mutation run', [['mutation-start', 'success']], `Gate — Required passed. ${UNGRADED}`, 'none', 'none'],
+  ['a gate that names no mutation job', [], `Gate — Required passed. ${UNGRADED}`, 'none', 'none'],
 ]) {
   test(`the status on main and the promotion summary name ${label}`, async () => {
     const f = unstableFixture();
@@ -816,12 +813,12 @@ for (const [label, jobs, said, red, open] of [
   });
 }
 
-test('the status on main stays inside the length GitHub takes when every mutation job is red', async () => {
+test('the status on main stays inside the length GitHub takes when every exempt job is red', async () => {
   const f = unstableFixture();
   BESIDE.forEach((name, id) => f.jobs.push({ id: 80 + id, run_id: 42, name, status: 'completed', conclusion: 'failure' }));
   await promote(f);
   assert.ok(f.grades.at(-1).description.length <= 140);
-  assert.match(f.grades.at(-1).description, /Red beside it: mutation, /);
+  assert.match(f.grades.at(-1).description, /Red beside it: mutation-start, test-summary\./);
 });
 
 for (const [name, alter] of [
