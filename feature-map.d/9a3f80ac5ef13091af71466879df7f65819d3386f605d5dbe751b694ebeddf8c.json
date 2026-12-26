@@ -16,6 +16,8 @@
     "tests/test_week_only_handoff.py::test_a_spent_five_hour_window_with_half_the_week_gets_no_decision",
     "tests/test_week_only_handoff.py::test_the_week_line_still_reaches_the_decision",
     "tests/test_week_only_handoff.py::test_decide_reads_the_week_only",
+    "tests/test_week_only_handoff.py::test_an_older_router_cache_with_any_five_hour_window_gives_the_same_answer",
+    "tests/test_week_only_handoff.py::test_the_policy_carries_no_five_hour_figure",
     "tests/test_week_only_handoff.py::test_a_spent_five_hour_window_neither_warns_nor_excludes_an_account",
     "tests/test_week_only_handoff.py::test_the_week_warning_still_fires_at_its_line",
     "tests/test_week_only_handoff.py::test_the_handoff_thresholds_carry_no_five_hour_setting",

@@ -91,6 +91,7 @@ def test_an_older_router_cache_with_any_five_hour_window_gives_the_same_answer(
     monkeypatch.setattr(account_sessions, "agent_pid", lambda: 1)
     monkeypatch.setattr(account_sessions, "session_account", lambda pid: "main")
     monkeypatch.setattr(account_sessions, "sessions_by_account", lambda **_: {})
+    monkeypatch.setattr(reservation, "slot_gate", lambda harness, environ: reservation.SlotGate("claude", frozenset()))
     monkeypatch.setattr(qp, "_api_accounts", lambda sessions: [])
     decision = qp.evaluate("s")
     assert (decision.action if decision else None) == action
