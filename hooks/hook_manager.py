@@ -646,7 +646,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going, scheduled_prompts
+    from hooks.context import keep_going, scheduled_prompts, swarm_gates
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
@@ -658,11 +658,10 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run = scheduled_prompts.runner(budget.run, payload.get("prompt"), typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
-    run("front_lease", _front_lease, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id, typed)
     run("signals", _prompt_signals, payload, session_id, typed)
-    if typed:
-        run("gate_lifts", _arm_gate_lifts, payload)
+    for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
+        run(name, step, payload)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
@@ -1272,14 +1271,6 @@ def _operator_mode(payload: dict, typed: bool) -> None:
             emitter.when_last_sent(partial(automated_told, payload.get("session_id", ""), text))
     except Exception as e:
         log("operator mode failed", {"error": str(e)})
-
-
-def _front_lease(payload: dict[str, Any], typed: bool) -> None:
-    from hooks.common import inject_context
-    from hooks.context.swarm_gates import lease_line
-
-    if typed and (line := lease_line(payload.get("session_id", ""))):
-        inject_context(line, also_log=False, skip_compression=True, kind="alert")
 
 
 def _master_coding(payload: dict, typed: bool) -> None:
