@@ -61,7 +61,7 @@ def read_budget(repo: str, branch: str, run: Callable) -> dict | None:
 
 def with_lab(found: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, Any]:
     """The Actions budget ``found`` with the runs of the lab's flake rows counted in it, each named lab in the sources
-    of its test and each known time of a lab run in its times. A planted row never counts: it fails on purpose."""
+    of its test and each known time of a lab run in its times."""
     rows = [row for row in rows if row["test"].split("::")[0] != PLANTED]
     if not rows:
         return found
