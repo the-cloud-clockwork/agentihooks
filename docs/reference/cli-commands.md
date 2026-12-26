@@ -1140,8 +1140,8 @@ stand above those words.
 
 `seat limits` prints the time limits the operator typed in the master pane that are
 still open, each with its id, its deadline, how long it has left or how late it is, since
-when an expert is on it, and his words. Code reads a limit from his typed words and keeps
-it at once, as one file
+when an expert is on it, and
+his words. Code reads a limit from his typed words and keeps it at once, as one file
 beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one. A bare `in 8
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
 archive in 8 hours`) and none near it orders work. Past the deadline the

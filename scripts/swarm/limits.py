@@ -107,7 +107,7 @@ def line(limit: Kept, now: datetime) -> str:
     left = (due - now).total_seconds()
     when = f"{span(left)} left" if left > 0 else f"{span(left)} LATE"
     if limit.expert:
-        when += f", an expert is on it since {datetime.fromisoformat(limit.expert):%Y-%m-%d %H:%M} UTC"
+        when += f", an expert is on it since {datetime.fromisoformat(limit.expert).astimezone(UTC):%Y-%m-%d %H:%M} UTC"
     return f'{limit.id}: due {due:%Y-%m-%d %H:%M} UTC, {when}. His words: "{limit.words}"'
 
 
@@ -141,11 +141,11 @@ def hold(slug: str, words: str, due: datetime, now: datetime, phrase: str = "") 
 
 def notices(slug: str, now: datetime) -> list[str]:
     """The half time and deadline messages of the open limits that were not given yet, in one when the deadline came
-    before the half time was told; a limit due at once has none."""
+    before the half time was told; a limit due at once and a limit an expert is on have none."""
     found: list[str] = []
     for limit in opened(slug):
         start, end = datetime.fromisoformat(limit.set_at), datetime.fromisoformat(limit.due)
-        if end <= start or now < start + (end - start) / 2:
+        if limit.expert or end <= start or now < start + (end - start) / 2:
             continue
         stage, text = ("passed", PASSED) if now >= end else ("half", HALF)
         given = directory(slug) / f"{limit.id}.{stage}"
