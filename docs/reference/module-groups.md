@@ -234,7 +234,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
+- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
