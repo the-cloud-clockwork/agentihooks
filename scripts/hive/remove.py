@@ -26,7 +26,7 @@ from scripts.hive import (
     registry,
     reports,
 )
-from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
+from scripts.hive.handoff_order import ORDER, ROLL, SENDER
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
 from scripts.hive.purge import recorded as _recorded
@@ -264,8 +264,7 @@ def _order(
     for slug, agent in remaining:
         if (slug, agent.name) in ordered:
             continue
-        held = next((item for item in inbox.open_mail(agent.name) if is_drain_order(item)), None)
-        found = held or inbox.send(SENDER, agent.name, text.format(hive=hive, slug=slug))
+        found = inbox.send(SENDER, agent.name, text.format(hive=hive, slug=slug))
         ordered[(slug, agent.name)] = found.id
 
 
