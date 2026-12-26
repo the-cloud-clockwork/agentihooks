@@ -3,7 +3,7 @@ checks, since a session's machine holds neither the catalog nor a lab."""
 
 import json
 import subprocess
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,7 +60,7 @@ def retry_proven() -> bool:
 
 
 @contextmanager
-def _planted(plant: Mapping[str, object]) -> Iterator[Path]:
+def _planted(plant: Mapping[str, object]) -> Generator[Path]:
     """A repository that holds the plant in its catalog."""
     with TemporaryDirectory() as folder:
         root = Path(folder)
