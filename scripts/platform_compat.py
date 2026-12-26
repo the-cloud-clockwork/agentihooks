@@ -36,6 +36,7 @@ _own = threading.local()
 @contextlib.contextmanager
 def reentrant_file_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
     """The file lock on *path*, which the thread that holds it enters again without waiting."""
+    path = path.resolve()
     held: set[Path] = _own.__dict__.setdefault("held", set())
     if path in held:
         yield

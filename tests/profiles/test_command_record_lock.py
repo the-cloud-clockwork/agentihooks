@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from scripts import deps_preflight, herdr_setup, install, reinstall_snapshot
+from scripts.platform_compat import reentrant_file_lock
 from scripts.swarm_ledger import ledger_ca
 from scripts.targets import claude_target
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -249,13 +250,15 @@ def test_the_lock_of_a_killed_install_holds_no_forced_init(machine: Any, forced:
 @pytest.mark.feature("every-command-record-lock")
 def test_a_command_inside_an_install_does_not_wait_for_itself(machine: Any, tmp_path: Path) -> None:
     folder = _connector(tmp_path / "connector")
+    other_name = tmp_path / "other-name"
+    other_name.symlink_to(machine.AGENTIHOOKS_STATE_DIR)
     refused: list[bool] = []
 
     def nested() -> None:
         with machine._sync_lock():
             machine._connector_link(folder)
             machine.manage_user_mcp(_servers(tmp_path))
-            with machine._sync_lock(blocking=False):
+            with reentrant_file_lock(other_name / "sync.lock", blocking=False):
                 pass
             refused.append(_refused(machine))
 
