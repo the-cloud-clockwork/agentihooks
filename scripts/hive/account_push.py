@@ -59,7 +59,7 @@ def _name(answer: Answer) -> str:
     return answer["server"]["name"]
 
 
-async def _ask(
+async def ask(
     client: Any,
     subject: str,
     payload: bytes,
@@ -102,14 +102,14 @@ async def _keeps_all(client: Any, jwt: str) -> None:
     except nkey.NkeyError:
         return
     servers, held = Servers(), list[Answer]()
-    await _ask(client, PING, b"", servers.hear, time.monotonic() + ROUND_S)
+    await ask(client, PING, b"", servers.hear, time.monotonic() + ROUND_S)
 
     def hold(claims: Answer) -> bool:
         held.append(claims["nats"])
         return len(held) >= servers.count
 
     lookup = CLAIMS_LOOKUP.format(wanted["sub"])
-    await _ask(client, lookup, b"", hold, time.monotonic() + ROUND_S, lambda data: nkey.claims(data.decode()))
+    await ask(client, lookup, b"", hold, time.monotonic() + ROUND_S, lambda data: nkey.claims(data.decode()))
     kept = _crossings(wanted["nats"])
     lost = {
         (field, subject)
@@ -130,7 +130,7 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> list[str
     confirmed: set[str] = set()
     while True:
         servers = Servers()
-        await _ask(client, PING, b"", servers.hear, min(time.monotonic() + ROUND_S, until))
+        await ask(client, PING, b"", servers.hear, min(time.monotonic() + ROUND_S, until))
 
         def confirm(answer: Answer, servers: Servers = servers) -> bool:
             if "error" in answer:
@@ -138,7 +138,7 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> list[str
             confirmed.add(_name(answer))
             return not servers.missing(confirmed)
 
-        await _ask(client, CLAIMS_UPDATE, jwt.encode(), confirm, min(time.monotonic() + ROUND_S, until))
+        await ask(client, CLAIMS_UPDATE, jwt.encode(), confirm, min(time.monotonic() + ROUND_S, until))
         missing = servers.missing(confirmed)
         if servers.answered and not missing:
             return sorted(confirmed)
@@ -149,12 +149,17 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> list[str
             )
 
 
-async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> list[str]:
-    """Send one account update over the system account and return the servers' names once every one confirmed it."""
+async def connect(url: str, credentials: str, timeout_s: float) -> Any:
+    """A client that never comes back by itself once its connection ends."""
     library: Any = import_module("nats")
     login: Any = import_module("scripts.events.nats").auth_options(credentials)
     async with asyncio.timeout(timeout_s):
-        client: Any = await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **login)
+        return await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **login)
+
+
+async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> list[str]:
+    """Send one account update over the system account and return the servers' names once every one confirmed it."""
+    client = await connect(url, credentials, timeout_s)
     try:
         await _keeps_all(client, jwt)
         return await _confirmed_by_all(client, jwt, timeout_s)

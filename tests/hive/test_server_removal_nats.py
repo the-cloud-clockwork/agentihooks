@@ -1,0 +1,225 @@
+"""Four real servers under writes: the stopped one is removed once nothing speaks against it, and no write is lost."""
+
+import asyncio
+import json
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.events import nkey
+from scripts.hive import account_push, auth, nats_grant, nats_trust, server_removal
+from scripts.hive.server_removal import Asked, Backup
+from tests.events import nats_server
+from tests.hive.test_account_push_nats import Cluster
+from tests.hive.test_nats_grant import SYSTEM_LIMITS, _user_creds
+
+GONE, *STAY = NAMES = tuple(f"swarm-nats-{number}" for number in range(4))
+STREAMS = ("busy-a", "busy-b", "busy-c")
+
+
+@pytest.fixture
+def four(memory_path: Path) -> Iterator[Cluster]:
+    """Four signed servers, each with its name as its tag and a small limit on what a client may send at once."""
+    operator, system, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT), nkey.create(nkey.ACCOUNT)
+    trusted = nkey.encode_jwt(
+        operator, operator.public, "op", {"type": "operator", "version": 2, "system_account": system.public}
+    )
+    limits = {"type": "account", "version": 2, "limits": SYSTEM_LIMITS}
+    accounts = {
+        system.public: nkey.encode_jwt(operator, system.public, "SYS", limits),
+        account.public: nats_grant.account_jwt(operator, account, {}),
+    }
+    holds = [nats_server._held_port() for _ in NAMES]
+    listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
+    for name, listen in zip(NAMES, listens):
+        config = {
+            "server_name": name,
+            "server_tags": [name],
+            "listen": "127.0.0.1:-1",
+            "max_control_line": 65536,
+            "max_payload": 4096,
+            "ports_file_dir": str(memory_path),
+            "jetstream": {"store_dir": str(memory_path / f"{name}-js"), "max_file_store": nats_server.STORE_LIMIT},
+            "cluster": {"name": "signed", "listen": listen, "routes": [f"nats://{each}" for each in listens]},
+            "operator": trusted,
+            "system_account": system.public,
+            "resolver": {"type": "full", "dir": str(memory_path / f"{name}-jwt")},
+            "resolver_preload": accounts,
+        }
+        (memory_path / f"{name}.conf").write_text(json.dumps(config))
+    signer = nats_grant.Signer(operator, account, _user_creds(system, "sys"), "", operator.public)
+    cluster = Cluster(signer, memory_path, {}, {})
+    try:
+        for name in NAMES:
+            cluster.start(name)
+        yield cluster
+    finally:
+        for hold in holds:
+            hold.close()
+        for name in cluster.processes:
+            cluster.stop(name)
+
+
+def asked() -> Asked:
+    yesterday = datetime.now(UTC) - timedelta(days=1)
+    return Asked(GONE, tuple(STAY), (Backup("records-backup", f"0 0 {yesterday.day} {yesterday.month} *"),))
+
+
+async def client(four: Cluster, **options: Any) -> Any:
+    import nats
+
+    from scripts.events.nats import auth_options
+
+    login = nats_trust.service_creds(four.signer.account, {"user": "writer"})
+    urls = [four.urls[name] for name in STAY]
+    return await nats.connect(
+        urls, max_reconnect_attempts=-1, reconnect_time_wait=0.1, **auth_options(login), **options
+    )
+
+
+async def again(call: Any) -> Any:
+    """Servers that just started or lost one refuse until they have a leader."""
+    until = asyncio.get_running_loop().time() + 40
+    while True:
+        try:
+            return await call()
+        except Exception:
+            if asyncio.get_running_loop().time() > until:
+                raise
+            await asyncio.sleep(0.2)
+
+
+async def removal(four: Cluster, confirm: str = "") -> str:
+    """What the command says: what it printed first, then its result or its refusal."""
+    said: list[str] = []
+    signer = replace(four.signer, url=four.urls[STAY[0]])
+    try:
+        said.append(await asyncio.to_thread(server_removal.run, signer, asked(), confirm, said.append))
+    except auth.HiveError as error:
+        said.append(str(error))
+    return "\n".join(said)
+
+
+async def until_said(four: Cluster, wanted: str) -> str:
+    for _ in range(150):
+        if wanted in (said := await removal(four)):
+            return said
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"never said {wanted!r}, last:\n{said}")
+
+
+async def write(js: Any, name: str, acked: dict[int, str], stop: asyncio.Event) -> None:
+    number = 0
+    while not stop.is_set():
+        text = f"{name}-{number}"
+        try:
+            told = await js.publish(f"{name}.k", text.encode(), timeout=2, headers={"Nats-Msg-Id": text})
+        except Exception:
+            await asyncio.sleep(0.05)
+            continue
+        acked[told.seq] = text
+        number += 1
+        await asyncio.sleep(0.02)
+
+
+async def leaves(four: Cluster) -> None:
+    from nats.js.api import Placement
+
+    writer = await client(four)
+    js = writer.jetstream(timeout=5)
+    there = Placement(tags=[GONE])
+    await again(lambda: js.add_stream(name="only-there", subjects=["only.>"], placement=there))
+    said = await until_said(four, f"{GONE} answers")
+    assert f"the group does not show {GONE} as stopped" in said
+
+    four.stop(GONE)
+    for name in STREAMS:
+        await again(lambda: js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=3))
+        await again(lambda: js.pull_subscribe(f"{name}.>", "reader", stream=name))
+    stop, acked = asyncio.Event(), {name: dict[int, str]() for name in STREAMS}
+    writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
+    try:
+        only = "stays, nothing was changed:\n  no running server holds the stream only-there"
+        assert (await until_said(four, only)).endswith(only)
+        assert only in await removal(four, GONE)
+
+        four.start(GONE)
+        await again(lambda: js.delete_stream("only-there"))
+        four.stop(GONE)
+        for name in STAY:
+            four.stop(name)
+        for name in STAY:
+            four.start(name)
+        await writer.close()
+        stop.set()
+        await asyncio.gather(*writers)
+        stop.clear()
+        writer = await client(four)
+        js = writer.jetstream(timeout=5)
+        writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
+
+        free = f"nothing speaks against it: --confirm {GONE} would remove it and leave {', '.join(STAY)}"
+        said = await until_said(four, free)
+        assert "the group of 4, 3 must agree:" in said
+        assert f"  {GONE}: stopped" in said
+
+        backup = await client(four, name="records-backup")
+        assert "the backup records-backup runs" in await removal(four, GONE)
+        await backup.close()
+
+        await until_said(four, free)
+        for _ in range(20):
+            if f"removed {GONE}" in (said := await removal(four, GONE)):
+                break
+            assert "stays, nothing was changed" in said, said
+            await asyncio.sleep(0.2)
+        assert "the group of 3, 2 must agree:" in said
+        assert GONE not in said.split(f"removed {GONE}\n")[1]
+        assert f"{GONE} is no member of the group" in await removal(four, GONE)
+
+        four.stop(STAY[1])
+        await asyncio.sleep(3)
+        count = {name: len(acked[name]) for name in STREAMS}
+        await asyncio.sleep(6)
+        assert all(len(acked[name]) > count[name] for name in STREAMS), "two of three do not take writes"
+        four.start(STAY[1])
+    finally:
+        stop.set()
+        await asyncio.gather(*writers)
+    for name in STREAMS:
+        assert acked[name]
+        for seq, text in acked[name].items():
+            assert (await again(lambda: js.get_msg(name, seq))).data.decode() == text
+    await writer.close()
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+def test_a_stopped_server_is_removed_once_under_writes(four: Cluster, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_removal, "HELD_S", 5.0)
+    asyncio.run(leaves(four))
+
+
+class Silent:
+    """A system login whose removal request nobody answers."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+
+    async def request(self, subject: str, payload: bytes, timeout: float) -> Any:
+        self.sent.append(subject)
+        raise TimeoutError
+
+
+@pytest.mark.feature("a-stopped-nats-server-leaves-the-group")
+def test_a_removal_without_an_answer_is_not_sent_again() -> None:
+    system, nobody = Silent(), None
+    signer: Any = nobody
+    reader = server_removal.Reader(system, nobody, signer, asked())
+    with pytest.raises(auth.HiveError, match=r"sent once and has no answer \(TimeoutError\)$"):
+        asyncio.run(reader.remove())
+    assert system.sent == [server_removal.REMOVE]
+    assert account_push.PING not in system.sent
