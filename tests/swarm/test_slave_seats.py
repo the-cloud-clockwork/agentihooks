@@ -227,6 +227,56 @@ def test_a_slave_spawn_on_another_hive_with_no_report_since_is_kept_not_dropped(
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")
+def test_a_slave_whose_opened_session_a_later_report_leaves_out_is_dropped_and_its_transfer_waits_for_the_next(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slave that opened on another hive and whose launch then failed is dead once that hive reports after the call
+    without it: the record goes and the transfer is free again, with no failed binding."""
+    import json
+
+    from scripts.handoff import transfers
+    from scripts.hive import reports
+    from scripts.storage.errors import StoreSilent
+    from scripts.swarm import lease, spawn_counts
+    from scripts.swarm.tick import Placed
+    from tests.swarm.test_tick import FakeRuntime
+
+    master = AgentRecord(
+        "sw-master-1", "master", "master", seat=FRONT, harness="claude", model="opus", effort="high", state="working"
+    )
+    swarm.put_agent(SLUG, master)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    predecessor = AgentRecord("sw-slave-0", "slave", "slave", state="finished", seat=SLAVE_FRONT)
+    left = transfers.record(swarm, SLUG, predecessor, "recycle", "## Next\n- Read the inbox.\n", 1)
+    monkeypatch.setattr(lease, "now_ms", lambda store: 2_000)
+    swarm.redis.set(reports.key("m1"), json.dumps({"names": ["other-slave"], "observed_at": 2_001}))
+    runtime = FakeRuntime()
+    opened: list[tuple[str, str]] = []
+    spawn = runtime.spawn
+
+    def admitted(config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        current = next(a for a in swarm.agents(SLUG) if a.name == name)
+        swarm.start_execution(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        opened.append((name, transfers.get(swarm, SLUG, left["id"])["successor"]))
+        return spawn(config, lane, name, task)
+
+    def silent(*_given: Any) -> None:
+        raise StoreSilent("nats did not answer")
+
+    monkeypatch.setattr(runtime, "spawn", admitted)
+    monkeypatch.setattr(spawn_counts, "record", silent)
+    message, counted = slave_seats._place(SLUG, swarm.config(SLUG), swarm, runtime, "slave", master, 1)
+
+    [(name, successor)] = opened
+    assert successor == name
+    assert message.startswith("slave spawn failed in seat")
+    assert counted is True
+    assert name not in {a.name for a in swarm.agents(SLUG)}
+    [held] = transfers.list_transfers(swarm, SLUG)
+    assert (held["id"], held["successor"], held["binding"]) == (left["id"], "", {"state": "pending"})
+
+
+@pytest.mark.feature("slave-seat-tick-lifecycle")
 def test_retire_orphans_drops_a_slave_whose_master_seat_is_gone(swarm) -> None:
     swarm.put_agent(SLUG, AgentRecord("sw-slave-1", "slave", "slave", seat=SLAVE_FRONT, state="working"))
     swarm.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
