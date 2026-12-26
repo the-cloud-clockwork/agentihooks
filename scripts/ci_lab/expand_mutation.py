@@ -24,6 +24,7 @@ from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_lab import digests
 from scripts.ci_lab.expand_tests import is_test_module
+from scripts.ci_lab.module_walk import KeptInputs
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.plan import MUTANT_SECONDS
 from scripts.ci_mutation.scope import changes_since, module_name
@@ -37,7 +38,6 @@ from scripts.ci_mutation.stats_cache import (
     SCHEMA,
     TRACKED,
     UNKEYED,
-    StatsInputs,
     runtime_digest,
 )
 from scripts.ci_mutation.stats_dependencies import StoredStats, digest  # pyright: ignore[reportUnknownVariableType]
@@ -71,9 +71,11 @@ def resources_of(paths: list[str]) -> dict[str, set[str]]:
     return resources
 
 
-def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> list[tuple[str, str]]:
+def stats_records(
+    root: Path, files: Sequence[str], options: Sequence[str] = (), walks: Path | None = None
+) -> list[tuple[str, str]]:
     """Name, per test file, the stats record the cache keeps of its static closure at the current SCHEMA and the
-    pointer the cache finds it by.
+    pointer the cache finds it by, with the walk over every module kept in walks when it names a folder.
 
     The key takes no run output, so it differs from the measured records a stats run stores for the same file.
     """
@@ -83,7 +85,8 @@ def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ())
     runtime = runtime_digest(root)
     stored = StoredStats(root, root, dict(zip(CONTEXT_FIELDS, (SCHEMA, sources, options, runtime))), {})
     modules = {module_name(Path(path)): path for path in paths if Path(path).suffix == ".py"}
-    inputs = StatsInputs(root, modules, resources_of([path for path in present if path not in UNKEYED]), {})
+    resources = resources_of([path for path in present if path not in UNKEYED])
+    inputs = KeptInputs(root, modules, resources, {}, folder=walks)
     records: list[tuple[str, str]] = []
     for path in files:
         found = inputs.for_test(path, None)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]

@@ -28,6 +28,7 @@ from typing import IO, Any, NoReturn
 import pytest
 from mutmut.utils.format_utils import get_mutant_name
 
+from scripts.ci_lab.module_walk import KeptInputs
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.selection import LIGHT_MAIN, plain_copies
@@ -325,8 +326,8 @@ def stats(
 ) -> list[dict[str, Any]]:
     """Return the stats records of file_batch from the cache keyed by root's content, collecting misses in tree, each
     BATCH of them in a child of its own, LANES children at a time, and stored by this process when it ends, for as
-    long as the unit runs, since the lanes go on meanwhile."""
-    batches = Batches(BATCH, side_by_side, math.inf)
+    long as the unit runs, since the lanes go on meanwhile. The cache also keeps the walk over every module."""
+    batches = Batches(BATCH, side_by_side, math.inf, partial(KeptInputs, folder=cache))
     records: list[dict[str, Any]] = collect_cached_stats(  # pyright: ignore[reportUnknownVariableType]
         root, cache, {}, list(file_batch), list(options), partial(collect, tree, options), batches
     )
@@ -346,7 +347,7 @@ def refuse_trace(files: list[str]) -> NoReturn:
     raise Lacking(files)
 
 
-def wanted(root: Path, files: Sequence[str], options: Sequence[str]) -> list[dict[str, str]]:
+def wanted(root: Path, cache: Path, files: Sequence[str], options: Sequence[str]) -> list[dict[str, str]]:
     """Name the record of each test file, the pointer the cache finds it by and the object workers share it under,
     whose name adds this runner's code and Python to the key, since both decide a record and neither is in it."""
     from scripts.ci_lab.expand_mutation import file_digest, stats_records
@@ -354,16 +355,17 @@ def wanted(root: Path, files: Sequence[str], options: Sequence[str]) -> list[dic
     tracer = [file_digest(Path(__file__)), sys.version]
     return [
         {"key": key, "pointer": pointer, "name": digest([key, *tracer])}
-        for key, pointer in stats_records(root, files, options)
+        for key, pointer in stats_records(root, files, options, cache)
     ]
 
 
 def kept(root: Path, cache: Path, file_batch: Sequence[str], options: Sequence[str]) -> dict[str, Any]:
     """Return the stats records of file_batch when the cache holds them all, else the names of those it lacks."""
+    batches = Batches(graph=partial(KeptInputs, folder=cache))
     try:
-        return {"stats": collect_cached_stats(root, cache, {}, list(file_batch), list(options), refuse_trace)}
+        return {"stats": collect_cached_stats(root, cache, {}, list(file_batch), list(options), refuse_trace, batches)}
     except Lacking as found:
-        return {"wanted": wanted(root, found.files, options)}
+        return {"wanted": wanted(root, cache, found.files, options)}
 
 
 def mutants(

@@ -469,11 +469,12 @@ def in_turn(collect: Collect, batches: list[list[str]]) -> Iterator[tuple[int, l
 class Batches:
     """How missing files are collected: all in one batch without a size, and by run, which gives the index and the
     results of each batch when it ends, in any order, and starts none after a red one. The saves of all batches
-    together keep to seconds, or to SAVE_SECONDS without it."""
+    together keep to seconds, or to SAVE_SECONDS without it. graph builds the inputs the records are keyed on."""
 
     size: int | None = None
     run: Callable[[Collect, list[list[str]]], Iterator[tuple[int, list[dict[str, Any]]]]] = in_turn
     seconds: float | None = None
+    graph: Callable[..., StatsInputs] = StatsInputs
 
 
 def collect_batches(
@@ -541,7 +542,7 @@ def collect_cached_stats(
                 resources.setdefault("/".join(parts[index:]), set()).add(path)
             for parent in Path(path).parents:
                 resources.setdefault(str(parent) + "/", set()).add(path)
-    inputs = StatsInputs(root, modules, resources, changes)
+    inputs = batches.graph(root, modules, resources, changes)
     stored = StoredStats(root, folder, context, changes)
     stored.prune()
     digests: dict[str, str | None] = {}

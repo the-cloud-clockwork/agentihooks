@@ -4832,6 +4832,12 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
    unit's time limit, so the next worker traces only the files that are left.
 
+A test file that reaches a module loaded under a computed name may reach any module, so naming or storing its record
+takes the closure of every module of the tree. The runner walks it once and keeps it as a `.walk` file in
+`CI_LAB_MUTATION_CACHE` (`scripts.ci_lab.module_walk`), which the next run or unit over a tree of the same content reads
+back. Its name covers the content of every tracked file, the runner's own code and the Python version, so a walk of any
+other content is never used. The pod keeps the newest four.
+
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
 25 December 2026, against 8 seconds an average test file takes to trace.
 
