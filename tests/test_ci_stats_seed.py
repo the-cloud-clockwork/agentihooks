@@ -727,8 +727,9 @@ def test_dev_pushes_save_the_stats_cache_pull_request_runs_restore():
     job = jobs["mutation-stats-seed"]
     steps = {step.get("name"): step for step in job["steps"]}
     assert seed.BUDGET * 2 <= job["timeout-minutes"] * 60
-    assert job["if"] == "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' }}"
-    assert job["needs"] == "admission"
+    on_dev = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+    assert job["if"] == f"${{{{ {on_dev} && needs.mutation-plan.result == 'success' }}}}"
+    assert job["needs"] == ["admission", "mutation-plan"]
     assert job["permissions"] == {"contents": "read"}
     mint = next(step for step in job["steps"] if step.get("id") == "app-token")
     assert mint["with"]["permission-actions"] == mint["with"]["permission-pull-requests"] == "read"
