@@ -353,19 +353,21 @@ def test_only_the_executions_of_a_quiet_pod_end_while_its_sibling_beats(
 
 @pytest.mark.feature("hive-one-pod-resume")
 @pytest.mark.parametrize(
-    ("wanted", "beating", "ends"),
+    ("wanted", "live", "beating", "ends"),
     [
-        (1, ("hive-a",), {"execution-a": None}),
-        (2, ("hive-a",), {"execution-a": "hive-lost"}),
-        (1, (), {"execution-a": "hive-lost", "execution-b": "hive-lost"}),
+        (1, ("pod-0", "pod-1"), ("hive-a",), {"execution-a": None}),
+        (1, ("pod-0", "pod-1", "pod-2"), ("hive-a",), {"execution-a": "hive-lost"}),
+        (2, ("pod-0", "pod-1"), ("hive-a",), {"execution-a": "hive-lost"}),
+        (1, ("pod-0", "pod-1"), (), {"execution-a": "hive-lost", "execution-b": "hive-lost"}),
     ],
-    ids=["replaced pod", "pod of a pair", "whole hive quiet"],
+    ids=["replaced pod", "another pod live", "pod of a pair", "whole hive quiet"],
 )
 def test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss(
     rig: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     wanted: int,
+    live: tuple[str, ...],
     beating: tuple[str, ...],
     ends: dict[str, str | None],
 ) -> None:
@@ -373,7 +375,10 @@ def test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss(
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     two_pods(rig, monkeypatch)
+    monkeypatch.setattr(registry, "wall_ms", lambda: rig.clock())
     registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": T0, registry.WANTED: wanted})
+    for pod in live:
+        registry.join(rig.store.redis, "hive-a", pod, T0)
 
     drive(rig, T0 + 4 * presence.TTL_MS, beating=beating)
 
