@@ -39,7 +39,8 @@ def look(store: Any, slug: str) -> dict[str, Any]:
     from scripts.swarm_v2 import slave_seats
 
     front = seat_address(slug, MASTER)
-    items: list[Any] = InboxStore(store.redis).inbox(slave_seats.slave_seat_address(slug, front))
+    slave = slave_seats.slave_seat_address(slug, front)
+    items: list[Any] = [item for world in InboxStore(store.redis).worlds() for item in world.inbox(slave)]
     return {
         **cut.look(store, slug),
         "down": slave_seats.down_records(store, slug).get(front, {}),

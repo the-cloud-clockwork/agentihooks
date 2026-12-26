@@ -12,7 +12,7 @@ import pytest
 from scripts.swarm import hand_start_smoke as cut
 from scripts.swarm import revive_smoke as revive
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 ITEM, EPOCH_MS, NEVER = "wake-1", 1_000_000, 10.0**9
@@ -163,8 +163,11 @@ def test_a_look_reads_the_down_record_and_the_items_of_the_slave(monkeypatch: py
     assert set(cut.look(store, revive.SLUG)) < set(quiet)
     record = {"since_ms": 7, "item": ITEM, "alerted": False, "expired": False}
     store.redis.hset(store.key(revive.SLUG, slave_seats.MASTER_DOWN), front, json.dumps(record))
+    slave = store.next_name(revive.SLUG, "slave")
+    store.put_agent(revive.SLUG, AgentRecord(slave, "slave", "slave", started_at=1, seat=f"slave@{revive.SLUG}"))
+    store.seats.occupy(f"slave@{revive.SLUG}", slave, 1)
     inbox.send("swarm", f"slave@{revive.SLUG}", "wake", item_id=ITEM)
-    inbox.send("swarm", front, "not for the slave", item_id="other")
+    inbox.send("operator", front, "not for the slave", item_id="other")
     woken = revive.look(store, revive.SLUG)
     assert (woken["down"], woken["items"]) == (record, {ITEM: "pending"})
     inbox.settle(ITEM, "swarm", "done", "held")
