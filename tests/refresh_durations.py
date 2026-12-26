@@ -8,9 +8,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+from hooks.secrets import scan
 from tests.duration_coverage import collected_tests, validate_coverage
 
 _ROOT = Path(__file__).parent.parent
+URL_CREDENTIAL = re.compile(r"://[^/\s@:]+:[^/\s@]+@")
 RUNS = 5
 VERSIONS = ("3.12",)
 SHARDS = 20
@@ -20,6 +22,14 @@ ARTIFACTS = "repos/{owner}/{repo}/actions/artifacts?name=durations-3.12-1&per_pa
 def median_durations(runs: list[dict[str, float]]) -> dict[str, float]:
     nodeids = sorted(set().union(*runs))
     return {nodeid: statistics.median(run[nodeid] for run in runs if nodeid in run) for nodeid in nodeids}
+
+
+def without_credential_names(durations: dict[str, float]) -> dict[str, float]:
+    return {
+        nodeid: seconds
+        for nodeid, seconds in durations.items()
+        if not scan(nodeid, mode="strict") and not URL_CREDENTIAL.search(nodeid)
+    }
 
 
 def _gh(args: list[str]) -> str:
@@ -118,7 +128,7 @@ def main(argv: list[str] | None = None) -> None:
         for node in collected:
             durations.setdefault(node, fallback)
     for name, durations in candidates.items():
-        (_ROOT / name).write_text(json.dumps(durations, indent=4, sort_keys=True) + "\n")
+        (_ROOT / name).write_text(json.dumps(without_credential_names(durations), indent=4, sort_keys=True) + "\n")
 
 
 def missing_shards(folder: Path, run: str) -> list[str]:
