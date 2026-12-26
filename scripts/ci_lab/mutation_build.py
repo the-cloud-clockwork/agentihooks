@@ -4,7 +4,7 @@ One agent branch's units took about 70 seconds on the only pass thread, and rele
 `Builds` prepares them on a thread of its own, one head at a time, while the pass holds the head. The work itself runs in
 child processes, one after the other: `python -m scripts.ci_lab.mutation_build changed ROOT SINCE HEAD` tells whether
 there is anything to mutate, before any manifest is searched, `... mutants ROOT` parses the packed dependency manifest
-and names the mutant units, and `... stats ROOT` computes the stats keys, the last two asked in JSON on standard input.
+and names the mutant units, and `... stats ROOT WALKS` computes the stats keys, the last two asked in JSON on standard input.
 So the pass keeps the interpreter to itself and each child's memory is given back when it ends.
 """
 
@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import Any, BinaryIO
@@ -84,11 +85,14 @@ def spent(error: Exception, began: float) -> str:
     return f", {time.monotonic() - began:.1f} s of this pass" if isinstance(error, Preparing) else ""
 
 
-def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
-    """Return the stats units of the test files, computed in this process."""
+def in_place(root: Path, files: Sequence[str], options: Sequence[str], walks: Path | None = None) -> tuple[Unit, ...]:
+    """Return the stats units of the test files, computed in this process, with the walk over every module kept in
+    walks when it names a folder, made when it is missing."""
     from scripts.ci_lab import expand_mutation
 
-    return expand_mutation.stats_units(root, files, options)
+    if walks is not None:
+        walks.mkdir(parents=True, exist_ok=True)
+    return expand_mutation.stats_units(root, files, options, walks)
 
 
 def _child(argv: Sequence[str], given: bytes) -> Any:
@@ -102,9 +106,10 @@ def _child(argv: Sequence[str], given: bytes) -> Any:
     return json.loads(done.stdout)
 
 
-def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
+def apart(root: Path, files: Sequence[str], options: Sequence[str], walks: Path | None = None) -> tuple[Unit, ...]:
     """Return the same stats units, computed in a child process; a child that fails raises CalledProcessError."""
-    rows = _child([STATS, str(root)], json.dumps({"files": list(files), "options": list(options)}).encode())
+    folder = [] if walks is None else [str(walks)]
+    rows = _child([STATS, str(root), *folder], json.dumps({"files": list(files), "options": list(options)}).encode())
     return tuple(Unit(kind, key, tuple(members)) for kind, key, members in rows)
 
 
@@ -226,7 +231,8 @@ class Builds:
     """The mutation units of the heads being started: prepared in place while the caller waits, with nothing kept, or,
     with `beside`, one head at a time on one thread, the most urgent class first and the first asked first within a
     class. A head's build is then begun once, with the merge its request named, and its units answer every call until
-    the head drops them. A build no pass asked for in `kept_s`, as after a newer head took the lane, is forgotten: one
+    the head drops them. The builds keep their walks over every module in `walks` when it names a folder, so the next
+    build parses only the files that changed. A build no pass asked for in `kept_s`, as after a newer head took the lane, is forgotten: one
     not begun never runs."""
 
     def __init__(
@@ -238,6 +244,8 @@ class Builds:
     ) -> None:
         self.beside = beside
         self.walks = walks
+        self.in_place: Stats = partial(in_place, walks=walks)
+        self.apart: Stats = partial(apart, walks=walks)
         self.clock = clock
         self.kept_s = kept_s
         self.pool = ThreadPoolExecutor(1)
@@ -271,7 +279,7 @@ class Builds:
     def prepare(self, request: GradeRequest, build: Callable[[Stats], Gates]) -> Gates:
         """Return the units build makes in place with the stats source it is given, or queue it and raise Preparing."""
         if not self.beside:
-            return build(in_place)
+            return build(self.in_place)
         with self.lock:
             self.builds[_key(request)] = _Build(request, build, next(self.order), self.clock())
         self.pool.submit(self._next)
@@ -291,7 +299,7 @@ class Builds:
             chosen = min(waiting, key=lambda each: (each.request.tier, each.order))
             chosen.begun = True
         try:
-            chosen.future.set_result(chosen.build(apart))
+            chosen.future.set_result(chosen.build(self.apart))
         except Exception as error:
             chosen.future.set_exception(error)
 
@@ -313,7 +321,7 @@ def main(argv: Sequence[str], given: BinaryIO) -> int:
         return 0
     if work == STATS:
         listed = json.load(given)
-        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"]))))
+        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"], *map(Path, argv[2:])))))
         return 0
     wanted = json.loads(Path(argv[2]).read_text())
     manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])

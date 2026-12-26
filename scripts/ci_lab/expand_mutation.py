@@ -95,9 +95,12 @@ def stats_records(
     return records
 
 
-def stats_units(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> tuple[Unit, ...]:
-    """Key one stats unit per test file by the name of its stats record."""
-    records = stats_records(root, files, options)
+def stats_units(
+    root: Path, files: Sequence[str], options: Sequence[str] = (), walks: Path | None = None
+) -> tuple[Unit, ...]:
+    """Key one stats unit per test file by the name of its stats record, with the walk over every module kept in walks
+    when it names a folder."""
+    records = stats_records(root, files, options, walks)
     prefix = f"stats-v{digests.SCHEMAS['stats']}"
     return tuple(Unit("stats", f"{prefix}-{key}", (path,)) for path, (key, _) in zip(files, records, strict=True))
 

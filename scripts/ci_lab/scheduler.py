@@ -2450,7 +2450,7 @@ class MirrorExpander:
         manifest: dict[str, Any],
         contents: Mapping[str, bytes],
         since: str,
-        stats: mutation_build.Stats = mutation_build.in_place,
+        stats: mutation_build.Stats | None = None,
     ) -> dict[str, list[Unit]]:
         """Return one mutant unit per function the graded commit, the resolved test merge or else the head, changes
         against since and one stats unit per test file its mutant units trace, built in a temporary checkout of that
@@ -2460,7 +2460,7 @@ class MirrorExpander:
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
         with self._checkout(mirror, reading) as root:
-            found = mutation_build.units(root, manifest, contents, since, reading, stats)
+            found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
     def _pulled_mutation(
@@ -2643,7 +2643,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
-    scheduler.builds = expander.builds = mutation_build.Builds(beside=True)
+    scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
