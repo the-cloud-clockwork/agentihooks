@@ -139,18 +139,19 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
         running_slots={"queue": 2, "backfill": 1},
         pending_slots={"pull_request": 3, "backfill": 4, "promotion": 5},
         workers_ready=2,
-        overdue=1,
+        overdue={"mutant": 1},
     )
     metrics.observe_load(registry, load)
     text = registry.render()
     assert "\nci_lab_slots_wanted 10.0\n" in text
     assert "\nci_lab_workers_ready 2.0\n" in text
-    assert "\nci_lab_units_overdue 1.0\n" in text
+    assert '\nci_lab_units_overdue{kind="mutant",middle="169",slow="317",limit="634"} 1.0\n' in text
+    assert '\nci_lab_units_overdue{kind="static",middle="2",slow="135",limit="270"} 0.0\n' in text
     idle = metrics.Registry()
     metrics.observe_load(idle, Load({}, {}, slots_total=0, slots_busy=0))
     assert "\nci_lab_slots_wanted 0.0\n" in idle.render()
     assert "\nci_lab_workers_ready 0.0\n" in idle.render()
-    assert "\nci_lab_units_overdue 0.0\n" in idle.render()
+    assert '\nci_lab_units_overdue{kind="mutant",middle="169",slow="317",limit="634"} 0.0\n' in idle.render()
 
 
 @pytest.mark.feature("lab-slot-admission")

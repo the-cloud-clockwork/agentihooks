@@ -397,7 +397,7 @@ reach.
 | `ci_lab_heads_graded_total` | `class`, `conclusion` | `HEADS_GRADED_TOTAL` |
 | `ci_lab_units_redelivered_total` | | `UNITS_REDELIVERED_TOTAL` |
 | `ci_lab_units_lost_total` | | `UNITS_LOST_TOTAL` |
-| `ci_lab_units_overdue` | | `UNITS_OVERDUE` |
+| `ci_lab_units_overdue` | `kind`, `middle`, `slow`, `limit` | `UNITS_OVERDUE` |
 | `ci_lab_workers_ready` | | `WORKERS_READY` |
 | `ci_lab_github_rate_remaining` | | `GITHUB_RATE_REMAINING` |
 | `ci_lab_verdict_mismatch_total` | `gate` | `VERDICT_MISMATCH_TOTAL` |
@@ -411,7 +411,7 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 |---|---|
 | `ci_lab_slots_wanted` | `scripts.ci_lab.capacity.slots_wanted`: running and pending slots of every class but backfill, so backfill never raises it |
 | `ci_lab_workers_ready` | The workers that offered free slots on a lease poll within `READY_MS` |
-| `ci_lab_units_overdue` | Leased units whose lease started, as `Queue.claim` stores it, more than `UNIT_ESTIMATE_S` ago; a lease claimed before the start was stored is not counted |
+| `ci_lab_units_overdue` | Per unit kind, the leased units whose lease started, as `Queue.claim` stores it, longer ago than the [limit of the kind](#limit-per-kind); the labels name the kind, its measured seconds and its limit; a lease claimed before the start was stored is not counted |
 | `ci_lab_core_seconds_total` | Each finished attempt's slots times its report's `seconds`, counted once (`Queue.tally`) in the most urgent class of the live grades holding its job; an attempt whose worker uploaded no report adds nothing |
 | `ci_lab_unit_duration_seconds` | The last finished attempt's report `seconds` per unit kind |
 | `ci_lab_unit_peak_memory_bytes` | The last finished attempt's report `peak_memory_bytes` per unit kind: the largest resident set of any one process the unit's sandboxed runs reaped, read through `os.wait4`; a report with no positive peak sets nothing |
@@ -483,14 +483,30 @@ waits until 15 seconds have passed since the failed one started.
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
 | `image` | The image the scheduler's own pod runs, with its digest, read over the Kubernetes API from the pod `HOSTNAME` names, at most once a minute until it is known and never again after; the document leaves the field out while it is unknown and outside a cluster |
-| `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
+| `overdue` | Per unit kind, the leased jobs whose lease started longer ago than the [limit of the kind](#limit-per-kind) |
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
 its grants leave when it returns (`Queue.offer`); each load forgets the offers older than the ready window with
 `Queue.prune`, one step that reads and deletes, so an offer a worker renews meanwhile stays.
 A queue job no live grade holds counts toward the busy slots only. The load reads the slots
 and lease start of each leased job with `Queue.slots`, HMGET in one pipeline that opens no transaction, and the slots of the pending jobs come from the queue the scheduler keeps in memory ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
-Until the lab records measured unit durations, every estimate is the fixed `UNIT_ESTIMATE_S`.
+Every estimate of the queue forecast is the fixed `UNIT_ESTIMATE_S`.
+
+#### Limit per kind
+
+`scripts.ci_lab.unit_limits.overdue` alone decides that a leased unit runs too long: past twice the seconds the
+slowest twentieth of its kind starts at. The figures were read from `ci_lab_unit_duration_seconds` over the day that
+ended on 26 December 2026 at 19:40 UTC. That gauge holds the last unit of a kind, so they are a sample of the day.
+
+| Kind | Units read | Middle | Slowest twentieth from | Limit |
+|---|---|---|---|---|
+| `static` | 389 | 2 s | 135 s | 270 s |
+| `test` | 156 | 14 s | 156 s | 312 s |
+| `stats` | 52 | 51 s | 154 s | 308 s |
+| `mutant` | 18 | 169 s | 317 s | 634 s |
+
+`CILabUnitsOverdue` holds for 15 minutes and a run is stopped after `worker.UNIT_TIMEOUT_SECONDS`, 30 minutes, so a
+limit must stay well under 15 minutes for a unit that hangs to be named before it is stopped.
 
 ### Load snapshot
 
@@ -506,7 +522,7 @@ Until the lab records measured unit durations, every estimate is the fixed `UNIT
 | `frees_in` | `()` | Seconds until each busy slot frees, one entry per busy slot; an entry at or below zero counts as a slot free now |
 | `running_slots`, `pending_slots` | `{}` | Slots running and pending units take, keyed by class; `scripts.ci_lab.capacity.slots_wanted` reads them for `ci_lab_slots_wanted` |
 | `workers_ready` | `0` | Workers that offered slots within the ready window |
-| `overdue` | `0` | Leased units past their estimate |
+| `overdue` | `{}` | Leased units past the limit of their kind, keyed by kind |
 
 `python -m scripts.ci_lab.load_measure [--builds N]` measures what one load build costs. It runs
 `Scheduler.load` N times, 3 by default, on a scheduler over the lab's records and prints
@@ -748,7 +764,7 @@ inhibit_rules:
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
 | `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`, since each swing churns CI nodes through the autoscaler |
-| `CILabUnitsOverdue` | At least one leased unit has run past its estimate | 15 minutes | the scheduler; its value is the overdue units | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
+| `CILabUnitsOverdue` | At least one leased unit has run past the [limit of its kind](#limit-per-kind) | 15 minutes | the scheduler; its value is the overdue units | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
 | `CILabVerdictMismatch` | A gate's shadow mismatch counter rose in the last hour, or its series first appeared in that hour above 0 | no hold | gate | The mismatch rows of the [shadow report](#report), before the lab grades that gate for merges. It clears an hour after the gate's last new mismatch |
 
 The rule expressions, without labels and annotations:
