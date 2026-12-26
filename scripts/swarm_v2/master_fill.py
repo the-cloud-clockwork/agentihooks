@@ -109,12 +109,13 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
 def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
     from scripts.swarm import seat_launch
 
-    return _recorded_seats(store, slug, live) | seat_launch.reserved(store, slug)
+    held = {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}  # pyright: ignore[reportUnknownMemberType]
+    return held | seat_launch.reserved(store, slug)
 
 
-def _recorded_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
-    """The seats an unfinished or live agent holds, leaving out those a launch only reserved."""
-    return {a.seat for a in store.agents(slug) if a.state != "finished" or a.name in live}  # pyright: ignore[reportUnknownMemberType]
+def _started(store: RedisStore, slug: str, address: str) -> bool:
+    """Whether an unfinished record holds the seat, read with no word from herdr so its silence stops no launch."""
+    return any(a.seat == address and a.state != "finished" for a in store.agents(slug))  # pyright: ignore[reportUnknownMemberType]
 
 
 def place(
@@ -201,7 +202,7 @@ def launch(
     with starting:
         if refused := starting.enter_context(master_lock.held(store, slug, STARTER)):
             return refused
-        if seat["seat"] in _recorded_seats(store, slug, runtime.live_names()):
+        if _started(store, slug, seat["seat"]):
             return TAKEN.format(seat=seat["seat"])
         try:
             record = place(slug, config, store, runtime, seat_name, now_ms, prepare)

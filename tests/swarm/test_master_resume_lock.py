@@ -185,6 +185,6 @@ def test_the_registered_check_fails_once_a_path_leaves_the_lock_or_the_second_lo
     elif fault == "lock kept through the launch":
         monkeypatch.setattr(ExitStack, "close", lambda _stack: None)
     elif fault:
-        monkeypatch.setattr(master_fill, "_recorded_seats", lambda *_given: set[str]())
+        monkeypatch.setattr(master_fill, "_started", lambda *_given: False)
     assert master_resume_lock.locked() is not bool(fault)
     assert fresh_proof.CHECKS["master-resume-takes-lock"] is master_resume_lock.locked
