@@ -30,3 +30,9 @@ def test_the_check_fails_when_one_reader_takes_the_tip_of_dev(
 ) -> None:
     monkeypatch.setattr(reader, "graded_head", tip)
     assert lab_graded_commit.judged() is False
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+def test_the_check_fails_when_the_report_takes_a_newer_run_that_graded_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(lab_graded_commit.RESERVED, "conclusion", "success")
+    assert lab_graded_commit.judged() is False

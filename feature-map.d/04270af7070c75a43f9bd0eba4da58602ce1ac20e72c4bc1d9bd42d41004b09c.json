@@ -13,6 +13,7 @@
     "tests/ci_lab/test_gate_head.py::test_the_shadow_recorder_sees_the_checks_of_a_gate_run_on_the_commit_it_graded",
     "tests/ci_lab/test_gate_head.py::test_the_checks_of_a_gate_run_github_does_not_answer_for_ask_once_a_pass_and_are_read_again",
     "tests/ci_lab/test_lab_graded_commit_check.py::test_the_registered_check_passes_on_the_installed_lab",
-    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_one_reader_takes_the_tip_of_dev"
+    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_one_reader_takes_the_tip_of_dev",
+    "tests/ci_lab/test_lab_graded_commit_check.py::test_the_check_fails_when_the_report_takes_a_newer_run_that_graded_nothing"
   ]
 }
