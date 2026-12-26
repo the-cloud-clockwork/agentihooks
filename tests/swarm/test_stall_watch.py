@@ -1,4 +1,5 @@
 import copy
+import http.client
 import json
 from collections.abc import Callable
 from dataclasses import replace
@@ -1271,13 +1272,38 @@ def test_one_refusal_ends_the_sends_of_a_pass(capsys: pytest.CaptureFixture[str]
     swarm.refusal = REFUSED
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
-    assert len(swarm.tick(START + 30 * MINUTE)) == 2
+    raised = sorted(line.partition("; ")[2] for line in swarm.tick(START + 30 * MINUTE))
+    assert raised == [REFUSED, "sent on the next pass, since another alert of this pass was refused"]
     assert len(swarm.posted) == 1 and len(swarm.ledger.priorities) == 2
     swarm.refusal = ""
     assert swarm.tick(START + 31 * MINUTE) == []
     assert len(swarm.posted) == 3 and len(swarm.ledger.priorities) == 2
     lines = sorted(capsys.readouterr().out.splitlines())
     assert lines == [f"sw: stall alert on task {tid} accepted" for tid in ("t1", "t2")]
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_a_pass_that_dies_after_an_accepted_alert_never_sends_it_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    swarm = _refused_escalation()
+    swarm.refusal = ""
+
+    def dies(*_: object) -> None:
+        raise RuntimeError("the pass ended")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(stall_watch.timing, "emit", dies)
+        with pytest.raises(RuntimeError):
+            swarm.tick(START + 31 * MINUTE)
+    assert len(swarm.posted) == 2
+    assert swarm.tick(START + 32 * MINUTE) == [] and len(swarm.posted) == 2
+
+
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_an_answer_that_is_not_http_counts_as_a_refusal() -> None:
+    def garbled(*_: object, **__: object) -> None:
+        raise http.client.BadStatusLine("garbled")
+
+    assert stall_watch.ntfy("https://ntfy.example/t", "Stall", "body", {}, garbled) == "ntfy failed: garbled"
 
 
 @pytest.mark.feature("stall-alert-logged-and-retried")

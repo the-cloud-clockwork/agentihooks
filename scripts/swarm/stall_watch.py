@@ -7,6 +7,7 @@ one still open two more limits later reaches the operator's Priorities and ntfy.
 
 import base64
 import functools
+import http.client
 import json
 import os
 import sys
@@ -31,6 +32,7 @@ ANTON_ALERTS = "https://ntfy.homeofanton.com/anton-alerts"
 TITLE, AUTHORIZATION, TIMEOUT_S = "Title", "Authorization", 10
 QUEUED, SEEN, ALERTS, ALERTED_KEY = "stall-queued", "stall-seen", "stall-alerts", "stall-alerted"
 ANSWERED, UNSENT = "stall-answered", "unsent"
+NOT_TRIED = "sent on the next pass, since another alert of this pass was refused"
 LANES = ("eng", "ci", "review")
 FINISHED, STOPPED, DONE, UNCLAIMED = "finished", "stopped", "done", "unclaimed"
 ENV = {
@@ -85,7 +87,7 @@ def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
     try:
         with opener(request, timeout=TIMEOUT_S):
             return ""
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         return f"ntfy failed: {exc}"
 
 
@@ -389,11 +391,15 @@ def _lasting(watch: Watch, task: dict[str, Any], case: str, marks: dict[str, Any
     return pull.state == "OPEN" and _stall(watch, task, pull, marks, {}, _owner_record(watch, task))[0] == case
 
 
-def _send(watch: Watch, tid: str, text: str) -> str:
-    """Post one alert to the operator: an accepted one is printed at once, so a pass that ends early keeps its line."""
-    env = os.environ if watch.environ is None else watch.environ
+def _send(watch: Watch, tid: str, row: dict[str, Any], text: str) -> str:
+    """Post one alert to the operator. Its row is saved as sent before the post and as unsent once refused, so a pass
+    that dies after an accepted post never sends it twice; the accepted line is printed at once for the same reason."""
+    key, env = _key(watch, ALERTS), os.environ if watch.environ is None else watch.environ
+    watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: False}))
     refused = str(watch.post(env.get(NTFY) or ANTON_ALERTS, f"Swarm {watch.slug} stall", text, env))
-    if not refused:
+    if refused:
+        watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: True}))
+    else:
         timing.emit(sys.stdout, f"{watch.slug}: stall alert on task {tid} accepted")
     return refused
 
@@ -424,13 +430,14 @@ def _escalate(watch: Watch, rows: dict[str, Any], marks: dict[str, Any]) -> list
         if not again:
             watch.ledger.priority(watch.slug, f"tasks/{tid}", text)
             row["escalated"] = watch.now_ms
-        refused = refused or _send(watch, tid, text)
-        row[UNSENT] = bool(refused)
-        watch.store.redis.hset(key, tid, json.dumps(row))
+        if refused:
+            why = NOT_TRIED
+            watch.store.redis.hset(key, tid, json.dumps({**row, UNSENT: True}))
+        else:
+            why = refused = _send(watch, tid, row, text)
         if not again:
-            why = f"; {refused}" if refused else ""
-            actions.append(f"stall on task {tid} unanswered, raised to the operator{why}")
-        elif refused:
+            actions.append(f"stall on task {tid} unanswered, raised to the operator" + (f"; {why}" if why else ""))
+        elif why:
             actions.append(f"stall alert on task {tid} refused again, sent once more on the next pass")
     return actions
 
