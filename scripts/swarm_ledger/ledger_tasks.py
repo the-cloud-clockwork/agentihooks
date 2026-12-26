@@ -663,11 +663,11 @@ def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
 
 
 def rank_refusal(by: str, field: str = "rank") -> str:
+    if field == "swarm_lane":
+        return ledger_swarm_lane.refusal(by, "task")
     lane_of = ports.swarm().naming.lane_of
 
     lane = lane_of(by)
-    if field == "swarm_lane":
-        return ledger_swarm_lane.refusal(by, "task")
     if field == "rank":
         return "" if by in RANK_AUTHORS or lane in RANK_LANES else f"{by} cannot set a task rank: {PROPOSE}"
     if lane in WORKER_LANES:
@@ -908,7 +908,7 @@ def _apply_update(
     if "state" in changed:
         task["done"] = changed["state"] == "done"
     _record_timing(task, changed, op, ctx)
-    for key in changed:
+    for key in [key for key in changed if key != "swarm_lane"]:
         ctx.stamp(f"{op['item']}/{key}", op["by"])
     if "swarm_lane" in changed:
         ledger_swarm_lane.note(op["item"], changed["swarm_lane"], op["by"], ctx)
