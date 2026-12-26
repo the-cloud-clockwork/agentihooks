@@ -170,34 +170,40 @@ def page(tmp_path: Path) -> Iterator[Callable[..., Page]]:
         server.server_close()
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_the_page_of_the_account_is_authorized_with_one_click(environ, page):
     shown = page(AUTHORIZE.format(EMAIL))
     assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
     assert len(shown.clicks) == 1
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_the_account_name_is_compared_and_not_its_spelling(environ, page):
     shown = page(AUTHORIZE.format("Holder@Example.com"))
     environ["STAND_IN"] = "clicks anyway"
     assert browser.authorize(shown.link, EMAIL, environ) == "success"
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_captcha_in_place_of_the_page_is_left_alone(environ, page):
     shown = page(CAPTCHA)
     assert browser.authorize(shown.link, ACCOUNT, environ) == "captcha"
     assert shown.clicks == []
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_captcha_after_the_click_is_no_success(environ, page):
     assert browser.authorize(page(AUTHORIZE.format(EMAIL), CAPTCHA).link, ACCOUNT, environ) == "captcha"
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_sign_in_page_is_signed_out(environ, page):
     shown = page(SIGN_IN)
     assert browser.authorize(shown.link, ACCOUNT, environ) == "signed_out"
     assert shown.clicks == []
 
 
+@pytest.mark.feature("master-login-browser-click")
 @pytest.mark.parametrize("other", ["other@example.com", "not-an-account!"])
 def test_the_page_of_another_account_is_not_clicked(environ, page, other):
     shown = page(AUTHORIZE.format(other))
@@ -205,18 +211,21 @@ def test_the_page_of_another_account_is_not_clicked(environ, page, other):
     assert shown.clicks == []
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_page_that_names_no_account_is_the_wrong_account(environ, page):
     shown = page("<button>Authorize</button>")
     assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
     assert shown.clicks == []
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_code_refuses_another_account_that_the_session_clicked(environ, page):
     environ["STAND_IN"] = "clicks anyway"
     shown = page(AUTHORIZE.format("other@example.com"))
     assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
 
 
+@pytest.mark.feature("master-login-browser-click")
 @pytest.mark.parametrize("mode", ["claims a click", "click fails"])
 def test_without_a_click_that_worked_there_is_no_success(environ, page, mode):
     environ["STAND_IN"] = mode
@@ -225,10 +234,12 @@ def test_without_a_click_that_worked_there_is_no_success(environ, page, mode):
     assert shown.clicks == []
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_browser_that_opens_no_page_is_not_reachable(environ):
     assert browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ) == "browser_not_reachable"
 
 
+@pytest.mark.feature("master-login-browser-click")
 @pytest.mark.parametrize("account", ["unknown@example.com", "lost@example.com"])
 def test_an_account_with_no_browser_here_starts_no_session(environ, page, account):
     shown = page(AUTHORIZE.format(account))
@@ -236,6 +247,7 @@ def test_an_account_with_no_browser_here_starts_no_session(environ, page, accoun
     assert not shown.log.exists()
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_browser_whose_token_is_unset_starts_no_session(environ, page):
     shown = page(AUTHORIZE.format(EMAIL))
     del environ[TOKEN]
@@ -243,6 +255,7 @@ def test_a_browser_whose_token_is_unset_starts_no_session(environ, page):
     assert not shown.log.exists()
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_the_time_limit_ends_the_session_and_all_it_started(environ, page):
     shown = page(AUTHORIZE.format(EMAIL), hangs=True)
     assert browser.authorize(shown.link, ACCOUNT, environ, timeout=3) == "timeout"
@@ -260,6 +273,7 @@ def _gone(pid: int) -> bool:
     return False
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_the_session_holds_one_browser_and_only_its_tools(environ, page):
     shown = page(AUTHORIZE.format(EMAIL))
     browser.authorize(shown.link, ACCOUNT, environ)
@@ -272,6 +286,7 @@ def test_the_session_holds_one_browser_and_only_its_tools(environ, page):
     assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("navigate", "snapshot", "find", "click", "tabs")]
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_no_value_of_the_login_stands_in_an_argument_or_stays_on_disk(environ, page):
     shown = page(AUTHORIZE.format(EMAIL))
     browser.authorize(shown.link, ACCOUNT, environ)
@@ -285,6 +300,7 @@ def test_no_value_of_the_login_stands_in_an_argument_or_stays_on_disk(environ, p
     assert not Path(session["folder"]).exists()
 
 
+@pytest.mark.feature("master-login-browser-click")
 def test_a_windows_browser_gets_a_folder_it_can_write_to(environ, page, tmp_path):
     bundle = tmp_path / "bundle" / "profiles" / "one" / ".claude" / ".mcp.json"
     bundle.write_text(json.dumps({"mcpServers": {SERVER: {"command": "cmd.exe", "args": ["/c", "npx"]}}}))
@@ -298,6 +314,7 @@ def test_a_windows_browser_gets_a_folder_it_can_write_to(environ, page, tmp_path
     assert server["args"][-1].endswith("/.")
 
 
+@pytest.mark.feature("master-login-browser-click")
 @pytest.mark.parametrize(("shown_as", "code"), [(EMAIL, 0), ("other@example.com", 1)])
 def test_the_command_prints_the_outcome_and_nothing_of_the_link(environ, page, monkeypatch, capfd, shown_as, code):
     shown = page(AUTHORIZE.format(shown_as))
