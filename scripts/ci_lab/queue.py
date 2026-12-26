@@ -2,7 +2,8 @@
 
 import json
 import time
-from collections.abc import Callable, Container, Iterator, Mapping, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from itertools import batched
@@ -28,6 +29,7 @@ __all__ = [
     "RETENTION_MS",
     "UNRANKED",
     "Job",
+    "Places",
     "Queue",
     "Requirement",
 ]
@@ -37,6 +39,7 @@ UNRANKED = RANKS
 PAGE = 64
 BATCH = 500
 STEP = 400
+CHECKED = 200
 RETENTION_MS = 6 * 60 * 60 * 1000
 TAKEN_S = 60.0
 
@@ -81,6 +84,14 @@ class Job:
         """Return the lines that name this job's reap and, when its worker recorded one, its crash reason."""
         crash = [f"crash of {self.id}: {json.dumps(self.crash)}"] if self.crash else []
         return [f"reaped {self.id} {state}", *crash]
+
+
+@dataclass(frozen=True)
+class Places:
+    """The jobs that were pending at one read, and those among the ones looked at then that have no record."""
+
+    pending: frozenset[str]
+    gone: frozenset[str]
 
 
 PULL_REQUEST = 1
@@ -157,6 +168,7 @@ class Queue:
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
+        self._checked = ""
         self._enqueue = Change(client, queue_steps.enqueue, self.turn)
         self._drop = Change(client, queue_steps.drop, self.turn)
         self._retire = Change(client, queue_steps.retire, self.turn)
@@ -362,15 +374,28 @@ class Queue:
             pipe.hget(_job(job), "state")
         return pipe.execute()
 
-    def stand(self, waiting: Sequence[str], started: Sequence[str], pending: Container[str]) -> bool:
-        """Whether every waiting job is still pending and every started one pending or leased, told from the pending
-        jobs its caller read before and the leased ones read now. A job's place in either changes in the same step as
-        its state, so a job in neither finished, was lost or is gone, or moved since pending was read."""
+    def places(self) -> Places:
+        """Return where the pending jobs stand now. A record lost while its job stays pending or leased changes neither,
+        so each call also reads the state of the next CHECKED of those jobs by name, all of them when there are no
+        more, and names the ones with no record."""
+        pending = frozenset(self.pending())
+        names = sorted(pending.union(self.leased()))
+        looked = names[bisect_right(names, self._checked) :][:CHECKED] or names[:CHECKED]
+        self._checked = looked[-1] if looked else ""
+        states = self.states(looked) if looked else []
+        return Places(pending, frozenset(job for job, state in zip(looked, states) if state is None))
+
+    def stand(self, waiting: Sequence[str], started: Sequence[str], places: Places) -> bool:
+        """Whether every waiting job is still pending and every started one pending or leased, told from the places its
+        caller read before and the jobs leased now. A job's place changes in the same step as its state, so a job in
+        neither finished, was lost or is gone, or moved since the places were read."""
         if not waiting and not started:
             return True
+        if not places.gone.isdisjoint((*waiting, *started)):
+            return False
         leased = set(self.leased())
-        return all(job in pending and job not in leased for job in waiting) and all(
-            job in leased or job in pending for job in started
+        return all(job in places.pending and job not in leased for job in waiting) and all(
+            job in leased or job in places.pending for job in started
         )
 
     def held(self, jobs: Mapping[str, str]) -> dict[str, str]:

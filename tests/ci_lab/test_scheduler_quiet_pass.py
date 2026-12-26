@@ -134,7 +134,7 @@ def test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it(
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
-def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_many_grades_wait(
+def test_a_quiet_pass_reads_a_bounded_number_of_job_records_and_the_waiting_order_once_however_many_grades_wait(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     heads = (HEAD_A, HEAD_B, HEAD_C, HEAD_D)
@@ -145,6 +145,7 @@ def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_man
     run.tick(1100)
     assert len(run.lease(ttl_ms=DAY_MS)) == 1
     run.tick(1200)
+    monkeypatch.setattr(queue, "CHECKED", 3)
     asked: list[tuple[str, str]] = []
 
     def note(*args: Any) -> None:
@@ -154,7 +155,7 @@ def test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_man
     monkeypatch.setattr(run.lab.client.server, "on_command", note)
     assert run.tick(1300) == []
     assert _started(run, *heads) == 1
-    assert [(name, key) for name, key in asked if key.startswith(f"{queue.PREFIX}job:")] == []
+    assert [name for name, key in asked if key.startswith(f"{queue.PREFIX}job:")] == ["HGET"] * 3
     assert [name for name, key in asked if key == f"{queue.PREFIX}pending"] == ["ZRANGE"]
 
 

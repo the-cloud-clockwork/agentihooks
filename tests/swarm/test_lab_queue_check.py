@@ -1,7 +1,7 @@
 """The registered checks of the kept lab queue and of the load figures made from it fail once the lab reads the whole
 queue again or trusts a lost connection."""
 
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from unittest.mock import patch
 
 import pytest
@@ -113,7 +113,7 @@ def test_the_listing_check_fails_once_each_head_lists_for_itself_or_a_later_step
             assert not check()
 
 
-def _every_state(jobs: queue.Queue, waiting: Sequence[str], started: Sequence[str], pending: Container[str]) -> bool:
+def _every_state(jobs: queue.Queue, waiting: Sequence[str], started: Sequence[str], places: queue.Places) -> bool:
     states = jobs.states([*waiting, *started])
     return set(states[: len(waiting)]) <= {"pending"} and set(states[len(waiting) :]) <= {"pending", "leased"}
 

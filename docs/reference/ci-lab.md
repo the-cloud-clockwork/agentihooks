@@ -2703,7 +2703,9 @@ pass that a store error ends prints this line too, before the line of the error.
 once, under `order`, after it admitted units, and each grade with open units reads the leased jobs. A
 waiting unit stands where the grade left it while it is pending, a started one while it is pending or leased. One in
 neither finished, was lost or is gone, so its grade is read and advanced. A unit leased and finished between the two
-reads moves its grade in the next pass. No unit's record is read for a grade that stays as it is.
+reads moves its grade in the next pass. A record lost while its unit
+still waits or runs changes neither read, so `order` also reads the state of the next `queue.CHECKED` (200) of those
+units each pass (`Queue.places`) and moves the grade of one that has none.
 
 Each grade the pass stores prints one line on stderr (`scripts.ci_lab.keep_times`): `keep of 'RUN' took 1.20 s, 0.31 s
 on the processor: document 0.10 s, read 0.80 s (5 calls, 0.75 s waited), fields 0.05 s, write 0.25 s (6 calls, 0.20 s
