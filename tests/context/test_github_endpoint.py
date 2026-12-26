@@ -6,10 +6,9 @@ from unittest.mock import patch
 import pytest
 
 from hooks.context import github_endpoint
-from hooks.context.github_endpoint import hides_change, unread, views
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("github-rule-hidden-forms")]
+pytestmark = pytest.mark.unit
 
 API = "api.github.com"
 
@@ -54,9 +53,10 @@ API = "api.github.com"
         "graph$X",
     ],
 )
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_a_change_at_an_address_that_may_name_a_rule_is_seen(path: str) -> None:
-    assert hides_change(unread(f"https://{API}/{path}"), {"DELETE"})
-    assert not hides_change(unread(f"https://{API}/{path}"), set())
+    assert github_endpoint.hides_change(unread(f"https://{API}/{path}"), {"DELETE"})
+    assert not github_endpoint.hides_change(unread(f"https://{API}/{path}"), set())
 
 
 @pytest.mark.parametrize(
@@ -92,14 +92,16 @@ def test_a_change_at_an_address_that_may_name_a_rule_is_seen(path: str) -> None:
         "",
     ],
 )
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_a_change_at_an_address_whose_resource_is_plain_or_readable_is_no_hidden_one(path: str) -> None:
-    assert not hides_change(unread(f"https://{API}/{path}"), {"POST"})
+    assert not github_endpoint.hides_change(unread(f"https://{API}/{path}"), {"POST"})
 
 
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_an_edit_of_the_settings_of_a_repository_held_in_a_variable_is_no_hidden_change() -> None:
-    assert not hides_change(unread(f"{API}/repos/$R"), {"PATCH"})
-    assert hides_change(unread(f"{API}/repos/$R"), {"PATCH", "DELETE"})
-    assert hides_change(unread(f"{API}/$EP"), {"PATCH"})
+    assert not github_endpoint.hides_change(unread(f"{API}/repos/$R"), {"PATCH"})
+    assert github_endpoint.hides_change(unread(f"{API}/repos/$R"), {"PATCH", "DELETE"})
+    assert github_endpoint.hides_change(unread(f"{API}/$EP"), {"PATCH"})
 
 
 @pytest.mark.parametrize(
@@ -117,27 +119,31 @@ def test_an_edit_of_the_settings_of_a_repository_held_in_a_variable_is_no_hidden
         ("Authorization: Bearer $T", False),
     ],
 )
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_an_address_counts_for_the_github_host_or_a_github_path_behind_a_host_in_a_variable(
     address: str, hidden: bool
 ) -> None:
-    assert hides_change(unread(address), {"DELETE"}) is hidden
+    assert github_endpoint.hides_change(unread(address), {"DELETE"}) is hidden
 
 
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_a_substitution_is_folded_from_the_inside_out_and_the_command_stays_first() -> None:
     command = 'gh api "$(echo "$(cat word)")" -X $((1+2))'
-    folded = views(command)
+    folded = github_endpoint.views(command)
     assert folded[0] == command
     assert folded[-1] == f'gh api "{github_endpoint.UNREAD}" -X {github_endpoint.UNREAD}'
-    assert views("ls -l") == ["ls -l"]
+    assert github_endpoint.views("ls -l") == ["ls -l"]
 
 
 @pytest.mark.wall_clock
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_a_deep_nest_of_substitutions_is_folded_ten_times_at_most() -> None:
     start = time.perf_counter()
-    assert len(views("$(" * 5000 + ")" * 5000)) == 11
+    assert len(github_endpoint.views("$(" * 5000 + ")" * 5000)) == 11
     assert time.perf_counter() - start < 1
 
 
+@pytest.mark.feature("github-rule-hidden-forms")
 def test_the_fresh_session_check_fails_once_a_hidden_form_passes_or_a_read_is_refused() -> None:
     check = fresh_proof.CHECKS["github-rule-hidden-forms"]
     assert check()
