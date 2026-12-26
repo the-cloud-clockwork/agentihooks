@@ -7,6 +7,7 @@ import math
 import sys
 import time
 import uuid
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -48,7 +49,10 @@ def _times(objects: Objects, path: str) -> CutTimes:
         raise ValueError("audit source is not auditable: it names no test times it was cut with")
     if not objects.exists(path):
         raise ValueError(f"audit source is not auditable: its test times {path} are gone")
-    return copied(objects, path)
+    try:
+        return copied(objects, path)
+    except (EOFError, OSError, ValueError, zlib.error) as error:
+        raise ValueError(f"audit source is not auditable: its test times {path} cannot be read") from error
 
 
 def build(options: Options, environ: Mapping[str, str]) -> Runtime:
