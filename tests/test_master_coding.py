@@ -712,6 +712,87 @@ def test_the_curl_and_repository_deletion_refusal_binds_the_master_alone(
     judged(f"curl -X DELETE {GITHUB}/repos/o/r")
 
 
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f'eval "curl -X DELETE {GITHUB}/repos/o/r/rulesets/7"',
+        "eval 'gh repo delete o/r --yes'",
+        'eval "gh api -X DELETE repos/o/r"',
+        "eval 'gh api -X PUT repos/o/r/branches/feat/x/protection'",
+        'eval "gh api graphql -F query=@change.graphql"',
+        f"C='curl -X DELETE {GITHUB}/repos/o/r'; eval \"$C\"",
+        "C='gh repo delete o/r --yes'; bash -c \"$C\"",
+        f'curl -X DELETE {GITHUB}/repos/o/r/rule"sets"/7',
+        f"X=rule; curl -X DELETE {GITHUB}/repos/o/r/${{X}}sets/7",
+        'gh api graph"ql" -F query=@change.graphql',
+        "A=graph; gh api ${A}ql -F query=@change.graphql",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_change_inside_eval_or_a_split_endpoint(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh api -X DELETE "repos/o/r/$AH_UNSET/12"',
+        'gh api -X PUT "repos/o/r/rule$AH_UNSET/12" --input body.json',
+        'gh api -X DELETE "$AH_UNSET"',
+        'gh api "graph$AH_UNSET" --input body.json',
+        "gh api -X DELETE repos/o/r/$(cat word)/12",
+        "gh api repos/o/r/$(cat word)/12 -X DELETE",
+        'X=$(gh api -X DELETE "repos/o/r/$(cat word)/12" --jq .)',
+        "gh api -X DELETE repos/o/r/`cat word`/12",
+        "gh api -X DELETE repos/o/r/{rulesets,hooks}/12",
+        'eval "gh api -X DELETE repos/o/r/$AH_UNSET/12"',
+        "for W in rulesets; do gh api -X DELETE repos/o/r/$W/12; done",
+        f'curl -X DELETE "{GITHUB}/repos/o/r/$AH_UNSET/$AH_UNSET"',
+        f'curl -X DELETE "{GITHUB}$AH_UNSET"',
+        f'U="{GITHUB}/repos/o/r/$AH_UNSET/12"; curl -X DELETE "$U"',
+        "gh api -X DELETE \"repos/o/r/$AH_UNSET/12\" # it's unbalanced",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and_says_so(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.UNREAD_REFUSAL
+    assert "cannot be read" in master_coding.UNREAD_REFUSAL
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'gh api "repos/o/r/$AH_UNSET/12"',
+        'gh api "$AH_UNSET" --jq .id',
+        f'curl "{GITHUB}/repos/o/r/$AH_UNSET/12"',
+        'gh api -X PATCH "repos/$AH_UNSET/issues/$AH_UNSET" -f state=closed',
+        'gh api "repos/$AH_UNSET/issues/$AH_UNSET/comments" -f body="$AH_UNSET"',
+        "R=$(gh repo view --json nameWithOwner --jq .nameWithOwner); gh api -X PUT repos/$R/pulls/$AH_UNSET/merge",
+        'gh api -X POST -H "Accept: $AH_UNSET" repos/o/r/issues -f title="$AH_UNSET"',
+        "curl -X POST \"$AH_UNSET\" -d '{}'",
+        'curl -X DELETE "$AH_UNSET/items/$AH_UNSET"',
+        'eval "$(ssh-agent -s)"',
+        'eval "$AH_UNSET"',
+        'eval "echo hi"',
+        'eval "gh api repos/o/r/issues -f title=x"',
+        "eval \"gh api graphql -f query='mutation { addComment(input: {body: \\\"no updateRepositoryRuleset\\\"}) { id } }'\"",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_ordinary_eval_and_writes_with_a_plain_resource(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
 @pytest.mark.feature("panic-master-keeps-every-tool")
 def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(master, monkeypatch):
     from scripts.swarm import blockers
