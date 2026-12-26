@@ -49,6 +49,12 @@ def test_a_time_given_to_a_decorator(at: float) -> None:
     assert held(at) == at
 
 
+# ruleid: test-clock-read-at-load
+@pytest.mark.parametrize(argnames="at", argvalues=[time.time()])
+def test_a_time_given_to_a_decorator_by_keyword(at: float) -> None:
+    assert held(at) == at
+
+
 # ok: test-clock-read-at-load
 @pytest.mark.parametrize("clock", [lambda: time.time(), time.monotonic])
 def test_a_time_read_inside_its_own_function(clock: Callable[[], float]) -> None:

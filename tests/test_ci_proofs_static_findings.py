@@ -172,9 +172,10 @@ def _own_rules(
     )
     (tmp_path / "bin/semgrep").chmod(0o755)
     (tmp_path / "tests-report").write_text(tests_report)
-    for folder in ("grader/.semgrep-incidents", "tests"):
+    for folder in ("grader/.semgrep-incidents", ".semgrep-incidents", "tests"):
         (tmp_path / folder).mkdir()
-    (tmp_path / "grader" / CLOCK_RULE).touch()
+    for rule in (tmp_path / "grader" / CLOCK_RULE, tmp_path / CLOCK_RULE):
+        rule.touch()
     for name in ("tests/test_kept.py", "tests/test_gone.py"):
         (tmp_path / name).write_text("base\n")
 
@@ -224,7 +225,7 @@ def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: P
     words = call.split()
     assert words[-1] == "tests/test_new.py"
     assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
-    assert f"--config {tmp_path}/grader/{CLOCK_RULE}" in call
+    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --baseline-commit" in call
     assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
 
 
