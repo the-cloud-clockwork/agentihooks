@@ -1,0 +1,11 @@
+{
+  "id": "install-keeps-linked-brain",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3082",
+  "behaviour": "A fresh session check, install-keeps-linked-brain, reads the uv commands of a reinstall and an upgrade from the loaded installer. It passes when both name the checkout of a linked profile that offers a context connector and when both are the plain commands with no linked profile. No command is run.",
+  "seam": "fresh_proof.CHECKS over the uv command of scripts.install._install_cli_tool and scripts.updater.upgrade_command",
+  "tests": [
+    "tests/test_install_linked_brain_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/test_install_linked_brain_check.py::test_the_check_fails_once_an_install_names_another_set_of_packages"
+  ]
+}
