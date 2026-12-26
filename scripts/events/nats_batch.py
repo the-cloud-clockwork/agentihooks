@@ -218,11 +218,15 @@ async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after:
 
 
 def _followed(cluster: dict[str, Any]) -> bool:
-    """Whether most servers of the stream, its leader among them, are in touch with the leader that answers.
+    """Whether the stream's leader itself answers, in touch with most servers of the stream, itself among them.
 
     One that was frozen goes on naming itself until it hears of the leader the others elected meanwhile. They elect one
-    after 4 seconds without a word from the old one at the earliest, and answer a leader about each second."""
-    others: list[dict[str, Any]] = cluster.get("replicas") or []
+    after 4 seconds without a word from the old one at the earliest, and answer a leader about each second. A server
+    that hears of a new leader while it answers names that one beside what it holds itself, and lists it among the
+    others, where a leader never lists itself."""
+    leader, others = cluster.get("leader"), cast(list[dict[str, Any]], cluster.get("replicas") or [])
+    if not leader or any(one.get("name") == leader for one in others):
+        return False
     return 2 * sum(one.get("active", 0) < FOLLOWED_NS for one in others) >= len(others)
 
 
@@ -230,15 +234,15 @@ async def _led(js: JetStreamContext, stream: str, body: bytes = b"") -> dict[str
     """What the stream's leader answers when it is asked about the stream.
 
     While a stream has no leader, any of its servers answers with what it holds itself and names none. Such an answer
-    is not believed, nor is one of a leader most servers do not follow: it is asked again until a leader they follow
-    is named, about TIMEOUT_S long."""
+    is not believed, nor is one of a former leader: it is asked again until a leader most servers follow answers, about
+    TIMEOUT_S long."""
     asked = f"{js._prefix}.STREAM.INFO.{stream}"  # pyright: ignore[reportPrivateUsage]
     for _ in range(int(TIMEOUT_S / ELECTION_S)):
         reply = await js._nc.request(asked, body, timeout=TIMEOUT_S)  # pyright: ignore[reportPrivateUsage]
         info: dict[str, Any] = json.loads(reply.data)
         if "error" in info:
             raise APIError.from_error(info["error"])
-        if info["cluster"].get("leader") and _followed(info["cluster"]):
+        if _followed(info["cluster"]):
             return info
         await asyncio.sleep(ELECTION_S)
     raise BusTimeout

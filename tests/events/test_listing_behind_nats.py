@@ -182,8 +182,9 @@ class _Proof:
                 if ".STREAM.INFO." in subject:
                     info = json.loads(reply.data)
                     cluster, held = info.get("cluster") or {}, (info.get("state") or {}).get("last_seq")
-                    heard = [round(one.get("active", 0) / 1e9, 1) for one in cluster.get("replicas") or []]
-                    self.answered.append(f"{cluster.get('leader')} says it leads at {held}, heard others {heard} s ago")
+                    others = cluster.get("replicas") or []
+                    heard = {one["name"]: round(one.get("active", 0) / 1e9, 1) for one in others}
+                    self.answered.append(f"one at {held} names {cluster.get('leader')}, seconds since others {heard}")
                 return reply
 
             return noted
@@ -331,6 +332,14 @@ def test_a_leader_most_servers_did_not_answer_for_three_seconds_is_asked_again(
     assert asyncio.run(nats_batch.newest(js, "S")) == (2, "new")
     with pytest.raises(BusTimeout):
         asyncio.run(nats_batch.newest(_described(monkeypatch, _cluster("old", *silent)), "S"))
+
+
+@pytest.mark.feature("record-listing-whole-or-refused")
+def test_a_server_that_names_another_as_the_leader_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It lost the lead while it answered: it gives what it held itself and lists the leader among the others."""
+    lost = {"leader": "new", "replicas": [{"name": "new", "active": 0}, {"name": "third", "active": 0}]}
+    js = _described(monkeypatch, lost, _cluster("new", 0, 0))
+    assert asyncio.run(nats_batch.newest(js, "S")) == (2, "new")
 
 
 @pytest.mark.feature("record-listing-whole-or-refused")

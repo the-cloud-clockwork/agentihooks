@@ -3217,12 +3217,13 @@
       "id": "record-listing-whole-or-refused",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-store-listing-short-after-writes",
-      "behaviour": "A listing of records right after thousands of writes names every one of them or fails, also when the server that answers is behind the stream's leader or led the stream before it froze. It never answers with a part of the records as if they were all.",
+      "behaviour": "A listing of records right after thousands of writes names every one of them or fails, also when the server that answers is behind the stream's leader, led the stream before it froze or loses the lead while it answers. It never answers with a part of the records as if they were all.",
       "seam": "Records.names, under, notes, written and stored through nats_batch, on three real servers",
       "tests": [
         "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_behind",
         "tests/events/test_listing_behind_nats.py::test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over",
         "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_did_not_answer_for_three_seconds_is_asked_again",
+        "tests/events/test_listing_behind_nats.py::test_a_server_that_names_another_as_the_leader_is_asked_again",
         "tests/events/test_listing_behind_nats.py::test_a_leader_most_servers_follow_is_believed_at_once",
         "tests/events/test_listing_behind_nats.py::test_a_page_from_a_server_behind_the_leader_goes_on_to_what_the_leader_held"
       ]
