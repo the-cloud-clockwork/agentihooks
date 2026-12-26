@@ -1,6 +1,7 @@
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -45,7 +46,7 @@ class Herdr:
 
 
 @pytest.fixture
-def item(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
+def item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
     monkeypatch.setattr(login_screens.socket, "gethostname", lambda: "hive-j5ba")
     inbox = Mock()
@@ -151,10 +152,10 @@ def test_only_claude_masters_and_slaves_live_on_this_machine_are_read(monkeypatc
     store.agents.return_value = [MASTER, slave, *others]
     monkeypatch.setattr(login_screens, "RedisStore", lambda redis: store)
     herdr = Herdr({}, live={MASTER.name, slave.name, "engineer@rig-4", "master@rig-5"})
-    assert login_screens.sessions(object(), herdr) == [("rig", MASTER), ("rig", slave)]
+    assert login_screens.sessions(Mock(), herdr) == [("rig", MASTER), ("rig", slave)]
     store.agents.return_value = others[:2]
-    herdr.live_names = Mock(side_effect=AssertionError("no master or slave to look for"))
-    assert login_screens.sessions(object(), herdr) == []
+    monkeypatch.setattr(herdr, "live_names", Mock(side_effect=AssertionError("no master or slave to look for")))
+    assert login_screens.sessions(Mock(), herdr) == []
 
 
 @pytest.mark.feature("login-expired-screen-healed")
@@ -165,7 +166,7 @@ def test_a_fault_of_the_step_is_named_and_never_ends_the_beat(
         raise ValueError("no store")
 
     monkeypatch.setattr(login_screens, "sessions", broken)
-    login_screens.beat(object(), Herdr({}), NOW)
+    login_screens.beat(Mock(), Herdr({}), NOW)
     assert "hive login screens failed (ValueError: no store)" in capsys.readouterr().err
 
 
@@ -173,7 +174,11 @@ def test_a_fault_of_the_step_is_named_and_never_ends_the_beat(
 def test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(master_login_recovery.openbao_kv, "from_env", lambda environ: object())
     started: list[object] = []
-    thread = Mock(side_effect=lambda **kwargs: started.append(kwargs["target"]) or Mock())
+
+    def thread(*, target: Callable[..., object], args: tuple[object, ...], daemon: bool) -> Mock:
+        started.append(target)
+        return Mock()
+
     monkeypatch.setattr(master_login_recovery, "threading", SimpleNamespace(Thread=thread))
     assert master_login_recovery.start({}, None, 100.0, now=110.0) == (None, 100.0)
     master_login_recovery.due.set()

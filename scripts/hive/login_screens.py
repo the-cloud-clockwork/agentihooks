@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING, Any, cast
 from hooks import config as hooks_config
 from scripts import aicode_tokens
 from scripts import master_claude_login as login
+from scripts.herdr_host import agent_name
 from scripts.hive import master_login_recovery
 from scripts.routing import login_expiry
 from scripts.swarm import pane
-from scripts.swarm.runtime import pane_target
 from scripts.swarm.store import MASTER, SLAVE, RedisStore
 
 if TYPE_CHECKING:
@@ -83,7 +83,7 @@ def step(hosted: Iterable[tuple[str, "AgentRecord"]], herdr: Any, now: float, te
     showing: Episodes = {}
     for slug, agent in hosted:
         try:
-            tail = herdr.pane_tail(pane_target(agent), TAIL_LINES)
+            tail = herdr.pane_tail(agent.pane_id or agent_name(agent.name), TAIL_LINES)
         except Exception:
             showing |= {name: found for name, found in before.items() if name == agent.name}
             continue
