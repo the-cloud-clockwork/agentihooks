@@ -1,0 +1,67 @@
+"""A master whose launcher died: its pane closed, its process and so its live name ran on, and no check for an empty
+seat saw it. Only what herdr answers counts: a server that is down, slow or another one tells nothing about a pane."""
+
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from hooks.proc import Process
+from scripts import herdr_host
+from scripts.gates import quiet
+from scripts.swarm import elapsed, live_binding, operator_grace, runtime, tick_master
+from scripts.swarm.health import activity
+from scripts.swarm.store import AgentRecord, RedisStore
+
+SINCE = "pane-gone-since"
+STARTER = "master without a pane"
+ENDED = "ended {name}: its process ran on after its pane was gone"
+
+
+def orphan(agent: AgentRecord) -> Process | None:
+    """The process of ``agent`` on this host once herdr says the pane it was started in is gone and no other pane holds
+    its name, else None. An agent recorded with no pane is never one."""
+    if not agent.pane_id or live_binding.managed(agent):
+        return None
+    found: Process | None = runtime._pane_process(agent)  # pyright: ignore[reportPrivateUsage]
+    if found is None or not herdr_host.gone(agent.pane_id, dict(os.environ)):
+        return None
+    return None if _shown(agent.name) else found
+
+
+def _shown(name: str) -> bool:
+    """Whether herdr shows ``name`` in any pane, or does not answer."""
+    try:
+        runtime.herdr_call(["agent", "get", herdr_host.agent_name(name)])
+    except herdr_host.HerdrError as exc:
+        return "not found" not in str(exc)
+    except subprocess.TimeoutExpired:
+        return True
+    return True
+
+
+def holds(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
+    """Whether a tool call, a declared wait or the operator keeps the live master ``agent`` from being ended."""
+    return (
+        bool(activity.open_calls(slug, agent.name))
+        or quiet.declared_wait(store.redis, slug, agent.name, now_ms)
+        or operator_grace.keeps(store, slug, agent, True, now_ms)
+    )
+
+
+def due(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> bool:
+    """Whether the live master ``agent`` has been without its pane for the minutes the outage pass waits and nothing
+    holds it. A pass that finds the pane, or no answer, starts the minutes again."""
+    key = store.key(slug, SINCE, agent.name)
+    if orphan(agent) is None:
+        store.redis.delete(key)
+        return False
+    store.redis.set(key, now_ms, nx=True, ex=elapsed.DAY_S)
+    waited = now_ms - int(store.redis.get(key) or now_ms)
+    return waited >= tick_master.down_minutes(os.environ) * elapsed.PASS_MS and not holds(store, slug, agent, now_ms)
+
+
+def ended(agent: AgentRecord, calls: Any, homes: list[Path]) -> bool:
+    """End the process left over of ``agent`` with its session kept: True only once it is seen gone, because a retire
+    that finds no process to end answers True too."""
+    return calls.retire(agent, homes=homes) and runtime._pane_process(agent) is None  # pyright: ignore[reportPrivateUsage]
