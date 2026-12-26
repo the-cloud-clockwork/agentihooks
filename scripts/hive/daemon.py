@@ -134,6 +134,9 @@ def beat(redis: "StoreClient", local_id: str) -> None:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])
     close_dead_tabs(set(hosted["names"]), redis)
+    from scripts.hive import login_screens
+
+    login_screens.beat(redis, consumer.runtime.herdr, time.time())
     registry.finished(redis, local_id, int(time.time() * 1000))
 
 

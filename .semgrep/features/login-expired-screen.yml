@@ -1,0 +1,10 @@
+rules:
+  - id: feature-login-expired-screen-healed
+    languages: [python]
+    severity: ERROR
+    message: The Login expired line of Claude Code is read by pane.login_expired and healed by the hive service of the session's own machine, which takes the stored login again and tells the session to go on. Among LOGIN_ERRORS it would make the master prompt stall step recycle the master instead.
+    pattern-regex: LOGIN_ERRORS\s*=\s*\{[^}]*Login expired
+    paths:
+      include:
+        - scripts/swarm/pane.py
+        - '*.test.py'
