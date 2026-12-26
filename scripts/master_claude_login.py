@@ -17,7 +17,7 @@ from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
-from scripts.profiles import binding
+from scripts.profiles import binding, homes
 from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
 
@@ -636,9 +636,11 @@ def _linked(held: Mapping[str, object]) -> list[str]:
 
 def _inside(folder: Path, name: str) -> list[str]:
     """The other live holders of the slot that may be running inside its folder: a session an older version started
-    there, or a login in progress. A holder that took the slot for a session in a folder of its own is not one."""
+    there, or a login in progress. A holder that took the slot for a session in a folder of its own is not one. A live
+    process with the slot folder as its config folder is one, though no record names it."""
     apart = _linked(cast("dict[str, object]", _read(folder / OWNER)))
-    return sorted(owner for owner in holders(folder) if owner != name and owner not in apart)
+    held = sorted(owner for owner in holders(folder) if owner != name and owner not in apart)
+    return [*held, *(["a live process"] if (folder / "claude").resolve() in homes.live_homes(homes.PROC) else [])]
 
 
 def _unmark(target: Path, name: str) -> None:
