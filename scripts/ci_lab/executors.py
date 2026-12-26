@@ -75,6 +75,7 @@ __all__ = [
 ]
 
 STATIC = "static"
+COUNT = "test-count"
 TEST = "test"
 STATS = run_mutation.STATS
 MUTANT = "mutant"
@@ -319,7 +320,8 @@ def _ensure_graded(pod: Pod, lease: Lease) -> None:
 def static(pod: Pod, lease: Lease, root: Path) -> Finished:
     """Run the static gate the lease names over its head, with its base and grader trees and the context of its lease
     fields and the secrets its steps read, on a view of the venv of the head's lockfile that finds the project in the
-    tree it grades, cutting every folder inside root; a gate whose step rewrites its tree runs in a private tree of
+    tree it grades, cutting every folder inside root; a test count gate also gets the packages only the base's lock
+    names, on its base side alone; a gate whose step rewrites its tree runs in a private tree of
     the head, dropped when it ends, and every other in the shared one; the report counts the git and uv cache lookups
     it made, and each secret value the steps printed reads *** in the log and the summary, as Actions masks it. A
     lease that names a graded commit reads and checks out that test merge instead of the bare head."""
@@ -336,6 +338,8 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         context = _context(lease, found, pod.secrets)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
         viewed = private.enter_context(venvs.graded(venv, tree, root))
+        if found.job == COUNT:
+            venvs.lend_base(viewed, base, head, lockfile_digest(base), pod.venvs, pod.build)
         packs = {rule_packs.VARIABLE: str(pod.rule_packs)} if pod.rule_packs else {}
         whitelist = {**pod.whitelist, **packs}
         options = run_static.Settings(root, viewed, pod.ports, whitelist, pod.timeout, context, slots=lease.slots)
