@@ -11,6 +11,6 @@ def test_the_registered_check_fails_once_the_line_hides_the_seconds_of_no_step(m
     assert check is lab_pass_line.adds_up
     assert check()
 
-    monkeypatch.setattr(pass_times._Counts, "outermost", property(lambda _: 40.0, lambda _, __: None), raising=False)
+    monkeypatch.setattr(pass_times, "NAMED_S", 20.0)
 
     assert not check()
