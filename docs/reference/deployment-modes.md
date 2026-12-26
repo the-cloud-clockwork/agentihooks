@@ -1007,7 +1007,8 @@ agentihooks hive install
 - The ledger answers only the host names in `SWARM_PUBLIC_URL` and `SWARM_ALLOWED_HOSTS`.
 - `deploy/compose/host.yaml` publishes the stack's NATS on `SWARM_BIND:SWARM_NATS_PORT` (default port 4222) behind that
   login. The connection is not encrypted, so publish it only on an encrypted private network, such as a tailnet.
-- `deploy/compose/bus-login.yaml` hands the stack's processes the reference to that login. The join answer sends each
+- `deploy/compose/bus-login.yaml` hands the stack's processes the reference to that login, and `SWARM_OPENBAO_URL` and
+  `SWARM_OPENBAO_TOKEN` to read it with, so give them a token that reads that record only. The join answer sends each
   member the address, the store setting and the reference
   ([What the answer carries](../pillars/hives.md#what-the-answer-carries)), so nobody writes them on the hive. The hive
   reads the password with its own `OPENBAO_URL` and `OPENBAO_TOKEN`, so its token must read that record.

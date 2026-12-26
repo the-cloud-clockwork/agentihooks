@@ -184,3 +184,13 @@ def test_a_password_without_an_address_is_refused(tmp_path: Path) -> None:
     named.write_text("swarm:hidden-word")
     with pytest.raises(ValueError, match="so AGENTIHOOKS_BUS_URL must be set$"):
         BusConfig.from_environ({"AGENTIHOOKS_BUS_CREDENTIALS": str(named)})
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+@pytest.mark.parametrize("typed", ["swarm:hidden-word", "swarm:hidden/word", "hidden" * 60])
+def test_a_password_typed_in_place_of_a_reference_is_never_repeated(typed: str) -> None:
+    environ = {"AGENTIHOOKS_BUS_URL": "nats://bus.example:4222", "AGENTIHOOKS_BUS_CREDENTIALS": typed}
+    with pytest.raises(OSError, match="AGENTIHOOKS_BUS_CREDENTIALS names no file that can be read") as refused:
+        BusConfig.from_environ(environ)
+    assert "hidden" not in f"{refused.value!r} {refused.value}"
+    assert refused.value.__suppress_context__

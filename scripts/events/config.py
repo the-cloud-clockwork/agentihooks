@@ -165,7 +165,11 @@ def credentials_from(environ: Mapping[str, str]) -> str | None:
     if reference.startswith(INLINE_CREDENTIALS):
         return reference
     if not reference.startswith(OPENBAO_SCHEME):
-        return Path(reference).read_text()
+        try:
+            return Path(reference).read_text()
+        except OSError as error:
+            told = f"{CREDENTIALS_ENV} names no file that can be read ({error.strerror})"
+            raise type(error)(error.errno, told) from None
     from scripts import openbao_kv
 
     bao = openbao_kv.from_env(environ)
