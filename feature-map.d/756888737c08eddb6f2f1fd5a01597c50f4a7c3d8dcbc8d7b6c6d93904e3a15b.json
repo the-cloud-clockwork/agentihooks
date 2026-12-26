@@ -2,7 +2,7 @@
   "id": "brain-server-once-per-home",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-server-once-per-home",
-  "behaviour": "A rendered Claude or Codex home leaves the direct brain server out when the shared server lists the brain connector's tools for it, in a bound swarm launch only for the bound origin; a proxy that is off, down or away, a home that does not name the brain, and Copilot keep the direct server.",
+  "behaviour": "A rendered Claude or Codex home leaves the direct brain server out when the shared server lists the brain connector's tools for it, in a bound swarm launch only for the bound origin; a proxy that is off, down or away, a home that does not name the brain, and Copilot keep the direct server. The question is asked from the Python of the installed command, so a render from another one gets the same answer.",
   "seam": "the server list and stamp of scripts.profiles.render homes against a running hooks.mcp server",
   "tests": [
     "tests/profiles/test_brain_server_once.py::test_a_home_served_by_the_proxy_lists_the_shared_server_and_no_direct_brain",
@@ -15,7 +15,11 @@
     "tests/profiles/test_brain_server_once.py::test_the_tool_filter_of_the_direct_brain_follows_its_tools",
     "tests/profiles/test_brain_server_once.py::test_a_shared_server_that_answers_too_late_leaves_the_direct_brain",
     "tests/profiles/test_brain_server_once.py::test_the_key_the_shared_server_is_asked_with_reaches_no_file",
+    "tests/profiles/test_brain_server_once.py::test_a_render_with_an_older_client_asks_from_the_python_of_the_command",
+    "tests/profiles/test_brain_server_once.py::test_a_command_that_gives_no_answer_leaves_the_direct_brain",
+    "tests/profiles/test_brain_server_once.py::test_the_key_reaches_the_python_of_the_command_on_no_command_line",
     "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_sees_one_brain_server",
-    "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_fails_once_a_served_home_keeps_the_direct_brain"
+    "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_fails_once_a_served_home_keeps_the_direct_brain",
+    "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_asks_no_other_python"
   ]
 }

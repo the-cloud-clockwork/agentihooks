@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from scripts import tool_deps
 from scripts.feature_checks import brain_server_once
 from scripts.profiles import brain_server
 from scripts.swarm import fresh_proof
@@ -26,3 +27,9 @@ def test_the_registered_check_fails_once_a_served_home_keeps_the_direct_brain(mo
 
     monkeypatch.setattr(brain_server, "without_direct", unchanged)
     assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_the_registered_check_asks_no_other_python(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool_deps, "servers_run_elsewhere", lambda: True)
+    assert fresh_proof.CHECKS[CHECK]()
