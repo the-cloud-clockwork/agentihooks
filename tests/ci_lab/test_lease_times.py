@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -118,9 +119,11 @@ def test_a_call_names_its_wait_for_the_turn_of_the_queue(lab: Lab, monkeypatch: 
         def __exit__(self, *_: object) -> None:
             pass
 
-    monkeypatch.setattr(lab.jobs, "turn", Turn())
-    assert lab.ask() == []
-    assert "took 4.0 s, N s on the processor: offer 4.0 s in 2, turn 4.0 s in 2;" in lab.line()
+    lab.add(*small("a"))
+    claim = lab.jobs._claim  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(lab.jobs, "_claim", replace(claim, turn=Turn()))
+    assert len(lab.ask()) == 1
+    assert "took 2.0 s, N s on the processor: claim 2.0 s in 1, turn 2.0 s in 1;" in lab.line()
 
 
 @pytest.mark.feature("lab-lease-call-line")

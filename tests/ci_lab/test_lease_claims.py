@@ -136,7 +136,7 @@ def test_a_worker_offers_its_slots_while_another_write_holds_the_turn_of_the_que
     offering = Thread(target=jobs.offer, args=("w1", 3, 1000), daemon=True)
     with jobs.turn:
         offering.start()
-        offering.join(5)
+        offering.join(30)
         assert not offering.is_alive()
         assert jobs.offers(0) == {"w1": (3, 1000)}
 

@@ -9,7 +9,7 @@ from itertools import batched
 from threading import Lock
 from typing import Any
 
-from scripts.ci_lab import lease_times, queue_steps
+from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
 from scripts.ci_lab.pass_times import step
@@ -153,7 +153,7 @@ class Queue:
 
     def __init__(self, client: Any) -> None:
         self.client = client
-        self.turn = Lock()
+        self.turn, self.offering = Lock(), Lock()
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
@@ -166,7 +166,7 @@ class Queue:
         self._finish = Change(client, queue_steps.finish, self.turn)
         self._reap = Change(client, queue_steps.reap, self.turn)
         self._retry = Change(client, queue_steps.retry, self.turn)
-        self._prune = Change(client, queue_steps.prune, self.turn)
+        self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
         self._demote = Change(client, queue_steps.demote, self.turn)
 
@@ -443,8 +443,9 @@ class Queue:
 
     @step("offer")
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
-        """Record the free slots a worker offered on its latest lease poll and when."""
-        with lease_times.taken(self.turn):
+        """Record the free slots a worker offered on its latest lease poll and when. Offers stand in a record no other
+        write of the queue reads or changes, so they take turns among themselves alone."""
+        with self.offering:
             self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:
