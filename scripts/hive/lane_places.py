@@ -1,7 +1,6 @@
 """The places of one swarm lane: its live agents on every hive against its cap, and the places agents left to a task."""
 
 import json
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -42,9 +41,8 @@ def read(store: Any, slug: str, lane: str, agents: list[AgentRecord], now_ms: in
     live = sum(agent.lane == lane and not (task and agent.task == task) for agent in running)
     if not cap or getattr(store, "redis", None) is None:
         return Places(lane, live, cap)
-    ended = [agent for agent in agents if agent.state in TERMINAL_STATES]
-    left = _asked(store, slug, lane, running, now_ms) | _handed(store, slug, lane, ended, now_ms)
-    return Places(lane, live, cap, left - {agent.task for agent in running})
+    left = _Left(store, slug, lane, agents, now_ms)
+    return Places(lane, live, cap, (left.asked() | left.handed()) - {agent.task for agent in running})
 
 
 def _cap(store: Any, slug: str, lane: str) -> int | None:
@@ -53,27 +51,37 @@ def _cap(store: Any, slug: str, lane: str) -> int | None:
     return capacity.caps(decision, store.config(slug), {"plan": int(lane == "plan")}).get(lane)
 
 
-def _asked(store: Any, slug: str, lane: str, running: Iterable[AgentRecord], now_ms: int) -> frozenset[str]:
-    """The urgent or focused tasks an agent of the lane was asked to make room for and no longer runs."""
-    waiting = {task for task, held in preempt.reservations(store, slug, now_ms).items() if held == lane}
-    if not waiting:
-        return frozenset()
-    names = [agent.name for agent in running]
-    return frozenset(waiting - set(hash_pages.picked(store.redis, store.key(slug, preempt.VICTIMS), names).values()))
+class _Left:
+    """The tasks an agent of the lane left its place to, read with the agents that ended in the last KEPT_MS."""
 
+    def __init__(self, store: Any, slug: str, lane: str, agents: list[AgentRecord], now_ms: int) -> None:
+        self.store, self.slug, self.lane, self.agents, self.now_ms = store, slug, lane, agents, now_ms
+        rows = [json.loads(row) for row in store.redis.lrange(store.key(slug, HISTORY), -ENDED_ROWS, -1)]
+        self.ended = [row for row in rows if now_ms - (row.get("ended_at") or 0) < KEPT_MS]
 
-def _handed(store: Any, slug: str, lane: str, ended: Iterable[AgentRecord], now_ms: int) -> frozenset[str]:
-    """The tasks the lane's last agents handed off to a successor, without those handed off for urgent work."""
-    rows = [json.loads(row) for row in store.redis.lrange(store.key(slug, HISTORY), -ENDED_ROWS, -1)]
-    recent = [row for row in rows if now_ms - (row.get("ended_at") or 0) < KEPT_MS]
-    last = {row["task"]: row["name"] for row in recent if row["lane"] == lane}
-    last |= {agent.task: agent.name for agent in ended if agent.lane == lane}
-    tasks = sorted(filter(None, last))
-    if not tasks:
-        return frozenset()
-    envelopes = store.handoff_envelopes(slug, tasks)
-    left = [task for task in tasks if _continues(envelopes[task], last[task], now_ms)]
-    return frozenset(left) - preempt.gave_way(store, slug, left, now_ms)
+    def asked(self) -> frozenset[str]:
+        """The urgent or focused tasks an agent handed off for and no longer runs. One whose own agent ended since it
+        claimed the place, as when its launch was refused, keeps it no longer."""
+        found = preempt.reservations(self.store, self.slug, self.now_ms)
+        waiting = {task: at for task, (lane, at) in found.items() if lane == self.lane}
+        if not waiting:
+            return frozenset()
+        names = [agent.name for agent in self.agents if agent.state not in TERMINAL_STATES]
+        key = self.store.key(self.slug, preempt.VICTIMS)
+        held = set(hash_pages.picked(self.store.redis, key, names).values())
+        held |= {row["task"] for row in self.ended if row["ended_at"] >= waiting.get(row["task"], self.now_ms)}
+        return frozenset(waiting.keys() - held)
+
+    def handed(self) -> frozenset[str]:
+        """The tasks whose last agent handed off to a successor, without those handed off for urgent work."""
+        last: dict[str, str] = {row["task"]: row["name"] for row in self.ended if row["lane"] == self.lane}
+        last |= {a.task: a.name for a in self.agents if a.lane == self.lane and a.state in TERMINAL_STATES}
+        tasks = sorted(task for task in last if task)
+        if not tasks:
+            return frozenset()
+        envelopes = self.store.handoff_envelopes(self.slug, tasks)
+        left = [task for task in tasks if _continues(envelopes[task], last[task], self.now_ms)]
+        return frozenset(left) - preempt.gave_way(self.store, self.slug, left, self.now_ms)
 
 
 def _continues(envelope: dict[str, Any] | None, name: str, now_ms: int) -> bool:

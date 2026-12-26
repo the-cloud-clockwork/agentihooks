@@ -202,7 +202,7 @@ def configs(engines):
 
     return SimpleNamespace(
         slugs=lambda: list(engines),
-        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine=engines[slug]),
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, max_review=1, engine=engines[slug]),
         agents=lambda _slug: [],
     )
 

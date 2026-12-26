@@ -14,6 +14,7 @@ def holds() -> bool:
     from scripts.hive import admission as hive_admission
     from scripts.hive import lanes
     from scripts.hub.admission import Admission
+    from scripts.swarm import readiness
     from scripts.swarm.store import AgentRecord, SwarmConfig
 
     config = SwarmConfig(SLUG, "/repo", 1, 2, max_agents=0, scaling="manual")
@@ -24,10 +25,9 @@ def holds() -> bool:
     redis = Mock(get=Mock(return_value=None), smembers=Mock(return_value=set()), lrange=Mock(return_value=[]))
     store = SimpleNamespace(
         redis=redis,
-        key=lambda *parts: ":".join(parts),
-        slugs=lambda: [SLUG],
-        config=lambda _slug: config,
-        agents=lambda _slug: agents,
+        key=Mock(return_value=SLUG),
+        config=Mock(return_value=config),
+        agents=Mock(return_value=agents),
     )
     unread = cast(Any, SimpleNamespace())
     hub = cast(Any, Admission(cast(Any, store), unread, unread, lambda: 1))
@@ -37,9 +37,7 @@ def holds() -> bool:
         with patch.object(Admission, "_recorded", return_value=CLAIMED):
             return hub._taken(SLUG, {"lane": lane, "task": "t", "hive": "hive-a"}, 1, swarm, None, [])
 
-    held = claim("ci")
-    if not isinstance(held, dict) or claim("eng") is not CLAIMED:
-        return False
+    held = {hive_admission.HELD: "2 of 2 ci agents", hive_admission.WAIT_MS: readiness.UNFIT_NAK_MS}
     count = lanes.HiveCount(store, "hive-a")
-    waits = held.get(hive_admission.HELD) == "2 of 2 ci agents" and bool(held.get(hive_admission.WAIT_MS))
-    return waits and bool(count.places(SLUG, "ci").refusal()) and not count.places(SLUG, "eng").refusal()
+    left = bool(count.places(SLUG, "ci").refusal()) and not count.places(SLUG, "eng").refusal()
+    return left and claim("ci") == held and claim("eng") is CLAIMED

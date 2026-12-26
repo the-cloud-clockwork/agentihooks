@@ -26,19 +26,22 @@ def store() -> Any:
     found.redis.close()
 
 
+def seated(store: Any, lane: str, task: str, state: str = "working") -> None:
+    record = AgentRecord("one", lane, task, seat=f"{lane}-1@{SLUG}", started_at=1, hive="hive-b")
+    store.put_agent(SLUG, replace(store.start_execution(SLUG, record), state=state))
+
+
 def wired(rig: Any, store: Any) -> None:
     """Gives the rig's spoke the lane count a hive gives the spokes it builds."""
-    bus = Mock()
-    bus.for_swarm.return_value = bus
-    [built] = lanes.spokes(store, bus, Mock(), "hive-a", ("eng",), {})
-    rig.spoke.config = replace(rig.config, places=built.config.places)
-    rig.renew = built.committed.count.renew
+    count = lanes.HiveCount(store, "hive-a")
+    rig.spoke.config = replace(rig.config, places=lambda: count.places(SLUG, "eng"))
+    rig.renew = count.renew
 
 
 @pytest.mark.feature("hive-take-lane-cap")
 @pytest.mark.parametrize("state", ["working", "starting"])
 def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, store: Any, state: str) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "eng", "other", seat="eng-1@rig", hive="hive-b", state=state))
+    seated(store, "eng", "other", state)
     wired(rig, store)
 
     assert rig.spoke.poll() == "held"
@@ -51,7 +54,7 @@ def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, sto
 
 @pytest.mark.feature("hive-take-lane-cap")
 def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: Any) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "ci", "other", seat="ci-1@rig", hive="hive-b"))
+    seated(store, "ci", "other")
     wired(rig, store)
 
     assert rig.spoke.poll() == "started"
@@ -62,7 +65,7 @@ def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: An
 def test_a_full_lane_with_a_left_place_takes_only_the_offer_it_was_left_to(
     rig: Any, store: Any, left: str, outcome: str
 ) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "eng", left, seat="eng-1@rig", hive="hive-b"))
+    seated(store, "eng", left)
     now = datetime.fromtimestamp(registry.wall_ms() / 1000, UTC).isoformat()
     store.put_handoff(SLUG, left, "text", envelope={"agent": "one", "reason": "recycle", "time": now})
     store.drop_agent(SLUG, "one")
