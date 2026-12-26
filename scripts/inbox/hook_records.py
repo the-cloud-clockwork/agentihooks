@@ -138,11 +138,11 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
 
 def open_briefly() -> Brief:
     """The store's buckets over the one connection of this process, which asks the server for nothing else."""
-    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, URL_ENV, store_environ
+    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, NO_NATS, URL_ENV, store_environ
 
     environ = store_environ()
     if environ.get(BACKEND_ENV) != "nats":
-        raise StoreGone("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone(NO_NATS)
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
     if _recently(url):

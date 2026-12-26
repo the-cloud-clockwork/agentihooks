@@ -336,16 +336,28 @@ def probe(scheduler: Scheduler) -> int:
     return 0
 
 
+def child_environ(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """The settings of a scheduler started from here. It is told the Redis address this process uses while the keys are
+    there; on the records it is told none, because a named address would keep it on Redis."""
+    from scripts.events.config import on_records
+    from scripts.swarm.store import redis_url
+
+    if on_records(environ):
+        return dict(environ)
+    return {**environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(environ)}
+
+
+def _has_store(environ: Mapping[str, str]) -> bool:
+    from scripts.events.config import BACKEND_ENV, STORE_ENV, names_redis, store_environ
+
+    return names_redis(environ) or environ.get(STORE_ENV) == "records" or BACKEND_ENV in store_environ(environ)
+
+
 def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
     from scripts.events.state import backend
 
     active = dict(os.environ if environ is None else environ)
-    if backend(active) != "bus" and not (
-        active.get("REDIS_URL")
-        or active.get("AGENTIHOOKS_HIVE_REDIS_URL")
-        or active.get("AGENTIHOOKS_SWARM_REDIS_URL")
-        or active.get("AGENTIHOOKS_SWARM_STORE") == "records"
-    ):
+    if backend(active) != "bus" and not _has_store(active):
         return False
     try:
         with machine_lock("startup", environ=active):

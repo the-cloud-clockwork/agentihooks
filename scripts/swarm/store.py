@@ -1296,17 +1296,23 @@ def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10))
+    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10), url)
 
 
-def following(client: Any) -> Any:
-    """client, or one that follows the swarm's keys to NATS in a process that has the records switched on."""
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+def following(client: Any, url: str = DEFAULT_URL) -> Any:
+    """client, or one that follows the swarm's keys to NATS in a process that is on the records. url is the address
+    client was opened at; one other than the default was named."""
+    from scripts.events.config import on_records
+    from scripts.storage.errors import StoreGone
+
+    if not on_records(os.environ if url == DEFAULT_URL else {**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": url}):
         return client
     if hook_process.active:
         return hook_process.follow(client)
-    from scripts.inbox import record_client
-
+    try:
+        from scripts.inbox import record_client
+    except ImportError as error:
+        raise StoreGone(f"the swarm's keys are in NATS and this host lacks a package for it: {error}") from error
     return record_client.StoreClient(client, record_client.open_records)
 
 
@@ -1319,7 +1325,9 @@ def _pinged(redis, url):
 def shared_client() -> Any:
     """The client of a reader that goes on without the swarm's keys: the one at REDIS_URL, or the store's own, which
     follows the keys to NATS, in a process that has the records switched on. None when nothing answers."""
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+    from scripts.events.config import on_records
+
+    if not on_records():
         from hooks._redis import get_redis
 
         return get_redis()

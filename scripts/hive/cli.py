@@ -476,9 +476,10 @@ def _sweep_logins() -> None:
 
 def _sign_for_records() -> None:
     """Sign a command that holds the hub signer its own bus user before it opens the store, whose keys may be in NATS."""
+    from scripts.events.config import on_records
     from scripts.hive import nats_grant
 
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" and (signer := _signer()) is not None:
+    if on_records() and (signer := _signer()) is not None:
         os.environ.update(nats_grant.hive_join_env(signer))
 
 

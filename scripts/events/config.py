@@ -18,6 +18,13 @@ INLINE_CREDENTIALS = "-----BEGIN NATS USER JWT-----"
 DEFAULT_BACKEND = "memory"
 ROOT_BUS_FILE = "root-bus/bus.env"
 STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
+CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
+RECORDS = "records"
+NO_NATS = (
+    "the swarm's keys are in NATS and this process has no NATS settings: set AGENTIHOOKS_BUS=nats and "
+    "AGENTIHOOKS_BUS_URL, or name the Redis that holds them in AGENTIHOOKS_SWARM_REDIS_URL"
+)
+REDIS_ENVS = ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL", "REDIS_URL")
 SCOPED_STATE_BUCKETS = (
     "spoke-work",
     "spoke-pending",
@@ -90,10 +97,27 @@ class BusConfig:
         )
 
 
+def names_redis(environ: Mapping[str, str] = os.environ) -> bool:
+    return any(environ.get(name) for name in REDIS_ENVS)
+
+
+def on_records(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether the swarm's keys are opened as NATS records. AGENTIHOOKS_SWARM_STORE decides when it is set; without it
+    a process that names a Redis address keeps that Redis, and every other one is on the records."""
+    chosen = environ.get(STORE_ENV)
+    return chosen == RECORDS if chosen else not names_redis(environ)
+
+
+def creates_store(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether this process may open a store nobody prepared. Only the chart and the Compose stack ask for it, and one
+    that names a Redis never does it, because its keys may still be there."""
+    return environ.get(CREATE_ENV) == "1" and on_records(environ) and not names_redis(environ)
+
+
 def store_environ(environ: Mapping[str, str] = os.environ) -> Mapping[str, str]:
     """The settings the swarm's keys are opened with while they follow the gate: the process's own, or the root hive's
     saved ones when it has none. Only the store reads them, so the process does nothing else on the bus."""
-    if environ.get(BACKEND_ENV) == "nats" or environ.get(STORE_ENV) != "records":
+    if environ.get(BACKEND_ENV) == "nats" or not on_records(environ):
         return environ
     home = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:

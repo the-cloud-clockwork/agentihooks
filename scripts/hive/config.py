@@ -70,10 +70,11 @@ def snapshot(
 def required_names(member: bool = True) -> tuple[str, ...]:
     """The controller hive never joins itself, so only a member hive requires the join keys."""
     from scripts import openbao_kv
+    from scripts.events.config import on_records
     from scripts.hive import join
 
     openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-    url = () if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" else (REDIS_URL_ENV,)
+    url = () if on_records() else (REDIS_URL_ENV,)
     return (*openbao, *join.REQUIRED, *url) if member else openbao
 
 

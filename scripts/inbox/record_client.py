@@ -1,8 +1,8 @@
 """One client for every key the swarm keeps in Redis, which answers from Redis or from NATS records.
 
-AGENTIHOOKS_SWARM_STORE is off by default, and off means the plain redis-py client: nothing here is in the way. With
-"records" the client follows the gate, one record in NATS that says where the keys live. All keys live on one side, so
-no transaction is ever split. A gate that says held makes every command wait while the keys move.
+A process that names a Redis address and no store gets the plain redis-py client: nothing here is in the way. Every
+other one follows the gate, one record in NATS that says where the keys live. All keys live on one side, so no
+transaction is ever split. A gate that says held makes every command wait while the keys move.
 """
 
 import contextlib
@@ -15,13 +15,14 @@ from functools import cached_property, partial
 from importlib import import_module
 from typing import Any
 
+from scripts.events.config import NO_NATS
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
-from scripts.inbox.records import GATE, Moment
+from scripts.inbox.records import GATE, Moment, Step
 from scripts.storage.errors import (
     Changed,
     LockFailed,
@@ -53,15 +54,31 @@ def side_of(gate: bytes | None) -> str:
     return gate.decode().split()[0] if gate else ON_REDIS
 
 
+def _open_fresh(records: Answering, replicas: int) -> None:
+    """Make the store's buckets and say that they hold the keys, unless a gate already says where the keys are."""
+
+    def body(step: Step) -> None:
+        if step.get(GATE) is None:
+            step.put(GATE, ON_RECORDS.encode())
+
+    with as_redis():
+        records.provision(replicas)
+        records.run(body)
+
+
 def open_records() -> Answering:
     """The store's two buckets, over the one connection this process keeps to its root bus."""
-    from scripts.events.config import BusConfig, store_environ
+    from scripts.events.config import BusConfig, creates_store, store_environ
 
-    config = BusConfig.from_environ(store_environ())
+    environ = store_environ()
+    config = BusConfig.from_environ(environ)
     if config.backend != "nats":
-        raise StoreGone("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone(NO_NATS)
     state: Any = import_module("scripts.events.state")
-    return Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    records = Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    if creates_store(environ):
+        _open_fresh(records, config.replicas)
+    return records
 
 
 class StoreClient:

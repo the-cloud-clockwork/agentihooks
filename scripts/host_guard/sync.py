@@ -65,13 +65,9 @@ def _current(record: dict) -> bool:
 
 
 def _start() -> None:
-    from scripts.scheduler.service import ensure_running
-    from scripts.swarm.store import redis_url
+    from scripts.scheduler.service import child_environ, ensure_running
 
-    environ = dict(os.environ)
-    if environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
-        environ["AGENTIHOOKS_SWARM_REDIS_URL"] = redis_url(environ)
-    ensure_running(environ)
+    ensure_running(child_environ())
 
 
 def drift(home: Path) -> list[str]:
