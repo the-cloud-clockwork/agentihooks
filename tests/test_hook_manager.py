@@ -568,6 +568,25 @@ class TestBlockActionIntegration:
         assert row["guard"].startswith("hook_manager.")
         assert row["text"].startswith("BLOCKED")
 
+    @pytest.mark.feature("guard-refusal-record")
+    def test_a_copilot_batchs_second_call_is_recorded_under_its_own_payload(self):
+        key = "AKIA" + "IOSFODNN7EXAMPLE"
+        payload = {
+            **self._bash_payload("echo hi"),
+            "session_id": "call-one",
+            "copilot_extra_tool_calls": [
+                {"session_id": "call-two", "tool_input": {"command": f"echo 'KEY={key}' > /tmp/.env"}}
+            ],
+        }
+        result = self._run(payload)
+        assert result.returncode == 2
+        refusals = Path(self._empty_home) / "refusals"
+        assert not (refusals / "call-one.jsonl").exists()
+        [line] = (refusals / "call-two.jsonl").read_text().splitlines()
+        row = json.loads(line)
+        assert row["tool"] == "Bash"
+        assert row["text"].startswith("BLOCKED")
+
     def test_bash_inline_secret_exits_0(self):
         """Inline Bash secret (no file write) is noted but not blocked."""
         key_name = "aws_secret" + "_access_key"

@@ -63,6 +63,18 @@ def test_with_no_filters_ledger_writes_pass_unchanged(project_filters):
     assert check.check("ledger_write", {"text": TEXT}) == check.FilterOutcome("allow")
 
 
+@pytest.mark.feature("guard-refusal-record")
+def test_a_matching_filter_denied_outside_a_hook_writes_no_refusal_row(project_filters):
+    from hooks.context import refusal_trace
+
+    (project_filters / "pre-ledger_write-x.filter.yaml").write_text(FILTER)
+    assert check.check("ledger_write", {"text": TEXT}) == check.FilterOutcome(
+        "deny", _sent_back("pre-ledger_write-x.filter.yaml")
+    )
+    rows_folder = refusal_trace.folder()
+    assert not rows_folder.is_dir() or not list(rows_folder.glob("*.jsonl"))
+
+
 def test_a_filter_for_another_synthetic_tool_leaves_ledger_writes_alone(project_filters):
     (project_filters / "pre-inbox_send-x.filter.yaml").write_text(FILTER)
     assert ledger_core.check_op(_comment()) is None
