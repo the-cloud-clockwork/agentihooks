@@ -1,6 +1,7 @@
 """The Semgrep jobs download the history of the head and the base, and stop on a base they cannot read."""
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -50,9 +51,9 @@ def graded(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     return repo, {"fork": fork, "head": head, "tip": tip}
 
 
-def _fetch(repo: Path, base: str) -> subprocess.CompletedProcess[str]:
+def _fetch(repo: Path, base: str, pause: str = ":") -> subprocess.CompletedProcess[str]:
     step = next(step for step in _steps("scan") if step.get("name") == FETCH)
-    script = f"sleep() {{ :; }}\n{step['run']}"
+    script = f"sleep() {{ {pause}; }}\n{step['run']}"
     return subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
         cwd=repo,
@@ -93,6 +94,16 @@ def test_a_base_outside_the_history_of_the_head_is_fetched_with_its_merge_base(
     assert done.returncode == 0, done.stderr
     assert _git(repo, "rev-parse", base) == commits["tip"]
     assert _git(repo, "merge-base", base, "HEAD") == commits["fork"]
+
+
+@pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
+def test_a_failed_download_of_the_base_is_tried_again(graded: tuple[Path, dict[str, str]]) -> None:
+    repo, commits = graded
+    origin = _git(repo, "remote", "get-url", "origin")
+    _git(repo, "remote", "set-url", "origin", str(repo / "missing"))
+    done = _fetch(repo, "origin/dev", pause=f"git remote set-url origin {shlex.quote(origin)}")
+    assert done.returncode == 0, done.stderr
+    assert _git(repo, "rev-parse", "origin/dev") == commits["tip"]
 
 
 @pytest.mark.feature("semgrep-jobs-fetch-head-and-base")
