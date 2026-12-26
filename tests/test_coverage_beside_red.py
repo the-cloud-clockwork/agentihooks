@@ -15,7 +15,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30, method="signal")]
 SOURCE = "def f(x):\n    if x:\n        return 1\n    return 2\n"
 PATH = "hooks/a.py"
 GREEN, RED, GONE = "tests/test_a.py::test_green", "tests/test_a.py::test_red", "tests/test_a.py::test_gone"
-FEATURE = pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -88,7 +87,7 @@ def gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Gate:
     return Gate(tmp_path, monkeypatch)
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_line_only_a_deleted_test_ran_is_named_beside_a_line_the_red_shard_ran(
     gate: Gate, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -102,7 +101,7 @@ def test_a_line_only_a_deleted_test_ran_is_named_beside_a_line_the_red_shard_ran
     assert "::warning::1 lines are not judged beside the red shards 2" in out
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_line_a_red_shard_test_and_a_green_test_ran_is_not_judged(gate: Gate) -> None:
     gate.record({GREEN: [1, 2, 3], RED: [3], GONE: [4]})
     _, report = gate.grade()
@@ -110,7 +109,7 @@ def test_a_line_a_red_shard_test_and_a_green_test_ran_is_not_judged(gate: Gate) 
     assert gate.lost(4) in report
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_line_no_recorded_test_ran_is_not_judged(gate: Gate) -> None:
     gate.record({GREEN: [1, 2], GONE: [3]})
     _, report = gate.grade()
@@ -118,7 +117,7 @@ def test_a_line_no_recorded_test_ran_is_not_judged(gate: Gate) -> None:
     assert gate.lost(3) in report
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_the_lines_the_passed_tests_of_the_red_shard_ran_are_not_lost(
     gate: Gate, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -132,7 +131,7 @@ def test_the_lines_the_passed_tests_of_the_red_shard_ran_are_not_lost(
     )
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_red_shard_that_listed_no_test_leaves_every_unreported_test_not_judged(gate: Gate) -> None:
     gate.record({GREEN: [1, 2, 3], GONE: [4]})
     (gate.folder / "reports/durations-3.12-2/durations.json").unlink()
@@ -141,7 +140,7 @@ def test_a_red_shard_that_listed_no_test_leaves_every_unreported_test_not_judged
     assert gate.red(4) in report
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 @pytest.mark.parametrize("commit", ["", "0" * 40], ids=["missing", "other-commit"])
 def test_without_the_record_of_the_base_no_lost_line_is_named(gate: Gate, commit: str) -> None:
     if commit:
@@ -152,7 +151,7 @@ def test_without_the_record_of_the_base_no_lost_line_is_named(gate: Gate, commit
     assert not [line for line in report if "no head test runs it" in line]
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_run_where_every_shard_has_its_summary_still_never_passes_beside_a_red_unit(gate: Gate) -> None:
     gate.record({GREEN: [1, 2], RED: [3, 4]})
     gate.summary("executed-lines-3.12-2", [3, 4])
@@ -161,7 +160,7 @@ def test_a_run_where_every_shard_has_its_summary_still_never_passes_beside_a_red
     assert not [line for line in report if "not judged" in line]
 
 
-@FEATURE
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
 def test_a_run_without_any_executed_lines_cannot_be_graded(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
     (gate.folder / "summaries/executed-lines-3.12-1" / coverage_summary.NAME).unlink()
     (gate.folder / "out").mkdir()
