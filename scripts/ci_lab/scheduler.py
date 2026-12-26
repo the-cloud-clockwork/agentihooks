@@ -1385,8 +1385,7 @@ class Scheduler:
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
         one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
         actions: list[str] = []
-        started = 0
-        looked_at = 0
+        started = looked_at = 0
         windowed, due = self._waiting(now_ms)
         self._ahead(windowed)
         for name, raw, held, request in due:
@@ -1401,13 +1400,14 @@ class Scheduler:
                 actions.extend(self._refuse(request, held["lane"], ref, unexpanded.CutShort(cut), now_ms))
             else:
                 self.client.hset(WAITING, name, json.dumps({**held, "starts": starts + 1}))
+                began = time.monotonic()
                 try:
                     actions.append(self._start(request, held["lane"], ref, now_ms, name, unmerged))
                     started += 1
                 except (FetchPending, merges.MergePending, verdict_bus.VerdictsUnreachable) as error:
                     self.client.hset(WAITING, name, mutation_build.kept(error, held, raw))
                     looked_at -= mutation_build.placeless(error)
-                    actions.append(f"holding {request.head}: {error}")
+                    actions.append(f"holding {request.head}: {error}{mutation_build.spent(error, began)}")
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
                 except HOLD_ERRORS as error:
@@ -2471,6 +2471,10 @@ class MirrorExpander:
         else:
             merge_base, diffed = self._diffed(mirror, request, base)
         lab_inputs.require(request, grader, head if grader == request.head else base)
+        since = merge_base or request.base
+        has_tests = request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, since)
+        pulls = not (has_tests or request.promotion or request.gate)
+        pulled = self._pulled_mutation(mirror, request, head, since) if pulls else {}
         workflow = self._git(mirror, "show", f"{grader}:{WORKFLOW.as_posix()}")
         registry = json.loads(self._git(mirror, "show", f"{grader}:{REGISTRY.as_posix()}"))
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
@@ -2491,7 +2495,7 @@ class MirrorExpander:
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
-        if request.tier >= Priority.QUEUE or self._keyed_plant(mirror, request, merge_base or request.base):
+        if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
@@ -2502,9 +2506,8 @@ class MirrorExpander:
             if request.tier >= Priority.PROMOTION:
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
-                gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
-        elif request.tier < Priority.QUEUE and not (request.promotion or request.gate):
-            gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
+                gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
+        gates.update(pulled)
         decided = release_gate.ready(listed, gates, discovered, steps.blocked)
         posts = decided and release_gate.flagged(request, mirror.fetch, partial(self._git, mirror))
         gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
