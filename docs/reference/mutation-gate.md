@@ -396,8 +396,10 @@ test merely to meet a time target.
 | Candidate test file changed since the manifest, a defined test has no recorded id, a test has no recorded units, or a line manifest lacks that test's line context | Keep that whole candidate test file |
 | A changed function has no recorded unit | Keep candidate files whole for that source path |
 | Manifest has no commit | Disable narrowing; retain candidate files |
-| A shared test helper or a conftest below the root one changed | Keep whole the test files it reaches inside `tests/` |
-| Dependency inputs, a job that collects tests, the root conftest or a Python module outside the measured roots changed | With line contexts narrowing goes on and only the tests that opened the changed file are added. An older manifest without `lines` disables narrowing |
+| A shared test helper or a conftest below the root one changed | Keep whole the test files that import it, directly or through other files in `tests/`; a path through `hooks` or `scripts` adds none |
+| Dependency inputs, a job that collects tests or a Python module outside the measured roots changed | Narrowing goes on; the tests that opened the changed file are added |
+| The root `tests/conftest.py` or `tests/__init__.py` changed | Narrowing goes on and nothing is added: the record names them for about one test of nearly every file, because the first test to load them is recorded as their reader |
+| The manifest is older and has no `lines`, and one of the inputs in the three rows above changed so that it can reach every test | Disable narrowing; retain candidate files |
 | Inserted or deleted source cannot map directly | Include tests reaching the affected recorded functions; added or removed modules use their recorded units |
 | Import-time source changes or replaced lines outside a function that change the module shape | Include tests reaching recorded units in that module. Edits that leave the shape unchanged keep line selection; see [Class body edits outside a function](#class-body-edits-outside-a-function) |
 | Changed data file was opened by a recorded test, as one of its `files` or a file in its `outside` list | Retain that test as a covering candidate |

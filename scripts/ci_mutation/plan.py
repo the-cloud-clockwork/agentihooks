@@ -182,24 +182,25 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
     by_line = "lines" in manifest
     tests, units, paths = set(), set(), set()
     for path, old, new in recorded_changes(root, manifest["commit"], "HEAD"):
-        if path.startswith(".github/workflows/"):
-            if not by_line and workflow_changed(root, manifest, path):
-                return None
-            paths.add(path)
-        elif path.startswith("tests/") and path.endswith(".py"):
+        if path.startswith("tests/") and path.endswith(".py"):
             reached = helper_tests(root, path, by_line)
             if reached is None:
                 return None
             tests.update(reached)
-        elif path in GLOBAL_FILES or (path.endswith(".py") and not path.startswith(MEASURED)):
-            if not by_line:
-                return None
-            paths.add(path)
-        elif path.endswith(".py"):
+        elif path.endswith(".py") and path.startswith(MEASURED):
             units.update(affected_units(manifest["units"], [(path, old, new)]))
-        else:
+        elif by_line or not shared_input_changed(root, manifest, path):
             paths.add(path)
+        else:
+            return None
     return tests, units, paths
+
+
+def shared_input_changed(root: Path, manifest: dict, path: str) -> bool:
+    """Tell whether a changed file can change what every recorded test reaches."""
+    if path.startswith(".github/workflows/"):
+        return workflow_changed(root, manifest, path)
+    return path in GLOBAL_FILES or path.endswith(".py")
 
 
 def workflow_changed(root: Path, manifest: dict, path: str) -> bool:
@@ -235,7 +236,7 @@ def collection_changed(old: str | None, new: str | None, jobs: tuple[str, ...]) 
         return True
 
 
-def helper_tests(root: Path, path: str, by_line: bool = False) -> set[str] | None:
+def helper_tests(root: Path, path: str, by_line: bool) -> set[str] | None:
     """Return the test files a changed file under tests reaches, or nothing when it reaches code outside tests.
 
     With by_line the walk stays inside tests and passes by the files every test loads.
