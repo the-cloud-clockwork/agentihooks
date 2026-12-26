@@ -572,15 +572,21 @@ def _resting(stored: Mapping[str, str], now: float) -> bool:
     return bool(asked) and now - float(asked) < REQUEST_S
 
 
-def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
+def renewal(
+    bao: openbao_kv.OpenBao, number: int, now: float, refused_login: Mapping[str, object] | None = None
+) -> dict[str, str]:
     """Take the renewal of slot ``number`` for one request of this machine, where the record leaves it: this machine
     is its renewer, it names none, or the renewer it names is silent. The renewer field is the lease every machine
     shares and the time beside it says when its key was last sent: one compare and set decides between machines, and
     nobody takes it or sends again while a request may be under way. A machine that never renews and the key of a
-    refused login take nothing. Returns the record as it stands afterwards."""
+    refused login take nothing. With ``refused_login``, the login whose key the service just refused, the same
+    compare and set marks that login instead, only while the record still holds it. Returns the record as it stands
+    afterwards."""
 
     def change(current: dict[str, str]) -> dict[str, str]:
         grant = stored_grant(current)
+        if refused_login is not None:
+            return {REFUSED: digest(refused_login)} if grant == refused_login else {}
         left = current.get("renewer") in (None, "", machine()) or _silent(grant, now)
         asks = renews() and bool(grant) and left and not _resting(current, now) and not refused(current)
         return {"renewer": machine(), ASKED: str(int(now))} if asks else {}
@@ -590,19 +596,6 @@ def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
     except openbao_kv.OpenBaoError as exc:
         print(PUBLISH_FAILED.format(error=exc), file=sys.stderr)
     return stored(bao, number)
-
-
-def refuse(bao: openbao_kv.OpenBao, number: int, grant: Mapping[str, object]) -> None:
-    """Mark the login ``grant`` of slot ``number`` as refused, in one compare and set and only while the record
-    still holds that login: a record that holds another login by then stays unmarked."""
-
-    def change(current: dict[str, str]) -> dict[str, str]:
-        return {REFUSED: digest(grant)} if stored_grant(current) == grant else {}
-
-    try:
-        openbao_kv.update(bao, creds(number), change)
-    except openbao_kv.OpenBaoError as exc:
-        print(PUBLISH_FAILED.format(error=exc), file=sys.stderr)
 
 
 def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, str]) -> Mapping[str, str]:
@@ -625,7 +618,7 @@ def in_use(number: int, proc: Path = homes.PROC) -> bool:
     return False
 
 
-def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int) -> None:
+def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:
     """Let Claude Code renew the login of slot ``number``: one small request from a folder of its own makes it send
     the renewal key under its own lock. Refused means the service refused the key, which Claude Code answers by
     emptying the login file; that login is marked in its record. A request that leaves the file as it was got no
@@ -638,7 +631,7 @@ def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int) -> 
     _write(folder / CONFIG, {ACCOUNT: _read(target / CONFIG).get(ACCOUNT)})
     native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
     if not _grant(target).get("accessToken"):
-        refuse(bao, number, before)
+        renewal(bao, number, now, before)
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
@@ -662,7 +655,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
         restore(asked, target)
     if _grant(target) != stored_grant(asked):
         return found
-    _renew(environ, bao, number)
+    _renew(environ, bao, number, now)
     return sync(environ, number)
 
 
@@ -688,8 +681,6 @@ def publish(
         "epoch": str(epoch),
         "generation": str(generation),
         "renewer": machine(),
-        ASKED: "",
-        REFUSED: "",
     }
     refusals: list[str] = []
 
@@ -697,7 +688,7 @@ def publish(
         other = "" if replace else other_account(current, target)
         newer = not current.get("grant") or after(grant, stored_grant(current))
         refusals[:] = [] if newer and not other else [other]
-        return {} if refusals else entries
+        return {} if refusals else entries | {key: "" for key in (ASKED, REFUSED) if current.get(key)}
 
     try:
         openbao_kv.update(bao, creds(number), change)
