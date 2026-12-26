@@ -15,7 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from functools import cache
 from itertools import islice
 from pathlib import Path
@@ -727,6 +727,15 @@ class DepInputs:
             test[0].update(reads)
             test[1].update(escapes)
             self.finish(item.nodeid)
+
+    @contextmanager
+    def aside(self) -> Iterator[None]:
+        """Keep what a plugin of the harness looks at for itself out of the record of the test that runs."""
+        test, self.current = self.current, [set(), set()]
+        try:
+            yield
+        finally:
+            self.current = test
 
     def kept(self, opened: set[str]) -> dict[str, str]:
         kept = {}
