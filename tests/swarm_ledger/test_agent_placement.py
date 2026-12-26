@@ -1,9 +1,10 @@
 """Hive agent token issue reads a placement the hub, the controller or the ledger wrote, never only the agent's row."""
 
 import importlib
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from fnmatch import fnmatchcase
 from types import SimpleNamespace
 from typing import Any
@@ -215,8 +216,9 @@ def test_a_refusal_never_prints_a_name_that_is_no_agent_name(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(SWITCH, "enforce")
-    for number, name in enumerate((f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line"), 1):
-        run(store, name, OWNER, seat=f"eng-{number}@sw")
+    for name in (f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line"):
+        row = json.dumps(asdict(AgentRecord(name, "eng", "t1", hive=OWNER)))
+        store.redis.hset(store.key(SLUG, "agents"), name, row)
         refusals(store, OWNER, name)
     assert capsys.readouterr().err == (
         f"hive agent token: refused {OWNER} the token of an agent with a malformed name in {SLUG}, "
