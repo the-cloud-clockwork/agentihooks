@@ -2521,8 +2521,7 @@ def shared_inbox_new_swarm() -> bool:
 
     from nats.js.errors import NotFoundError
 
-    from scripts.events import nats_batch
-    from scripts.events.config import BusConfig
+    from scripts.events import config, nats_batch
     from scripts.events.envelope import Envelope
     from scripts.events.nats_state import LegacyStateUnowned, ScopedStateStore
 
@@ -2547,7 +2546,7 @@ def shared_inbox_new_swarm() -> bool:
             return {"$KV.inbox.send.m1": nats_batch.Last(b"", {}, 1)}
 
         root: Any = SimpleNamespace(
-            _config=BusConfig(),
+            _config=config.BusConfig(),
             _loop=SimpleNamespace(run=asyncio.run),
             _js=Mock(stream_info=stream_info, add_stream=add_stream, get_msg=get_msg),
         )
