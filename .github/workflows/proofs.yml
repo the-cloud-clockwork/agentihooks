@@ -472,12 +472,26 @@ jobs:
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml
           TIMEOUT: "30"
         run: |
           code=0
-          BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)" bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
+          export BASE
+          bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          tests=()
+          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')" || code=$?
+          [[ -z "$changed" ]] || mapfile -t tests <<< "$changed"
+          if ((${#tests[@]})); then
+            args=()
+            for rule in $TEST_RULES; do
+              if [[ -e "$rule" ]]; then args+=(--config "$rule"); fi
+              if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
+            done
+            semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}" || code=$?
+          fi
           found="$RUNNER_TEMP/own-rules.jsonl"
-          for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json"; do
+          for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json" "$RUNNER_TEMP/semgrep-tests.json"; do
             if [[ -s "$report" ]]; then
               jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
