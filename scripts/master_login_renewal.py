@@ -68,15 +68,14 @@ def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
     opener.write_text(OPENER.format(link=shlex.quote(str(path))))
     opener.chmod(login.PRIVATE_DIR)
     with native.start(environ, target, _stop_login, str(opener)) as attempt:
-        process = cast("subprocess.Popen[str]", attempt.process)
-        link = _link(path, process)
+        link = _link(path, attempt.process)
         if link is None:
             return NO_LINK
         outcome = master_login_browser.authorize(link, account, environ)
         if outcome is not Outcome.SUCCESS:
             return CLICK.format(outcome=outcome)
         try:
-            code = process.wait(FINISH_S)
+            code = attempt.process.wait(FINISH_S)
         except subprocess.TimeoutExpired:
             return UNFINISHED
     return EXITED.format(code=code) if code else ""
@@ -112,8 +111,8 @@ def _ends(target: Path) -> int:
 
 
 def _account(target: Path) -> str:
-    config = cast("dict[str, dict[str, str]]", login._read(target / login.CONFIG))  # pyright: ignore[reportPrivateUsage]
-    email = config.get(login.ACCOUNT, {}).get("emailAddress")
+    read = cast("Callable[[Path], dict[str, dict[str, str]]]", login._read)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    email = read(target / login.CONFIG).get(login.ACCOUNT, {}).get("emailAddress")
     return aicode_tokens.slug(email) if email else "no account"
 
 
@@ -157,8 +156,7 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
         refused = refused or _refusal(environ, target, account, max(_ends(login.home(number)), stored))
         if refused:
             raise login.LoginRefused(refused)
-        owner = cast("dict[str, int]", login._read(login.root(number) / login.OWNER))  # pyright: ignore[reportPrivateUsage]
-        if not login.publish(bao, target, int(owner.get("epoch", 0)), number=number):
+        if not login.publish(bao, target, 0, number=number):
             raise login.LoginRefused(NOT_STORED)
         ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
     taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING

@@ -28,7 +28,7 @@ class AuthorizationOutput:
 
 
 class NativeAttempt:
-    def __init__(self, process):
+    def __init__(self, process: "subprocess.Popen[str]") -> None:
         self.process = process
         self.output = AuthorizationOutput(process.stdout)
         self.reader = threading.Thread(target=self.output.drain, daemon=True)
@@ -67,7 +67,12 @@ class NativeAttempt:
 
 
 @contextmanager
-def start(environ: Mapping[str, str], target: Path, stop: Callable, browser: str = "true") -> Iterator[NativeAttempt]:
+def start(
+    environ: Mapping[str, str],
+    target: Path,
+    stop: Callable[["subprocess.Popen[str]"], object],
+    browser: str = "true",
+) -> Iterator[NativeAttempt]:
     from scripts import master_claude_login as login
 
     process = subprocess.Popen(
