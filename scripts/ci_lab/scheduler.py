@@ -436,9 +436,8 @@ class Ports:
     listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
     it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing,
     the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
-    reconciliation lists to take in a head no webhook event reached the lab with, the reader of what the node
-    cache loads for a refused head, when the service holds one, and the image the scheduler runs, empty while
-    unknown."""
+    reconciliation lists to take in a head no webhook event reached the lab with, and the reader of what the node
+    cache loads for a refused head, when the service holds one."""
 
     inbox: Inbox
     expander: Expander
@@ -451,7 +450,6 @@ class Ports:
     ahead: Callable[[str, int, str], None] = unasked
     open_pulls: reconciliation.Reader | None = None
     packages: Callable[[str, str, str, Sequence[str]], loads.Caches] | None = None
-    image: Callable[[], str] = str
 
 
 @dataclass(frozen=True)
@@ -909,7 +907,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=overdue,
-            image=self.ports.image(),
+            image=self.image(),
         )
 
     def _demand(self) -> tuple[dict[str, int], Counter[str], Counter[str]]:
@@ -2632,7 +2630,6 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         ahead=resolve_merges.ask,
         open_pulls=open_pulls.OpenPulls(),
         packages=loads.Packages(expander.mirror),
-        image=OwnImage(pod_images(pods), environ.get("HOSTNAME", "")),
     )
     repository = environ[REPOSITORY]
     listing = environ.get(contract.SERVED_REPOSITORIES, "")
@@ -2643,6 +2640,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
+    scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     app = environ.get(shadow_report.LAB_APP)
     if app:
