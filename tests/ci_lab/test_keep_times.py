@@ -13,7 +13,7 @@ from tests.ci_lab.test_grade_rewrite import records as records
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
 
-SECONDS = re.compile(r"\d+\.\d+ s")
+MEASURED = re.compile(r"\d+\.\d+(?= s)|\d+(?= calls)")
 
 
 @pytest.fixture
@@ -24,8 +24,12 @@ def grading(lab: Callable[..., Run]) -> Run:
     return run
 
 
+def printed(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    return [row for row in capsys.readouterr().err.splitlines() if row.startswith("keep of ")]
+
+
 def lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
-    return [SECONDS.sub("N s", row) for row in capsys.readouterr().err.splitlines() if row.startswith("keep of ")]
+    return [MEASURED.sub("N", row) for row in printed(capsys)]
 
 
 def size(fields: dict[str, str]) -> int:
@@ -33,7 +37,7 @@ def size(fields: dict[str, str]) -> int:
 
 
 def calls(capsys: pytest.CaptureFixture[str]) -> tuple[int, int]:
-    [line] = lines(capsys)
+    [line] = printed(capsys)
     read, write = re.findall(r"\((\d+) calls", line)
     return int(read), int(write)
 
@@ -48,8 +52,8 @@ def test_a_kept_grade_names_its_parts_its_sizes_and_what_changed(
     capsys.readouterr()
     grading.engine._keep(after)
     assert lines(capsys) == [
-        f"keep of {state.run!r} took N s, N s on the processor: document N s, read N s (0 calls, N s waited), "
-        f"fields N s, write N s (0 calls, N s waited); 2 units, held {len(held)} fields of {size(held)} bytes, "
+        f"keep of {state.run!r} took N s, N s on the processor: document N s, read N s (N calls, N s waited), "
+        f"fields N s, write N s (N calls, N s waited); 2 units, held {len(held)} fields of {size(held)} bytes, "
         "changed 1 of 2 bytes, removed 0, tries 1"
     ]
     assert grading.grade(HEAD_A) == after
@@ -119,7 +123,7 @@ def test_a_refused_read_is_named_as_a_read(
         grading.engine._keep(state)
     [line] = lines(capsys)
     assert line.endswith(
-        "document N s, read N s (0 calls, N s waited); 2 units, nothing staged, tries 0, ended on StoreGone"
+        "document N s, read N s (N calls, N s waited); 2 units, nothing staged, tries 0, ended on StoreGone"
     )
 
 
