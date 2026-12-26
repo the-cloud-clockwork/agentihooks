@@ -19159,6 +19159,11 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier"
     },
     {
+      "id": "open-check-loop-logged",
+      "reason": "The log only step ended: a counted loop that lists runs or reads a check inside quotes is refused instead of written down; counted-check-loop-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-run-polling-loops-end"
+    },
+    {
       "id": "counted-check-loop-logged",
       "reason": "The log only step ended: the counted loop is refused instead of written down; counted-check-loop-refused holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-poll-loops-still-run"
