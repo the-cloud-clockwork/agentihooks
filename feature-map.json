@@ -1895,7 +1895,7 @@
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_swarm_that_is_not_a_scratch_proof_swarm_and_leaves_it_untouched",
         "tests/swarm/test_master_drill.py::test_the_drill_refuses_a_scratch_swarm_that_is_not_running_or_paused",
         "tests/swarm/test_master_drill.py::test_the_master_drill_command_prints_the_record_of_a_drill_through_the_routed_runtime",
-        "tests/swarm/test_master_drill.py::test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor",
+        "tests/swarm/test_drill_lease.py::test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor",
         "tests/swarm/test_drill_lease.py::test_the_master_drill_command_starts_its_detached_launch_on_the_epoch_of_the_lease_it_holds"
       ]
     },
@@ -5462,7 +5462,7 @@
         "tests/swarm/test_night_watch_drill.py::test_the_redis_budget_rebinds_every_part_of_the_running_view",
         "tests/swarm/test_night_watch_drill.py::test_an_update_through_the_running_view_keeps_the_stored_state_paused",
         "tests/swarm/test_night_watch_drill.py::test_the_drill_refuses_a_scratch_swarm_whose_master_seat_a_live_master_holds",
-        "tests/swarm/test_night_watch_drill.py::test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat",
+        "tests/swarm/test_drill_lease.py::test_the_drill_waits_for_the_detached_launch_of_its_pass_before_it_reads_the_seat",
         "tests/swarm/test_drill_lease.py::test_the_night_watch_drill_command_starts_its_detached_launch_on_the_epoch_of_the_lease_it_holds",
         "tests/swarm/test_drill_lease.py::test_a_drill_of_a_swarm_another_hive_leads_is_refused_before_any_pass"
       ]

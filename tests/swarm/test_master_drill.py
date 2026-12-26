@@ -347,27 +347,3 @@ def test_the_master_drill_command_prints_the_record_of_a_drill_through_the_route
     assert (printed["at"], printed["seated_minute"], printed["recovered"]) == (NOW, 10, True)
     assert rig.ledger.read == [SCRATCH]
     assert [list(kwargs) for kwargs in routes] == [["herdr"]] and isinstance(routes[0]["herdr"], HerdrRuntime)
-
-
-@pytest.mark.feature("master-drill")
-def test_the_drill_waits_for_the_detached_launch_of_a_pass_before_it_looks_for_the_successor(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import master_tick_launch, tick
-
-    children: list[Any] = []
-
-    def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: bool = False) -> list[str]:
-        reserved = master_tick_launch.key(store, slug)
-        store.redis.set(reserved, "reserved")
-        children.append(
-            lambda: (tick._master(slug, config, store, runtime, at, forced=forced), store.redis.delete(reserved))
-        )
-        return ["started detached master launch 1"]
-
-    waited = SimpleNamespace(monotonic=lambda: 0.0, sleep=lambda seconds: children.pop()())
-    monkeypatch.setattr(master_tick_launch, "start", start)
-    monkeypatch.setattr(master_tick_launch, "time", waited, raising=False)
-    record = master_drill.run(drill(rig))
-    assert (record["seated_minute"], record["successor"], record["recovered"]) == (10, successor(rig).name, True)
-    assert children == []
