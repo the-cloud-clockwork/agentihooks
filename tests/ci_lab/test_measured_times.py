@@ -51,7 +51,7 @@ def test_a_test_the_list_lacks_is_cut_by_the_time_the_lab_measured(lab: Callable
 def test_a_measured_time_wins_over_the_listed_one(lab: Callable[..., Run], tmp_path: Path) -> None:
     run = lab_run(lab)
     grade(run, 1, HEAD_A, {FIRST: 1.0, OTHER: 1.0})
-    assert cut(tmp_path, run, {FIRST: 40.0, OTHER: 40.0, SECOND: 1.0}) == JOINED
+    assert cut(tmp_path, run, {FIRST: 45.0, OTHER: 40.0, SECOND: 1.0}) == JOINED
 
 
 @pytest.mark.feature("lab-measured-test-times")
