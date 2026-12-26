@@ -685,7 +685,7 @@ def test_a_thousand_stale_priorities_clear_inside_the_step_floor() -> None:
     assert len(actions) == count
     assert sorted(op["target"] for ops in ledger.writes for op in ops) == sorted(f"p-tasks/t{n}" for n in range(count))
     assert wall < budgets.FLOORS["priorities sweep"].floor_s
-    assert len(ledger.writes) <= -(-count // ledger_client.CLEAR_BATCH)
+    assert len(ledger.writes) <= -(-count // ledger_client.OPS_LIMIT)
 
 
 class LimitedLedger(TimedLedger):
