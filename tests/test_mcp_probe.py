@@ -22,6 +22,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = max(mcp_probe.LEVELS)
     drop_every = 0
     count = itertools.count(1)
     callers: Counter[str] = Counter()
