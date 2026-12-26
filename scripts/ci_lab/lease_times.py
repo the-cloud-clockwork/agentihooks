@@ -15,7 +15,7 @@ from scripts.ci_lab import pass_times, requirements
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.units import Unit
 
-__all__ = ["Call", "current", "reported", "taken"]
+__all__ = ["Call", "current", "reported", "taken", "waited"]
 
 MIB = 1024**2
 
@@ -89,3 +89,15 @@ def taken(turn: AbstractContextManager[object]) -> Generator[None]:
         if call is not None:
             call.turns.append(pass_times.clock() - began)
         yield
+
+
+@contextmanager
+def waited() -> Generator[None]:
+    """Count the time inside as a wait for the turn in the lease call of this thread."""
+    call = _call.get()
+    began = 0.0 if call is None else pass_times.clock()
+    try:
+        yield
+    finally:
+        if call is not None:
+            call.turns.append(pass_times.clock() - began)

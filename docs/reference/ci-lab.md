@@ -2733,6 +2733,11 @@ queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand 
 read 210 ms`. A write that holds the turn does little more than wait for those two, so they tell a busy process from a
 slow store.
 
+Claims, renewals, finishes and the other single writes that wait for that turn at the same time are stored as one step
+(`scripts.ci_lab.joined_writes`), at most 32 of them, and the line above names such a step `5 together`. Each write sees
+the changes of those before it and gets its own answer. A write that breaks fails alone and the others are stored by
+themselves. A step whose answer is lost fails all its writes, because it may be stored.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the
