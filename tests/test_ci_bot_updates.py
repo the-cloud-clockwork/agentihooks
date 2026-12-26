@@ -54,10 +54,10 @@ def test_dev_pushes_keep_one_pending_run_per_promotion_lane_without_cancelling()
     assert concurrency["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
     assert concurrency["queue"] == (
         "${{ github.event_name == 'workflow_dispatch' && "
-        "(github.ref != 'refs/heads/dev' || github.run_attempt != 1) && 'max' || 'single' }}"
+        "(github.ref != 'refs/heads/dev' || github.triggering_actor != 'tcc-main-ci[bot]') && 'max' || 'single' }}"
     )
     group = concurrency["group"]
-    assert "github.ref == 'refs/heads/dev' && (github.actor == 'tcc-main-ci[bot]' && 'promotion-dev' || " in group
+    assert "github.actor == 'tcc-main-ci[bot]' && github.run_attempt != 1 && 'promotion-dev' || " in group
     assert "format('tests-{0}-{1}', github.event_name, github.event.pull_request.number || github.run_id)" in group
 
 

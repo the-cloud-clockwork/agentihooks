@@ -20,7 +20,7 @@ def _events(workflow: dict[Any, Any]) -> set[str]:
 def _short_only(push: dict[Any, Any], short: dict[Any, Any], gate: dict[Any, Any]) -> bool:
     return (
         _events(push) == {"push"}
-        and set(push["jobs"]) <= AFTER_SHORT | {"short"}
+        and set(push["jobs"]) <= AFTER_SHORT | {"short", "reserve"}
         and push["jobs"]["short"]["uses"] == "./.github/workflows/dev-short.yml"
         and {"select", "tests"} <= set(short["jobs"]) <= SHORT
         and not _events(gate) & {"push", "workflow_call", "schedule"}
