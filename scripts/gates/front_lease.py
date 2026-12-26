@@ -94,7 +94,7 @@ def line(session_id: str) -> str:
 
     env = environ(session_id)
     who: Who = cast(Any, Who).from_env(env)
-    if cast(Any, modes).mode(GATE, env, {}) != "enforce" or not in_front(who):
+    if not in_front(who) or (here := stand_in.may_act_here(who.swarm)).may:
         return ""
-    here = stand_in.may_act_here(who.swarm)
-    return "" if here.may else TOLD.format(why=here.why)
+    mode = cast(Any, modes).mode(GATE, env, modes.swarm_gates(who.swarm, {**env}))
+    return TOLD.format(why=here.why) if mode == "enforce" else ""

@@ -24,6 +24,7 @@
     "tests/hooks/test_front_door_lease.py::test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log",
     "tests/hooks/test_front_door_lease.py::test_the_gate_ships_in_log_mode",
     "tests/hooks/test_front_door_lease.py::test_his_text_passes_and_one_line_tells_the_master_it_does_not_act",
+    "tests/hooks/test_front_door_lease.py::test_the_line_beside_his_text_and_the_refusal_follow_one_mode",
     "tests/hooks/test_front_door_lease.py::test_the_gate_entry_judges_the_same_call",
     "tests/hooks/test_front_door_lease.py::test_the_seats_of_the_pair_are_the_lanes_of_the_front_door",
     "tests/hive/test_front_beat.py::test_the_hive_of_the_front_door_holds_the_lease_in_the_store_and_on_disk",
