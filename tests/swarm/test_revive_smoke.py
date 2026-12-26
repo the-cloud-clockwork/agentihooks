@@ -18,6 +18,9 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 pytestmark = pytest.mark.unit
 ITEM, EPOCH_MS, NEVER = "wake-1", 1_000_000, 10.0**9
 SEATED, JUDGED, WHOLE, CLOSES = 60.0, 40.0, 60.0, 80.0
+LAUNCHED = 100.0
+NEVER_LAUNCHED = "the launch of the master never ends"
+UNSEATED = ("no slave comes", NEVER_LAUNCHED)
 GRACE_MS = 120_000
 LATE_MS = {
     "the tick revives it": 125_000,
@@ -110,6 +113,7 @@ class Scene(revive.Swarm):
             "page": page,
             "master": masters,
             "slave": slaves,
+            "launching": [DEAD["name"]] if self.now < LAUNCHED or wrong == NEVER_LAUNCHED else [],
             "down": down if opened and not (closed and wrong != "the down record stays open") else {},
             "wakes": wakes,
         }
@@ -135,6 +139,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
     ("wrong", "stage"),
     [
         ("no slave comes", "master and slave seated"),
+        (NEVER_LAUNCHED, "master and slave seated"),
         ("the master is never judged down", "slave woken"),
         ("the wake item never reaches the inbox", "slave woken"),
         ("a second wake item comes", "slave woken"),
@@ -161,7 +166,49 @@ def test_the_live_run_is_red_at_the_stage_that_does_not_come(
     with pytest.raises(smoke.Red):
         run.run()
     assert run.stage == stage
-    assert scene.ended == ([] if wrong == "no slave comes" else [DEAD["name"]])
+    assert scene.ended == ([] if wrong in UNSEATED else [DEAD["name"]])
+
+
+@pytest.mark.feature("slave-revives-master-smoke")
+def test_the_master_is_ended_only_once_its_launch_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    scene = Scene(monkeypatch)
+    revive.Play(scene, lambda text: None).run()
+    assert scene.killed >= LAUNCHED > SEATED
+
+
+@pytest.mark.parametrize(
+    ("still", "named"),
+    [
+        ("", False),
+        ("its launch check waits", True),
+        ("its start is pending", True),
+        ("its start deadline is one millisecond away", True),
+    ],
+)
+@pytest.mark.feature("slave-revives-master-smoke")
+def test_a_look_names_the_master_whose_launch_is_not_over(
+    monkeypatch: pytest.MonkeyPatch, still: str, named: bool
+) -> None:
+    from scripts.swarm import launch_check, master_start
+    from tests.store_double import StoreDouble, StoreServer
+
+    monkeypatch.setenv("SWARM_HIVE_ID", cut.HIVE)
+    monkeypatch.setattr(revive, "time", SimpleNamespace(time=lambda: EPOCH_MS / 1000))
+    store: Any = RedisStore(StoreDouble(StoreServer()))
+    store.create(SwarmConfig(revive.SLUG, "/repo", max_eng=0, max_ci=0))
+    name: str = store.next_name(revive.SLUG, "master")
+    started = EPOCH_MS - master_start.DEADLINE_MS + (1 if still == "its start deadline is one millisecond away" else 0)
+    master = AgentRecord(
+        name, "master", "master", started_at=started, launched_at=started, state="working", seat=f"master@{revive.SLUG}"
+    )
+    slave = AgentRecord("slave@5ea700-0001", "slave", "slave", started_at=EPOCH_MS, seat=f"slave@{revive.SLUG}")
+    store.put_agent(revive.SLUG, master)
+    store.put_agent(revive.SLUG, slave)
+    if still == "its launch check waits":
+        launch_check.begin(store, revive.SLUG, master, started)
+    if still == "its start is pending":
+        master_start.begin(store, revive.SLUG, name, {}, started)
+    assert revive.look(store, revive.SLUG)["launching"] == ([name] if named else [])
 
 
 @pytest.mark.parametrize(
