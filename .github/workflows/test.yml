@@ -3721,15 +3721,7 @@ jobs:
             echo "::error::dev carries a type baseline but no scripts/type_gate.py, so nothing trusted can grade."
             exit 1
           fi
-          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
-      - name: Upload the head's type error measurement
-        if: ${{ !cancelled() }}
-        uses: ./.github/actions/retry-upload
-        with:
-          if-no-files-found: error
-          name: type-baseline
-          path: ${{ runner.temp }}/type-baseline/TYPE_BASELINE.json
-          retention-days: 7
+          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
   type-gate-tree:
     if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.admission.result == 'success' }}

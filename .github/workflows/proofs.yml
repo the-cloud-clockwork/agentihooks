@@ -358,7 +358,7 @@ jobs:
           TYPE_GATE_DIRECT_IMPORTERS: "1"
         run: |
           cd "$RUNNER_TEMP/grader"
-          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
+          python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
       - name: Refuse a check step dropped or silenced without a record
         if: ${{ !cancelled() }}
         run: |
