@@ -8,8 +8,6 @@ import re
 import subprocess
 from pathlib import Path
 
-from hooks.lifecycle.gitstate import git
-
 BASE = "refs/heads/dev"
 PROTECTED = frozenset({"dev", "main", "master", "v1"})
 NOT_WORK = ("gh-readonly-queue/", "diffcheck/")
@@ -24,8 +22,13 @@ class Unread(RuntimeError):
     """What the judgement needs could not be read, so every branch stays."""
 
 
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    argv = ["git", "--no-optional-locks", "-C", str(root), *args]
+    return subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT_S)
+
+
 def _read(primary: Path, *args: str) -> str:
-    done = git(primary, *args, timeout=TIMEOUT_S)
+    done = _git(primary, *args)
     if done.returncode:
         raise Unread(f"git {args[0]} failed: {done.stderr.strip()[:200]}")
     return done.stdout
@@ -33,7 +36,7 @@ def _read(primary: Path, *args: str) -> str:
 
 def _open_pulls(primary: Path) -> set[str]:
     """Return the head and base branch names of every open pull request."""
-    named = GITHUB.search(git(primary, "config", "--get", "remote.origin.url").stdout.strip())
+    named = GITHUB.search(_git(primary, "config", "--get", "remote.origin.url").stdout.strip())
     if named is None:
         raise Unread("origin is not on GitHub")
     argv = ["gh", "pr", "list", "-R", named[1], "--state", "open", "--limit", str(PULL_LIMIT)]
@@ -41,7 +44,7 @@ def _open_pulls(primary: Path) -> set[str]:
     done = subprocess.run(argv, cwd=primary, capture_output=True, text=True, timeout=TIMEOUT_S)
     if done.returncode:
         raise Unread("GitHub did not name the open pull requests")
-    rows = json.loads(done.stdout)
+    rows: list[dict[str, str]] = json.loads(done.stdout)
     if len(rows) >= PULL_LIMIT:
         raise Unread("GitHub named only part of the open pull requests")
     return {name for row in rows for name in row.values()}
@@ -62,18 +65,34 @@ def _heads(primary: Path, names: list[str]) -> tuple[str, dict[str, str]]:
     return default, heads
 
 
+def _patches(primary: Path, *commits: str) -> dict[str, str]:
+    """Return the id of the patch of each commit a log names, whitespace included; a commit without one has none."""
+    git_in = ["git", "--no-optional-locks", "-C", str(primary)]
+    shown = [*git_in, "log", "-p", "--format=commit %H", "--no-renames", "--no-ext-diff", "--no-textconv"]
+    argv = [*shown, "--full-index", "--binary", "--full-diff", "--no-merges", *commits]
+    log = subprocess.run(argv, capture_output=True, check=True, timeout=TIMEOUT_S).stdout
+    argv = [*git_in, "patch-id", "--verbatim"]
+    ids = subprocess.run(argv, input=log, capture_output=True, check=True, timeout=TIMEOUT_S).stdout.decode()
+    return {commit: patch for patch, commit in (line.split() for line in ids.splitlines())}
+
+
 def judge(primary: Path, dev: str, tip: str) -> str:
     """Return LANDED when dev holds the patch of each commit of the tip, else why the branch stays."""
     if _read(primary, "rev-list", "-n1", "--merges", tip, f"^{dev}"):
         return "kept: it holds a merge commit"
-    missing = [line for line in _read(primary, "cherry", dev, tip).splitlines() if not line.startswith("- ")]
-    return "kept: it holds work that is not on dev" if missing else LANDED
+    if not (own := _read(primary, "rev-list", tip, f"^{dev}").split()):
+        return LANDED
+    paths = _read(primary, "log", "--format=", "--name-only", "--no-renames", "-z", tip, f"^{dev}")
+    touched = [f":(top,literal){name}" for name in sorted({name.strip("\n") for name in paths.split("\0")}) if name]
+    held = _patches(primary, tip, f"^{dev}")
+    on_dev = set(_patches(primary, dev, f"^{tip}", "--", *touched).values())
+    return LANDED if all(held.get(commit) in on_dev for commit in own) else "kept: it holds work that is not on dev"
 
 
 def _delete(primary: Path, name: str, tip: str) -> str:
     """Delete the branch unless it left the head that was judged."""
     ref = f"refs/heads/{name}"
-    done = git(primary, "push", "--quiet", f"--force-with-lease={ref}:{tip}", "origin", f":{ref}", timeout=TIMEOUT_S)
+    done = _git(primary, "push", "--quiet", f"--force-with-lease={ref}:{tip}", "origin", f":{ref}")
     return f"kept: the delete was refused: {done.stderr.strip()[:200]}" if done.returncode else REMOVED
 
 
@@ -93,9 +112,12 @@ def _judged(primary: Path, names: list[str], act: bool) -> dict[str, str]:
         tips = sorted({heads[name] for name in asked})
         _read(primary, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", heads["dev"], *tips)
     for name in asked:
-        said[name] = judge(primary, heads["dev"], heads[name])
-        if act and said[name] == LANDED:
-            said[name] = _delete(primary, name, heads[name])
+        try:
+            said[name] = judge(primary, heads["dev"], heads[name])
+            if act and said[name] == LANDED:
+                said[name] = _delete(primary, name, heads[name])
+        except (Unread, OSError, ValueError, subprocess.SubprocessError) as error:
+            said[name] = f"kept: {error}"
     return {name: said[name] for name in names}
 
 
@@ -109,10 +131,12 @@ def drop(primary: Path, names: list[str], act: bool) -> dict[str, str]:
 
 def published(tree: Path) -> list[str]:
     """Return the branch names a worktree publishes under: its own and the one of origin it follows."""
-    branch = git(tree, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
-    if not branch:
+    head = _git(tree, "symbolic-ref", "--short", "-q", "HEAD")
+    if head.returncode > 1:
+        raise Unread(f"the branch of {tree} cannot be read")
+    if not (branch := head.stdout.strip()):
         return []
-    followed = git(tree, "for-each-ref", "--format=%(upstream)", f"refs/heads/{branch}").stdout.strip()
+    followed = _read(tree, "for-each-ref", "--format=%(upstream)", f"refs/heads/{branch}").strip()
     names = [branch, followed.removeprefix("refs/remotes/origin/")]
     return [name for name in dict.fromkeys(names) if name and name not in PROTECTED and not name.startswith("refs/")]
 

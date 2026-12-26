@@ -101,6 +101,13 @@ def remove_worktree(path: Path) -> None:
     _drop_branch(primary, branch)
 
 
+def _published(path: Path) -> list[str]:
+    try:
+        return landed.published(path)
+    except (landed.Unread, OSError, subprocess.SubprocessError):
+        return []
+
+
 def _drop_published(primary: Path, names: list[str]) -> str:
     """Remove from GitHub the landed branches the removed worktree published, and name them."""
     try:
@@ -176,7 +183,7 @@ def apply(item: Finding, journal: Journal) -> str:
         if item.action == "snapshot":
             note = _scratch_snapshot(path) if item.disposable else f"pushed {snapshot(path)}; "
         admin = admin_dir(path)
-        names = landed.published(path) if admin else []
+        names = _published(path) if admin else []
         journal.begin(item.path, "worktree")
         remove_worktree(path)
         journal.end(item.path)
