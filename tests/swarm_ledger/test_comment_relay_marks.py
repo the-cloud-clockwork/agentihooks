@@ -3,6 +3,7 @@ op, whose quote the ledger verifies, stores them."""
 
 import json
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from hooks.context import operator_words
 from tests.swarm_ledger.test_api_v1 import authority_live, live
 from tests.swarm_ledger.test_ledger_authority import MASTER, SLUG, WORKER, agent_headers, core, send
+from tests.test_swarm_v2_tasks_api import TASK as WORKER_TASK
+from tests.test_swarm_v2_tasks_api import World
 
 __all__ = ["authority_live", "live"]
 
@@ -77,6 +80,22 @@ def test_every_write_route_refuses_the_same_marked_comment(ledger: dict[str, Any
     status, _ = write(ledger, method, path, comment(by=WORKER, **MARKS), WORKER)
     assert entries() == []
     assert status == 400
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_the_worker_route_takes_no_marks_with_a_progress_comment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    world = World(monkeypatch, tmp_path)
+    agent, token = world.worker()
+    body = {"operation_id": "progress-1", "task_generation": 1, "text": WORDS}
+    path = f"/v2/tasks/{WORKER_TASK}/progress"
+    assert world.call("POST", path, token, {**body, **MARKS})[1]["error_class"] == "invalid_request"
+    assert world.task()["comments"] == []
+    assert world.call("POST", path, token, body)[0] == 200
+    assert [(entry["by"], entry["text"], entry.keys() & MARKS.keys()) for entry in world.task()["comments"]] == [
+        (agent.name, WORDS, set())
+    ]
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
