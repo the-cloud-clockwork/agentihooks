@@ -63,9 +63,7 @@ def on_all(pairs: list[list[str]], task: str) -> dict[str, Any]:
 
 
 def checks_resolution(
-    held: dict[str, Any],
-    github: Callable[[str], PullRequest | None],
-    reread: Callable[[str], PullRequest | None] | None = None,
+    held: dict[str, Any], github: Callable[[str], Any], reread: Callable[[str], Any] | None = None
 ) -> str:
     target = held["target"]
     pull = github(target)

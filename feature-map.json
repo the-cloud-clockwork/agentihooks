@@ -6498,10 +6498,11 @@
         "tests/swarm/test_publish.py::test_lab_publication_records_its_head_and_wait_before_polling",
         "tests/swarm/test_pr_wait.py::test_outer_publish_preserves_a_precise_head_only_without_a_push_destination",
         "tests/swarm/test_pr_wait.py::test_only_the_live_lab_wait_for_the_pushed_head_precedes_existing_pr_checks",
-        "tests/swarm/test_pr_wait.py::test_two_passes_over_one_unchanged_green_draft_wake_its_agent_once",
+        "tests/swarm/test_pr_wait.py::test_two_passes_over_one_unchanged_draft_wake_its_agent_once",
         "tests/swarm/test_pr_wait.py::test_a_changed_draft_and_a_pull_request_that_is_none_wake_again",
         "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
-        "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass"
+        "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
+        "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass"
       ]
     },
     {
