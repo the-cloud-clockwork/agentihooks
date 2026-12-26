@@ -102,6 +102,7 @@ async def removal(four: Cluster, confirm: str = "") -> str:
 
 
 async def until_said(four: Cluster, wanted: str) -> str:
+    said = ""
     for _ in range(150):
         if wanted in (said := await removal(four)):
             return said
