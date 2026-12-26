@@ -127,11 +127,11 @@ def test_a_newer_base_joins_the_search_of_the_base_before_it_until_that_search_i
     found = {**STORED_MANIFEST, "commit": "first" if kept else "older"}
     assert stored(REPO, ["fourth", "third", "second", "first", "older"]) == found
     assert asked == [["first"]]
-    clock.now = manifests.FRESH_S
+    clock.now = manifests.JOIN_S
     release.clear()
     with pytest.raises(manifests.FetchPending, match=f"^{SLUG} manifest of fifth is still fetching$"):
         stored(REPO, ["fifth", "fourth", "third", "second", "first", "older"])
-    clock.now += manifests.FRESH_S
+    clock.now += manifests.JOIN_S
     with pytest.raises(manifests.FetchPending, match=f"^{SLUG} manifest of sixth is still fetching$"):
         stored(REPO, ["sixth", "fifth", "fourth", "third", "second", "first", "older"])
     release.set()

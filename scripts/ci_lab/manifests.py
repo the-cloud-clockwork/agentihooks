@@ -57,6 +57,7 @@ WORKERS = 4
 SEARCH_WAIT_S = 180.0
 FRESH_S = 300.0
 ABSENT_S = 3600.0
+JOIN_S = 300.0
 
 Nearest = Callable[[str, Sequence[str]], tuple[str, bytes] | None]
 
@@ -282,11 +283,11 @@ class Background:
 
     def _searched(self, slug: str, commits: Sequence[str], now: float) -> str:
         """Return the first of the commits whose own search answers: the first commit's while it is kept, else one that
-        started less than `fresh_s` ago, so a search that never ends holds no newer commit for longer; the first
+        started less than `JOIN_S` ago, so a search that never ends holds no newer commit for longer; the first
         commit when none does."""
         for commit in commits:
             started, _ = self.fetches.get((slug, commit), (None, None))
-            if started is not None and (commit == commits[0] or now - started < self.fresh_s):
+            if started is not None and (commit == commits[0] or now - started < JOIN_S):
                 return commit
         return commits[0]
 

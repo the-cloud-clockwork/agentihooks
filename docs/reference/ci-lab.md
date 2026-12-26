@@ -3728,7 +3728,7 @@ last: <error>` and posts its failed `lab-shadow/required` check run naming them,
 keeps failing ends with a lab status. Any other refusal drops the head with its reason. The service
 runs each search off the scheduler pass through
 `manifests.Background`, at most `WORKERS` (4) at once. A base joins the search of the nearest base before it that started
-less than `FRESH_S` (300) seconds ago, and starts its own when there is none, so pushes to `dev` that come faster than
+less than `JOIN_S` (300) seconds ago, and starts its own when there is none, so pushes to `dev` that come faster than
 a search are still graded and a search that never ends holds them no longer than that. While a search runs the call raises
 `manifests.FetchPending`, and the scheduler puts the head back in its lane with its quiet window
 unchanged, so the next pass reads the finished fetch and a manifest request GitHub never answers
