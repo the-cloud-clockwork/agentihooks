@@ -1,5 +1,6 @@
 """A test that starts processes is reused only when every process of its tree reported what it read."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -152,6 +153,22 @@ def test_a_child_that_still_runs_keeps_the_mark_until_it_ends(tmp_path: Path) ->
     rows = recorded(tmp_path, script)
     assert rows["test_ends"]["escapes"] is False
     assert rows["test_stays"]["reasons"] == [["subprocess.Popen:running", "test_sample.py", False]]
+
+
+@pytest.mark.feature("dep-child-tree-reports")
+def test_the_hook_of_another_recorder_that_runs_later_marks_nothing(tmp_path: Path) -> None:
+    def hook(name: str) -> str:
+        return hashlib.sha256(str(tmp_path / name / "children").encode()).hexdigest()
+
+    other = next(name for name in map("other{}".format, range(1000)) if hook(name) > hook("inputs"))
+    (tmp_path / "conftest.py").write_text(
+        "from pathlib import Path\nfrom tests.dep_inputs import DepInputs\n"
+        f"other = DepInputs(Path({other!r}).resolve(), Path.cwd())\nother.follow_children()\n"
+        "def pytest_unconfigure():\n    other.pytest_unconfigure(None)\n"
+    )
+    (tmp_path / "grandchild.txt").write_text("x")
+    row = recorded(tmp_path, f"def test_nested():\n    {STARTS['grandchild']}\n")["test_nested"]
+    assert (row["files"], row.get("reasons")) == (["grandchild.txt"], None)
 
 
 @pytest.mark.feature("dep-child-tree-reports")

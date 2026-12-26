@@ -10,6 +10,7 @@
     "tests/ci/test_dep_children.py::test_a_start_that_did_not_report_or_did_what_cannot_be_followed_keeps_the_mark",
     "tests/ci/test_dep_children.py::test_one_child_without_a_report_keeps_the_mark_beside_children_that_reported",
     "tests/ci/test_dep_children.py::test_a_child_that_still_runs_keeps_the_mark_until_it_ends",
+    "tests/ci/test_dep_children.py::test_the_hook_of_another_recorder_that_runs_later_marks_nothing",
     "tests/ci/test_dep_children.py::test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at"
   ]
 }
