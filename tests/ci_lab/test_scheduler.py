@@ -53,6 +53,7 @@ from scripts.ci_lab.outcomes import CANNOT_RUN, CRASH
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.store import Store, Verdict
+from scripts.ci_lab.unit_limits import TAKES
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import HeadEvent, envelope
 from scripts.ci_mutation.plan import MUTANT_SECONDS
@@ -1396,13 +1397,15 @@ def test_the_exposition_counts_leased_units_past_their_estimate_after_a_pass(lab
     assert [grant.unit for grant in run.lease(ttl_ms=10**6)] == [first]
     run.lab.now = 2000
     assert [grant.unit for grant in run.lease(ttl_ms=10**6)] == [second]
-    estimate_ms = int(scheduler.UNIT_ESTIMATE_S * 1000)
-    run.tick(1000 + estimate_ms)
-    assert "\nci_lab_units_overdue 0.0\n" in scrape(run, 1000 + estimate_ms)
-    assert "\nci_lab_units_overdue 1.0\n" in scrape(run, 1001 + estimate_ms)
-    assert "\nci_lab_units_overdue 2.0\n" in scrape(run, 2001 + estimate_ms)
+    takes = TAKES["static"]
+    limit_ms = takes.limit * 1000
+    named = f'\nci_lab_units_overdue{{kind="static",middle="{takes.middle}",slow="{takes.slow}",limit="{takes.limit}"}}'
+    run.tick(1000 + limit_ms)
+    assert f"{named} 0.0\n" in scrape(run, 1000 + limit_ms)
+    assert f"{named} 1.0\n" in scrape(run, 1001 + limit_ms)
+    assert f"{named} 2.0\n" in scrape(run, 2001 + limit_ms)
     run.lab.client.hdel(f"{queue.PREFIX}job:{scheduler.job_id(HEAD_A, first)}", "leased_ms")
-    assert "\nci_lab_units_overdue 1.0\n" in scrape(run, 2001 + estimate_ms)
+    assert f"{named} 1.0\n" in scrape(run, 2001 + limit_ms)
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
