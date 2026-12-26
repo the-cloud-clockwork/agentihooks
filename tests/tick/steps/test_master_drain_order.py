@@ -72,17 +72,17 @@ def test_a_drain_with_no_other_hive_orders_nobody(store: RedisStore) -> None:  #
 
 
 @pytest.mark.feature("master-drain-order")
-def test_each_seat_kind_leaves_a_draining_hive_for_its_own_next_hive(store: RedisStore) -> None:  # noqa: F811
+def test_every_seat_leaves_a_draining_hive_for_the_first_open_one(store: RedisStore) -> None:  # noqa: F811
     from scripts.swarm import master_move
 
     for name in ("home", "vm", "cluster"):
         hive(store, name, login="one")
     front, second = seated(store, on="vm"), seated(store, "master-2", on="vm")
-    store.update("sw", master_hives=["home", "vm", "cluster"])
+    store.update("sw", master_hives=["vm", "cluster", "home"])
     _drain(store, "vm")
     config = store.config("sw")
-    assert [master_move.refuge(store, config, agent, NOW) for agent in (front, second)] == ["home", "cluster"]
-    assert [master_move.target(store, config, agent, NOW) for agent in (front, second)] == ["home", "cluster"]
+    assert [master_move.refuge(store, config, agent, NOW) for agent in (front, second)] == ["cluster", "cluster"]
+    assert [master_move.target(store, config, agent, NOW) for agent in (front, second)] == ["cluster", "cluster"]
 
 
 @pytest.mark.feature("master-drain-order")
