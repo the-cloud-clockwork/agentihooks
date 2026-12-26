@@ -263,7 +263,7 @@ def test_swarm_status_shows_the_line_only_while_a_record_is_open(
 ) -> None:
     from tests.swarm.test_status_member_reads import swarm
 
-    shown = swarm(monkeypatch, 1)
+    shown = swarm(monkeypatch, 3)
 
     def lines() -> list[str]:
         capsys.readouterr()
