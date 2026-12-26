@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.events.config import refuse_redis
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
-from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
+from scripts.inbox.store import REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
 from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
@@ -1050,7 +1050,7 @@ class RedisStore:
             "members": {f"{PREFIX}:index": [slug], **members},
             "fencing": fencing.read(self, slug),
             "names": self.names.export(slug),
-            "endings": {mail.key(ENDING): mail.endings(addresses)},
+            "endings": mail.endings(addresses),
         }
 
     def restore(self, slug: str, state: dict[str, Any], source: str = "") -> None:
