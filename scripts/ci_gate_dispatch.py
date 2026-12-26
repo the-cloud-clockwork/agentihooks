@@ -181,6 +181,8 @@ def start_mutation(repository: str, base: str, head: str) -> str:
             return f"The mutation run of {named[1]} is not finished; the next one covers {head}"
     if runs:
         run, named = runs[0]
+        if named[1] == head and run["conclusion"] != "cancelled":
+            return f"The mutation run of {head} is already finished"
         covered = named[2] if run["conclusion"] == "cancelled" else named[1]
         base = covered if contains(base, covered) else base
     _run(

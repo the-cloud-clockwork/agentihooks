@@ -623,9 +623,9 @@ MUTATION_RUN = {**GATE_RUN, "display_title": f"Mutation of {'a' * 40} since {'b'
 def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proof(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], no_sleep: list[float]
 ) -> None:
-    listed = {
-        ("test.yml", "queued"): [{**GATE_RUN, "id": 5}],
-        ("proofs.yml", "in_progress"): [{**MUTATION_RUN, "id": 6}, {**GATE_RUN, "id": 9, "display_title": "Proofs"}],
+    listed: dict[str, list[dict[str, Any]]] = {
+        "test.yml": [{**GATE_RUN, "id": 5}],
+        "proofs.yml": [{**MUTATION_RUN, "id": 6}, {**GATE_RUN, "id": 9, "display_title": "Proofs"}],
     }
     seen: list[tuple[int, bool]] = []
 
@@ -633,11 +633,10 @@ def test_main_watches_the_gate_and_the_mutation_runs_of_proofs_and_no_other_proo
         seen.append((run["id"], "gate-mutation" in workflow["jobs"]))
         return ci_lost_runner.report(run, "none", "healthy")
 
-    monkeypatch.setattr(
-        ci_lost_runner,
-        "open_runs",
-        lambda repo, name: [run for (file, _), runs in listed.items() if file == name for run in runs],
-    )
+    def unfinished(repo: str, name: str) -> list[dict[str, Any]]:
+        return listed[name]
+
+    monkeypatch.setattr(ci_lost_runner, "open_runs", unfinished)
     monkeypatch.setattr(ci_lost_runner, "first_look", look)
     monkeypatch.chdir(ROOT)
     assert ci_lost_runner.main(["--repo", "o/r"]) == 0
@@ -650,10 +649,9 @@ def test_a_lost_mutation_shard_runs_again_whatever_other_proof_is_open(
     monkeypatch: pytest.MonkeyPatch, no_sleep: list[float]
 ) -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
-    jobs = [job("mutation-plan"), lost("mutation-shard (1)"), job("gate-mutation", "queued", None, None)]
     api = Api(
         {
-            JOBS: lines(*jobs),
+            JOBS: lines(job("mutation-plan"), lost("mutation-shard (1)"), job("gate-mutation", "queued", None, None)),
             RUNS: [json.dumps(MUTATION_RUN), json.dumps({**MUTATION_RUN, "status": "completed"})],
             RUNNER_LIST: "anton-oss-light-live\n",
         }
@@ -881,7 +879,8 @@ def test_main_with_a_free_lock_holds_it_while_it_scans(monkeypatch, capsys, tmp_
 
     monkeypatch.setattr(ci_lost_runner, "_api", scan)
     monkeypatch.chdir(ROOT)
-    assert ci_lost_runner.main(["--repo", "o/r", "--cluster", "--lock", str(lock)]) == 0
+    command = ["--repo", "o/r", "--workflow", "test.yml", "--cluster", "--lock", str(lock)]
+    assert ci_lost_runner.main(command) == 0
     assert capsys.readouterr().out == ""
     assert len(api.calls) == 5
     assert seen == [None] * 5

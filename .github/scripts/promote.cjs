@@ -15,13 +15,13 @@ function besideRelease(jobs) {
   const open = named(job => job.status !== 'completed');
   const graded = named(job => job.conclusion !== 'skipped').some(name => name.startsWith('mutation') && name !== 'mutation-start');
   const said = [...(red.length ? [`Red beside it: ${red.join(', ')}.`] : []), ...(open.length ? [`Not finished: ${open.join(', ')}.`] : []),
-    ...(graded ? [] : ['Mutation is not graded: a run of its own starts after the release.'])];
+    ...(graded ? [] : ['Mutation is not graded here, only in a run of its own.'])];
   const text = [`${GRADE} passed.`, ...said].join(' ');
   return {
     description: !said.length ? 'The integration grade passed for the verified snapshot tree.' :
       text.length > STATUS_LENGTH ? `${text.slice(0, STATUS_LENGTH - 1)}…` : text,
     rows: [['Red beside the release', red.join(', ') || 'none'], ['Not finished beside the release', open.join(', ') || 'none'],
-      ['Mutation in this gate', graded ? 'see its jobs' : 'not graded, a run of its own starts after the release']],
+      ['Mutation in this gate', graded ? 'see its jobs' : 'not graded, only in a run of its own']],
   };
 }
 
