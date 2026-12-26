@@ -223,7 +223,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_budget/jobs.py",
         "scripts/ci_budget/rate_limit.py",
         "scripts/ci_changed_tests.py",
-        "scripts/ci_changelog_fragments.py",
         "scripts/ci_cpu_quota.py",
         "scripts/ci_dependency_audit.py",
         "scripts/ci_for_substitution.py",

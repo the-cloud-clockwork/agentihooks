@@ -1,0 +1,11 @@
+{
+  "id": "workflow-steps-have-a-starting-event",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-workflow-out",
+  "behaviour": "No job or step of a workflow waits for an event that never starts the workflow, a called workflow starting on the events of its callers. The parts still pinned by the released protected grader or owned by another task are listed by name in the test.",
+  "seam": "The triggers and conditions of every file in .github/workflows, read by tests/test_ci_event_conditions.py",
+  "tests": [
+    "tests/test_ci_event_conditions.py::test_no_job_or_step_waits_for_an_event_that_never_starts_its_workflow",
+    "tests/test_ci_event_conditions.py::test_a_planted_condition_is_named_only_when_no_event_meets_it"
+  ]
+}

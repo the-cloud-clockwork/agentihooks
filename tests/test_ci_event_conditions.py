@@ -13,7 +13,8 @@ pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[1]
 _EVENT = re.compile(r"github\.event_name\s*==\s*'(\w+)'")
-_CALLED = "./.github/workflows/"
+_STRING = re.compile(r"'[^']*'")
+_SIGNS = re.compile(r"[()&|]")
 _LEFT = {
     "test.yml/select/Look up the base revision's dev durations",
     "test.yml/unit/Record this leg's passed tests",
@@ -49,7 +50,6 @@ _LEFT = {
 
 
 def _split(expression: str, operator: str) -> list[str]:
-    """Split an expression at an operator that stands outside every parenthesis."""
     parts, depth, start = [], 0, 0
     for index, sign in enumerate(expression):
         depth += (sign == "(") - (sign == ")")
@@ -60,7 +60,6 @@ def _split(expression: str, operator: str) -> list[str]:
 
 
 def _never(expression: str, starts: set[str]) -> bool:
-    """Whether the expression is false for every event in starts, whatever its other terms are."""
     for operator, joined in (("||", all), ("&&", any)):
         parts = _split(expression, operator)
         if len(parts) > 1:
@@ -74,17 +73,17 @@ def _never(expression: str, starts: set[str]) -> bool:
 def _waits(body: Mapping[str, Any], starts: set[str]) -> bool:
     condition = str(body.get("if", "")).strip()
     wrapped = re.fullmatch(r"\$\{\{(.*)\}\}", condition, re.DOTALL)
-    return _never(wrapped.group(1).strip() if wrapped else condition, starts)
+    expression = wrapped.group(1).strip() if wrapped else condition
+    return _never(_STRING.sub(lambda text: _SIGNS.sub("", text.group()), expression), starts)
 
 
 def _starts(name: str, workflows: Mapping[str, dict[Any, Any]], seen: frozenset[str] = frozenset()) -> set[str]:
-    """Return the events that start a workflow, those of its callers in place of workflow_call."""
     events = set(ci_wiring.triggers(workflows[name]))
     if "workflow_call" in events:
         events.remove("workflow_call")
         for caller, workflow in workflows.items():
-            used = {str(job.get("uses", "")) for job in (workflow.get("jobs") or {}).values()}
-            if f"{_CALLED}{name}" in used and caller not in seen:
+            used = [str(job.get("uses", "")).partition("@")[0] for job in (workflow.get("jobs") or {}).values()]
+            if caller not in seen and any(path.endswith(f".github/workflows/{name}") for path in used):
                 events |= _starts(caller, workflows, seen | {name})
     return events
 
@@ -101,10 +100,12 @@ def _idle(workflows: Mapping[str, dict[Any, Any]]) -> Iterator[str]:
                     yield f"{name}/{job}/{step.get('name') or step.get('uses')}"
 
 
+@pytest.mark.feature("workflow-steps-have-a-starting-event")
 def test_no_job_or_step_waits_for_an_event_that_never_starts_its_workflow() -> None:
-    assert set(_idle(ci_wiring.load(_ROOT))) - _LEFT == set()
+    assert set(_idle(ci_wiring.load(_ROOT))) == _LEFT
 
 
+@pytest.mark.feature("workflow-steps-have-a-starting-event")
 @pytest.mark.parametrize(
     ("condition", "idle"),
     [
@@ -114,10 +115,12 @@ def test_no_job_or_step_waits_for_an_event_that_never_starts_its_workflow() -> N
         ("github.event_name == 'pull_request' || github.event_name == 'push'", False),
         ("github.event_name != 'pull_request'", False),
         ("steps.one.outcome == 'failure'", False),
+        ("contains(inputs.base, ')') && github.event_name == 'pull_request'", True),
         ("", False),
     ],
 )
-def test_a_planted_condition_is_named_only_when_no_event_meets_it(condition: str, idle: bool) -> None:
+@pytest.mark.parametrize("prefix", ["./", "the-cloud-clockwork/agentihooks/"])
+def test_a_planted_condition_is_named_only_when_no_event_meets_it(prefix: str, condition: str, idle: bool) -> None:
     called = {"on": {"workflow_call": None}, "jobs": {"check": {"steps": [{"name": "Planted", "if": condition}]}}}
-    caller = {"on": {"push": None}, "jobs": {"call": {"uses": f"{_CALLED}called.yml"}}}
+    caller = {"on": {"push": None}, "jobs": {"call": {"uses": f"{prefix}.github/workflows/called.yml@dev"}}}
     assert list(_idle({"called.yml": called, "caller.yml": caller})) == (["called.yml/check/Planted"] if idle else [])

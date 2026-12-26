@@ -559,6 +559,8 @@ gh run view "$RUN" --log | grep -E "Python 3\.1[12]: ran [0-9]+, reused|fell bac
 
 ## Pull request branch reuse as delivered
 
+The Tests workflow starts on no pull request, so none of the pull request paths below runs today. They stay in the workflow until the released protected grader accepts a gate without the `unit-selected` and `sonar-prepare` jobs they feed.
+
 A Tests run of a pull request into dev from a branch of this repository skips every test that passed on an earlier Tests run of the same pull request, at any earlier head and including runs a newer push cancelled, when nothing the test depended on changed between that earlier run's commit and the current head. The dependencies are measured at the earlier run's own commit, not taken from the dev record, because the pull request may have changed what the test calls. Both scopes take part: the selected legs of a narrowed run and the twenty unit shards of a full scope run. Issue [#7644](https://github.com/the-cloud-clockwork/agentihooks/issues/7644).
 
 ### What runs where
