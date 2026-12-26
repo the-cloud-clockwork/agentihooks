@@ -451,14 +451,19 @@ def _grant(target: Path) -> dict[str, object]:
     return cast("dict[str, object]", _read(target / CREDENTIALS).get(GRANT) or {})
 
 
-def _stored_grant(stored: Mapping[str, str]) -> dict[str, object]:
+def stored_grant(stored: Mapping[str, str]) -> dict[str, object]:
     return cast("dict[str, object]", json.loads(stored.get("grant") or "{}"))
+
+
+def slot_grant(number: int) -> dict[str, object]:
+    """The login slot ``number`` holds on this machine, empty with no login file."""
+    return _grant(home(number)) if _private(home(number)) else {}
 
 
 def _wanted(stored: Mapping[str, str]) -> dict[str, object]:
     """The login this machine holds of a stored record: whole on the machine the record names as its renewer and
     while it names none, without the renewal key on every other machine."""
-    full = _stored_grant(stored)
+    full = stored_grant(stored)
     if (stored.get("renewer") or machine()) == machine():
         return full
     return {key: value for key, value in full.items() if key != RENEWAL}
@@ -487,13 +492,13 @@ def _keeps(local: Mapping[str, object], full: Mapping[str, object]) -> bool:
 def marks(bao: openbao_kv.OpenBao | None, number: int) -> tuple[str, str]:
     """The login of slot ``number`` here and in its record, each named without its keys."""
     record = stored(bao, number) if bao is not None else {}
-    return mark(_grant(home(number))), mark(_stored_grant(record))
+    return mark(_grant(home(number))), mark(stored_grant(record))
 
 
 def way(stored: Mapping[str, str], target: Path) -> str:
     """How slot folder ``target`` and its stored record come to hold one login: this machine publishes a newer login
     it holds with the renewal key, takes the stored one it should hold, or both are current."""
-    local, full = _grant(target), _stored_grant(stored)
+    local, full = _grant(target), stored_grant(stored)
     if other_account(stored, target):
         return OTHER
     if local.get(RENEWAL) and (not full or order(local) > order(full)):
@@ -531,7 +536,7 @@ def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
     machines. Returns the record as it stands afterwards."""
 
     def change(current: dict[str, str]) -> dict[str, str]:
-        grant = _stored_grant(current)
+        grant = stored_grant(current)
         free = not current.get("renewer") or _ended(grant, now)
         return {"renewer": machine()} if grant and free and current.get("renewer") != machine() else {}
 
@@ -545,7 +550,7 @@ def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
 def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, str]) -> Mapping[str, str]:
     """The record a launch restores into a slot nobody here holds: with the renewal taken for this machine when no
     machine holds it, so the session starts on a login its Claude Code can renew."""
-    grant, now = _stored_grant(copy), time.time()
+    grant, now = stored_grant(copy), time.time()
     held = copy.get("renewer") and not _ended(grant, now)
     return copy if bao is None or not grant or held else renewal(bao, number, now)
 
@@ -590,7 +595,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
         return found
     used = in_use(number)
     record = stored(bao, number)
-    if used and record.get("renewer") != machine() and _ended(_stored_grant(record), now):
+    if used and record.get("renewer") != machine() and _ended(stored_grant(record), now):
         record = renewal(bao, number, now)
         with _locked(root(number)):
             restore(record, target)
@@ -621,7 +626,7 @@ def publish(
     try:
         stored, _ = openbao_kv.read(bao, creds(number))
         refused = "" if replace else other_account(stored, target)
-        if refused or (stored.get("grant") and order(_stored_grant(stored)) >= order(grant)):
+        if refused or (stored.get("grant") and order(stored_grant(stored)) >= order(grant)):
             if refused:
                 print(refused, file=sys.stderr)
             master_login_provenance.publication(target.parent, "superseded", epoch, generation)
@@ -647,7 +652,7 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> boo
     if not stored.get("grant"):
         master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
-    full, grant, local = _stored_grant(stored), _wanted(stored), _grant(target)
+    full, grant, local = stored_grant(stored), _wanted(stored), _grant(target)
     epoch, generation = int(stored.get("epoch", 0)), int(stored.get("generation", 0))
     expires = order(local)[1]
     if grant == local:
