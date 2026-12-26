@@ -9,7 +9,7 @@ from scripts.swarm import cli, phases
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick.steps import tasks
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("phases-told-together")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 TEN_MINUTES = 10 * 60_000
@@ -59,6 +59,7 @@ def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
     return found
 
 
+@pytest.mark.feature("phases-told-together")
 def test_thirty_phases_closed_in_one_pass_are_told_in_one_message_with_ten_names(swarm: Swarm) -> None:
     for n in range(30):
         swarm.ledger.add(f"p{n:02}", f"Old work {n:02}", f"t{n}")
@@ -75,6 +76,7 @@ def test_thirty_phases_closed_in_one_pass_are_told_in_one_message_with_ten_names
     assert len(swarm.told()) == 1
 
 
+@pytest.mark.feature("phases-told-together")
 def test_a_phase_closed_within_ten_minutes_joins_the_message_and_a_later_one_gets_its_own(swarm: Swarm) -> None:
     swarm.ledger.add("p1", "First", "t1")
     swarm.run()
@@ -90,6 +92,7 @@ def test_a_phase_closed_within_ten_minutes_joins_the_message_and_a_later_one_get
     assert sorted(swarm.told()) == [both, "For your information: phase p3 Third is done, all 1 tasks closed."]
 
 
+@pytest.mark.feature("phases-told-together")
 def test_an_ordered_phase_and_every_phase_of_several_tasks_are_named_before_the_rest(swarm: Swarm) -> None:
     for n in range(12):
         swarm.ledger.add(f"a{n:02}", "Small", f"s{n}")
@@ -104,6 +107,7 @@ def test_an_ordered_phase_and_every_phase_of_several_tasks_are_named_before_the_
     assert "Small" not in text and text.endswith("and 12 more.")
 
 
+@pytest.mark.feature("phases-told-together")
 def test_a_phase_made_to_plan_one_thin_task_sends_nothing_unless_it_is_ordered(swarm: Swarm) -> None:
     swarm.ledger.add("enhance-promo-1-0", "Plan the thin task Promotion red: lint", "promo-1-0")
     swarm.run()
@@ -118,6 +122,7 @@ def test_a_phase_made_to_plan_one_thin_task_sends_nothing_unless_it_is_ordered(s
     assert "3 phases are done" in text
 
 
+@pytest.mark.feature("phases-told-together")
 def test_a_phase_reopened_before_the_message_is_left_out_of_it(swarm: Swarm) -> None:
     swarm.ledger.add("p1", "First", "t1")
     swarm.ledger.add("p2", "Second", "t2")
@@ -130,6 +135,7 @@ def test_a_phase_reopened_before_the_message_is_left_out_of_it(swarm: Swarm) -> 
     assert sorted(swarm.told()) == ["For your information: phase p2 Second is done, all 1 tasks closed.", reopened]
 
 
+@pytest.mark.feature("phases-told-together")
 def test_a_pass_that_ends_between_the_send_and_the_clean_up_sends_no_second_message(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -152,6 +158,7 @@ def test_a_pass_that_ends_between_the_send_and_the_clean_up_sends_no_second_mess
     ]
 
 
+@pytest.mark.feature("phases-told-together")
 def test_the_message_asks_for_no_work_and_a_swarm_with_no_closed_phase_keeps_nothing(swarm: Swarm) -> None:
     before = set(swarm.store.redis.keys("*"))
     swarm.run()
