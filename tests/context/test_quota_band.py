@@ -1,9 +1,10 @@
-"""The quota banner goes out when a quota window enters another band, and stays silent inside one."""
+"""The quota banner goes out when the week enters another band, and stays silent inside one."""
 
 from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from hooks import hook_manager
 from hooks.context import quota_refresh, quota_usage
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 
@@ -24,11 +26,14 @@ def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "quota_policy"
 
 
+def _week(left: float) -> dict[str, float]:
+    return {"used_percentage": 100 - left, "resets_at": 4_000_000_000}
+
+
 def _read(week_left: float, five_left: float | None = None, session: str = SID) -> None:
-    now = time.time()
-    windows: dict[str, Any] = {"seven_day": {"used_percentage": 100 - week_left, "resets_at": now + 86_400}}
+    windows: dict[str, Any] = {"seven_day": _week(week_left)}
     if five_left is not None:
-        windows["five_hour"] = {"used_percentage": 100 - five_left, "resets_at": now + 3_600}
+        windows["five_hour"] = {"used_percentage": 100 - five_left, "resets_at": time.time() + 3_600}
     quota_usage.record_rate_limits(session, windows, {})
 
 
@@ -52,18 +57,60 @@ def test_each_level_starts_a_band_in_both_directions(above: float, below: float)
 
 
 @pytest.mark.feature("quota-banner-by-band")
-def test_either_window_can_change_the_band() -> None:
-    assert _told(80, 80)
-    assert _told(80, 30)
-    assert _told(30, 30)
-    assert not _told(30, 30)
+def test_a_five_hour_figure_neither_tells_again_nor_has_a_line() -> None:
+    _read(80, 80)
+    assert (quota_usage.banner_on_change(SID) or "").splitlines()[1:] == [quota_usage._window_line("7D", _week(80))]
+    assert [_told(80, five) for five in (59, 30, 0, 100, None)] == [False] * 5
+    _read(30, 0)
+    banner = quota_usage.banner_on_change(SID) or ""
+    assert "7D REMAINING: 30%" in banner and "5H" not in banner
 
 
 @pytest.mark.feature("quota-banner-by-band")
-def test_a_reading_without_a_window_keeps_what_was_told_of_it() -> None:
-    assert _told(80, 30)
+def test_a_reading_of_five_hours_alone_tells_nothing_and_keeps_the_week_told() -> None:
+    five = {"five_hour": {"used_percentage": 95, "resets_at": time.time() + 3_600}}
+    quota_usage.record_rate_limits(SID, five, {})
+    assert quota_usage.banner_on_change(SID) is None
+    assert _told(80)
+    quota_usage.record_rate_limits(SID, five, {})
+    assert quota_usage.banner_on_change(SID) is None
     assert not _told(80)
-    assert not _told(80, 30)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_record_that_still_names_the_five_hours_tells_nothing_again(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    (folder / f"{SID}.band").write_text(json.dumps({"five_hour": 3, "seven_day": 0}), encoding="utf-8")
+    assert not _told(80, 80)
+    assert _told(30, 80)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_the_registered_check_passes_on_the_week_only_banner() -> None:
+    assert fresh_proof.CHECKS["week-only-quota-banner"]() is True
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["week-only-quota-banner"]
+    told, band = quota_usage.quota_banner, quota_usage._bands
+
+    def with_five_line(session: str) -> str | None:
+        banner = told(session)
+        return f"{banner}\n5H REMAINING: 1%" if banner else None
+
+    def with_five_band(limits: Mapping[str, Any]) -> dict[str, int]:
+        return {**band(limits), "five_hour": int(limits["five_hour"]["used_percentage"] > 40)}
+
+    changed: tuple[tuple[str, Any], ...] = (
+        ("quota_banner", with_five_line),
+        ("_bands", with_five_band),
+        ("banner_on_change", lambda session: None),
+    )
+    for name, value in changed:
+        with monkeypatch.context() as patched:
+            patched.setattr(quota_usage, name, value)
+            assert check() is False, name
 
 
 @pytest.mark.feature("quota-banner-by-band")
@@ -74,7 +121,7 @@ def test_the_banner_names_no_cadence() -> None:
 
 
 @pytest.mark.feature("quota-banner-by-band")
-def test_the_banner_is_its_title_and_one_line_per_window() -> None:
+def test_the_banner_is_its_title_and_the_week_line() -> None:
     _read(75)
     title, week = (quota_usage.banner_on_change(SID) or "").splitlines()
     assert title == "ATTENTION TO QOUTA USAGE" and week.startswith("7D REMAINING: 75% | reset")
