@@ -108,9 +108,10 @@ def test_a_master_that_names_its_own_seat_hands_the_name_to_the_detached_start(
     commands: list[list[str]] = []
     monkeypatch.setattr(recovery.subprocess, "Popen", lambda command, **options: commands.append(command))
     assert _renamed(host, "master", "orchestrator") == 0
-    assert len(commands) == 1 and "--keep-trying" in commands[0]
-    assert commands[0][commands[0].index("--name") + 1] == "orchestrator"
-    assert running.ended == [] and host.names()[0] == "quick-d039e169-master"
+    assert len(commands) == 1 and running.ended == [] and host.names()[0] == "quick-d039e169-master"
+    host.environ["HERDR_PANE_ID"] = "w1:p2"
+    assert cli.main(commands[0][commands[0].index("relaunch") :], host.environ) == 0
+    assert host.launched == [("master", "orchestrator")] and host.names()[0] == "orchestrator"
 
 
 @pytest.mark.feature("quick-crew-names")
@@ -133,7 +134,7 @@ def test_a_seat_whose_old_session_does_not_end_keeps_the_old_name_that_ends_it(
     assert _renamed(host, "eng-1", "publisher") == 1
     assert _seat(host, "eng-1").name == "quick-d039e169-eng-1" and host.launched == []
     running.deaf.clear()
-    assert _renamed(host, "eng-1", "publisher") == 0
+    assert cli.main(["relaunch", "eng-1", "--force"], host.environ) == 0
     assert host.launched == [("eng-1", "publisher")]
 
 
@@ -145,7 +146,7 @@ def test_the_tries_after_a_busy_pane_still_give_the_new_name(host: crew.Host, mo
     def freed(seconds: float) -> None:
         running.panes.pop("w1:p2", None)
 
-    monkeypatch.setattr(recovery.persist, "__defaults__", (freed, ""))
+    monkeypatch.setattr(recovery.persist, "__defaults__", (freed,))
     assert _renamed(host, "eng-1", "publisher", "--keep-trying") == 0
     assert host.launched == [("eng-1", "publisher")]
 

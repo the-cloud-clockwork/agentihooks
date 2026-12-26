@@ -8,7 +8,6 @@ import sys
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 
 from scripts import herdr_host
@@ -228,17 +227,17 @@ def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
         if seat == layout.MASTER:
             _hold(folder, environ)
         registry.release(folder, seat)
+    if name:
+        registry.ask_name(folder, seat, name)
     if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, forced):
-        recovery.detach(folder.resolve(), seat, environ, forced, name)
+        recovery.detach(folder.resolve(), seat, environ, forced)
         print(DETACHED.format(seat=seat))
         return 0
     recovery.reopen(folder, seat, environ, forced)
     live = tick.LiveHerdr(environ)
     start = launch.force if forced else launch.relaunch
-    if name:
-        start = partial(launch.force, name=name)
     if args.keep_trying:
-        outcome = recovery.persist(folder, seat, environ, live, start, name=name)
+        outcome = recovery.persist(folder, seat, environ, live, start)
     else:
         outcome = start(folder, seat, environ, bare=live.bare)
     print(outcome)

@@ -177,11 +177,10 @@ def relaunch(
     start: Start = init_agent,
     wait_s: float = WAIT_BARE_S,
     sleep: Callable[[float], None] = time.sleep,
-    name: str = "",
 ) -> str:
     """Start the successor of a pending seat once its pane is back at a bare shell; the outcome.
 
-    A given ``name`` replaces the seat's session name only then, so an agent that did not end still ends by its own.
+    A name asked for the seat is given only then, so an agent that did not end still ends by the old one.
 
     The seat stays launching while the successor is watched for SETTLE_S seconds, whatever ``wait_s`` says; one whose
     agent exits back to a bare shell in that window leaves the seat pending, and so does one whose agent never records
@@ -197,13 +196,12 @@ def relaunch(
             registry.set_state(folder, seat_name, registry.PENDING)
             return "pane-busy"
         sleep(POLL_S)
-    if name:
-        taken = registry.rename(folder, seat_name, name) or taken
-        swarm = registry.load(folder) or swarm
     from scripts import launch_admission
 
     pending = True
     try:
+        taken = registry.give_name(folder, taken)
+        swarm = registry.load(folder) or swarm
         try:
             launch_admission.check(
                 launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
@@ -242,7 +240,6 @@ def force(
     end: Callable[[str], None] = end_agent,
     start: Start = init_agent,
     sleep: Callable[[float], None] = time.sleep,
-    name: str = "",
 ) -> str:
     """End a seat's live but unusable agent with its pane kept, then start its successor; the outcome.
 
@@ -269,7 +266,7 @@ def force(
                 end(seat.session_id)
     finally:
         registry.set_state(folder, seat_name, registry.PENDING)
-    return relaunch(folder, seat_name, base, bare=bare, start=start, sleep=sleep, name=name)
+    return relaunch(folder, seat_name, base, bare=bare, start=start, sleep=sleep)
 
 
 def adopt(folder: Path, seat_name: str, pane_id: str, session_id: str, *, bare: Callable[[str], bool | None]) -> str:
