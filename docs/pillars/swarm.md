@@ -925,7 +925,10 @@ skill. Every Claude master runs on a stored claude ai login and gets Remote Cont
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
   operator: it receives page chat and every operator write and holds Priorities. A backend master's page chat write is refused
-  naming the front door. Codex masters take neither the login nor Remote Control. The operator reaches a backend
+  naming the front door. While a stand in record is open (`agentihooks swarm <id> acting`) the seat it names answers the
+  operator instead: every other master's chat write, `master@<id>` included, is refused naming that seat, and every other
+  answer to an operator item goes to it with the item, also an answer the old front door queued while it was cut off.
+  No master writes to the operator first, whichever seat acts. Codex masters take neither the login nor Remote Control. The operator reaches a backend
   master through its herdr pane, through Remote Control when it runs on Claude, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
   `agentihooks swarm <id> masters-channel read`; only master seats send and read, and engineer, CI and planner
@@ -1250,7 +1253,8 @@ the seat registry: a seat counts while its registered occupant has neither left 
 record whose seat the registry does not hold yet counts by its record. During a handoff the successor that took the
 seat counts and its predecessor does not, so all three agree on the same seat list and the same lead. The page chat
 front door gate reads the seat registry too: a master writes page chat only while its seat pointer in the registry
-names the lead seat or names no seat, as for a master that predates seats. A registry read that fails lets the write
+names the lead seat or names no seat, as for a master that predates seats; with a stand in record open, only while it
+names the seat of that record. A registry read that fails lets the write
 through and records it in the gate log.
 
 Inspect a pool with the inbox commands and, for the raw state, its keys (the key prefix is
