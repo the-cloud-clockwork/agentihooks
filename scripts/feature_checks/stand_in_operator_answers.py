@@ -29,9 +29,12 @@ def answers() -> list[tuple[list[str], list[str]]]:
     store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
     door = front_door.Door(SLUG, connect=lambda: store.redis)
 
+    def written(*_: object) -> bool:
+        return True
+
     def chats(name: str) -> bool:
         op = {"op": "add", "thread": "chat", "by": name, "text": "an answer"}
-        return door.apply({}, op, SimpleNamespace(author=str, refused=[]), lambda doc, op, ctx: True)
+        return door.apply({}, op, SimpleNamespace(author=str, refused=[]), written)
 
     def replied(inbox: InboxStore, name: str) -> str:
         asked = inbox.send(OPERATOR, name, "a question")
