@@ -11,8 +11,10 @@ import pytest
 
 from scripts import tool_deps
 
-BEFORE = '[project]\ndependencies = [\n    "redis>=5.0.0",\n    "mcp[cli]>=1.28,<2.0.0",\n]\n'
-AFTER = '[project]\ndependencies = [\n    "redis>=5.0.0",\n    "mcp[cli]>=1.28,<2.0.0",\n    "croniter>=6.2.4,<7",\n]\n'
+BEFORE = '[project]\ndependencies = [\n    "requests>=2.31.0",\n    "mcp[cli]>=1.28,<2.0.0",\n]\n'
+AFTER = (
+    '[project]\ndependencies = [\n    "requests>=2.31.0",\n    "mcp[cli]>=1.28,<2.0.0",\n    "croniter>=6.2.4,<7",\n]\n'
+)
 
 
 class FakeGit:
@@ -35,7 +37,7 @@ def sync(repo):
 
 
 def test_declared_reads_the_project_dependencies():
-    assert tool_deps.declared(BEFORE) == ["redis>=5.0.0", "mcp[cli]>=1.28,<2.0.0"]
+    assert tool_deps.declared(BEFORE) == ["requests>=2.31.0", "mcp[cli]>=1.28,<2.0.0"]
 
 
 def test_declared_without_a_project_table_is_empty():
@@ -52,7 +54,7 @@ def test_missing_names_each_declared_spec_whose_distribution_is_absent():
             raise importlib.metadata.PackageNotFoundError(name)
 
     assert tool_deps.missing(tool_deps.declared(AFTER), found) == ["croniter>=6.2.4,<7"]
-    assert seen == ["redis", "mcp", "croniter"]
+    assert seen == ["requests", "mcp", "croniter"]
 
 
 def test_missing_here_reads_the_source_pyproject_from_disk(tmp_path, monkeypatch):
@@ -80,9 +82,9 @@ def test_pull_that_adds_a_declared_dependency_installs_it_into_the_tool_environm
 
 
 def test_pull_that_changes_a_declared_version_installs_the_new_spec(tmp_path):
-    git, repo = FakeGit(BEFORE, BEFORE.replace("redis>=5.0.0", "redis>=6.0.0")), str(tmp_path)
-    assert tool_deps.pull(repo, git, "/tool/python", source=tmp_path) == ["redis>=6.0.0"]
-    assert git.calls[-1] == ["uv", "pip", "install", "--python", "/tool/python", "redis>=6.0.0"]
+    git, repo = FakeGit(BEFORE, BEFORE.replace("requests>=2.31.0", "requests>=2.32.0")), str(tmp_path)
+    assert tool_deps.pull(repo, git, "/tool/python", source=tmp_path) == ["requests>=2.32.0"]
+    assert git.calls[-1] == ["uv", "pip", "install", "--python", "/tool/python", "requests>=2.32.0"]
 
 
 def test_pull_with_unchanged_dependencies_installs_nothing(tmp_path):
@@ -92,7 +94,7 @@ def test_pull_with_unchanged_dependencies_installs_nothing(tmp_path):
 
 
 def test_pull_with_unchanged_dependencies_installs_a_declared_spec_still_missing(tmp_path):
-    text = '[project]\ndependencies = ["redis>=5.0.0", "agentihooks-absent-dist-for-test>=1"]\n'
+    text = '[project]\ndependencies = ["requests>=2.31.0", "agentihooks-absent-dist-for-test>=1"]\n'
     git, repo = FakeGit(text, text), str(tmp_path)
     assert tool_deps.pull(repo, git, "/tool/python", source=tmp_path) == ["agentihooks-absent-dist-for-test>=1"]
     assert git.calls[-1] == [
@@ -106,7 +108,7 @@ def test_pull_with_unchanged_dependencies_installs_a_declared_spec_still_missing
 
 
 def test_pull_installs_a_new_spec_once_even_when_it_is_also_missing(tmp_path):
-    after = '[project]\ndependencies = ["redis>=5.0.0", "agentihooks-absent-dist-for-test>=1"]\n'
+    after = '[project]\ndependencies = ["requests>=2.31.0", "agentihooks-absent-dist-for-test>=1"]\n'
     git, repo = FakeGit(BEFORE, after), str(tmp_path)
     assert tool_deps.pull(repo, git, "/tool/python", source=tmp_path) == ["agentihooks-absent-dist-for-test>=1"]
 
