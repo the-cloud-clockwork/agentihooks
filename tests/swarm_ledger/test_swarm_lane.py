@@ -253,8 +253,6 @@ def test_the_command_line_adds_and_sets_the_lane() -> None:
     assert phase_command("add", "p2", "Second", "--swarm-lane", "2")[1]["swarm_lane"] == 2
     assert "swarm_lane" not in phase_command("add", "p2", "Second")[1]
     assert phase_command("set", "p2", "swarm_lane=3")[1]["fields"] == {"swarm_lane": 3}
-    plan = {"phases": [{"title": "Second", "swarm_lane": 2}, {"title": "Third"}]}
-    assert [entry.get("swarm_lane") for entry in ledger_phase_cli.append_phases(plan, [])] == [2, None]
 
 
 @pytest.mark.parametrize("value", ["0", "4", "two", ""])

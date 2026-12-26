@@ -58,7 +58,7 @@ def phase_entry(position: int, entry: dict, ids: list[str]) -> dict:
         "description": entry.get("description", ""),
         "depends_on": depends_on,
     }
-    for key in ("release", "not_duplicate", "swarm_lane"):
+    for key in ("release", "not_duplicate"):
         if key in entry:
             phase[key] = entry[key]
     return phase
