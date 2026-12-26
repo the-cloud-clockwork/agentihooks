@@ -1160,6 +1160,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "commit-close-outcome": fresh_checks.commit_close_outcome,
     "connector-by-home-only": connector_by_home.by_home,
     "counted-check-loop-refused": counted_loops.refused,
+    "seat-github-wait-refused": counted_loops.seats_refused,
     "controller-herdr-registry-copy": controller_herdr_copy.released,
     "controller-skips-lost-ledger": controller_lost_ledger.ticks_on,
     "controller-start-slow-store": controller_slow_start.rides_out,
