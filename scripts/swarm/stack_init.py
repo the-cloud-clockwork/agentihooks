@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TextIO
 
-from scripts.events.config import STORE_ENV
+from scripts.events.config import OPENBAO_SCHEME, STORE_ENV
 from scripts.swarm.stack_env import (
     BIND,
     BUS_CREDENTIALS,
@@ -244,6 +244,11 @@ def init(argv: list[str], environ: Mapping[str, str], run: Run, opener: Callable
     if names_redis(home, environ):
         dropped = f"{REDIS_URL} from this shell, {home / '.env'} and {home.parent / PREPARED_CLIENT}"
         failed(out, paint, ON_REDIS.format(what="host"), MOVE.format(settings=dropped, again=AGAIN))
+        return 1
+    login = read_env(home / ".env").get(BUS_CREDENTIALS)
+    if login and not login.startswith(OPENBAO_SCHEME):
+        fix = f"write {BUS_CREDENTIALS}={OPENBAO_SCHEME}<record> in {home / '.env'}, {AGAIN}"
+        failed(out, paint, f"{BUS_CREDENTIALS} is not the name of an OpenBao record", fix)
         return 1
     if args.adopt:
         adopt(home / ".env", environ)
