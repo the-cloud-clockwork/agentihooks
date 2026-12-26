@@ -29,7 +29,7 @@ def readable() -> bool:
     with tempfile.TemporaryDirectory() as folder:
         objects = LocalObjects(Path(folder))
         times = MeasuredTimes(objects)
-        found: list[tuple[str, float | None]] = []
+        found: list[tuple[str, float]] = []
         for seconds in (10.0, 40.0):
             times.note(SLUG, {TEST: seconds})
             found.append((times.cut(SLUG).copy, seconds))
