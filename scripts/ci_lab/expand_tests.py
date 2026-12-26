@@ -18,7 +18,7 @@ from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
-from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation import scope
 
@@ -168,27 +168,31 @@ def fingerprints(
     )
     measured = _digest({path: _cached_blob(tree, path, cache) for path in tree if path.startswith(BROAD_TREES)})
     names: list[str] = manifest["units"]
-    units = _unit_keys(names, tree)
-    loaded = _loaded_key(manifest["loading"], tree) if "loading" in manifest else None
-    owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
-    reached = {own: _reached(tree, own, set()) for own in owns}
+    with part("source hashes"):
+        units = _unit_keys(names, tree)
+    with part("loaded code"):
+        loaded = _loaded_key(manifest["loading"], tree) if "loading" in manifest else None
+    with part("test imports"):
+        owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
+        reached = {own: _reached(tree, own, set()) for own in owns}
     keys: dict[str, str] = {}
-    for test, record in manifest["tests"].items():
-        opened: list[str] = record["files"]
-        own = dep_manifest.node(test).partition("::")[0]
-        found: dict[str, object] = {
-            "test": test,
-            "shared": shared,
-            "files": {path: _cached_blob(tree, path, cache) for path in {*opened, own, *reached[own]}},
-        }
-        if broad(record):
-            found["tree"] = measured
-        else:
-            executed: list[int] = record["units"]
-            found["units"] = {names[index]: units[index] for index in executed}
-            if loaded is not None:
-                found["loaded"] = loaded
-        keys[test] = _digest(found)
+    with part("test digests"):
+        for test, record in manifest["tests"].items():
+            opened: list[str] = record["files"]
+            own = dep_manifest.node(test).partition("::")[0]
+            found: dict[str, object] = {
+                "test": test,
+                "shared": shared,
+                "files": {path: _cached_blob(tree, path, cache) for path in {*opened, own, *reached[own]}},
+            }
+            if broad(record):
+                found["tree"] = measured
+            else:
+                executed: list[int] = record["units"]
+                found["units"] = {names[index]: units[index] for index in executed}
+                if loaded is not None:
+                    found["loaded"] = loaded
+            keys[test] = _digest(found)
     return keys
 
 
@@ -354,10 +358,11 @@ def units(
     manifest = without_left_out_tests(manifest, tree)
     keys = fingerprints(manifest, tree)
     found: list[Unit] = []
-    for batch in batches(manifest, durations, BATCH_SECONDS):
-        outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
-        opened = {path: blobs[path] for path in outside if path in blobs}
-        inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)
-        payload = json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
-        found.append(Unit(KIND, test_key(inputs), batch, payload, hashlib.sha256(payload.encode()).hexdigest()))
+    with part("test batches"):
+        for batch in batches(manifest, durations, BATCH_SECONDS):
+            outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
+            opened = {path: blobs[path] for path in outside if path in blobs}
+            inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)
+            payload = json.dumps({"tests": {test: manifest["tests"][test] for test in batch}})
+            found.append(Unit(KIND, test_key(inputs), batch, payload, hashlib.sha256(payload.encode()).hexdigest()))
     return (*found, *whole)
