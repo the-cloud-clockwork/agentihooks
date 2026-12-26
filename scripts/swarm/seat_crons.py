@@ -153,8 +153,9 @@ CRONS = (
     SeatCron(
         "progress-email",
         EMAIL_CHECK,
-        "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
-        "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
+        'Progress email due check (seat cron): run `bash "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/skills/'
+        'swarm-progress-notification-email/scripts/due_check.sh" {repo}`. On no stop. On yes follow the '
+        "swarm-progress-notification-email skill steps from lock acquire through mark sent. " + QUIET,
         _email,
         ("jq",),
     ),
@@ -460,7 +461,7 @@ def lacking(cron: SeatCron, where: Place) -> list[str] | None:
 def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
-        email=where.email.parent,
+        repo=where.email.parent.name,
         master=front_door.seat(where.slug),
     )
 

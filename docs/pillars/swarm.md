@@ -1496,6 +1496,10 @@ The same step asks the front door master for a copy of the doc the email is buil
 that sends it and once per email. Only a master holds the Google sign in; the sender reads the copy from the swarm store,
 so it needs none on its machine.
 
+The due check itself is a seat cron whose text names no folder of one computer: it runs `due_check.sh` of the skill
+`swarm-progress-notification-email` in the session's own home with the repository's name. Every computer writes the same
+text, and a front door join or a swarm start replaces an older one, so one timer stands.
+
 ### Task completion check
 
 Every 30 minutes, paused or not, a seat cron has the front door's slave check that the swarm's tasks are really
