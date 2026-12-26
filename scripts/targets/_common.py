@@ -204,12 +204,11 @@ def claude_home_header(home: Path | None) -> dict[str, str]:
     return {header(variable): f"${{{variable}:-{home or ''}}}"}
 
 
-def as_registered(entry: object) -> object:
+def as_registered(entry: object, home: Path) -> object:
     """Claude's entry of the shared server as the install writes it at first, before its end names the home in it."""
     found = cast(dict[str, Any], entry) if isinstance(entry, dict) else dict[str, Any]()
     headers: dict[str, str] = found.get("headers") or {}
-    named = claude_home_header(cast(Any, _install_module)().CLAUDE_HOME)
-    if not named.items() <= headers.items():
+    if not claude_home_header(home).items() <= headers.items():
         return entry
     return {**found, "headers": {**headers, **claude_home_header(None)}}
 

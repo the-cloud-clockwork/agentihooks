@@ -3201,7 +3201,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             # sweep.
             if (
                 name not in ours
-                and as_registered(existing_servers[name]) != config
+                and as_registered(existing_servers[name], CLAUDE_HOME) != config
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)
