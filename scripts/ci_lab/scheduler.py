@@ -2466,9 +2466,12 @@ class MirrorExpander:
         """Return the mutation units of a hotfix or ordinary pull request head, or none, with the cause printed, when
         they cannot be built: no dependency manifest on the base's first parent chain, its fetch still running or
         unanswered, or an error that would leave any other head unexpanded, so mutation never leaves the head
-        unexpanded. The service prepares them beside the pass and raises Preparing until they are there."""
+        unexpanded. The service prepares them beside the pass and raises Preparing until they are there. A head whose
+        changed files hold none the mutation may read has none and waits for nothing."""
         if (found := self.builds.found(request)) is not None:
             return found
+        if not mutation_build.may_mutate(mirror.store, since, request.graded_commit or request.head):
+            return {}
         if self.builds.beside and isinstance(self.manifests, StoredManifests):
             return self.builds.prepare(request, partial(self._apart, mirror, request, head, since))
         try:
@@ -2488,14 +2491,17 @@ class MirrorExpander:
         self, mirror: Mirror, request: GradeRequest, head: Mapping[str, str], since: str, stats: mutation_build.Stats
     ) -> dict[str, list[Unit]]:
         """Return what `_pulled_mutation` describes, its manifest looked up on this thread, which waits for GitHub
-        within the search's limit, and parsed in a child."""
+        within the search's limit, and parsed in a child; none, before that search, when the head changes no function
+        mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
-            held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
-            if held is None:
-                raise ValueError(f"no dependency manifest at or before {request.base}")
             with self._checkout(mirror, reading) as root:
+                if not mutation_build.mutates_apart(root, since, reading):
+                    return {}
+                ancestry = self._git(mirror, "rev-list", "--first-parent", request.base).split()
+                held = cast("StoredManifests", self.manifests).packed(request.repo, ancestry)
+                if held is None:
+                    raise ValueError(f"no dependency manifest at or before {request.base}")
                 found = mutation_build.units_apart(root, mirror.store, head, held, since, reading, stats)
         except MUTATION_BUILD_ERRORS as error:
             return _unmutated(request, error)
