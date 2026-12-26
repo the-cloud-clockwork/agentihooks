@@ -6539,7 +6539,7 @@
     {
       "id": "swarm-push-wait",
       "origin": "inventory",
-      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again.",
+      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again. A live wait on the checks of a link that the agent set itself is never replaced from a push and ends only with that link.",
       "seam": "The pull request wait hook and tick pass",
       "tests": [
         "tests/swarm/test_pr_wait.py::test_the_tick_sets_a_checked_wait_on_the_pushed_task_pull_request",
@@ -6555,6 +6555,11 @@
         "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
         "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
         "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass",
+        "tests/swarm/test_pr_wait.py::test_a_wait_on_the_checks_of_a_named_pull_request_ends_only_with_that_one",
+        "tests/swarm/test_pr_wait.py::test_a_push_keeps_the_wait_its_agent_set_on_an_actions_run",
+        "tests/swarm/test_pr_wait.py::test_a_checks_wait_that_lapsed_or_came_from_a_push_follows_the_task",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_registered_check_passes_while_the_named_wait_is_kept",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_check_fails_once_a_push_swaps_the_named_wait",
         "tests/swarm/test_held_draft_wake_check.py::test_the_registered_check_passes_on_the_waits_pass_as_it_is",
         "tests/swarm/test_held_draft_wake_check.py::test_the_check_fails_once_every_push_wakes_or_none_does"
       ]
