@@ -1719,7 +1719,7 @@ def dev_push_red_told() -> bool:
     doc = {"tasks": [{"id": "t-one", "claimed_by": "ci@1"}, {"id": "t-two", "claimed_by": "ci@2"}]}
     with patch.object(watch, "_read", return_value=[{"sha": "a"}]):
         errors: dict[str, list[str]] = {error: [] for error in watch.errors_of("type-gate-tree", log)}
-        suspects = watch._suspects("/repo", "head", errors, {"a": {"t-one"}, "b": {"t-two"}}, Mock())
+        suspects = watch._pointed("/repo", "head", errors, {"a": {"t-one"}, "b": {"t-two"}}, Mock())
     watch._tell(mail, doc, {"id": 900, "html_url": "https://example.com/900"}, suspects)
     told = [call.args[1:] for call in mail.send.call_args_list]
     return len(told) == 1 and told[0][0] == "ci-1@probe" and "type errors in scripts/one.py" in told[0][1]
