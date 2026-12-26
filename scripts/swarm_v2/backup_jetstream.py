@@ -373,7 +373,8 @@ class _Flow:
     async def publish(self, subject: str, data: bytes, headers: dict[str, str] | None, sequence: int) -> None:
         if name := (headers or {}).get(api.Header.MSG_ID):
             await self._forgotten(name)
-        self._under_way.append((await self._bus.js.publish_async(subject, data, headers=headers), sequence))
+        answer = await self._bus.js.publish_async(subject, data, headers=headers)  # pyright: ignore[reportUnknownMemberType]
+        self._under_way.append((answer, sequence))
         self._sent += 1
         if self._sent >= WINDOW:
             await self.settled()

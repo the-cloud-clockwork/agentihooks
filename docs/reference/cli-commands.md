@@ -2093,15 +2093,14 @@ those lines says where a failed run stopped. A read the live server does not ans
 all. It never prints content, a key or a login.
 
 A copy passes through a file in the temporary folder, about one and a half times the size of its largest stream, and
-never sits whole in memory. Name the event stream of a swarm before `KV_hub-versions`, and that before `KV_hub-github`:
-a restored event is then marked as handled when it was, and no mark is newer than the record it belongs to.
+never sits whole in memory. What each big stream loses without a copy:
 
 | Stream | Lost without a copy |
 |--------|---------------------|
-| Event stream of a swarm | The history of its events and the ones no reactor handled yet; the outbox deletes what it sent |
-| `KV_hub-versions` | Which events were handled; every restored event would run through every reactor again |
+| The inbox of a swarm, `AGENTIHOOKS-<swarm in hex>-h-<hash of STATE_inbox>` | The messages between its agents; nothing makes them again |
 | `KV_hub-github` | The pull requests followed for each swarm, its known repositories and the events still pending |
-| `KV_ci-lab-verdicts` | Nothing: a unit without a verdict runs again, and `reindex` reads the stored reports. It needs no copy |
+| `KV_hub-versions` | Nothing, leave it out: it marks which events were handled, and no event is in a copy. Old marks beside a restored `KV_hub-github` could make the hub skip new events |
+| `KV_ci-lab-verdicts` | Nothing, leave it out: a unit without a verdict runs again, and `reindex` reads the stored reports |
 
 ## `agentihooks lint-claude`
 
