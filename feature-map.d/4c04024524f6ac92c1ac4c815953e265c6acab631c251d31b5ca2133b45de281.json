@@ -1,0 +1,16 @@
+{
+  "id": "stand-in-refused-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-refused-line",
+  "behaviour": "When the page refuses a pending answer to the operator because a stand in record is open and its sender does not act, the line of his that the answer closed opens again and goes to the acting seat, pending, with its id, text and reference, whichever hive's inbox holds it. This happens once: a handover that stopped halfway ends on the next pass and a finished one is not repeated. The sender is told where the line went and is not asked to send again. The acting master receives the line also when it had an information copy of it. A repeat of an answer the page already shows is accepted while a stand in acts, so that line stays answered with that one answer. With no record open, and again after its close, the late answer shows and the line stays closed.",
+  "seam": "scripts.swarm.delivery.post and scripts.swarm_v2.front_door.Door.apply",
+  "tests": [
+    "tests/test_swarm_v2_front_door.py::test_a_line_whose_answer_was_refused_goes_to_the_acting_master_once",
+    "tests/test_swarm_v2_front_door.py::test_a_line_whose_answer_the_page_already_shows_stays_answered",
+    "tests/test_swarm_v2_front_door.py::test_only_the_repeat_of_the_shown_answer_passes_the_acting_seat",
+    "tests/test_swarm_v2_front_door.py::test_with_no_stand_in_open_the_late_answer_shows",
+    "tests/test_swarm_v2_front_door.py::test_a_handover_that_stopped_halfway_ends_on_the_next_pass",
+    "tests/test_swarm_v2_front_door.py::test_the_acting_master_receives_the_line_it_had_an_information_copy_of",
+    "tests/test_swarm_v2_front_door.py::test_a_line_kept_in_a_hives_own_inbox_reaches_the_acting_master"
+  ]
+}
