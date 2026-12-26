@@ -1,5 +1,6 @@
 """A git call loses the process mark when git's own trace shows that it never touched the repository."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -104,6 +105,33 @@ def test_a_git_call_that_touches_the_repository_or_starts_another_program_keeps_
     rows = recorded(root, script, TMPDIR=str(tmp_path / "scratch"))
     assert {name: rows[f"test_{name}"].get("reasons") for name in KEPT} == {
         name: [[f"subprocess.Popen:{kept}", "test_sample.py", False]] for name, (_, kept) in KEPT.items()
+    }
+
+
+@pytest.mark.feature("dep-git-calls-followed")
+def test_a_session_inside_a_recorded_one_counts_the_reads_of_its_tests_and_none_of_the_recorders(
+    tmp_path: Path,
+) -> None:
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    (inner / "read.txt").write_text("x")
+    tests = (
+        "def test_homeless():\n    start('git', '--version', env={'PATH': os.environ['PATH']})\n"
+        "def test_opens():\n    os.close(os.open('read.txt', os.O_RDONLY))\n"
+        "def test_looks():\n    os.stat('read.txt')\n"
+    )
+    outer = (
+        "def test_outer():\n"
+        "    import json\n    from pathlib import Path\n    from tests.ci.test_dep_children import recorded\n"
+        f"    rows = recorded(Path({str(inner)!r}), {tests!r})\n"
+        f"    Path({str(tmp_path / 'rows.json')!r}).write_text(json.dumps(rows))\n"
+    )
+    recorded(tmp_path / "outer", outer)
+    rows = json.loads((tmp_path / "rows.json").read_text())
+    assert {name: (row["files"], row.get("reasons")) for name, row in rows.items()} == {
+        "test_homeless": ([], None),
+        "test_opens": (["read.txt"], None),
+        "test_looks": (["read.txt"], None),
     }
 
 

@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci/test_dep_git.py::test_a_git_call_that_stays_outside_the_repository_carries_no_mark",
     "tests/ci/test_dep_git.py::test_a_git_call_that_touches_the_repository_or_starts_another_program_keeps_the_mark",
-    "tests/ci/test_dep_git.py::test_a_call_counts_only_with_a_whole_trace_of_its_own"
+    "tests/ci/test_dep_git.py::test_a_call_counts_only_with_a_whole_trace_of_its_own",
+    "tests/ci/test_dep_git.py::test_a_session_inside_a_recorded_one_counts_the_reads_of_its_tests_and_none_of_the_recorders"
   ]
 }
