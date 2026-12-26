@@ -7,13 +7,17 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import module_walk, run_mutation
+from scripts.ci_lab.expand_mutation import resources_of, tracked
 from scripts.ci_lab.module_walk import SUFFIX, KeptInputs
 from scripts.ci_mutation import stats_cache
+from scripts.ci_mutation.scope import module_name
 from scripts.ci_mutation.stats_cache import Batches, collect_cached_stats
 
 LOADS = "import importlib\nimport sys\n\nimportlib.import_module(sys.argv[0])\n"
 TESTS = ["tests/test_first.py", "tests/test_second.py", "tests/test_twin.py", "tests/test_static.py"]
 PARTS = 12
+FACTS = "modules.facts"
+OTHER = "value = 'other'\n"
 FILES = {
     **{f"scripts/part_{index:02d}.py": f"value = {index}\n" for index in range(PARTS)},
     "scripts/scan.py": "from pathlib import Path\n\nNAMES = sorted(Path('data').glob('*.json'))\n",
@@ -65,8 +69,10 @@ def parsed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def records(folder: Path) -> dict[str, bytes]:
-    """Return the bytes of every file of a stats cache but its walks."""
-    return {path.name: path.read_bytes() for path in folder.iterdir() if SUFFIX not in path.name}
+    """Return the bytes of every file of a stats cache but its walks and the facts of its source files."""
+    return {
+        path.name: path.read_bytes() for path in folder.iterdir() if SUFFIX not in path.name and FACTS not in path.name
+    }
 
 
 def without(tree: Path, folder: Path) -> dict[str, bytes]:
@@ -88,6 +94,27 @@ def walked(parsed: list[str]) -> bool:
     found = FILES["scripts/part_05.py"] in parsed
     parsed.clear()
     return found
+
+
+def answers(tree: Path, folder: Path | None) -> tuple[Any, ...]:
+    """Return all a walk over every module finds: the closure, what each file reaches and what its scans find."""
+    paths = tracked(tree)
+    modules = {module_name(Path(path)): path for path in paths if path.endswith(".py")}
+    inputs = KeptInputs(tree, modules, resources_of(paths), {}, folder=folder)
+    closure = inputs.every_module()
+    reached = {path: (inputs.records[False][path][:2], bool(inputs.records[False][path][2])) for path in closure}
+    return closure, reached, {path: inputs.discovered[path] for path in closure if path.endswith(".py")}
+
+
+def forget(folder: Path) -> None:
+    """Drop the kept walks of a folder, so the next run walks with the facts of the source files alone."""
+    for path in folder.glob(f"*{SUFFIX}"):
+        path.unlink()
+
+
+def facts_of(folder: Path) -> list[str]:
+    """Return the kept facts, a line for each source file."""
+    return (folder / FACTS).read_text().splitlines()
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")
@@ -143,9 +170,12 @@ def _code(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")
-@pytest.mark.parametrize("change", [_edit, _edit_data, _add, _python, _code])
+@pytest.mark.parametrize(
+    ("change", "again"), [(_edit, False), (_edit_data, False), (_add, False), (_python, True), (_code, True)]
+)
 def test_a_walk_kept_for_another_content_list_code_or_python_is_never_used(
     change: Callable[[Path, pytest.MonkeyPatch], None],
+    again: bool,
     tree: Path,
     tmp_path: Path,
     parsed: list[str],
@@ -158,8 +188,10 @@ def test_a_walk_kept_for_another_content_list_code_or_python_is_never_used(
     change(tree, monkeypatch)
     parsed.clear()
     run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
-    assert walked(parsed)
+    assert walked(parsed) is again
+    assert len(list((tmp_path / "cache").glob(f"*{SUFFIX}"))) == 2
     assert stored(tree, tmp_path / "cache") == without(tree, tmp_path / "plain")
+    assert answers(tree, tmp_path / "cache") == answers(tree, None)
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")
@@ -186,7 +218,7 @@ def test_a_broken_walk_is_walked_and_kept_again(tree: Path, tmp_path: Path, pars
     file.write_bytes(whole[:40])
     parsed.clear()
     run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
-    assert walked(parsed)
+    assert not walked(parsed)
     assert file.read_bytes() == whole
 
 
@@ -201,3 +233,89 @@ def test_a_pod_keeps_its_newest_walks_alone(tree: Path, tmp_path: Path) -> None:
     assert [len(names) for names in seen] == [1, 2, 3, 4, 4, 4]
     assert seen[0].isdisjoint(seen[-1])
     assert len(seen[-1] & seen[-2]) == module_walk.KEPT - 1
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_a_walk_over_other_content_parses_the_changed_file_alone(tree: Path, tmp_path: Path, parsed: list[str]) -> None:
+    answers(tree, tmp_path)
+    parsed.clear()
+    (tree / "scripts/part_07.py").write_text(OTHER)
+    found = answers(tree, tmp_path)
+    assert parsed == [OTHER]
+    assert found == answers(tree, None)
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_the_facts_of_one_text_differ_by_the_package_that_holds_it(tree: Path, tmp_path: Path) -> None:
+    for package in ("left", "right"):
+        (tree / f"scripts/{package}").mkdir()
+        (tree / f"scripts/{package}/near.py").write_text(f"value = '{package}'\n")
+        (tree / f"scripts/{package}/use.py").write_text("from . import near\n")
+    subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
+    for _ in range(2):
+        forget(tmp_path)
+        reached = answers(tree, tmp_path)[1]
+        assert reached["scripts/left/use.py"][0][1] == {"scripts/left/near.py"}
+        assert reached["scripts/right/use.py"][0][1] == {"scripts/right/near.py"}
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+@pytest.mark.parametrize("broken", ["", "{", "{}", "[1, 2, 3, 4, 5]", "[[], [], [], [[1]], false]"])
+def test_facts_that_cannot_be_read_are_made_again_for_their_file_alone(
+    broken: str, tree: Path, tmp_path: Path, parsed: list[str]
+) -> None:
+    whole = answers(tree, tmp_path)
+    lines = facts_of(tmp_path)
+    (row,) = [index for index, line in enumerate(lines) if "loaded.json" in line]
+    spoilt = [*lines[:row], " ".join([*lines[row].split(" ")[:2], broken]), *lines[row + 1 :]]
+    (tmp_path / FACTS).write_text("\n".join(spoilt))
+    forget(tmp_path)
+    parsed.clear()
+    assert answers(tree, tmp_path) == whole
+    assert parsed == [FILES["scripts/loader.py"]]
+    assert sorted(facts_of(tmp_path)) == sorted(lines)
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_a_store_of_facts_that_is_no_text_is_made_again(tree: Path, tmp_path: Path) -> None:
+    whole = answers(tree, tmp_path)
+    lines = facts_of(tmp_path)
+    (tmp_path / FACTS).write_bytes(b"\xff\xfe\x00")
+    forget(tmp_path)
+    assert answers(tree, tmp_path) == whole
+    assert facts_of(tmp_path) == lines
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_facts_no_walk_used_for_some_days_are_dropped(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers(tree, tmp_path)
+    count = len(facts_of(tmp_path))
+    (tree / "scripts/part_07.py").write_text(OTHER)
+    now = module_walk.today()
+    for days, held in ((0, count + 1), (module_walk.FACTS_DAYS, count + 1), (module_walk.FACTS_DAYS + 1, count)):
+        monkeypatch.setattr(module_walk, "today", lambda day=now + days: day)
+        forget(tmp_path)
+        answers(tree, tmp_path)
+        assert len(facts_of(tmp_path)) == held
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parsed: list[str]
+) -> None:
+    answers(tree, tmp_path)
+    size = (tmp_path / FACTS).stat().st_size
+    monkeypatch.setattr(module_walk, "FACTS_BYTES", size + 10)
+    (tree / "scripts/part_07.py").write_text(OTHER)
+    answers(tree, tmp_path)
+    assert (tmp_path / FACTS).stat().st_size <= size + 10
+    forget(tmp_path)
+    parsed.clear()
+    answers(tree, tmp_path)
+    assert parsed == []
+    monkeypatch.setattr(module_walk, "FACTS_BYTES", size // 2)
+    (tree / "scripts/part_07.py").write_text("value = 'more'\n")
+    assert answers(tree, tmp_path) == answers(tree, None)
+    assert 0 < (tmp_path / FACTS).stat().st_size <= size // 2

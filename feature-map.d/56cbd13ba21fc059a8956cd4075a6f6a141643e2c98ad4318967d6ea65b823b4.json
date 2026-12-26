@@ -1,0 +1,15 @@
+{
+  "id": "lab-stats-kept-module-facts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-module-walk-kept",
+  "behaviour": "A CI lab worker keeps the facts its walk over every module reads from each source file, under the file's content and package, the walking code and the Python version, so a walk over other content parses only the changed files and finds the same as a full walk. Facts that cannot be read are made again, and the store drops facts no walk used for seven days and keeps to its size.",
+  "seam": "scripts.ci_lab.module_walk.KeptInputs.every_module over scripts.ci_mutation.stats_cache.source_facts",
+  "tests": [
+    "tests/ci_lab/test_module_walk.py::test_a_walk_over_other_content_parses_the_changed_file_alone",
+    "tests/ci_lab/test_module_walk.py::test_the_facts_of_one_text_differ_by_the_package_that_holds_it",
+    "tests/ci_lab/test_module_walk.py::test_facts_that_cannot_be_read_are_made_again_for_their_file_alone",
+    "tests/ci_lab/test_module_walk.py::test_a_store_of_facts_that_is_no_text_is_made_again",
+    "tests/ci_lab/test_module_walk.py::test_facts_no_walk_used_for_some_days_are_dropped",
+    "tests/ci_lab/test_module_walk.py::test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first"
+  ]
+}
