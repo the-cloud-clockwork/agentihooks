@@ -23,6 +23,7 @@ from typing import Any, cast
 import yaml
 
 MODULE = "<module>"
+MISSED = "read.failed:"
 MEASURED = ("hooks/", "scripts/")
 RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py"}
 GLOBAL_FILES = {
@@ -549,6 +550,21 @@ def _openers(tests: dict[str, Any], opened: Callable[[Iterable[str]], bool]) -> 
     return hit
 
 
+def _with_folders(path: str) -> list[PurePosixPath]:
+    """Return a path and every folder above it, without the root."""
+    return [PurePosixPath(path), *PurePosixPath(path).parents[:-1]]
+
+
+def _seekers(tests: dict[str, Any], paths: set[str]) -> set[str]:
+    """Return the tests that looked for a missing file or folder which one of the paths is or lies below."""
+    places = {str(place) for path in paths for place in _with_folders(path)}
+    return {
+        test
+        for test, found in tests.items()
+        if any(MISSED in kind and kind.split(MISSED, 1)[1] in places for kind, *_ in found.get("reasons", ()))
+    }
+
+
 def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
     """Return the test modules where a test read the path or, for one that appeared or went, any file like it. The
     whole module counts, since a cached helper's read is recorded for its first caller only."""
@@ -564,7 +580,7 @@ def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
     """Return the names each folder of a revision holds, by the folder's name as a record writes it."""
     held: dict[str, set[str]] = {}
     for path in _git(repo, "ls-tree", "-r", "-z", "--name-only", "--full-tree", revision).split("\0"):
-        for entry in (PurePosixPath(path), *PurePosixPath(path).parents[:-1]) if path else ():
+        for entry in _with_folders(path) if path else ():
             held.setdefault(f"{entry.parent}/", set()).add(entry.name)
     return held
 
@@ -609,7 +625,7 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
             return set(tests), path
     units = affected_units(manifest["units"], changed)
     paths = {path for path, _, _ in changed}
-    hit = _openers(tests, lambda files: not paths.isdisjoint(files))
+    hit = _openers(tests, lambda files: not paths.isdisjoint(files)) | _seekers(tests, paths)
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     modules = {_module(test) for test in tests}
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()

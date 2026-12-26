@@ -326,7 +326,7 @@ def test_a_document_that_appears_reruns_the_tests_that_looked_for_it_alone() -> 
 
     assert hit("profiles/a/note.json") == {"file", "child", "folder"}
     assert hit("profiles/a/deep/other.md") == {"folder"}
-    assert hit("profiles/b.md") == set()
+    assert hit("profiles/b.md") == hit("profiles") == set()
     assert hit("scripts/tool.sh") == tests.keys() - {"plain"}
 
 
