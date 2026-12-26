@@ -137,6 +137,7 @@ def test_every_store_request_of_a_hives_read_ends_before_the_page_asks_again(
     store: "RedisStore", monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.events.bus import CALLS_UNTIL
+    from scripts.swarm_ledger.api import hives
     from tests.store_double_client import MemoryRecords
 
     ends: list[float] = []
@@ -148,7 +149,7 @@ def test_every_store_request_of_a_hives_read_ends_before_the_page_asks_again(
 
     monkeypatch.setattr(MemoryRecords, "_run", limited)
     began = time.monotonic()
-    dispatch(request("GET", token=None, slug=None), store)
+    hives.view(store, NOW_MS)
     assert len(ends) > 1
     assert len(set(ends)) == 1
     assert ends[0] - began < 15
