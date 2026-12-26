@@ -20,7 +20,6 @@ RULES = [
     {"ID": "a", "Status": "Enabled", "Filter": {"Prefix": "lab/test/"}, "Expiration": {"Days": 7}},
     {"ID": "b", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 14}},
 ]
-pytestmark = pytest.mark.feature("lab-folders-match-expiry")
 
 
 def _roots(tree: ast.Module) -> set[str]:
@@ -85,6 +84,7 @@ def _writers() -> dict[str, set[str]]:
     }
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_every_folder_the_code_writes_is_on_the_list_and_no_other() -> None:
     writers = _writers()
     assert {name for name, found in writers.items() if KIND in found} == BY_KIND
@@ -94,6 +94,7 @@ def test_every_folder_the_code_writes_is_on_the_list_and_no_other() -> None:
     assert set(folders.FOLDERS) - named == set()
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_the_list_holds_the_folder_of_every_path_builder() -> None:
     keys = {kind: f"{kind}-v1-{'a' * 64}" for kind in folders.KINDS}
     paths = [objects.unit_path(kind, key, "report") for kind, key in keys.items()]
@@ -114,15 +115,18 @@ def test_the_list_holds_the_folder_of_every_path_builder() -> None:
         ('store.upload_url(f"planted/{run}", 9)', "planted/"),
     ],
 )
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_a_planted_writer_of_a_new_folder_is_seen(source: str, folder: str) -> None:
     assert used(source) == {folder}
     assert folder not in folders.FOLDERS
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_a_root_of_another_kind_and_a_check_name_are_no_folder() -> None:
     assert used('ROOT = "CACHE_ROOT"\nTEXT = f"{ROOT}planted/x"\nNAMES = ("lab/", "lab-shadow/")') == set()
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_each_rule_names_the_folders_it_expires_and_one_without_a_folder_is_named() -> None:
     whole: dict[str, Any] = {"ID": "all", "Filter": {}, "Expiration": {"Days": 1}}
     inside = {"ID": "in", "Filter": {"And": {"Prefix": "lab/heads/ab"}}, "Expiration": {"Days": 1}}
@@ -157,6 +161,7 @@ def _live(monkeypatch: pytest.MonkeyPatch, client: Client) -> None:
     monkeypatch.setattr(scheduler, "storage", lambda environ: objects.S3Objects(client, "lab-bucket", ""))
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_the_command_reads_the_live_rules_and_fails_on_one_without_a_folder(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -168,6 +173,7 @@ def test_the_command_reads_the_live_rules_and_fails_on_one_without_a_folder(
     assert capsys.readouterr().out == "lab/test/: expires lab/test/\n"
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_a_bucket_without_rules_passes_and_any_other_refusal_is_raised(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -181,6 +187,7 @@ def test_a_bucket_without_rules_passes_and_any_other_refusal_is_raised(
         cli.main(["folders"], {})
 
 
+@pytest.mark.feature("lab-folders-match-expiry")
 def test_the_command_names_a_missing_setting_and_refuses_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["folders"], {}) == 2
     assert capsys.readouterr().err == "missing setting CI_LAB_MINIO_ENDPOINT\n"
