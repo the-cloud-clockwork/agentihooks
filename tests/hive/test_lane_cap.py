@@ -38,7 +38,7 @@ def wired(rig: Any, store: Any) -> None:
 @pytest.mark.feature("hive-take-lane-cap")
 @pytest.mark.parametrize("state", ["working", "starting"])
 def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, store: Any, state: str) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "eng", "other", hive="hive-b", state=state))
+    store.put_agent(SLUG, AgentRecord("one", "eng", "other", seat="eng-1@rig", hive="hive-b", state=state))
     wired(rig, store)
 
     assert rig.spoke.poll() == "held"
@@ -51,7 +51,7 @@ def test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends(rig: Any, sto
 
 @pytest.mark.feature("hive-take-lane-cap")
 def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: Any) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "ci", "other", hive="hive-b"))
+    store.put_agent(SLUG, AgentRecord("one", "ci", "other", seat="ci-1@rig", hive="hive-b"))
     wired(rig, store)
 
     assert rig.spoke.poll() == "started"
@@ -62,7 +62,7 @@ def test_a_full_ci_lane_leaves_the_engineer_spoke_its_offers(rig: Any, store: An
 def test_a_full_lane_with_a_left_place_takes_only_the_offer_it_was_left_to(
     rig: Any, store: Any, left: str, outcome: str
 ) -> None:
-    store.put_agent(SLUG, AgentRecord("one", "eng", left, hive="hive-b"))
+    store.put_agent(SLUG, AgentRecord("one", "eng", left, seat="eng-1@rig", hive="hive-b"))
     now = datetime.fromtimestamp(registry.wall_ms() / 1000, UTC).isoformat()
     store.put_handoff(SLUG, left, "text", envelope={"agent": "one", "reason": "recycle", "time": now})
     store.drop_agent(SLUG, "one")
@@ -75,6 +75,7 @@ def test_a_full_lane_with_a_left_place_takes_only_the_offer_it_was_left_to(
 @pytest.mark.feature("hive-take-lane-cap")
 def test_an_offer_the_hub_holds_for_its_lane_goes_back_with_its_delivery_unspent(rig: Any) -> None:
     rig.tasks.request.side_effect = admission.Held("30 of 30 ci agents", 5_000)
+    rig.spoke.clock = lambda: rig.clock.now
 
     for _ in range(rig.config.policy.max_deliver + 2):
         assert rig.spoke.poll() == "held"
@@ -89,7 +90,7 @@ def test_an_offer_the_hub_holds_for_its_lane_goes_back_with_its_delivery_unspent
 @pytest.mark.feature("hive-take-lane-cap")
 def test_a_store_without_records_reads_no_ceiling_and_holds_by_the_configured_cap() -> None:
     config = SwarmConfig(SLUG, "/repo", 1, 1, engine="events")
-    agents = [AgentRecord("one", "eng", "other", hive="hive-b")]
+    agents = [AgentRecord("one", "eng", "other", seat="eng-1@rig", hive="hive-b")]
     plain = SimpleNamespace(slugs=lambda: [SLUG], config=lambda _slug: config, agents=lambda _slug: agents)
     bus = Mock()
     bus.for_swarm.return_value = bus
