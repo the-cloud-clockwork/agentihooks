@@ -17,15 +17,27 @@ def read_ahead() -> bool:
     parts: list[str] = []
     commands: list[str] = []
 
+    def probe() -> list[dict[str, str]]:
+        return [{"slug": "probe"}]
+
+    def copied(_slug: str) -> None:
+        parts.append("copy")
+
+    def section(_slug: str, name: str) -> None:
+        parts.append(name)
+
+    def command(_slug: str, name: str) -> None:
+        commands.append(name)
+
     def passed(*_: object, **__: object) -> None:
         raise _Passed
 
     with patch.multiple(
         ledger_server,
-        ledger_summaries=lambda: [{"slug": "probe"}],
-        stored=SimpleNamespace(current=lambda slug: parts.append("copy")),
-        ledger_section=lambda slug, name: parts.append(name),
-        swarm_part=lambda slug, name: commands.append(name),
+        ledger_summaries=probe,
+        stored=SimpleNamespace(current=copied),
+        ledger_section=section,
+        swarm_part=command,
         scheduled_wait=passed,
     ):
         for loop in (ledger_server.keep_parts, ledger_server.keep_commands):
