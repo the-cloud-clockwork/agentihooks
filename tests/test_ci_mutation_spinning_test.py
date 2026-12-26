@@ -17,7 +17,7 @@ from mutmut.threading.timeout import register_timeout
 from scripts.ci_mutation import selection, timeouts
 from scripts.ci_mutation.killers import KillMemory
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("mutation-spinning-test-ended")]
+pytestmark = pytest.mark.unit
 
 FUNCTION = "scripts.sample.x_f"
 MUTANT = f"{FUNCTION}__mutmut_1"
@@ -132,6 +132,7 @@ def short_floor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Non
     yield
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 @pytest.mark.parametrize("body", [spins, spins_in_its_children])
 def test_an_endless_loop_is_a_timeout_long_before_the_limit_of_its_function(tmp_path: Path, body: Body) -> None:
     mutant = Mutant(tmp_path / "killers", {KILLER: body, OTHER: body}, {KILLER: 0.01, OTHER: 0.01})
@@ -142,6 +143,7 @@ def test_an_endless_loop_is_a_timeout_long_before_the_limit_of_its_function(tmp_
     assert seconds < 5 < mutant.limits[0]
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 def test_a_killer_that_spins_leaves_the_kill_to_the_other_test(tmp_path: Path) -> None:
     mutant = Mutant(tmp_path / "killers", {KILLER: spins, OTHER: fails}, {KILLER: 0.01, OTHER: 0.01})
     status, seconds = mutant.grade()
@@ -149,6 +151,7 @@ def test_a_killer_that_spins_leaves_the_kill_to_the_other_test(tmp_path: Path) -
     assert seconds < 5
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 def test_a_slow_test_that_waits_keeps_its_kill(tmp_path: Path) -> None:
     mutant = Mutant(tmp_path / "killers", {KILLER: waits_and_fails, OTHER: passes}, {KILLER: 0.01, OTHER: 0.01})
     status, seconds = mutant.grade()
@@ -157,18 +160,21 @@ def test_a_slow_test_that_waits_keeps_its_kill(tmp_path: Path) -> None:
     assert len(mutant.limits) == 1
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 def test_a_test_that_works_within_its_recorded_time_keeps_its_result(tmp_path: Path) -> None:
     mutant = Mutant(tmp_path / "killers", {KILLER: works_and_passes, OTHER: passes}, {KILLER: 0.2, OTHER: 0.01})
     assert mutant.grade()[0] == PASSED
     assert len(mutant.limits) == 1
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 def test_a_hang_the_retry_would_meet_again_is_not_run_twice(tmp_path: Path) -> None:
     mutant = Mutant(tmp_path / "killers", {KILLER: passes, OTHER: reaches_the_limit}, {KILLER: 0.01, OTHER: 0.01})
     assert mutant.grade()[0] == 24
     assert len(mutant.limits) == 1
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 @pytest.mark.parametrize(
     "killer,other,expected",
     [(100.0, 1.0, 130.0), (100.0, 10.0, 157.5), (0.5, 1.0, 30.0)],
@@ -182,6 +188,7 @@ def test_the_retry_is_limited_by_the_tests_it_still_runs(
     assert mutant.limits == [(killer + other + 0.5) * 15.0, expected]
 
 
+@pytest.mark.feature("mutation-spinning-test-ended")
 def test_the_watch_reads_no_process_that_is_not_its_child() -> None:
     assert timeouts.used_seconds(os.getppid()) == 0.0
     assert timeouts.used_seconds(2**30) == 0.0
