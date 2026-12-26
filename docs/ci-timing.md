@@ -2116,7 +2116,7 @@ Every call of the protected executor runs two jobs: `admission`, then the job th
 | The result of the check picks the machine. GitHub reads `runs-on` before the first step, so a step inside the job comes too late. A refused caller still runs, on `ubuntu-latest`; a check inside the job could only fail it. | `runs-on: ${{ needs.admission.outputs.runner }}` in `.github/workflows/protected-execution.yml`, `admit` in `scripts/ci_runner_trust.py` |
 | The check reads organization membership, App ids and the authors behind a queue entry from the GitHub API. A `runs-on` expression can only compare names. | `_refusal`, `_trusted` and `_identities` in `scripts/ci_runner_trust.py` |
 | The App key of the check stays out of the job that runs the code of a proof. A job holds a secret only after `admission`. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
-| A refused caller of `tests-docker` never reaches the `anton-oss` pool, whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
+| A refused caller of `tests-docker` never reaches the pool whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
 
 Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
 
