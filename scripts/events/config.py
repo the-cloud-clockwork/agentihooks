@@ -1,7 +1,9 @@
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .envelope import _count
 
@@ -17,6 +19,7 @@ COPIES = 3
 OPENBAO_SCHEME = "openbao:"
 CREDENTIALS_FIELD = "credentials"
 INLINE_CREDENTIALS = "-----BEGIN NATS USER JWT-----"
+PASSWORD_LOGIN = re.compile(r"[A-Za-z0-9._-]+:[A-Za-z0-9._-]+")
 DEFAULT_BACKEND = "memory"
 ROOT_BUS_FILE = "root-bus/bus.env"
 STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
@@ -69,7 +72,7 @@ class QueuePolicy:
 @dataclass(frozen=True)
 class BusConfig:
     backend: str = DEFAULT_BACKEND
-    url: str | None = None
+    url: str | None = field(default=None, repr=False)
     dedupe_window_ms: int = 120_000
     queue: QueuePolicy = field(default_factory=QueuePolicy)
     credentials: str | None = field(default=None, repr=False)
@@ -95,10 +98,11 @@ class BusConfig:
 
     @classmethod
     def from_environ(cls, environ: Mapping[str, str] = os.environ) -> "BusConfig":
+        url, credentials = signed_in(environ.get(URL_ENV) or None, credentials_from(environ))
         return cls(
             backend=environ.get(BACKEND_ENV) or DEFAULT_BACKEND,
-            url=environ.get(URL_ENV) or None,
-            credentials=credentials_from(environ),
+            url=url,
+            credentials=credentials,
             provision=environ.get(BIND_ENV) != "1",
             scoped=environ.get(SCOPED_ENV) == "1",
             replicas=int(environ.get(REPLICAS_ENV) or 1),
@@ -173,3 +177,17 @@ def credentials_from(environ: Mapping[str, str]) -> str | None:
     if not record.get(CREDENTIALS_FIELD):
         raise ValueError(f"the OpenBao record {reference} holds no {CREDENTIALS_FIELD}")
     return record[CREDENTIALS_FIELD]
+
+
+def signed_in(url: str | None, credentials: str | None) -> tuple[str | None, str | None]:
+    """The address and the signed credentials to connect with. A user and password go into the address, which only this
+    process holds; nats-py sends them as written, so one an address cannot carry as it is, is refused."""
+    if not credentials or INLINE_CREDENTIALS in credentials or ":" not in credentials:
+        return url, credentials
+    login = credentials.strip()
+    if not PASSWORD_LOGIN.fullmatch(login):
+        raise ValueError(f"the login {CREDENTIALS_ENV} names must be user:password in letters, digits, dot, - and _")
+    if not url:
+        raise ValueError(f"{CREDENTIALS_ENV} names a user and password, so {URL_ENV} must be set")
+    parts = urlsplit(url)
+    return parts._replace(netloc=f"{login}@{parts.netloc.rpartition('@')[2]}").geturl(), None

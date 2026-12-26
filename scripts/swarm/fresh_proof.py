@@ -1552,6 +1552,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
     "records-by-default": records_default_check.records_by_default,
     "join-answer-own-bus": join_answer_check.sends_own_bus,
+    "compose-bus-login": join_answer_check.names_password,
     "scheduler-names-holder": scheduler_holder.named,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "coverage-beside-red-shard": coverage_beside_red.named,

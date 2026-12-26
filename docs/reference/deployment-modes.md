@@ -229,7 +229,7 @@ column, the probe command names `test -f /tmp/hub.serving`, and the last command
 |---|---|
 | `AGENTIHOOKS_BUS` | `memory` (default) or `nats`. |
 | `AGENTIHOOKS_BUS_URL` | The NATS URL; default `nats://127.0.0.1:4222`. |
-| `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. |
+| `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. Either may hold `user:password` instead, for a server with a password login: letters, digits, dot, `-` and `_` only. |
 | `AGENTIHOOKS_BUS_BIND` | `1` binds to streams and buckets the hub created, without creating any itself. |
 | `AGENTIHOOKS_BUS_REPLICAS` | Replica count of every stream and bucket a provisioning bus creates; default `1`. At start it raises each stream holding fewer replicas in place and keeps a higher count. Set it to the server count of a NATS cluster; a single server refuses more than one. |
 | `AGENTIHOOKS_BUS_COPIED_STORES` | Names of the state stores a provisioning bus creates with three replicas, separated by commas; default empty. `inbox` is the inbox of each swarm; a plain bucket goes by its own name, such as `names` or `hub-leases`. A store that exists is never changed by it, and an unknown name does nothing. Queues, events, dead letters, the swarm's records and a restore from a backup follow `AGENTIHOOKS_BUS_REPLICAS` instead. Fewer than three servers refuse to create a listed store. |
@@ -986,13 +986,17 @@ SWARM_BIND=198.51.100.5                               # the private interface, n
 SWARM_PUBLIC_URL=http://swarm.example.internal:8765
 SWARM_ALLOWED_HOSTS=swarm.example.internal:8765
 SWARM_NATS_PASSWORD=<from your secret store>          # starts with a letter; letters, digits, - and _
-SWARM_BUS_URL=nats://swarm:<that password>@nats:4222
+SWARM_BUS_URL=nats://swarm.example.internal:4222      # the address the hives reach, with no login
+SWARM_BUS_CREDENTIALS=openbao:k8s/swarm-bus           # its credentials field holds swarm:<that password>
+SWARM_OPENBAO_URL=https://openbao.example.internal
+SWARM_OPENBAO_TOKEN=<a token that reads that record>
 SWARM_TLS_DIR=./deploy/compose/tls                    # cert.pem, key.pem, ca.pem
 SWARM_CA_FILE=/tls/ca.pem
 ```
 
 ```bash
-docker compose --file compose.yaml --file deploy/compose/host.yaml --profile join up -d
+docker compose --file compose.yaml --file deploy/compose/host.yaml --file deploy/compose/bus-login.yaml \
+  --profile join up -d
 # on the UI hive, once each worker is reachable over ssh
 agentihooks hive add ssh://worker@worker-1:22 \
   --url https://swarm.example.internal:8770/hive/refresh
@@ -1003,11 +1007,17 @@ agentihooks hive install
 - The ledger answers only the host names in `SWARM_PUBLIC_URL` and `SWARM_ALLOWED_HOSTS`.
 - `deploy/compose/host.yaml` publishes the stack's NATS on `SWARM_BIND:SWARM_NATS_PORT` (default port 4222) behind that
   login. The connection is not encrypted, so publish it only on an encrypted private network, such as a tailnet.
-- Each member reaches the swarm's keys there. The join answer never sends an address that holds a password
-  ([What the answer carries](../pillars/hives.md#what-the-answer-carries)), so set `AGENTIHOOKS_SWARM_STORE=records`,
-  `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL=nats://swarm:<that password>@swarm.example.internal:4222` in its
-  `~/.agentihooks/.env`. Every member then shares one login that may write every key; for a login per hive use the Helm
-  chart with `hive.join.natsSigner`.
+- `deploy/compose/bus-login.yaml` hands the stack's processes the reference to that login. The join answer sends each
+  member the address, the store setting and the reference
+  ([What the answer carries](../pillars/hives.md#what-the-answer-carries)), so nobody writes them on the hive. The hive
+  reads the password with its own `OPENBAO_URL` and `OPENBAO_TOKEN`, so its token must read that record.
+- The stack's own services use `SWARM_BUS_URL` too, so its host name must resolve inside the containers.
+- A stack that keeps the password in its address (`SWARM_BUS_URL=nats://swarm:<that password>@nats:4222`, without
+  `bus-login.yaml`) runs as before, and its hives still get no store and no bus setting. To change it, write the record,
+  set the four settings above and start it with the overlay; `agentihooks swarm init` adds the overlay itself once `.env`
+  names `SWARM_BUS_CREDENTIALS`. Then take `AGENTIHOOKS_BUS_URL` out of each hive's `~/.agentihooks/.env`.
+- Every member shares one login that may write every key; for a login per hive use the Helm chart with
+  `hive.join.natsSigner`.
 - The hive endpoint always serves TLS. When the store stops answering, the endpoint
   answers 503 once a call to it times out after five seconds and keeps admitting requests; see
   [Hive endpoint limits](../pillars/hives.md#hive-endpoint-limits).

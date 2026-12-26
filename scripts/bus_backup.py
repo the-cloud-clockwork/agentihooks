@@ -20,7 +20,7 @@ from typing import Any
 from nats.js.errors import APIError
 
 from hooks.memory import archive
-from scripts.events.config import URL_ENV, credentials_from
+from scripts.events.config import URL_ENV, credentials_from, signed_in
 from scripts.swarm_v2 import backup, backup_jetstream
 from scripts.swarm_v2.artifacts.object_store import ObjectStoreBackend
 
@@ -159,8 +159,9 @@ def run(environ: Mapping[str, str]) -> str:
     """Take a copy and restore it from the store; only a copy that restored is marked as proven."""
     _program()
     names = _streams(environ)
-    url, objects = _setting(environ, URL_ENV), _objects(environ)
-    server = backup_jetstream.Server(url, credentials_from(environ), inbox=environ.get(INBOX))
+    named, objects = _setting(environ, URL_ENV), _objects(environ)
+    url, credentials = signed_in(named, credentials_from(environ))
+    server = backup_jetstream.Server(url or named, credentials, inbox=environ.get(INBOX))
     now = time.time()
     copy = _Copy(objects, f"{datetime.fromtimestamp(now, UTC):%Y-%m-%dT%H%M%SZ}")
     set_id = backup_jetstream.capture(server, copy, now, names, _tell)

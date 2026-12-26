@@ -1,0 +1,14 @@
+x-bus-login: &bus-login
+  AGENTIHOOKS_BUS_CREDENTIALS: ${SWARM_BUS_CREDENTIALS:?name the record that holds the NATS login, see deploy/compose/.env.example}
+  OPENBAO_URL: ${SWARM_OPENBAO_URL:?the address the record is read at, see deploy/compose/.env.example}
+  OPENBAO_TOKEN: ${SWARM_OPENBAO_TOKEN:?a token that reads the record, see deploy/compose/.env.example}
+
+services:
+  swarm:
+    environment: *bus-login
+  api:
+    environment: *bus-login
+  controller:
+    environment: *bus-login
+  hive:
+    environment: *bus-login

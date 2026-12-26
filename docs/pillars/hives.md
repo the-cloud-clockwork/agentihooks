@@ -528,7 +528,7 @@ deployment. It holds an empty `redis_url`: a host on an older release fails with
 |---|---|
 | With a NATS signer | The signer's NATS address and a login signed for this member, scoped to its swarms |
 | Without a signer, on NATS records | `AGENTIHOOKS_SWARM_STORE=records`, the endpoint's own `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_BIND=1`, `AGENTIHOOKS_BUS_SCOPED=1` when the endpoint has it, and `AGENTIHOOKS_BUS_CREDENTIALS` when it is an `openbao:` reference |
-| Without a signer, and its address holds a login or its credentials are a file or inline | None. `hive serve` names the setting at start and never its value; set the member's bus by hand |
+| Without a signer, and its address holds a login or its credentials are a file or inline | None. `hive serve` names the setting at start and never its value; name the login by an `openbao:` reference, as [Compose on a private network](../reference/deployment-modes.md#compose-on-a-private-network) does, or set the member's bus by hand |
 | On Redis, or with no NATS settings of its own | None |
 
 The member saves them in `hive.env`. The address of the invite (`hive invite --bus-url`) or of an earlier `hive.env`
