@@ -9,7 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts.events import nats
+from scripts.events import factory
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.hive import lanes, presence
 from scripts.swarm import commands
@@ -37,7 +38,7 @@ def server(tmp_path: Path) -> Iterator[Server]:
 
 
 @pytest.fixture
-def records(server: Server, monkeypatch: pytest.MonkeyPatch) -> Iterator[nats.NatsBus]:
+def records(server: Server, monkeypatch: pytest.MonkeyPatch) -> Iterator[Bus]:
     """The hub's own connection, which made the presence bucket and reads it once the server answers again."""
     monkeypatch.setattr(presence, "BEAT_SECONDS", EVERY_S)
     monkeypatch.setattr(presence, "BEAT_LIMIT_S", LIMIT_S, raising=False)
@@ -45,7 +46,7 @@ def records(server: Server, monkeypatch: pytest.MonkeyPatch) -> Iterator[nats.Na
     monkeypatch.setattr(swarm_store, "connect", lambda: "store")
     monkeypatch.setattr(commands, "hive_id", lambda: HIVE)
     monkeypatch.setattr(lanes.readiness, "Source", lambda store: SimpleNamespace(slugs=lambda: ["a"]))
-    bus = nats.open_bus(BusConfig(backend="nats", url=server.url))
+    bus = factory.open_bus(BusConfig(backend="nats", url=server.url))
     bus.state(presence.BUCKET)
     try:
         yield bus
@@ -74,7 +75,7 @@ def beats(server: Server, count: int, silent: range) -> list[tuple[float, float]
     return done
 
 
-def beaten(records: nats.NatsBus) -> tuple[int, int]:
+def beaten(records: Bus) -> tuple[int, int]:
     entry = records.state(presence.BUCKET).get(HIVE)
     assert entry is not None
     return entry.revision, json.loads(entry.value)["heartbeat_ms"]
@@ -83,7 +84,7 @@ def beaten(records: nats.NatsBus) -> tuple[int, int]:
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 @pytest.mark.wall_clock
 def test_a_store_silent_after_its_first_answer_ends_each_beat_in_time_and_the_next_beat_lands(
-    server: Server, records: nats.NatsBus, capsys: pytest.CaptureFixture[str]
+    server: Server, records: Bus, capsys: pytest.CaptureFixture[str]
 ) -> None:
     done = beats(server, 4, silent=range(1, 3))
 
@@ -102,7 +103,7 @@ def test_a_store_silent_after_its_first_answer_ends_each_beat_in_time_and_the_ne
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
 @pytest.mark.wall_clock
 def test_a_store_silent_past_the_limit_leaves_the_last_record_and_the_hive_is_lost(
-    server: Server, records: nats.NatsBus
+    server: Server, records: Bus
 ) -> None:
     beats(server, 3, silent=range(1, 3))
 
