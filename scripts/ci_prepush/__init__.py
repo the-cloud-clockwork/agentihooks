@@ -562,8 +562,9 @@ def run(
         print("ci_prepush: deleted skills")
         sys.stdout.flush()
         execute(warning, cwd=root, env=env)
-    for line in asked.warnings(root) if asked and not failed else []:
-        print(f"{WARNED}{line}")
+    if asked and not failed:
+        for line in asked.warnings(root):
+            print(f"{WARNED}{line}")
     _took("the gate", began)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")

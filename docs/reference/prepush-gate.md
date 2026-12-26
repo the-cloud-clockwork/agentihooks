@@ -255,7 +255,7 @@ the tree `HEAD` holds. A check that passes then prints one line unless that proo
 |---|---|
 | `no` | None of these runs is a type proof of this tree. The first push of a branch always reads this, since the proof runs on the pushed branch. |
 | `red` | The newest finished proof of this tree failed; the line links it. |
-| `unfinished` | A proof of this tree still runs and no green one has finished; the line links it. |
+| `unfinished` | A proof of this tree still runs, one of its two static jobs included, and no green one has finished; the line links it. |
 | `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
 
 It is no hold: it never refuses the push. It says nothing when GitHub does not answer, when the answer is not there two

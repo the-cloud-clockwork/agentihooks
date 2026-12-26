@@ -105,6 +105,20 @@ def test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded(
     assert line.startswith("::warning::earlier type proof")
 
 
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished(
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    def going(target: str, caller: str) -> tuple[str, list[tuple[str, str]]]:
+        raise run_wait.Unfinished(target)
+
+    _github(monkeypatch, [_proof(1, _tree(push), "SUCCESS")])
+    monkeypatch.setattr(run_wait, "static_findings", going)
+
+    [line] = _warned(push, capfd)
+    assert line.startswith(f"::warning::unfinished type proof of tree {_tree(push)[:12]}, {RUNS}/1")
+
+
 @pytest.mark.feature("prepush-type-proof-notice")
 def test_a_red_proof_newer_than_a_green_one_warns_with_its_link(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]

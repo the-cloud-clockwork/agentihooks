@@ -27,6 +27,7 @@
     "tests/swarm/test_landing.py::test_a_finding_of_the_type_proof_stops_the_landing_also_after_a_rebase",
     "tests/swarm/test_landing.py::test_a_finding_whose_file_changed_since_the_proof_stops_no_landing",
     "tests/swarm/test_landing.py::test_a_proof_github_does_not_answer_for_stops_no_landing",
-    "tests/test_ci_prepush_type_proof.py::test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded"
+    "tests/test_ci_prepush_type_proof.py::test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded",
+    "tests/test_ci_prepush_type_proof.py::test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished"
   ]
 }

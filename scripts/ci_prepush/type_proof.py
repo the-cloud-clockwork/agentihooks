@@ -66,13 +66,15 @@ class Asked:
                 self.found.append(newest(workflow["runs"]["nodes"], self.push))
                 if link := self.found[0][1]:
                     self.graded, self.findings = run_wait.static_findings(link, "prepush.type_proof")
-        except (SwarmError, run_wait.Unreachable, KeyError, TypeError) as error:
+        except run_wait.Unfinished:
+            self.found[0] = ("unfinished", self.found[0][1])
+        except (SwarmError, run_wait.Unreachable, KeyError, TypeError, AttributeError) as error:
             print(f"ci_prepush: type proof not read; GitHub did not answer: {error}", file=sys.stderr)
 
-    def standing(self, root: Path) -> list[str]:
+    def standing(self, root: Path, wait: float = WAIT_S) -> list[str]:
         """Return the findings of the proof in files HEAD holds as the proof graded them, none when GitHub has not
-        answered WAIT_S seconds after the caller's own work."""
-        self.reader.join(WAIT_S)
+        answered ``wait`` seconds after the caller's own work."""
+        self.reader.join(wait)
         same = ["git", "-C", str(root), "diff", "--quiet", self.graded, "HEAD", "--"]
         return [
             text for path, text in self.findings if not subprocess.run([*same, path], capture_output=True).returncode

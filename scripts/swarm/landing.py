@@ -117,7 +117,7 @@ def _asked(root: Path) -> type_proof.Asked | None:
 
 def _unheld(root: Path, asked: type_proof.Asked | None) -> None:
     """Raise the findings of the type proof that still stand in HEAD."""
-    if asked and (standing := asked.standing(root)):
+    if asked and (standing := asked.standing(root, type_proof.READ_S)):
         named = "\n".join(standing)
         raise SwarmError(
             f"the type proof {asked.found[0][1]} holds this landing, nothing was pushed; repair each finding, or run "

@@ -34,6 +34,10 @@ class RateLimited(Unreachable):
     pass
 
 
+class Unfinished(ValueError):
+    pass
+
+
 def backing_off() -> bool:
     return _held_until() > _now()
 
@@ -193,12 +197,15 @@ def _findings(repo: str, held: list[dict[str, Any]], caller: str) -> list[tuple[
 
 
 def static_findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]]]:
-    """The commit the type proof ``target`` graded and the file and text of each new finding that holds it."""
+    """The commit the type proof ``target`` graded and the file and text of each new finding that holds it. Raises
+    Unfinished when none holds it yet and a static job still goes."""
     if not (named := RUN_URL.fullmatch(target)):
         return "", []
     repo, number = named.groups()
     jobs = _api(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller)["jobs"]
     held = [job for job in jobs if _holds(job)]
+    if not held and any(job.get("name") in STATIC_JOBS and job.get("status") != "completed" for job in jobs):
+        raise Unfinished(target)
     return (held[0]["head_sha"], _findings(repo, held, caller)) if held else ("", [])
 
 
@@ -206,11 +213,12 @@ def _held_by(repo: str, held: list[dict[str, Any]], caller: str) -> str:
     if not held:
         return ""
     try:
-        return f"; new findings: {' | '.join(text for _, text in _findings(repo, held, caller))}"
+        texts = [text for _, text in _findings(repo, held, caller)]
     except RateLimited:
         raise
     except (Unreachable, KeyError, TypeError, AttributeError):
-        return "; its findings could not be read"
+        texts = []
+    return f"; new findings: {' | '.join(texts)}" if texts else "; its findings could not be read"
 
 
 def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str = "waits.checks") -> str:

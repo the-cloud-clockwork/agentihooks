@@ -214,8 +214,9 @@ def test_a_finished_proof_is_judged_by_its_jobs_as_they_stand_now(actions: dict[
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_held_proof_whose_findings_cannot_be_read_is_still_red(actions: dict[str, Any]) -> None:
-    actions["run"], actions["notes_code"] = TYPE_PROOF, 1
+@pytest.mark.parametrize("code", [0, 1])
+def test_a_held_proof_whose_findings_cannot_be_read_is_still_red(actions: dict[str, Any], code: int) -> None:
+    actions["run"], actions["notes_code"] = TYPE_PROOF, code
     actions["jobs"] = _proof_jobs("completed", "success", HELD)
     assert run_wait.run_resolution(RUN).endswith("branch-own-rules failure; its findings could not be read")
 
@@ -228,6 +229,10 @@ def test_the_static_findings_of_a_proof_come_with_the_commit_they_were_found_in(
     actions["jobs"] = _proof_jobs("completed", "failure", LOST)
     assert run_wait.static_findings(RUN, "probe") == ("", [])
     assert run_wait.static_findings("https://example.com/1", "probe") == ("", [])
+
+    actions["jobs"] = _proof_jobs("completed", "success", RUNNING)
+    with pytest.raises(run_wait.Unfinished):
+        run_wait.static_findings(RUN, "probe")
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
