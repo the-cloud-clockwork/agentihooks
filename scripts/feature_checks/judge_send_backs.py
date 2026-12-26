@@ -31,7 +31,8 @@ def counted_per_case() -> bool:
 
     def refused(intent: str) -> bool:
         case = {"intent": intent, "points": ["it holds"]}
-        payload = {"session_id": "probe", "tool_name": "judge", "tool_input": {"case": case, "evidence": {"items": []}}}
+        judged: dict[str, Any] = {"case": case, "evidence": {"items": []}}
+        payload = {"session_id": "probe", "tool_name": "judge", "tool_input": judged}
         return bool(ask(entry, "pre", payload)["returncode"])
 
     with (
