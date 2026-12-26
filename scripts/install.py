@@ -3195,9 +3195,10 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
                 continue
             config = sanitize_env_and_headers(name, config, str(_CLAUDE_JSON))
         if name in existing_servers:
-            # An identical config is ours by construction — it is what this profile chain writes. Treating it as
-            # the operator's is how a machine that predates the ledger marks every server foreign, leaving the
-            # ledger permanently empty and prune with nothing to sweep.
+            # An identical config is ours by construction — it is what this
+            # profile chain writes. Treating it as the operator's is how a
+            # machine that predates the ledger marks every server foreign, leaving
+            # the ledger permanently empty and prune with nothing to sweep.
             if (
                 name not in ours
                 and as_registered(existing_servers[name]) != config
