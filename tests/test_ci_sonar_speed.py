@@ -61,13 +61,6 @@ def _answer(
     return f'  {pattern}) cat "{tmp_path}/{name}-{page}.json" ;;\n'
 
 
-def _scanning_hand_off(event: str, ref: str) -> str:
-    if (event, ref) != ("workflow_dispatch", "refs/heads/dev"):
-        return "false"
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    return str(jobs["sonar-after-unit"]["env"].get("SONAR_HAND_OFF", ""))
-
-
 def _gate(
     tmp_path: Path,
     statuses: list[str],
@@ -113,7 +106,6 @@ def _gate(
         SONAR_READ_TOKEN="r",
         GITHUB_EVENT_NAME=event,
         GITHUB_REF=ref,
-        SONAR_HAND_OFF=_scanning_hand_off(event, ref),
         GITHUB_OUTPUT=str(output),
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
     )
