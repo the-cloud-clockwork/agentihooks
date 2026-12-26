@@ -413,8 +413,8 @@ def test_a_held_poll_never_holds_a_wait_end_delivery(bus: Bus, monkeypatch: pyte
         assert not held.is_set()
     finally:
         held.set()
-        assert _ended(serving)
         hosted.stop()
+        assert _ended(serving)
 
 
 @pytest.mark.feature("hub-wait-ends-own-loop")
