@@ -5694,7 +5694,7 @@ The agent then ends its turn. When the thing resolves, the tick ends the wait an
 | Command | Output |
 |---|---|
 | `wait 30 --reason "the after window"` (bare wait) | `agent` and `until` only. When a bare wait ends the tick sends no prompt, so the agent keeps its turn and works through the wait itself, reporting `progress` at least every 30 minutes. |
-| `wait --inbox` | The received items and `timed_out`. |
+| `wait --inbox` | The received items and `timed_out`. A message server that misses an answer is asked again once a second until the wait is over; one still silent then ends the wait with its error and prints no `timed_out`. |
 | A refused wait | Exit 1 with the reason and no `next`, and no wait is recorded. Reasons include `wait on one of: …` for an unknown kind, `wait on checks needs a pull request url or an Actions run url, not 7`, `no task t9 on the ledger`, `a wait lasts a whole number of minutes above zero` and `cannot read the pull request head; retry the checks wait`. |
 
 A refused wait therefore never tells an agent it has yielded; it fixes the command and declares the wait again.

@@ -6,10 +6,19 @@ PAUSE_S = 1.0
 
 
 def receive(store: InboxStore, me: str, timeout: float) -> list[Item]:
+    """The mail that came within timeout. A store that misses an answer is asked again until then, and one still silent
+    raises its own error, because an empty list says that there was no mail."""
+    from scripts.storage.errors import StoreGone, StoreSilent
+
     deadline = monotonic() + timeout
-    while (items := _listened(store, me, deadline)) is None:
+    while True:
+        try:
+            if (items := _listened(store, me, deadline)) is not None:
+                return items
+        except (StoreGone, StoreSilent):
+            if monotonic() >= deadline:
+                raise
         sleep(max(0.0, min(PAUSE_S, deadline - monotonic())))
-    return items
 
 
 def _listened(store: InboxStore, me: str, deadline: float) -> list[Item] | None:
