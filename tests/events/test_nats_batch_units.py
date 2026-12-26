@@ -195,6 +195,25 @@ def test_a_page_that_fails_removes_its_reader() -> None:
 
 
 @pytest.mark.feature("bus-state-batch")
+def test_a_page_goes_on_at_a_heartbeat_that_comes_before_its_first_message() -> None:
+    """The stream begins at 7, so the server starts there and its heartbeat names 6 with nothing sent."""
+    reply = {"num_pending": 1, "delivered": {"consumer_seq": 0, "stream_seq": 6}}
+    client = _Client(reply, [_beat(0, 6), _msg("s.a", None, None, 7)], newest=7)
+    page = asyncio.run(nats_batch.page_from(_js(client), "S", "s.>", 1, 5))
+    assert page == ({"s.a": nats_batch.Last(b"", {}, 7)}, 0)
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("sent", [0, 1], ids=["none sent", "one sent with the answer"])
+def test_a_page_is_over_once_all_the_leader_held_came(sent: int) -> None:
+    """The second message counted was a check that expired before it was sent, so nothing follows the first."""
+    reply = {"num_pending": 2 - sent, "delivered": {"consumer_seq": sent, "stream_seq": 4 * sent}}
+    client = _Client(reply, [_msg("s.a", None, None, 4), _beat(1, 4)], newest=4)
+    page = asyncio.run(nats_batch.page_from(_js(client), "S", "s.>", 1, 5))
+    assert page == ({"s.a": nats_batch.Last(b"", {}, 4)}, 0)
+
+
+@pytest.mark.feature("bus-state-batch")
 def test_headers_up_to_a_mark_are_the_last_ones_sent_before_it() -> None:
     sent = [_msg("s.a", None, None, 1), _msg("s.b", None, None, 2), _msg("s.a", None, {"h": "new"}, 3)]
     client = _Client({}, [*sent, _msg("mark", None, None, 4), _msg("s.c", None, None, 5)])
