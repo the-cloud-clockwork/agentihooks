@@ -31,7 +31,7 @@ def _fed(engine: Scheduler, state: State, gone: Collection[str]) -> set[tuple[st
 
     others = engine.client.smembers(HEADS + state.head) - {state.run, *gone}
     grades = [grade for run in sorted(others) if (grade := engine.grade(run)) is not None and grade.repo == state.repo]
-    return {_shown(grade, check) for grade in grades for check in (*grade.gates, s.REQUIRED)}
+    return {_shown(grade, check) for grade in grades for check in (*grade.gates, *grade.idle, s.REQUIRED)}
 
 
 def cancel(engine: Scheduler, run: str, reason: str, gone: Collection[str] = ()) -> list[str]:
@@ -43,7 +43,7 @@ def cancel(engine: Scheduler, run: str, reason: str, gone: Collection[str] = ())
     state = engine.grade(run)
     if state is None:
         return []
-    still = [check for check in state.runs if state.posted[check][0] != "completed"]
+    still = [check for check, (status, _) in state.posted.items() if status != "completed" and check in state.runs]
     fed = _fed(engine, state, gone) if still else set[tuple[str, bool]]()
     title, page = f"{CLASSES[state.tier]} grade retired", f"{state.repo}/commit/{state.head}"
     output = Output(title, f"The lab ended this grade without a verdict: {reason}", (), run, state.grader, page)

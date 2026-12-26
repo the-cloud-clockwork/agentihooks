@@ -323,7 +323,8 @@ def test_a_head_graded_again_after_its_grade_was_forgotten_opens_new_check_runs(
     assert [action for action in run.tick(1200) if action.startswith("posted")] == posts
     again = run.grade(HEAD_A)
     assert (again.run, again.runs) == (forgotten, {"lint": 4, "types": 5, scheduler.REQUIRED: 6})
-    assert calls == [("POST", CHECK_RUNS)] * 6
+    ended = [("PATCH", f"{CHECK_RUNS}/{number}") for number in ((2, 3) if stored else (1, 2, 3))]
+    assert calls == [("POST", CHECK_RUNS)] * 3 + ended + [("POST", CHECK_RUNS)] * 3
     assert run.lab.client.hgetall(scheduler.WAITING) == {}
 
 

@@ -24,7 +24,14 @@ def ended() -> bool:
 
     proof, repo, head = cast(Any, fresh_proof), "https://github.com/example/repo", "a" * 40
     client, posts = proof._lab_client(proof._LabRecords()), _Posts()
-    ports = SimpleNamespace(checks=lambda _: posts)
+
+    def poster(repo: str) -> _Posts:
+        return posts
+
+    def wanted(repo: str) -> frozenset[str]:
+        return frozenset()
+
+    ports = SimpleNamespace(checks=poster)
     engine = scheduler.Scheduler(client, *cast(Any, (None, ports, None)))
     tier = int(Priority.PULL_REQUEST)
     state = scheduler.State("grade", repo, head, "", tier, "feature", "", "", scheduler.Flags(), {}, [])
@@ -33,6 +40,6 @@ def ended() -> bool:
     state.posted[scheduler.REQUIRED] = ["in_progress", None]
     client.sadd(scheduler.LIVE, state.run)
     engine.save(state)
-    cast(Any, engine)._retire_heads(lambda _: frozenset[str]())
+    cast(Any, engine)._retire_heads(wanted)
     cancelled = [(gate, "completed", "cancelled") for gate in ("mutation", scheduler.REQUIRED)]
     return posts.ended == cancelled and engine.grade(state.run) is None
