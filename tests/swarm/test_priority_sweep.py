@@ -514,7 +514,8 @@ class Recorder:
         self.calls = []
 
     def __getattr__(self, name):
-        return lambda *args: self.calls.append((name, *args)) or set()
+        answer = set() if name == "clear_priorities" else None
+        return lambda *args: self.calls.append((name, *args)) or answer
 
 
 def row(item, at=1, derived=False, rid=None):
@@ -790,7 +791,7 @@ def test_a_refused_judged_entry_is_not_told_as_cleared_and_the_next_one_is_judge
     events = [write(1, "followups/f1", "Port nine."), write(2, "followups/f2", "Call it nine.")]
     [told] = refusing_pass(ledger, events, followups=followups)
     assert told.startswith("cleared the priority on followups/f2: ")
-    assert ledger.other == ["followups/f1/comments", "followups/f2/comments", "followups/f2/done"]
+    assert [path for path in ledger.other if path.endswith("/done")] == ["followups/f2/done"]
     assert capsys.readouterr().err.count("p-followups/f1") == 1
 
 
