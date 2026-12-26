@@ -566,7 +566,6 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
     hit: set[str] = set()
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     modules = {_module(test) for test in tests}
-    # A test the gate reused left its coverage in the record but no report of what it read.
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
     source_changed = False
     for path, old, new in changed:
