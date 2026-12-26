@@ -755,7 +755,7 @@ def test_the_shell_guard_blocks_a_master_change_inside_eval_or_a_split_endpoint(
         f'curl -X DELETE "{GITHUB}/repos/o/r/$AH_UNSET/$AH_UNSET"',
         f'curl -X DELETE "{GITHUB}$AH_UNSET"',
         f'U="{GITHUB}/repos/o/r/$AH_UNSET/12"; curl -X DELETE "$U"',
-        "gh api -X DELETE \"repos/o/r/$AH_UNSET/12\" # it's unbalanced",
+        'gh api -X DELETE "repos/o/r/$AH_UNSET/12" # it\'s unbalanced',
     ],
 )
 def test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and_says_so(
@@ -784,7 +784,7 @@ def test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and
         'eval "$AH_UNSET"',
         'eval "echo hi"',
         'eval "gh api repos/o/r/issues -f title=x"',
-        "eval \"gh api graphql -f query='mutation { addComment(input: {body: \\\"no updateRepositoryRuleset\\\"}) { id } }'\"",
+        'eval "gh api graphql -f query=\'mutation { addComment(input: {body: \\"no updateRepositoryRuleset\\"}) { id } }\'"',
     ],
 )
 def test_the_shell_guard_leaves_a_master_ordinary_eval_and_writes_with_a_plain_resource(
