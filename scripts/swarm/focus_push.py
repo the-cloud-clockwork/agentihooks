@@ -39,7 +39,7 @@ def ids(doc: dict[str, Any]) -> list[str]:
     rows: list[dict[str, Any]] = doc.get("tasks") or []
     tasks = [task for task in rows if not orders.closed(task)]
     graph: dict[str, Any] = hierarchy.project(doc)[0]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    admitted = freeze.admitted(doc, graph) or frozenset()
+    admitted = freeze.admitted(doc, graph) or frozenset[str]()
     ordered = orders.stamps(doc)
     focused = [task["id"] for task in tasks if task["id"] in admitted]
     priority = [task["id"] for task in tasks if task.get("rank") == URGENT or task["id"] in ordered]
