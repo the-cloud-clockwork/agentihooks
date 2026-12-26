@@ -3,9 +3,10 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3218",
   "behaviour": "The CI lab scheduler stores a grade its pass changed without reading again the fields it already holds, and stores it whole when another writer changed the grade before or after that read.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler._keep over records of a NATS server",
+  "seam": "scripts.ci_lab.scheduler.Scheduler._keep over records of a NATS server; the registered fresh session check lab-keep-reads-changes over records in memory",
   "tests": [
     "tests/ci_lab/test_keep_times.py::test_a_keep_reads_no_field_its_scheduler_already_holds",
-    "tests/ci_lab/test_keep_times.py::test_a_keep_stores_its_grade_whole_when_another_writer_changed_it_meanwhile"
+    "tests/ci_lab/test_keep_times.py::test_a_keep_stores_its_grade_whole_when_another_writer_changed_it_meanwhile",
+    "tests/ci_lab/test_keep_times.py::test_the_registered_check_fails_once_a_keep_reads_the_whole_grade"
   ]
 }
