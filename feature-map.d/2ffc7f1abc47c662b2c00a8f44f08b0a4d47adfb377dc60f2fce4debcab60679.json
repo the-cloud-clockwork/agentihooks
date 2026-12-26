@@ -1,0 +1,14 @@
+{
+  "id": "lab-searches-missed-heads-beside-the-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3201",
+  "behaviour": "The CI lab scheduler searches for missed pull request and plant heads on one thread beside its pass, one search at a time and at most one every two minutes, so a slow GitHub answer holds no pass. The first pass after the search takes in what it found. A head delivered while the search ran is graded once, a newer head of its lane stays, and an error that ended the search ends that pass.",
+  "seam": "scripts.ci_lab.reconciliation.Reconciliation.run and Scheduler.tick over a pull request listing that answers late",
+  "tests": [
+    "tests/ci_lab/test_search_beside.py::test_a_slow_search_holds_no_pass_and_the_next_pass_takes_in_what_it_found",
+    "tests/ci_lab/test_search_beside.py::test_no_search_starts_while_one_runs_or_before_its_cadence",
+    "tests/ci_lab/test_search_beside.py::test_a_head_delivered_and_graded_while_the_search_runs_is_graded_once",
+    "tests/ci_lab/test_search_beside.py::test_a_found_head_does_not_replace_a_newer_head_delivered_while_the_search_ran",
+    "tests/ci_lab/test_search_beside.py::test_a_store_error_of_the_search_ends_the_next_pass_and_a_later_search_finds_the_head"
+  ]
+}
