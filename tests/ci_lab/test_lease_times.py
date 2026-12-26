@@ -73,7 +73,8 @@ def test_a_walk_to_the_end_counts_why_it_left_units_out(lab: Lab) -> None:
     assert len(lab.ask(slots=1)) == 1
     lab.line()
     lab.add(heavy("m1"), heavy("m2"), solo("t2"), *small("wide"))
-    assert lab.ask(free=GIB // 2) == []
+    lab.leases.room.keep("w2", lab.clock())
+    assert lab.ask(free=GIB) == []
     assert "walks 1, past 4 units, left out memory 3, unfit 1, ended on the end of the list;" in lab.line()
     assert lab.ask() == []
     assert "past 4 units, left out refused 2, solo 1, unfit 1, ended on the end of the list;" in lab.line()
