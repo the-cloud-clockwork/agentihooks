@@ -29,8 +29,8 @@ def played(folder: Path) -> bool:
     home, linked = folder / "home", folder / LINKED
     (home / doctrine.DIR).mkdir(parents=True)
     linked.mkdir()
-    section = {"digest": "", "triggers": [], "enforcements": [REMINDER], "assets": {}}
-    record = {"docs": [], "sidecar": {"sections": {"rule/linked": section}}}
+    section: dict[str, object] = {"digest": "", "triggers": [], "enforcements": [REMINDER], "assets": {}}
+    record: dict[str, object] = {"docs": [], "sidecar": {"sections": {"rule/linked": section}}}
     (home / "CLAUDE.md").write_text("")
     (home / doctrine.DIR / doctrine.INDEX).write_text(json.dumps(record))
     state = {

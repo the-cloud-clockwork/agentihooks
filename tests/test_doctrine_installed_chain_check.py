@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hooks import config
+from hooks.context import profile_chain
 from scripts.feature_checks import doctrine_installed_chain
 from scripts.profiles import doctrine_check
 from scripts.swarm import fresh_proof
@@ -30,7 +30,7 @@ def test_the_registered_check_passes_in_a_new_process() -> None:
 def test_the_check_fails_once_the_installed_chain_is_not_read_or_a_real_fault_is_hidden(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, broken: object, expected: bool
 ) -> None:
-    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(profile_chain, "state_path", lambda: tmp_path / "state.json")
     if broken is not None:
         monkeypatch.setattr(doctrine_check, name, broken)
     assert doctrine_installed_chain.played(tmp_path) is expected
