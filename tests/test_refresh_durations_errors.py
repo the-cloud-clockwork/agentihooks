@@ -1,6 +1,7 @@
 import json
 import runpy
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -26,6 +27,21 @@ def test_refresh_records_every_collected_test_with_a_measured_default(tmp_path, 
     for name in (".test_durations", ".test_durations-3.12"):
         refreshed = json.loads((tmp_path / name).read_text())
         assert refreshed == {**measured, "t.py::new": 5.5}
+
+
+def test_a_refresh_leaves_out_names_shaped_like_a_credential_measured_or_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    samples = tmp_path / "samples"
+    measured = {f"t.py::test_{index}": float(index + 1) for index in range(20)}
+    planted = "t.py::t[https://user:fixture-" + "password@github.com/o/r.git]"
+    unmeasured = "t.py::t[" + "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8]"
+    _shard(samples, "12", "3.12", 1, {**measured, planted: 1.0})
+    monkeypatch.setattr(refresh_durations, "_ROOT", tmp_path)
+    monkeypatch.setattr(refresh_durations, "collected_tests", lambda root: [*measured, planted, unmeasured])
+    refresh_durations.main(["--samples", str(samples), "--ci-run", "12", "--ci", "5"])
+    for name in (".test_durations", ".test_durations-3.12"):
+        assert json.loads((tmp_path / name).read_text()) == measured
 
 
 def _refresh(monkeypatch, samples, collected):
