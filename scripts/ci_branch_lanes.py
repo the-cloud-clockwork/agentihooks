@@ -202,8 +202,9 @@ def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
 
 
 def gate_group(block: object, found_events: list[Any]) -> bool:
-    admitted = (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY, STARTED_GATE_CONCURRENCY, RESERVED_GATE_CONCURRENCY)
-    return block in admitted and not any("push" in mapping(on) for on in found_events)
+    hosted = (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY, STARTED_GATE_CONCURRENCY, RESERVED_GATE_CONCURRENCY)
+    dispatch = [{**gate, "group": gate["group"].replace("hosted-lane", "tests-dispatch-lane")} for gate in hosted]
+    return block in (*hosted, *dispatch) and not any("push" in mapping(on) for on in found_events)
 
 
 def without_path_filters(workflow: dict[Any, Any]) -> dict[Any, Any]:
