@@ -15,7 +15,7 @@ from typing import Any
 
 from hooks.context import blocker_window, swarm_heartbeat
 from hooks.hook_manager import BlockAction, _check_shell_guards  # pyright: ignore[reportPrivateUsage]
-from scripts import ci_prepush
+from scripts import ci_prepush, type_gate
 from scripts.ci_prepush import type_proof
 from scripts.gates import entry as gate_entry
 from scripts.swarm import expert_commands, expert_launch, git_https, publish, publish_queue, stack
@@ -25,6 +25,7 @@ from scripts.swarm.store import AgentRecord, SwarmError
 ATTEMPTS = 5
 TYPED_PUSH = "git push origin HEAD:dev"
 REASON_LINES = 40
+STOOD = "land.stood"
 Guard = Callable[[Path, str], None]
 
 
@@ -71,8 +72,8 @@ def onto_dev(
     """Rebase the worktree on dev, check it and push it, starting again at most attempts times while dev moves.
 
     A retry checks again only what the commits dev gained can have changed. A conflict, a red check, a finding of the
-    type proof that still stands, a guard's refusal or a push refused with dev unmoved raises the reason, and nothing
-    lands.
+    type proof that still stands, new Python of dev that touches the landed code before a type proof of both, a guard's
+    refusal or a push refused with dev unmoved raises the reason, and nothing lands.
     """
     if publish.git(root, "status", "--porcelain", "--untracked-files=no"):
         raise SwarmError("commit or set aside the tracked changes first; land takes the committed HEAD")
@@ -80,6 +81,8 @@ def onto_dev(
     steps: list[dict[str, float]] = []
     asked = _asked(root)
     fetched = _fetch(root)
+    if asked:
+        _stand(root, asked)
     for attempt in range(1, attempts + 1):
         took: dict[str, float] = {"attempt": attempt, "fetch": fetched}
         steps.append(took)
@@ -91,6 +94,8 @@ def onto_dev(
         with _timed(took, "check"):
             _check(root, python, head)
         _unheld(root, asked)
+        if asked:
+            _ungraded(root)
         (guard or judge)(root, slug)
         with _timed(took, "push"):
             pushed = git_https.run(["git", "push", "origin", f"{head}:dev"], cwd=root)
@@ -98,6 +103,8 @@ def onto_dev(
             refused = pushed.stderr.strip()
             fetched = _fetch(root)
         if not pushed.returncode or _ancestor(root, head, ci_prepush.BASE):
+            if asked:
+                _stood(root).unlink(missing_ok=True)
             return _landed(root, head, began, steps)
         if _ancestor(root, ci_prepush.BASE, head):
             raise SwarmError(f"the push to dev was refused and dev did not move: {refused}")
@@ -123,6 +130,75 @@ def _unheld(root: Path, asked: type_proof.Asked | None) -> None:
             f"the type proof {asked.found[0][1]} holds this landing, nothing was pushed; repair each finding, or run "
             f"the proof again when another file repaired it:\n{named}"
         )
+
+
+def _stood(root: Path) -> Path:
+    """The file that holds the commit of dev the landed code was last proven on, until the landing is through."""
+    return ci_prepush.stamp_path(root).with_name(STOOD)
+
+
+def _stand(root: Path, asked: type_proof.Asked) -> None:
+    """Keep the commit of dev HEAD stands on, unless a landing that did not go through kept an older one and GitHub
+    holds no green proof of HEAD."""
+    stood = _stood(root)
+    if stood.is_file():
+        asked.reader.join(type_proof.READ_S)
+        if not asked.found or asked.found[0][0] != type_proof.GREEN:
+            return
+    stood.write_text(publish.git(root, "merge-base", ci_prepush.BASE, "HEAD"))
+
+
+def _ungraded(root: Path) -> None:
+    """Raise the Python dev gained since the kept commit that touches the landed Python, with the way to a type proof of
+    both, unless GitHub holds a green one of HEAD's tree or does not answer."""
+    stood, base = _stood(root), publish.git(root, "merge-base", ci_prepush.BASE, "HEAD")
+    if not (touching := _touching(root, stood.read_text(), base)) or not (asked := _asked(root)):
+        return
+    _unheld(root, asked)
+    if not asked.found:
+        return
+    state, link = asked.found[0]
+    if state == type_proof.GREEN:
+        stood.write_text(base)
+        return
+    ref = f"{asked.push.branch or 'proof'}-{asked.push.head[:12]}"
+    following = {
+        "unfinished": f"wait for its proof, {link}",
+        "red": f"repair what its proof names, {link}, or run its failed job again when a runner broke it",
+    }.get(
+        state,
+        f"prove it:\ngit push origin HEAD:refs/heads/{ref}\ngh workflow run proofs.yml --ref {ref} -f proof=type-gate",
+    )
+    named = "\n".join(touching[:REASON_LINES])
+    raise SwarmError(
+        f"dev gained Python that touches this landing and no type proof of the rebased tree is green, nothing was "
+        f"pushed:\n{named}\nBefore you land this tree again, {following}"
+    )
+
+
+def _touching(root: Path, older: str, base: str) -> list[str]:
+    """Name each Python file dev gained from older to base beside each landed one it touches: the same file, a module
+    the landed one imports, or a file that imports the landed one."""
+
+    def imports(since: str, until: str) -> dict[str, set[str]]:
+        names = publish.git(root, "diff", "--name-only", "--no-renames", since, until, "--", "*.py").splitlines()
+        return {name: _imported(root, name) for name in names}
+
+    if older == base or not (landed := imports(base, "HEAD")):
+        return []
+    return [
+        f"{new} touches {own}"
+        for new, read in imports(older, base).items()
+        for own, drawn in landed.items()
+        if new == own or type_gate.module_name(new) in drawn or type_gate.module_name(own) in read
+    ]
+
+
+def _imported(root: Path, name: str) -> set[str]:
+    try:
+        return type_gate.imported(name, (root / name).read_bytes())
+    except (OSError, SyntaxError, ValueError):
+        return set()
 
 
 def _landed(root: Path, head: str, began: float, steps: list[dict[str, float]]) -> dict[str, Any]:
