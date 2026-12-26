@@ -147,14 +147,19 @@ def run_init(args: Namespace, installer: ModuleType) -> None:
     from scripts import reinstall_snapshot
 
     claude_home = installer.CLAUDE_HOME if getattr(args, "force", False) else None
+    steps = _run_init(args, installer)
+
+    def go_on() -> None:
+        next(steps, None)
+
     try:
-        reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, lambda: _run_init(args, installer), claude_home)
+        reinstall_snapshot.run(installer.AGENTIHOOKS_STATE_DIR, go_on, claude_home, after=go_on)
     except reinstall_snapshot.LockBusy as busy:
         raise SystemExit(f"agentihooks init: {busy}; it waited {reinstall_snapshot.LOCK_WAIT_S}s") from None
 
 
-def _run_init(args: Namespace, installer: ModuleType) -> None:
-    from scripts import reinstall_snapshot
+def _run_init(args: Namespace, installer: ModuleType) -> Iterator[None]:
+    """Install the first target, stop once, then install the others and take the last steps."""
     from scripts.herdr_setup import init_step
     from scripts.swarm_ledger import ledger_ca
 
@@ -199,7 +204,7 @@ def _run_init(args: Namespace, installer: ModuleType) -> None:
             seen=seen,
         )
         if not index:
-            reinstall_snapshot.discard(installer.AGENTIHOOKS_STATE_DIR)
+            yield
     with capture_details(args.verbose):
         init_step(args.init_herdr, sys.stdin.isatty())
         print(ledger_ca.install())
