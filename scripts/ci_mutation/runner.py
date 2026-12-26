@@ -392,21 +392,19 @@ def run_selection(command: list[str], work: Path, deadline: float, stats: Shared
     log, died = work / "run.log", work / "run-died.log"
     part = None if stats is None else stats.part
 
-    def once(without: list[str]) -> int | None:
+    def attempt(without: list[str]) -> int | None:
+        shutil.rmtree(work / "mutants", ignore_errors=True)
         return run_process([*command, *without], work, deadline - time.monotonic(), log)
 
     def run(without: list[str]) -> int | None:
-        if without:
-            shutil.rmtree(work / "mutants", ignore_errors=True)
-        status = once(without)
-        if not status or part is None or died.exists() or failing_tests(log):
+        status = attempt(without)
+        if not status or part is None or died.exists() or failing_tests(log) or time.monotonic() >= deadline:
             return status
         log.replace(died)
         last = (died.read_text(errors="replace").rstrip().splitlines() or ["no output"])[-1]
         told = f"Mutation statistics part {part[0]} ended with exit {status} and named no failing test"
         print(f"::warning title=Mutation statistics part run again::{told}; running it once more: {last}", flush=True)
-        shutil.rmtree(work / "mutants", ignore_errors=True)
-        return once(without)
+        return attempt(without)
 
     if stats is None or part is None or part[1] == 1 or not gate:
         return run([])

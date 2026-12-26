@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci_mutation import __main__ as gate
-from scripts.ci_mutation import runner
+from scripts.ci_mutation import aside, kept, runner
 from scripts.ci_mutation.stats import SharedStats
 from tests import mutation_run
 
@@ -128,3 +128,31 @@ def test_a_mutation_shard_that_dies_is_not_run_again(
     stats = SharedStats(tmp_path / "stats", "abc") if shared else None
     assert runner.run_selection(["run"], tmp_path, 1e12, stats, True) == 1
     assert len(selection.timeouts) == 1
+
+
+@pytest.mark.feature("mutation-statistics-part-retried-once")
+@pytest.mark.parametrize("job", STEPS)
+@pytest.mark.parametrize(
+    "ends", [[(1, CRASH), (1, FAILING), (0, "")], [(1, FAILING), (1, CRASH), (0, "")]], ids=["dies-first", "dies-later"]
+)
+def test_a_part_of_a_gate_that_dies_once_still_sets_its_failing_test_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, ends: list[tuple[int | None, str]]
+) -> None:
+    (tmp_path / kept.PLAN).write_text('{"rows": {}, "left": []}')
+    selection = Selection(ends)
+    assert collect(tmp_path, monkeypatch, job, selection) == 0
+    assert len(selection.timeouts) == 3
+    assert aside.recorded(tmp_path / ".mutation-stats/group-0") == ["tests/test_a.py::test_x"]
+
+
+@pytest.mark.feature("mutation-statistics-part-retried-once")
+def test_a_part_that_dies_as_its_time_ends_is_not_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    selection = Selection([(1, CRASH)])
+    monkeypatch.setattr(runner, "run_process", selection)
+    monkeypatch.setattr("scripts.ci_mutation.runner.time.monotonic", lambda: 10.0)
+    stats = SharedStats(tmp_path / "stats", "abc", (0, 2))
+    assert runner.run_selection(["run"], tmp_path, 10.0, stats, False) == 1
+    assert capsys.readouterr().out == ""
+    assert not (tmp_path / "run-died.log").exists()
