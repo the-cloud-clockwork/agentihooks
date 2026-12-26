@@ -2,7 +2,7 @@
   "id": "master-login-clock-waits-in-use",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/lr-clock-and-alarm",
-  "behaviour": "The clock of the stored claude ai logins holds back the renewal of a slot whose login a live process on this machine reads. It opens once one renewal by sign in has succeeded on some slot or the login ends within four and a half days, and then only from 02:00 to 04:59 UTC; from three and a half days before the end the hour no longer counts. Within five minutes after the operator typed in any pane of the machine such a slot is left to the next hourly check. A refused login and a slot nobody reads keep the rules of the clock. A slot that waits says so once in the log of the hourly check, with the check that starts it. The login list and the Hives panel say in use for a slot that is read, with the number of its Claude sessions, never free, and until when its renewal waits.",
+  "behaviour": "The clock of the stored claude ai logins holds back the renewal of a slot whose login a live process on this machine reads. It opens once one renewal by sign in has succeeded on some slot or the login ends within four and a half days, and then only from 02:00 to 04:59 UTC; from three and a half days before the end the hour no longer counts. Within five minutes after the operator typed in any pane of the machine such a slot is left to the next hourly check. A login whose renewal was refused or whose file was emptied starts at once also in use, one that only failed its check does not; a slot nobody reads keeps the rules of the clock. A slot that waits says so once in the log of the hourly check, with the check that starts it. The login list and the Hives panel say in use for a slot that is read, with the number of its Claude sessions, never free, and until when its renewal waits.",
   "seam": "scripts.routing.login_clock.due, start and shown with a fake clock; scripts.master_claude_login.readers over a made up process folder; agentihooks claude login --list; the login table of the Hives panel",
   "tests": [
     "tests/routing/test_login_clock.py::test_a_refused_login_is_due_at_once_also_while_sessions_read_it",
@@ -15,6 +15,7 @@
     "tests/routing/test_login_clock.py::test_a_free_slot_starts_seven_days_before_its_end_at_any_hour_also_while_the_operator_types",
     "tests/routing/test_login_clock.py::test_a_slot_in_use_is_left_to_the_next_hour_while_the_operator_typed_within_five_minutes",
     "tests/swarm/test_typed_time.py::test_his_words_in_a_session_of_no_swarm_keep_the_time_he_last_typed_anywhere",
-    "tests/swarm/test_typed_time.py::test_a_disk_that_takes_no_time_never_loses_his_words"
+    "tests/swarm/test_typed_time.py::test_a_disk_that_takes_no_time_never_loses_his_words",
+    "tests/routing/test_login_clock.py::test_a_login_in_use_that_only_failed_a_check_waits_like_any_other_and_starts_once_it_is_free"
   ]
 }
