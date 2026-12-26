@@ -40,8 +40,8 @@ class Swarm:
     def agent(self, task: str, hive: str, age: int, pushed: int | None = None) -> None:
         """An agent started ``age`` minutes ago whose hive recorded a push ``pushed`` minutes ago, or none."""
         now, name = int(time.time() * 1000), self.store.next_name(SLUG, "eng")
-        began = now - age * MINUTE_MS
-        self.store.start_execution(SLUG, AgentRecord(name, "eng", task, hive=hive, started_at=began))
+        began, seat = now - age * MINUTE_MS, f"eng-{len(self.tasks) + 1}@{SLUG}"
+        self.store.start_execution(SLUG, AgentRecord(name, "eng", task, seat=seat, hive=hive, started_at=began))
         self.tasks.append({"id": task, "title": task, "state": "claimed", "claimed_by": name})
         if pushed is not None:
             with pytest.MonkeyPatch.context() as patched:
