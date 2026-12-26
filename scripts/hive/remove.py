@@ -296,7 +296,8 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
 
     def look() -> list[tuple[str, "AgentRecord"]]:
         found = _unhanded(store, client, hive, leaving, int(host.wall() * 1000))
-        _order(inbox, ordered, _undocumented(store, found), ROLL, hive)
+        if found:
+            _order(inbox, ordered, _undocumented(store, found), ROLL, hive)
         return found
 
     while remaining := _answered(host, end, look):
@@ -320,15 +321,14 @@ def _answered(host: Host, end: float, step: Callable[[], T]) -> T:
     from scripts.swarm.store import SwarmError
 
     missed = (*daemon_failures.lost(), StoreError, StateConflict, SwarmError, InboxError)
-    while True:
+    while host.clock() < end:
         try:
             return step()
         except missed as exc:
-            if host.clock() >= end:
-                raise
             print(f"hive drain: no answer ({type(exc).__name__}: {exc}); trying again in {POLL_S} s", file=sys.stderr)
             daemon_failures.reopen(exc)
         host.sleep(POLL_S)
+    return step()
 
 
 def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
