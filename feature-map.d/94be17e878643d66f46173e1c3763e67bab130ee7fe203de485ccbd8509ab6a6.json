@@ -1,0 +1,14 @@
+{
+  "id": "page-tests-chrome-shared-memory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3109",
+  "behaviour": "The page tests start Chrome in one place. Chrome keeps its shared memory in /dev/shm when that has the room, so it does not write it to the drive of the CI machine, and in files under /tmp as Playwright asks when it has not, so no page crashes. A test file that starts Chrome by itself fails.",
+  "seam": "tests.swarm_ledger.chrome.launch and in_memory over a stub launcher, the command line of the Chrome it starts, and a scan of the test files",
+  "tests": [
+    "tests/swarm_ledger/test_chrome.py::test_chrome_uses_memory_from_the_least_room_on",
+    "tests/swarm_ledger/test_chrome.py::test_chrome_keeps_to_the_drive_one_byte_below_the_least_room",
+    "tests/swarm_ledger/test_chrome.py::test_chrome_keeps_to_the_drive_on_a_machine_without_the_memory_folder",
+    "tests/swarm_ledger/test_chrome.py::test_the_running_chrome_has_the_flag_only_where_memory_is_short",
+    "tests/swarm_ledger/test_chrome.py::test_no_test_file_starts_chrome_by_itself"
+  ]
+}
