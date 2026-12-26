@@ -54,7 +54,7 @@ def graded(root: Path, green: Mapping[str, str], red: Mapping[str, str]) -> bool
         head = path.split("/")[4]
         module = _git(root, "ls-tree", "--name-only", head, "--", MODULE).strip()
         planted = bool(module) and _git(root, "show", f"{head}:{MODULE}") == BROKEN
-        gates = red if planted else green if module else {}
+        gates: Mapping[str, str] = red if planted else green if module else {}
         run = grade_key(GradeInputs(REPOSITORY, head, base, "pull_request", base))
         rows = {**gates, "required": "failure" if planted else "success"}
         return {"check_runs": [_check(name, conclusion, run) for name, conclusion in rows.items()]}
