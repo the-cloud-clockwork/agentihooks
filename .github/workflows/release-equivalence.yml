@@ -51,13 +51,17 @@ jobs:
       - name: Pick the released grader
         id: grader
         if: steps.base.outputs.changed == 'true'
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+          ONE_ENVIRONMENT_RELEASE: caaeb5395c5857398d296539f433f880eb8a8897
         run: |
-          if [[ -f base/tests/swarm_ledger/expected_changes.py ]] \
-              && grep -q BASE_PYTHON base/tests/swarm_ledger/equivalence.sh; then
-            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
+          if [[ "$BASE" == "$ONE_ENVIRONMENT_RELEASE" ]]; then
+            cp -a base grader
+            cp head/tests/swarm_ledger/equivalence.sh head/tests/swarm_ledger/repository_replay.py grader/tests/swarm_ledger/
+            echo "::warning::Release 2.17.1584 ($BASE) is graded with the start of the two sides from dev: its own copy runs both in one environment, and dev no longer installs the Redis package that release imports. What counts as a difference stays the released one."
+            echo "GRADER=$PWD/grader" >> "$GITHUB_ENV"
           else
-            echo "::warning::The released copy cannot read declared changes or give the released side its own environment yet; the head copy grades this run."
-            echo "GRADER=$PWD/head" >> "$GITHUB_ENV"
+            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
           fi
       - uses: actions/setup-python@v5
         if: steps.base.outputs.changed == 'true'

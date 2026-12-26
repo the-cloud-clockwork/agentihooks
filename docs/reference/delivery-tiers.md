@@ -64,8 +64,9 @@ and page steps on the released revision and on the graded head and compares the 
 the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
 release. A push to `dev` never starts it and waits for nothing. Each side runs in its own environment: the released
 revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
-revision's own copy of the check grades; the head's copy grades only while the released one cannot read declared changes
-or start the released side in that environment, and the run warns about it.
+revision's own copy of the check grades, and a copy that cannot run turns the job red. For release 2.17.1584 alone, whose
+copy starts both sides in one environment, `dev` gives the start of the two sides and the run warns about it; what counts
+as a difference stays the released one.
 
 ### Declare a wanted ledger change
 
