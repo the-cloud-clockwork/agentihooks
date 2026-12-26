@@ -61,6 +61,8 @@ def swarm() -> Swarm:
     made.agent("own-pushed", OWN, age=90, pushed=5)
     made.agent("other-pushed", OTHER, age=46, pushed=5)
     made.agent("other-quiet", OTHER, age=50)
+    made.agent("no-hive-pushed", "", age=46, pushed=5)
+    made.agent("no-hive-quiet", "", age=50)
     return made
 
 
@@ -80,7 +82,7 @@ def test_a_member_measures_its_own_agent_from_its_last_push(swarm: Swarm, monkey
 
 @pytest.mark.feature("status-quiet-member")
 def test_the_controller_still_counts_the_quiet_agents_of_every_hive(swarm: Swarm) -> None:
-    assert sorted(swarm.stale()) == ["other-quiet", "own-quiet"]
+    assert sorted(swarm.stale()) == ["no-hive-quiet", "other-quiet", "own-quiet"]
 
 
 @pytest.mark.feature("status-quiet-member")
