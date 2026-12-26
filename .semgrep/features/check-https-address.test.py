@@ -10,6 +10,14 @@ READING = {"url": "http://lab:8800", "at": 1}
 SINK = "http://probe.invalid"
 # ruleid: feature-check-https-address
 LOOKALIKE = "http://localhost.example/mcp"
+# ruleid: feature-check-https-address
+LOOKALIKE_NUMBER = "http://127.0.0.1.example/mcp"
+# ruleid: feature-check-https-address
+BEHIND_LOGIN = "http://localhost@probe.invalid/"
+# ruleid: feature-check-https-address
+NUMBERED_SIX = "http://[2001:db8::1]/mcp"
+# ruleid: feature-check-https-address
+COMMAND = "curl -s http://lab/health"
 
 
 def asked(port: int) -> Request:
