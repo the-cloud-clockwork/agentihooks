@@ -1,5 +1,6 @@
 """The short run's selection base and the gate's base and start."""
 
+import json
 import subprocess
 from pathlib import Path
 from threading import Barrier
@@ -270,16 +271,34 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
     assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
 
 
+GRADED = {"mutation-report": {"files": [], "not_mutated": []}}
+
+
 def _mutation(head: str, base: str, status: str = "completed", conclusion: str | None = "failure") -> dict[str, Any]:
-    return {"status": status, "conclusion": conclusion, "display_title": f"Mutation of {head} since {base}"}
+    return {"id": 7, "status": status, "conclusion": conclusion, "display_title": f"Mutation of {head} since {base}"}
 
 
-def _listed(monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]]) -> tuple[list[str], list[tuple[str, ...]]]:
-    """Answer GitHub with the Proofs runs of dev, newest first, and keep what was asked and started."""
+def _listed(
+    monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]], reports: dict[str, Any] = GRADED
+) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Answer GitHub with the Proofs runs of dev, newest first, and their reports, and keep what was asked and
+    started."""
     asked: list[str] = []
     ran: list[tuple[str, ...]] = []
+
+    def answer(*command: str) -> str:
+        if command[:3] != ("gh", "run", "download"):
+            ran.append(command)
+            return ""
+        given = dict(zip(command[4::2], command[5::2], strict=True))
+        assert (command[3], given["--repo"]) == ("7", REPOSITORY)
+        if given["--name"] not in reports:
+            raise subprocess.CalledProcessError(1, command)
+        (Path(given["--dir"]) / "report.json").write_text(json.dumps(reports[given["--name"]]))
+        return ""
+
     monkeypatch.setattr(gate, "_api", lambda path: asked.append(path) or {"workflow_runs": runs})
-    monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
+    monkeypatch.setattr(gate, "_run", answer)
     return asked, ran
 
 
@@ -347,6 +366,32 @@ def test_the_next_mutation_run_covers_the_commits_no_run_took(
     older = _mutation(commits[0], commits[0])
     _, ran = _listed(monkeypatch, [_mutation(head, base, conclusion=conclusion), older])
     gate.start_mutation(REPOSITORY, commits[promoted], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+
+
+LEFT = {"path": "scripts/a.py", "reason": "left for the next gate"}
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("reports", "since"),
+    [
+        ({"mutation-report": {"not_mutated": []}}, 1),
+        ({"mutation-report": {"not_mutated": [LEFT]}}, 0),
+        ({"mutation-report-0": {"not_mutated": [], "shard": {"total": 1}}}, 1),
+        ({"mutation-report-0": {"not_mutated": [LEFT], "shard": {"total": 1}}}, 0),
+        ({"mutation-report-0": {"not_mutated": [], "shard": {"total": 2}}}, 0),
+        ({"mutation-report": {"not_mutated": [LEFT]}, "mutation-report-0": {"not_mutated": []}}, 0),
+        ({"mutation-report": {}}, 0),
+        ({}, 0),
+    ],
+    ids=["all", "left", "inline-all", "inline-left", "one-shard-of-two", "merged-wins", "malformed", "no-report"],
+)
+def test_a_red_mutation_run_that_left_a_file_is_taken_again_from_its_base(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, reports: dict[str, Any], since: int
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation(commits[1], commits[0])], reports)
+    gate.start_mutation(REPOSITORY, commits[2], commits[3])
     assert [command[-3] for command in ran] == [f"base={commits[since]}"]
 
 
