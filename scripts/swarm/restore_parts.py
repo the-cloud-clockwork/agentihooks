@@ -102,19 +102,15 @@ class _Lease:
 
     def drop(self, *keys: str, unlist: str = "") -> None:
         """Renews the lease and, in the same step, deletes keys and takes unlist off the list of swarms."""
-        from scripts.swarm.store import SwarmError
 
-        def body(commands: "Commands") -> int:
+        def body(commands: "Commands") -> None:
             self._held(commands)
             if keys:
                 commands.delete(*keys)
             if unlist:
                 commands.srem(self.index, unlist)
-            return 1
 
-        script = Script(DROP, (self.key, self.index, *keys), (self.holder, LEASE_MS, unlist))
-        if not step(self.redis, body, script):
-            raise SwarmError(LOST.format(slug=self.slug))
+        step(self.redis, body, Script(DROP, (self.key, self.index, *keys), (self.holder, LEASE_MS, unlist)))
 
 
 @contextmanager

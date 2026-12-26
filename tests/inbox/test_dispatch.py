@@ -747,6 +747,24 @@ def test_seen_marks_are_refused_while_an_owner_holds_the_name(store, dispatcher)
     assert first_showing(marks, "bob", "sw", [event]) == [event]
 
 
+def test_every_write_is_shown_when_the_store_stops_answering_between_two_marks() -> None:
+    from scripts.storage.errors import StoreSilent
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    marks = SeenMarks(redis)
+    events = [{"rev": 3, "id": "c1"}, {"rev": 4, "id": "c2"}]
+
+    def silent(*command: object) -> None:
+        if command[:3] == ("SADD", marks.key("carol"), write_ref("sw", events[1])):
+            raise StoreSilent("nats did not answer")
+
+    redis.server.on_command = silent
+    assert first_showing(marks, "carol", "sw", events) == events
+    redis.server.on_command = None
+    assert first_showing(marks, "carol", "sw", events) == events[1:]
+
+
 def test_a_repeated_ref_waits_then_is_superseded(store, dispatcher):
     first = store.send("operator", "bob", "comment", ref="sw:3:c1")
     second = store.send("operator", "bob", "comment again", ref="sw:3:c1")

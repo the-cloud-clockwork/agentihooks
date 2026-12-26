@@ -1,3 +1,4 @@
+import json
 from typing import Any
 from unittest.mock import Mock
 
@@ -267,6 +268,23 @@ def test_the_one_time_command_takes_the_life_off_again(store: InboxStore) -> Non
     assert store.redis.zcard(store.key(ENDING)) == 0
     assert store.get(old).text == "kept as it was"
     assert closed_life.run(store.redis, False, now_ms())[closed_life.OLD] == 1
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_command_without_a_sooner_end_counts_and_with_apply_gives_seven_days(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: store.redis)
+    old = close(store)
+    _old(store, old)
+    before = lives(store, old)
+    assert closed_life.main([]) == 0
+    counted = json.loads(capsys.readouterr().out)
+    assert counted == {closed_life.OLD: 1, closed_life.RECENT: 0, closed_life.ENDS: 0, closed_life.OPEN: 0}
+    assert lives(store, old) == before
+    assert closed_life.main(["--apply"]) == 0
+    assert json.loads(capsys.readouterr().out) == {**counted, closed_life.SET: 1, closed_life.CHANGED: 0}
+    assert whole(lives(store, old)[0])
 
 
 def _given(first: int, last: int) -> Sooner:

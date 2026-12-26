@@ -285,13 +285,7 @@ def close_mid_export(
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every live client now answers on_records, so _dump always reads one script per group and DUMP_BATCH no longer
-    splits a group; what still holds is that an address's own keys never land split across two scripts."""
-    from scripts.swarm import store as store_module
-
+def test_an_export_reads_all_keys_of_one_address_in_one_step() -> None:
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
     store = RedisStore(dump_reads(calls))
     seed(store, "sw")
@@ -302,39 +296,29 @@ def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_t
         store.redis.set(store.key("sw", f"filler-{index}"), str(index))
     for shared in ("waiting", "indexed", "open-indexed"):
         store.redis.sadd(inbox.key(shared), *(agent.name for agent in store.agents("sw")))
-    whole = store.export("sw")
-    calls.clear()
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 8)
-    batched = store.export("sw")
+    store.export("sw")
     held = {inbox.key("item", item.id), inbox.key("history", item.id), inbox.key("pending", eng)}
     assert any(held <= set(keys) and eng in sets.get(inbox.key("waiting"), []) for keys, sets in calls)
     assert all(not (held & set(keys)) or held <= set(keys) for keys, sets in calls)
-    assert {key: (row["type"], row["value"]) for key, row in batched["keys"].items()} == {
-        key: (row["type"], row["value"]) for key, row in whole["keys"].items()
-    }
-    assert batched["members"] == whole["members"]
 
 
 @pytest.mark.feature("swarm-snapshot-batched-read")
-def test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """_batches is the packing a redis-backed client without on_records would still take in _dump; every live client
-    now has on_records, so _dump itself always takes the threaded path and this tests the packer directly."""
+def test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers() -> None:
     from scripts.swarm import store as store_module
 
-    monkeypatch.setattr(store_module, "DUMP_BATCH", 3)
+    calls: list[tuple[list[str], dict[str, list[str]]]] = []
+    redis = dump_reads(calls)
+    redis.mset({key: f"value {key}" for key in "abcdef"})
+    redis.sadd("shared", "x", "y")
     groups: list[tuple[list[str], dict[str, list[str]]]] = [
         (["a", "b", "c", "d"], {"shared": ["x", "z"]}),
         (["e"], {}),
-        (["f"], {}),
-        (["g"], {}),
-        (["h", "i"], {"shared": ["y"]}),
-        (["j"], {}),
+        (["f"], {"shared": ["y"]}),
     ]
-    batches = list(store_module._batches(groups))
-    assert [keys for keys, _ in batches] == [["a", "b", "c", "d"], ["e", "f", "g"], ["h", "i", "j"]]
-    assert [sets for _, sets in batches] == [{"shared": ["x", "z"]}, {}, {"shared": ["y"]}]
+    dumped, members = store_module._dump(redis, groups)
+    assert sorted(calls, key=lambda call: call[0]) == groups
+    assert {key: row["value"] for key, row in dumped.items()} == {key: f"value {key}" for key in "abcdef"}
+    assert members == {"shared": ["x", "y"]}
 
 
 def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:

@@ -2953,14 +2953,14 @@
       "id": "swarm-snapshot-batched-read",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-snapshot-batched-reads",
-      "behaviour": "A swarm snapshot export reads its keys in Redis scripts of at most DUMP_BATCH keys, packing whole groups in order and running a larger group alone, with each inbox address, its items and its shared set checks in one group, so no script reads the whole key space and holds Redis past its busy limit, and the batched export equals a single script read.",
-      "seam": "scripts.swarm.store.RedisStore.export through _dump and _batches",
+      "behaviour": "A swarm snapshot export reads each group of keys in a step of its own and joins the answers, with each inbox address, its items and its shared set checks in one group, so no step reads the whole key space and no address is read half before and half after a change.",
+      "seam": "scripts.swarm.store.RedisStore.export through _dump and _dump_batch",
       "rules": [
         "snapshot-dump-unbatched-eval"
       ],
       "tests": [
-        "tests/swarm/test_snapshot.py::test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole",
-        "tests/swarm/test_snapshot.py::test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone"
+        "tests/swarm/test_snapshot.py::test_an_export_reads_all_keys_of_one_address_in_one_step",
+        "tests/swarm/test_snapshot.py::test_dump_reads_each_group_in_a_step_of_its_own_and_joins_the_answers"
       ]
     },
     {

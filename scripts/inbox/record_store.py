@@ -14,7 +14,7 @@ from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
 from scripts.events.bus import StateConflict, StateRefused
-from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
+from scripts.events.record_names import HEADS
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
@@ -70,10 +70,6 @@ class Answering(Records):
     ) -> None:
         super().__init__(bus, bucket, run, believed_s)
         self.logins: Answering = Answering(bus, logins, run=run, believed_s=believed_s) if logins else self
-
-    def of(self, key: str) -> "Answering":
-        """The records that hold a key, these or the login ones beside them."""
-        return self.logins if bucket_of(key) == LOGIN_BUCKET else self
 
     def provision(self, replicas: int = 1) -> None:
         super().provision(replicas)
