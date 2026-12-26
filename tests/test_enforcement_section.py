@@ -119,33 +119,30 @@ def _tell_on_a_tool_call(entry: dict[str, Any]) -> None:
 @pytest.mark.feature("told-record-names-section")
 @pytest.mark.parametrize("tell", [_tell_at_start, _tell_on_a_tool_call])
 @pytest.mark.parametrize(
-    ("held", "own", "field", "text"),
+    ("digest", "own", "field"),
     [
-        (True, {"message": "Never live patch."}, "section_digest", "Never live patch."),
-        (False, {"message": "Never live patch."}, "section_short_text", "Never live patch."),
-        (False, {}, "section_unavailable", SECTION),
+        (DIGEST, {"message": "Never live patch."}, "section_digest"),
+        ("", {"message": "Never live patch."}, "section_short_text"),
+        ("", {}, "section_unavailable"),
     ],
 )
 def test_the_record_names_the_section_and_which_text_was_told(
-    held: bool,
+    digest: str,
     own: dict[str, str],
     field: str,
-    text: str,
     tell: Callable[[dict[str, Any]], None],
-    home: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path)
+    _home(tmp_path / "home", digest)
     entry = {"id": "e1", "type": "section", "section": SECTION, "ends_at": "2999-01-01T00:00:00Z", **own}
     (tmp_path / "store.json").write_text(json.dumps({"enforcements": [entry]}))
-    if not held:
-        (home / "doctrine" / "index.json").unlink()
     tell(entry)
     tell(entry)
     [row] = injection_trace.trace("s1")
     assert row["locator"] == {"store": str(tmp_path / "store.json"), "id": "e1", field: SECTION}
-    assert row["text"] == text and DIGEST not in json.dumps(row)
+    assert row["text"] == own.get("message", SECTION) and DIGEST not in json.dumps(row)
 
 
 @pytest.mark.feature("enforcement-doctrine-section")
