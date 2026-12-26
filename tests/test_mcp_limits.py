@@ -1,6 +1,9 @@
 """What bounds a caller of the shared MCP server: answer size, request rate and what a failure leaves in the log."""
 
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -105,3 +108,40 @@ async def test_a_culture_refusal_still_names_what_is_missing(monkeypatch: pytest
             await client.get_prompt("swarm_culture")
         with pytest.raises(Exception, match="x@other is not a seat of swarm demo"):
             await client.read_resource("swarm://demo/seats/x@other")
+
+
+ARENAS = """
+import ctypes, sys, threading
+
+import hooks.mcp as server
+
+
+class Busy:
+    def run(self, **_: object) -> None:
+        libc, together = ctypes.CDLL(None), threading.Barrier(12)
+        libc.fopen.restype = ctypes.c_void_p
+
+        def allocate() -> None:
+            held = [bytes(50_000) for _ in range(20)]
+            together.wait()
+            del held
+
+        threads = [threading.Thread(target=allocate) for _ in range(12)]
+        [thread.start() for thread in threads]
+        [thread.join() for thread in threads]
+        out = ctypes.c_void_p(libc.fopen(sys.argv[1].encode(), b"w"))
+        libc.malloc_info(0, out)
+        libc.fclose(out)
+
+
+server._ready = lambda transport: Busy()
+server.serve()
+"""
+
+
+@pytest.mark.feature("mcp-server-memory")
+def test_the_threads_of_the_server_share_two_arenas(tmp_path: Path) -> None:
+    told = tmp_path / "arenas.xml"
+    env = {name: value for name, value in os.environ.items() if name != "MALLOC_ARENA_MAX"}
+    subprocess.run([sys.executable, "-c", ARENAS, str(told)], env=env, check=True, timeout=60)
+    assert 1 <= told.read_text().count("<heap nr=") <= 2
