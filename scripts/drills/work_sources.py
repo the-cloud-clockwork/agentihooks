@@ -131,8 +131,13 @@ async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
         page = subjects[begin : begin + PAGE]
         found = zip(page, await nats_batch.one_by_one(js, stream, page), strict=True)
         result.update({subject: last for subject, last in found if last is not None})
-    if lost := [name for name in subjects if name not in result and "._chunks." not in name]:
-        raise RuntimeError(f"NATS stream lost {len(lost)} listed keys during capture: {stream}")
+    if unread := [name for name in subjects if name not in result and "._chunks." not in name]:
+        standing = (await listed(js, stream, ">"))[0]
+        again = [name for name in unread if name in standing]
+        found = zip(again, await nats_batch.one_by_one(js, stream, again), strict=True)
+        result.update({subject: last for subject, last in found if last is not None})
+        if lost := [name for name in again if name not in result]:
+            raise RuntimeError(f"NATS stream lost {len(lost)} listed keys during capture: {stream}")
     return result
 
 
