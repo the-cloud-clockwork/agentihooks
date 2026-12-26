@@ -84,7 +84,7 @@ def _items(held: Answer, name: str) -> list[Answer]:
 
 
 def member_id(name: str) -> str:
-    """The id a server has in the group. Once the others restarted without it, they know it by nothing else."""
+    """The id a server has in the group. Another server that restarts without it knows it by nothing else."""
     return "".join(DIGITS[byte % len(DIGITS)] for byte in hashlib.sha256(name.encode()).digest()[:8])
 
 
@@ -156,7 +156,9 @@ def _membership(asked: Asked, reading: Reading) -> Iterator[str]:
     leaving = members.pop(number, None)
     if any(member.get("name") == asked.name for member in members.values()):
         yield f"the group knows {asked.name} by another number than {number}"
-    if leaving and leaving.get("name") not in (asked.name, UNNAMED.format(number)):
+    if leaving and leaving.get("name") == UNNAMED.format(number):
+        yield f"the group knows {asked.name} by its number {number} alone: {leader} restarted since that server ran"
+    elif leaving and leaving.get("name") != asked.name:
         yield f"the group gives the number {number} to {leaving.get('name')}, not to {asked.name}"
     if leaving is None:
         yield f"{asked.name} is no member of the group"

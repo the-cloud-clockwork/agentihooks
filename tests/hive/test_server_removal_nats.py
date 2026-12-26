@@ -160,6 +160,13 @@ async def leaves(four: Cluster) -> None:
         js = writer.jetstream(timeout=5)
         writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
 
+        alone = f"nothing was changed:\n  the group knows {GONE} by its number {server_removal.member_id(GONE)} alone"
+        await until_said(four, alone)
+        assert alone in await removal(four, GONE)
+        four.start(GONE)
+        await until_said(four, f"  {GONE}: current")
+        four.stop(GONE)
+
         free = f"nothing speaks against it: --confirm {GONE} would remove it and leave {', '.join(STAY)}"
         said = await until_said(four, free)
         assert "the group of 4, 3 must agree:" in said
