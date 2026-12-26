@@ -461,3 +461,60 @@ def test_the_live_check_passes_a_machine_with_no_stored_login(
     Store(monkeypatch, _record(NEW))
     assert one_store.main({}) == 0
     assert capsys.readouterr().out == one_store.NONE + "\n"
+
+
+@pytest.mark.feature("master-login-order-by-dates")
+def test_a_login_saved_without_its_sign_in_end_is_ordered_by_its_access_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    undated: dict[str, object] = {key: value for key, value in RENEWED.items() if key != "refreshTokenExpiresAt"}
+    store = Store(monkeypatch, _record(NEW, renewer="workstation"))
+    target = _slot(undated)
+    assert login.after(undated, NEW) is True
+    assert login.after(NEW, undated) is False
+    assert login.sync({}, 1) == "publish"
+    assert store.grant() == undated
+    assert login.restore(_record(NEW, renewer="workstation"), target) is False
+    assert _held(target) == undated
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_taking_the_stored_login_keeps_what_else_the_login_file_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(EMPTIED)
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: EMPTIED, "mcpOAuth": {"server": "kept"}}))
+    assert login.sync({}, 1) == "take"
+    assert json.loads((target / login.CREDENTIALS).read_text()) == {login.GRANT: SHORT, "mcpOAuth": {"server": "kept"}}
+
+
+@pytest.mark.feature("master-login-one-store")
+def test_a_record_that_cannot_be_read_changes_nothing_and_is_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = Store(monkeypatch, _record(NEW, renewer="other-machine"))
+    target = _slot(OLD)
+
+    def sealed(bao: object, path: str) -> tuple[dict[str, str], int]:
+        raise openbao_kv.OpenBaoError(503, "sealed")
+
+    monkeypatch.setattr(openbao_kv, "read", sealed)
+    assert login.sync({}, 1) == "record not read"
+    assert login.tend({}, 1, now=DUE) == "record not read"
+    assert claude_login.main(["--master", "--sync", "--slot", "1", "--read"], {}) == 1
+    assert "record not read" in capsys.readouterr().out
+    assert _held(target) == OLD
+    assert store.writes == 0
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize(
+    ("arguments", "code"),
+    [(["--master", "--read"], 2), (["--sync"], 2), (["--master", "--sync", "--slot", "9"], 2)],
+)
+def test_the_sync_command_refuses_a_reading_without_a_sync_a_sync_without_master_and_a_slot_out_of_range(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], code: int
+) -> None:
+    Store(monkeypatch, _record(NEW))
+    try:
+        found = claude_login.main(arguments, {})
+    except SystemExit as stopped:
+        found = stopped.code
+    assert found == code

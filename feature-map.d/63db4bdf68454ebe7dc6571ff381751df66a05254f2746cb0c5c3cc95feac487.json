@@ -8,6 +8,7 @@
   "tests": [
     "tests/test_master_login_one_store.py::test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher",
     "tests/test_master_login_one_store.py::test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is_higher",
-    "tests/test_master_login_one_store.py::test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it"
+    "tests/test_master_login_one_store.py::test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it",
+    "tests/test_master_login_one_store.py::test_a_login_saved_without_its_sign_in_end_is_ordered_by_its_access_alone"
   ]
 }
