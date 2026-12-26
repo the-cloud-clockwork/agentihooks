@@ -21,13 +21,13 @@ def limits() -> Any:
     """A private copy of the installed limits, loaded without the mutation engine a session does not have."""
     spec = importlib.util.find_spec("scripts.ci_mutation.timeouts")
     assert spec is not None and spec.loader is not None
-    engine: dict[str, Any] = {name: ModuleType(name) for name in ("mutmut", "mutmut.mutation", "mutmut.mutation.data")}
+    absent = ("mutmut", "mutmut.mutation", "mutmut.mutation.data", "scripts.ci_mutation.killers")
+    engine: dict[str, Any] = {name: ModuleType(name) for name in absent}
     mutants = type("Mutants", (), {"register_pid": _nothing, "stop_children": _nothing})
     engine["mutmut.mutation.data"].SourceFileMutationData = mutants
-    killers: Any = ModuleType("scripts.ci_mutation.killers")
-    killers.KillMemory = object
+    engine["scripts.ci_mutation.killers"].KillMemory = object
     found = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules, {**engine, killers.__name__: killers}):
+    with patch.dict(sys.modules, engine):
         spec.loader.exec_module(found)
     return found
 
