@@ -15,15 +15,18 @@ def session(payload: dict) -> str:
     return str(payload.get("session_id") or os.environ.get("AGENTIHOOKS_AGENT_NAME", ""))
 
 
-def target(payload: dict[str, Any], where: tuple[Any, ...]) -> str:
-    tool, tool_input = payload.get("tool_name"), payload.get("tool_input") or {}
-    path = extract.target_path(tool_input)
+def _case(payload: Any) -> list[str]:
+    if payload.get("tool_name") != "judge":
+        return []
+    case = json.dumps(payload["tool_input"].get("case"), sort_keys=True)
+    return [hashlib.sha256(case.encode()).hexdigest()]
+
+
+def target(payload: dict, where: tuple) -> str:
+    path = extract.target_path(payload.get("tool_input") or {})
     if path:
         return str((Path(payload.get("cwd") or Path.cwd()) / path).resolve())
-    if tool != "judge":
-        return json.dumps([tool, where])
-    case = json.dumps(tool_input.get("case"), sort_keys=True)
-    return json.dumps([tool, where, hashlib.sha256(case.encode()).hexdigest()])
+    return json.dumps([payload.get("tool_name"), where, *_case(payload)])
 
 
 def _path(entry: dict, payload: dict, target: str) -> Path:

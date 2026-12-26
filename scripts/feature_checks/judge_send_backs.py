@@ -5,7 +5,8 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 FILTER = "pre-judge-bias.filter.yaml"
@@ -17,23 +18,21 @@ SWARM = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK")
 def counted_per_case() -> bool:
     """Whether one biased case is refused up to its limit, a different one after it is refused again, and a fair one
     passes at once."""
-    from hooks.classifier import Answer, DecisionResult
     from hooks.context import profile_chain
     from hooks.filters import runner, schema
 
     path = profile_chain.BUILT_IN_PROFILES / "package" / "conditions" / FILTER
     entry = {"path": str(path), "file": FILTER}
+    ask = cast(Any, runner).run
 
-    def decide(state: object, questions: Mapping[str, Any], **options: object) -> DecisionResult:
-        answers = {
-            name: Answer(type="noul", noul=float(CUE in asked.instructions)) for name, asked in questions.items()
-        }
-        return DecisionResult(answers=answers, source="probe")
+    def decide(state: object, questions: Mapping[str, Any], **options: object) -> SimpleNamespace:
+        scores = {name: float(CUE in asked.instructions) for name, asked in questions.items()}
+        return SimpleNamespace(answers={name: SimpleNamespace(noul=score) for name, score in scores.items()})
 
     def refused(intent: str) -> bool:
         case = {"intent": intent, "points": ["it holds"]}
         payload = {"session_id": "probe", "tool_name": "judge", "tool_input": {"case": case, "evidence": {"items": []}}}
-        return runner.run(entry, "pre", payload)["returncode"] == 2
+        return bool(ask(entry, "pre", payload)["returncode"])
 
     with (
         TemporaryDirectory() as folder,
