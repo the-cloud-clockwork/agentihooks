@@ -4989,8 +4989,8 @@ What those facts mean in a tree is worked out on every walk. A line that cannot 
 Keying the tests of a head reads the hashes of the functions, the class names and the imports of every source file the
 manifest names (`scripts.ci_lab.sources`). The scheduler keeps them the same way, as lines of `sources.facts` in the
 `walks` folder below, under the file's content, the package its imports are resolved in, the code that reads it and the
-Python version. The pass and the child processes beside it share the file, so a head reads only the files whose text
-differs from every head of the last seven days.
+Python version. The pass and the child processes beside it share the file, so a head hashes the bytes of every file
+but parses only those whose text no head of the last seven days held.
 
 The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
 facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod

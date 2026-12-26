@@ -103,12 +103,10 @@ class KeptFacts:
             fingerprint = hashlib.sha256(content).hexdigest()
             facts = source_facts(content.decode(), package.parts)
             name, day, text = self._name(fingerprint, package), -1, json.dumps(facts)
-        self.changed = self.changed or day != self.day
-        self.lines[name] = (self.day, text)
-        self.used.add(name)
+        self._use(name, day, text)
         return fingerprint, facts
 
-    def held(self, name: str, read: Callable[[], Any], sound: Callable[[Any], bool]) -> Any:
+    def value(self, name: str, read: Callable[[], Any], sound: Callable[[Any], bool]) -> Any:
         """Return the JSON value kept under a name that covers all that decides it, or read it when the file holds no
         sound one."""
         day, text = self.lines.get(name, (self.day, ""))
@@ -119,10 +117,14 @@ class KeptFacts:
         if not sound(value):
             value = read()
             day, text = -1, json.dumps(value)
+        self._use(name, day, text)
+        return value
+
+    def _use(self, name: str, day: int, text: str) -> None:
+        """Hold a line as used today; one last used on another day, or new, makes the file worth saving."""
         self.changed = self.changed or day != self.day
         self.lines[name] = (self.day, text)
         self.used.add(name)
-        return value
 
     def _name(self, fingerprint: str | None, package: Path) -> str:
         """Name the facts by all that decides them."""

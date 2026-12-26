@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +68,9 @@ def test_the_imports_of_a_test_are_read_once_for_each_text_and_package(
 
 
 @pytest.mark.feature("lab-source-hashes-kept")
-@pytest.mark.parametrize("broken", ["", "{", "null", "[1, 2]", '{"units": 1}'])
+@pytest.mark.parametrize(
+    "broken", ["", "{", "null", "[1, 2]", '{"units": 1}', "[{}, []]", '[{"<module>": 1}, ["<module>"]]']
+)
 def test_a_broken_line_is_read_again(tmp_path: Path, hashed: list[str], broken: str) -> None:
     expected = _units(TREE, tmp_path)
     file = tmp_path / sources.SOURCES
@@ -94,17 +95,19 @@ def test_another_reader_reads_every_file_again(
 
 
 @pytest.mark.feature("lab-source-hashes-kept")
-@pytest.mark.parametrize("fault", ["", "content", "nothing kept"])
+@pytest.mark.parametrize(("fault", "passes"), [("", True), ("content", False), ("nothing kept", False)])
 def test_the_registered_check_fails_once_hashes_are_used_for_another_text_or_never_kept(
-    monkeypatch: pytest.MonkeyPatch, fault: str
+    monkeypatch: pytest.MonkeyPatch, fault: str, passes: bool
 ) -> None:
     from scripts.feature_checks import lab_kept_sources
     from scripts.swarm import fresh_proof
 
-    name: Callable[..., str] = lambda _kept, kind, _content, package: f"{kind}-{'-'.join(package)}"  # noqa: E731
+    def one_name(_kept: sources.Sources, kind: str, _content: bytes, package: tuple[str, ...]) -> str:
+        return "-".join([kind, *package])
+
     if fault == "content":
-        monkeypatch.setattr(sources.Sources, "_name", name)
+        monkeypatch.setattr(sources.Sources, "_name", one_name)
     if fault == "nothing kept":
         monkeypatch.setattr(sources.Sources, "save", lambda _kept: None)
     assert fresh_proof.CHECKS["lab-kept-sources"] is lab_kept_sources.changed_source_read_again
-    assert fresh_proof._observe("lab-kept-sources") is not bool(fault)
+    assert fresh_proof._observe("lab-kept-sources") is passes

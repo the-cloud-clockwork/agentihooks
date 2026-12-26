@@ -226,8 +226,14 @@ def units_apart(
     adds up."""
     packed, notes = held
     since, reading = span
-    head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
-    head["walks"] = str(walks or "")
+    head = {
+        "store": str(store),
+        "files": dict(files),
+        "notes": notes,
+        "since": since,
+        "reading": reading,
+        "walks": None if walks is None else str(walks),
+    }
     with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
         json.dump(head, asked)
         asked.flush()

@@ -3,7 +3,7 @@
 Every head keys its tests on the functions, the class bodies and the imports of about two thousand source files and the
 test modules, though few of them differ from the head before. What is read from a file is kept in a folder under the
 file's content, the package its imports are resolved in, the code that reads it and the Python version, so the pass of
-the scheduler and the child processes beside it read a file again only when its text is new.
+the scheduler and the child processes beside it parse a file again only when its text is new.
 """
 
 import hashlib
@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from scripts import dep_manifest
 from scripts.ci_lab.module_walk import KeptFacts
@@ -28,14 +28,18 @@ def _text(content: bytes) -> str:
     return content.decode(errors="replace")
 
 
-def _functions(value: Any) -> bool:
-    """Return whether a kept value has the shape `Sources.functions` gives."""
-    return isinstance(value, list) and [type(each) for each in value] == [dict, list]
-
-
-def _names(value: Any) -> bool:
+def _names(value: object) -> bool:
     """Return whether a kept value has the shape `Sources.imports` gives."""
-    return isinstance(value, list) and all(isinstance(each, str) for each in value)
+    return isinstance(value, list) and all(isinstance(each, str) for each in cast("list[object]", value))
+
+
+def _functions(value: object) -> bool:
+    """Return whether a kept value has the shape `Sources.functions` gives, which always names the module itself."""
+    pair = cast("list[object]", value) if isinstance(value, list) else []
+    if len(pair) != 2 or not isinstance(pair[0], dict) or not _names(pair[1]):
+        return False
+    hashes, ambient = cast("dict[str, object]", pair[0]), cast("list[str]", pair[1])
+    return _names(list(hashes.values())) and dep_manifest.MODULE in hashes and dep_manifest.MODULE in ambient
 
 
 class Sources:
@@ -79,5 +83,5 @@ class Sources:
     def _read(self, name: str, read: Callable[[], Any], sound: Callable[[Any], bool]) -> Any:
         """Return the fact of the name, read anew when neither this object nor the folder holds a sound one."""
         if name not in self.known:
-            self.known[name] = read() if self.kept is None else self.kept.held(name, read, sound)
+            self.known[name] = read() if self.kept is None else self.kept.value(name, read, sound)
         return self.known[name]
