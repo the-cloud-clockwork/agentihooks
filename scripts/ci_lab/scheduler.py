@@ -66,6 +66,7 @@ from scripts.ci_lab import (
     mutation_build,
     open_pulls,
     pass_times,
+    reach,
     reconciliation,
     refused_posts,
     release_gate,
@@ -843,6 +844,7 @@ class Scheduler:
         self.reap_hold = ReapHold()
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
+        self.reach = reach.Reach()
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
@@ -1228,8 +1230,9 @@ class Scheduler:
     def _ahead(self, windowed: Iterable[GradeRequest]) -> None:
         """Ask ahead for the test merge of each head still in its quiet window, through the port that reads
         nothing: only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a
-        merge for."""
+        merge for. The refs that carry each of them are listed ahead too, beside the pass."""
         for request in windowed:
+            self.reach.ask(request.repo, request.head, self.ports.expander.reachable)
             if request.pull_number and not request.plant:
                 self.ports.ahead(request.repo, request.pull_number, request.head)
 
@@ -1573,7 +1576,8 @@ class Scheduler:
         transaction that stores the new grade and makes it live, so a start that stops earlier is repeated."""
         request = head_bases.read_again(request, self.ports.expander)
         built = self.builds.wait(request)
-        if not ref.startswith(GRADE_REFS) and not self.ports.expander.reachable(request.repo, request.head):
+        listed = self.ports.expander.reachable
+        if not ref.startswith(GRADE_REFS) and not self.reach(request.repo, request.head, listed):
             self.client.hdel(WAITING, name)
             return self._retire(request, now_ms)
         request, fallback = built or self._merge_resolution(request, tries)
@@ -2219,6 +2223,7 @@ class MirrorExpander:
             capture_output=True,
             text=True,
             check=True,
+            timeout=GROUPS_TIMEOUT_S,
         )
         if head in {line.split()[0] for line in listing.stdout.splitlines()}:
             return True
@@ -2685,6 +2690,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
+    scheduler.reach = reach.Reach(beside=True)
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
