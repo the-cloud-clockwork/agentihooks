@@ -111,8 +111,10 @@ A worker's budget is its cgroup limit minus the larger of its current usage and 
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
 (cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
 `memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
-plus the new charge fit `memory_bytes`. An unlimited or unreadable cgroup is a zero budget, never host memory: that
-worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
+plus the new charge fit `memory_bytes`. A worker that runs a unit and has less free memory than the least charge
+(`requirements.LEAST`) waits up to its lease wait for a unit to end; if none ends it asks with a wait of zero, which keeps
+its offer fresh without the scheduler holding a request nothing can fill. An unlimited or unreadable cgroup is a zero
+budget, never host memory: that worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
 the chart and the image smoke's `--memory 8g` give it. Every unit report carries `peak_memory_bytes`, the largest
 resident set of any one process its sandboxed runs reaped, and the scheduler publishes it per kind as
 `ci_lab_unit_peak_memory_bytes`; a gate that runs processes side by side needs the sum over its process tree, which
