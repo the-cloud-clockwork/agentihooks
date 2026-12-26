@@ -44,6 +44,7 @@ STANDING = [
     for cron in seat_crons.CRONS
 ]
 ON_JOIN = seat_crons.on_join
+FRAME = {"multi", "exec"}
 
 
 @pytest.fixture
@@ -322,7 +323,7 @@ def test_a_pass_with_nothing_to_move_writes_nothing(swarm: RedisStore) -> None:
     seen: set[str] = set()
     swarm.redis.server.on_command = lambda *command: seen.add(str(command[0]).lower())
     assert passed(swarm) == []
-    assert seen and seen <= READS
+    assert seen and seen <= READS | FRAME
 
 
 @pytest.mark.feature("stand-in-seat-mail")
@@ -336,7 +337,7 @@ def test_a_pass_over_seats_that_hold_only_closed_mail_and_a_notice_writes_nothin
     seen: set[str] = set()
     swarm.redis.server.on_command = lambda *command: seen.add(str(command[0]).lower())
     assert passed(swarm) == []
-    assert seen and seen <= READS
+    assert seen and seen <= READS | FRAME
     assert held(swarm) == {SLAVE: [notice.id]}
 
 
