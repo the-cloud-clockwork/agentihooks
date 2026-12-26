@@ -29,9 +29,13 @@ class Lease:
     # ruleid: test-clock-read-at-load
     day = date.today()
 
+    def __init__(self) -> None:
+        # ok: test-clock-read-at-load
+        self.ends = time.time() + 60
+
     def left(self) -> float:
         # ok: test-clock-read-at-load
-        return time.time() + 60
+        return self.ends - time.time()
 
 
 # ruleid: test-clock-read-at-load
