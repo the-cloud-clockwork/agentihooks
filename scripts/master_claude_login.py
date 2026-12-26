@@ -406,9 +406,7 @@ def _claim(
     if blocker:
         raise LoginRefused(HELD.format(owner=blocker))
     epoch = max(int(held.get("epoch", 0)), floor) + 1
-    apart = {owner for owner in held.get(LINKED) or () if owner in holders and owner != name} | (
-        {name} if linked else set()
-    )
+    apart = {owner for owner in _linked(held) if owner in holders and owner != name} | ({name} if linked else set())
     marks = {**({LINKED: sorted(apart)} if apart else {}), **({"alone": name} if alone else {})}
     _write(folder / OWNER, {"holders": {**holders, name: pid}, "epoch": epoch, **marks})
     return epoch, bool(others)
@@ -631,18 +629,22 @@ def _take(
     raise LoginRefused(ALL_HELD.format(held="; ".join(held)))
 
 
+def _linked(held: Mapping[str, object]) -> list[str]:
+    return cast("list[str]", held.get(LINKED) or [])
+
+
 def _inside(folder: Path, name: str) -> list[str]:
     """The other live holders of the slot that may be running inside its folder: a session an older version started
     there, or a login in progress. A holder that took the slot for a session in a folder of its own is not one."""
-    apart = _read(folder / OWNER).get(LINKED) or ()
+    apart = _linked(cast("dict[str, object]", _read(folder / OWNER)))
     return sorted(owner for owner in holders(folder) if owner != name and owner not in apart)
 
 
 def _unmark(target: Path, name: str) -> None:
     """Take the linked mark from a holder that is about to log in inside the slot's folder."""
     with _locked(target.parent) as folder:
-        held = _read(folder / OWNER)
-        apart = [owner for owner in held.get(LINKED) or () if owner != name]
+        held = cast("dict[str, object]", _read(folder / OWNER))
+        apart = [owner for owner in _linked(held) if owner != name]
         rest = {key: value for key, value in held.items() if key != LINKED}
         _write(folder / OWNER, {**rest, **({LINKED: apart} if apart else {})})
 
