@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import scheduler
+from scripts.ci_lab import measured_times, scheduler
 from scripts.ci_lab.units import Priority
+from scripts.feature_checks import lab_measured_times
+from scripts.swarm import fresh_proof
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, SLUG, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -97,3 +99,17 @@ def test_the_store_holds_the_last_two_saves(lab: Callable[..., Run]) -> None:
     run.engine.times.save(SLUG)
     assert len(run.lab.objects.keys("lab/times/")) == 2
     assert lab_run(lab).engine.times.of(SLUG) == {FIRST: 100.0}
+
+
+@pytest.mark.feature("lab-measured-test-times")
+def test_the_registered_check_fails_once_every_time_moves_or_none_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["lab-measured-times-kept"]
+    assert check is lab_measured_times.kept
+    assert check()
+
+    with monkeypatch.context() as patched:
+        patched.setattr(measured_times, "_moved", lambda kept, newest: True)
+        assert not check()
+
+    monkeypatch.setattr(measured_times.MeasuredTimes, "save", lambda self, slug: None)
+    assert not check()
