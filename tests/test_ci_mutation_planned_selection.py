@@ -572,6 +572,59 @@ def test_the_plan_publishes_direct_tests_the_estimate_left_unnamed(tmp_path, mon
     assert calls == [(tmp_path, manifest, {"scripts/sample.py": {2}})]
 
 
+@pytest.mark.feature("mutation-file-without-mutants-traces-nothing")
+@pytest.mark.parametrize("kept", ["false", "true"])
+def test_a_changed_file_without_mutants_brings_no_test_and_counts_as_graded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: str
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[tool.mutmut]\nsource_paths = ["scripts/"]\n')
+    changes = {"scripts/table.py": {1}, "scripts/work.py": {2}}
+    (tmp_path / "scripts/table.py").write_text('NAMES = {"a": 1}\n\n\ndef read(name):\n    return NAMES[name]\n')
+    (tmp_path / "scripts/work.py").write_text("def work(value):\n    return value + 1\n")
+    for name in ("table", "work"):
+        (tmp_path / f"tests/test_{name}.py").write_text(f"import scripts.{name}\n\n\ndef test_it():\n    pass\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setenv("MUTATION_KEPT", kept)
+    monkeypatch.setattr("mutmut.configuration._config", None)
+    monkeypatch.setattr("sys.argv", ["plan", "--repository", "owner/repo"])
+    monkeypatch.setattr(plan, "own_bases", lambda *args: ["base"])
+    monkeypatch.setattr(plan, "touches_code", lambda *args: True)
+    monkeypatch.setattr(plan, "discover_changes", lambda *args: changes)
+    monkeypatch.setattr(plan, "read_record", lambda repository: (None, ""))
+    monkeypatch.setattr(plan.kept, "load", lambda *args: {})
+    monkeypatch.setattr(plan.kept, "keys", lambda root, mutable, selection: dict.fromkeys(mutable, "key"))
+    assert plan.main() == 0
+    assert json.loads((tmp_path / ".mutation-selection.json").read_text()) == {
+        "scripts/table.py": [],
+        "scripts/work.py": ["tests/test_work.py"],
+    }
+    traced = []
+
+    def mutate(root, work, selected, *rest):
+        traced.extend(selected)
+        return {path: [] for path in selected}, ""
+
+    monkeypatch.setattr(runner, "mutate_files", mutate)
+    report = runner.run_gate(tmp_path, changes, tmp_path / "gate", 60)
+    assert traced == ["scripts/work.py"]
+    assert report["not_mutated"] == []
+    assert {entry["path"] for entry in report["files"]} == set(changes)
+
+
+@pytest.mark.feature("mutation-file-without-mutants-traces-nothing")
+def test_a_changed_file_with_mutants_and_no_planned_test_is_named_as_not_graded(tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts/work.py").write_text("def work(value):\n    return value + 1\n")
+    (tmp_path / ".mutation-selection.json").write_text('{"scripts/work.py": []}')
+    report = runner.run_gate(tmp_path, {"scripts/work.py": {2}}, tmp_path / "gate", 60)
+    assert report["not_mutated"] == [
+        {"path": "scripts/work.py", "reason": "no matching or importing test modules"},
+    ]
+
+
 def test_a_changed_file_without_recorded_direct_tests_names_the_test_modules_importing_it(tmp_path):
     (tmp_path / "scripts").mkdir()
     (tmp_path / "tests").mkdir()
