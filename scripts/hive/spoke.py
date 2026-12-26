@@ -82,7 +82,7 @@ def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
 
 
-def _pending_key(named: list[str], pod: str) -> str:
+def reservation_key(named: list[str], pod: str) -> str:
     return hashlib.sha256(json.dumps([*named, pod] if pod else named).encode()).hexdigest()
 
 
@@ -183,8 +183,8 @@ class Spoke:
         source = readiness.Source()
         self.view = view or (lambda: source.snapshot(config.swarm.slug))
         named = [config.swarm.slug, config.lane, config.hive]
-        self._pending_key = _pending_key(named, pod_identity.name())
-        self._unnamed_key = _pending_key(named, "") if pod_identity.enabled() else ""
+        self._pending_key = reservation_key(named, pod_identity.name())
+        self._unnamed_key = reservation_key(named, "") if pod_identity.enabled() else ""
 
     def _measure(self) -> dict | None:
         sample = headroom.measure(time.time_ns() // 1_000_000, previous=self._previous)

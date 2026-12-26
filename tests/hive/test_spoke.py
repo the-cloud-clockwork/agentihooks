@@ -1881,6 +1881,8 @@ def test_a_fresh_hive_keeps_its_claim_until_presence_expires(rig, monkeypatch, s
     store = rig.bus.state("spoke-work")
     value = json.dumps({"state": state, "owner": "hive-live"}).encode()
     revision = store.create(spoke.claim_key(rig.event), value)
+    held = json.dumps({"event": rig.event.to_dict(), "attempt": 1}).encode()
+    rig.bus.state("spoke-pending").create(spoke.reservation_key(["rig", "eng", "hive-live"], ""), held)
     assert rig.spoke.poll() == ("uncertain" if state == "launching" else "busy")
     assert store.get(spoke.claim_key(rig.event)).revision == revision
     rig.runtime.spawn.assert_not_called()
