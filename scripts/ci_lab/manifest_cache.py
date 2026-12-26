@@ -97,8 +97,8 @@ def located(
     objects: Objects, search: Nearest, slug: str, commits: Sequence[str], holds: bool = False
 ) -> tuple[str, bytes | None] | None:
     """Return the first commit that has a manifest stored, with None, or a nearer one the search finds, stored first,
-    with its file; None when none has. A search that fails is raised only when no commit has one stored, and one that
-    still runs also when it holds the caller."""
+    with its file; None when none has. A search answers an empty file once it let a stored one go. A search that fails
+    is raised only when no commit has one stored, and one that still runs also when it holds the caller."""
     folder = manifest_folder(slug)
     stored = next((index for index, commit in enumerate(commits) if objects.exists(f"{folder}{commit}.json")), None)
     ahead = commits[:stored]
@@ -108,7 +108,7 @@ def located(
         if stored is None or (holds and isinstance(error, FetchPending)):
             raise
         found = None
-    if found is not None and found[0] in ahead:
+    if found is not None and found[1] and found[0] in ahead:
         objects.write_once(f"{folder}{found[0]}.json", found[1])
         return found
     return None if stored is None else (commits[stored], None)
