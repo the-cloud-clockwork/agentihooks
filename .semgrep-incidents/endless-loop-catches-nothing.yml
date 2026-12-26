@@ -1,0 +1,86 @@
+rules:
+  - id: endless-loop-catches-nothing
+    languages: [python]
+    severity: ERROR
+    message: >-
+      One error ends this endless loop for good. On its own thread or task the service around it goes on without it and
+      nothing starts it again, as the hub renewal, the hive headroom, the inbox channel and the Serena router loops
+      ended. Catch Exception for each round inside the loop, log it with its traceback, wait and go on. A loop meant to
+      end its process with its error runs in the calling thread, in a function named run, main or supervise.
+    paths:
+      include:
+        - /hooks/**
+        - /scripts/**
+        - endless-loop-catches-nothing.py
+    patterns:
+      - pattern-either:
+          - pattern: |
+              while True:
+                  ...
+          - pattern: |
+              while 1:
+                  ...
+          - pattern: |
+              while not $STOP.is_set():
+                  ...
+          - pattern: |
+              while not $STOP.wait(...):
+                  ...
+          - pattern: |
+              for $ROUND in itertools.count(...):
+                  ...
+          - pattern: |
+              for $ROUND in count(...):
+                  ...
+          - pattern: |
+              for $ROUND in itertools.count(...) if $FREE else $ROUNDS:
+                  ...
+      - pattern-not: |
+          while $WAITING:
+              pass
+      # The loop leaves by itself: a return, a break or a yield in the body of an unconditional loop.
+      - pattern-not-regex: >-
+          ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(?:\1 [^\n]*)?\n)*?\1 +(?:return|break|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The loop holds a handler that takes more than a cancellation or an end of the process.
+      - pattern-not-regex: >-
+          ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The function catches and reports the error around the loop.
+      - pattern-not-regex: >-
+          ^( *)try:\n(?:(?:\1 [^\n]*)?\n)*(?:\1except[^\n]*\n(?:(?:\1 [^\n]*)?\n)*)*?\1except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b
+      # Another function of the file calls this one inside a handler and starts it again.
+      - pattern-not-inside: |
+          def $LOOP(...):
+              ...
+          ...
+          try:
+              ...
+              $LOOP(...)
+              ...
+          except $ERROR as $CAUGHT:
+              ...
+      - pattern-either:
+          - pattern-not-inside:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        def $NAME(...):
+                            ...
+                    - pattern: |
+                        async def $NAME(...):
+                            ...
+                - metavariable-regex:
+                    metavariable: $NAME
+                    regex: ^(run|main|supervise)$
+          - pattern-inside: |
+              def $LOOP(...):
+                  ...
+              ...
+              threading.Thread(..., target=$LOOP, ...)
+          - pattern-inside: |
+              class $OWNER(...):
+                  ...
+                  threading.Thread(..., target=self.$LOOP, ...)
+                  ...
+                  def $LOOP(...):
+                      ...
+                  ...
