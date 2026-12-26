@@ -28,7 +28,7 @@ STEPS = {
 }
 ERRORS = (StoreGone("cut"), StoreSilent("no answer"))
 CLOSES = [*(("waiting", step) for step in (NOTICES, SEAT, MAIL)), *(("done", step) for step in STEPS)]
-MISSED = [(close, step, error) for close, step in CLOSES for error in ERRORS]
+MISSED = [(close, (step, error)) for close, step in CLOSES for error in ERRORS]
 
 
 @pytest.fixture
@@ -94,7 +94,7 @@ def told(mail: Any) -> list[str]:
 
 
 @pytest.mark.feature("close-survives-silent-store")
-@pytest.mark.parametrize("close, step, error", MISSED)
+@pytest.mark.parametrize("close, miss", MISSED)
 def test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left(
     landed: Any,  # noqa: F811
     mail: Any,
@@ -102,10 +102,10 @@ def test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     close: str,
-    step: str,
-    error: StoreError,
+    miss: tuple[str, StoreError],
 ) -> None:
     store, rows, _ = landed
+    step, error = miss
     ready_to_close(landed, close)
     if step == REPORT:
         mail.inbox.settle(mail.item.id, mail.peer, "done", "answered")
