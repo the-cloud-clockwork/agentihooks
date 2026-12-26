@@ -13,7 +13,7 @@ from scripts import ci_requeue_reuse as requeue
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
-SELECT_OUTPUTS = {"key", "queued", "base", "source", "scope", "legs", "count", "sonar"}
+SELECT_OUTPUTS = {"queued", "base", "source", "scope", "legs", "count", "sonar"}
 
 
 def _record(**overrides: Any) -> dict[str, Any]:

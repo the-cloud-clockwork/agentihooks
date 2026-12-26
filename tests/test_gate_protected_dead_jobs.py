@@ -1,6 +1,5 @@
 """The protected grader lets the jobs and the workflow nothing can start leave, and nothing that still grades."""
 
-import copy
 import json
 from pathlib import Path
 from typing import Any
@@ -8,6 +7,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_reuse, ci_runner_trust, ci_wiring, gate_protected
+from tests.helpers import dead_jobs
 
 pytestmark = pytest.mark.unit
 
@@ -20,8 +20,11 @@ Tree = tuple[dict[str, Any], dict[str, Any]]
 
 
 def _tree() -> Tree:
-    """Return this repository's workflows and wiring."""
-    return copy.deepcopy(ci_wiring.load(ROOT)), json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    """Return this repository's workflows and wiring, with the two dead jobs and the old workflow put back."""
+    workflows, config = dead_jobs.with_dead_jobs(
+        ci_wiring.load(ROOT), json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    )
+    return dead_jobs.with_old_equivalence(workflows, config)
 
 
 def _without(*gone: str) -> Tree:

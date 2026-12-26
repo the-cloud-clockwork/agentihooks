@@ -1921,7 +1921,6 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
 | `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
 | `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
-| `equivalence.yml` | pull request into `dev` that touches the ledger | own events | keep: replays ledger storage and pages | [50953033339](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953033339) |
 | `events-smoke.yml` | push to a proof branch, call, dispatch | `writer-lock.yml` | keep: launch smoke of a pull request into `dev` | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
 | `executor-recipes-proof.yml` | call | `proofs.yml` | keep: proof of the protected executor recipes | none in December |
 | `feature-suite.yml` | call, dispatch | `test.yml`, `writer-lock.yml` | keep: gate job by the order of 22 December; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51183158504](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51183158504) |
@@ -2190,12 +2189,11 @@ If the count exceeds the intended runner allocation, check the reported quota an
 
 ## Codex CLI cache
 
-The live Codex API test, `tests/routing/test_codex_api.py`, runs the real Codex CLI. `tests/shards.py` pins that file to unit shard 1, so only two Tests jobs need the CLI: the Python 3.12 shard 1 of the `unit` job, and a Python 3.12 leg of the `unit-selected` job whose selected files include that test. Both read the binary from the Actions cache and never write it.
+The live Codex API test, `tests/routing/test_codex_api.py`, runs the real Codex CLI. `tests/shards.py` pins that file to unit shard 1, so only one Tests job needs the CLI: the Python 3.12 shard 1 of the `unit` job. It reads the binary from the Actions cache and never writes it.
 
 | Job | When it needs the CLI | Cache action | On a miss |
 |---|---|---|---|
 | `unit` | Python 3.12 shard 1, when the run does not take its results from an earlier run (`needs.split.outputs.source` empty) | `actions/cache/restore` | downloads the release and runs it; saves nothing |
-| `unit-selected` | Python 3.12 leg whose files name `tests/routing/test_codex_api.py` | `actions/cache/restore` | downloads the release and runs it; saves nothing |
 | Codex cache workflow `seed` | trusted actors, on the self-hosted pool | `actions/cache` | downloads the release; the post step saves it on the ref that ran the seed |
 
 When the CLI step runs, the job puts `~/codex` on `PATH` and sets `CODEX_CLI_REQUIRED=1`, so a missing CLI fails the test instead of skipping it. A `unit` run that takes its results from an earlier run sets neither, and the test is not run there.
@@ -2210,9 +2208,9 @@ The seed job saves only on the self-hosted pool the unit shards restore on. The 
 
 ### Changing the Codex release
 
-`CODEX_RELEASE` is set in three places: the `unit` and `unit-selected` job environments in `test.yml` and the `seed` job in `codex-cache.yml`. Change all three in one pull request; `tests/test_ci_workflow.py` fails when they differ. The new key does not exist until the next push to `main` or a dispatch of the seed:
+`CODEX_RELEASE` is set in two places: the `unit` job environment in `test.yml` and the `seed` job in `codex-cache.yml`. Change both in one landing; `tests/test_ci_workflow.py` fails when they differ. The new key does not exist until the next push to `main` or a dispatch of the seed:
 
-For example, each of those three jobs currently contains this environment setting; preserve its other environment entries when changing the release:
+For example, each of those two jobs currently contains this environment setting; preserve its other environment entries when changing the release:
 
 ```yaml
 env:

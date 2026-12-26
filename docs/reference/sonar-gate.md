@@ -134,10 +134,8 @@ scan database for that build would lose those associations.
 
 ### Taking coverage as shards land
 
-The `sonar` job needs `select`, `admission`, `lab-authority`, `unit`,
-`unit-selected` and `sonar-prepare`; `sonar-prepare` still needs
-`lab-verdict`. It requests a standard runner after both coverage
-producer job families finish. The inactive family may skip; the explicit
+The `sonar` job needs `select`, `admission`, `lab-authority` and `unit`.
+It requests a standard runner after the unit shards finish; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
 test plan artifacts before this point.
 Runner queue time and scan time still count toward the pull request latency
@@ -163,13 +161,8 @@ admission to succeed but not `select`: after a failed `select` it still runs
 over the full suite and names its faults in a gate that stays red. The `sonar`
 job still runs on that push as `sonar hand off`: it skips its checkout and
 evidence upload and marks the run test only. Promotion reads the analysis of
-`sonar-after-unit`. Pull requests prepare reused coverage in `sonar-prepare`
-after `collect`, beside the unit jobs. The protected base still filters the
-carried coverage. A completion marker distinguishes an empty carry from missing
-preparation. Pull requests and dispatches wait for their unit producers before
-the `sonar` job requests its standard runner; a same-repository pull request also
-requires successful preparation and downloads its completed coverage before
-taking shard artifacts.
+`sonar-after-unit`. Dispatches wait for the unit shards before the `sonar` job
+requests its standard runner.
 
 A full unit shard ends when its coverage is taken, or when its final separate
 flake report is listed without coverage beside it. A rerun counts only a flake

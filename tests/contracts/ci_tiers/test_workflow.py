@@ -33,15 +33,14 @@ PULL_REQUEST = (
         "lint-actions",
         "semgrep",
         "sonar",
-        "sonar-prepare",
         "writer-lock",
         "lab-verdict",
         "lab-authority",
     }
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
-SELECTED = PULL_REQUEST - {"unit", "shard-check"} | {"unit-selected"}
-PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
+SELECTED = PULL_REQUEST - {"unit", "shard-check"}
+PROMOTION = PULL_REQUEST | {
     "split",
     "admission",
     "type-gate",
@@ -231,7 +230,6 @@ LAB_GATES = (
     "semgrep",
     "writer-lock",
     "test-count",
-    "unit-selected",
     "unit",
     "shard-check",
     "sonar",
@@ -241,8 +239,8 @@ LAB_GATES = (
 @pytest.mark.parametrize("gate", LAB_GATES)
 def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str) -> None:
     held = json.dumps({gate: True})
-    scope = "selected" if gate == "unit-selected" else "full"
-    skipped = {gate} | ({"sonar-prepare"} if gate == "sonar" else set())
+    scope = "full"
+    skipped = {gate}
     assert jobs_for("pull_request", scope=scope, authoritative=held) == jobs_for("pull_request", scope=scope) - skipped
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
     ratchet = {"coverage-ratchet"} if gate == "unit" else set()

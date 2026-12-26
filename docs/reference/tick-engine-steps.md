@@ -1180,9 +1180,8 @@ what they recorded. In it, every scenario on its own had no gap, and `running`
 alone ran every registered step, stored all nine `WRITTEN` values and read all
 of them but `judged`.
 
-The `unit` job (the sharded full suite) and the `unit-selected` job (the test
-files a pull request selects) of the Tests workflow run pytest with these per
-test limits:
+The `unit` job (the sharded full suite) of the Tests workflow runs pytest with
+these per test limits:
 
 ```text
 --timeout=60 --timeout-method=thread
