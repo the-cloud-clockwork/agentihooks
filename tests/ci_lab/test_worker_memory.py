@@ -369,6 +369,44 @@ def test_zero_memory_waits_but_a_positive_offer_reaches_the_scheduler(tmp_path: 
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
+@pytest.mark.parametrize(("free", "held"), [(requirements.LEAST - 1, 0), (requirements.LEAST, 40)])
+def test_a_worker_with_no_room_for_the_least_unit_asks_without_being_held(tmp_path: Path, free: int, held: int) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=40, memory_bytes=3 * GIB + free)
+    unit = Unit("static", "key", ("type-gate/hold-the-strict-type-checker",))
+    pod.running[Future()] = worker.Lease("job", "token", "head", unit, 1, 100, memory_bytes=3 * GIB)
+    try:
+        assert pod.run_once() == []
+        assert client.lease.call_args.args == ("pod", 4, pod.capabilities, held)
+        assert client.lease.call_args.kwargs["free_memory_bytes"] == free
+    finally:
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
+def test_a_full_worker_offers_all_its_memory_once_its_unit_ends(tmp_path: Path) -> None:
+    client = Mock(spec=worker.Client)
+    client.lease.return_value = []
+    pod = worker.Worker(client, {}, "pod", 5, tmp_path, wait_ms=60_000, memory_bytes=7 * GIB // 2)
+    future: Future[None] = Future()
+    unit = Unit("static", "key", ("type-gate/hold-the-strict-type-checker",))
+    pod.running[future] = worker.Lease("job", "token", "head", unit, 1, 100, memory_bytes=3 * GIB)
+    ending = threading.Timer(0.05, future.set_result, (None,))
+    ending.start()
+    try:
+        assert pod.run_once() == []
+        client.lease.assert_not_called()
+        assert pod.run_once() == []
+        [asked] = client.lease.call_args_list
+        assert asked.args == ("pod", 5, pod.capabilities, 60_000)
+        assert asked.kwargs["free_memory_bytes"] == 7 * GIB // 2
+    finally:
+        ending.join()
+        pod.pool.shutdown()
+
+
+@pytest.mark.feature("lab-worker-memory-admission")
 def test_a_zero_memory_budget_is_reported_once_and_leases_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
