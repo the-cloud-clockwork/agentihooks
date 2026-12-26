@@ -1,4 +1,6 @@
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable, Generator, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
@@ -7,7 +9,18 @@ from .config import QueuePolicy
 from .envelope import Envelope
 
 SERVE_WAITED_MS: ContextVar[int] = ContextVar("serve_waited_ms", default=0)
+CALLS_UNTIL: ContextVar[float] = ContextVar("calls_until", default=float("inf"))
 NO_RESPONDERS = "no responders for"
+
+
+@contextmanager
+def calls_within(seconds: float) -> Generator[None, None, None]:
+    """Gives all bus calls this thread makes inside one deadline to share; a call past it is refused unsent."""
+    token = CALLS_UNTIL.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        CALLS_UNTIL.reset(token)
 
 
 class StateConflict(Exception):

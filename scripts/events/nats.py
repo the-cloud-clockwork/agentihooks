@@ -32,6 +32,7 @@ from nats.js.kv import KeyValue
 
 from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
 from .bus import (
+    CALLS_UNTIL,
     NO_RESPONDERS,
     SERVE_WAITED_MS,
     Bus,
@@ -198,10 +199,14 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        left = CALLS_UNTIL.get() - time.monotonic()
+        if left <= 0:
+            coro.close()
+            raise TimeoutError("the deadline the calls share passed before this one")
         request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
-            return future.result(timeout=LOOP_RUN_S)
+            return future.result(timeout=min(LOOP_RUN_S, left))
         except TimeoutError:
             future.cancel()
             raise

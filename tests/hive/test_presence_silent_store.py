@@ -17,9 +17,9 @@ from scripts.swarm import store as swarm_store
 from tests.events.nats_server import running
 from tests.inbox.test_outbox_nats import Server
 
-EVERY_S = 1.0
-LIMIT_S = 0.5
-CLOSE_S = 0.2
+EVERY_S = 2.0
+LIMIT_S = 1.0
+CLOSE_S = 0.4
 SLACK_S = 0.25
 HIVE = "hive-a"
 

@@ -12,6 +12,9 @@
     "tests/hive/test_lanes.py::test_a_silent_beat_reaches_the_other_swarms_and_the_known_swarms_outlive_the_reopened_bus",
     "tests/hive/test_presence_silent_store.py::test_a_store_silent_after_its_first_answer_ends_each_beat_in_time_and_the_next_beat_lands",
     "tests/hive/test_presence_silent_store.py::test_a_store_silent_past_the_limit_leaves_the_last_record_and_the_hive_is_lost",
+    "tests/swarm/test_hive_silent_store_check.py::test_the_registered_check_sees_a_beat_outlive_a_silent_store",
+    "tests/swarm/test_hive_silent_store_check.py::test_the_registered_check_fails_once_a_beat_has_no_limit",
+    "tests/swarm/test_hive_silent_store_check.py::test_the_registered_check_fails_once_a_new_connection_forgets_the_swarms",
     "tests/hive/test_lanes.py::test_a_hive_that_serves_no_lane_beats_no_presence",
     "tests/hive/test_presence.py::test_a_beat_that_meets_another_beat_of_the_hive_counts_as_written",
     "tests/hive/test_presence.py::test_a_refused_beat_with_no_record_behind_it_is_raised"

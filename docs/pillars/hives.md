@@ -2064,6 +2064,11 @@ A hive beats `hive-presence` every 15 seconds. A beat expires after 45 seconds. 
 connection of their own beside the lane spokes, so a spoke held in a launch, a poll or a wait never makes a running
 hive look lost.
 
+All message store calls of one beat share a limit of 12 seconds. When the store goes silent, the beat ends, the hive
+logs `hive presence beat ended` with the reason, and the next beat starts 15 seconds after the last one started, over a
+new connection and for the swarms the hive already knew. A beat is not repeated inside its 15 seconds. A hive whose
+store stays silent past the 45 seconds still counts as lost.
+
 ### Offer order
 
 On each readiness pass the hub reads one snapshot of every `events` swarm and offers each task a lane may claim to
