@@ -54,7 +54,8 @@ def _heads(primary: Path, names: list[str]) -> tuple[str, dict[str, str]]:
     """Return the default branch and the head of dev and of each named branch the remote lists."""
     refs = [BASE, *(f"refs/heads/{name}" for name in names)]
     listed = _read(primary, "ls-remote", "--symref", "origin", "HEAD", *refs)
-    default, heads = "", {}
+    default = ""
+    heads: dict[str, str] = {}
     for value, ref in (line.split("\t") for line in listed.splitlines()):
         if value.startswith("ref: "):
             default = value.removeprefix("ref: refs/heads/")
