@@ -178,8 +178,8 @@ Replace `RUN_ID` with the selected run's id. Compare the artifact run's `head_sh
 
 | Output or symptom | Meaning and action |
 |---|---|
-| `base count read from the dev record` | Provenance and identity matched; only the head needs collection, subject to its own collection cache. |
-| `no dev record matches the base, so it is collected` | The usual line of every Tests run, since no step hands the floor a record. |
+| `base count read from the dev record` | A caller handed the floor a matching record; no workflow step does. |
+| `no dev record matches the base, so it is collected` | The usual line when `test-count` runs, since no step hands the floor a record. |
 | `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure with a normal push to `dev`; later grading still collects the base. |
 
 A cache miss preserves normal grading. Token creation is a separate workflow step whose failure can fail the job. A fallback collection error or empty suite still fails the floor as described above.
