@@ -1,0 +1,10 @@
+{
+  "id": "told-record-names-section",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-told-record-names-section",
+  "behaviour": "The record of what a session was told holds the name of the doctrine section of a section enforcement, once per entry, under a field that says whether the digest or the entry's own short text was told, or that neither was there.",
+  "seam": "hooks.context.injection_trace.trace after enforcement.get_session_start_enforcements and enforcement.claim_told",
+  "tests": [
+    "tests/test_enforcement_section.py::test_the_record_names_the_section_and_which_text_was_told"
+  ]
+}
