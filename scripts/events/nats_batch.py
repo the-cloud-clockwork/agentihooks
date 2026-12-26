@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from typing import Any, cast
@@ -345,6 +345,30 @@ async def page_from(
         finally:
             await _end(js, stream, sub, info)
     return found, after + 1 if number < total or after < needed else 0
+
+
+def may_stream(js: JetStreamContext, stream: str) -> bool:
+    """Whether the login may make a consumer of stream and confirm what it is sent, as messages_from does."""
+    jwt = getattr(js._nc, "_user_jwt_cb", None)  # pyright: ignore[reportPrivateUsage]
+    asked = (f"{js._prefix}.CONSUMER.CREATE.{stream}", f"$JS.FC.{stream}.reader.1")  # pyright: ignore[reportPrivateUsage]
+    return jwt is None or all(permits(bytes(jwt()).decode(), subject) for subject in asked)
+
+
+async def messages_from(js: JetStreamContext, stream: str, begin: int) -> AsyncGenerator[Msg]:
+    """Every message of stream from the sequence begin on, 1 or more, in the order they were stored and up to what the
+    server that sends them holds. That server may be behind the leader, so the caller asks the leader for the end. It
+    raises BusTimeout when a message went lost or none came in time; what came before is whole."""
+    async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        sub, info = await _consumer(js, stream, [], False, True, begin)
+        total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
+        try:
+            for number in range(1, total + 1):
+                if (msg := await _numbered(js, sub, number, after)) is None:
+                    return
+                after = msg.metadata.sequence.stream
+                yield msg
+        finally:
+            await _end(js, stream, sub, info)
 
 
 async def one_by_one(js: JetStreamContext, stream: str, subjects: list[str]) -> list[Last | None]:

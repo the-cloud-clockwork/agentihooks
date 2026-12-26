@@ -6,12 +6,16 @@ import base64
 import hashlib
 import json
 import os
-from collections import defaultdict, deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+import tempfile
+import time
+from array import array
+from collections import deque
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import batched
-from typing import Any, Protocol
+from typing import IO, Any, Protocol
 
 import nats as nats_client
 from nats.aio.client import Client
@@ -19,6 +23,7 @@ from nats.js import JetStreamContext, api
 from nats.js.errors import APIError, NotFoundError
 
 from hooks.memory import archive
+from scripts.events import nats_batch
 from scripts.events.config import REPLICAS_ENV
 from scripts.events.nats import auth_options  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
@@ -27,8 +32,12 @@ FORMAT = "1.0"
 PART = "jetstream"
 OWNED = ("AGENTIHOOKS-", "AGENTIHOOKS_", "KV_")
 BUCKET = "KV_"
-CHUNK = 512
+CHUNK = 4096
 FILL = 1024
+WINDOW = 2048
+SETTLE_S = 60.0
+STAGING_S = 0.1
+FORGET_S = 0.3
 MORE = 100_000
 TRIES = 6
 GAP = "agentihooks-backup-gap"
@@ -84,18 +93,19 @@ class _Summary:
     def __init__(self, bucket: bool) -> None:
         self.messages = 0
         self._digest = hashlib.sha256()
-        self._live: dict[str, bool] | None = {} if bucket else None
+        self._live: set[int] | None = set() if bucket else None
 
     def add(self, record: dict[str, Any]) -> None:
         self.messages += 1
         self._digest.update(_encoded({**record, "headers": canonical(record["headers"])}) + b"\n")
         if self._live is not None:
-            self._live[record["subject"]] = record["headers"].get(KV_OPERATION) not in REMOVED
+            removed = record["headers"].get(KV_OPERATION) in REMOVED
+            (self._live.discard if removed else self._live.add)(hash(record["subject"]))
 
     def facts(self) -> dict[str, Any]:
         found: dict[str, Any] = {"messages": self.messages, "digest": self._digest.hexdigest()}
         if self._live is not None:
-            found["keys"] = sum(self._live.values())
+            found["keys"] = len(self._live)
         return found
 
 
@@ -113,14 +123,14 @@ def _encoded(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
+def _entry(sequence: int, subject: str, headers: dict[str, str] | None, data: bytes | None) -> dict[str, Any]:
+    encoded = base64.b64encode(data or b"").decode()
+    return {"seq": sequence, "subject": subject, "headers": headers or {}, "data": encoded}
+
+
 def _record(message: api.RawStreamMsg) -> dict[str, Any]:
-    headers: dict[str, str] = message.headers or {}  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return {
-        "seq": message.seq,
-        "subject": message.subject,
-        "headers": headers,
-        "data": base64.b64encode(message.data or b"").decode(),
-    }
+    headers: dict[str, str] | None = message.headers  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return _entry(int(message.seq or 0), str(message.subject), headers, message.data)
 
 
 def _name(info: api.StreamInfo) -> str:
@@ -214,45 +224,102 @@ async def _answered[T](ask: Callable[[], Awaitable[T]]) -> T:
     return await ask()
 
 
-async def _whole(js: JetStreamContext, info: api.StreamInfo) -> list[dict[str, Any]]:
-    """Read a stream to its end while others write to it, and keep as many records of a subject as the stream does, so
-    one rewritten during the read counts once, as its newest."""
-    kept = info.config.max_msgs_per_subject or 0
-    held: defaultdict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=kept if kept > 0 else None))
-    sequence = max(1, info.state.first_seq)
-    for _ in range(info.state.messages + MORE):
+class _Spool:
+    """The records of one stream in a file, as they were read while others wrote. Memory holds two numbers for each."""
+
+    def __init__(self, file: IO[bytes], info: api.StreamInfo) -> None:
+        self.file = file
+        self.kept = info.config.max_msgs_per_subject or 0
+        self.began = info.state.last_seq
+        self.subjects, self.sequences = array("q"), array("Q")
+
+    def add(self, record: dict[str, Any]) -> None:
+        self.file.write(_encoded(record) + b"\n")
+        self.subjects.append(hash(record["subject"]))
+        self.sequences.append(record["seq"])
+
+    def rewritten(self) -> set[int]:
+        """The sequences a write during the read pushed out, as the stream keeps only its newest ones of a subject."""
+        if self.kept <= 0:
+            return set()
+        written = zip(self.subjects, self.sequences)
+        held: dict[int, list[int]] = {subject: [] for subject, sequence in written if sequence > self.began}
+        for subject, sequence in zip(self.subjects, self.sequences):
+            if subject in held:
+                held[subject].append(sequence)
+        return {sequence for sequences in held.values() for sequence in sequences[: -self.kept]}
+
+    def records(self, gone: set[int]) -> Iterator[dict[str, Any]]:
+        self.file.seek(0)
+        return (record for record in map(json.loads, self.file) if record["seq"] not in gone)
+
+
+def _bulk(js: JetStreamContext, info: api.StreamInfo) -> bool:
+    """Whether a stream can be read through a consumer: one that drops what was read is not touched by it."""
+    return info.config.retention == api.RetentionPolicy.LIMITS and nats_batch.may_stream(js, _name(info))
+
+
+async def _many(js: JetStreamContext, info: api.StreamInfo) -> AsyncIterator[dict[str, Any]]:
+    """Every record that the server of one consumer holds; a consumer that falls silent is made again after its last
+    message, and the last of TRIES without a message raises."""
+    begin, silent = max(1, info.state.first_seq), 0
+    while True:
+        try:
+            async with aclosing(nats_batch.messages_from(js, _name(info), begin)) as messages:
+                async for message in messages:
+                    begin, silent = message.metadata.sequence.stream + 1, 0
+                    yield _entry(begin - 1, message.subject, message.headers, message.data)
+            return
+        except TimeoutError:
+            silent += 1
+            if silent == TRIES:
+                raise
+
+
+async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> None:
+    """Read a stream to its end while others write to it. Its leader alone says that nothing is left."""
+    limit = info.state.messages + MORE
+    if _bulk(js, info):
+        async for record in _many(js, info):
+            spool.add(record)
+    while len(spool.sequences) < limit:
+        sequence = spool.sequences[-1] + 1 if spool.sequences else max(1, info.state.first_seq)
         try:
             message = await _answered(partial(js.get_msg, _name(info), seq=sequence, subject=EVERY, next=True))
         except NotFoundError:
-            return sorted((record for records in held.values() for record in records), key=lambda record: record["seq"])
-        record = _record(message)
-        held[record["subject"]].append(record)
-        sequence = record["seq"] + 1
+            return
+        spool.add(_record(message))
     raise Refused(f"{_name(info)} never stood still")
 
 
 async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> dict[str, Any]:
-    """Copy one stream with the two calls a login that lists nothing may make, so its consumers stay out."""
+    """Copy one stream with the calls a login that lists nothing may make, so its consumers stay out."""
     tell(f"reading {name}")
     try:
         info = await _answered(partial(js.stream_info, name))
     except NotFoundError:
         raise Refused(f"there is no stream {name}") from None
-    records = await _whole(js, info)
-    after = await _answered(partial(js.stream_info, name))
-    if after.created != info.created or after.state.last_seq < info.state.last_seq:
-        raise Refused(f"{name} went back while it was copied")
-    tell(f"storing {len(records)} messages of {name}")
-    summary = _Summary(name.startswith(BUCKET))
-    for record in records:
-        summary.add(record)
-    last = max(info.state.last_seq, records[-1]["seq"] if records else 0)
+    with tempfile.TemporaryFile() as file:
+        spool = _Spool(file, info)
+        await _filled(js, info, spool)
+        after = await _answered(partial(js.stream_info, name))
+        if after.created != info.created or after.state.last_seq < info.state.last_seq:
+            raise Refused(f"{name} went back while it was copied")
+        gone = spool.rewritten()
+        tell(f"storing {len(spool.sequences) - len(gone)} messages of {name}")
+        summary, chunks = _Summary(name.startswith(BUCKET)), list[str]()
+        first, last = 0, info.state.last_seq
+        for batch in batched(spool.records(gone), CHUNK):
+            for record in batch:
+                summary.add(record)
+            first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])
+            chunks.append(await asyncio.to_thread(store.put, _encoded(batch)))
     return {
         "config": info.config.as_dict(),
         "consumers": [],
-        "first_seq": records[0]["seq"] if records else last and last + 1,
+        "first_seq": first or last and last + 1,
         "last_seq": last,
-        "chunks": [store.put(_encoded(batch)) for batch in batched(records, CHUNK)],
+        "chunks": chunks,
         **summary.facts(),
     }
 
@@ -271,18 +338,60 @@ def _landed(ack: api.PubAck, sequence: int) -> None:
         raise Shifted(SHIFTED)
 
 
-async def _published(js: JetStreamContext, record: dict[str, Any]) -> None:
+class _Flow:
+    """Publishes under way to one stream, each with the sequence it must land on; at most WINDOW wait for an answer.
+
+    The server drops a message whose id it saw in its last STAGING_S. An id that came again in the stream therefore
+    waits FORGET_S after the answer to the one before it."""
+
+    def __init__(self, bus: _Bus) -> None:
+        self._bus = bus
+        self._under_way: list[tuple[asyncio.Future[api.PubAck], int]] = []
+        self._sent = 0
+        self._ids: set[str] = set()
+        self._answered: deque[tuple[float, set[str]]] = deque()
+
+    async def settled(self) -> None:
+        """Wait until every publish under way was answered with its sequence."""
+        async with asyncio.timeout(SETTLE_S):
+            for answer, sequence in self._under_way:
+                _landed(await answer, sequence)
+        self._under_way, self._sent = [], 0
+        now = time.monotonic()
+        self._answered.append((now, self._ids))
+        self._ids = set()
+        while now - self._answered[0][0] > FORGET_S:
+            self._answered.popleft()
+
+    async def _forgotten(self, name: str) -> None:
+        if name in self._ids or any(name in ids for _, ids in self._answered):
+            await self.settled()
+            await asyncio.sleep(FORGET_S)
+            self._answered.clear()
+        self._ids.add(name)
+
+    async def publish(self, subject: str, data: bytes, headers: dict[str, str] | None, sequence: int) -> None:
+        if name := (headers or {}).get(api.Header.MSG_ID):
+            await self._forgotten(name)
+        self._under_way.append((await self._bus.js.publish_async(subject, data, headers=headers), sequence))
+        self._sent += 1
+        if self._sent >= WINDOW:
+            await self.settled()
+
+    async def fill(self, gap: str, start: int, end: int) -> None:
+        """Take the sequences from start up to end with filler, the last of each FILL answered."""
+        while start < end:
+            stop = min(end, start + FILL)
+            for _ in range(stop - start - 1):
+                await self._bus.client.publish(gap)
+            self._sent += stop - start - 1
+            await self.publish(gap, b"", None, stop - 1)
+            start = stop
+
+
+async def _published(flow: _Flow, record: dict[str, Any]) -> None:
     headers = canonical(record["headers"]) or None
-    _landed(await js.publish(record["subject"], base64.b64decode(record["data"]), headers=headers), record["seq"])
-
-
-async def _fill(bus: _Bus, gap: str, start: int, end: int) -> None:
-    while start < end:
-        stop = min(end, start + FILL)
-        for _ in range(stop - start - 1):
-            await bus.client.publish(gap)
-        _landed(await bus.js.publish(gap), stop - 1)
-        start = stop
+    await flow.publish(record["subject"], base64.b64decode(record["data"]), headers, record["seq"])
 
 
 async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict[str, Any]]) -> None:
@@ -297,19 +406,26 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
     gap = f"{GAP}.{name}"
     subjects = [*(config.subjects or []), gap]
     staging = replace(
-        config, subjects=subjects, deny_purge=False, first_seq=entry["first_seq"], max_msgs=None, max_bytes=None
+        config,
+        subjects=subjects,
+        deny_purge=False,
+        first_seq=entry["first_seq"],
+        max_msgs=None,
+        max_bytes=None,
+        duplicate_window=STAGING_S,
     )
     created = await js.add_stream(staging, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
     interest = config.retention == api.RetentionPolicy.INTEREST
     if interest:
         await _consumers_added(js, name, entry["consumers"])
-    sequence = created.state.last_seq + 1
+    flow, sequence = _Flow(bus), created.state.last_seq + 1
     for digest in entry["chunks"]:
-        for record in json.loads(store.get(digest)):
-            await _fill(bus, gap, sequence, record["seq"])
-            await _published(js, record)
+        for record in json.loads(await asyncio.to_thread(store.get, digest)):
+            await flow.fill(gap, sequence, record["seq"])
+            await _published(flow, record)
             sequence = record["seq"] + 1
-    await _fill(bus, gap, sequence, entry["last_seq"] + 1)
+    await flow.fill(gap, sequence, entry["last_seq"] + 1)
+    await flow.settled()
     await js.purge_stream(name, subject=gap)
     await js.update_stream(replace(config, num_replicas=created.config.num_replicas))  # pyright: ignore[reportUnknownMemberType]
     if not interest:
@@ -335,7 +451,7 @@ async def _found(js: JetStreamContext, info: api.StreamInfo | None) -> dict[str,
         return {}
     name, state = _name(info), info.state
     summary = _Summary(name.startswith(BUCKET))
-    async for record in _records(js, name, state):
+    async for record in _many(js, info) if _bulk(js, info) else _records(js, name, state):
         summary.add(record)
     consumers = _durables(await _consumers(js, name))
     return {"first_seq": state.first_seq, "last_seq": state.last_seq, "consumers": consumers, **summary.facts()}
