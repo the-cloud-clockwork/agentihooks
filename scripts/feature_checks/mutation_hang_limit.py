@@ -70,7 +70,6 @@ def _retry_limit() -> float | None:
     """The seconds a mutant whose slow killer hung may take when it runs again without that killer."""
     found, engine = limits(), _engine()
     given: list[float] = []
-
     retries: list[int] = []
 
     def limited(*, pid: int, timeout_s: float) -> None:
@@ -82,10 +81,13 @@ def _retry_limit() -> float | None:
     def killer(_name: str) -> str:
         return "killer"
 
+    def function(_name: str) -> str:
+        return "function"
+
     found.used_seconds = _nothing
     engine.os = SimpleNamespace(waitstatus_to_exitcode=ended, fork=lambda: 2, retries=retries)
     engine.status_by_exit_code = {36: "timeout"}
-    engine.mangled_name_from_mutant_name = lambda _name: "function"
+    engine.mangled_name_from_mutant_name = function
     engine.register_timeout = limited
     engine.PytestRunner = type("PytestRunner", (), {"execute_pytest": None})
     memory = SimpleNamespace(killer=killer)
