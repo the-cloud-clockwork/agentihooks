@@ -454,7 +454,8 @@ def test_a_renewal_asked_for_wrongly_is_refused(
     assert reason in capfd.readouterr().err
 
 
-def test_the_plain_login_still_refuses_a_held_slot(slot: Path, native: Native) -> None:
+def test_the_plain_login_still_refuses_a_held_slot(slot: Path, native: Native, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(login.SLOT_ENV, str(SLOT))
     deps = claude_login.Deps(console=_console(), render=lambda profile: slot)
     assert claude_login.master(False, _environ(), deps, SLOT) == 1
     assert native.calls() == []

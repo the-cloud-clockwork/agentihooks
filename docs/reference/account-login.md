@@ -96,6 +96,7 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 its account, the live master holding it and its five hour and week usage; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
+`--renew` is the form for a held slot, see [below](#sign-in-again-while-sessions-run).
 
 Every master of a hive uses one current slot, and several masters share it. They
 stay on it until 98% of its week is used, or `AGENTIHOOKS_HANDOFF_WEEK_PCT` when
@@ -194,6 +195,40 @@ master login slot 1 (operatoratexample_com): publish, read only; here 3f9a1c0b77
 Exit 1 with the way `not published` means the record could not be written.
 Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
 login file on the machine is left alone; a launch restores it from the record.
+
+### Sign in again while sessions run
+
+```bash
+agentihooks claude login --master --renew --slot 1
+```
+
+Native Claude signs in within a private folder beside the slot, `renew` in the slot's
+root, so masters and slaves keep running on the slot. The new login is stored only
+when all of this holds:
+
+- it belongs to the account of the slot;
+- `claude auth status --text` reads it as a Claude account and the service answers one
+  short turn on it, or names the usage limit of the account;
+- its sign in ends later than the one of the slot and the one of the record.
+
+It then goes to the record the way every login does, this machine becomes its renewer,
+and the slot takes it at once. Every other machine takes it at its next sync. The
+command needs `OPENBAO_URL` and `OPENBAO_TOKEN`, and a login of the slot on this
+machine. Without `--slot` it renews the slot in use.
+
+On a terminal native Claude shows its link to the person there. Without one, the page is
+clicked in the browser of the account, as the next section describes, and the link is
+printed nowhere. A captcha or a signed out browser needs a person: run the command on a
+terminal.
+
+Every other end removes the private folder, leaves the slot, its holders and the record
+as they were, and exits 1 with one line:
+
+```text
+agentihooks claude login: master login slot 1 is unchanged: the browser authorization ended in captcha
+```
+
+One renewal runs at a time on a machine. What a killed one left is removed by the next.
 
 ### The authorization page in the browser of the account
 

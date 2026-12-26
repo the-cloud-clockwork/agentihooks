@@ -4,6 +4,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any, cast
 
 from scripts.routing import envs
 
@@ -14,6 +15,7 @@ PROOF = {"command": "claude auth status --text", "status": STATUS}
 EXPIRED = "native Claude login is expired or missing; renew the native Claude login"
 UNAVAILABLE = "native Claude login could not be checked"
 PROBE_TIMEOUT_S = 60
+LIMITED = 429
 PROOF_NAME = "interactive-claude-status.json"
 
 
@@ -42,8 +44,8 @@ def check(
     return dict(PROOF)
 
 
-def rejected(environ: Mapping[str, str], account: str, run: Callable = subprocess.run) -> bool:
-    from scripts.claude_quota_balancer import _probe_command, auth_rejected
+def _probe(environ: Mapping[str, str], account: str, run: Callable[..., Any]) -> str:
+    from scripts.claude_quota_balancer import _probe_command  # pyright: ignore[reportPrivateUsage]
 
     try:
         probe = run(
@@ -54,8 +56,31 @@ def rejected(environ: Mapping[str, str], account: str, run: Callable = subproces
             timeout=PROBE_TIMEOUT_S,
         )
     except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return cast("str", probe.stdout)
+
+
+def rejected(environ: Mapping[str, str], account: str, run: Callable[..., Any] = subprocess.run) -> bool:
+    from scripts.claude_quota_balancer import auth_rejected
+
+    return auth_rejected(_probe(environ, account, run))
+
+
+def _served(line: str) -> bool:
+    try:
+        event: object = json.loads(line)
+    except ValueError:
         return False
-    return auth_rejected(probe.stdout)
+    if not isinstance(event, dict):
+        return False
+    found = cast("dict[str, object]", event)
+    return found.get("type") == "result" and (not found.get("is_error") or found.get("api_error_status") == LIMITED)
+
+
+def answered(environ: Mapping[str, str], account: str, run: Callable[..., Any] = subprocess.run) -> bool:
+    """Whether the service took this login for a turn: it answered, or named the usage limit of the account. A probe
+    that never ran or got no result is no answer, where ``rejected`` reads it as not refused."""
+    return any(_served(line) for line in _probe(environ, account, run).splitlines())
 
 
 def record(home: Path, slug: str, proof: dict) -> None:

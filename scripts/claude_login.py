@@ -51,6 +51,9 @@ NONE_STORED = "no master claude ai login is stored: run agentihooks claude login
 REMOVED = "master login slot {number} ({account}) removed"
 SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
 READ_ONLY = ", read only"
+RENEW_NEEDS_MASTER = "--renew signs in a master login slot again and needs --master"
+RENEW_STORES = "--renew stores the new login in OpenBao and takes no --no-openbao"
+UNCHANGED = "master login slot {number} is unchanged: {reason}"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
 
@@ -169,6 +172,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--remove", type=int, metavar="SLOT")
     parser.add_argument("--sync", action="store_true")
     parser.add_argument("--read", action="store_true")
+    parser.add_argument("--renew", action="store_true")
     store = parser.add_mutually_exclusive_group()
     store.add_argument("--openbao", action="store_true", default=None)
     store.add_argument("--no-openbao", dest="openbao", action="store_false")
@@ -180,6 +184,10 @@ def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         parser.error(MASTER_SLUG)
     if options.slot is not None and not options.master:
         parser.error(SLOT_NEEDS_MASTER)
+    if options.renew and not options.master:
+        parser.error(RENEW_NEEDS_MASTER)
+    if options.renew and options.openbao is False:
+        parser.error(RENEW_STORES)
 
 
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:
@@ -310,6 +318,25 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     return int(found == login.FAILED)
 
 
+def renewing(number: int | None, environ: Mapping[str, str], console: Console) -> int:
+    """Sign one slot in again under its live holders: by the person at this terminal, else in the browser that holds
+    the account. The link native Claude prints is shown only on a terminal."""
+    from scripts import master_claude_login as login
+    from scripts import master_login_renewal as renewal
+
+    number = login.slot() if number is None else number
+    if number not in login.numbers():
+        _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+        return 2
+    attended = console.tty() and sys.stdout.isatty()
+    try:
+        print(renewal.renew(number, environ, renewal.by_hand if attended else renewal.by_browser))
+    except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+        _fail(UNCHANGED.format(number=number, reason=exc))
+        return 1
+    return 0
+
+
 def removal(number: int, openbao: bool | None, environ: Mapping[str, str], deps: Deps) -> int:
     from scripts import master_claude_login as login
 
@@ -345,6 +372,8 @@ def main(
         return removal(options.remove, options.openbao, environ, Deps(console=console, opener=opener))
     if options.master and options.sync:
         return syncing(options.slot, options.read, environ)
+    if options.renew:
+        return renewing(options.slot, environ, console)
     if options.master:
         return master(options.openbao, environ, Deps(console=console, opener=opener), options.slot)
     raw = _raw_slug(options.slug, console, parser)

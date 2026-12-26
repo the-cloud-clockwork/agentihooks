@@ -1,0 +1,165 @@
+"""A stored claude ai login signed in again while sessions run on its slot.
+
+Native Claude signs in within a private folder beside the slot. The new login is stored through
+master_claude_login.publish only after every check here, and the slot takes it through master_claude_login.sync. Every
+other end removes the folder, and the slot, its holders and the record stay as they were.
+"""
+
+import fcntl
+import json
+import shlex
+import shutil
+import subprocess
+import time
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from pathlib import Path
+from typing import cast
+
+from scripts import aicode_tokens, master_login_browser, openbao_kv
+from scripts import master_claude_login as login
+from scripts import master_login_native as native
+from scripts.master_login_browser import Outcome
+from scripts.master_login_chain import _stop_login  # pyright: ignore[reportPrivateUsage]
+from scripts.routing import native_login
+
+FOLDER = "renew"
+LOCK = "login-renewal.lock"
+LINK_S = 30.0
+FINISH_S = 30.0
+OPENER = '#!/bin/sh\numask 077\nprintf %s "$1" > {link}.part && mv {link}.part {link}\n'
+NO_STORE = f"a renewal stores the new login in OpenBao and needs {openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV}"
+BUSY = "another renewal runs on this machine"
+NO_LINK = "claude auth login opened no authorization link"
+CLICK = "the browser authorization ended in {outcome}"
+UNFINISHED = "claude auth login did not end after the click"
+EXITED = "claude auth login exited {code}"
+NO_LOGIN = "claude auth login left no login"
+OTHER = "claude auth login signed in to {found} and not to {account}"
+NO_ANSWER = "the service gave no answer on the new login"
+NOT_LATER = "the new login ends no later than the login it replaces"
+NOT_STORED = "OpenBao did not take the new login"
+RENEWED = "master login slot {number} ({account}) signed in again, it ends {ends}; {taken}"
+TAKEN = "this slot runs on it"
+WAITING = "stored in OpenBao; this slot takes it at its next sync"
+DATE = "%Y-%m-%d %H:%M UTC"
+
+SignIn = Callable[[Mapping[str, str], Path, str], str]
+
+
+def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
+    """Sign in on this terminal, where native Claude shows its link to the person at it; why it failed, if it did."""
+    argv = [shutil.which("claude") or "claude", *login.SETTINGS, *login.LOGIN]
+    code = subprocess.run(argv, env=login.child(environ, target), stderr=subprocess.STDOUT).returncode
+    return EXITED.format(code=code) if code else ""
+
+
+def _link(path: Path, process: "subprocess.Popen[str]") -> str | None:
+    until = time.monotonic() + LINK_S
+    while not path.is_file() and process.poll() is None and time.monotonic() < until:
+        time.sleep(0.1)
+    return native.authorization_url(path.read_text()) if path.is_file() else None
+
+
+def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
+    """Sign in through the browser that holds the account, with nobody at the keyboard; why it failed, if it did.
+    The link native Claude opens stands only in the private folder that is removed with the try."""
+    path, opener = target.parent / "link", target.parent / "open"
+    opener.write_text(OPENER.format(link=shlex.quote(str(path))))
+    opener.chmod(login.PRIVATE_DIR)
+    with native.start(environ, target, _stop_login, str(opener)) as attempt:
+        process = cast("subprocess.Popen[str]", attempt.process)
+        link = _link(path, process)
+        if link is None:
+            return NO_LINK
+        outcome = master_login_browser.authorize(link, account, environ)
+        if outcome is not Outcome.SUCCESS:
+            return CLICK.format(outcome=outcome)
+        try:
+            code = process.wait(FINISH_S)
+        except subprocess.TimeoutExpired:
+            return UNFINISHED
+    return EXITED.format(code=code) if code else ""
+
+
+@contextmanager
+def _alone() -> Iterator[None]:
+    with (Path(login.hooks_config.AGENTIHOOKS_HOME) / LOCK).open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise login.LoginRefused(BUSY) from None
+        yield
+
+
+@contextmanager
+def _private(number: int) -> Iterator[Path]:
+    """A new folder for one sign in beside slot ``number``, without what a killed try left there."""
+    folder = login.root(number) / FOLDER
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(mode=login.PRIVATE_DIR)
+    try:
+        target = folder / "claude"
+        target.mkdir(mode=login.PRIVATE_DIR)
+        yield target
+    finally:
+        shutil.rmtree(folder)
+
+
+def _ends(target: Path) -> int:
+    return login.order(login._grant(target))[0]  # pyright: ignore[reportPrivateUsage]
+
+
+def _account(target: Path) -> str:
+    config = cast("dict[str, dict[str, str]]", login._read(target / login.CONFIG))  # pyright: ignore[reportPrivateUsage]
+    email = config.get(login.ACCOUNT, {}).get("emailAddress")
+    return aicode_tokens.slug(email) if email else "no account"
+
+
+def _refusal(environ: Mapping[str, str], target: Path, account: str, replaced: int) -> str:
+    """Why the login in ``target`` may not replace the login of ``account`` whose sign in ends at ``replaced``."""
+    if not (target / login.CREDENTIALS).is_file():
+        return NO_LOGIN
+    found = _account(target)
+    if found != account:
+        return OTHER.format(found=found, account=account)
+    child = login.child(environ, target, account)
+    try:
+        native_login.check(child, account)
+    except native_login.LoginError as exc:
+        return str(exc)
+    if not native_login.answered(child, account):
+        return NO_ANSWER
+    return "" if _ends(target) > replaced else NOT_LATER
+
+
+def _signed_in(environ: Mapping[str, str], target: Path, account: str, sign_in: SignIn) -> str:
+    try:
+        return sign_in(environ, target, account)
+    except OSError as exc:
+        return exc.strerror or str(exc)
+
+
+def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
+    """Sign slot ``number`` in again, store the new login and say so. LoginRefused or OpenBaoError when it was not
+    stored, and then nothing changed."""
+    account = login.logins().get(number)
+    if not account:
+        raise login.LoginRefused(login.EMPTY.format(number=number))
+    bao = openbao_kv.from_env(environ)
+    if bao is None:
+        raise login.LoginRefused(NO_STORE)
+    with _alone(), _private(number) as target:
+        record = openbao_kv.read(bao, login.creds(number))[0]
+        refused = _signed_in(environ, target, account, sign_in)
+        stored = login.order(cast("dict[str, object]", json.loads(record.get("grant") or "{}")))[0]
+        refused = refused or _refusal(environ, target, account, max(_ends(login.home(number)), stored))
+        if refused:
+            raise login.LoginRefused(refused)
+        owner = cast("dict[str, int]", login._read(login.root(number) / login.OWNER))  # pyright: ignore[reportPrivateUsage]
+        if not login.publish(bao, target, int(owner.get("epoch", 0)), number=number):
+            raise login.LoginRefused(NOT_STORED)
+        ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
+    taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING
+    return RENEWED.format(number=number, account=account, ends=ends, taken=taken)
