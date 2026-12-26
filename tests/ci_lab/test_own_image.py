@@ -1,7 +1,6 @@
 """The lab scheduler names the image it runs in its capacity document, read once from its own pod."""
 
 from collections.abc import Callable
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -57,10 +56,12 @@ def test_no_pod_is_read_without_a_pod_name() -> None:
 
 
 @pytest.mark.feature("lab-build-behind")
-def test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknown(lab: Callable[..., Run]) -> None:
+def test_the_document_names_the_image_of_the_load_and_no_image_when_it_is_unknown(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
     run = lab({})
     assert "image" not in capacity.document(run.engine.load(1000))
-    run.engine.ports = replace(run.engine.ports, image=lambda: f"{NAME}@{OLD}")
+    monkeypatch.setattr(run.engine, "image", lambda: f"{NAME}@{OLD}")
     assert capacity.document(run.engine.load(1000))["image"] == f"{NAME}@{OLD}"
     assert "image" not in capacity.document(Load({}, {}, slots_total=0, slots_busy=0))
 
@@ -79,5 +80,11 @@ def test_build_reads_the_image_of_the_pod_its_host_name_names(tmp_path: Path, mo
         "HOSTNAME": "ci-lab-scheduler-1",
     }
     built = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), Consumer([]))
-    assert built.ports.image() == f"{NAME}@{OLD}"
+    assert built.image() == f"{NAME}@{OLD}"
     assert opener.calls[0][0].full_url.endswith("/pods/ci-lab-scheduler-1")
+
+
+@pytest.mark.feature("lab-build-behind")
+def test_a_scheduler_built_without_ports_builds_its_load() -> None:
+    engine = scheduler.Scheduler(fake_redis(), None, None, None)  # pyright: ignore[reportArgumentType]
+    assert engine.load(1000).image == ""
