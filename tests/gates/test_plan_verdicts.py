@@ -55,7 +55,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         found.acting = where
         row = {"id": task, "title": task, "description": "Close it.", "claimed_by": ME, "comments": [*comments]}
         checked = intent.plan_check(SLUG, {**DOC, "tasks": [{**row, **fields}]}, task, TRACED, "enforce", at)
-        return checked and checked["verdict"]
+        return checked["verdict"] if checked else None
 
     def done(where: str, task: str = TASK) -> bool:
         found.acting = where

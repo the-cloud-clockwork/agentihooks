@@ -10,7 +10,6 @@ from typing import Any
 
 from scripts.gates import log
 from scripts.gates.base import Who
-from scripts.gates.verdicts import Verdicts
 from scripts.storage.errors import StoreError, StoreGone
 from scripts.swarm import trace_plan
 
@@ -40,7 +39,8 @@ def share(slug: str, who: Who, record: dict[str, Any], home: Path | None = None)
         store.redis.set(store.key(slug, KEY, who.task), json.dumps(record), ex=KEPT_S)
     except StoreError as exc:
         reason = f"the plan verdict stays on this machine: {type(exc).__name__}: {exc}"
-        log.append(slug, log.Row.of("intent", "count", who, reason=reason))
+        gate_log: Any = log
+        gate_log.append(slug, gate_log.Row.of("intent", "count", who, reason=reason))
 
 
 def newest(state: Any, task: str, own: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -56,8 +56,7 @@ def newest(state: Any, task: str, own: dict[str, Any] | None) -> dict[str, Any] 
     if shared is None or (own is not None and not _replaces(shared, own)):
         return own
     fields = {key: value for key, value in shared.items() if key not in ("verdict", "reason", "at")}
-    kept: Verdicts = state
-    return kept.write(task, shared["verdict"], shared["reason"], shared["at"], **fields)
+    return state.write(task, shared["verdict"], shared["reason"], shared["at"], **fields)
 
 
 def _replaces(shared: dict[str, Any], own: dict[str, Any]) -> bool:
