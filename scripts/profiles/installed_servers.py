@@ -12,13 +12,13 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.connectors.settings import settings
-from hooks.mcp._session import header
-from scripts.profiles import binding, brain_server, connectors
+from scripts.profiles import brain_server, connectors
 from scripts.swarm import brain_binding
 from scripts.targets import get_adapter
 from scripts.targets._common import (
     MCP_SERVER_NAME,
     _install_module,  # pyright: ignore[reportPrivateUsage]
+    home_header,
     managed_mcp_names,
 )
 
@@ -29,27 +29,11 @@ def _installer() -> Any:
     return cast(Any, _install_module)()
 
 
-def _named(target: str, home: Path | None) -> dict[str, str]:
-    """The header of this harness's own home variable, with the installed home where the variable is not set."""
-    variable = binding.HOMES[target]
-    return {header(variable): f"${{{variable}:-{home or ''}}}"}
-
-
-def as_registered(entry: object) -> object:
-    """Claude's entry of the shared server as the install writes it at first, before ``finish`` names the home in it."""
-    if not isinstance(entry, dict):
-        return entry
-    found = cast(dict[str, Any], entry)
-    headers = cast(dict[str, str], found.get("headers") or {})
-    named = _named("claude", get_adapter("claude").home())
-    return {**found, "headers": {**headers, **_named("claude", None)}} if named.items() <= headers.items() else found
-
-
 def _shared(target: str, home: Path, direct: Mapping[str, Any] | None) -> tuple[dict[str, Any], bool]:
     """The entry of the shared server that names this home, and whether it takes the place of the direct brain."""
     _i = _installer()
     entry = _i._build_mcp_config(target)["mcpServers"][MCP_SERVER_NAME]
-    entry["headers"].update(_named(target, home))
+    entry["headers"].update(home_header(target, home))
     if direct is None or brain_server.NAME not in settings(home):
         return entry, False
     servers = {MCP_SERVER_NAME: entry, brain_binding.SERVER: dict(direct)}

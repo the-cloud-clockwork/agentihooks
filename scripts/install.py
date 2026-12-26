@@ -3182,8 +3182,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     so the next profile that drops the name deletes the operator's server
     outright. Such names are left alone and remembered as foreign.
     """
-    from scripts.profiles.installed_servers import as_registered
-    from scripts.targets._common import drop_if_credentialed, sanitize_env_and_headers
+    from scripts.targets._common import as_registered, drop_if_credentialed, sanitize_env_and_headers
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
     existing_servers: dict = existing.get("mcpServers", {})
@@ -3197,8 +3196,9 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
         if name in existing_servers:
             # An identical config is ours by construction — it is what this
             # profile chain writes. Treating it as the operator's is how a
-            # machine that predates the ledger marks every server foreign, leaving
-            # the ledger permanently empty and prune with nothing to sweep.
+            # machine that predates the ledger marks every server foreign,
+            # leaving the ledger permanently empty and prune with nothing to
+            # sweep.
             if (
                 name not in ours
                 and as_registered(existing_servers[name]) != config

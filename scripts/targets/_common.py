@@ -195,6 +195,24 @@ MCP_SERVER_NAME = "agentihooks"
 LEGACY_MCP_SERVER_NAMES = ("hooks-utils",)
 
 
+def home_header(target: str, home: Path | None) -> dict[str, str]:
+    """The header of this harness's own home variable, with the installed home where the variable is not set."""
+    from hooks.mcp._session import header
+    from scripts.profiles import binding
+
+    variable = binding.HOMES[target]
+    return {header(variable): f"${{{variable}:-{home or ''}}}"}
+
+
+def as_registered(entry: Any) -> Any:
+    """Claude's entry of the shared server as the install writes it at first, before its end names the home in it."""
+    headers = entry.get("headers") if isinstance(entry, dict) else None
+    named = home_header("claude", _install_module().CLAUDE_HOME)
+    if not isinstance(headers, dict) or not named.items() <= headers.items():
+        return entry
+    return {**entry, "headers": {**headers, **home_header("claude", None)}}
+
+
 def is_own_mcp_entry(entry, own_url: str | None = None) -> bool:
     """Whether an MCP config entry runs the agentihooks server."""
     if not isinstance(entry, dict):
