@@ -525,6 +525,57 @@ def test_the_scheduler_publishes_each_kinds_last_measured_peak() -> None:
     assert 'ci_lab_unit_peak_memory_bytes{kind="mutant"}' not in text
 
 
+SIDE_BY_SIDE = (
+    "import subprocess, sys; "
+    "children = [subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2], '2']) for _ in range(2)]; "
+    "sys.exit(sum(child.wait() for child in children))"
+)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_unit_report_carries_the_memory_its_processes_held_together(tmp_path: Path) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    size = max(128 * 1024**2, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024)
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    ran = box.run([sys.executable, "-c", SIDE_BY_SIDE, ALLOCATE, str(size)], 60.0, net=True)
+    report = json.loads(executors._report(tmp_path, {}).read_text())
+    assert ran.code == 0
+    assert size <= report["peak_memory_bytes"] < 2 * size <= report["tree_peak_memory_bytes"]
+    assert json.loads(executors._report(tmp_path, {}).read_text())["tree_peak_memory_bytes"] == 0
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_tree_of_a_process_counts_its_descendants_and_its_session_and_no_other(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    rows = {10: (1, 10, 100), 11: (10, 10, 20), 12: (11, 99, 3), 13: (1, 10, 4), 14: (1, 14, 5000)}
+    for pid, (parent, session, pages) in rows.items():
+        folder = tmp_path / str(pid)
+        folder.mkdir()
+        before = f"{pid} (a) b (c) S {parent} {pid} {session}"
+        (folder / "stat").write_text(f"{before} {' '.join(['0'] * 17)} {pages} 0\n")
+    (tmp_path / "15").mkdir()
+    (tmp_path / "self").mkdir()
+    assert sandbox.tree_bytes(10, tmp_path) == 127 * resource.getpagesize()
+    assert sandbox.tree_bytes(77, tmp_path) == 0
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_the_scheduler_publishes_the_highest_memory_of_each_job_and_how_many_units_it_read() -> None:
+    from scripts.ci_lab import metrics
+
+    registry = metrics.Registry()
+    for job, held in (("semgrep", 2 * GIB), ("semgrep", GIB), ("test-count", GIB), ("lint", 0)):
+        report = {"seconds": 1.0, "tree_peak_memory_bytes": held}
+        metrics.observe_unit(registry, "queue", "static", 1, report, job)
+    text = registry.render()
+    assert f'ci_lab_job_memory_high_bytes{{kind="static",job="semgrep"}} {float(2 * GIB)}' in text
+    assert f'ci_lab_job_memory_high_bytes{{kind="static",job="test-count"}} {float(GIB)}' in text
+    assert 'ci_lab_job_memory_readings_total{kind="static",job="semgrep"} 2.0' in text
+    assert 'job="lint"' not in text
+
+
 @pytest.mark.feature("lab-worker-memory-admission")
 def test_cgroup_scalar_boundaries_and_missing_usage(tmp_path: Path) -> None:
     limit = tmp_path / "memory.max"
