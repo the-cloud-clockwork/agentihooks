@@ -93,6 +93,32 @@ def test_the_gates_before_the_scan_run_in_their_own_job_beside_the_scan() -> Non
     assert gates["timeout-minutes"] * 60 >= 161 + 132 + 45
 
 
+@pytest.mark.feature("lab-semgrep-steps-without-network")
+@pytest.mark.parametrize(
+    ("missing", "installs"),
+    [("0", []), ("1", ["-m pip install --constraint .github/test-requirements.lock pytest==9.1.1"])],
+    ids=["present", "missing"],
+)
+def test_the_source_guard_step_installs_pytest_only_where_it_is_missing(
+    tmp_path: Path, missing: str, installs: list[str]
+) -> None:
+    name = "Ledger load CPU source guard detects faults and accepts separate processes"
+    step = next(step for step in _jobs()["gates"]["steps"] if step.get("name") == name)
+    stub = tmp_path / "python"
+    stub.write_text('#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\n[[ "$1" != -c ]] || exit "$MISSING"\n')
+    stub.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "STUBS": str(tmp_path), "MISSING": missing}
+
+    done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "-c import pytest",
+        *installs,
+        "-m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py",
+    ]
+
+
 PARALLEL = "Scan own rules and new findings in parallel"
 WORKER = _ROOT / ".github/scripts/semgrep-parallel.sh"
 

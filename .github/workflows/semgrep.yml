@@ -162,7 +162,7 @@ jobs:
 
       - name: Ledger load CPU source guard detects faults and accepts separate processes
         run: |
-          python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
+          python -c "import pytest" 2>/dev/null || python -m pip install --constraint .github/test-requirements.lock pytest==9.1.1
           python -m pytest -q --confcutdir=tests/ledger_load tests/ledger_load/source_guard_probe.py
 
       - name: New test waits keep a bound of ten seconds or more

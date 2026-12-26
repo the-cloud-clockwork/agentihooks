@@ -2,9 +2,5 @@
   "semgrep/scan/fail-on-findings-new-against-the-base": {
     "needs": ["network"],
     "reason": "its baseline producer supplies BASE, but its CONFIGS name Semgrep registry rule packs fetched online"
-  },
-  "semgrep/gates/ledger-load-cpu-source-guard-detects-faults-and-accepts-separate-processes": {
-    "needs": ["network"],
-    "reason": "installs pytest from the package index before it runs the scanner probe"
   }
 }
