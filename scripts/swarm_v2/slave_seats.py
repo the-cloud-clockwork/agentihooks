@@ -465,7 +465,9 @@ def _place(
             store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             transfers.detach(store, slug, failed.record)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
             return WAITS.format(seat=failed.record.seat, error=redact(str(failed.error), mode="strict")), False  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-        if seat_spawn.may_live(store, slug, runtime, failed.record, failed.error, failed.after_ms):  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        if seat_spawn.may_live(  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+            store, slug, runtime, failed.record, failed.error, failed.spawned, failed.after_ms
+        ):
             return KEPT.format(name=failed.record.name, error=redact(str(failed.error), mode="strict")), False  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         store.drop_agent(slug, failed.record.name)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         if failed.spawned:

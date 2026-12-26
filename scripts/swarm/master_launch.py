@@ -174,7 +174,7 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
 
         runtime.retire(replace(agent, pane_id=placed.pane_id))
         current = seat_spawn.admitted_record(store, slug, agent)
-        if not seat_spawn.may_live(store, slug, runtime, current, exc, lease.now_ms(store)):
+        if not seat_spawn.may_live(store, slug, runtime, current, exc, True, lease.now_ms(store)):
             store.seats.record_exit(agent.name, seat, "its resumed record was refused")
             store.drop_agent(slug, agent.name)
         raise
@@ -215,6 +215,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     pending = master_start.read(store, slug)
     store.put_agent(slug, record)
     spawning = False
+    placed = None
     try:
         store.seats.occupy(record.seat, name, at)
         transfer = transfers.attach(store, slug, record)
@@ -232,7 +233,9 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         from scripts.swarm import lease
 
         current = seat_spawn.admitted_record(store, slug, record)
-        if spawning and seat_spawn.may_live(store, slug, runtime, current, exc, lease.now_ms(store)):
+        if spawning and seat_spawn.may_live(
+            store, slug, runtime, current, exc, placed is not None, lease.now_ms(store)
+        ):
             store.redis.hdel(store.key(slug, "launch-assignments"), MASTER)
             raise SwarmError(KEPT.format(name=name, error=exc)) from exc
         transfers.failed(store, slug, record)

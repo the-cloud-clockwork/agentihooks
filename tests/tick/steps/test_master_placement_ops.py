@@ -431,9 +431,15 @@ def test_the_front_door_asks_may_live_with_the_failures_own_record_error_and_aft
     seen: list[tuple[Any, ...]] = []
 
     def spying_may_live(
-        store: Any, slug: str, runtime: Any, given_record: Any, given_error: Any, given_after_ms: int
+        store: Any,
+        slug: str,
+        runtime: Any,
+        given_record: Any,
+        given_error: Any,
+        given_spawned: bool,
+        given_after_ms: int,
     ) -> bool:
-        seen.append((given_record, given_error, given_after_ms))
+        seen.append((given_record, given_error, given_spawned, given_after_ms))
         return True
 
     _placement_failure(monkeypatch, calls, {"task": {"id": MASTER}}, record, error, after_ms, spying_may_live)
@@ -441,7 +447,7 @@ def test_the_front_door_asks_may_live_with_the_failures_own_record_error_and_aft
     config = SimpleNamespace(state="running")
     runtime = _runtime(calls, live=set())
     outcome = masters._master("sw", config, store, runtime, NOW)
-    assert seen == [(record, error, after_ms)]
+    assert seen == [(record, error, False, after_ms)]
     assert outcome == [
         f"the start of master {record.name} failed while its session may be running, so its record stays starting: "
         "the message store timed out"
