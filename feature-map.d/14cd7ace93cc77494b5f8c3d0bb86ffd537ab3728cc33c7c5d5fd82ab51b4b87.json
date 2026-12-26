@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_base_whose_nearest_manifest_lies_hundreds_of_commits_behind_is_held_for_one_search",
     "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_search_github_does_not_answer_leaves_the_nearest_stored_manifest",
-    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_found_manifest_gives_way_to_a_nearer_one_stored_since"
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_found_manifest_gives_way_to_a_nearer_one_stored_since",
+    "tests/ci_lab/test_scheduler_manifest_fetch.py::test_the_registered_check_fails_once_the_lab_asks_one_commit_per_pass"
   ]
 }

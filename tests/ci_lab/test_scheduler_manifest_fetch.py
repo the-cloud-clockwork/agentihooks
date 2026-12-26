@@ -123,6 +123,26 @@ def test_a_found_manifest_gives_way_to_a_nearer_one_stored_since(tmp_path: Path)
     assert stored(REPO, ["head", "newer", "older"]) == {**STORED_MANIFEST, "commit": "newer"}
 
 
+@pytest.mark.feature("lab-manifest-one-search")
+@pytest.mark.parametrize("walks", [False, True])
+def test_the_registered_check_fails_once_the_lab_asks_one_commit_per_pass(
+    monkeypatch: pytest.MonkeyPatch, walks: bool
+) -> None:
+    from scripts.feature_checks import lab_manifest_search
+    from scripts.swarm import fresh_proof
+
+    searched = manifests.Background.__call__
+
+    def walk(background: manifests.Background, slug: str, commits: Sequence[str]) -> tuple[str, bytes] | None:
+        found = (searched(background, slug, [commit]) for commit in commits)
+        return next((answer for answer in found if answer is not None), None)
+
+    if walks:
+        monkeypatch.setattr(manifests.Background, "__call__", walk)
+    assert fresh_proof.CHECKS["lab-manifest-one-search"] is lab_manifest_search.held_once
+    assert lab_manifest_search.held_once() is not walks
+
+
 @pytest.mark.feature("lab-dev-manifest-fetch")
 @pytest.mark.usefixtures("staticless")
 def test_a_head_that_needs_test_units_expands_on_the_manifest_stored_from_its_base_dev_push_run(
