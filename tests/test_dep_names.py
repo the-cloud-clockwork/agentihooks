@@ -349,6 +349,17 @@ def test_a_parameter_nothing_hands_the_module_to_is_no_use_of_its_names(hands: s
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("said", "used"),
+    [("The limits of a run.", False), ("scripts.limits.limits", True), ("from scripts.limits import limits", True)],
+    ids=["prose", "dotted-name", "code"],
+)
+def test_a_text_names_a_name_spelled_like_its_module_only_with_the_folder_of_the_module(said: str, used: bool) -> None:
+    text = f"from scripts import limits\n\n\ndef test_direct():\n    assert limits.OTHER, '{said}'\n"
+    assert _uses(text, "limits") is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_a_file_that_only_passes_itself_on_does_not_stand_in_for_what_it_imports() -> None:
     text = "from scripts import front\n\n\ndef test_direct():\n    held = str(front)\n    assert held.run\n"
     front = "import sys\n\nfrom scripts import limits\n\nLOADED = [limits.LIMIT, repr(sys.modules[__name__])]\n"
