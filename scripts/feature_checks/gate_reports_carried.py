@@ -15,7 +15,7 @@ READ = ["docs/read.json"]
 
 
 def _part(report: dict[str, Any]) -> dict[str, Any]:
-    test = {"units": [], "files": report["files"], "escapes": report["escapes"]}
+    test: dict[str, Any] = {"units": [], "files": report["files"], "escapes": report["escapes"]}
     return {"units": [], "loading": [], "carried": {report["commit"]: [REUSED]}, "tests": {REUSED: test}, "lines": {}}
 
 
