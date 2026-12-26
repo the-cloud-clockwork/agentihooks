@@ -348,20 +348,22 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
 
 
 def _refresh_rule_files(rules_dir: Path) -> None:
-    layers = next(
-        (
-            entry["rule_sources"]
-            for link, entry in _install_module()._state_links().items()
-            if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
-        ),
-        None,
-    )
-    if layers:
-        _install_rule_files(
-            rules_dir,
-            [Path(src) for src in layers],
-            lambda path: path.suffix == ".md" and path.name != "README.md",
+    _i = _install_module()
+    with _i._sync_lock():
+        layers = next(
+            (
+                entry["rule_sources"]
+                for link, entry in _i._state_links().items()
+                if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
+            ),
+            None,
         )
+        if layers:
+            _install_rule_files(
+                rules_dir,
+                [Path(src) for src in layers],
+                lambda path: path.suffix == ".md" and path.name != "README.md",
+            )
 
 
 def refresh_every_home(caller: str) -> None:

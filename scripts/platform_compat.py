@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import shutil
+import threading
 from collections.abc import Generator
 from pathlib import Path
 
@@ -27,6 +28,24 @@ def file_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         fd.close()
+
+
+_own = threading.local()
+
+
+@contextlib.contextmanager
+def reentrant_file_lock(path: Path, *, blocking: bool = True) -> Generator[None]:
+    """The file lock on *path*, which the thread that holds it enters again without waiting."""
+    held: set[Path] = _own.__dict__.setdefault("held", set())
+    if path in held:
+        yield
+        return
+    with file_lock(path, blocking=blocking):
+        held.add(path)
+        try:
+            yield
+        finally:
+            held.discard(path)
 
 
 def make_link(item: Path, link: Path) -> None:
