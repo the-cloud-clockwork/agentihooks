@@ -3,6 +3,7 @@
 The line of a slow pass names only the seconds of all grades it kept, so one write of 21 seconds showed no reason.
 """
 
+import sys
 import time
 from collections.abc import Generator, Mapping, Sized
 from contextlib import contextmanager
@@ -103,4 +104,4 @@ def reported(run: str, units: int) -> Generator[None]:
     finally:
         _keep.reset(token)
         keep.lap(AFTER[keep.part])
-        print(keep.line(time.thread_time() - used), flush=True)
+        print(keep.line(time.thread_time() - used), file=sys.stderr, flush=True)
