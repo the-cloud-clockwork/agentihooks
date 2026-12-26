@@ -106,10 +106,11 @@ their kind. On 24 December 2026 the reports of one day held no lint process abov
 lint gate that starts a process pool, reached 681 MiB over its whole process tree on 32 processors, the count of the
 largest lab node, so the lint charge leaves a margin of 343 MiB, about half the measured figure. That pool starts one
 process per processor, so a node with more of them needs a new reading. A worker with a 4 GiB limit lends at most 3.5
-GiB and so runs up to three lint units at a time. The Semgrep units read live on 26 December 2026 held at most 1116 MiB
-over their whole process tree, the own rules scan with one process per processor among them, so the Semgrep charge
-leaves a margin of 420 MiB, over a third of the measured figure, and a worker runs two of them, or one beside two lint
-units.
+GiB and so runs up to three lint units at a time. The 254 Semgrep units read live in one hour of 26 December 2026 held
+at most 1116 MiB over their whole process tree, so the Semgrep charge leaves a margin of 420 MiB, over a third of the
+measured figure, and a worker runs two of them, or one beside two lint units. The own rules scan starts about one
+process per processor too, so a node with more than 32 needs a new reading. The test count held 1985 MiB at most, over
+only 16 readings, too few for a charge of its own.
 
 A worker's budget is its cgroup limit minus the larger of its current usage and `OVERHEAD`, read from
 `memory.max` and `memory.current` (cgroup v2) or `memory/memory.limit_in_bytes` and `memory/memory.usage_in_bytes`
