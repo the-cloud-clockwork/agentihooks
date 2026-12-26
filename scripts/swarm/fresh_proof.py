@@ -255,7 +255,7 @@ from scripts.feature_checks import (
     worker_tools_copy,
     workflow_secret_names,
 )
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     coverage_ruling_check,
@@ -1775,7 +1775,7 @@ def _unless_proven(redis: Any, name: str, key: str, entry: dict[str, Any], value
         commands.hset(name, key, json.dumps(value))
         return True
 
-    return step(redis, body, Script("", (RECEIPTS, name)))
+    return step(redis, body, (RECEIPTS, name))
 
 
 def _note_builds(redis: Any, held: dict[str, dict[str, Any]], pending: dict[str, str]) -> None:
