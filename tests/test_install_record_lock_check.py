@@ -1,11 +1,13 @@
 """The fresh session check of the installer answers no once a lock, the byte exact rewrite or the text above is lost."""
 
+import functools
 import threading
 import time
 from collections.abc import Generator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -67,6 +69,27 @@ def test_the_check_fails_once_an_update_takes_no_lock(monkeypatch: pytest.Monkey
     assert install_record_lock.played(Path.home()) is False
 
 
+@pytest.mark.feature("herdr-record-lock")
+@pytest.mark.feature("bundle-record-lock")
+@pytest.mark.parametrize("name", ["_herdr_choice", "_herdr_apply", "_bundle_link", "_bundle_unlink"])
+def test_the_check_fails_once_one_command_takes_no_lock(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    command, runner = getattr(install_record_lock, name), threading.current_thread()
+
+    @functools.wraps(command)
+    def without_the_lock(install: Any) -> None:
+        lock = install._sync_lock
+
+        def only_for_the_install(**options: bool) -> AbstractContextManager[None]:
+            return nullcontext() if threading.current_thread() is runner else lock(**options)
+
+        with patch.object(install, "_sync_lock", only_for_the_install):
+            command(install)
+
+    commands = [without_the_lock if one is command else one for one in install_record_lock.COMMANDS]
+    monkeypatch.setattr(install_record_lock, "COMMANDS", commands)
+    assert install_record_lock.played(Path.home()) is False
+
+
 @pytest.mark.feature("install-record-lock")
 def test_each_command_writes_once_the_install_beside_it_was_refused_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     install: Any = _common._install_module()
@@ -83,7 +106,7 @@ def test_each_command_writes_once_the_install_beside_it_was_refused_the_lock(mon
 
     monkeypatch.setattr(install, "_sync_lock", told_of_a_refusal)
     assert install_record_lock.played(Path.home()) is True
-    assert refused == [True, True]
+    assert refused == [True] * len(install_record_lock.COMMANDS)
 
 
 @pytest.mark.feature("install-record-lock")
