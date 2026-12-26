@@ -15,7 +15,10 @@ STORE_MODULE = "scripts.ci_lab.objects"
 SINKS = frozenset({"write_once", "upload_url"})
 LITERAL = re.compile(r"lab/[a-z][a-z-]*/")
 KINDS = [kind for kind in digests.SCHEMAS if kind != "grade"]
-BY_KIND = {"scripts/ci_lab/objects.py": {"lab/<kind>/"}, "scripts/ci_lab/grade_hash.py": {"lab/<KIND>/"}}
+BY_KIND = {
+    "scripts/ci_lab/objects.py": {"lab/<kind>/", "lab/[a-z]+/"},
+    "scripts/ci_lab/grade_hash.py": {"lab/<KIND>/"},
+}
 RULES = [
     {"ID": "a", "Status": "Enabled", "Filter": {"Prefix": "lab/test/"}, "Expiration": {"Days": 7}},
     {"ID": "b", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 14}},
