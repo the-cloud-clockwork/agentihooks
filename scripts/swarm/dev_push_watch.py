@@ -6,7 +6,7 @@ since the last green round changed goes to those landings, else to those that ch
 else to every landing since then; the master hears of an error when one of its landings has no live agent or names no
 task.
 
-In the swarm of this repository it also tells the master of each failed antoncore run a schedule started.
+In the swarm of this repository it also tells the master of each failed run a schedule started, here or in antoncore.
 """
 
 from __future__ import annotations
@@ -69,8 +69,12 @@ GONE = "No live agent holds {tasks}, among the landings that can have caused the
 
 REPO, _, SCHEDULED_REPO = panic.REPOS
 SCHEDULED_RUNS = tuple(
-    f"repos/{SCHEDULED_REPO}/actions/runs?event={event}&created=%3E%3D{{since}}&per_page=100"
-    for event in ("schedule", "workflow_dispatch&branch=dev")
+    (repo, f"repos/{repo}/actions/runs?event={event}&created=%3E%3D{{since}}&per_page=100")
+    for repo, event in (
+        (SCHEDULED_REPO, "schedule"),
+        (SCHEDULED_REPO, "workflow_dispatch&branch=dev"),
+        (REPO, "schedule"),
+    )
 )
 SCHEDULED_JQ = ".workflow_runs[] | {id, name, event, actor: .actor.login, conclusion, html_url} | @json"
 SCHEDULE_BOT = "github-actions[bot]"
@@ -331,20 +335,24 @@ def _scheduled(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int, r
     redis.set(checked, now_ms)
     since = (datetime.fromtimestamp(now_ms / 1000, UTC) - SCHEDULED_AGE).date()
     try:
-        runs = [row for path in SCHEDULED_RUNS for row in _read(REPO, path.format(since=since), SCHEDULED_JQ, run)]
+        runs = [
+            (repo, row)
+            for repo, path in SCHEDULED_RUNS
+            for row in _read(REPO, path.format(since=since), SCHEDULED_JQ, run)
+        ]
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
-        print(f"scheduled run watch skipped, reading {SCHEDULED_REPO} runs failed: {error}", file=sys.stderr)
+        print(f"scheduled run watch skipped, reading scheduled runs failed: {error}", file=sys.stderr)
         return []
     mail = cast(Any, Mail)(InboxStore(redis), store, slug)
     return [
         action
-        for row in runs
+        for repo, row in runs
         if row["conclusion"] in FAILED and (row["event"] == "schedule" or row["actor"] == SCHEDULE_BOT)
         for action in mail.send(
             f"scheduled-run-{row['id']}",
             mail.master,
-            SCHEDULED_TEXT.format(name=row["name"], repo=SCHEDULED_REPO, url=row["html_url"]),
+            SCHEDULED_TEXT.format(name=row["name"], repo=repo, url=row["html_url"]),
         )
     ]
 

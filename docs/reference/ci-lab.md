@@ -6646,6 +6646,22 @@ Paths match whole. A change to `scripts/ci_lab/worker.py`, or to any other modul
 `scripts/ci_lab`, does not select the job. With renames off, a file moved away from an input path
 shows as deleted under its old name, and that selects it.
 
+#### Daily run
+
+The `Lab sandbox` workflow (`.github/workflows/lab-sandbox.yml`) runs the same steps once a day at
+04:43 UTC on the newest `dev` head. GitHub starts a schedule from `main`, so a change to the
+workflow counts once it is released. A dispatch of it tests the branch it is started on. No landing
+and no gate waits for it. The swarm master hears of a scheduled run that failed, by name and link;
+see [Promotion](promotion.md). To run it by hand:
+
+```bash
+gh workflow run lab-sandbox.yml --ref <branch>
+```
+
+A step changed in the `lab-sandbox` job of `writer-lock.yml` changes here too:
+`test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev` in
+`tests/test_ci_lab_sandbox_pr.py` holds both equal.
+
 #### What the job does
 
 The job runs on `ubuntu-latest` with a 10 minute timeout. It finished in under 40 seconds in the
@@ -6796,7 +6812,7 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the six real bubblewrap tests. This job is the only place they run
+- The unit shards still skip the six real bubblewrap tests. That job and its daily run are the only places they run
   in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example

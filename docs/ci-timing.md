@@ -1933,6 +1933,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `hive-join.yml` | call | `writer-lock.yml` | keep: join smoke of a pull request into `dev` | [50978203301](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50978203301) |
 | `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
 | `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
+| `lab-sandbox.yml` | daily, dispatch | own events, a person or agent | keep: its daily run proves on the newest `dev` head that the lab sandbox refuses writes, and holds neither `dev` nor `main` | none yet, new on 26 December |
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `lost-runner.yml` | every ten minutes, dispatch | own events | keep: reruns a job whose runner was lost | [51523207148](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523207148) |
 | `pages.yml` | push to `main` or `dev`, dispatch | own events | keep: publishes the docs site | [51533189406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533189406) |
@@ -1984,6 +1985,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Helm chart in kind | `helm-kind.yml` | runs under its own name |
 | Hierarchy CPU proof | `hierarchy-cpu.yml` | runs under its own name |
 | Lab check | `lab-check.yml`, job `post` | every run |
+| Lab sandbox | `lab-sandbox.yml` | every run |
 | Ledger server load | `ledger-load.yml` | runs under its own name |
 | Lost runner | `lost-runner.yml` | every run |
 | Protected execution proof | `protected-execution-proof.yml` | every run |
