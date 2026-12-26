@@ -12,4 +12,4 @@ rules:
       include:
         - /hooks/hook_manager.py
         - '**/hook-refusal-leaves-unrecorded*.py'
-    pattern-regex: '(?m)^([ \t]*)except BlockAction as \w+:\n(?:\1[ \t](?!.*refusal_trace\.block\().*\n)*?\1[ \t].*\bleave\(2\)'
+    pattern-regex: '(?m)^([ \t]*)except BlockAction as \w+:\n(?:(?:\1[ \t](?!.*refusal_trace\.block\().*|[ \t]*)\n)*?\1[ \t].*\bleave\(2\)'

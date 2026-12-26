@@ -309,7 +309,7 @@ def test_a_refusal_outside_a_hook_process_is_not_recorded(monkeypatch: pytest.Mo
 
 
 @pytest.mark.feature("guard-refusal-record")
-def test_trace_refusals_help_names_the_verb_and_that_hours_zero_means_all_time(
+def test_trace_refusals_help_names_the_verb_and_that_hours_zero_keeps_every_row(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert "refusals" in trace_cli.VERBS

@@ -176,7 +176,8 @@ def refusals(argv: list[str]) -> int:
         "--hours",
         type=float,
         default=0.0,
-        help="only refusals from the last HOURS hours; 0, the default, means all time",
+        help="only refusals from the last HOURS hours; 0, the default, means every row still kept"
+        " (rows are pruned 14 days after their session ends)",
     )
     args = parser.parse_args(argv)
     found = refusal_trace.counts(refusal_trace.hours_ago(args.hours) if args.hours else "")

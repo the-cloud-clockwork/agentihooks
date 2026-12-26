@@ -1,12 +1,8 @@
 """Refusal trace: each refusal a guard made, recorded when it left the hook.
 
 One JSON line per refusal in ~/.agentihooks/refusals/<session>.jsonl. A condition is recorded where it denies, by its
-file, but only when its answer will really stop or change something that leaves the hook — a start-step answer
-never does, a post-step deny only when the target can rewrite the output, and an ask only when the target cannot
-honor asking. The block or the deny decision that then leaves the hook is recorded by the function that raised or
-sent it, unless a condition of the same event already was, so one refusal is one line. Nothing is written outside a
-real hook process (``scripts.swarm.hook_process.active``), so a filter run from a CLI command never fabricates a
-row with an unknown session and a made-up event.
+file. The block or the deny decision that then leaves the hook is recorded by the function that raised or sent it,
+unless a condition of the same event already was, so one refusal is one line.
 """
 
 import json
@@ -110,10 +106,10 @@ def block(event: str, error: BaseException) -> None:
     _event["left"] = True
 
 
-def unparsed(reason: str) -> None:
+def unparsed(reason: str, payload: dict[str, Any], event: str) -> None:
     """A payload that could not be parsed but named a tool-permission event, denied before any event began."""
     with _never_stops():
-        _write({}, _named(sys._getframe(1).f_code), "Unknown", "", reason)  # pyright: ignore[reportPrivateUsage]
+        _write(payload, _named(sys._getframe(1).f_code), event, "", reason)  # pyright: ignore[reportPrivateUsage]
 
 
 def decision(event: str, decision: str | None, reason: str) -> None:

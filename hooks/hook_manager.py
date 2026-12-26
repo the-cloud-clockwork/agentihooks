@@ -2870,24 +2870,23 @@ def main() -> None:
     atexit handlers is safe.
 
     Parse failures fail open, except a garbled payload that names a tool permission event, which is
-    denied, because exiting 0 reads as allowed where the tool gate fails closed on non zero; that denial is
-    also recorded, as there is no payload to begin a refusal trace event from. Only the head
+    denied, because exiting 0 reads as allowed where the tool gate fails closed on non zero. Only the head
     of the payload is searched for that event name, so a marker embedded deep in a garbled non tool event
     cannot deny it. On Copilot the event comes from AGENTIHOOKS_COPILOT_EVENT, trusted only on the Copilot
     target, since a nested hook can inherit it. A block from any call in a Copilot batch denies the whole
-    batch; the refusal trace begins again for each later call of the batch, so its own refusal is recorded
-    under its own payload rather than the first call's. Codex and Copilot parse stdout as one JSON object, so
-    injected context is buffered and flushed once; on a block that buffered context is folded into the
-    stderr message, and no exit path leaves context buffered for the next event.
+    batch. Codex and Copilot parse stdout as one JSON object, so injected context is buffered and flushed
+    once; on a block that buffered context is folded into the stderr message, and no exit path leaves
+    context buffered for the next event.
 
     The blocked event name is bound before the try, so the outer BlockAction handler can name the event
     even when the block fires before dispatch.
     """
     hook_process.active = True
     _blocked_event = "Unknown"
+    payload: dict[str, Any] = {}
     try:
         _raw_stdin = sys.stdin.read()
-        payload: dict[str, Any] = json.loads(_raw_stdin)
+        payload = json.loads(_raw_stdin)
 
         from hooks.targets.normalizer import normalize_payload
 
@@ -2974,7 +2973,7 @@ def main() -> None:
                 "BLOCKED: hook payload was not valid JSON but names a tool-permission "
                 "event — denying rather than silently allowing an unscanned tool call."
             )
-            refusal_trace.unparsed(_unparsed_reason)
+            refusal_trace.unparsed(_unparsed_reason, payload, _blocked_event)
             print(_unparsed_reason, file=sys.stderr, flush=True)
             leave(2)
         log("Failed to parse JSON payload")

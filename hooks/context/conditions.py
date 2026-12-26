@@ -654,10 +654,7 @@ def _failed(entry: dict, reason: str, result: StepResult) -> None:
 
 
 def _will_refuse(step: str, decision: str) -> bool:
-    """Whether a condition's *decision* at *step* will really stop or change anything that leaves the hook: never at
-    the start step, which can never deny or rewrite; a post-step deny only when the target can rewrite the tool's
-    output, the only way a post-step deny ever blocks; and an ask only when the target cannot honor asking, the only
-    way an ask ever turns into a block."""
+    """Whether decision at step will really leave the hook stopped or changed, the only case worth tracing."""
     if decision == "allow" or step == "start":
         return False
     from hooks.targets.capabilities import honors_allow_ask, supports_output_rewrite
