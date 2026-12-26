@@ -1,0 +1,20 @@
+{
+  "id": "ended-agent-sender-told",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ended-agent-sender-told",
+  "behaviour": "When the item of an agent that ended is withdrawn, the notice to its sender is recorded as owed in the same step, sent under an id fixed by the item, and struck once it is sent. A message server that goes silent between the two leaves the notice owed, and the next exits sweep of any swarm sends it once, in every inbox world. A notice the server took although its answer was lost is not sent again, also when the sender moved to another hive meanwhile. A refused notice stays owed and ends no sweep, and one whose item ended its life is dropped. An item that moved meanwhile and an item of the swarm itself owe nothing.",
+  "seam": "InboxStore.withdraw, scripts.inbox.exits.settle and exits.sweep, agentihooks swarm SLUG done over the store double, and fresh_proof.CHECKS",
+  "tests": [
+    "tests/inbox/test_owed_notices.py::test_a_notice_another_process_is_sending_ends_no_exit_and_is_sent_once",
+    "tests/inbox/test_owed_notices.py::test_a_notice_of_an_item_whose_life_ended_is_dropped",
+    "tests/inbox/test_owed_notices.py::test_a_notice_owed_in_a_hive_is_sent_once_also_when_its_sender_moved",
+    "tests/inbox/test_owed_notices.py::test_a_notice_that_was_sent_leaves_nothing_owed",
+    "tests/inbox/test_owed_notices.py::test_a_notice_whose_answer_was_lost_is_not_sent_again",
+    "tests/inbox/test_owed_notices.py::test_a_refused_notice_stays_owed_and_the_sweep_goes_on",
+    "tests/inbox/test_owed_notices.py::test_a_sender_the_silent_store_kept_untold_is_told_once_by_the_next_sweeps",
+    "tests/inbox/test_owed_notices.py::test_a_world_that_goes_silent_while_its_notice_is_sent_leaves_the_pass_once",
+    "tests/inbox/test_owed_notices.py::test_an_item_of_the_swarm_itself_owes_no_notice",
+    "tests/swarm/test_close_silent_store.py::test_a_sender_the_close_left_untold_is_told_once_by_the_next_pass",
+    "tests/swarm/test_ended_agent_sender_check.py::test_the_check_fails_once_no_notice_is_owed_or_one_is_sent_twice"
+  ]
+}

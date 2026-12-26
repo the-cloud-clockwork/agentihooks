@@ -461,9 +461,9 @@ def test_a_message_moved_during_the_sweep_is_kept_and_its_sender_is_not_told(red
     store.seats.occupy("eng-1@sw", "sw-eng-2", item.created_at + 1)
     withdraw = inbox.withdraw
 
-    def move_then_withdraw(item_id, by, reason, expected_address="", expected_receiver=""):
+    def move_then_withdraw(item_id, by, reason, expected_address="", expected_receiver="", **owed):
         inbox.redirect(item_id, "sw-eng-2", "eng-2@sw", "work moved", "eng-1@sw")
-        return withdraw(item_id, by, reason, expected_address, expected_receiver)
+        return withdraw(item_id, by, reason, expected_address, expected_receiver, **owed)
 
     monkeypatch.setattr(inbox, "withdraw", move_then_withdraw)
     exits.sweep(inbox, "sw", store, dict)
