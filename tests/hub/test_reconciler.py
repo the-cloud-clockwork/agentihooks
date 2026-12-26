@@ -866,6 +866,22 @@ def test_a_ledger_that_does_not_answer_leaves_the_live_executions_to_the_pass(
     assert capsys.readouterr().err == "" and record() == {}
 
 
+@pytest.mark.feature("stop-order-ends-hub-and-controller")
+@pytest.mark.parametrize("code", [(0,), (143,), ()], ids=["zero", "number", "none"])
+def test_a_stop_order_during_the_ledger_read_ends_the_pass_as_the_same_exit(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, code: tuple[int, ...]
+) -> None:
+    from scripts.hub import reconciler
+
+    order = SystemExit(*code)
+    monkeypatch.setattr(rig.ledger, "tasks_where", Mock(side_effect=order))
+    with pytest.raises(SystemExit) as raised:
+        rig.react.poll()
+    assert raised.value is order
+    state = rig.bus.state(reconciler.BUCKET)
+    assert state.get(reconciler.SKIPPED) is None and state.get(reconciler.COMPLETED) is None
+
+
 def test_the_default_registry_reconciler_uses_the_hub_clock(rig, monkeypatch):
     from scripts.hub import reconciler, registry
 
