@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -170,6 +171,57 @@ def test_the_retry_is_limited_by_the_tests_it_still_runs(
 def test_the_watch_reads_no_process_that_is_not_its_child() -> None:
     assert timeouts.used_seconds(os.getppid()) is None
     assert timeouts.used_seconds(2**30) is None
+
+
+@pytest.mark.feature("mutation-spinning-test-ended")
+def test_a_child_that_ended_gets_no_signal_even_when_its_number_belongs_to_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    child, other = (subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) for _ in range(2))
+    gone, kill = threading.Event(), os.kill
+    failed: list[object] = []
+
+    def used(_pid: int) -> float:
+        gone.wait(30)
+        return 1000.0
+
+    def reused(pid: int, sent: int) -> None:
+        kill(other.pid if pid == child.pid else pid, sent)
+
+    monkeypatch.setattr(timeouts, "used_seconds", used)
+    monkeypatch.setattr(threading, "excepthook", failed.append)
+    watch = timeouts.SpinWatch(SimpleNamespace())
+    timeouts.RUNNING.pack_into(watch.page, 0, 1.0, 7)
+    before = set(threading.enumerate())
+    try:
+        watch.follow(child.pid)
+        watchers = [thread for thread in threading.enumerate() if thread not in before]
+        child.kill()
+        child.wait()
+        monkeypatch.setattr(os, "kill", reused)
+        gone.set()
+        for watcher in watchers:
+            watcher.join(30)
+        assert (len(watchers), failed) == (1, [])
+        with pytest.raises(subprocess.TimeoutExpired):
+            other.wait(0.5)
+    finally:
+        monkeypatch.undo()
+        other.kill()
+        other.wait()
+
+
+@pytest.mark.feature("mutation-spinning-test-ended")
+def test_a_child_that_is_gone_before_the_watch_starts_is_not_watched() -> None:
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    watch = timeouts.SpinWatch(SimpleNamespace())
+    before = threading.active_count()
+
+    watch.follow(child.pid)
+
+    assert threading.active_count() == before
+    assert watch.running(child.pid) == 0
 
 
 @pytest.mark.feature("mutation-spinning-test-ended")
