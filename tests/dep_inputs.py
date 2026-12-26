@@ -27,6 +27,7 @@ import pytest
 from tests.dep_child import (
     HELPERS,
     LISTINGS,
+    RECORDERS,
     RUNNING,
     TRACE,
     digesting,
@@ -357,9 +358,9 @@ class DepInputs:
         self.metadata_patches.setattr(os, "open", opened)
         self.metadata_patches.setattr(os, "supports_dir_fd", os.supports_dir_fd | {opened})
 
-    def opening(self, operation: Callable[..., int], *args: Any, **options: Any) -> int:
+    def opening(self, operation: Callable[..., int], *args: Any, dir_fd: int | None = None, **options: Any) -> int:
         """Open a file as os.open does; its frame tells the audit hook the folder the path starts from."""
-        return operation(*args, **options)
+        return operation(*args, dir_fd=dir_fd, **options)
 
     def exists(self, path: str) -> bool:
         try:
@@ -523,11 +524,12 @@ class DepInputs:
 
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
-            path, frame = args[0], sys._getframe(1)
-            if frame.f_code is DepInputs.opening.__code__:
+            path, frame, folder = args[0], sys._getframe(1), None
+            while frame and frame.f_code.co_name == "opening" and frame.f_globals.get("__name__") in RECORDERS:
+                frame, folder = frame.f_back, frame.f_locals["dir_fd"]
+            if folder is not None:
                 with suppress(OSError):
-                    path = placed(path, frame.f_locals["options"].get("dir_fd"))
-                frame = frame.f_back
+                    path = placed(path, folder)
             self.read(path, args[1], frame)
         elif event in LISTINGS:
             self.listed(args[0], sys._getframe(1))
