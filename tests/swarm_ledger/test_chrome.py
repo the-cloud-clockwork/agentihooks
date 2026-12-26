@@ -8,7 +8,6 @@ import pytest
 
 from tests.swarm_ledger import chrome
 
-FEATURE = "page-tests-chrome-shared-memory"
 TESTS = Path(__file__).resolve().parents[1]
 OWN_LAUNCH = {
     "swarm_ledger/chrome.py": "the one launch",
@@ -34,17 +33,17 @@ def flags_dropped(monkeypatch: pytest.MonkeyPatch, free: int) -> object:
     return launcher.asked.get("ignore_default_args")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("page-tests-chrome-shared-memory")
 def test_chrome_uses_memory_from_the_least_room_on(monkeypatch: pytest.MonkeyPatch) -> None:
     assert flags_dropped(monkeypatch, chrome.ROOM) == ["--disable-dev-shm-usage"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("page-tests-chrome-shared-memory")
 def test_chrome_keeps_to_the_drive_one_byte_below_the_least_room(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not flags_dropped(monkeypatch, chrome.ROOM - 1)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("page-tests-chrome-shared-memory")
 def test_chrome_keeps_to_the_drive_on_a_machine_without_the_memory_folder(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -65,7 +64,7 @@ def launched() -> Iterator[None]:
 
 
 @pytest.mark.browser
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("page-tests-chrome-shared-memory")
 def test_the_running_chrome_has_the_flag_only_where_memory_is_short(launched: None) -> None:
     lines = [path.read_bytes() for path in Path("/proc/self/task").glob("*/children")]
     pending = [pid for line in lines for pid in line.decode().split()]
@@ -83,7 +82,7 @@ def test_the_running_chrome_has_the_flag_only_where_memory_is_short(launched: No
     assert all((b"--disable-dev-shm-usage" in args) is not chrome.in_memory() for args in mains)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("page-tests-chrome-shared-memory")
 def test_no_test_file_starts_chrome_by_itself() -> None:
     found = {
         str(path.relative_to(TESTS))
