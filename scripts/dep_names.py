@@ -227,3 +227,12 @@ def readers(
         for test, found in tests.items()
         if test.split("::", 1)[0] in names.tests or test.startswith(folders) or not used.isdisjoint(found["units"])
     }
+
+
+def readers_at(
+    manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], repo: Path, revision: str
+) -> set[str]:
+    """Return readers over the tree of a revision, which is read only when the change holds code to follow."""
+    if not any(path.endswith(".py") and path.startswith(dep_manifest.MEASURED) for path, _, _ in changed):
+        return set()
+    return readers(manifest, changed, sources(repo, revision))
