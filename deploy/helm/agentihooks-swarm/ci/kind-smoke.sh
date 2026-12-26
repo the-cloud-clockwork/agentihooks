@@ -16,6 +16,7 @@ prep=""
 route=""
 terminal=""
 drain_proof=""
+old_volume=""
 
 if [[ -n ${KIND_LAYER_CACHE:-} ]]; then
   mkdir -p "$KIND_LAYER_CACHE"
@@ -55,6 +56,9 @@ finish() {
   fi
   if [[ -n $drain_proof ]]; then
     wait "$drain_proof" || true
+  fi
+  if [[ -n $old_volume ]]; then
+    wait "$old_volume" || true
   fi
   if [[ -n $ca_dir ]]; then
     rm -rf "$ca_dir" || true
@@ -430,6 +434,8 @@ flock "$load_lock" kind load docker-image "$image" "$bundle_image" --name "$clus
 kubectl wait --for=condition=Ready node --all --timeout=120s
 bash "$chart/ci/terminal-route-proof.sh" "$image" &
 route=$!
+bash "$chart/ci/old-volume-proof.sh" &
+old_volume=$!
 ledger_tls="$(mktemp -d)"
 ledger_host="$release-ledger"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ledger_host" \
@@ -1156,4 +1162,5 @@ printf 'the controller start pass reached the herdr client and refused nothing\n
 bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image" "$release" "$slug"
 bash "$chart/ci/startup-refusal-proof.sh" "$image" "$release" "$slug"
 wait "$route"
+wait "$old_volume"
 printf 'Helm chart kind proof passed\n'

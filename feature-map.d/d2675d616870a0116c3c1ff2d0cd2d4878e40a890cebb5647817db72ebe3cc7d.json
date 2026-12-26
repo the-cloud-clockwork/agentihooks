@@ -31,6 +31,14 @@
     "tests/swarm/test_fresh_checks.py::test_the_records_default_check_fails_once_redis_is_the_default_or_back_in_the_stack",
     "tests/swarm/test_chart_refuses_redis.py::test_the_published_chart_check_fails_once_the_chart_holds_or_takes_a_redis",
     "tests/swarm/test_chart_refuses_redis.py::test_a_machine_that_cannot_read_the_published_chart_says_it_cannot_tell",
-    "tests/swarm/test_chart_store_every_part.py::test_the_published_chart_check_fails_once_a_part_is_not_told_of_the_store"
+    "tests/swarm/test_chart_store_every_part.py::test_the_published_chart_check_fails_once_a_part_is_not_told_of_the_store",
+    "tests/inbox/test_old_volume_nats.py::test_an_empty_store_beside_the_old_volume_is_refused_with_the_move_and_its_page",
+    "tests/inbox/test_old_volume_nats.py::test_the_refusal_ends_once_the_keys_are_moved",
+    "tests/inbox/test_old_volume_nats.py::test_an_api_that_gives_no_clear_answer_opens_nothing",
+    "tests/inbox/test_old_volume_nats.py::test_a_process_with_no_way_to_the_api_opens_nothing",
+    "tests/inbox/test_old_volume_nats.py::test_a_fresh_install_opens_its_store",
+    "tests/inbox/test_old_volume_nats.py::test_an_install_whose_keys_are_moved_starts_beside_the_old_volume",
+    "tests/inbox/test_old_volume_nats.py::test_an_install_that_names_a_redis_gets_the_refusal_it_had",
+    "tests/test_kind_proof_build_path.py::test_the_old_volume_proof_runs_beside_the_install_and_the_job_ends_only_after_it"
   ]
 }
