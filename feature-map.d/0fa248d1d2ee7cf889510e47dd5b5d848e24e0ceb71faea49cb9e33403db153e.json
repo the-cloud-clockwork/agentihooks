@@ -1,0 +1,10 @@
+{
+  "id": "lab-reaped-unit-full-charge",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-memory-real-charge",
+  "behaviour": "A CI lab unit whose worker vanished without posting a reason, as one killed for memory does, is leased again with the largest charge of any kind of unit, so it gets more memory than the attempt that was lost. An attempt that posted why it crashed keeps the unit's own charge, and a larger charge is never lowered.",
+  "seam": "scripts.ci_lab.leases.Leases.reap and Leases.lease over scripts.ci_lab.queue.Queue.reap on queue records",
+  "tests": [
+    "tests/ci_lab/test_lint_memory.py::test_a_unit_whose_worker_vanished_is_leased_again_at_the_full_charge"
+  ]
+}
