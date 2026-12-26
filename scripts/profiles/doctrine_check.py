@@ -12,8 +12,8 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
+from hooks import targets
 from hooks.context import profile_chain
-from hooks.targets import split_global
 from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
@@ -85,9 +85,10 @@ def measured(home: Path) -> dict[str, int]:
 
 def _installed_chain(home: Path, state: Mapping[str, Any]) -> str:
     """The chain the installer recorded for *home*, or nothing for a home it did not write."""
-    for record in split_global(state.get("targets", {}).get("global")).values():
+    installed = cast(Mapping[str, object], state.get("targets") or {}).get("global")
+    for record in cast(Callable[[object], dict[str, dict[str, str]]], targets.split_global)(installed).values():
         if (path := record.get("path")) and Path(path).resolve() == home.resolve():
-            return str(record.get("profile") or "")
+            return record.get("profile", "")
     return ""
 
 
