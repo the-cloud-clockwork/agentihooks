@@ -282,6 +282,39 @@ def test_a_baseline_never_holds_addresses_or_secrets(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("docs-sanity-scan")
+def test_the_stale_flag_names_every_number_above_the_hits_of_the_given_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs/page.md").write_text("the anton lab\nhost 10.1.2.3\n", encoding="utf-8")
+    (tmp_path / "docs/clean.md").write_text("the lab\n", encoding="utf-8")
+    held = {
+        "docs/clean.md": {},
+        "docs/gone.md": {"lab-name": 1},
+        "docs/page.md": {"keyword": 1, "lab-name": 2},
+        "docs2/other.md": {"lab-name": 1},
+    }
+    (tmp_path / "baseline.json").write_text(json.dumps(held), encoding="utf-8")
+    flags = ["--stale", "--baseline", "baseline.json"]
+    entry = "remove its entry, no held word is left"
+
+    assert docs_sanity.main([*flags, "docs"]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"docs/clean.md: {entry}",
+        f"docs/gone.md: {entry}",
+        "docs/page.md: keyword: remove 1",
+        "docs/page.md: lab-name: lower 2 to 1",
+    ]
+    assert docs_sanity.main([*flags, "docs/gone.md"]) == 1
+    assert capsys.readouterr().out == f"docs/gone.md: {entry}\n"
+
+    (tmp_path / "baseline.json").write_text(json.dumps({"docs/page.md": {"lab-name": 1}}), encoding="utf-8")
+    assert docs_sanity.main([*flags, "docs", "docs/gone.md"]) == 0
+    assert docs_sanity.main(["--stale", "--baseline", "absent.json", "docs"]) == 2
+
+
+@pytest.mark.feature("docs-sanity-scan")
 def test_the_public_docs_pass_and_the_baseline_matches_them_exactly(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(ROOT)
     present = tuple(path for path in PUBLIC if (ROOT / path).exists())
