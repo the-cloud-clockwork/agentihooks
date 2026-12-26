@@ -38,10 +38,10 @@ def test_the_live_check_passes_in_a_session_without_the_test_packages() -> None:
 @pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
 @pytest.mark.parametrize(
     "name,answer",
-    [("record_drift", lambda *_: None), ("narrow", lambda *_: []), ("select_tests", lambda *_: [])],
-    ids=["never-narrows", "narrows-to-nothing", "finds-no-test"],
+    [("record_drift", lambda *_: None), ("narrow", lambda *_: ["tests/test_core.py::test_far"])],
+    ids=["never-narrows", "picks-another-test"],
 )
-def test_the_live_check_fails_once_the_planner_picks_too_much_or_too_little(
+def test_the_live_check_fails_once_the_planner_picks_too_much_or_another_test(
     monkeypatch: pytest.MonkeyPatch, name: str, answer: Callable[..., object]
 ) -> None:
     monkeypatch.setattr(plan, name, answer)

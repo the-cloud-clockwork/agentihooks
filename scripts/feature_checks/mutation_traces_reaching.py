@@ -5,6 +5,7 @@ folder it makes itself and needs no network and no test package."""
 import os
 import subprocess
 import sys
+from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -35,11 +36,14 @@ def _commit(repo: Path, files: dict[str, str]) -> str:
     return done.stdout.strip()
 
 
-def _selected(repo: Path, record: dict[str, Any] | None) -> dict[str, list[str]]:
-    from scripts.ci_mutation import plan
+def _uncounted(_root: Path, _path: str, _lines: set[int]) -> int:
+    return 0
 
+
+def _selected(repo: Path, record: dict[str, Any] | None) -> dict[str, list[str]]:
+    plan = import_module("scripts.ci_mutation.plan")
     selection: dict[str, list[str]] = {}
-    plan.estimate(repo, {SOURCE: {2}}, selection, record, count=lambda *_: 0)
+    plan.estimate(repo, {SOURCE: {2}}, selection, record, count=_uncounted)
     return selection
 
 
