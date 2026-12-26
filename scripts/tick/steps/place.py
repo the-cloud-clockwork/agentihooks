@@ -59,7 +59,7 @@ def _lost_runner(tick: Any, get: Get) -> Any:
 
 def _time_left(tick: Any, get: Get) -> Any:
     keys = ("slug", "store", "ledger", "runtime", "doc")
-    return tick.skip_refused(time_left.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]  # pyright: ignore[reportUnknownMemberType]
+    return tick.skip_refused(time_left.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
 
 
 def _codex_hook_order(tick: Any, get: Get) -> Any:
