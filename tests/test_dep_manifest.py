@@ -251,7 +251,7 @@ def test_the_inputs_plugin_records_opened_files_and_escapes(tmp_path):
         "def test_spawns():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
         "import pytest\n"
         "@pytest.fixture(scope='session')\n"
-        "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def server():\n    subprocess.run(['git', '--version'], check=True)\n"
         "def test_first(server):\n    pass\n"
         "def test_second(server):\n    pass\n"
     )
@@ -264,12 +264,12 @@ def test_the_inputs_plugin_records_opened_files_and_escapes(tmp_path):
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
-    fixture, body = ["subprocess.Popen", "test_sample.py", True], ["subprocess.Popen", "test_sample.py", False]
+    fixture = ["subprocess.Popen:git", "test_sample.py", True]
     assert sorted(lines, key=lambda line: line["test"]) == [
         {"test": "test_sample.py::test_first", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
         {"test": "test_sample.py::test_reads", "files": ["data.txt", "shared.txt"], "escapes": False},
         {"test": "test_sample.py::test_second", "files": ["shared.txt"], "escapes": True, "reasons": [fixture]},
-        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": True, "reasons": [body]},
+        {"test": "test_sample.py::test_spawns", "files": ["shared.txt"], "escapes": False},
     ]
 
 
@@ -291,10 +291,9 @@ def test_the_inputs_plugin_records_files_a_child_process_reads_for_its_test_only
         capture_output=True,
     )
     lines = [json.loads(line) for report in out.glob("*.jsonl") for line in report.read_text().splitlines()]
-    spawned = [["subprocess.Popen", "test_sample.py", False]]
     assert sorted(lines, key=lambda line: line["test"]) == [
-        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": True, "reasons": spawned},
-        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": True, "reasons": spawned},
+        {"test": "test_sample.py::test_child_reads", "files": ["child.txt"], "escapes": False},
+        {"test": "test_sample.py::test_child_reads_nothing", "files": [], "escapes": False},
     ]
     name = hashlib.sha256(str(out / "children").encode()).hexdigest()[:16]
     assert not (Path(sysconfig.get_path("purelib")) / f"agentihooks-dep-inputs-{name}.pth").exists()
@@ -807,7 +806,7 @@ def test_child_audit_registration_does_not_repeat_writes_inside_the_test(tmp_pat
     )
     rows = _recorded_inputs(tmp_path, ["test_sample.py"])
     assert rows[0]["files"] == ["feature-map.json"]
-    assert rows[0]["escapes"] is True
+    assert rows[0]["escapes"] is False
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
@@ -836,7 +835,7 @@ def test_fixture_child_registration_runs_outside_application_setup_and_finalizer
     rows = {row["test"]: row for row in _recorded_inputs(tmp_path, ["test_sample.py"])}
     for name in ("test_first", "test_second"):
         assert rows[f"test_sample.py::{name}"]["files"] == ["setup.json", "teardown.json"]
-        assert rows[f"test_sample.py::{name}"]["escapes"] is True
+        assert rows[f"test_sample.py::{name}"]["escapes"] is False
     assert rows["test_sample.py::test_unrelated"]["files"] == []
     assert rows["test_sample.py::test_unrelated"]["escapes"] is False
 
@@ -1049,18 +1048,18 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
 ) -> None:
     (tmp_path / "spawner.py").write_text(
         "import os, subprocess, sys\n"
-        "def popen():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def popen():\n    subprocess.run(['git', '--version'], check=True)\n"
         "def system():\n    os.system('true')\n"
         "def posix_spawn():\n"
         "    os.waitpid(os.posix_spawn(sys.executable, [sys.executable, '-c', 'pass'], dict(os.environ)), 0)\n"
         "def fork():\n    pid = os.fork()\n    if pid == 0:\n        os._exit(0)\n    os.waitpid(pid, 0)\n"
     )
     (tmp_path / "conftest.py").write_text(
-        "import subprocess, sys\nimport pytest\n"
+        "import subprocess\nimport pytest\n"
         "@pytest.fixture(scope='session')\n"
-        "def server():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def server():\n    subprocess.run(['git', '--version'], check=True)\n"
         "@pytest.fixture\n"
-        "def fresh():\n    subprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
+        "def fresh():\n    subprocess.run(['git', '--version'], check=True)\n"
     )
     (tmp_path / "test_kinds.py").write_text(
         "import spawner\n"
@@ -1075,13 +1074,13 @@ def test_each_process_kind_names_the_repository_module_that_started_it_and_wheth
     )
     rows = {row["test"].split("::")[1]: row for row in _recorded_inputs(tmp_path, ["test_kinds.py"])}
     assert {test: (row["escapes"], row.get("reasons")) for test, row in rows.items()} == {
-        "test_popen": (True, [["subprocess.Popen", "spawner.py", False]]),
+        "test_popen": (True, [["subprocess.Popen:git", "spawner.py", False]]),
         "test_system": (True, [["os.system", "spawner.py", False]]),
         "test_posix_spawn": (True, [["os.posix_spawn", "spawner.py", False]]),
         "test_fork": (True, [["os.fork", "spawner.py", False]]),
-        "test_first": (True, [["subprocess.Popen", "conftest.py", True]]),
-        "test_second": (True, [["subprocess.Popen", "conftest.py", True]]),
-        "test_fresh": (True, [["subprocess.Popen", "conftest.py", False]]),
+        "test_first": (True, [["subprocess.Popen:git", "conftest.py", True]]),
+        "test_second": (True, [["subprocess.Popen:git", "conftest.py", True]]),
+        "test_fresh": (True, [["subprocess.Popen:git", "conftest.py", False]]),
         "test_plain": (False, None),
     }
 
@@ -1117,9 +1116,7 @@ def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_
     )
     (tmp_path / "builtin.py").write_text("NAME = __import__('json').__name__\n")
     (tmp_path / "middle.py").write_text("import builtin\nimport loader\n")
-    (tmp_path / "boot.py").write_text(
-        "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'], check=True)\n"
-    )
+    (tmp_path / "boot.py").write_text("import subprocess\nsubprocess.run(['git', '--version'], check=True)\n")
     (tmp_path / "test_chain.py").write_text(
         "import middle\ndef test_chain():\n    assert middle.loader.VALUE == middle.builtin.NAME\n"
     )
@@ -1131,7 +1128,7 @@ def test_dynamic_imports_and_collection_spawns_reach_each_importer_named_by_the_
             "test": "test_boot.py::test_boot",
             "files": [],
             "escapes": True,
-            "reasons": [["subprocess.Popen", "boot.py", False]],
+            "reasons": [["subprocess.Popen:git", "boot.py", False]],
         },
         {
             "test": "test_chain.py::test_chain",
