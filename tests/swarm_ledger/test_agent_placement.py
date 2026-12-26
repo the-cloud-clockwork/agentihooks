@@ -51,9 +51,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Iterator[RedisStore]:
     from tests.store_double import StoreDouble
 
     monkeypatch.delenv(SWITCH, raising=False)
-    for once in ("logged", "unsaid"):
-        if hasattr(placements(), once):
-            getattr(placements(), once).cache_clear()
+    placements().logged.cache_clear()
+    placements().unsaid.cache_clear()
     held = RedisStore(StoreDouble())
     held.names.adopt(SLUG, "a1b2c3", "", "")
     for name in (WORKER, SECOND, MASTER):
