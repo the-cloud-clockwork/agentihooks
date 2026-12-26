@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from scripts.events.bus import StateConflict
+from scripts.feature_checks import refused_agent_token
 from scripts.hive import auth, hive_state
 from scripts.swarm import fresh_proof
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -226,7 +227,8 @@ def test_a_refusal_never_prints_a_name_that_is_no_agent_name(
 
 @pytest.mark.feature("hive-agent-token-placement")
 def test_the_live_check_fails_once_a_refusal_is_silent(monkeypatch: pytest.MonkeyPatch) -> None:
-    check = fresh_proof.CHECKS["refused-agent-token-line"]
+    check = refused_agent_token.told
+    assert fresh_proof.CHECKS["refused-agent-token-line"] is check
     assert [check() for _ in range(2)] == [True, True]
     monkeypatch.setattr(placements(), "refused", Mock())
     assert check() is False
