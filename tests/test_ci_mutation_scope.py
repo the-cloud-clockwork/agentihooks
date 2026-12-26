@@ -517,12 +517,11 @@ def test_a_new_docstring_module_selects_no_line_and_an_annotated_assignment_stil
 
 
 def test_a_branch_that_merged_dev_and_edited_a_test_grades_only_its_own_lines_from_current_dev(tmp_path):
-    import yaml
-
     from scripts.ci_mutation.scope import discover_changes, own_bases
+    from tests import mutation_run
     from tests.test_ci_hosted_lanes import _evaluate
 
-    jobs = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
+    jobs = mutation_run.jobs()
     plan = next(step for step in jobs["mutation-plan"]["steps"] if step.get("id") == "plan")
     assert jobs["mutation-plan"]["steps"][0]["with"]["fetch-depth"].endswith("|| 0 }}")
     git, commit = _repo(tmp_path)

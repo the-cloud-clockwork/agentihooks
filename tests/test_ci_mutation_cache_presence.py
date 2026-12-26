@@ -4,13 +4,12 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-import yaml
 
-_ROOT = Path(__file__).resolve().parents[1]
+from tests import mutation_run
 
 
 def _steps():
-    return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-shard"]["steps"]
+    return mutation_run.jobs()["mutation-shard"]["steps"]
 
 
 def test_mutation_cache_save_uses_a_presence_output_without_hashing_files():
@@ -55,8 +54,7 @@ def test_mutation_cache_presence_step_reports_files_without_reading_contents(tmp
 
 @pytest.fixture(scope="module")
 def plan_steps() -> list[dict[str, Any]]:
-    document = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
-    return cast(list[dict[str, Any]], document["jobs"]["mutation-plan"]["steps"])
+    return cast(list[dict[str, Any]], mutation_run.jobs()["mutation-plan"]["steps"])
 
 
 @pytest.mark.feature("mutation-stats-fresh-inline-save")

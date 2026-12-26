@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from scripts import ci_test_plan
-from tests import coverage_stability, refresh_durations
+from tests import coverage_stability, mutation_run, refresh_durations
 from tests.helpers.workflow_yaml import load_yaml
 
 pytestmark = pytest.mark.unit
@@ -47,7 +47,7 @@ def _workflow(name: str) -> dict:
 
 
 def _jobs() -> dict:
-    return _workflow("test.yml")["jobs"]
+    return {**_workflow("test.yml")["jobs"], **mutation_run.jobs()}
 
 
 def _all_jobs():

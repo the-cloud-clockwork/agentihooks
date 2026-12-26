@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
+from tests import mutation_run
 from tests.test_ci_proof_branch_pushes import _runs_on
 
 pytestmark = pytest.mark.unit
@@ -364,7 +365,7 @@ def test_the_gate_required_status_runs_in_one_own_group_per_reported_head_and_ne
 
 
 def test_a_pull_request_mutation_job_never_holds_a_lane_that_proofs_or_dispatches_wait_on() -> None:
-    jobs = _workflow("test.yml")["jobs"]
+    jobs = mutation_run.jobs()
     assert all("concurrency" not in jobs[job] for job in ("mutation-stats", "mutation-shard"))
     mutation: set[str] = set()
     for number in range(11300, 11310):

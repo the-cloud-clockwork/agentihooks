@@ -2346,9 +2346,9 @@ def test_collected_stats_are_capped_before_the_cache_is_saved(tmp_path, monkeypa
 def test_merged_stats_presence_check_handles_missing_empty_and_nested_caches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import yaml
+    from tests import mutation_run
 
-    workflow = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
+    workflow = mutation_run.workflow()
     check = next(
         step["run"]
         for step in workflow["jobs"]["mutation-shard"]["steps"]
