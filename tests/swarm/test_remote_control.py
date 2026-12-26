@@ -50,7 +50,7 @@ def _config(tmp_path, lane, harness):
     )
 
 
-def _spawn(tmp_path, lane, harness, kind, seat=None, reported="", **extra):
+def _spawn(tmp_path, lane, harness, kind, seat=None, reported="", name="agent", **extra):
     seen = []
 
     def run(argv, **kwargs):
@@ -60,7 +60,7 @@ def _spawn(tmp_path, lane, harness, kind, seat=None, reported="", **extra):
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: (harness, "requested"))
     task = {"id": lane, "title": "proof", "route_kind": kind, **extra} | ({"seat": seat} if seat is not None else {})
-    placed = runtime.spawn(_config(tmp_path, lane, harness), lane, "agent", task)
+    placed = runtime.spawn(_config(tmp_path, lane, harness), lane, name, task)
     return _passed(seen[0]), placed
 
 
@@ -214,7 +214,8 @@ def master_slot(monkeypatch):
 @pytest.mark.parametrize("seat", ["slave@proof", "slave-2@proof"])
 def test_a_slave_on_the_login_of_its_master_spawns_without_remote_control(tmp_path, master_slot, seat):
     launch = {"harness": "claude", "profile": "master", "model": "opus", "effort": "high", "account": "a1"}
-    passed, placed = _spawn(tmp_path, "slave", "claude", "interactive", seat=seat, launch_assignment=launch)
+    name = "slave@a1b2c3-0002"
+    passed, placed = _spawn(tmp_path, "slave", "claude", "interactive", seat=seat, name=name, launch_assignment=launch)
     assert passed[:4] == ["--route", "claude-ai", "--slot", "1"]
     assert _rc(passed) == [] and placed.remote_control == {}
 
