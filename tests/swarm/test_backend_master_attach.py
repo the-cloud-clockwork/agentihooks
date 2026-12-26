@@ -137,25 +137,59 @@ def test_a_backend_master_that_may_live_keeps_its_transfer_until_it_is_retired_a
 
 
 @pytest.mark.feature("backend-master-transfer")
-def test_a_master_up_resume_whose_new_master_opened_a_local_session_before_raising_is_kept(
+def test_a_backend_launch_drops_a_remote_session_once_a_report_after_the_call_ended_leaves_it_out(
+    swarm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """master_fill.place asks may_live with the SeatFailed it caught: the record a hive's admission grew with its
+    hive, and the after_ms the store's clock gave when the launch call ended, never the tick pass's now_ms."""
+    import json
+    from dataclasses import replace
+
+    from scripts.hive import reports
+    from scripts.storage.errors import StoreSilent
+    from scripts.swarm import lease
+
+    monkeypatch.setattr(lease, "now_ms", lambda store: 2_000)
+    swarm.redis.set(reports.key("m1"), json.dumps({"names": ["other-master"], "observed_at": 2_001}))
+    runtime = FakeRuntime()
+
+    def spawn(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
+        current = next(a for a in swarm.agents(SLUG) if a.name == name)
+        swarm.put_agent(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        raise StoreSilent("nats did not answer")
+
+    monkeypatch.setattr(runtime, "spawn", spawn)
+    with pytest.raises(master_fill.seat_spawn.SeatFailed) as caught:
+        master_fill.place(SLUG, swarm.config(SLUG), swarm, runtime, "master-2", 1_000, lambda record: {})
+    assert caught.value.record.name not in {a.name for a in swarm.agents(SLUG)}
+
+
+@pytest.mark.feature("backend-master-transfer")
+def test_a_new_master_whose_spawn_opened_a_session_on_another_hive_with_no_report_since_is_kept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
+    """master_launch._new re-fetches its own bare record from the store before raising SeatFailed's cousin, so a
+    hive the real spawn admitted it onto, before a later StoreSilent, is read from there, never hand set."""
+    from dataclasses import replace
 
+    from scripts.storage.errors import StoreSilent
+    from scripts.swarm import lease
     from scripts.swarm.store import SwarmError
 
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
+    monkeypatch.setattr(lease, "now_ms", lambda store: 2_000)
     runtime = FakeRuntime()
 
     def opened(config: Any, lane: str, name: str, task: dict[str, Any]) -> None:
-        monkeypatch.setattr("scripts.terminate_agent.sessions", lambda *a, **k: [SimpleNamespace(name=name)])
-        raise SpawnError("the message store timed out")
+        current = next(a for a in store.agents(SLUG) if a.name == name)
+        store.put_agent(SLUG, replace(current, hive="m1", runtime_target={"host_id": "m1"}, state="working"))
+        raise StoreSilent("nats did not answer")
 
     monkeypatch.setattr(runtime, "spawn", opened)
     with pytest.raises(SwarmError, match="may be running"):
-        master_launch._new(store, SLUG, runtime, 5, False)
-    assert [a.lane for a in store.agents(SLUG)] == [MASTER]
+        master_launch._new(store, SLUG, runtime, 1_000, False)
+    assert [a.hive for a in store.agents(SLUG) if a.lane == MASTER] == ["m1"]
 
 
 @pytest.mark.feature("backend-master-transfer")
@@ -173,5 +207,5 @@ def test_the_fresh_session_check_fails_when_a_backend_launch_drops_its_transfer(
     if fault == "beside":
         monkeypatch.setattr(master_launch, "_beside", untaken)
     if fault == "settle":
-        monkeypatch.setattr(master_fill.seat_spawn, "may_live", lambda store, runtime, record, after_ms: True)
+        monkeypatch.setattr(master_fill.seat_spawn, "may_live", lambda store, runtime, record, error, after_ms: True)
     assert fresh_proof.CHECKS["backend-master-attach"]() is not bool(fault)

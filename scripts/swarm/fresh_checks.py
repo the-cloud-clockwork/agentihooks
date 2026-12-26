@@ -829,14 +829,14 @@ def master_start_keeps_session() -> bool:
 
     from scripts.handoff import transfers
     from scripts.swarm import affinity, capacity, master_launch, master_start
-    from scripts.swarm.store import SwarmError
+    from scripts.swarm.tick import SpawnError, SwarmError
 
     name = "master@abcdef-0001"
     gone: set[str] = set()
 
     def kept(answer: Any) -> bool:
         names: dict[str, Any] = {"next_name.return_value": name}
-        calls: dict[str, Any] = {"spawn.side_effect": SwarmError("probe"), "live_names.side_effect": [answer]}
+        calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
         runtime: Any = Mock(**calls)
         try:
@@ -868,7 +868,7 @@ def tick_master_start_keeps_session() -> bool:
 
     from scripts.handoff import transfers
     from scripts.swarm import affinity, master_launch, master_move, master_start, master_tick_launch, seat_spawn
-    from scripts.swarm.store import MASTER, AgentRecord, SwarmError
+    from scripts.swarm.tick import MASTER, AgentRecord, SpawnError, SwarmError
     from scripts.swarm_v2 import finished_seats
     from scripts.tick.steps import masters
 
@@ -877,7 +877,7 @@ def tick_master_start_keeps_session() -> bool:
 
     def place(*launch: Any) -> None:
         launch[-1](record)
-        raise seat_spawn.SeatFailed(record, SwarmError("probe"))
+        raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
         listed: dict[str, Any] = {"agents.return_value": []}

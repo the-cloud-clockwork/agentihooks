@@ -1,0 +1,14 @@
+{
+  "id": "may-live-machine-and-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-may-live-machine-time",
+  "behaviour": "seat_spawn.place_seat proves a failed launch's session dead only from where it is known to have gone: this host's own process list for one its own admission wrote here, or a report of the named hive observed after the launch call ended, read from the store's clock taken when the exception was caught, never the tick pass's start time and never an unplaced bare record treated as local. A plain refusal of the spawn path with no machine known is dead at once; anything else with no machine known counts as may be alive.",
+  "seam": "scripts.swarm.seat_spawn.place_seat, may_live and admitted_record",
+  "tests": [
+    "tests/swarm/test_may_live_machine_and_time.py::test_one_a_remote_session_with_no_report_since_the_launch_is_kept",
+    "tests/swarm/test_may_live_machine_and_time.py::test_two_a_report_between_the_pass_start_and_the_call_end_that_leaves_it_out_is_kept",
+    "tests/swarm/test_may_live_machine_and_time.py::test_three_a_report_after_the_call_ended_that_leaves_it_out_is_dropped_and_retried",
+    "tests/swarm/test_may_live_machine_and_time.py::test_four_the_hives_own_room_refusal_retries_at_once",
+    "tests/swarm/test_may_live_machine_and_time.py::test_five_a_launch_on_this_very_host_with_an_empty_process_list_is_dropped"
+  ]
+}
