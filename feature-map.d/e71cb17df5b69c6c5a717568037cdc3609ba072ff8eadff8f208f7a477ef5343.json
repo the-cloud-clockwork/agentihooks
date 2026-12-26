@@ -17,6 +17,7 @@
     "tests/lifecycle/test_landed.py::test_a_branch_that_differs_from_dev_in_whitespace_alone_stays",
     "tests/lifecycle/test_landed.py::test_a_branch_that_cannot_be_judged_stays_and_hides_no_removal",
     "tests/lifecycle/test_landed.py::test_a_worktree_whose_branch_cannot_be_read_holds_every_branch",
-    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_hands_the_published_branch_to_the_landed_check"
+    "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_hands_the_published_branch_to_the_landed_check",
+    "tests/lifecycle/test_landed.py::test_the_registered_check_fails_on_a_judgement_that_never_differs"
   ]
 }

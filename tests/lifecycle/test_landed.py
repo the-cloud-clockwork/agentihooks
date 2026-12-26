@@ -215,3 +215,15 @@ def test_a_repository_outside_github_is_left_alone(repo: Repo) -> None:
     land(repo, published(repo, "done"))
     assert landed.drop(repo.primary, ["done"], act=True) == {"done": "kept: origin is not on GitHub"}
     assert subprocess.run(["git", "-C", str(repo.origin), "rev-parse", "-q", "--verify", "done"]).returncode == 0
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_the_registered_check_fails_on_a_judgement_that_never_differs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import landed_branch_leaves
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["landed-branch-leaves-github"] is landed_branch_leaves.leaves
+    assert landed_branch_leaves.leaves()
+    for answer in (landed.LANDED, "kept: it holds work that is not on dev"):
+        monkeypatch.setattr(landed, "judge", lambda *_, said=answer: said)
+        assert not landed_branch_leaves.leaves()
