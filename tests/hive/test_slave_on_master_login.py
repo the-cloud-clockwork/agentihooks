@@ -96,7 +96,7 @@ def test_a_slave_starts_on_the_slot_of_its_masters_login(
     monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
     runner, config, seen = _runner(tmp_path, lambda *_: pytest.fail("a slave asked for a token account"), "slave")
     config.lanes = {}
-    task = {"id": "slave", "title": "proof", "seat": "slave@proof", **route}
+    task: dict[str, Any] = {"id": "slave", "title": "proof", "seat": "slave@proof", **route}
     task["launch_assignment"] = {**assigned("of-master"), "model": model}
     placed = runner.spawn(config, "slave", "slave@a1b2c3-0002", task)
     assert _passed(seen[0])[:4] == ["--route", "claude-ai", "--slot", "3"]
