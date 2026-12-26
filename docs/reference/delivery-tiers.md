@@ -296,7 +296,9 @@ On a pull request, the `select` job in `.github/workflows/test.yml` runs `script
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
 | `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
-| `none` | Every changed file is documentation (`docs/` or a `.md` file) | no unit tests |
+| `none` | Every changed file is documentation (`docs/` or a `.md` file) and no test was selected | no unit tests |
+
+A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
 
 The merge queue always runs the whole suite. `tests/test_suite_speed.py` holds a whole suite check that reads every test module mentioning `store_double`: `test_modules_on_the_store_double_run_on_every_worker`. Each of those modules imports, and none carries an `xdist_group` mark, so they spread across every pytest worker.
 
@@ -306,7 +308,7 @@ Before pull request 4220 these checks ran only in full suite runs, so a pull req
 
 `scripts.ci_select` adds `tests/test_suite_speed.py` to a `selected` run when all three hold:
 
-1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, no tests.
+1. At least one other test was selected. A change that selects nothing still runs the full suite or, for documentation only, at most the public docs name check.
 2. `tests/test_suite_speed.py` exists in the pull request checkout.
 3. Either the change adds, edits, renames or deletes a file under `tests/` named `test_*.py`, or the text of any selected test file contains `store_double`.
 
