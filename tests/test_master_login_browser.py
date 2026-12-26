@@ -1,0 +1,309 @@
+"""The authorization page of a claude ai login, clicked by one short agent session in the browser of the account.
+
+A stand in `claude` plays the session: it does what it is told on a page of localhost that imitates the real one, and
+writes the stream the real one writes. No test opens the real page.
+"""
+
+import io
+import json
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable, Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hooks.context import profile_chain
+from scripts import master_login_browser as browser
+from scripts.headless import claude
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("master-login-browser-click")]
+
+EMAIL = "holder@example.com"
+ACCOUNT = "holderatexample_com"
+SERVER = "browser-of-the-holder"
+TOKEN = "BROWSER_TOKEN_OF_THE_HOLDER"
+STATE = "state-of-this-request"
+AUTHORIZE = "<h1>Claude Code would like to connect</h1><p>Logged in as {}</p><button>Authorize</button>"
+CAPTCHA = "<h1>One more step</h1><p>captcha: confirm that you are human</p>"
+SIGN_IN = "<h1>Welcome back</h1><input name=email><input type=password>"
+DONE = "<h1>You are all set</h1>"
+
+STAND_IN = r"""#!{python}
+import json, os, re, subprocess, sys, urllib.error, urllib.request
+from pathlib import Path
+
+args, asked, mode = sys.argv[1:], sys.stdin.read(), os.environ.get("STAND_IN", "")
+server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]
+name = next(iter(server))
+given = server[name]["args"]
+folder = Path(given[given.index("--output-dir") + 1])
+child = subprocess.Popen(["sleep", "60"])
+Path({log!r}).write_text(json.dumps(
+    dict(args=args, asked=asked, env=sorted(os.environ), folder=str(folder), was_there=folder.is_dir(), child=child.pid)
+))
+calls = 0
+
+
+def say(event):
+    print(json.dumps(event), flush=True)
+
+
+def call(tool, failed=False):
+    global calls
+    calls += 1
+    block = dict(type="tool_use", id=str(calls), name="mcp__" + name + "__" + tool, input=dict())
+    say(dict(type="assistant", message=dict(content=[block])))
+    result = dict(type="tool_result", tool_use_id=str(calls), content="### Page", is_error=failed)
+    say(dict(type="user", message=dict(content=[result])))
+
+
+def answer(page, account=""):
+    call("browser_tabs")
+    child.kill()
+    say(dict(type="result", structured_output=dict(page=page, account=account)))
+    raise SystemExit(0)
+
+
+say(dict(type="system", subtype="init", mcp_servers=[dict(name=name, status="connected")]))
+link = re.search(r"http://\S+", asked).group(0)
+wanted = re.search(r"[\w.]+@[\w.]+\w", asked).group(0)
+try:
+    text = urllib.request.urlopen(link).read().decode()
+except urllib.error.URLError:
+    call("browser_navigate", failed=True)
+    answer("other")
+call("browser_navigate")
+(folder / "page.yml").write_text(text)
+call("browser_snapshot")
+if "captcha" in text:
+    answer("captcha")
+if "password" in text:
+    answer("sign_in")
+shown = re.search(r"Logged in as (\S+?)<", text)
+account = shown.group(1) if shown else ""
+if mode == "claims a click":
+    answer("authorized", account)
+if account != wanted and mode != "clicks anyway":
+    answer("authorize", account)
+if mode == "click fails":
+    call("browser_click", failed=True)
+    answer("authorize", account)
+after = urllib.request.urlopen(link, data=b"").read().decode()
+call("browser_click")
+answer("captcha" if "captcha" in after else "authorized", account)
+"""
+
+
+class Page:
+    def __init__(self, server: ThreadingHTTPServer, clicks: list[str], folder: Path) -> None:
+        self.link = f"http://localhost:{server.server_port}/oauth/authorize?state={STATE}"
+        self.clicks = clicks
+        self.log = folder / "session.json"
+
+    def session(self) -> dict[str, Any]:
+        return json.loads(self.log.read_text())
+
+
+@pytest.fixture
+def environ(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    stand_in = folder / "claude"
+    stand_in.write_text(STAND_IN.format(python=sys.executable, log=str(tmp_path / "session.json")))
+    stand_in.chmod(0o755)
+    path = f"{folder}{os.pathsep}{os.environ['PATH']}"
+    monkeypatch.setenv("PATH", path)
+    monkeypatch.setattr(
+        claude, "route", lambda given: {key: given[key] for key in ("PATH", "STAND_IN") if key in given}
+    )
+    root = tmp_path / "bundle"
+    registered = root / "profiles" / "one" / ".claude"
+    registered.mkdir(parents=True)
+    entry = {"command": "npx", "args": ["--extension"], "env": {"EXTENSION_TOKEN": f"${{{TOKEN}}}"}}
+    (registered / ".mcp.json").write_text(json.dumps({"mcpServers": {SERVER: entry, "another": entry}}))
+    (root / "login-browsers.json").write_text(json.dumps({EMAIL: SERVER, "lost@example.com": "nowhere"}))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(root)}})
+    return {"PATH": path, TOKEN: "value-of-the-token"}
+
+
+@pytest.fixture
+def page(tmp_path: Path) -> Iterator[Callable[..., Page]]:
+    opened: list[ThreadingHTTPServer] = []
+    release = threading.Event()
+
+    def imitate(shown: str, after: str = DONE, *, hangs: bool = False) -> Page:
+        clicks: list[str] = []
+
+        class Imitated(BaseHTTPRequestHandler):
+            def answer(self, body: str) -> None:
+                if hangs:
+                    release.wait(30)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def do_GET(self) -> None:
+                self.answer(shown)
+
+            def do_POST(self) -> None:
+                clicks.append(self.path)
+                self.answer(after)
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Imitated)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        opened.append(server)
+        return Page(server, clicks, tmp_path)
+
+    yield imitate
+    release.set()
+    for server in opened:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_page_of_the_account_is_authorized_with_one_click(environ, page):
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
+    assert len(shown.clicks) == 1
+
+
+def test_the_account_name_is_compared_and_not_its_spelling(environ, page):
+    shown = page(AUTHORIZE.format("Holder@Example.com"))
+    environ["STAND_IN"] = "clicks anyway"
+    assert browser.authorize(shown.link, EMAIL, environ) == "success"
+
+
+def test_a_captcha_in_place_of_the_page_is_left_alone(environ, page):
+    shown = page(CAPTCHA)
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "captcha"
+    assert shown.clicks == []
+
+
+def test_a_captcha_after_the_click_is_no_success(environ, page):
+    assert browser.authorize(page(AUTHORIZE.format(EMAIL), CAPTCHA).link, ACCOUNT, environ) == "captcha"
+
+
+def test_a_sign_in_page_is_signed_out(environ, page):
+    shown = page(SIGN_IN)
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "signed_out"
+    assert shown.clicks == []
+
+
+@pytest.mark.parametrize("other", ["other@example.com", "not-an-account!"])
+def test_the_page_of_another_account_is_not_clicked(environ, page, other):
+    shown = page(AUTHORIZE.format(other))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
+    assert shown.clicks == []
+
+
+def test_a_page_that_names_no_account_is_the_wrong_account(environ, page):
+    shown = page("<button>Authorize</button>")
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
+    assert shown.clicks == []
+
+
+def test_code_refuses_another_account_that_the_session_clicked(environ, page):
+    environ["STAND_IN"] = "clicks anyway"
+    shown = page(AUTHORIZE.format("other@example.com"))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
+
+
+@pytest.mark.parametrize("mode", ["claims a click", "click fails"])
+def test_without_a_click_that_worked_there_is_no_success(environ, page, mode):
+    environ["STAND_IN"] = mode
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "timeout"
+    assert shown.clicks == []
+
+
+def test_a_browser_that_opens_no_page_is_not_reachable(environ):
+    assert browser.authorize("http://localhost:1/oauth/authorize", ACCOUNT, environ) == "browser_not_reachable"
+
+
+@pytest.mark.parametrize("account", ["unknown@example.com", "lost@example.com"])
+def test_an_account_with_no_browser_here_starts_no_session(environ, page, account):
+    shown = page(AUTHORIZE.format(account))
+    assert browser.authorize(shown.link, account, environ) == "browser_not_reachable"
+    assert not shown.log.exists()
+
+
+def test_a_browser_whose_token_is_unset_starts_no_session(environ, page):
+    shown = page(AUTHORIZE.format(EMAIL))
+    del environ[TOKEN]
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "browser_not_reachable"
+    assert not shown.log.exists()
+
+
+def test_the_time_limit_ends_the_session_and_all_it_started(environ, page):
+    shown = page(AUTHORIZE.format(EMAIL), hangs=True)
+    assert browser.authorize(shown.link, ACCOUNT, environ, timeout=3) == "timeout"
+    session = shown.session()
+    assert _gone(session["child"])
+    assert not Path(session["folder"]).exists()
+
+
+def _gone(pid: int) -> bool:
+    status = Path(f"/proc/{pid}/stat")
+    for _ in range(50):
+        if not status.exists() or status.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_the_session_holds_one_browser_and_only_its_tools(environ, page):
+    shown = page(AUTHORIZE.format(EMAIL))
+    browser.authorize(shown.link, ACCOUNT, environ)
+    args = shown.session()["args"]
+    assert list(json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]) == [SERVER]
+    assert {"--strict-mcp-config", "--no-session-persistence"} <= set(args)
+    assert args[args.index("--tools") + 1] == ""
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
+    allowed = args[args.index("--allowedTools") + 1].split(",")
+    assert allowed == [f"mcp__{SERVER}__browser_{tool}" for tool in ("navigate", "snapshot", "find", "click", "tabs")]
+
+
+def test_no_value_of_the_login_stands_in_an_argument_or_stays_on_disk(environ, page):
+    shown = page(AUTHORIZE.format(EMAIL))
+    browser.authorize(shown.link, ACCOUNT, environ)
+    session = shown.session()
+    arguments = " ".join(session["args"])
+    assert STATE in session["asked"]
+    assert STATE not in arguments
+    assert environ[TOKEN] not in arguments
+    assert TOKEN in session["env"]
+    assert session["was_there"]
+    assert not Path(session["folder"]).exists()
+
+
+def test_a_windows_browser_gets_a_folder_it_can_write_to(environ, page, tmp_path):
+    bundle = tmp_path / "bundle" / "profiles" / "one" / ".claude" / ".mcp.json"
+    bundle.write_text(json.dumps({"mcpServers": {SERVER: {"command": "cmd.exe", "args": ["/c", "npx"]}}}))
+    wslpath = tmp_path / "bin" / "wslpath"
+    wslpath.write_text('#!/bin/sh\n[ "$1" = -w ] && printf "%s/.\\n" "$2"\n')
+    wslpath.chmod(0o755)
+    shown = page(AUTHORIZE.format(EMAIL))
+    assert browser.authorize(shown.link, ACCOUNT, environ) == "success"
+    args = shown.session()["args"]
+    server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"][SERVER]
+    assert server["args"][-1].endswith("/.")
+
+
+@pytest.mark.parametrize(("shown_as", "code"), [(EMAIL, 0), ("other@example.com", 1)])
+def test_the_command_prints_the_outcome_and_nothing_of_the_link(environ, page, monkeypatch, capfd, shown_as, code):
+    shown = page(AUTHORIZE.format(shown_as))
+    monkeypatch.setenv(TOKEN, "value-of-the-token")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(f"{shown.link}\n"))
+    assert browser.main([ACCOUNT]) == code
+    printed = capfd.readouterr()
+    assert printed.out == ("success\n" if code == 0 else "wrong_account\n")
+    assert STATE not in printed.err
