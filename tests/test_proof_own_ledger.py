@@ -144,7 +144,8 @@ def test_a_proof_launch_that_names_no_ledger_of_its_own_refuses_and_prints_no_va
 
 @pytest.mark.feature("proof-session-own-ledger")
 @pytest.mark.parametrize(
-    ("swarm", "setting", "asks"), [(PROOF, "own", False), (PROOF, "served", True), (NORMAL, "own", True)]
+    ("swarm", "setting", "asks"),
+    [(PROOF, "own", False), (PROOF, "served", True), (NORMAL, "own", True), ("proof-swarm", "own", True)],
 )
 def test_only_a_proof_on_its_own_ledger_leaves_the_writer_of_this_computer_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, swarm: str, setting: str, asks: bool
@@ -167,7 +168,8 @@ def _launched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: RedisStore
     handed: dict[str, str] = {}
 
     def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
-        handed.update(kwargs["env"])
+        if "init-agent" in argv:
+            handed.update(kwargs["env"])
         return SimpleNamespace(returncode=1, stdout="", stderr="stopped by the test")
 
     monkeypatch.setenv(SETTING, "served")

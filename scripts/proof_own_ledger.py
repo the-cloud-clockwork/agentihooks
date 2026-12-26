@@ -29,7 +29,11 @@ NAMES = frozenset(
 
 
 def _says(environ: Mapping[str, str], value: str) -> bool:
-    return environ.get(SETTING) == value and environ.get("AGENTIHOOKS_SWARM", "").startswith("proof-")
+    if environ.get(SETTING) != value:
+        return False
+    from scripts.swarm.naming import PROOF_RE
+
+    return PROOF_RE.fullmatch(environ.get("AGENTIHOOKS_SWARM", "")) is not None
 
 
 def own(environ: Mapping[str, str]) -> bool:
