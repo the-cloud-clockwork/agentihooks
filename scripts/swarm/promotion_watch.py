@@ -72,6 +72,10 @@ MISSING_SHARD_SIGNS = (
     "No flake reports under ",
     "Wait for every planned shard",
     "Require every planned shard to pass",
+    "No lost line is proven beside the red shards ",
+)
+UNPROVEN_LOSS = re.compile(
+    r"No lost line is proven beside the red shards (\d+(?:, \d+)*) and \d+ lines are not judged\."
 )
 REFRESH_JOB = "refresh-durations"
 LOST_SAMPLES_SIGN = "kept no samples from durations-"
@@ -299,19 +303,26 @@ def test_causes(
 
 
 def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
-    if job.split(" (")[0] != "sonar":
-        return False
-    missing = set(re.findall(r"Missing coverage for shard (\d+)", why))
+    name = job.split(" (")[0]
     shards = {match[1] for name in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", name))}
-    allowed = {"Wait for the coverage merge", "Hold the Delivery L2 conditions", "Require every shard's coverage"}
-    details = why.removeprefix(f"{job}: ").split("; ")
+    if name == "coverage-ratchet":
+        missing = {shard for listed in UNPROVEN_LOSS.findall(why) for shard in listed.split(", ")}
+        allowed = {"Name the lost lines beside the red shards"}
+        consequence = UNPROVEN_LOSS
+    elif name == "sonar":
+        missing = set(re.findall(r"Missing coverage for shard (\d+)", why))
+        allowed = {"Wait for the coverage merge", "Hold the Delivery L2 conditions", "Require every shard's coverage"}
+        consequence = re.compile(r"Missing coverage for shard \d+")
+    else:
+        return False
     return (
         bool(missing)
         and missing <= shards
         and all(
             part in allowed
-            or re.fullmatch(r"(?:Missing coverage for shard \d+|Process completed with exit code \d+\.)", part)
-            for part in details
+            or consequence.fullmatch(part)
+            or re.fullmatch(r"Process completed with exit code \d+\.", part)
+            for part in why.removeprefix(f"{job}: ").split("; ")
         )
     )
 

@@ -1807,8 +1807,8 @@ The coverage ratchet fails a run when a line the base tree ran is no longer run 
 |---|---|---|
 | `pull_request` | skipped | skipped |
 | `merge_group` | runs when every unit shard passed | skipped |
-| `workflow_dispatch` on `dev` (the gate) | runs when every unit shard passed; takes the queue verdict when the gate copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
-| `workflow_dispatch` elsewhere | runs against the dispatched base | skipped |
+| `workflow_dispatch` on `dev` (the gate) | runs when every unit shard passed, and [beside a red one](#beside-a-red-unit-shard), where it never passes; takes the queue verdict when the gate copied a queue run's units | runs when every unit shard and `coverage-ratchet` passed |
+| `workflow_dispatch` elsewhere | runs against the dispatched base, beside a red unit shard too | skipped |
 
 In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses the entry when it fails. The gate run copies a queue run's unit results only when that run's `coverage-ratchet` passed, and then takes that verdict for the same tree instead of grading again. A gate run that copied nothing grades as before, and a red ratchet there fails the promotion run.
 
@@ -1822,9 +1822,20 @@ In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses th
   4. the live `coverage-baseline` artifact of the base's nearest first parent ancestor whose gate run passed the same checks, read from one page of the repository's newest `coverage-baseline` artifacts, when no run of the base kept one. This covers a base whose own gate run was replaced before it published while the cache holds no usable entry. The log line reads `Restoring the coverage baseline of base <sha> from measured run <id> of its nearest measured first parent ancestor <commit>`, and the ratchet checks out that ancestor as its base. The hold then covers the lines that ancestor ran, so a line first run by the unmeasured commits after it is not held for this gate run. A base older than the newest hundred published baselines, such as a rerun of an old gate run, finds no ancestor this way.
 - **Grading on a dispatch.** The `durations` job finds the measured gate run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that.
 
-The ratchet always runs `tests/coverage_ratchet.py` from the base checkout, never from the head under test, and uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
+Only `tests/coverage_ratchet.py` from the base checkout can pass the ratchet, never the head under test, and the job uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
 
 The disabled `queue-baseline` job is gone: pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517) removed it from the workflow, from the `needs` of `coverage-ratchet`, `stage-budget` and `Gate — Required`, from the `ci_budget` stage budgets and from `.github/runner-classes.json`. Two references stay for runs made before the removal: the ratchet's baseline lookup still reads the `queue-baseline` steps of an older non-push run, and the `Gate — Required` step that `scripts.ci_reuse.gate_steps` renders still accepts a skipped `queue-baseline` outside a merge group.
+
+### Beside a red unit shard
+
+One gate run lists every failure, so a dispatched run whose unit shard failed still grades its coverage. The job then always ends red, so the head's own `tests/coverage_ratchet.py` may answer.
+
+- A shard whose tests failed uploads the lines its tests ran as `red-executed-lines-3.12-<shard>`. The name differs from `executed-lines-3.12-<shard>`, so nothing takes the shard for a passed one. A shard that lost its runner uploads neither.
+- The measured base run's `dep-manifest-packed` artifact, kept 7 days, records the lines each test ran.
+- A lost line is named, as in a green run, when the base recorded a test that ran it and no test of a red shard ran it there.
+- Every other lost line stands in `report.txt` as `not judged`: a test of a red shard ran it on the base, or the base recorded no test for it, such as a line only a child process ran. Without the base's record no line is named.
+
+A job that names no line is a consequence of the red shard: `scripts.swarm.promotion_watch` folds it into that shard's failed test or outage. A job that names one files its own fixer.
 
 ### Troubleshooting
 
@@ -1834,6 +1845,8 @@ The disabled `queue-baseline` job is gone: pull request [3517](https://github.co
 | `Base <sha> is outside dev history.` | The base commit is not on `dev`. | Dispatch the Tests workflow with a `base` on `dev`. |
 | `The base carries no tests/coverage_ratchet.py, so nothing trusted can grade.` | The base predates the ratchet. | Dispatch the Tests workflow with a newer `base` input. |
 | `<n> lines the base ran are no longer run by any head test; see the coverage-ratchet report.` | A merged change removed or rerouted the only test reaching those lines, listed by file and line in `report.txt`, so promotion is red while the queue keeps merging. | Follow [Clearing a lost line](#clearing-a-lost-line); never lower the ratchet or exclude the line. |
+| `No lost line is proven beside the red shards <shards> and <n> lines are not judged.` | A unit shard failed, and every line the head lost needs that shard's answer. | Repair the shard; the next gate run judges the lines. |
+| `No per test record of base <sha> was found, so no lost line can be proven.` | The base run's `dep-manifest-packed` artifact expired or belongs to another commit. | Repair the shard; the next gate run judges the lines. |
 
 ### Clearing a lost line
 

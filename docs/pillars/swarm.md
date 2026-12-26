@@ -3264,6 +3264,7 @@ its own fixer beside the lost shard.
 | `No shard durations at ` | `tests/shard_check.py` in `shard-check` | `No shard durations at shard-durations/*/durations.json, so those shards cannot be graded.` |
 | `collected tests did not run in exactly one of ` | `tests/shard_check.py` in `shard-check` | `<n> collected tests did not run in exactly one of <shards> shards.` |
 | `head shard coverage missing: ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `The coverage ratchet cannot grade: head shard coverage missing: <path>` |
+| `No lost line is proven beside the red shards ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `No lost line is proven beside the red shards 4 and <n> lines are not judged.` |
 | `baseline shard coverage missing: ` | `tests/coverage_baseline.py` in `coverage-baseline` | `Cannot record the coverage baseline: baseline shard coverage missing: <path>` |
 | `No flake reports under ` | `tests/flake_budget.py` in `flake-budget` | `No flake reports under <folder>` |
 | `Require every planned shard to pass` | the failed step name in `shard-check`, its last step, after `scripts.ci_gate_shards` found a unit shard that did not succeed and the job ran its own checks | `A planned unit shard did not pass; the step Wait for every planned shard names it.` |

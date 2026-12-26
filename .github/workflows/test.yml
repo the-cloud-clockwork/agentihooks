@@ -538,6 +538,7 @@ jobs:
       key: ${{ steps.stored.outputs.cache-matched-key }}
       queued: ${{ steps.republished.outputs.queued }}
       base: ${{ steps.base-run.outputs.sha }}
+      base_run: ${{ steps.base-run.outputs.id }}
       source: ${{ steps.unit-source.outputs.source }}
       scope: ${{ steps.select.outputs.scope }}
       legs: ${{ steps.select.outputs.legs }}
@@ -1926,7 +1927,7 @@ jobs:
           retention-days: 14
 
       - name: Summarize the executed lines
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.12' && (success() || failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure' && hashFiles('.coverage') != '')
         run: |
           databases=(.coverage)
           if [[ -f reused-coverage/.coverage ]]; then databases+=(reused-coverage/.coverage); fi
@@ -1944,6 +1945,15 @@ jobs:
           path: |
             executed-lines.json
             statement-lines.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload a red shard's executed lines summary
+        if: matrix.python-version == '3.12' && failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure' && hashFiles('executed-lines.json') != ''
+        uses: ./.github/actions/retry-upload
+        with:
+          name: red-executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: executed-lines.json
           if-no-files-found: error
           retention-days: 7
 
@@ -3763,7 +3773,7 @@ jobs:
 
   coverage-ratchet:
     needs: [select, unit, split, unit-rerun]
-    if: ${{ !cancelled() && (needs.unit.result == 'success' || github.event_name == 'merge_group' && needs.unit-rerun.result == 'success') && (github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') }}
+    if: ${{ !cancelled() && (needs.unit.result == 'success' || github.event_name == 'merge_group' && needs.unit-rerun.result == 'success' || github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure') && (github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -3997,6 +4007,7 @@ jobs:
         with: *coverage-ratchet-download-shard-coverage
 
       - name: Hold every line the base ran
+        if: github.event_name != 'workflow_dispatch' || needs.unit.result == 'success'
         env:
           BASE: ${{ steps.restored.outputs.commit || steps.base-run.outputs.commit || steps.base.outputs.commit }}
           HEAD_INPUT: ${{ steps.grader.outputs.input }}
@@ -4009,6 +4020,73 @@ jobs:
           python -m tests.coverage_ratchet --base "$base" --head "$GITHUB_WORKSPACE" --shards "$shards" \
             "$HEAD_INPUT" "$GITHUB_WORKSPACE/head-coverage" --out "$GITHUB_WORKSPACE/coverage-ratchet" \
             --base-baseline "$HOME/coverage-baseline/baseline.json"
+
+      - name: Download the red shards' reports
+        if: github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'
+        id: download-the-red-shards-reports
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &coverage-ratchet-download-the-red-shards-reports
+          pattern: "{durations,red-executed-lines}-3.12-*"
+          path: red-shards
+
+      - name: Download the red shards' reports, wait before attempt 2
+        if: steps.download-the-red-shards-reports.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the red shards' reports failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the red shards' reports, attempt 2
+        if: steps.download-the-red-shards-reports.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *coverage-ratchet-download-the-red-shards-reports
+
+      - name: Mint the token that reads the base's per test record
+        id: record-token
+        if: github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-actions: read
+
+      - name: Download the base's per test record
+        if: github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'
+        id: download-the-bases-per-test-record
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with: &coverage-ratchet-download-the-bases-per-test-record
+          name: dep-manifest-packed
+          path: base-record
+          run-id: ${{ needs.select.outputs.base_run }}
+          repository: ${{ github.repository }}
+          github-token: ${{ steps.record-token.outputs.token }}
+
+      - name: Download the base's per test record, wait before attempt 2
+        if: steps.download-the-bases-per-test-record.outcome == 'failure'
+        shell: bash
+        run: |
+          echo "::warning::Download the base's per test record failed, as an artifact service outage does; retrying it once in 30 seconds."
+          sleep 30
+
+      - name: Download the base's per test record, attempt 2
+        if: steps.download-the-bases-per-test-record.outcome == 'failure'
+        uses: actions/download-artifact@v8.0.2
+        with: *coverage-ratchet-download-the-bases-per-test-record
+
+      # The head's own grader may answer here, because this step ends red whatever it finds.
+      - name: Name the lost lines beside the red shards
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure' && steps.grader.outcome == 'success' }}
+        env:
+          BASE: ${{ steps.base.outputs.commit }}
+        run: |
+          python -m tests.coverage_ratchet --base "$BASE" --head "$GITHUB_WORKSPACE" --shards 20 \
+            --head-summaries "$GITHUB_WORKSPACE/head-coverage" --out "$GITHUB_WORKSPACE/coverage-ratchet" \
+            --base-baseline "$HOME/coverage-baseline/baseline.json" \
+            --beside-red "$GITHUB_WORKSPACE/red-shards" --base-record "$GITHUB_WORKSPACE/base-record/packed.json"
+          exit 1
 
       - name: Upload the coverage ratchet report
         if: always()
