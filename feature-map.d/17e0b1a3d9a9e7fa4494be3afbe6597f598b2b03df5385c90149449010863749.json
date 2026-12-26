@@ -1,0 +1,13 @@
+{
+  "id": "lab-unlisted-files-get-units",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-refuses-short-test-list",
+  "behaviour": "A push to dev, a promotion and a backfill head get one unit per test file of the tree that the test list of the nearest gate does not name and no other unit holds, so a list that lost unit legs costs time and never coverage. The unit and required checks of the grade say how many files were added. A deleted test file is not asked for, a file whose tests all need Docker or the network makes no unit, and a complete list adds none.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a repository whose dependency manifest lacks a test file, and the summaries of the posted check runs",
+  "tests": [
+    "tests/ci_lab/test_unlisted_files.py::test_a_list_that_lacks_a_third_of_the_files_costs_units_and_no_file",
+    "tests/ci_lab/test_unlisted_files.py::test_a_complete_list_and_a_deleted_file_add_no_unit",
+    "tests/ci_lab/test_unlisted_files.py::test_a_changed_file_whose_listed_tests_all_left_the_lab_gets_one_unit",
+    "tests/ci_lab/test_unlisted_files.py::test_the_unit_check_and_the_whole_grade_say_how_many_files_were_added"
+  ]
+}

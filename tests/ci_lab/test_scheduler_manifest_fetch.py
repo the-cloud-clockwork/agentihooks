@@ -195,7 +195,7 @@ def test_a_head_that_needs_test_units_expands_on_the_manifest_stored_from_its_ba
     stored = scheduler.StoredManifests(objects, fetches)
     expander = scheduler.MirrorExpander(node, tmp_path / "stores", toolchain, stored, port.verdicts)
     found = expander.expand(suite.request(Priority.PROMOTION))
-    assert [batch.members for batch in found.gates["unit"]] == [(FIRST_TEST,)]
+    assert [batch.members for batch in found.gates["unit"]] == [(FIRST_TEST,), ("tests/test_beta.py",)]
     assert found.manifest == suite.base
     slug = str(suite.repo).removeprefix("/")
     chain = _git(suite.repo, "rev-list", "--first-parent", suite.base).split()
