@@ -439,6 +439,24 @@ def test_a_lost_gate_runs_again_only_while_no_newer_gate_is_unfinished(
     )
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(
+    ("changes", "decision"),
+    [
+        ({"run_attempt": 1}, ("rerun", "first attempt lost its runner")),
+        ({"run_attempt": 2}, ("rerun", "attempt 2 of a gate lost its runner")),
+        ({"run_attempt": 3}, ("cancel", "attempt 3 lost its runner again")),
+        ({"run_attempt": 2, "head_branch": "feature"}, ("cancel", "attempt 2 lost its runner again")),
+        ({"run_attempt": 2, "event": "pull_request"}, ("cancel", "attempt 2 lost its runner again")),
+        ({"run_attempt": 2, "display_title": "Mutation of c0ffee"}, ("cancel", "attempt 2 lost its runner again")),
+    ],
+)
+def test_a_gate_on_dev_is_rerun_at_its_second_attempt_and_cancelled_at_its_third(
+    changes: dict[str, Any], decision: tuple[str, str]
+) -> None:
+    assert ci_lost_runner.decide({**GATE_RUN, **changes}, stalled_run()) == decision
+
+
 def refused_cancel(monkeypatch, after):
     api = Api({JOBS: lines(*stalled_run()), RUNS: [json.dumps(RUN), json.dumps(after)], RUNNER_LIST: ""})
 

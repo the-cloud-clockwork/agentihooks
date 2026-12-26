@@ -19,8 +19,13 @@ from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig
 from scripts.tick.steps import budgets
 
-RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
-NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=20"
+RUNS = (
+    "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=failure&per_page=20"
+)
+GREEN_RUNS = (
+    "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=success&per_page=20"
+)
+NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
 SHA = "c0ffee" + "0" * 34
 RED = {"id": 900, "conclusion": "failure", "head_sha": SHA, "html_url": "https://github.com/o/r/actions/runs/900"}
@@ -295,6 +300,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     assert calls == [
         (["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
+        (["gh", "api", GREEN_RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
         (
             [
                 "gh",
@@ -428,15 +434,26 @@ def test_older_newer_runs_are_not_read_once_every_failed_check_passed(store):
     assert not any("/runs/902/" in argv[2] for argv, _ in calls)
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
+def test_skipped_first_attempts_neither_hide_a_newer_gate_nor_are_read(store: RedisStore) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    ledger: Any = Ledger()
+    held = [{"id": 1000 + number, "conclusion": "skipped", "head_sha": f"{number:040x}"} for number in range(90, 0, -1)]
+    refresh(store, ledger, history([*held, NEWER], {900: JOBS, 902: PASSED}, calls=calls))
+    assert ledger.added == [] and ledger.raised == []
+    assert len([argv for argv, _ in calls if "/compare/" in argv[2]]) == 1
+    assert [argv[2].split("/runs/")[1].split("/")[0] for argv, _ in calls if "/jobs" in argv[2]] == ["900", "902"]
+
+
 def test_a_run_with_nothing_to_hold_reads_no_newer_runs(store: RedisStore) -> None:
     calls, inner = [], gh([RED], [{"name": "lint", "conclusion": "cancelled"}])
 
     def run(argv, **kwargs):
-        calls.append(argv[2])
+        calls.append(argv[argv.index("--jq") + 1])
         return inner(argv, **kwargs)
 
     refresh(store, Ledger(), run)
-    assert NEWER_RUNS not in calls
+    assert calls and promotion_watch.NEWER_JQ not in calls
 
 
 def test_an_older_red_run_still_files_the_checks_no_newer_run_passed(store):
@@ -2173,7 +2190,9 @@ def stamp(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def lane_run(run_id: int, status: str, conclusion: str | None, age_minutes: int) -> dict[str, Any]:
+def lane_run(
+    run_id: int, status: str, conclusion: str | None, age_minutes: int, started_minutes: int | None = None
+) -> dict[str, Any]:
     return {
         "id": run_id,
         "status": status,
@@ -2181,6 +2200,7 @@ def lane_run(run_id: int, status: str, conclusion: str | None, age_minutes: int)
         "head_sha": SHA,
         "html_url": f"https://github.com/o/r/actions/runs/{run_id}",
         "created_at": stamp(NOW - age_minutes * MINUTE),
+        "run_started_at": stamp(NOW - (age_minutes if started_minutes is None else started_minutes) * MINUTE),
     }
 
 
@@ -2296,6 +2316,28 @@ def test_a_short_wait_a_job_with_a_runner_and_a_young_run_file_nothing_and_read_
     assert ledger.added == [] and ledger.raised == []
 
 
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("started", "filed_tasks"), [(59, []), (60, ["promo-981-9101"])])
+def test_the_untaken_watch_counts_the_hour_from_the_start_of_the_gate_not_from_its_creation(
+    store: RedisStore, started: int, filed_tasks: list[str]
+) -> None:
+    store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
+    runs = [lane_run(981, "in_progress", None, 300, started)]
+    jobs = {981: [lane_job(9101, "sonar", "queued", None, None, 300, None)]}
+    ledger: Any = Ledger()
+    refresh(store, ledger, lanes(runs, jobs, []))
+    assert [fields["task"] for _, fields, _ in ledger.added] == filed_tasks
+
+
+@pytest.mark.feature("gate-readers-know-reservation")
+@pytest.mark.parametrize(("query", "field"), [("UNTAKEN_RUNS_JQ", "run_started_at"), ("NEWER_JQ", "conclusion")])
+def test_the_gate_listings_carry_the_field_that_tells_a_skipped_first_attempt(query: str, field: str) -> None:
+    listed = json.dumps({"workflow_runs": [lane_run(982, "completed", "skipped", 300, 20)]})
+    argv = ["jq", "-r", getattr(promotion_watch, query)]
+    row = json.loads(subprocess.run(argv, input=listed, capture_output=True, text=True, check=True).stdout)
+    assert row[field] == lane_run(982, "completed", "skipped", 300, 20)[field]
+
+
 @pytest.mark.feature("promotion-untaken-job-files-fixer")
 def test_a_cancelled_run_already_inspected_is_not_read_again(store: RedisStore) -> None:
     store.redis.set(promotion_watch.key(SLUG, "seen"), 901)
@@ -2340,7 +2382,7 @@ def test_the_untaken_pass_keeps_its_own_window_and_skips_a_tick_where_a_red_run_
     )
     ledger: Any = Ledger()
     refresh(store, ledger, gh([RED], JOBS, fresh), NOW * 2)
-    assert ledger.added and all(argv[2] != UNTAKEN_RUNS for argv, _ in fresh)
+    assert ledger.added and all(promotion_watch.UNTAKEN_RUNS_JQ not in argv for argv, _ in fresh)
 
 
 @pytest.mark.feature("promotion-untaken-job-files-fixer")

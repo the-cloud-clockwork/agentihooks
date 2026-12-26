@@ -14,6 +14,7 @@ from scripts.swarm.health import merge_stall
 def test_rest_callers_charge_the_shared_log(tmp_path, monkeypatch, caller, failed):
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     endpoint = "repos/example/project/actions/runs"
+    endpoints = (endpoint,)
     output = "{}" if caller == "swarm.merge_stall" else ""
     run = Mock(return_value=subprocess.CompletedProcess([], 0, output, ""))
     if failed:
@@ -27,7 +28,7 @@ def test_rest_callers_charge_the_shared_log(tmp_path, monkeypatch, caller, faile
         def invoke():
             return promotion_watch._read(str(tmp_path), endpoint, ".jobs[]", run)
     elif caller == "swarm.dev_red":
-        endpoint = dev_red.ENDPOINT
+        endpoints = dev_red.ENDPOINTS[:1] if failed else dev_red.ENDPOINTS
 
         def invoke():
             return dev_red.latest(str(tmp_path), run)
@@ -46,10 +47,10 @@ def test_rest_callers_charge_the_shared_log(tmp_path, monkeypatch, caller, faile
             invoke()
     else:
         invoke()
-    assert run.call_count == 1
-    assert github_reads.counts(0, float("inf")) == {caller: 1}
+    assert run.call_count == len(endpoints)
+    assert github_reads.counts(0, float("inf")) == {caller: len(endpoints)}
     rows = [json.loads(line) for line in (github_reads.home() / "charged.jsonl").read_text().splitlines()]
-    assert [row["endpoint"] for row in rows] == [endpoint]
+    assert tuple(row["endpoint"] for row in rows) == endpoints
     assert run.call_args.kwargs["cwd"] == str(tmp_path)
     if caller == "swarm.merge_stall":
         assert run.call_args.kwargs["timeout"] == 20
