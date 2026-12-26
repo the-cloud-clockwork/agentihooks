@@ -293,7 +293,7 @@ def test_a_closed_pull_request_drops_its_pending_units_and_forgets_its_run(lab: 
     assert run.lab.client.smembers(scheduler.LIVE) == set()
     assert run.lab.client.get(scheduler.GRADES + live) is None
     assert run.lab.client.hgetall(scheduler.ORIGINS) == {}
-    assert len(run.lab.poster.posts) == posts
+    assert {post[3] for post in run.lab.poster.posts[posts:]} == {"cancelled"}
     assert run.tick(1200) == []
 
 

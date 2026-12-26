@@ -153,7 +153,9 @@ def test_replacement_does_not_publish_a_verdict_or_grade_for_retired_head(tmp_pa
     before = [post for post in run.lab.poster.posts if post[0] == HEAD_A]
     replace_merged(run, expander)
     assert run.engine.grade(old) is None
-    assert [post for post in run.lab.poster.posts if post[0] == HEAD_A] == before
+    after = [post for post in run.lab.poster.posts if post[0] == HEAD_A]
+    assert after[: len(before)] == before
+    assert {post[3] for post in after[len(before) :]} == {"cancelled"}
     assert run.lab.client.get(f"{scheduler.TREES}{REPO}|{TREE}") is None
     assert list(run.lab.objects.keys(evidence.head_prefix(HEAD_A))) == []
     assert not run.engine.registry.values.get(scheduler.contract.HEADS_GRADED_TOTAL)

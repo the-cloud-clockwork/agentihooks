@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from scripts.ci_lab import rerun_rows
+from scripts.ci_lab import rerun_rows, retired_checks
 from scripts.ci_lab.outcomes import DROPPED
 from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.store import PREFIX
@@ -183,6 +183,7 @@ def replay(ports: Ports) -> list[str]:
         exclusive = sorted(set(item.jobs) - owners)
         engine.queue.retain(shared)
         dropped = rerun_rows.dropped(engine.queue, engine.objects, item.head, lambda _: engine.queue.retire(exclusive))
+        refused = retired_checks.cancel(engine, run, f"replaced by {item.replacement}", journal)
         ports.forget(run)
         lane = f"{s.LANES}{item.repo}|{item.lane}|{int(Priority.QUEUE)}"
         Change(engine.client, _unlane)(keys=[lane], args=[run])
@@ -190,6 +191,7 @@ def replay(ports: Ports) -> list[str]:
         actions.append(
             f"retired {run}: replaced by {item.replacement}, dropped {len(dropped)} pending units, kept {len(shared)} shared jobs"
         )
+        actions += refused
     return actions
 
 

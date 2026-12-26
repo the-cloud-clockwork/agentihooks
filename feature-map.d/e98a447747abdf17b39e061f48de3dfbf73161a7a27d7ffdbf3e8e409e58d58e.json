@@ -14,6 +14,7 @@
     "tests/ci_lab/test_scheduler_retired_checks.py::test_two_grades_of_one_head_retired_together_each_cancel_their_own_checks",
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_refused_cancel_is_named_and_the_grade_is_still_retired",
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_scheduler_started_again_cancels_the_check_runs_it_finds_by_their_ids",
-    "tests/ci_lab/test_scheduler_retired_checks.py::test_a_live_run_whose_document_is_gone_posts_nothing"
+    "tests/ci_lab/test_scheduler_retired_checks.py::test_a_live_run_whose_document_is_gone_posts_nothing",
+    "tests/swarm/test_lab_queue_check.py::test_the_retired_grade_check_fails_once_its_checks_stay_open"
   ]
 }

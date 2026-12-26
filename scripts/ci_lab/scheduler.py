@@ -72,6 +72,7 @@ from scripts.ci_lab import (
     release_gate,
     removed_steps,
     rerun_rows,
+    retired_checks,
     service,
     shadow,
     shadow_report,
@@ -1148,7 +1149,7 @@ class Scheduler:
         """End what a closed pull request holds in its lane of the pull request class, told by its base, which
         GitHub sets at a pull request's last head and repeats when it closes: the waiting head of that base and the
         live grades of the lane's head of that base, with the pending jobs of that head unless another live grade of
-        any repository grades it, since a job names its head alone. Nothing is posted. A waiting head or a grade
+        any repository grades it, since a job names its head alone. Their open checks end as cancelled. A waiting head or a grade
         pushed to a grade ref stays, so does the same lane of the hotfix class, and so does what carries another
         base, the work of another pull request of the same head branch: while the lane holds live grades of one
         head against two bases, the lane also keeps its waiting head."""
@@ -1199,13 +1200,15 @@ class Scheduler:
         head = origins[run]["head"]
         kept = {origin["head"] for live, origin in origins.items() if live not in gone}
         dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
+        refused: list[str] = []
         for each in gone:
+            refused += retired_checks.cancel(self, each, "its pull request closed", gone)
             self._forget(each)
         if not stay:
-            return [*ended, f"retired {', '.join(gone)}, dropped {len(dropped)} pending units"]
+            return [*ended, f"retired {', '.join(gone)}, dropped {len(dropped)} pending units", *refused]
         if self.client.get(f"{LANES}{name}") in gone:
             self.client.set(f"{LANES}{name}", stay[0])
-        return [f"retired {', '.join(gone)}, {stay[0]} still grades {head}"]
+        return [f"retired {', '.join(gone)}, {stay[0]} still grades {head}", *refused]
 
     def _unwait(self, name: str, base: str) -> list[str]:
         """Drop a lane's waiting head when it carries the given base and was pushed to no grade ref, and name what
@@ -1419,8 +1422,8 @@ class Scheduler:
         """Close every live merge group grade whose head no merge group ref of its repository carries and the dev
         branch of that repository does not reach, an ejected group, listing the refs of each such repository once: the
         run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
-        grades that head, since a job names its head alone. Nothing is posted, recorded as evidence or counted as
-        graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade ref is
+        grades that head, since a job names its head alone. Its open checks end as cancelled, and nothing is recorded as
+        evidence or counted as graded. A head dev reaches merged with its group and keeps grading to its verdict. A grade pushed to a grade ref is
         never retired, and a listing or dev reach check
         git cannot produce retires nothing of that repository and is named in the actions."""
         origins = self._origins()
@@ -1446,9 +1449,10 @@ class Scheduler:
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
-            self._forget(run)
             reason = f"no merge group ref of {repo} carries {head}"
-            actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
+            refused = retired_checks.cancel(self, run, reason, gone)
+            self._forget(run)
+            actions += [f"retired {run}: {reason}, dropped {len(dropped)} pending units", *refused]
         return actions
 
     def _dev_reaches(self, repo: str, head: str) -> bool:
@@ -1477,7 +1481,7 @@ class Scheduler:
         """Close every live pull request grade with no grade ref whose head is neither an open pull request head nor
         a plant branch head, listing the wanted heads of each such repository once and never asking about one head:
         the run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
-        grades that head. Nothing is posted. A listing that fails retires nothing of that repository and is named in
+        grades that head. Its open checks end as cancelled. A listing that fails retires nothing of that repository and is named in
         the actions, and each listed repository gets one line counting the heads listed, its live pull request
         grades, the grades retired and the pending units dropped."""
         origins = self._origins()
@@ -1493,16 +1497,17 @@ class Scheduler:
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
+            reason = f"{head} is no open pull request head or plant head of {repo}"
+            refused = retired_checks.cancel(self, run, reason, gone)
             self._forget(run)
             units[repo] += len(dropped)
-            reason = f"{head} is no open pull request head or plant head of {repo}"
-            actions.append(f"retired {run}: {reason}, dropped {len(dropped)} pending units")
+            actions += [f"retired {run}: {reason}, dropped {len(dropped)} pending units", *refused]
         return [*actions, *(stale_heads.listed(repo, len(heads[repo]), origins, gone, units[repo]) for repo in heads)]
 
     def _retire_pushes(self) -> list[str]:
         """Drop every waiting promotion head and close every live promotion grade a push that named no branch asked
         for, which holds its own head as its lane and no grade ref: the run is forgotten and the pending jobs of its
-        head are dropped unless another live grade grades that head. Nothing is posted. Each promotion grade
+        head are dropped unless another live grade grades that head. Its open checks end as cancelled. Each promotion grade
         document is read alone, once: of a grade it retires only the head is kept, and of a grade it keeps the summary
         at the revision stored before the read. One line counts the waiting heads dropped, the grades retired and the
         pending units dropped; a pass that finds none adds no line."""
@@ -1526,11 +1531,12 @@ class Scheduler:
             elif grade is not None:
                 self._quiets[run] = _quiet(grade, _revision(revisions, run))
         kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        dropped = 0
+        dropped, refused = 0, list[str]()
         for run, head in sorted(gone.items()):
             dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
+            refused += retired_checks.cancel(self, run, "the push that asked for it named no branch", gone)
             self._forget(run)
-        return [stale_heads.unbranched(len(waiting), len(gone), dropped)] if waiting or gone else []
+        return [stale_heads.unbranched(len(waiting), len(gone), dropped), *refused] if waiting or gone else []
 
     @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:

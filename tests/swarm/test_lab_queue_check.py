@@ -5,8 +5,8 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import queue, scheduler
-from scripts.feature_checks import lab_newer_push
+from scripts.ci_lab import queue, retired_checks, scheduler
+from scripts.feature_checks import lab_newer_push, lab_retired_checks
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -49,4 +49,15 @@ def test_the_newer_push_check_fails_once_the_mutation_units_stay_or_the_static_u
     with patch.object(queue.Queue, "retire", return_value=[]):
         assert not check()
     with patch.object(scheduler, "MUTATION_KINDS", frozenset({"stats", "mutant", "static"})):
+        assert not check()
+
+
+@pytest.mark.feature("lab-retired-grade-ends-its-checks")
+def test_the_retired_grade_check_fails_once_its_checks_stay_open() -> None:
+    check = lab_retired_checks.ended
+    assert fresh_proof.CHECKS["lab-retired-grade-ends-its-checks"] is check
+    assert check()
+    with patch.object(retired_checks, "cancel", return_value=[]):
+        assert not check()
+    with patch.object(lab_retired_checks._Posts, "post", side_effect=OSError("refused")):
         assert not check()

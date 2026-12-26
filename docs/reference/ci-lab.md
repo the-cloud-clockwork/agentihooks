@@ -2952,7 +2952,10 @@ in enqueue order among themselves. A closed grade's document is deleted, the run
 head's set with its revision and demand record, then its origin is deleted. The pending jobs of its head are
 dropped, unless another live grade of any repository grades that head, since a job names its head alone. Its leased jobs keep their leases:
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
-allow. Nothing is posted, no evidence is recorded and no graded head is counted. A grade pushed to
+allow. Before the document is deleted `retired_checks.cancel` completes each check run the grade opened and left open
+as `cancelled`, with the reason as its text. A completed check run keeps its verdict, and a check another live grade
+of the head feeds is not touched. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
+and the grade is retired all the same. No evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
 repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
 heads, the pass retires nothing of that repository,
@@ -2980,7 +2983,7 @@ removes only pending jobs, and leaves active lease tokens and worker state intac
 unowned leases cannot reenter pending through retry or reap. A new durable owner may retain the
 same job. Cleanup removes the retired grade, origin, revision and demand and clears its lane only
 if the lane still names that run. Journal replay runs before admission after interruption or
-restart, so obsolete held work cannot return. Retirement posts no verdict, passing tree or
+restart, so obsolete held work cannot return. Its open check runs end as `cancelled`. Retirement posts no verdict, passing tree or
 graded count, and preserves useful cached results.
 
 Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. Promotion
@@ -3012,7 +3015,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   request's base commit at its last head and repeats it when the pull request closes. It drops
   the waiting head of that base and forgets the lane's live grade when the close names that
   grade's base, with every other grade of the same head, base and lane and with the pending jobs
-  of that head unless another live grade grades the head. Nothing is posted. A waiting head or a grade pushed to a grade ref stays, and so does
+  of that head unless another live grade grades the head. The open check runs of each grade it
+  forgets end as `cancelled`. A waiting head or a grade pushed to a grade ref stays, and so does
   the same lane of the hotfix class. The pass prints `closed <lane> of <repo>:` and what it
   ended, or `nothing held`. A waiting head or a live grade of another base is the work of another
   pull request of the same head branch and stays. While the lane holds live grades of one head
@@ -3037,7 +3041,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   drops the pending units of that head unless another live grade grades it. It reads each promotion
   grade document once, one at a time: of a grade it retires it keeps only the head, and of a grade
   it keeps it holds the summary at the revision stored before the read, so the same pass reads that
-  grade again only when another writer stored it in between. Nothing is posted. One
+  grade again only when another writer stored it in between. The open check runs of each grade it
+  forgets end as `cancelled`. One
   line counts them, `retired the promotion grades of pushes that named no branch: <n> waiting heads
   dropped, <n> live grades retired, <n> pending units dropped`, and a pass that finds none prints
   no line.
@@ -3049,7 +3054,7 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   the same heads, at least twice and at most five times, because a pull request closed between
   two pages moves a later one out of a single reading. `Scheduler._retire_heads` then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
-  is forgotten. Each one prints `retired <run>: <head> is
+  is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no open pull request head or plant head of <repo>, dropped <n> pending units`, and each listed
   repository one line counting the heads listed, its live pull request grades, the grades retired
   and the pending units dropped. When GitHub refuses a page, a listing is longer than 50 pages,
