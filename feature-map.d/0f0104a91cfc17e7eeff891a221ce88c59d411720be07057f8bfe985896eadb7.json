@@ -38,6 +38,9 @@
     "tests/test_master_login_one_store.py::test_the_sync_command_refuses_without_a_store",
     "tests/test_master_login_one_store.py::test_the_hive_keeper_tends_every_slot_that_holds_a_login_file",
     "tests/test_master_login_one_store.py::test_the_live_check_names_the_slot_that_breaks_the_one_login_rule",
-    "tests/test_master_login_one_store.py::test_the_live_check_passes_a_machine_with_no_stored_login"
+    "tests/test_master_login_one_store.py::test_the_live_check_passes_a_machine_with_no_stored_login",
+    "tests/test_master_login_one_store.py::test_taking_the_stored_login_keeps_what_else_the_login_file_holds",
+    "tests/test_master_login_one_store.py::test_a_record_that_cannot_be_read_changes_nothing_and_is_named",
+    "tests/test_master_login_one_store.py::test_the_sync_command_refuses_a_reading_without_a_sync_a_sync_without_master_and_a_slot_out_of_range"
   ]
 }

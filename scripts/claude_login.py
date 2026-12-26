@@ -51,6 +51,8 @@ NONE_STORED = "no master claude ai login is stored: run agentihooks claude login
 REMOVED = "master login slot {number} ({account}) removed"
 SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
 READ_ONLY = ", read only"
+SYNC_NEEDS_MASTER = "--sync brings a master login slot and its record to one login and needs --master"
+READ_NEEDS_SYNC = "--read only names the way of a sync and needs --sync"
 NO_STORE = "OPENBAO_URL and OPENBAO_TOKEN are not set: the master login has no record to sync with"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
@@ -181,6 +183,10 @@ def _validate(options: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         parser.error(MASTER_SLUG)
     if options.slot is not None and not options.master:
         parser.error(SLOT_NEEDS_MASTER)
+    if options.sync and not options.master:
+        parser.error(SYNC_NEEDS_MASTER)
+    if options.read and not options.sync:
+        parser.error(READ_NEEDS_SYNC)
 
 
 def _raw_slug(given: str | None, console: Console, parser: argparse.ArgumentParser) -> str | None:
@@ -303,6 +309,9 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     from scripts import master_claude_login as login
 
     number = number or login.slot()
+    if number not in login.numbers():
+        _fail(login.SLOT_RANGE.format(number=number, cap=login.MAX_SLOTS))
+        return 2
     if openbao_kv.from_env(environ) is None:
         _fail(NO_STORE)
         return 1
@@ -311,7 +320,7 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     account = login.login_account(number) or "unknown"
     mode = READ_ONLY if read else ""
     print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
-    return int(found in (login.FAILED, login.OTHER))
+    return int(found in (login.FAILED, login.OTHER, login.UNREAD))
 
 
 def removal(number: int, openbao: bool | None, environ: Mapping[str, str], deps: Deps) -> int:
