@@ -11,7 +11,7 @@ from scripts.feature_checks import plant_test_pair
 from scripts.feature_checks.plant_test_pair import BROKEN, GREEN, HEALTHY, MODULE, NAME, PLANT, RED, graded
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("lab-plant-test-pair")]
+pytestmark = pytest.mark.unit
 CATALOG = Path(__file__).resolve().parent / "plants"
 
 
@@ -32,6 +32,7 @@ def seeded(root: Path, plant: dict[str, Any]) -> Path:
     return root
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_a_twin_with_edits_is_the_green_commit_and_the_plant_stands_on_it(tmp_path: Path) -> None:
     root = seeded(tmp_path, PLANT)
     pair = plant_proofs.prepare(root, NAME, "HEAD")
@@ -44,6 +45,7 @@ def test_a_twin_with_edits_is_the_green_commit_and_the_plant_stands_on_it(tmp_pa
     assert git(root, "show", f"{pair.red}:{MODULE}") == BROKEN
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_a_plant_without_a_twin_keeps_an_unchanged_twin_and_names_one_gate(tmp_path: Path) -> None:
     root = seeded(tmp_path, {"gate": "unit/stand-in", "reason": "broke", "edits": PLANT["twin"]})
     pair = plant_proofs.prepare(root, NAME, "HEAD")
@@ -52,6 +54,7 @@ def test_a_plant_without_a_twin_keeps_an_unchanged_twin_and_names_one_gate(tmp_p
     assert git(root, "diff", "--name-status", pair.green, pair.red) == f"A\t{MODULE}\n"
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_a_twin_and_its_plant_add_at_most_one_module_together(tmp_path: Path) -> None:
     other = {"path": "tests/ci_lab/test_other.py", "before": "", "after": HEALTHY}
     root = seeded(tmp_path, {**PLANT, "edits": [other]})
@@ -59,10 +62,12 @@ def test_a_twin_and_its_plant_add_at_most_one_module_together(tmp_path: Path) ->
         plant_proofs.prepare(root, NAME, "HEAD")
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_a_pair_is_proven_when_its_twin_ran_and_its_plant_fails_on_every_named_gate(tmp_path: Path) -> None:
     assert graded(seeded(tmp_path, PLANT), GREEN, RED)
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 @pytest.mark.parametrize(
     ("green", "red"),
     [
@@ -96,6 +101,7 @@ def test_a_pair_is_refused_on_a_missing_verdict_or_a_gate_it_does_not_name(
     assert not graded(root, green, red)
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_the_broken_batch_twin_adds_one_healthy_module_and_names_the_test_count() -> None:
     plant = json.loads((CATALOG / "unit.broken-batch.json").read_text())
     [added], [edit] = plant["twin"], plant["edits"]
@@ -105,6 +111,7 @@ def test_the_broken_batch_twin_adds_one_healthy_module_and_names_the_test_count(
     assert "def test_a_planted_test_passes() -> None:" in added["after"]
 
 
+@pytest.mark.feature("lab-plant-test-pair")
 def test_the_fresh_session_check_fails_once_a_wrong_pair_passes_or_a_right_one_is_refused() -> None:
     assert fresh_proof.CHECKS["lab-plant-test-pair"] is plant_test_pair.proven
     assert plant_test_pair.proven()
