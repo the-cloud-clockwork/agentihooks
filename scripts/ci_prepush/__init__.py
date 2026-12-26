@@ -460,7 +460,7 @@ def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str
     held = _git(root, "ls-tree", "--name-only", merge_base, WORDS_GRADER, WORDS_BASELINE).splitlines()
     if not touched or len(held) < 2 or not hold_expiry.live(_redis(), DOCS_WORDS_HOLD):
         return []
-    steps = []
+    steps: list[tuple[str, list[str]]] = []
     if pages:
         folder = _snapshot(root, merge_base, grade / "words-base", WORDS_GRADER, WORDS_BASELINE)
         command = [sys.executable, "-I", str(folder / WORDS_GRADER), "--keywords-env", "DOCS_SANITY_KEYWORDS"]

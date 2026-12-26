@@ -267,7 +267,7 @@ def stale_numbers(hits: Iterable[Hit], baseline: dict[str, dict[str, int]], path
     """Return one line per baseline number above the hits of a page at or under the given paths, a missing page too."""
     roots = [Path(path).as_posix() for path in paths]
     counts = count_hits(hits)
-    lines = []
+    lines: list[str] = []
     for page, held in sorted(baseline.items()):
         if not any(page == root or page.startswith(root + "/") for root in roots):
             continue
