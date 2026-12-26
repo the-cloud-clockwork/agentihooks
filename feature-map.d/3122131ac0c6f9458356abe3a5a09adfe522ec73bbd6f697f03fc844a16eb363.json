@@ -2,7 +2,7 @@
   "id": "prepush-untested-module",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-untested-module",
-  "behaviour": "The prepush check refuses a push that adds a Python module with functions that no test module matches or imports, by the function the mutation plan of the gate refuses it with, and names the file and the rule. A module without functions, a changed old module, a moved module and a test helper pass, and the step is left out of a push that adds no Python file. It splits into words only the test files that hold the name of an added module, follows test helpers only when one of them holds it, and compares only the added files with their old form.",
+  "behaviour": "The prepush check refuses a push that adds a Python module with functions that no test module matches or imports, by the function the mutation plan of the gate refuses it with, and names the file and the rule. A module without functions, a changed old module, a moved module and a test helper pass, and the step is left out of a push that adds no Python file. It splits into words only the files under tests that hold the name of an added module, follows test helpers only when one of them holds it, and compares only the added files with their old form.",
   "seam": "scripts.ci_prepush.plan, scripts.ci_prepush.untested.main and scripts.ci_mutation.plan.estimate on a temporary git repository",
   "tests": [
     "tests/test_ci_prepush_untested.py::test_a_new_module_that_no_test_reaches_is_refused_by_name_and_rule",
@@ -13,6 +13,7 @@
     "tests/test_ci_prepush_untested.py::test_a_new_module_no_test_module_imports_is_refused",
     "tests/test_ci_prepush_untested.py::test_only_the_test_files_that_hold_the_name_are_split_into_words",
     "tests/test_ci_prepush_untested.py::test_only_the_added_module_is_compared_with_its_old_form",
+    "tests/test_ci_prepush_untested.py::test_the_tests_folder_is_read_once_and_not_at_all_for_added_tests_alone",
     "tests/test_ci_prepush_untested.py::test_the_prepush_check_and_the_mutation_plan_refuse_by_the_same_function",
     "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_without_an_added_python_file_or_without_the_check",
     "tests/test_ci_prepush_untested.py::test_the_step_is_left_out_once_its_hold_is_retired",

@@ -245,7 +245,6 @@ def moved_lines(root: Path, comparison: str) -> dict[str, set[int]]:
 
 
 def changes_since(root: Path, base: str, head: str, only: Collection[str] | None = None) -> dict[str, set[int]]:
-    """Map each Python file the gate mutates, or each of only among them, to the lines head changed since it left base."""
     comparison = f"{base}...{head}"
     names = (
         subprocess.check_output(
@@ -444,6 +443,25 @@ def reaching_tests(root: Path, source: Path, helpers: bool, texts: dict[Path, st
         added = importing({module_name(path.relative_to(root)) for path in added}) - reaching
         reaching |= added
     return [path.relative_to(root).as_posix() for path in texts if path in reaching and path.name.startswith("test_")]
+
+
+def any_reaching_tests(root: Path, source: Path, texts: dict[Path, str]) -> list[str]:
+    """Name some test modules among texts that reach source, or none when select_tests names none over all of texts.
+
+    Every rule of reaching_tests for a file that reaches source itself needs the last part of the module name in its
+    text, or its name. Only helpers among those files lead further, so without one the other texts are never split."""
+    word = module_name(source).rpartition(".")[2]
+    near = {
+        path: text
+        for path, text in texts.items()
+        if word in text or word in unicodedata.normalize("NFKC", text) or path.name == f"test_{source.stem}.py"
+    }
+    with held_tests(root, near):
+        tests = select_tests(root, source, helpers=False)
+    if tests or all(is_test_file(path.name) for path in near):
+        return tests
+    with held_tests(root, texts):
+        return select_tests(root, source)
 
 
 def test_file(entry: str) -> str:

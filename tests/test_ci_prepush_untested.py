@@ -161,11 +161,13 @@ def test_only_the_test_files_that_hold_the_name_are_split_into_words(
     checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, near: dict[str, str], code: int
 ) -> None:
     _commit(checked, {**LOST, **near, "tests/test_far.py": "import os\n"}, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
     split = set()
     mentions = scope.mentions
     monkeypatch.setattr(scope, "mentions", lambda text: split.add(text) or mentions(text))
 
-    assert _grade(checked, tmp_path / "grade", monkeypatch) == code
+    assert untested.main(command[3:]) == code
     assert split == set(near.values())
 
 
@@ -174,12 +176,32 @@ def test_only_the_added_module_is_compared_with_its_old_form(
     checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _commit(checked, {**LOST, "scripts/old.py": HOLDS.replace("1", "2")}, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
     compared = set()
     blob = scope.blob
     monkeypatch.setattr(scope, "blob", lambda root, rev, name: compared.add(name) or blob(root, rev, name))
 
-    assert _grade(checked, tmp_path / "grade", monkeypatch) == 1
+    assert untested.main(command[3:]) == 1
     assert compared == {"scripts/lost.py"}
+
+
+@pytest.mark.feature("prepush-untested-module")
+@pytest.mark.parametrize(
+    ("files", "reads"), [({"tests/test_new.py": HOLDS}, 0), ({**LOST, "scripts/more.py": HOLDS}, 1)]
+)
+def test_the_tests_folder_is_read_once_and_not_at_all_for_added_tests_alone(
+    checked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str], reads: int
+) -> None:
+    _commit(checked, files, "new")
+    command = dict(ci_prepush.plan(checked, "base", tmp_path / "grade"))[STEP]
+    monkeypatch.chdir(checked)
+    read = []
+    read_tests = scope.read_tests
+    monkeypatch.setattr(scope, "read_tests", lambda root: read.append(root) or read_tests(root))
+
+    assert untested.main(command[3:]) == reads
+    assert len(read) == reads
 
 
 @pytest.mark.feature("prepush-untested-module")
