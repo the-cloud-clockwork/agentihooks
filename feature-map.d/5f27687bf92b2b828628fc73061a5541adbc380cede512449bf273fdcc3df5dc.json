@@ -1,0 +1,32 @@
+{
+  "id": "stand-in-record",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-record",
+  "behaviour": "One record per swarm says which master seat acts as front door. With none open the front door acts, an empty seat counts as the front door and front_door.holds keeps its meaning of seat identity. Open, pass on, mark returning and close each compare the epoch and raise it in one step, so of two writers at one epoch one wins, and the epoch outlives a close, so a stale writer changes nothing. Open, pass on and close each add a line to a history of at most 100: from then on this seat on this hive acts. The candidate is the lowest numbered live master seat on another beating hive than home, which is the first hive of the master hive list or the last hive of the front door. agentihooks swarm SLUG acting prints the acting seat, its epoch and since when, and swarm status prints that line only while a record is open.",
+  "seam": "scripts.swarm_v2.stand_in, agentihooks swarm SLUG acting and swarm status",
+  "tests": [
+    "tests/swarm_v2/test_stand_in.py::test_with_no_record_the_front_door_acts_and_holds_keeps_its_meaning",
+    "tests/swarm_v2/test_stand_in.py::test_an_open_record_names_the_one_seat_that_acts",
+    "tests/swarm_v2/test_stand_in.py::test_of_two_opens_at_one_epoch_one_wins",
+    "tests/swarm_v2/test_stand_in.py::test_openers_at_the_same_moment_leave_one_winner_and_one_line",
+    "tests/swarm_v2/test_stand_in.py::test_every_write_is_one_request_so_no_other_writer_fits_inside",
+    "tests/swarm_v2/test_stand_in.py::test_a_stale_epoch_changes_nothing",
+    "tests/swarm_v2/test_stand_in.py::test_the_epoch_outlives_a_close_so_an_old_writer_never_wins",
+    "tests/swarm_v2/test_stand_in.py::test_only_an_open_record_is_passed_marked_or_closed",
+    "tests/swarm_v2/test_stand_in.py::test_the_stand_in_acts_until_the_close_while_the_duties_return",
+    "tests/swarm_v2/test_stand_in.py::test_the_history_says_who_acted_from_when_and_where",
+    "tests/swarm_v2/test_stand_in.py::test_the_history_keeps_its_newest_lines",
+    "tests/swarm_v2/test_stand_in.py::test_the_lowest_numbered_live_master_on_another_beating_hive_stands_in",
+    "tests/swarm_v2/test_stand_in.py::test_a_seat_on_the_silent_hive_or_on_none_that_beats_is_skipped",
+    "tests/swarm_v2/test_stand_in.py::test_a_seat_on_the_home_hive_is_skipped_while_that_hive_beats",
+    "tests/swarm_v2/test_stand_in.py::test_a_seat_with_no_working_master_is_skipped",
+    "tests/swarm_v2/test_stand_in.py::test_a_seat_whose_session_its_hive_no_longer_reports_is_skipped",
+    "tests/swarm_v2/test_stand_in.py::test_nobody_stands_in_for_a_front_door_that_works_on_another_hive",
+    "tests/swarm_v2/test_stand_in.py::test_nobody_stands_in_with_no_live_master_or_no_known_home",
+    "tests/swarm_v2/test_stand_in.py::test_home_is_the_first_listed_hive_else_the_last_hive_of_the_front_door",
+    "tests/swarm_v2/test_stand_in.py::test_an_open_record_keeps_its_home_when_the_list_changes",
+    "tests/swarm_v2/test_stand_in.py::test_the_command_prints_the_acting_seat_its_epoch_and_since_when",
+    "tests/swarm_v2/test_stand_in.py::test_swarm_status_shows_the_line_only_while_a_record_is_open",
+    "tests/swarm_v2/test_stand_in.py::test_the_record_leaves_with_its_swarm"
+  ]
+}

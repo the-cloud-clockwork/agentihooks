@@ -284,7 +284,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Master seat, launch and fallback
 
 - `scripts/swarm`: `affinity`, `lost_pane`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `seat_fence`, `take_master`, `tick_master`
-- `scripts/swarm_v2`: `front_door`, `revive_requests`
+- `scripts/swarm_v2`: `front_door`, `revive_requests`, `stand_in`
 - `scripts/tick/steps`: `master_loop`, `masters`
 
 ### Extra master seats and slave seats
