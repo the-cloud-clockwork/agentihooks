@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -15,7 +15,7 @@ from tests.swarm.test_run_wait_rate_limit import GRAPHQL_RESET, NOW, RESET, RUN,
 pytestmark = pytest.mark.unit
 
 
-def _together(monkeypatch: pytest.MonkeyPatch, target: str, writes: list[Callable[[], object]]) -> list[Any]:
+def _together(monkeypatch: pytest.MonkeyPatch, target: str, writes: Sequence[Callable[[], object]]) -> list[Any]:
     """The body each of the writes moved onto target, once every one of them had staged its own."""
     real, staged, moved = os.replace, Barrier(len(writes), timeout=10), []
 
