@@ -22,7 +22,7 @@ def refresh(environ: Mapping[str, str]) -> None:
             copy = master_claude_login.stored(bao, number)
             if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
                 offered[number] = account
-                if master_claude_login.refused(copy):
+                if master_claude_login.marked(copy):
                     refused[number] = (account, copy[master_claude_login.REFUSED])
     _snapshot = (monotonic(), offered)
     master_claude_login.tend_all(environ)
@@ -40,7 +40,7 @@ def _tell(refused: Mapping[int, tuple[str, str]]) -> None:
         return
     slugs = login_schedule.running()
     for number, (account, marked) in waiting.items():
-        if all([login_expiry.refused(slug, number, account, marked) for slug in slugs]):
+        if all([login_expiry.warn_refused(slug, number, account, marked) for slug in slugs]):
             _told.add(marked)
 
 

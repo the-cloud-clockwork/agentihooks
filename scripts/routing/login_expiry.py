@@ -20,7 +20,7 @@ WARNING = "expiry-warning.json"
 CHECK = "login-check.json"
 DATE = "%Y-%m-%d %H:%M UTC"
 PERSON = "This needs a person: run that command on a terminal of this computer."
-REFUSED = (
+REFUSAL = (
     "Master login slot {number} ({account}), login {marked}: the service refused its renewal key, so nothing renews "
     "it any more and it ends with its access. Sign it in again with agentihooks claude login --master --renew --slot "
     "{number}."
@@ -101,11 +101,11 @@ def _send(text: str, key: str, slug: str) -> bool:
     return _deliver(slug, item, f"inbox-escalation:login-warning:{host}:{key}", text, "warning")
 
 
-def refused(slug: str, number: int, account: str, marked: str) -> bool:
+def warn_refused(slug: str, number: int, account: str, marked: str) -> bool:
     """Leave one item at the front door seat of ``slug`` for the login ``marked`` of slot ``number`` whose renewal
     key the service refused. Its id is fixed by swarm, slot and login, so every machine and pass sends the same one."""
     item = "login-refused-" + hashlib.sha256(repr((slug, number, marked)).encode()).hexdigest()
-    text = REFUSED.format(number=number, account=account, marked=marked)
+    text = REFUSAL.format(number=number, account=account, marked=marked)
     return _deliver(slug, item, f"inbox-escalation:login-refused:{number}:{marked}", text, "refusal")
 
 
