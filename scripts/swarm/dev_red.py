@@ -24,6 +24,7 @@ GRADED_JQ = (
 JQ = f".workflow_runs[] | {{id, conclusion, {GRADED_JQ}, html_url}} | @json"
 REOPENED = "Dev Tests passed again after the red run that blocked this task, so the swarm reopened it."
 BESIDE = (
+    "mutation-start",
     "mutation-stats-seed",
     "mutation-plan",
     "mutation-stats",

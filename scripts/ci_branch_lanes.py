@@ -59,11 +59,6 @@ NAMED_GATE_CONCURRENCY = {
     "queue": "${{ github.event_name == 'workflow_dispatch' && (github.ref != 'refs/heads/dev' || inputs.head == '') "
     "&& 'max' || 'single' }}",
 }
-MUTATION_CONCURRENCY = {
-    "group": "${{ github.ref == 'refs/heads/dev' && 'mutation-dev' || " + LANE + " }}",
-    "queue": "${{ github.ref == 'refs/heads/dev' && 'single' || 'max' }}",
-    "cancel-in-progress": False,
-}
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
@@ -234,20 +229,13 @@ def gate_required_status_group(name: str, block: object, job: dict[str, Any], tr
     )
 
 
-def dispatched(workflow: object, name: str) -> bool:
-    """Whether the workflow holds the name and starts on a dispatch alone."""
-    found = events(mapping(workflow))
-    return mapping(workflow).get("name") == name and len(found) == 1 and set(mapping(found[0])) == {"workflow_dispatch"}
-
-
 def dispatched_proofs(workflow: object) -> bool:
-    return dispatched(workflow, "Proofs")
-
-
-def mutation_group(block: object, workflow: object) -> bool:
-    """Whether the block is the one slot of the Mutation run on dev, where the newest waiting commit goes next."""
-    held = mapping(workflow).get("concurrency")
-    return dispatched(workflow, "Mutation") and block == held == MUTATION_CONCURRENCY
+    found = events(mapping(workflow))
+    return (
+        mapping(workflow).get("name") == "Proofs"
+        and len(found) == 1
+        and set(mapping(found[0])) == {"workflow_dispatch"}
+    )
 
 
 def focused_proof_group(name: str, block: object, job: dict[str, Any], trusted: dict[Any, Any]) -> bool:
@@ -355,8 +343,7 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             or focused_proof_group(name, block, job, proofs)
         ):
             continue
-        known = cast(dict[Any, Any], workflow)  # pragma: no mutate
-        if dev_push_group(block, known) or mutation_group(block, known):
+        if dev_push_group(block, cast(dict[Any, Any], workflow)):  # pragma: no mutate
             continue
         if (
             trusted.get("name") == "Tests"

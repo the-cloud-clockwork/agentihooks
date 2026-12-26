@@ -638,10 +638,23 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     steps:
-      - uses: actions/checkout@v4
-        with:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: &low-speed
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with: &mutation-plan-checkout
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-plan-checkout
 
       - name: Name the graded commit as dev
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
@@ -827,6 +840,10 @@ jobs:
         run: |
           echo "::error::Chromium setup failed or exceeded its six minute timeout; mutation tests cannot run."
           exit 1
+
+      - name: Fetch the old file contents the test workspaces read
+        if: steps.collect.outputs.collected == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git fetch --no-tags --refetch --no-filter origin "$(git rev-parse HEAD)"
 
       - name: Collect every stats part as a parallel process
         id: stats
@@ -1030,11 +1047,21 @@ jobs:
       GIT_CONFIG_KEY_0: maintenance.auto
       GIT_CONFIG_VALUE_0: "false"
     steps:
-      - uses: actions/checkout@v4
-        if: needs.mutation-plan.outputs.forwarded != 'true'
-        with:
+      - name: Check out the head history, on a dev gate without old file contents
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: &mutation-stats-checkout
           fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
+          filter: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Check out the head history, on a dev gate without old file contents, attempt 2
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@v4
+        env: *low-speed
+        with: *mutation-stats-checkout
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -1044,6 +1071,12 @@ jobs:
       - name: Name the graded commit as dev
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
         run: git update-ref refs/remotes/origin/dev HEAD
+
+      # A test workspace borrows this checkout's objects and cannot fetch a missing one.
+      - name: Fetch the old list a test reads
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        env: *low-speed
+        run: git log -1 -m -p --format= -- tests/redis_double_allowed.txt > /dev/null
 
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -1258,9 +1291,7 @@ jobs:
         id: checkout
         continue-on-error: true
         uses: actions/checkout@v4
-        env: &low-speed
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
-          GIT_HTTP_LOW_SPEED_TIME: "60"
+        env: *low-speed
         with: &refine-checkout
           fetch-depth: 2147483647
           filter: blob:none
@@ -1526,7 +1557,7 @@ jobs:
     needs: [mutation-refine, mutation-probe]
     if: ${{ !cancelled() && needs.mutation-probe.result == 'success' }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       shards: ${{ steps.replan.outputs.shards }}
     steps:
@@ -1983,7 +2014,7 @@ jobs:
 
   gate-mutation:
     needs: [mutation-plan, gate-mutation-stats, mutation-refine, mutation-probe, mutation-replan, mutation-shard]
-    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.gate-mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
@@ -2143,10 +2174,11 @@ jobs:
           retention-days: 7
 
       - name: Fail when a shard did not finish
-        if: needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-shard.result != 'success'
+        if: ${{ !cancelled() && needs.mutation-plan.outputs.forwarded != 'true' && needs.mutation-shard.result != 'success' }}
         env:
+          STATS: ${{ needs.gate-mutation-stats.result }}
           REFINE: ${{ needs.mutation-refine.result }}
           RESULT: ${{ needs.mutation-shard.result }}
         run: |
-          echo "::error::Mutation refinement ended $REFINE and a mutation shard ended $RESULT; the merged report is incomplete."
+          echo "::error::Not graded: the mutation statistics ended $STATS, refinement $REFINE and the mutation shards $RESULT; the merged report is incomplete."
           exit 1
