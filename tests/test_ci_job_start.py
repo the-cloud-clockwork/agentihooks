@@ -13,6 +13,7 @@ _ROOT = Path(__file__).parent.parent
 _ORDER_EDGE_REASONS = {
     ("*", "admission"): "A full Tests dispatch runs only once admission sees gate plant intent.",
     ("*", "queue-order"): "Queue runners start after the previous group allocated its shards.",
+    ("select", "reuse"): "The protected grader pins the needs of the durations provenance job.",
     ("sonar", "unit"): "Sonar reads each leg's coverage artifact through coverage/arrivals.py.",
     ("sonar", "unit-selected"): "Sonar reads each leg's coverage artifact through coverage/arrivals.py.",
     ("sonar-after-unit", "unit"): "Beside the legs it held a runner they queued for (run 45890810721).",
