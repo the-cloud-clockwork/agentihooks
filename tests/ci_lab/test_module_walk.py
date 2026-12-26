@@ -333,3 +333,24 @@ def test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first(
     (tree / "scripts/part_07.py").write_text("value = 'more'\n")
     assert answers(tree, tmp_path) == answers(tree, None)
     assert 0 < (tmp_path / FACTS).stat().st_size <= size // 2
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+@pytest.mark.parametrize("fault", ["", "content", "package", "nothing kept"])
+def test_the_registered_check_fails_once_facts_are_used_for_another_file_or_never_kept(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_kept_facts
+    from scripts.swarm import fresh_proof
+
+    name = module_walk.KeptFacts._name
+    faults: dict[str, Callable[..., str]] = {
+        "content": lambda kept, fingerprint, package: str(package),
+        "package": lambda kept, fingerprint, package: name(kept, fingerprint, Path()),
+    }
+    if fault in faults:
+        monkeypatch.setattr(module_walk.KeptFacts, "_name", faults[fault])
+    if fault == "nothing kept":
+        monkeypatch.setattr(module_walk.KeptFacts, "save", lambda kept: None)
+    assert fresh_proof.CHECKS["lab-kept-facts"] is lab_kept_facts.changed_file_read_again
+    assert fresh_proof._observe("lab-kept-facts") is not bool(fault)
