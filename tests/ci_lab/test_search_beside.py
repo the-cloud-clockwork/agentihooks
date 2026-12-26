@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import reconciliation, scheduler
-from scripts.ci_lab.webhooks import HeadEvent
+from scripts.ci_lab.webhooks import CLOSED, HeadEvent
 from scripts.storage.errors import StoreSilent
 from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, SLUG, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler_reconciliation import MERGE, NOW, FakeReader, _pull
@@ -47,8 +47,8 @@ def settle(run: Run, reader: SlowReader) -> None:
     assert not wait([searching], WAIT_S).not_done
 
 
-def deliver(run: Run, head: str, sent_ms: int) -> None:
-    event = HeadEvent("pull_request", REPO, head, BASE, ACTOR, "synchronize", "feature", 7, sent_ms)
+def deliver(run: Run, head: str, sent_ms: int, action: str = "synchronize") -> None:
+    event = HeadEvent("pull_request", REPO, head, BASE, ACTOR, action, "feature", 7, sent_ms)
     run.lab.inbox.pending.append(scheduler.Head(event, "feature"))
 
 
@@ -112,6 +112,21 @@ def test_a_found_head_does_not_replace_a_newer_head_delivered_while_the_search_r
         f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
         f"left out {HEAD_A} on feature: a newer event of its lane came before it",
     ]
+
+
+@pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")
+def test_the_head_of_a_pull_request_closed_while_the_search_ran_is_left_out(lab: Callable[..., Run]) -> None:
+    reader = missed()
+    run = beside(lab, reader, quiet_ms=10_000)
+    run.tick(NOW)
+    deliver(run, HEAD_A, NOW, CLOSED)
+    run.tick(NOW + 1000)
+    settle(run, reader)
+    assert run.tick(NOW + 2000) == [
+        f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab",
+        f"left out {HEAD_A} on feature: a newer event of its lane came before it",
+    ]
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
 
 
 @pytest.mark.feature("lab-searches-missed-heads-beside-the-pass")

@@ -9,6 +9,7 @@
     "tests/ci_lab/test_search_beside.py::test_no_search_starts_while_one_runs_or_before_its_cadence",
     "tests/ci_lab/test_search_beside.py::test_a_head_delivered_and_graded_while_the_search_runs_is_graded_once",
     "tests/ci_lab/test_search_beside.py::test_a_found_head_does_not_replace_a_newer_head_delivered_while_the_search_ran",
+    "tests/ci_lab/test_search_beside.py::test_the_head_of_a_pull_request_closed_while_the_search_ran_is_left_out",
     "tests/ci_lab/test_search_beside.py::test_a_store_error_of_the_search_ends_the_next_pass_and_a_later_search_finds_the_head"
   ]
 }
