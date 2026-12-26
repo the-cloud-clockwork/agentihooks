@@ -3,6 +3,7 @@ duties by itself, and so does its slave. It needs no store while the hive keeps 
 
 import os
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -26,20 +27,6 @@ DUTIES = {
 }
 
 
-def _duty(words: Sequence[str]) -> bool:
-    """Whether the command does a duty of the front door: the status mail, a claimed round or a line to the operator."""
-    at = program_index(words)
-    if at is None or PurePosixPath(words[at]).name != "agentihooks" or len(words) < at + 2:
-        return False
-    rest = iter(words[at + 2 :])
-    for word in rest:
-        if not word.startswith("-"):
-            return word in DUTIES.get(words[at + 1], ())
-        if "=" not in word:
-            next(rest, "")
-    return False
-
-
 def environ(session_id: str) -> Mapping[str, str]:
     """This session's environment, with the seat of a master seated by hand, whose launch named no swarm."""
     from hooks.context import master_coding
@@ -58,15 +45,32 @@ def in_front(who: Who) -> bool:
     return bool(who.swarm) and (who.lane or lane_of(who.name)) in PAIR and who.task in ("", *PAIR)
 
 
+@dataclass(frozen=True)
 class FrontLease:
+    """duties names, for each agentihooks command, the actions only a front door that acts may run."""
+
+    mail_tool: str
+    duties: Mapping[str, frozenset[str]]
     name = NAME
     default_mode = "observe"
 
     def matches(self, call: Call) -> bool:
         if call.tool.startswith("mcp__"):
-            return call.tool.endswith(MAIL_TOOL)
+            return call.tool.endswith(self.mail_tool)
         named = call.tool == "Bash" and "agentihooks" in call.command
-        return named and any(map(_duty, simple_commands(call.command)))
+        return named and any(map(self._duty, simple_commands(call.command)))
+
+    def _duty(self, words: Sequence[str]) -> bool:
+        at = program_index(words)
+        if at is None or PurePosixPath(words[at]).name != "agentihooks" or len(words) < at + 2:
+            return False
+        rest = iter(words[at + 2 :])
+        for word in rest:
+            if not word.startswith("-"):
+                return word in self.duties.get(words[at + 1], ())
+            if "=" not in word:
+                next(rest, "")
+        return False
 
     def decide(self, call: Call, who: Who, state: Any) -> Decision:
         from scripts.swarm_v2 import stand_in
@@ -77,7 +81,7 @@ class FrontLease:
         return Decision() if here.may else Decision.deny(f"{here.why}. This call is a duty of the front door.")
 
 
-GATE = FrontLease()
+GATE = FrontLease(MAIL_TOOL, DUTIES)
 
 
 def line(session_id: str) -> str:

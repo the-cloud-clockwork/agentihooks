@@ -193,7 +193,7 @@ from scripts.swarm_ledger import (
     task_branches,
     workflow_task,
 )
-from scripts.swarm_v2 import front_door, lease_file, master_scale, masters, slave_seats, stand_in
+from scripts.swarm_v2 import front_door, master_scale, masters, slave_seats, stand_in
 from scripts.swarm_v2.runtime.routed import routed
 from scripts.tick import engine, hook_reads, pool
 from scripts.tick import registry as step_registry
@@ -1425,12 +1425,11 @@ def _manual_count_step(counts):
 
 
 def _whole_setting(key: str, value: int) -> int:
-    """The number of a setting; a compact limit under the least one would block every running session of the swarm, and
-    a grace under the least one would end the front door's lease between two beats of its hive."""
+    """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
     if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
         raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
-    if key == "master-move-grace" and value < lease_file.LEAST_GRACE_S:
-        raise SwarmError(f"master-move-grace counts seconds: at least {lease_file.LEAST_GRACE_S}, not {value}")
+    if key == "master-move-grace":
+        stand_in.require_grace(value)
     return value
 
 

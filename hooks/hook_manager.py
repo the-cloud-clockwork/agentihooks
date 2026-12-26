@@ -1275,16 +1275,11 @@ def _operator_mode(payload: dict, typed: bool) -> None:
 
 
 def _front_lease(payload: dict[str, Any], typed: bool) -> None:
-    if not typed or sys.platform == "win32":
-        return
-    try:
-        from hooks.common import inject_context
-        from hooks.context.swarm_gates import lease_line
+    from hooks.common import inject_context
+    from hooks.context.swarm_gates import lease_line
 
-        if line := lease_line(payload.get("session_id", "")):
-            inject_context(line, also_log=False, skip_compression=True, kind="alert")
-    except Exception as e:
-        log("front door lease line failed", {"error": str(e)})
+    if typed and (line := lease_line(payload.get("session_id", ""))):
+        inject_context(line, also_log=False, skip_compression=True, kind="alert")
 
 
 def _master_coding(payload: dict, typed: bool) -> None:

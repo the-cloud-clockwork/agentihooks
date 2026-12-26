@@ -45,7 +45,13 @@ def lease_line(session_id: str) -> str:
     """What the operator's text to a front door that may not act now is told with, empty for every other session."""
     from scripts.gates import front_lease
 
-    return front_lease.line(session_id)
+    if sys.platform == "win32":
+        return ""
+    try:
+        return front_lease.line(session_id)
+    except (StoreError, OSError, RuntimeError, ValueError) as e:
+        log("front door lease line failed", {"error": str(e)})
+        return ""
 
 
 GATES = (
