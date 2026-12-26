@@ -1,0 +1,21 @@
+{
+  "id": "landing-asks-new-type-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-landing-asks-new-type-proof",
+  "behaviour": "swarm land refuses the push when the Python dev gained since the branch was last proven touches the landed Python and GitHub holds no green type proof of the rebased tree. It touches it as the same file, as a module a landed file imports or as a file that imports a landed module. The refusal names each file and what it touches, and the two commands that push the rebased head to a branch of its own and prove it; a proof of that tree that still runs or failed is linked instead. Landing again without a proof is refused again. One green proof is enough while dev gains nothing that touches the landing. Only text or unrelated Python coming in, a landing without Python, a repository without the proofs workflow and a GitHub that does not answer hold nothing. The fresh session check landing-asks-new-type-proof runs this over throwaway repositories.",
+  "seam": "scripts.swarm.landing.onto_dev on a temporary repository whose remote moves, with the answer of GitHub replaced, and the fresh session check landing-asks-new-type-proof",
+  "tests": [
+    "tests/swarm/test_landing_new_proof.py::test_a_landing_that_calls_a_function_dev_removed_is_refused_with_the_command_of_a_new_proof",
+    "tests/swarm/test_landing_new_proof.py::test_one_green_proof_of_the_rebased_head_lands_while_dev_gains_nothing_that_touches_it",
+    "tests/swarm/test_landing_new_proof.py::test_a_proven_head_is_refused_again_once_dev_gains_more_that_touches_it",
+    "tests/swarm/test_landing_new_proof.py::test_no_second_proof_is_asked_for_a_tree_whose_proof_still_runs_or_failed",
+    "tests/swarm/test_landing_new_proof.py::test_the_refusal_names_the_file_that_came_in_and_what_it_touches",
+    "tests/swarm/test_landing_new_proof.py::test_a_landing_whose_code_nothing_touched_lands_at_once",
+    "tests/swarm/test_landing_new_proof.py::test_a_landing_github_cannot_be_asked_about_lands",
+    "tests/swarm/test_landing_new_proof.py::test_a_dev_that_moves_during_the_landing_is_judged_on_the_next_attempt",
+    "tests/swarm/test_landing_new_proof.py::test_a_rebase_finished_by_hand_after_a_conflict_is_judged_too",
+    "tests/swarm/test_landing_new_proof.py::test_a_landed_worktree_starts_its_next_landing_anew",
+    "tests/swarm/test_landing_new_proof.py::test_the_registered_check_sees_the_refusal_and_the_landings_that_go",
+    "tests/swarm/test_landing_new_proof.py::test_the_registered_check_fails_on_a_landing_that_never_refuses_or_always_does"
+  ]
+}
