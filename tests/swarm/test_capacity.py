@@ -1024,7 +1024,8 @@ def test_worker_capacity_leaves_a_claude_seat_for_the_master(tmp_path, monkeypat
     with pytest.raises(SpawnError) as error:
         runtime.spawn(config, lane, "extra", {"id": "extra", "title": "Worker"})
     assert str(error.value) == "no claude account has placeable quota seats: claude warned is at its week quota warning"
-    placed = runtime.spawn(config, "master", "master@a1b2c3-0001", {"id": "master", "title": "Master"})
+    task = {"id": "master", "title": "Master", "seat": "master-2@sw"}
+    placed = runtime.spawn(config, "master", "master@a1b2c3-0001", task)
     assert placed.harness == "claude"
     assert placed.account == "open"
     assert seen == [("t0", "claude", "open"), ("t1", "claude", "open"), ("master", "claude", "open")]

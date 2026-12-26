@@ -12,7 +12,8 @@ let snapshot = null;
 let cut = false;
 let gone = false;
 const latest = { swarm: null };
-const SWARM_PARTS = ["config", "tasks", "agents", "quota", "doctor", "findings", "handoffs", "recovery",
+export const TABLE_PARTS = 4;
+export const SWARM_PARTS = ["config", "tasks", "agents", "quota", "doctor", "findings", "handoffs", "recovery",
   "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
   "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
 
@@ -78,8 +79,8 @@ async function swarmPart(name) {
   return rows;
 }
 
-export function loadSwarm() {
-  return Promise.allSettled(SWARM_PARTS.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
+export function loadSwarm(names) {
+  return Promise.allSettled(names.map((name) => resourceRead(`swarm/${name}`, () => swarmPart(name),
     (data) => { if (data !== undefined) latest.swarm = { config: {}, tasks: {}, ...latest.swarm, [name]: data }; },
     drawParts)));
 }

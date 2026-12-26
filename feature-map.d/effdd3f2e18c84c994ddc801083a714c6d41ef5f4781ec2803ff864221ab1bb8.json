@@ -1,0 +1,20 @@
+{
+  "id": "lab-type-check-leases-ahead",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-type-check-first",
+  "behaviour": "In the pull request class of the CI lab's queue the type check of a branch leases before the units earlier branches still wait for, Semgrep units among them. It passes the units enqueued in the last queue.LEAD places and none older, so no waiting unit is passed without end. Type checks keep their own order, the units of one branch keep theirs, and a reap, a retry or a move from another class keeps the lead. Every unit of a release gate head leases before every branch unit of the class, a reaped one included, also when a branch already waits for the same unit. A type check of any other class keeps its place.",
+  "seam": "scripts.ci_lab.queue.Queue.enqueue observed on Queue.pending and on a lease of scripts.ci_lab.leases.Leases, over the store double and NATS records, and scripts.ci_lab.scheduler.Scheduler.tick admitting a branch and a gate head, and scripts.feature_checks.lab_type_check_order.kept, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/ci_lab/test_type_check_order.py::test_a_branch_type_check_leases_before_the_semgrep_units_earlier_branches_wait_for",
+    "tests/ci_lab/test_type_check_order.py::test_a_worker_whose_memory_holds_one_heavy_unit_takes_the_type_check_first",
+    "tests/ci_lab/test_type_check_order.py::test_a_unit_that_waited_the_whole_lead_is_passed_by_no_later_type_check",
+    "tests/ci_lab/test_type_check_order.py::test_a_type_check_of_another_class_keeps_its_place",
+    "tests/ci_lab/test_type_check_order.py::test_a_reaped_type_check_leases_next_and_a_retried_one_keeps_its_lead",
+    "tests/ci_lab/test_type_check_order.py::test_a_dev_push_type_check_a_branch_asks_for_takes_the_lead",
+    "tests/ci_lab/test_type_check_order.py::test_the_units_of_a_release_gate_lease_before_every_branch_type_check",
+    "tests/ci_lab/test_type_check_order.py::test_a_reaped_branch_unit_leases_after_the_units_of_a_release_gate",
+    "tests/ci_lab/test_type_check_order.py::test_a_unit_a_branch_waits_for_moves_ahead_when_a_release_gate_asks_for_it",
+    "tests/ci_lab/test_type_check_order.py::test_the_scheduler_puts_a_gate_head_before_a_waiting_branch",
+    "tests/ci_lab/test_type_check_order_check.py::test_the_registered_check_fails_once_the_lease_order_of_the_queue_is_lost"
+  ]
+}

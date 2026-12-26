@@ -25,7 +25,6 @@ def hive(monkeypatch):
 
     monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
     monkeypatch.setattr(native_login, "check", lambda *_: {"loggedIn": True, "authMethod": "claude.ai"})
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
 
 
 @pytest.mark.feature("master-hold-counts-from-its-answer")
@@ -51,7 +50,7 @@ def _config(tmp_path, lane, harness):
     )
 
 
-def _spawn(tmp_path, lane, harness, kind, login=True, seat=None, reported=""):
+def _spawn(tmp_path, lane, harness, kind, seat=None, reported=""):
     seen = []
 
     def run(argv, **kwargs):
@@ -61,9 +60,7 @@ def _spawn(tmp_path, lane, harness, kind, login=True, seat=None, reported=""):
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: (harness, "requested"))
     task = {"id": lane, "title": "proof", "route_kind": kind} | ({"seat": seat} if seat is not None else {})
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", login)
-        placed = runtime.spawn(_config(tmp_path, lane, harness), lane, "agent", task)
+    placed = runtime.spawn(_config(tmp_path, lane, harness), lane, "agent", task)
     return _passed(seen[0]), placed
 
 
@@ -87,13 +84,6 @@ def test_a_front_door_order_on_an_explicit_route_takes_the_login_and_remote_cont
     assert (placed.route_kind, placed.remote_control) == ("interactive", ON)
 
 
-@pytest.mark.parametrize("kind", ["interactive", "subscription"])
-def test_a_front_door_master_forces_the_login_even_when_the_setting_is_off(tmp_path, kind):
-    passed, placed = _spawn(tmp_path, "master", "claude", kind, login=False)
-    assert passed[:6] == ["--route", "claude-ai", *RC]
-    assert (placed.route_kind, placed.remote_control) == ("interactive", ON)
-
-
 @pytest.mark.parametrize(("lane", "harness"), [("master", "codex"), ("eng", "claude"), ("ci", "claude")])
 def test_codex_masters_and_workers_never_take_the_master_login(tmp_path, lane, harness):
     passed, placed = _spawn(tmp_path, lane, harness, "interactive")
@@ -101,17 +91,11 @@ def test_codex_masters_and_workers_never_take_the_master_login(tmp_path, lane, h
     assert placed.remote_control == {}
 
 
-def test_the_setting_off_keeps_the_login_off(monkeypatch):
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", False)
-    assert master_claude_login.enabled("proof", "master@proof", "master", "claude") is False
-    assert master_claude_login.route(False) == []
-
-
 @pytest.mark.parametrize(("lane", "harness"), [("master", "claude"), ("eng", "claude"), ("master", "codex")])
-def test_the_login_off_never_reaches_the_master_login_home(tmp_path, monkeypatch, lane, harness):
+def test_a_spawn_off_the_front_door_never_reaches_the_master_login_home(tmp_path, monkeypatch, lane, harness):
     for name in ("build", "claim", "prepare", "publish", "restore"):
         monkeypatch.setattr(master_claude_login, name, lambda *_: pytest.fail("master login touched"))
-    passed, _ = _spawn(tmp_path, lane, harness, "subscription", login=False, seat="master-2@proof")
+    passed, _ = _spawn(tmp_path, lane, harness, "subscription", seat="master-2@proof")
     assert not {"--settings", "master-login", "--remote-control"} & set(passed)
 
 
@@ -186,30 +170,24 @@ def test_swarm_status_prints_phone_access_for_each_master():
     )
 
 
-def _resumed(tmp_path, lane, harness, kind, login=True, seat=""):
+def _resumed(tmp_path, lane, harness, kind, seat=""):
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee", harness)
     config.slug = "proof"
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", login)
-        placed = runtime.resume(
-            config,
-            replace(
-                agent,
-                lane=lane,
-                task=lane,
-                profile="master" if lane == "master" else agent.profile,
-                route_kind=kind,
-                seat=seat,
-            ),
-            "resume",
-        )
+    resumed = replace(
+        agent,
+        lane=lane,
+        task=lane,
+        profile="master" if lane == "master" else agent.profile,
+        route_kind=kind,
+        seat=seat,
+    )
+    placed = runtime.resume(config, resumed, "resume")
     return _passed(seen["runs"][0]), placed
 
 
-@pytest.mark.parametrize("login", [True, False])
 @pytest.mark.parametrize("kind", ["interactive", "subscription"])
-def test_a_backend_master_spawns_without_the_master_login_or_remote_control(tmp_path, kind, login):
-    passed, placed = _spawn(tmp_path, "master", "claude", kind, login=login, seat="master-2@proof")
+def test_a_backend_master_spawns_without_the_master_login_or_remote_control(tmp_path, kind):
+    passed, placed = _spawn(tmp_path, "master", "claude", kind, seat="master-2@proof")
     assert not {"master-login", "--settings", "--remote-control"} & set(passed)
     assert _rc(passed) == [] and placed.remote_control == {}
     assert placed.route_kind == kind
@@ -228,9 +206,8 @@ def test_a_backend_master_never_reaches_the_master_login_home(tmp_path, monkeypa
     assert passed[:2] == ["--route", "interactive"]
 
 
-@pytest.mark.parametrize("login", [True, False])
-def test_a_backend_master_resumes_without_the_master_login_or_remote_control(tmp_path, login):
-    passed, placed = _resumed(tmp_path, "master", "claude", "interactive", login, seat="master-2@proof")
+def test_a_backend_master_resumes_without_the_master_login_or_remote_control(tmp_path):
+    passed, placed = _resumed(tmp_path, "master", "claude", "interactive", seat="master-2@proof")
     assert passed[:2] == ["--route", "interactive"]
     assert not {"master-login", "--remote-control"} & set(passed)
     assert (placed.route_kind, placed.remote_control) == ("interactive", {})
@@ -250,15 +227,15 @@ def test_a_master_with_the_login_on_resumes_on_its_own_route_with_remote_control
 
 
 @pytest.mark.parametrize(
-    ("lane", "harness", "login", "decided"),
+    ("lane", "harness", "decided"),
     [
-        ("master", "claude", False, ON),
-        ("master", "codex", True, {}),
-        ("eng", "claude", True, {}),
+        ("master", "claude", ON),
+        ("master", "codex", {}),
+        ("eng", "claude", {}),
     ],
 )
-def test_other_resumes_keep_their_route_and_carry_no_remote_control(tmp_path, lane, harness, login, decided):
-    passed, placed = _resumed(tmp_path, lane, harness, "interactive", login)
+def test_other_resumes_keep_their_route_and_carry_no_remote_control(tmp_path, lane, harness, decided):
+    passed, placed = _resumed(tmp_path, lane, harness, "interactive")
     route = "claude-ai" if lane == "master" and harness == "claude" else "interactive"
     assert passed[:2] == ["--route", route]
     assert _rc(passed) == (RC if decided == ON else [])

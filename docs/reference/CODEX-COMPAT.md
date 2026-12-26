@@ -207,7 +207,7 @@ added JSON quoted keys.
 | row | Bundle kind | Codex behaviour |
 |---|---|---|
 | 14 | `skills` | global: symlinked into `~/.agents/skills` (open agent-skills standard dir, not under `.codex`). Repo scope is `<repo>/.agents/skills`, which the project bridge points at `.claude/skills` |
-| 15 | `commands` | global: not installed; codex-cli 0.160.0 no longer reads `~/.codex/prompts` (live probe: `Unrecognized command '/prompts:<name>'`), and prompts an earlier install wrote are removed. Profile homes: hardlinked as skills (below) |
+| 15 | `commands` | global: not installed; codex-cli 0.160.0 no longer reads `~/.codex/prompts` (live probe: `Unrecognized command '/prompts:<name>'`), and prompts an earlier install wrote are removed. Profile homes: hardlinked as skills, copied across disks (below) |
 | 16 | `agents` | global: written as Codex custom agents `~/.codex/agents/<name>.toml` (`name`, `description`, body as `developer_instructions`), tracked by `~/.codex/agents/.agentihooks-manifest.json`; an operator's own file of the same name wins. A rendered profile home writes them under `agents/` the same way |
 | 17 | `rules` (global) | no auto-loaded rules dir; compiled into `AGENTS.md` |
 | 17a | hand-placed `~/.claude` entries | Claude Code loads every file in `~/.claude/rules`, `skills`, `commands` and `agents`, including ones no layer ships. Entries not in the managed-link ledger, under names no layer ships, reach codex too: rules compiled into `AGENTS.md` labelled `local`, skills symlinked into `~/.agents/skills`, commands copied as skills (manifest `.agentihooks-codex-local-commands.json`), agents written as custom agents |
@@ -253,7 +253,7 @@ operator home:
 | `AGENTS.md` | `../claude/CLAUDE.md` (persona and rules) |
 | `skills/<name>` | `../claude/skills/<name>` |
 | `skills/<replacement>` | the Codex replacement of a Claude plugin the chain enables: the installed plugin's own skills, a skill fetched into `~/.agentihooks/codex-skills/`, or a chain layer's `.codex/skills/<name>`. A Claude skill of the same name wins over a plugin or fetched skill; a chain layer skill wins over both |
-| `skills/<command>/SKILL.md` | hardlink to each Claude command with frontmatter, invoked as `$<command>`; a skill of the same name wins |
+| `skills/<command>/SKILL.md` | hardlink to each Claude command with frontmatter, or a copy where the two lie on different disks, invoked as `$<command>`; a skill of the same name wins |
 | `agents/<name>.toml` | generated: each `../claude/agents/<name>.md` with a description, as a Codex custom agent (`name`, `description`, and its body as `developer_instructions`); an agent with no string description, or a link whose source is gone, is left out. The Claude model and tool list stay out: a custom agent file cannot narrow the session's sandbox, so a read only agent such as the scouter stays read only by its instructions alone |
 | `auth.json`, `sessions`, `history.jsonl`, `session_index.jsonl`, `hooks.json` | the operator `~/.codex` |
 | `config.toml` | generated: the profile's native settings, `sqlite_home` = operator home, the operator's hook trust rekeyed to this home's `hooks.json`, the operator's `[mcp_servers]` limited to the profile's servers, and `~/.agents/skills` switched off |
@@ -265,7 +265,9 @@ moved group loses its trust and Codex stops at the hooks review screen before it
 first turn. `init` writes the agentihooks group first in every event; tools that
 append their own group, such as herdr, keep the positions the operator trusted.
 A command reaches Codex as a hardlinked `SKILL.md`: codex-cli 0.160.0 skips a
-symlinked `SKILL.md` and refuses one without `---` frontmatter (live probe). The old `~/.codex/NAME.config.toml` files
+symlinked `SKILL.md` and refuses one without `---` frontmatter (live probe). Where the
+home lies on another disk than the command file, as on a hive, the render writes a copy
+and writes it again once the command changed; every other link error stops it. The old `~/.codex/NAME.config.toml` files
 are removed when their profile renders.
 
 `config.toml` is written through a **tomlkit round-trip** so operator hand-edits
@@ -319,10 +321,22 @@ into the **common** git dir so a linked worktree writes where git reads.
 ~2,500 tokens to disk and hands the model a preview plus recovery metadata —
 which silently truncated every agentihooks injection larger than that.
 
-**Persona ceiling.** Codex caps the combined instruction doc at
-`project_doc_max_bytes` (default 32 KiB). 0.147.0 loaded a 415 KB global
-`AGENTS.md` in full, but the adapter raises the ceiling defensively anyway — a
-silently truncated persona is the worst failure mode the file can have.
+**Project file ceiling.** `project_doc_max_bytes` (default 32 KiB) bounds the
+instruction files of the repository, added together, and cuts what is over it.
+The global `AGENTS.md` does not count toward it and always loads whole. An
+install into `~/.codex` writes at least 65536 whatever the size of the persona;
+that value keeps repository instructions of up to 64 KiB whole, so a short
+persona is no reason to remove it. A limit you set there yourself stays, through
+installs and an uninstall: `~/.codex/.agentihooks-managed.json` holds the number
+an install wrote, or `null` for yours, and only a line that still holds the
+recorded number is raised or removed. Delete your line to get the install's
+limit back. A line an older install left without a record counts as the
+install's when it equals what that install computed from `AGENTS.md`. A rendered
+profile home that keeps doctrine on demand gets the raise only when its
+`AGENTS.md` is over 32 KiB; without it, repository instructions over 32 KiB are
+cut there. `agentihooks doctor --target codex` adds up the files Codex reads
+from the repository root to the folder it runs in and reports them when they are
+over the limit.
 
 ## §6 Transcript format
 
@@ -374,8 +388,6 @@ startup, so it never fails with AuthRequired. The operator signs in with
 
 ## §8 Known gaps
 
-- **Uninstall.** `uninstall_global()` removes Claude artifacts only; nothing
-  tears down `~/.codex`. Tracked in the defer log.
 - **Hook trust** cannot be verified from outside codex — `doctor()` says so
   rather than implying a green check covers it.
 - **Agents** carry no model or tool list: a custom agent file cannot narrow the session's sandbox (§3 row 16).
@@ -412,7 +424,7 @@ uv run python -m pytest tests/test_codex_target.py tests/test_codex_e2e.py tests
 | PreToolUse deny-only, no context channel | codex-cli 0.147.0; encoded in `hooks/targets/capabilities.py` |
 | SSE unsupported | codex-cli 0.147.0; `register_mcp` skip branch |
 | Header `${VAR}` sent literally | observed gateway 401 on the raw placeholder |
-| `project_doc_max_bytes` behaviour | 0.147.0 loaded a 415 KB `AGENTS.md` in full |
+| `project_doc_max_bytes` bounds repository files only | codex-cli 0.162.0, 2026-12-25: `codex debug prompt-input` in a scratch `CODEX_HOME`. With no limit set, a 60,000 byte global `AGENTS.md` loaded whole while a 34,848 byte repository file stopped at 32,768, and two 20,000 byte files, repository root and subfolder, loaded 32,767 together; at 65536 all were whole. Same in the source of rust-v0.180.0: `core/src/agents_md.rs` spends the limit on project files, `codex-home/src/instructions/mod.rs` reads the global file with none. 0.147.0 loaded a 415 KB global `AGENTS.md` in full |
 | Rollout path and record types | `codex_rollout_path()` + `tests/fixtures/codex_rollout_sample.jsonl` |
 | Hook-boundary tool names and arg shapes | codex-cli 0.154.0, 2026-09-11: an isolated `CODEX_HOME` whose `hooks.json` captured raw stdin over one `codex exec` turn — `Bash` + `{"command": "<string>"}` for the shell tool, `apply_patch` + the patch body in `command` |
 | `additionalContextLimit` default of ~2,500 tokens | codex's published `config-schema.json`, `$defs.HookHandlerConfig` |

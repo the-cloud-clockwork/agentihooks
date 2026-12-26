@@ -53,6 +53,15 @@ class Tasks(Protocol):
 
 
 @dataclass(frozen=True)
+class SlotsLeft:
+    """How many more agents the hive's max agents leaves: for a task only the root hive takes, and for any other."""
+
+    root_only: int
+    other: int
+    detail: str
+
+
+@dataclass(frozen=True)
 class SpokeConfig:
     swarm: Any
     lane: str
@@ -64,6 +73,7 @@ class SpokeConfig:
     committed: "Committed | None" = None
     swarm_room: Callable[[str], tuple[int, int]] | None = None
     alone: Callable[[], bool] = lambda: True
+    slots_left: Callable[[dict[str, Any] | None], SlotsLeft | None] | None = None
 
 
 def claim_key(event: Envelope) -> str:
@@ -99,9 +109,11 @@ def _pod_shown(measured: dict[str, Any] | None) -> str:
 class Committed:
     """What the spokes of one hive have committed that their readings may not show yet: the offers each spoke the hive
     polls holds between its take and its launch, the clock times of the launches the hive started, and the pod CPU
-    samples every spoke's readings left, which give the pod load over the trailing minute."""
+    samples every spoke's readings left, which give the pod load over the trailing minute; ``count`` is the count of
+    the hive's agents the lanes of a pass share."""
 
     def __init__(self) -> None:
+        self.count: Any = None
         self.spokes: list[Spoke] = []
         self.launches: list[int] = []
         self.samples: list[tuple[int, int]] = []
@@ -162,6 +174,7 @@ class Spoke:
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
         self._others: dict[str, int] = {}
+        self._root_only = False
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
@@ -185,7 +198,8 @@ class Spoke:
         """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches still starting
         and before a take also the offers the hive's other spokes hold, with the pod load judged over the hive's
         trailing minute; that spoke's reading right before a spawn is logged. A swarm at its max agents leaves no room,
-        counted without ``launching``, the agent admission already recorded."""
+        counted without ``launching``, the agent admission already recorded, and before a take so does the hive at its
+        own max agents."""
         measured: dict[str, Any] | None = self.measure()
         pending = 0
         if self.committed:
@@ -194,6 +208,8 @@ class Spoke:
         self.checked = self.clock()
         running, ceiling = self.config.swarm_room(launching) if self.config.swarm_room else (0, 0)
         found = admission.room(measured, pending=pending, swarm_running=running, swarm_max_agents=ceiling)
+        if take and found.room:
+            found = self._capped(found, measured)
         if self.committed and not take:
             swarm, lane = self.config.swarm.slug, self.config.lane
             print(
@@ -202,6 +218,15 @@ class Spoke:
                 file=sys.stderr,
             )
         return found
+
+    def _capped(self, found: admission.Room, measured: dict[str, Any] | None) -> admission.Room:
+        """The room within the slots the hive's max agents leaves; when the hub keeps the last of them on the root hive,
+        the next take fits only the tasks no other hive may run."""
+        left = self.config.slots_left(measured) if self.config.slots_left else None
+        self._root_only = left is not None and left.other < 1
+        if left is None or left.root_only >= found.room:
+            return found
+        return admission.Room(left.root_only, admission.MAX_AGENTS, left.detail)
 
     def poll(self, timeout_ms: int = 0) -> str:
         try:
@@ -419,6 +444,8 @@ class Spoke:
         queue.release(delivery, readiness.UNFIT_NAK_MS)
 
     def _fits(self, event: Envelope) -> bool:
+        if self._root_only and not readiness.root_only(event.data):
+            return False
         return self._others.get(event.id, 0) <= self.clock() and self.config.fit(event)
 
     def _ended(self, delivery: Delivery) -> str:

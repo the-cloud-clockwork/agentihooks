@@ -15,12 +15,8 @@ def _workflow():
     return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
 
 
-def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
+def test_sonar_remains_required_by_the_gate() -> None:
     workflow = _workflow()
-    event = workflow[True]["pull_request"]
-    assert set(event["branches"]) in ({"dev", "main"}, {"dev"})
-    assert "paths" not in event
-    assert "paths-ignore" not in event
     jobs = workflow["jobs"]
     assert "sonar" in jobs["gate-required"]["needs"]
     sonar = jobs["sonar"]
@@ -194,7 +190,7 @@ def test_required_gate_checks_preparation_when_it_runs(preparation: str) -> None
     needs["select"]["outputs"] = {"scope": "selected"}
     needs["sonar-prepare"] = {"result": preparation}
     outcome = subprocess.run(
-        ["bash", "-euo", "pipefail", "-c", gate["steps"][0]["run"]],
+        ["bash", "-euo", "pipefail", "-c", gate["steps"][-1]["run"]],
         env={**os.environ, "NEEDS": json.dumps(needs), "EVENT": "pull_request", "MUTATION": "false"},
         capture_output=True,
         text=True,
@@ -205,7 +201,7 @@ def test_required_gate_checks_preparation_when_it_runs(preparation: str) -> None
 
 @pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
 def test_required_gate_keeps_the_off_pr_preparation_skip() -> None:
-    script = _workflow()["jobs"]["gate-required"]["steps"][0]["run"]
+    script = _workflow()["jobs"]["gate-required"]["steps"][-1]["run"]
     needs = {
         "unit": {"result": "success"},
         "lint": {"result": "success"},
@@ -244,7 +240,7 @@ def test_sonar_scans_with_the_pinned_scanner_version():
 
 @pytest.mark.parametrize("sonar", ["success", "failure", "skipped", "cancelled", "pending"])
 def test_required_gate_rejects_unsuccessful_sonar(sonar):
-    step = _workflow()["jobs"]["gate-required"]["steps"][0]
+    step = _workflow()["jobs"]["gate-required"]["steps"][-1]
     needs = {"unit": {"result": "success"}, "lint": {"result": "success"}, "sonar": {"result": sonar}}
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
@@ -265,7 +261,7 @@ def test_required_gate_names_selection_failure_before_downstream_coverage(select
     needs["select"] = {"result": selection, "outputs": {"scope": scope}}
     needs["sonar"] = {"result": "failure"}
     result = subprocess.run(
-        ["bash", "-e", "-c", jobs["gate-required"]["steps"][0]["run"]],
+        ["bash", "-e", "-c", jobs["gate-required"]["steps"][-1]["run"]],
         env=dict(os.environ, NEEDS=json.dumps(needs), EVENT="pull_request", MUTATION="false"),
         capture_output=True,
         text=True,

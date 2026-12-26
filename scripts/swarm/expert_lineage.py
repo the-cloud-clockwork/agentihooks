@@ -132,9 +132,19 @@ def waiting(store: Any, slug: str, agents: Iterable[Any]) -> list[Lineage]:
 def room_held(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
     """Whether the hive still keeps room for the next expert of the lineage. The first call starts the hold, which
     ends after HOLD_MS; OPEN_MS later the hive may hold again. Each expert of the lineage has its own hold."""
-    key = store.key(slug, ROOM_HOLDS, name, str(launches(store, slug, name)), hive)
+    key = _hold_key(store, slug, name, hive)
     store.redis.set(key, now, nx=True, px=HOLD_MS + OPEN_MS)
     return now - int(store.redis.get(key) or now) < HOLD_MS
+
+
+def hold_runs(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
+    """Whether a hold ``room_held`` started on the hive for the next expert of the lineage still runs; starts none."""
+    started = store.redis.get(_hold_key(store, slug, name, hive))
+    return started is not None and now - int(started) < HOLD_MS
+
+
+def _hold_key(store: Any, slug: str, name: str, hive: str) -> str:
+    return store.key(slug, ROOM_HOLDS, name, str(launches(store, slug, name)), hive)
 
 
 def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:

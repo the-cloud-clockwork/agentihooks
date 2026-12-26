@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events import state
-from scripts.hive import auth, both_stores
+from scripts.hive import auth, both_stores, own_bus
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -69,7 +69,7 @@ def _grant(redis: "StoreClient", credential: str, signer: "Signer | None") -> di
 
 def _granted(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:
     if signer is None:
-        return {**auth.refresh(redis, credential)}
+        return {**auth.refresh(redis, credential), **own_bus.answer(os.environ)}
     from scripts.hive import bus_revocations, nats_grant
 
     if member := auth.member_of(redis, credential):

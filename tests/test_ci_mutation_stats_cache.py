@@ -1220,6 +1220,46 @@ def test_each_stored_file_keeps_only_its_own_tests_from_every_bucket(tmp_path, c
     assert {a: 1} in stored and {b: 2} in stored
 
 
+@pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
+def test_each_batch_is_stored_before_the_next_one_is_collected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.ci_mutation import stats_cache
+
+    root = tmp_path / "repo"
+    files = [f"tests/test_{name}.py" for name in "abcde"]
+    _repository(root, {path: "def test_sample():\n    pass\n" for path in files})
+    calls: list[list[str]] = []
+
+    def collect(chosen: list[str]) -> list[dict[str, Any]]:
+        calls.append(chosen)
+        ids = [f"{path}::test_sample" for path in chosen]
+        failed = int(broken and files[4] in chosen)
+        return [{"status": failed, "tests": {"m.x_first": ids}, "durations": dict.fromkeys(ids, 1.0), "cpu": 2.0}]
+
+    cache = tmp_path / "cache"
+    broken = True
+    with pytest.raises(SystemExit, match="1"):
+        stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+    assert calls == [files[:2], files[2:4], files[4:]]
+    assert len(list(cache.glob("*.index"))) == 4
+
+    broken = False
+    calls.clear()
+    records = stats_cache.collect_cached_stats(root, cache, {}, files, [], collect, 2)
+    assert calls == [files[4:]]
+    assert {test for record in records for test in record["tests"]["m.x_first"]} == {f"{p}::test_sample" for p in files}
+
+    monkeypatch.setattr(stats_cache, "SAVE_SECONDS", -1.0)
+    capsys.readouterr()
+    calls.clear()
+    assert len(stats_cache.collect_cached_stats(root, tmp_path / "late", {}, files, [], collect, 2)) == 3
+    out = capsys.readouterr().out
+    assert len(calls) == 3
+    assert not list((tmp_path / "late").glob("*.index"))
+    assert (out.count("save stopped at"), out.count("phase: test run"), out.count("phase: cache save")) == (1, 1, 1)
+
+
 def test_a_selected_test_id_keeps_its_own_tests_and_recollects_when_its_file_changes(tmp_path):
     import json
 

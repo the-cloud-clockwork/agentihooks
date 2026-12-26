@@ -9,6 +9,7 @@
 /scripts/ci_*.py @nestorcolt
 /scripts/ci_lab/checks.py @nestorcolt
 /scripts/ci_lab/discovery_parity.py @nestorcolt
+/scripts/ci_lab/plant_names.py @nestorcolt
 /scripts/swarm_dev_images.py @nestorcolt
 /scripts/feature_map.py @nestorcolt
 /scripts/feature_checks/ @nestorcolt
@@ -45,6 +46,7 @@
 /scripts/locked_tests.py @nestorcolt
 /scripts/design_rules.py @nestorcolt
 /scripts/threshold_pins.py @nestorcolt
+/scripts/kept_steps.py @nestorcolt
 /scripts/check_* @nestorcolt
 /scripts/github_access.sh @nestorcolt
 /scripts/swarm_ledger/artifact_sanity.py @nestorcolt
@@ -83,7 +85,8 @@
 /tests/test_codeowners.py @nestorcolt
 /tests/swarm_ledger/receipt_mutation_probe.py @nestorcolt
 /tests/swarm_ledger/receipt_stats_probe.py @nestorcolt
-/scripts/swarm_ledger/expected_page_change.json @nestorcolt
+/scripts/swarm_ledger/expected_changes/ @nestorcolt
+/tests/swarm_ledger/expected_changes.py @nestorcolt
 /tests/ledger_load/gate.py @nestorcolt
 /tests/ledger_load/paired.py @nestorcolt
 /tests/ledger_load/memory.py @nestorcolt

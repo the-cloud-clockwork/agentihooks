@@ -22,6 +22,7 @@ from scripts import (
     herdr_panes,
     launch_admission,
     operator_env,
+    runtime_env,
     session_bands,
 )
 from scripts.claude_config import outside_login
@@ -229,13 +230,12 @@ def _swarm_exports(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_SLOT_EXECUTION",
     )
     from scripts.events.config import CREDENTIALS_ENV, INLINE_CREDENTIALS
-    from scripts.swarm.naming import PROOF_RE
 
-    scratch = ("AGENTIHOOKS_SWARM_REDIS_URL",) if PROOF_RE.fullmatch(environ["AGENTIHOOKS_SWARM"]) else ()
-    exports = {name: environ[name] for name in (*names, *scratch) if environ.get(name)}
+    exports = {name: environ[name] for name in names if environ.get(name)}
     reference = environ.get(CREDENTIALS_ENV)
     if reference and not reference.startswith(INLINE_CREDENTIALS):
         exports[CREDENTIALS_ENV] = reference
+    exports.update(runtime_env.proof_store(environ))
     exports["AGENTIHOOKS_LANGFUSE_ENABLED"] = "1"
     pin = "unset SWARM_SECRET\nexport AGENTIHOOKS_SWARM_LAUNCHER=$$\n"
     return "".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items()) + pin
@@ -264,7 +264,7 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
         gateway = operator_env.values(environ).get("MCP_KEY_GATEWAY")
         if gateway:
             launch_env["MCP_KEY_GATEWAY"] = gateway
-    return launch_env
+    return {**launch_env, **runtime_env.proof_store(launch_env)}
 
 
 def _bind_brain(environ: dict[str, str]) -> None:

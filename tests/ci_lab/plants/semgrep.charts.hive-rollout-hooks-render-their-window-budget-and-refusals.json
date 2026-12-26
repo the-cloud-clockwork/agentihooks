@@ -1,6 +1,6 @@
 {
   "gate": "semgrep/charts/hive-rollout-hooks-render-their-window-budget-and-refusals",
-  "reason": "The rollout budget drops its 300 second margin, so the rendered acquire flags and the refusal name the wrong budget",
+  "reason": "test_a_sync_window_shorter_than_the_rollout_without_overrun_is_refused: the rollout budget drops its 300 second margin, so the refusal names the wrong budget",
   "edits": [
     {
       "path": "deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml",

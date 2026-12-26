@@ -328,7 +328,7 @@ same answer. A plain GitHub enqueue mutation from any swarm session is refused b
 
 | Route | Admits the master when | Journal `route` and `task` |
 |---|---|---|
-| Hotfix window | The operator typed `allow-master-coding` in the master pane and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
+| Hotfix window | The operator typed `allow-master-coding` in the master pane, outside a pasted block, and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
 | `spawn stall` | A [spawn stall finding](#spawn-stall-findings) is open, and a task naming the pull request is `urgent`, not done, and inside the open focus or no focus has open work | `spawn stall` and the first such task |
 | `focused urgent` | An `urgent`, not done task naming the pull request sits inside the open focus, or no focus has open work; the head branch does not matter | `focused urgent` and the first such task |
 
@@ -558,20 +558,18 @@ gets a quota handoff at the same level, to a free claude.ai master login when on
 has room, otherwise to the open subscription account with the most room, never
 the API.
 
-For the lead Claude master to appear in the Claude app, the operator enables
-the optional master login and signs in from their own terminal:
+For the lead Claude master to start and to appear in the Claude app, the
+operator signs in from their own terminal:
 
 ```bash
-export AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true
 agentihooks claude login --master
 ```
 
-`AGENTIHOOKS_MASTER_CLAUDE_LOGIN` defaults to off and holds for every swarm on
-the machine. When on, the front door master of each swarm uses the one private
-Claude config home, forces `claudeai` login and receives
+The login is always on for every swarm on the machine. The front door master of
+each swarm uses the one private Claude config home, forces `claudeai` login and receives
 `--remote-control "master 1 · <id>"`. Pool masters and workers do not receive this login or the
 Remote Control flags. A failed private login, conflicting declared master
-account, live login holder or missing worker quota tokens refuses this route;
+account or live login holder refuses this route;
 it does not silently replace the selected private login. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
@@ -601,7 +599,7 @@ recorded launch decision:
 | Status or finding | Meaning |
 |---|---|
 | `Remote Control: on (master 1 · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
-| `Remote Control: off (flag), phone access unavailable` | The master login option is off. |
+| `Remote Control: off (flag), phone access unavailable` | The master did not launch on the master login route. |
 | `Remote Control: off (fallback auth), phone access unavailable` | The master uses subscription token authentication. |
 | `Remote Control: off (gateway), phone access unavailable` | The master uses the API route. |
 | `Remote Control: off (subscription token fallback), phone access unavailable` | The front door master asked for its native login, but the login chain ended on the subscription token fallback, so it launched without Remote Control. The master card shows the same reason. |
@@ -668,11 +666,16 @@ claude auth login                         # renew the native login if it is expi
 agentihooks swarm <id> status             # master-fallback-auth/<seat> stays until the next master launch
 ```
 
-With `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true`, renew the private login with
-`agentihooks claude login --master` instead; see
+Renew the private login with `agentihooks claude login --master`; see
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login).
 
 ### Master outage and promotion
+
+The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item that
+names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A seat is down when its
+master left it, and also when its master was killed in it: a working master past its start deadline (two minutes, or
+the launch budget it carries) whose session no longer runs on this host, or that the report of its own hive leaves
+out. A hive that sends no report never makes a master down.
 
 When a swarm has had no live master (none whose hook reported) for `AGENTIHOOKS_MASTER_DOWN_MINUTES` (default 5),
 the tick forces a master launch through its own master launch path, even after the startup retry gave up, and
@@ -848,10 +851,9 @@ agentihooks swarm <id> master up --forced
 
 `master up --forced` and the night watch front door respawn launch the front door master in the forced mode. The
 tick master launch skips the session slot wait and asks placement with the forced task. Hive master selection then
-closes no Claude account at a quota floor, and herdr spawn never refuses the master as all full. The claude ai launch
-takes the token fallback on any login refusal, so a login held or at the master floor still starts a master, shown as
-`route=token-fallback`. Under forced, the token fallback takes the probed account with the most room even when every
-account is under its floor. The claude ai login reserve itself stays.
+closes no Claude account at a quota floor, and herdr spawn never refuses the master as all full. The claude ai
+launch keeps its own floors: with every stored login held, drained or expired a forced start refuses with the reason and
+never takes a token.
 
 ### Master pool
 
@@ -883,8 +885,8 @@ skill. Only a Claude front door takes the claude ai login and Remote Control. A 
   the same id. Items from the operator bypass the pool and go to the front door. Master inbox pool below gives
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
-  operator: it receives page chat and every operator write, holds Priorities and, with
-  `AGENTIHOOKS_MASTER_CLAUDE_LOGIN` on, the claude ai login and Remote Control on a Claude front door; Codex masters take neither. A backend master's page chat write is refused
+  operator: it receives page chat and every operator write, holds Priorities and,
+  on a Claude front door, takes the claude ai login and Remote Control; Codex masters take neither. A backend master's page chat write is refused
   naming the front door, and its launch carries no login route and no Remote Control. The operator reaches a backend
   master through its herdr pane, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
@@ -917,7 +919,7 @@ allows any live master seat to make covered ledger writes on another owner's ite
 | Operation by a master | Ownership check |
 |---|---|
 | `ledger task set`, a task comment, a task answer or a relay onto a task | The owner passes. Another live master also passes; its cross owner write is recorded. A master that is neither the owner nor a live seat is refused with the owner named. Other command permissions still apply. |
-| `swarm say` to a task claimant, `msg send` / `msg reply` to that claimant, or an item closed as a hand over to its seat | The owner passes. Any other live master seat also passes; the message is recorded and the owning seat gets one information line. A slave is judged as its own master. A master without a live seat, one whose seat a successor took and one replaced while it was silent are refused. |
+| `swarm say` to a task claimant, `msg send` / `msg reply` to that claimant, or an item closed as a hand over to its seat | The owner passes. Any other live master seat also passes; the message is recorded and posted on the masters channel. A slave is judged as its own master. A master without a live seat, one whose seat a successor took and one replaced while it was silent are refused. |
 | A message to another master's slave | With at least two live masters, only the paired master passes, and the front door once an item that needs work sat unread at that master past the wake window. |
 | Ledger reads | Open to every master. |
 
@@ -927,9 +929,10 @@ the id of the inbox item. Decision announcements on the masters
 channel identify the writer and end with `for <owner>` when it differs from the owner.
 
 A backend master can therefore send a repair order straight to the engineer of any task, whichever seat owns its phase.
-The owning seat reads one line that names the writer, the task and the message id, and answers nothing. The line and
-the record are written after the message landed: when one of them fails, the message stays sent and the gate log of the
-swarm gets one `fail-open` row.
+The owning seat gets no inbox item for it: each such message is one post on the masters channel that names the writer,
+the task, its owner and the message id, so `masters-channel read` shows a whole run of them at once and none starts a
+turn. The ledger writes the record after the message landed and posts it once; a repeated message adds neither. When the
+record or the post fails, the message stays sent and the gate log of the swarm gets one `fail-open` row.
 
 ```bash
 # Run from any live master seat. Replace t42 and engineer@my-swarm-0012 with the actual task and claimant.
@@ -2779,9 +2782,9 @@ conditions and marker lifecycle are described in
 
 ## One push per pull request
 
-In this repository the Tests workflow sets `cancel-in-progress` for
-`pull_request` events, so every push to an open pull request cancels the Tests
-run in progress and starts another. The `one-push` gate keeps a swarm worker's
+In a repository whose checks start on a pull request, every push to an open pull
+request can cancel the checks in progress and start others. In this repository
+no pull request starts the Tests workflow. The `one-push` gate keeps a swarm worker's
 pull request to one push in the normal case: the pull request opens only after
 review closes and the reviewed work is on origin, and no push lands while its
 checks still run unless one is already red.
@@ -2962,8 +2965,8 @@ To let an agent past the gate, the operator or the master runs
 a pull request, the lift belongs to the task and holds until that pull request's
 head moves; the push that moves the head ends it. The command prints the
 head it is bound to. A task with no pull request gets a one hour lift. The
-operator can also type `lift the one-push gate` in the agent's pane, which lifts
-the gate for that session for one hour.
+operator can also type `lift the one-push gate` in the agent's pane, outside a
+pasted block, which lifts the gate for that session for one hour.
 Every refusal, logged would-be refusal and lift is a row in the swarm gate log.
 A gate that raises lets the call through and records a `fail-open` row.
 
@@ -3236,7 +3239,8 @@ its own fixer beside the lost shard.
 | `head shard coverage missing: ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `The coverage ratchet cannot grade: head shard coverage missing: <path>` |
 | `baseline shard coverage missing: ` | `tests/coverage_baseline.py` in `coverage-baseline` | `Cannot record the coverage baseline: baseline shard coverage missing: <path>` |
 | `No flake reports under ` | `tests/flake_budget.py` in `flake-budget` | `No flake reports under <folder>` |
-| `Wait for every planned shard` | the failed step name in `shard-check`, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
+| `Require every planned shard to pass` | the failed step name in `shard-check`, its last step, after `scripts.ci_gate_shards` found a unit shard that did not succeed and the job ran its own checks | `A planned unit shard did not pass; the step Wait for every planned shard names it.` |
+| `Wait for every planned shard` | the same in a run from before the closing step existed, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
 | `kept no samples from durations-` | `tests/refresh_durations.py` in `refresh-durations` | `refresh durations: ...; run 900 kept no samples from durations-3.11-2, durations-3.11-6` |
 
 The consumer names and signs are fixed in `scripts.swarm.promotion_watch` (`SHARD_JOB`, `SHARD_CONSUMERS`,
@@ -4364,11 +4368,16 @@ five quiet minutes and the successor. Then it
 asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
 question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
-server. Its masters start on the stored claude ai login that is valid longest, an hour at least, without the part that
-renews it, and never reach the secret store, so a run cannot renew or publish a login a live master holds. Without such
-a login it plays nothing, says so and tries again later. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
-new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
-check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
+server. Its masters start on the stored claude ai login that is valid longest, an hour at least, and that no live master
+holds, on this host or on any hive, without the part that renews it. No program of the run gets the secret store's
+address or token, so a run cannot renew or publish a login. The run holds its login alone, by the lock the masters of
+the host take a login with, from before its start until its end or the death of its process, so a master that starts
+meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
+to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
+says why and tries again later. It keeps its record in the swarm and
+tells the front door master when it is red. A hive plays it once for each new image it runs on, never from a checkout,
+and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
+green run of both kinds on the code the session loaded.
 
 `python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, usually in
 about eight minutes: `master up` is killed once its session runs, and the hive that runs the session has to make the
@@ -5580,10 +5589,12 @@ A `while` or `until` loop of an eng or ci agent that reads GitHub check status i
 A loop over GitHub check status polls what the swarm already waits on. Run agentihooks swarm my-swarm wait --on checks <pr url> or <run url> and end the turn; the swarm ends the wait when the checks finish or turn red and tells you through the inbox. Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.
 ```
 
-The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, still runs. It leaves one row in the swarm's gate log with gate `counted-check-loop`, kind `observe`, the agent, its task and the text above. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read and a loop that only lists runs to find a run number leave no row. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed. List the rows with:
+The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a loop that only lists runs to find a run number and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
+
+Two forms of a counted loop still run and leave one row in the swarm's gate log, kind `observe`, with the agent, its task and the wait to use instead. Gate `run-list-loop` stands for a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`; `gh workflow run` prints the link of the run it starts, so no loop has to look for it. Gate `quoted-check-loop` stands for a loop that repeats a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`. List the rows with:
 
 ```bash
-jq -r 'select(.gate? == "counted-check-loop") | [.agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+jq -r 'select(.gate? == "run-list-loop" or .gate? == "quoted-check-loop") | [.gate, .agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
 ```
 
 ##### Full `gh run view` refusal
@@ -9256,6 +9267,12 @@ which need `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`. Once a store has a 
 follows it to wherever the keys are. `AGENTIHOOKS_SWARM_STORE_CREATE=1`, which the chart and the Compose stack set, lets a process that
 names no Redis create the store of a fresh NATS. Task content (title, lane, state, links) lives in the ledger, not in
 this store.
+
+A session of a proof swarm (`proof-…`) opens only the store its launcher named: its own NATS, with `AGENTIHOOKS_BUS=nats`
+and `AGENTIHOOKS_BUS_URL`, or its own Redis in `AGENTIHOOKS_SWARM_REDIS_URL`. The launcher exports every setting that
+says where the swarm's keys live, `REDIS_URL` included, empty where the proof names none, and no env file replaces or
+fills one, so the live store named in `~/.agentihooks/*.env` is never opened. `init-agent` refuses a proof launch that names no store, or that holds its NATS
+credentials inline instead of naming a file or an OpenBao record, and prints the names of the settings, never a value.
 
 ## Talking to the swarm
 

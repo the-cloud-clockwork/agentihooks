@@ -8,6 +8,13 @@
     "tests/routing/test_launch_slots_step_nats.py::test_the_launch_slot_tests_hold_on_records",
     "tests/routing/test_launch_slots_step_nats.py::test_a_heartbeat_does_not_make_a_reservation_run_again",
     "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_comes_alive_during_a_reservation_is_kept",
-    "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_ends_while_its_first_report_arrives_still_counts"
+    "tests/routing/test_launch_slots_step_nats.py::test_a_row_that_ends_while_its_first_report_arrives_still_counts",
+    "tests/routing/test_reservation.py::test_each_launch_slot_call_passes_its_own_arguments_and_replaces_no_execution",
+    "tests/routing/test_reservation.py::test_a_launch_without_a_lifetime_is_refused_by_name",
+    "tests/routing/test_reservation.py::test_a_launch_step_answers_one_like_the_script_and_writes_a_live_row_once",
+    "tests/routing/test_reservation.py::test_a_hive_counts_from_its_first_heartbeat_until_ninety_seconds_after_it",
+    "tests/routing/test_reservation.py::test_a_row_that_came_alive_after_the_glance_still_counts_and_stays",
+    "tests/routing/test_reservation.py::test_counts_drops_an_expired_execution_and_goes_on_to_the_next",
+    "tests/routing/test_reservation.py::test_a_hive_without_a_report_of_executions_does_not_stop_the_refresh_of_the_next"
   ]
 }

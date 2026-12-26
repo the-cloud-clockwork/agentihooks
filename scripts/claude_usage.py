@@ -58,7 +58,7 @@ def result(account: str, headers: Mapping[str, str], body: dict[str, Any], elaps
     five_hour, seven_day = _window(headers, FIVE_HOUR), _window(headers, SEVEN_DAY)
     windows = [headers.get(f"{HEADER}{name}-status") for name in (FIVE_HOUR, SEVEN_DAY)]
     status = REJECTED if REJECTED in windows else str(headers.get(f"{HEADER}status") or "unknown")
-    state, margin = _state(status, five_hour, seven_day)
+    state, margin = _state(status, seven_day)
     found = ProbeResult(
         account=account,
         provider_status=status,

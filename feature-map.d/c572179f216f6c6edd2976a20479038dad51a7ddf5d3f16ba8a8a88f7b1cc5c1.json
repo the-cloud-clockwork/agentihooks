@@ -1,0 +1,14 @@
+{
+  "id": "codex-commands-across-disks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-render-across-disks",
+  "behaviour": "A Codex home on another disk than a command file holds that command as a copy with the same bytes, and the next render writes it again once the command file changed. Where both lie on one disk the command stays a hard link, and every other link error stops the render.",
+  "seam": "scripts.profiles.render.render_codex with a command file, and the fresh session check codex-commands-across-disks",
+  "tests": [
+    "tests/profiles/test_codex_commands_across_disks.py::test_a_command_on_another_disk_is_copied",
+    "tests/profiles/test_codex_commands_across_disks.py::test_the_next_render_refreshes_the_copy_only_after_an_edit",
+    "tests/profiles/test_codex_commands_across_disks.py::test_a_command_with_no_skill_of_its_own_renders_the_home_once",
+    "tests/profiles/test_codex_commands_across_disks.py::test_every_other_link_error_still_stops_the_render",
+    "tests/profiles/test_codex_commands_across_disks.py::test_the_fresh_session_check_fails_on_each_fault"
+  ]
+}

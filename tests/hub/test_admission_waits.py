@@ -17,6 +17,7 @@ from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
+from scripts.swarm_v2 import masters
 from tests.hub.test_admission import SLUG, ask, task_copy, timed_lines
 from tests.hub.test_admission import rig as rig
 
@@ -142,6 +143,7 @@ def test_one_account_check_of_a_claim_looks_up_the_live_masters_once(
         return accounts(environ, *args, **fields)
 
     monkeypatch.setattr(swarm_store, "connect", Mock(return_value=census))
+    monkeypatch.setattr(masters, "seat_holders", lambda opened, slug: opened.agents(slug))
     monkeypatch.setattr(offer_quota, "accounts", read_accounts)
 
     assert rig.admitter.admit(SLUG, ask()) is not None

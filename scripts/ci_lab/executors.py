@@ -30,7 +30,18 @@ from types import FrameType
 from typing import Any
 
 from scripts import ci_cpu_quota, ci_wiring
-from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
+from scripts.ci_lab import (
+    caches,
+    contract,
+    head_steps,
+    metrics,
+    run_mutation,
+    run_static,
+    run_tests,
+    venvs,
+    worker,
+    worktrees,
+)
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
 from scripts.ci_lab.shared_stats import CALL_SECONDS, Shared
@@ -317,7 +328,7 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
         pod.trees.shared(reading, lease.base, lease.grader) as ((head, base, grader), fetched),
         contextlib.ExitStack() as private,
     ):
-        found = gate(grader, lease.unit.members[0])
+        found = head_steps.written(lease.unit.members[0], head, grader, gate)
         venv, built = venvs.venv_for(lockfile_digest(head), head, pod.venvs, pod.build)
         context = _context(lease, found, pod.secrets)
         tree = private.enter_context(pod.trees.owned(reading, lease.base))[0] if found.rewrites_tree else head
@@ -436,8 +447,9 @@ def _recorded(
     pod: Pod, settings: Mutation, lease: Lease, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, Path]:
     """Run a stats request. In a pod that shares records the runner first names the ones it lacks, which come from the
-    object store where another worker stored them, and the records this run makes are stored for the others; a run that
-    cannot name them, or a store that answers nothing, only leaves more to trace."""
+    object store where another worker stored them, and the records this run makes are stored for the others, also when it
+    failed or was stopped, since the runner keeps each batch it finished; a run that cannot name them, or a store that
+    answers nothing, only leaves more to trace."""
     if pod.records is None:
         return _run(pod, root, grader, venv, request)
     asked, log = _run(pod, root, grader, venv, {**request, "share": True})
@@ -445,8 +457,7 @@ def _recorded(
         return asked, log
     lacking = pod.records.fetch(lease.job, lease.token, settings.cache, asked["wanted"] if asked else ())
     result, log = _run(pod, root, grader, venv, request)
-    if result is not None:
-        pod.records.publish(lease.job, lease.token, settings.cache, lacking)
+    pod.records.publish(lease.job, lease.token, settings.cache, lacking)
     return result, log
 
 

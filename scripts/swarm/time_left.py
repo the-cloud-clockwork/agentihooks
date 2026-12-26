@@ -1,6 +1,7 @@
 """Each tick sends the ledger its live slots and CI median, so time left and its refresh age stay current."""
 
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 from scripts.swarm import capacity, ci_speed, freeze, lab_capacity
@@ -18,10 +19,17 @@ def slots(decision: dict) -> int | None:
     return min(sum(lanes.values()), running + sum(decision["placeable"].values()))
 
 
-def inputs_of(store, slug, runtime) -> dict:
+def inputs_of(store: Any, slug: str, runtime: Any) -> dict[str, Any]:
     observed = getattr(runtime, "quota_capacity", None) is not None
     cached = ci_speed.get(store.redis, slug) or {}
-    return {"slots": slots(capacity.read(store, slug)) if observed else None, "ci_minutes": cached.get("minutes")}
+    held = slots(capacity.read(store, slug)) if observed else None
+    return {"slots": held, "ci_minutes": cached.get("minutes"), **lab(store, slug)}
+
+
+def write(writer: Callable[..., object], slug: str, inputs: dict[str, Any]) -> None:
+    """Send every one of ``inputs``, since the ledger drops the ones a time left write leaves out."""
+    given = {"slots": None, "ci_minutes": None, **inputs}
+    writer(slug, given.pop("slots"), given.pop("ci_minutes"), **given)
 
 
 def focus(config, doc: dict) -> dict:
@@ -40,7 +48,7 @@ def refresh(slug: str, store: Any, ledger: Any, runtime: Any, config: Any, doc: 
     if writer is not None:
         inputs = inputs_of(store, slug, runtime)
         try:
-            writer(slug, inputs["slots"], inputs["ci_minutes"], **focus(config, doc), **lab(store, slug))
+            write(writer, slug, {**inputs, **focus(config, doc)})
         except sqlite3.DatabaseError as exc:
             raise LedgerRefused(f"time left write failed: {exc}") from exc
         except LedgerUnreachable as exc:

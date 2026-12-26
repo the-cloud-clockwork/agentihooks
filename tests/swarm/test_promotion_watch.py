@@ -1427,6 +1427,38 @@ def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_file_no_task(sto
     assert "the jobs shard-check (3.12), sonar failed for want of their unit shard output" in text
 
 
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> None:
+    ledger = Ledger()
+    found = [
+        ("shard-check (3.12)", failed_steps("Require every planned shard to pass"), []),
+        (
+            "unit (3.12, 2)",
+            failed_steps("Check out the graded commit, attempt 2", "Upload the flake report"),
+            CHECKOUT_408,
+        ),
+    ]
+    refresh(store, ledger, outage_run(found, 40713867099))
+    assert ledger.added == []
+    assert "the jobs shard-check (3.12) failed for want of their unit shard output" in outage_alert(ledger)
+
+
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_the_fresh_check_fails_once_the_watch_forgets_the_closing_step_or_folds_it_always(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import shard_check_closing
+
+    assert shard_check_closing.folded()
+    with monkeypatch.context() as forgotten:
+        signs = tuple(sign for sign in promotion_watch.MISSING_SHARD_SIGNS if sign != shard_check_closing.CLOSING)
+        forgotten.setattr(promotion_watch, "MISSING_SHARD_SIGNS", signs)
+        assert not shard_check_closing.folded()
+    with monkeypatch.context() as always:
+        always.setattr(promotion_watch, "runner_lost", lambda job, why: job["name"].startswith("unit"))
+        assert not shard_check_closing.folded()
+
+
 def test_a_shard_wait_failure_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store):
     ledger = Ledger()
     wait = ("shard-check (3.12)", failed_steps("Wait for every planned shard"), [])
@@ -1902,18 +1934,17 @@ def test_a_controller_without_the_workstation_checkout_still_files_fixer_tasks(
     assert {kwargs["env"]["GH_REPO"] for kwargs in kwargs_seen} == {"o/r"}
 
 
-HOTFIX_JOBS = [
-    {"name": "Launch hotfix grade", "conclusion": "success"},
+PROMOTED_BESIDE_RED = [
+    {"name": "Promotion ready", "conclusion": "success"},
     {"name": "tick-pattern-tree", "conclusion": "failure"},
     {"name": "Gate — Required", "conclusion": "failure"},
     {"name": "promote / promote", "conclusion": "success"},
 ]
 
 
-@pytest.mark.feature("launch-hotfix-promotion")
-def test_a_launch_hotfix_promoted_past_a_red_check_still_files_its_fixer_and_closes_nothing(store: RedisStore) -> None:
+def test_a_red_check_beside_a_finished_promotion_still_files_its_fixer_and_closes_nothing(store: RedisStore) -> None:
     ledger = Ledger()
-    refresh(store, ledger, gh([RED], HOTFIX_JOBS))
+    refresh(store, ledger, gh([RED], PROMOTED_BESIDE_RED))
     assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: tick-pattern-tree"]
     assert [source for _, source, _ in ledger.raised] == ["promotion"]
     assert ledger.closed == []

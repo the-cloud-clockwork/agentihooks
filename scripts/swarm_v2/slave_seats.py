@@ -16,7 +16,17 @@ from typing import Any
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
-from scripts.swarm import default_models, effort_range, launch_lines, lease, naming, operator_grace, reaper, seat_spawn
+from scripts.swarm import (
+    default_models,
+    effort_range,
+    launch_lines,
+    lease,
+    master_start,
+    naming,
+    operator_grace,
+    reaper,
+    seat_spawn,
+)
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
@@ -556,16 +566,20 @@ def _watch_masters(
 ) -> list[str]:
     """Open, act on and close the down episode of each configured master seat whose slave is live: wake the slave
     once, revive the master after the grace, alert on a spent budget, close the episode once the seat is held. A seat
-    asked to retire is not down: its master leaves as planned."""
+    whose master was killed without leaving it is down too. A seat asked to retire is not down: its master leaves as
+    planned."""
     seats = masters.MasterSeats(store.redis)  # pyright: ignore[reportUnknownMemberType]
-    down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - set(live_masters)
+    live_names: set[str] = runtime.live_names()
+    agents: list[AgentRecord] = store.agents(slug)  # pyright: ignore[reportUnknownMemberType]
+    killed = {a.name for a in agents if a.lane == MASTER and master_start.killed(store, a, live_names, now_ms)}
+    held = {address for address, name in live_masters.items() if name not in killed}
+    down = set(masters.seats(slug, seats.count(slug))) - set(seats.retired(slug)) - held
     down -= _retiring(store, slug)
     records = down_records(store, slug)
     actions: list[str] = []
     for address in sorted(set(records) - down):
         actions += _master_back(slug, store, ledger, address, records[address])
-    live_names = runtime.live_names()
-    slaves = {a.seat for a in store.agents(slug) if a.lane == SLAVE and a.name in live_names}  # pyright: ignore[reportUnknownMemberType]
+    slaves = {a.seat for a in agents if a.lane == SLAVE and a.name in live_names}
     for address in sorted(down):
         if slave_seat_address(slug, address) not in slaves:
             continue

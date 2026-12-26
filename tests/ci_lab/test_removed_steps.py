@@ -53,7 +53,7 @@ def _grade(
 
 
 def _steps(plan: scheduler.Plan) -> set[str]:
-    return {name for item in plan.gates["semgrep"] for name in item.members}
+    return {name for item in plan.gates["semgrep"] for name in item.members if not name.endswith("@head")}
 
 
 ALL = {"semgrep/kept-check", LEFT_OUT, "semgrep/own-scan", "semgrep/packaged-check"}

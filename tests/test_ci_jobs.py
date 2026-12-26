@@ -13,7 +13,6 @@ from scripts import (
     ci_gate_queue,
     ci_gate_shards,
     ci_jobs,
-    ci_launch_hotfix,
     ci_lost_runner,
     ci_minutes,
     ci_queue_order,
@@ -295,34 +294,6 @@ def test_gate_required_follows_the_aggregator_in_both_forms_only(
     assert gate_required_status.decide("success", graded) == ("pending" if form == OUTSIDE else conclusion)
 
 
-@pytest.mark.parametrize(
-    ("form", "conclusion", "green"),
-    [
-        (OLD, "success", True),
-        (RENAMED, "success", True),
-        (OUTSIDE, "success", False),
-        (OLD, "failure", False),
-        (RENAMED, "failure", False),
-    ],
-)
-def test_the_launch_hotfix_grade_reads_the_heads_gate_in_both_forms_only(
-    form: str, conclusion: str, green: bool
-) -> None:
-    jobs, run = listing(form, *(job(f"lint ({n})", id=n) for n in range(4)), job(GATE, conclusion))
-
-    def gh(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        if "/check-runs?" in argv[2]:
-            out = "\n".join(str(row["conclusion"]) for row in jobs if row["name"] == GATE)
-        elif "/workflows/test.yml/runs?" in argv[2]:
-            out = json.dumps({"workflow_runs": [run]})
-        else:
-            page = int(argv[2].rpartition("&page=")[2])
-            out = json.dumps({"jobs": jobs[(page - 1) * ci_jobs.PAGE : page * ci_jobs.PAGE]})
-        return subprocess.CompletedProcess(argv, 0, out, "")
-
-    assert ci_launch_hotfix.head_green("o/r", "h", gh) is green
-
-
 @pytest.mark.parametrize(("form", "allowed"), [(OLD, True), (RENAMED, True), (OUTSIDE, False)])
 def test_a_staged_contract_job_counts_in_both_forms_only(form: str, allowed: bool) -> None:
     jobs, run = listing(form, *(job(f"contract ({n})", id=n, head_sha="h") for n in range(8)))
@@ -550,3 +521,18 @@ def test_a_carried_sonar_job_reads_as_superseded_by_its_own_message(protected: b
         return subprocess.CompletedProcess(argv, 0, json.dumps(note), "")
 
     assert promotion_watch.superseded("/repo", sonar, gh) is found
+
+
+def test_a_protected_job_on_the_second_page_is_found() -> None:
+    row = job(GATE, "failure")
+    jobs = [*(job(f"unit ({n})") for n in range(ci_jobs.PAGE)), *behind(row)]
+    pages: list[int] = []
+
+    def read(endpoint: str) -> dict[str, Any]:
+        page = int(endpoint.rpartition("&page=")[2])
+        pages.append(page)
+        return {"jobs": jobs[(page - 1) * ci_jobs.PAGE : page * ci_jobs.PAGE]}
+
+    run = {"id": 5, "referenced_workflows": CALLED}
+    assert ci_jobs.protected_job(read, "o/r", run, GATE) == {**row, "protected": True}
+    assert pages == [1, 2]

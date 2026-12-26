@@ -17,12 +17,15 @@ buffered for one event can never leak into the next event's envelope.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from contextlib import suppress
 
 from hooks.targets import buffers_single_envelope
 from hooks.targets.capabilities import can_inject_context
 from hooks.targets.capabilities import context_cap_bytes as capability_cap
 
 _buffer: list[tuple[str, str]] = []
+_told: list[tuple[str, Callable[[], None]]] = []
 _forced = False
 _plain = False
 _hook_fields: dict = {}
@@ -78,6 +81,7 @@ def drain_blocks() -> list[tuple[str, str]]:
     """Return the buffered (kind, content) blocks, and clear the buffer."""
     blocks = list(_buffer)
     _buffer.clear()
+    _told.clear()
     return blocks
 
 
@@ -87,14 +91,33 @@ def drain_for_block() -> str:
     return "" if _plain else content
 
 
+def when_last_sent(told: Callable[[], None]) -> None:
+    """Call *told* once the text injected last leaves this hook whole: now when it was printed, else at the flush."""
+    if _buffer:
+        _told.append((_buffer[-1][1], told))
+    else:
+        told()
+
+
 def flush(event_name: str) -> None:
     """Emit the buffered context as one JSON envelope. No-op when empty.
 
     Clears the buffer unconditionally once there is content to flush — see
     the module invariant above.
     """
+    waiting = list(_told)
+    _told.clear()
+    sent = _emit(event_name)
+    for text, told in waiting:
+        if text in sent:
+            with suppress(OSError, ValueError, TypeError, AttributeError):
+                told()
+
+
+def _emit(event_name: str) -> str:
+    """Print the buffered context and return the text that went out."""
     if not _buffer and not _hook_fields and not _top_fields:
-        return
+        return ""
     from hooks.context.injection_budget import budget_chars, fit
 
     content = fit(drain_blocks(), budget_chars())
@@ -104,12 +127,12 @@ def flush(event_name: str) -> None:
     if _forced and _plain:
         if content:
             print(content)
-        return
+        return content
     if not buffers_single_envelope() and not _forced:
         # Nothing forced buffering on this Claude event; print as is.
         if content:
             print(content)
-        return
+        return content
     if content and not can_inject_context(event_name):
         from hooks.common import log
         from hooks.targets import current_target
@@ -120,7 +143,7 @@ def flush(event_name: str) -> None:
         )
         content = ""
     if not content and not hook_fields and not top_fields:
-        return
+        return ""
     cap = capability_cap(event_name)
     if cap is not None and len(content.encode()) > cap:
         marker = "\n[truncated at the host's additionalContext limit]"
@@ -136,9 +159,10 @@ def flush(event_name: str) -> None:
     if current_target() == "copilot":
         if content:
             print(json.dumps({"additionalContext": content}))
-        return
+        return content
     specific = {"hookEventName": event_name, **({"additionalContext": content} if content else {}), **hook_fields}
     out = dict(top_fields)
     if len(specific) > 1:
         out["hookSpecificOutput"] = specific
     print(json.dumps(out))
+    return content

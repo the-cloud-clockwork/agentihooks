@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -25,6 +26,7 @@ from scripts.claude_config import claude_home, claude_json
 from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
+    brain_server,
     browser,
     bundle_copy,
     connectors,
@@ -182,6 +184,18 @@ def _overlays(dirs: list[tuple[str, Path]]) -> list[str]:
     return [n for n, path in dirs if n in declared_names or profile_chain.wears(path)]
 
 
+def _disclosed(dirs: list[tuple[str, Path]]) -> doctrine.Disclosure | None:
+    """The chain's disclosure with the skills its overlays ship among the front door ones: a profile that named one
+    would be refused whenever the overlay is not worn."""
+    found = doctrine.declared(dirs)
+    if found is None:
+        return None
+    worn = _overlays(dirs)
+    folders = [path / ".claude" / "skills" for name, path in dirs if name in worn]
+    shipped = [manifest.parent.name for folder in folders for manifest in sorted(folder.glob("*/SKILL.md"))]
+    return replace(found, skills=tuple(dict.fromkeys([*found.skills, *shipped])))
+
+
 def _profiles_digest(dirs: list[tuple[str, Path]], disclosed: bool = False) -> str:
     digest = hashlib.sha256()
     for root in [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *(d for _, d in dirs)]:
@@ -210,7 +224,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     user = _user()
     shared = _shared()
     chain = [n for n, _ in dirs]
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     return {
         "bundle_commit": commit,
         **({doctrine.KEY: list(disclosure.skills)} if disclosure is not None else {}),
@@ -228,6 +242,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
         **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
+        **({brain_server.KEY: tools} if (tools := _proxied_brain(bundle, dirs)) else {}),
     }
 
 
@@ -361,6 +376,13 @@ def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]])
     )
 
 
+def _proxied_brain(bundle: Path | None, dirs: list[tuple[str, Path]]) -> list[str]:
+    """The brain tools the shared server serves a home of this chain in place of the direct brain server."""
+    if brain_server.NAME not in profile_chain.connectors(dirs):
+        return []
+    return brain_server.proxied(_mcp_servers("claude", bundle, dirs), os.environ, rendered_root().parent)
+
+
 def _seed(src: Path) -> dict[str, Any]:
     operator = _read_json(src) or {}
     doc = {key: operator[key] for key in SEED_KEYS if key in operator}
@@ -422,7 +444,22 @@ def _link_commands(skills: Path, commands: Path) -> None:
         if not doctrine.codex_alias(command, skill.exists() or deferred.is_dir()):
             continue
         skill.mkdir()
-        (skill / "SKILL.md").hardlink_to(command.resolve())
+        try:
+            (skill / "SKILL.md").hardlink_to(command.resolve())
+        except OSError as refused:
+            if refused.errno != errno.EXDEV:
+                raise
+            shutil.copyfile(command, skill / "SKILL.md")
+
+
+def _commands_fresh(skills: Path, commands: Path) -> bool:
+    return all(
+        skill.read_bytes() == command.read_bytes()
+        for command in commands.glob("*")
+        if command.is_file()
+        and not (skills / command.stem).is_symlink()
+        and (skill := skills / command.stem / "SKILL.md").is_file()
+    )
 
 
 def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path]:
@@ -477,7 +514,7 @@ def _plan(
 def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
     """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
     nobody ships is warned of and left out, as in a live render."""
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     if disclosure is None:
         return None
     bundle = _bundle()
@@ -513,7 +550,7 @@ def _persona(
     later = {"shared bundle": shared, "user bundle": user}
     rules: list[tuple[str, str, str]] | doctrine.Plan
     lapsed = operator_rules.lapsed(bundle)
-    disclosure = doctrine.declared(dirs)
+    disclosure = _disclosed(dirs)
     if disclosure is None:
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     else:
@@ -648,7 +685,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     key = home_key(name, overlays)
     current = _stamp(bundle, dirs)
     missing = _absent(name, bundle, dirs, current, strict)
-    declared = _mcp_servers("claude", bundle, dirs)
+    declared = brain_server.without_direct(_mcp_servers("claude", bundle, dirs), current.get(brain_server.KEY, ()))
     connectors.require_environment(declared)
     required = {server for server, spec in declared.items() if spec.get("enabled_tools") is not None}
     prior = profile_dir(name, overlays)
@@ -843,6 +880,7 @@ def render_codex(
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
         and _target_doctrine_fresh(out, stamp)
+        and _commands_fresh(out / "skills", root / "claude" / "commands")
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):
@@ -870,7 +908,8 @@ def render_codex(
     size = persona_path.stat().st_size
     if doctrine.KEY not in stamp or size > 32_768:
         doc["project_doc_max_bytes"] = max(65536, int(size * 1.25))
-    servers, mounts = connectors.codex(_mcp_servers("codex", bundle, dirs))
+    declared = brain_server.without_direct(_mcp_servers("codex", bundle, dirs), stamp.get(brain_server.KEY, ()))
+    servers, mounts = connectors.codex(declared)
     connectors.write(connectors.path(root.name, "codex", root.parent), mounts, name, "codex")
     if servers:
         doc["mcp_servers"] = servers

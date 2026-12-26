@@ -1,0 +1,23 @@
+{
+  "id": "type-proof-names-static-findings",
+  "origin": "regression",
+  "behaviour": "The type proof of a branch also names, as warnings with file, line and rule and in the run summary, the dead code and the findings of our own Semgrep rules that are new against the merge base with dev, graded with dev's copy of both graders. Neither job turns the run red, and a swarm wait on the run ends on the result of the type gate job while the other two still go.",
+  "seam": "the branch-dead-code and branch-own-rules jobs of .github/workflows/proofs.yml and run_resolution of scripts/swarm/run_wait.py",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-proof-shows-static-findings",
+  "tests": [
+    "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_holds_nothing_and_is_waited_on_by_nothing",
+    "tests/test_ci_proofs_static_findings.py::test_a_static_job_of_the_type_proof_fetches_down_to_the_merge_base_and_grades_with_the_copy_of_dev",
+    "tests/test_ci_proofs_static_findings.py::test_new_dead_code_is_named_as_a_warning_and_leaves_the_job_green",
+    "tests/test_ci_proofs_static_findings.py::test_a_head_with_no_new_dead_code_names_none",
+    "tests/test_ci_proofs_static_findings.py::test_a_dead_code_check_that_breaks_says_so_and_leaves_the_job_green",
+    "tests/test_ci_proofs_static_findings.py::test_a_new_finding_of_our_own_rules_is_named_once_and_leaves_the_job_green",
+    "tests/test_ci_proofs_static_findings.py::test_a_head_with_no_new_finding_names_none",
+    "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_leaves_the_job_green",
+    "tests/test_ci_proofs_static_findings.py::test_the_scan_reads_both_folders_of_our_own_rules_from_the_copy_of_dev",
+    "tests/swarm/test_run_wait.py::test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs",
+    "tests/swarm/test_run_wait.py::test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate",
+    "tests/swarm/test_run_wait.py::test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate",
+    "tests/swarm/test_proof_wait_check.py::test_the_registered_check_sees_the_wait_end_with_the_type_gate",
+    "tests/swarm/test_proof_wait_check.py::test_the_registered_check_fails_once_the_wait_reads_the_whole_run"
+  ]
+}

@@ -254,13 +254,16 @@ def test_overwritten_metadata_cannot_claim_the_planted_tree_passed(full_source, 
     assert "Refused run 7: its reuse log does not attest the record\n" in result.stdout
 
 
+@pytest.mark.feature("reuse-job-fetches-only-dev-history")
 def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> None:
     from scripts import ci_reuse, gate_protected
 
     root = PROGRAM.parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
     policy = json.loads((root / ".github/workflows/trusted-actors.json").read_text())
-    steps = workflow["jobs"]["gate-required"]["steps"]
+    gate = workflow["jobs"]["gate-required"]
+    assert not gate_protected.MUTATION_NEEDS & set(gate["needs"])
+    steps: Any = gate_protected._mutation_read(gate_protected._without_lab_refresh(gate["steps"]))
     if "sonar-prepare" in workflow["jobs"]["gate-required"]["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
@@ -313,9 +316,12 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
 
     assert workflow["jobs"]["gate-required"]["runs-on"] in gate_protected.runners(policy)
     reuse = workflow["jobs"]["reuse"]
-    checkout = reuse["steps"][0]["with"]
-    if checkout["fetch-depth"] == 0:
-        checkout["fetch-depth"] = ci_reuse.reuse_job()["steps"][0]["with"]["fetch-depth"]
+    pair = ci_reuse.reuse_job()["steps"][:2]
+    released = {key: value for key, value in pair[0]["with"].items() if key != "filter"}
+    if reuse["steps"][0] == {"uses": "actions/checkout@v4", "with": released}:
+        reuse["steps"][:1] = pair
+    if reuse["timeout-minutes"] == 5:
+        reuse["timeout-minutes"] = ci_reuse.reuse_job()["timeout-minutes"]
     assert reuse in gate_protected.reuse_jobs(policy)
 
 

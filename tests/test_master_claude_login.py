@@ -2,7 +2,6 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
@@ -58,39 +57,27 @@ def _login(target, account=MASTER_ACCOUNT, grant=GRANT):
     (target / login.CONFIG).write_text(json.dumps({**config, login.ACCOUNT: account}))
 
 
-class _BoundedArguments(list):
-    reads = 0
-
-    def __getitem__(self, index):
-        self.reads += 1
-        assert self.reads <= 10 * max(len(self), 1), "argument parsing must terminate"
-        return super().__getitem__(index)
+def _refused(environ: dict[str, str], cwd: Path) -> str:
+    with pytest.raises(login.LoginRefused) as refused:
+        login.prepare_launch(environ, cwd)
+    return str(refused.value)
 
 
-def test_the_login_is_on_only_for_a_claude_front_door_master_with_the_setting_on(monkeypatch):
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
-    assert login.enabled("rig", "master@rig", "master", "claude") is True
-    assert login.enabled("rig", "master@rig", "master", "codex") is False
-    assert login.enabled("rig", "", "eng", "claude") is False
-    assert login.enabled("rig", "master-2@rig", "master", "claude") is False
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", "True")
-    assert login.enabled("rig", "master@rig", "master", "claude") is False
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", False)
-    assert login.enabled("rig", "master@rig", "master", "claude") is False
+def test_the_login_is_on_for_every_claude_master_and_for_nobody_else() -> None:
+    assert login.enabled("master", "claude") is True
+    assert login.enabled("master", "codex") is False
+    assert login.enabled("eng", "claude") is False
     assert login.route(True) == ["--route", "master-login"]
     assert login.route(False) == []
 
 
-def test_signed_in_names_the_master_login_account_only_with_the_setting_on(ah, monkeypatch):
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
+def test_signed_in_names_the_account_of_a_stored_master_login(ah: Path) -> None:
     assert login.signed_in() == ""
     login.home().mkdir(parents=True)
     (login.home() / login.CONFIG).write_text(json.dumps({login.ACCOUNT: MASTER_ACCOUNT}))
     assert login.signed_in() == ""
     (login.home() / login.CREDENTIALS).write_text(json.dumps({login.GRANT: GRANT}))
     assert login.signed_in() == "masteratexample_com"
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", "True")
-    assert login.signed_in() == ""
 
 
 def test_the_private_home_lives_under_the_agentihooks_home(ah):
@@ -233,12 +220,10 @@ def _given(store, environ):
     return store_of
 
 
-def test_workers_need_tokens_and_a_login_off_every_worker_token_never_declares(tmp_path):
+@pytest.mark.feature("master-login-no-token")
+def test_a_login_needs_no_pool_token_and_off_every_worker_token_never_declares(tmp_path: Path) -> None:
     target = _home(tmp_path)
-    with pytest.raises(
-        login.LoginRefused, match="^the master claude ai login needs workers on quota tokens; none is set$"
-    ):
-        login.account(target, {"ANTHROPIC_BASE_URL": "https://gateway"}, _never)
+    assert login.account(target, {"ANTHROPIC_BASE_URL": "https://gateway"}, _never) == "masteratexample_com"
     environ = {"AH_CC_TOKEN_workeratexample_com": "x", "AGENTIHOOKS_AGENT_NAME": "master@a-1"}
     assert login.account(target, environ, _never) == "masteratexample_com"
 
@@ -602,7 +587,7 @@ def test_checked_passes_a_login_the_recovered_copy_restored(tmp_path, monkeypatc
     assert login.checked(target, {}, "masteratexample_com") is True
 
 
-def test_a_revoked_master_login_falls_back_to_the_token_route(ah, rendered, tmp_path, monkeypatch):
+def test_a_revoked_master_login_refuses_the_launch(ah, rendered, tmp_path, monkeypatch):
     from scripts import master_login_chain as chain
     from scripts.routing import native_login
     from scripts.swarm import operator_email
@@ -613,9 +598,9 @@ def test_a_revoked_master_login_falls_back_to_the_token_route(ah, rendered, tmp_
     monkeypatch.setattr(native_login, "rejected", lambda environ, account: True)
     monkeypatch.setattr(chain, "authorize", lambda *_: "failure", raising=False)
     monkeypatch.setattr(operator_email, "send", lambda *_: "")
-    assert login.prepare_launch(_environ(rendered), tmp_path) is None
-    token_records = (login._token_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
-    assert [json.loads(line)["step"] for line in token_records.splitlines()] == ["token"]
+    assert _refused(_environ(rendered), tmp_path) == f"{native_login.EXPIRED}; the browser login ended in failure"
+    records = (login._alert_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
+    assert [json.loads(line)["step"] for line in records.splitlines()] == ["refusal"]
 
 
 def test_stored_reads_the_swarm_copy_and_reports_an_outage(monkeypatch, capsys):
@@ -960,15 +945,6 @@ def test_a_slot_takeover_records_the_login_time(tmp_path, monkeypatch):
     assert (written[-1]["value"], written[-1]["actor"], written[-1]["at"]) == ("masteratexample_com", "m", 1234.5)
 
 
-@pytest.mark.parametrize(("logins", "expected"), [({1: "operator"}, ""), ({1: ""}, ""), ({}, "")])
-def test_unusable_names_why_a_hive_cannot_run_the_master_login(monkeypatch, logins, expected):
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
-    monkeypatch.setattr(login, "logins", lambda: logins)
-    assert login.unusable() == expected
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", "True")
-    assert login.unusable() == login.OFF
-
-
 @pytest.mark.parametrize(
     "valid,outcome", [(True, "failure"), (False, "success"), (False, "captcha"), (False, "failure")]
 )
@@ -1001,31 +977,33 @@ def test_launch_preparation_checks_live_login_then_waits_for_browser(
     monkeypatch.setattr(chain, "authorize", browser, raising=False)
     sent = []
     monkeypatch.setattr(operator_email, "send", lambda *args: sent.append(args) or "")
-    prepared = login.prepare_launch(_environ(rendered), tmp_path)
+    environ = _environ(rendered)
+    usable = valid or outcome == "success"
+    prepared = login.prepare_launch(environ, tmp_path) if usable else _refused(environ, tmp_path)
     records = [
         json.loads(line) for line in (login.home().parent / "login-notifications.jsonl").read_text().splitlines()
     ]
-    if valid or outcome == "success":
+    if usable:
         assert prepared == (login.home(), "masteratexample_com")
         assert calls == (["current"] if valid else ["current", "browser", "current"])
         assert sent == []
         assert all(record["transport"] != "email" for record in records)
     else:
-        assert prepared is None
+        assert prepared == f"{native_login.EXPIRED}; the browser login ended in {outcome}"
         assert calls == ["current", "browser"]
         assert login.holders(login.root()) == {}
         assert sent == [
             (
-                "Master login fell back to token routing",
-                "master@a-1 runs on subscription token routing without Remote Control: "
-                f"the current claude.ai session failed and the browser authorization ended in {outcome}.",
+                "Master did not start without a claude.ai login",
+                "master@a-1 did not start: no stored claude.ai login is usable and the browser authorization ended in "
+                f"{outcome}. Sign in again with agentihooks claude login --master.",
                 _environ(rendered),
                 str(tmp_path),
             )
         ]
-        token_records = (login._token_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
+        token_records = (login._alert_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
         assert [json.loads(line) for line in token_records.splitlines()] == [
-            {"step": "token", "outcome": outcome, "transport": "email", "agent": "master@a-1"}
+            {"step": "refusal", "outcome": outcome, "transport": "email", "agent": "master@a-1"}
         ]
 
 
@@ -1043,12 +1021,12 @@ def test_launch_preparation_reports_a_refused_operator_email(ah, rendered, tmp_p
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", lambda *_: "captcha", raising=False)
     monkeypatch.setattr(operator_email, "send", lambda *_: "email failed: down")
-    assert login.prepare_launch(_environ(rendered), tmp_path) is None
+    assert "ended in captcha" in _refused(_environ(rendered), tmp_path)
     assert capsys.readouterr().err == "[agenti] operator login email refused: email failed: down\n"
-    token_records = (login._token_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
+    token_records = (login._alert_folder(_environ(rendered)) / "login-notifications.jsonl").read_text()
     assert [json.loads(line) for line in token_records.splitlines()] == [
         {
-            "step": "token",
+            "step": "refusal",
             "outcome": "captcha",
             "transport": "refused",
             "agent": "master@a-1",
@@ -1057,7 +1035,7 @@ def test_launch_preparation_reports_a_refused_operator_email(ah, rendered, tmp_p
     ]
 
 
-def test_a_forced_fallback_sends_once_through_the_gateway_notifications_tool(ah, rendered, tmp_path, monkeypatch):
+def test_a_refused_launch_sends_once_through_the_gateway_notifications_tool(ah, rendered, tmp_path, monkeypatch):
     from hooks.integrations.mailer import EmailClient
     from scripts import master_login_chain as chain
     from scripts.routing import native_login
@@ -1080,11 +1058,11 @@ def test_a_forced_fallback_sends_once_through_the_gateway_notifications_tool(ah,
         "MCP_KEY_GATEWAY": "k",
         "LANGFUSE_MCP_URL": "https://gw/mcp/",
     }
-    assert login.prepare_launch(environ, tmp_path) is None
+    assert "ended in failure" in _refused(environ, tmp_path)
     assert [(url, key, arguments["to"], arguments["subject"]) for url, key, arguments in sent] == [
-        ("https://gw/mcp/", "k", "op@example.com", "Master login fell back to token routing")
+        ("https://gw/mcp/", "k", "op@example.com", "Master did not start without a claude.ai login")
     ]
-    token_records = (login._token_folder(environ) / "login-notifications.jsonl").read_text()
+    token_records = (login._alert_folder(environ) / "login-notifications.jsonl").read_text()
     assert [json.loads(line)["transport"] for line in token_records.splitlines()] == ["email"]
 
 
@@ -1133,22 +1111,23 @@ def test_launch_preparation_emails_once_when_no_slot_can_take_the_browser(ah, re
     alerted = Mock(wraps=chain.alert)
     monkeypatch.setattr(chain, "alert", alerted)
     env = _environ(rendered)
-    assert login.prepare_launch(env, tmp_path) is None
-    assert login.prepare_launch(env, tmp_path) is None
-    assert alerted.call_args_list == [call(env, login._token_folder(env) / "claude", "failure", str(tmp_path))] * 2
+    for _ in range(2):
+        assert _refused(env, tmp_path) == f"{login.NO_LOGIN}; the browser login ended in failure"
+    assert alerted.call_args_list == [call(env, login._alert_folder(env) / "claude", "failure", str(tmp_path))] * 2
     assert sent == [
         (
-            "Master login fell back to token routing",
-            "master@a-1 runs on subscription token routing without Remote Control: "
-            "the current claude.ai session failed and the browser authorization ended in failure.",
+            "Master did not start without a claude.ai login",
+            "master@a-1 did not start: no stored claude.ai login is usable and the browser authorization ended in "
+            "failure. Sign in again with agentihooks claude login --master.",
             env,
             str(tmp_path),
         )
     ]
-    folder = login._token_folder(env)
+    folder = login._alert_folder(env)
+    assert folder.parent == ah / "master-token"
     assert folder.stat().st_mode & 0o777 == 0o700
     assert [json.loads(line) for line in (folder / "login-notifications.jsonl").read_text().splitlines()] == [
-        {"step": "token", "outcome": "failure", "transport": "email", "agent": "master@a-1"}
+        {"step": "refusal", "outcome": "failure", "transport": "email", "agent": "master@a-1"}
     ]
 
 
@@ -1217,26 +1196,6 @@ def test_a_single_drained_login_is_not_claimed(
         login.prepare(_environ(rendered), tmp_path)
     assert str(refused.value) == login.ALL_HELD.format(held="masteratexample_com drained")
     assert login.holders(login.root()) == {}
-
-
-@pytest.mark.feature("front-door-drained-token-fallback")
-@pytest.mark.parametrize(
-    ("held", "wanted"),
-    [
-        ("masteratexample_com drained", True),
-        ("spareatexample_com by master@a-1; masteratexample_com drained", True),
-        ("masteratexample_com{reserved}2% of the week left", False),
-        ("masteratexample_com{reserved}2% of the week left; spareatexample_com drained", False),
-    ],
-)
-def test_drained_or_held_excludes_only_a_reserved_refusal(held: str, wanted: bool) -> None:
-    refused = login.LoginRefused(login.ALL_HELD.format(held=held.format(reserved=login.RESERVED_MARKER)))
-    assert login.drained_or_held(refused) is wanted
-
-
-@pytest.mark.feature("front-door-drained-token-fallback")
-def test_drained_or_held_rejects_the_no_login_refusal() -> None:
-    assert login.drained_or_held(login.LoginRefused(login.NO_LOGIN)) is False
 
 
 @pytest.mark.feature("master-login-pick-agrees-with-handoff-week-line")
@@ -1329,7 +1288,7 @@ def test_launch_keeps_the_failed_slot_for_the_browser_when_no_other_slot_works(
     monkeypatch.setattr(native_login, "check", check)
     monkeypatch.setattr(chain, "authorize", lambda environ, target: browsed.append(target) or "failure")
     monkeypatch.setattr(login, "_alert", lambda *_: None)
-    assert login.prepare_launch(_environ(rendered), tmp_path) is None
+    assert _refused(_environ(rendered), tmp_path).startswith(native_login.EXPIRED)
     assert browsed == [login.home(1)]
     assert login.holders(login.root(1)) == {}
     assert login.holders(login.root(2)) == {}
@@ -1406,7 +1365,7 @@ def test_a_move_from_a_refused_slot_checks_each_other_slot_once_and_marks_both(
     assert login.holders(login.root(1)) == {}
 
 
-def test_prepare_launch_keeps_incompatible_settings_out_of_every_fallback(ah, rendered, tmp_path, monkeypatch):
+def test_prepare_launch_keeps_incompatible_settings_away_from_the_browser(ah, rendered, tmp_path, monkeypatch):
     from scripts import master_login_chain as chain
 
     (rendered / "settings.json").write_text('{"apiKeyHelper":"unsafe"}')
@@ -1450,7 +1409,7 @@ def test_release_never_drops_a_successor_with_the_same_name(ah, rendered):
     }
 
 
-def test_prepare_launch_falls_back_without_touching_fully_held_logins(ah, rendered, tmp_path, monkeypatch):
+def test_prepare_launch_refuses_without_touching_fully_held_logins(ah, rendered, tmp_path, monkeypatch):
     from scripts import master_login_chain as chain
     from scripts import master_logins
 
@@ -1464,7 +1423,9 @@ def test_prepare_launch_falls_back_without_touching_fully_held_logins(ah, render
             login.root(number) / login.OWNER, {"epoch": 3, "alone": "other", "holders": {"other": os.getppid()}}
         )
     monkeypatch.setattr(chain, "authorize", lambda *_: pytest.fail("there is no free browser slot"), raising=False)
-    assert login.prepare_launch(_environ(rendered), tmp_path) is None
+    refusal = _refused(_environ(rendered), tmp_path)
+    assert refusal.startswith(login.ALL_HELD_PREFIX)
+    assert refusal.endswith("; the browser login ended in failure")
     assert all(login.holders(login.root(number)) == {"other": os.getppid()} for number in login.numbers())
 
 
@@ -1474,88 +1435,6 @@ def test_browser_home_preserves_an_existing_unheld_grant(ah, rendered):
     assert login.login_account(1) == "masteratexample_com"
     held = json.loads((login.root(2) / login.OWNER).read_text())
     assert held == {"epoch": 1, "alone": "master@a-1", "holders": {"master@a-1": os.getpid()}}
-
-
-@pytest.mark.parametrize("outcome", ["captcha", "failure"])
-def test_master_launch_uses_subscription_fallback_without_remote_control(
-    ah, rendered, tmp_path, monkeypatch, outcome, capsys
-):
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer as router
-    from scripts import master_login_chain as chain
-    from scripts.hive import account_slots
-    from scripts.routing import native_login
-    from scripts.swarm import operator_email
-
-    _seed(rendered)
-    (rendered / "settings.json").write_text('{"forceLoginMethod":"claudeai","hooks":{"Stop":[]}}')
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    monkeypatch.chdir(tmp_path)
-    selections, executed = [], []
-    from unittest.mock import Mock
-
-    printed = Mock(wraps=print)
-    monkeypatch.setattr("builtins.print", printed)
-
-    def invalid(*_):
-        raise native_login.LoginError(native_login.EXPIRED)
-
-    env = _environ(rendered, ANTHROPIC_API_KEY="api")
-
-    def select(environ, **options):
-        assert environ is env
-        selections.append(options)
-        return router.RouteDecision(router.Credential("AH_CC_TOKEN_workeratexample_com", "routed"), None, "cache")
-
-    monkeypatch.setattr(native_login, "check", invalid)
-    monkeypatch.setattr(chain, "authorize", lambda *_: outcome)
-    sent = []
-    monkeypatch.setattr(operator_email, "send", lambda *args: sent.append(args) or "")
-    monkeypatch.setattr(router, "select_credential", select)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda: {})
-
-    def admit(harness: str, account: str, environ: Any, launch: Any, *, master: bool) -> Any:
-        assert master is True
-        assert (harness, account) == ("claude", "workeratexample_com")
-        return launch(environ)
-
-    monkeypatch.setattr(account_slots, "execute", admit)
-    monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, environ: executed.append((binary, argv, environ)))
-    report = tmp_path / "route"
-    args = _BoundedArguments(
-        ["--remote-control", "master proof", "--remote-control-session-name-prefix", "proof", "--model", "opus"]
-    )
-    login.launch_claude("/opt/claude", args, env, str(report))
-    assert [subject for subject, *_ in sent] == ["Master login fell back to token routing"]
-    assert capsys.readouterr().out == "[agenti] account=workeratexample_com route=token-fallback remote-control=off\n"
-    printed.assert_called_once_with(
-        "[agenti] account=workeratexample_com route=token-fallback remote-control=off", flush=True
-    )
-    assert selections[0]["claude_bin"] == "/opt/claude"
-    assert selections[0]["exclude"] == (router.API_ACCOUNT,)
-    assert selections[0]["sessions"] == {}
-    binary, argv, environ = executed[0]
-    assert binary == "/opt/claude"
-    assert "--remote-control" not in argv and "--remote-control-session-name-prefix" not in argv
-    assert argv == ["/opt/claude", "--dangerously-skip-permissions", "--model", "opus"]
-    assert environ["CLAUDE_CODE_OAUTH_TOKEN"] == "routed"
-    assert "ANTHROPIC_API_KEY" not in environ
-    target = Path(environ["CLAUDE_CONFIG_DIR"])
-    assert target != rendered and target != login.home()
-    assert environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] == str(target)
-    assert json.loads((target / "settings.json").read_text()) == {"hooks": {"Stop": []}}
-    assert not (target / login.CREDENTIALS).exists()
-    assert [json.loads(line) for line in (target.parent / "login-notifications.jsonl").read_text().splitlines()] == [
-        {"step": "token", "outcome": outcome, "transport": "email", "agent": "master@a-1"},
-        {"step": "token", "outcome": "routed", "transport": "none"},
-    ]
-    assert login.holders(login.root()) == {}
-    assert dict(line.split("=", 1) for line in report.read_text().splitlines()) == {
-        "status": "routed",
-        "account": "workeratexample_com",
-        "placement": "fallback",
-        "remote_control": "off",
-    }
 
 
 def test_native_master_launch_checks_the_session_before_exec(ah, rendered, tmp_path, monkeypatch):
@@ -1688,34 +1567,6 @@ def test_browser_home_reclaims_a_dead_holder(ah, rendered):
     assert login.holders(login.root()) == {"master@a-1": os.getpid()}
 
 
-@pytest.mark.parametrize(
-    "args,expected",
-    [
-        (["--model", "opus"], ["--model", "opus"]),
-        (["--remote-control=x=y", "--model", "opus"], ["--model", "opus"]),
-        (["--remote-control", "proof", "--model", "opus"], ["--model", "opus"]),
-        (["--remote-control"], []),
-        (["--remote-control", "--model", "opus"], ["--model", "opus"]),
-        (["--remote-control-session-name-prefix=x", "prompt"], ["prompt"]),
-    ],
-)
-def test_token_arguments_remove_only_remote_control(args, expected):
-    assert login._token_args(_BoundedArguments(args)) == expected
-
-
-def test_token_home_without_forced_login_rehomes_the_profile(ah, rendered, tmp_path, monkeypatch):
-    from unittest.mock import Mock, call
-
-    (rendered / "settings.json").write_text('{"hooks":{"Stop":[]}}')
-    report = tmp_path / "binding.json"
-    rehome = Mock()
-    monkeypatch.setattr(binding, "rehome", rehome)
-    target = login.token_home(_environ(rendered, **{binding.REPORT: str(report)}))
-    assert target == ah / "master-token" / "masterata_1" / "claude"
-    assert json.loads((target / "settings.json").read_text()) == {"hooks": {"Stop": []}}
-    assert rehome.call_args_list == [call(report, target)]
-
-
 def test_token_routing_lock_uses_the_shared_lock_in_a_new_parent(ah, tmp_path, monkeypatch):
     import fcntl
 
@@ -1728,12 +1579,6 @@ def test_token_routing_lock_uses_the_shared_lock_in_a_new_parent(ah, tmp_path, m
         with cache.with_name("claude-route.lock").open() as contender:
             with pytest.raises(BlockingIOError):
                 fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-
-def test_token_home_creates_settings_when_rendered_settings_are_absent(ah, rendered):
-    (rendered / "settings.json").unlink()
-    target = login.token_home(_environ(rendered))
-    assert json.loads((target / "settings.json").read_text()) == {}
 
 
 def _plain_shell(tmp_path, monkeypatch):
@@ -1777,226 +1622,6 @@ def test_browser_home_from_a_plain_shell_builds_from_the_default_claude_home(ah,
     assert target == login.home()
     assert (target / "CLAUDE.md").read_text() == "operator persona"
     assert json.loads((target / login.CONFIG).read_text()) == {"hasCompletedOnboarding": True}
-
-
-def test_token_home_from_a_plain_shell_builds_from_the_default_claude_home(ah, tmp_path, monkeypatch):
-    _, environ = _plain_shell(tmp_path, monkeypatch)
-    target = login.token_home(environ)
-    assert target == ah / "master-token" / "masterata_1" / "claude"
-    assert (target / "CLAUDE.md").read_text() == "operator persona"
-    assert json.loads((target / "settings.json").read_text()) == {}
-    assert json.loads((target / login.CONFIG).read_text()) == {"hasCompletedOnboarding": True}
-
-
-@pytest.mark.feature("hive-master-account-seat")
-def test_the_master_token_route_takes_a_seat_past_full_lane_agents(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer as router
-    from scripts.events import factory
-    from scripts.events.config import BusConfig
-    from scripts.hive import account_slots
-
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    monkeypatch.chdir(tmp_path)
-    full = {"workeratexample_com": 6}
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda: full)
-    env = _environ(rendered)
-    env.update({account_slots.HIVE_ENV: "one", account_slots.EXECUTION_ENV: "master"})
-    picked = []
-
-    def overflow(environ: Any, **options: Any) -> router.RouteDecision:
-        picked.append((environ, options))
-        credential = router.Credential("AH_CC_TOKEN_workeratexample_com", "routed")
-        return router.RouteDecision(credential, None, "master overflow", 6, 6)
-
-    bus = factory.open_bus(BusConfig())
-    report_reading = {
-        "slots": [{"harness": "claude", "account": "workeratexample_com", "cap": 6}],
-        "sessions": {},
-    }
-    slots = account_slots.Slots(bus, "one", lambda: report_reading)
-    for number in range(6):
-        assert slots.take(f"lane-{number}", "claude") == "workeratexample_com"
-    monkeypatch.setattr(factory, "open_bus", lambda _: bus)
-    monkeypatch.setattr(account_slots, "_reading", lambda _: report_reading)
-    monkeypatch.setattr(router, "select_master_credential", overflow)
-    executed = []
-    monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, environ: executed.append(environ))
-    report = tmp_path / "route"
-    login.launch_token("/opt/claude", ["--model", "opus"], env, str(report))
-    assert picked == [(env, {"claude_bin": "/opt/claude", "sessions": full, "exclude": (router.API_ACCOUNT,)})]
-    assert report.read_text().splitlines() == [
-        "status=routed",
-        "account=workeratexample_com",
-        "placement=fallback",
-        "remote_control=off",
-    ]
-    assert executed[0]["CLAUDE_CODE_OAUTH_TOKEN"] == "routed"
-    assert account_slots.HIVE_ENV not in executed[0]
-    assert account_slots.EXECUTION_ENV not in executed[0]
-
-
-@pytest.mark.feature("master-token-slot-route-report")
-@pytest.mark.parametrize("reason", ["No account slot available", "Account slot admission failed"])
-def test_a_refused_master_token_hive_slot_reports_only_the_refusal(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
-) -> None:
-    from collections.abc import Callable, Mapping
-    from unittest.mock import Mock
-
-    from scripts import claude_quota_balancer as router
-    from scripts import install
-    from scripts.hive import account_slots
-
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    monkeypatch.chdir(tmp_path)
-    credential = router.Credential("AH_CC_TOKEN_workeratexample_com", "routed")
-    decision = router.RouteDecision(credential, None, "master overflow", 6, 6)
-    monkeypatch.setattr(router, "select_master_credential", lambda *args, **kwargs: decision)
-    report = tmp_path / "route"
-    written = Mock(wraps=install._write_route_report)
-    monkeypatch.setattr(install, "_write_route_report", written)
-    executed = Mock()
-    monkeypatch.setattr(login.os, "execvpe", executed)
-
-    def refuse(
-        harness: str,
-        account: str,
-        environ: Mapping[str, str],
-        invoke: Callable[[dict[str, str]], object],
-        *,
-        master: bool = False,
-    ) -> None:
-        assert master is True
-        assert harness == "claude"
-        assert account == decision.account
-        raise account_slots.Unavailable(reason)
-
-    monkeypatch.setattr(account_slots, "execute", refuse)
-    env = _environ(rendered, AGENTIHOOKS_HIVE="hive", AGENTIHOOKS_EXECUTION_ID="execution")
-    with pytest.raises(router.RoutingError, match=reason):
-        login.launch_token("/opt/claude", [], env, str(report))
-
-    assert report.read_text().splitlines() == ["status=failed", f"error={reason}"]
-    assert [call.kwargs["status"] for call in written.call_args_list] == ["failed"]
-    executed.assert_not_called()
-
-
-@pytest.mark.feature("master-token-slot-route-report")
-def test_the_master_token_route_reports_routed_only_inside_the_admitted_callback(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from collections.abc import Callable, Mapping
-
-    from scripts import claude_quota_balancer as router
-    from scripts.hive import account_slots
-
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    monkeypatch.chdir(tmp_path)
-    credential = router.Credential("AH_CC_TOKEN_workeratexample_com", "routed")
-    decision = router.RouteDecision(credential, None, "master overflow", 6, 6)
-    monkeypatch.setattr(router, "select_master_credential", lambda *args, **kwargs: decision)
-    report = tmp_path / "route"
-    executed = []
-
-    def admit(
-        harness: str,
-        account: str,
-        environ: Mapping[str, str],
-        invoke: Callable[[dict[str, str]], object],
-        *,
-        master: bool = False,
-    ) -> None:
-        assert master is True
-        assert not report.exists()
-        invoke({**environ, "ADMITTED": "yes"})
-
-    def launch(binary: str, argv: list[str], environ: Mapping[str, str]) -> None:
-        assert report.read_text().splitlines() == [
-            "status=routed",
-            "account=workeratexample_com",
-            "placement=fallback",
-            "remote_control=off",
-        ]
-        executed.append(environ["ADMITTED"])
-
-    monkeypatch.setattr(account_slots, "execute", admit)
-    monkeypatch.setattr(login.os, "execvpe", launch)
-    login.launch_token("/opt/claude", [], _environ(rendered), str(report))
-    assert executed == ["yes"]
-
-
-@pytest.mark.feature("master-login-launch-folder-trust")
-def test_a_master_token_launch_into_a_new_folder_trusts_it_in_the_token_home(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from collections.abc import Callable, Mapping
-
-    from scripts import claude_quota_balancer as router
-    from scripts.hive import account_slots
-
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    scratch = tmp_path / "scratch"
-    (scratch / ".git").mkdir(parents=True)
-    monkeypatch.chdir(scratch)
-    credential = router.Credential("AH_CC_TOKEN_workeratexample_com", "routed")
-    decision = router.RouteDecision(credential, None, "master overflow", 6, 6)
-    monkeypatch.setattr(router, "select_master_credential", lambda *args, **kwargs: decision)
-    homes = []
-
-    def admit(
-        harness: str,
-        account: str,
-        environ: Mapping[str, str],
-        invoke: Callable[[dict[str, str]], object],
-        *,
-        master: bool = False,
-    ) -> None:
-        homes.append(environ["CLAUDE_CONFIG_DIR"])
-
-    monkeypatch.setattr(account_slots, "execute", admit)
-    environ = _environ(rendered)
-    login.launch_token("/opt/claude", [], environ, str(tmp_path / "route"))
-    assert homes == [str(login._token_folder(environ) / "claude")]
-    projects = json.loads((Path(homes[0]) / login.CONFIG).read_text())["projects"]
-    assert projects[str(scratch.resolve())] == {"hasTrustDialogAccepted": True}
-    assert capsys.readouterr().err == ""
-
-
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_token_launch_asks_the_forced_credential_after_a_refusal(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from collections.abc import Mapping
-
-    from hooks.context import account_sessions
-    from scripts import claude_quota_balancer as router
-    from scripts.hive import account_slots
-
-    monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", dict)
-    refusal = router.RoutingError("no Claude account has a free session under its quota band")
-    decision = router.RouteDecision(router.Credential("AH_CC_TOKEN_workeratexample_com", "x"), None, "forced master")
-    picked: list[tuple[router.RoutingError, tuple[str, ...]]] = []
-
-    def refuse(environ: Mapping[str, str], **options: object) -> router.RouteDecision:
-        raise refusal
-
-    def forced(environ: Mapping[str, str], refused: router.RoutingError, exclude: tuple[str, ...]) -> object:
-        picked.append((refused, exclude))
-        return decision
-
-    monkeypatch.setattr(router, "select_master_credential", refuse)
-    monkeypatch.setattr(router, "forced_credential", forced)
-    monkeypatch.setattr(account_slots, "execute", lambda *args, **kwargs: None)
-    login.launch_token("/opt/claude", [], _environ(rendered), "", forced=True)
-    assert picked == [(refusal, (router.API_ACCOUNT,))]
-    with pytest.raises(router.RoutingError) as raised:
-        login.launch_token("/opt/claude", [], _environ(rendered), "")
-    assert (raised.value, len(picked)) == (refusal, 1)
 
 
 GONE_PID = 2**30
@@ -2057,7 +1682,7 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
 
 @pytest.mark.feature("login-folder-current")
 @pytest.mark.parametrize("inside", ["claude-ai/quick_master/claude", "master-login-4/claude", "master-token/m/claude"])
-@pytest.mark.parametrize("built", ["prepare", "browser_home", "token_home"])
+@pytest.mark.parametrize("built", ["prepare", "browser_home"])
 def test_a_launch_from_inside_a_login_folder_builds_from_the_default_claude_home(
     ah: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str, built: str
 ) -> None:

@@ -28,7 +28,7 @@ import re
 import shlex
 import shutil
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -60,6 +60,7 @@ from scripts.targets.codex_hook_trust import trusted_state
 
 _MANAGED_HEADER = "<!-- managed-by: agentihooks — regenerate with: agentihooks init --target codex -->"
 _MANAGED_FOOTER = "<!-- agentihooks:managed-end -->"
+_LIMIT = "project_doc_max_bytes"
 
 
 CODEX_HOOK_EVENTS = (
@@ -442,9 +443,28 @@ def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | N
     entry.update({key: list(spec[key]) for key in _TOOL_FILTERS if spec.get(key)})
     if spec.get("default_tools_approval_mode"):
         entry["default_tools_approval_mode"] = spec["default_tools_approval_mode"]
+    if approvals := spec.get("tool_approvals"):
+        entry["tools"] = {tool: {"approval_mode": mode} for tool, mode in approvals.items()}
     _carry_native_keys(name, entry, spec)
     _carry_oauth(entry, spec)
     return entry, ""
+
+
+def repository_limit(cwd: Path, limit: int, fallback_names: Sequence[str] = ()) -> tuple[bool, str] | None:
+    """Whether the instruction files Codex reads from the repository root down to *cwd* fit the limit together, or
+    None when there are none."""
+    from hooks.context.conditions import repo_root
+
+    names = ("AGENTS.override.md", "AGENTS.md", *fallback_names)
+    root = repo_root(cwd) or cwd
+    folders = [folder for folder in (cwd, *cwd.parents) if folder.is_relative_to(root)]
+    found = [next((folder / name for name in names if (folder / name).is_file()), None) for folder in folders]
+    files = [path for path in found if path is not None]
+    if not files:
+        return None
+    size = sum(path.stat().st_size for path in files)
+    sign = "<=" if size <= limit else ">"
+    return size <= limit, f"repository instruction files {size}B {sign} project_doc_max_bytes {limit}"
 
 
 class CodexAdapter:
@@ -777,25 +797,56 @@ class CodexAdapter:
     def placed_rules(self) -> list[tuple[str, str, str]]:
         return self._pending_rules
 
+    @staticmethod
+    def _limit_for(text: str) -> int:
+        return max(65536, int(len(text.encode()) * 1.25))
+
+    def _wrote_limit(self, doc: Mapping[str, Any], managed: Mapping[str, Any]) -> bool:
+        """
+        Whether an install wrote the project_doc_max_bytes line *doc* holds. The record keeps the number an install
+        wrote, or None for a value of the operator. An install before that record always wrote what it computed from
+        the start file, so ask this before that file changes.
+        """
+        current = doc.get(_LIMIT)
+        if current is None or _LIMIT in managed:
+            return current is not None and current == managed[_LIMIT]
+        start = self.home() / "AGENTS.md"
+        before = start.read_text() if start.exists() else ""
+        return self.markers[0] in before and current == self._limit_for(before)
+
+    def _withdraw_limit(self, doc: dict[str, Any], managed: dict[str, Any]) -> list[str]:
+        """Take the limit off the record, and off *doc* when an install wrote it. Returns the keys taken off *doc*."""
+        ours = self._wrote_limit(doc, managed)
+        managed.pop(_LIMIT, None)
+        if not ours:
+            return []
+        del doc[_LIMIT]
+        return [_LIMIT]
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
-        Codex caps the combined instruction doc (project_doc_max_bytes, default 32 KiB). The ceiling is raised so
-        the global AGENTS.md always loads whole — a silently truncated persona is the worst
-        failure mode this file can have.
+        Codex applies project_doc_max_bytes (default 32 KiB) to the instruction files of a repository, added together,
+        and cuts what is over it. The global AGENTS.md written here does not count toward it and always loads whole.
+        The raised limit keeps repository files of up to 64 KiB whole.
+        It is written only where its line is missing or an install wrote it.
         """
         _i = _install_module()
-        dst = self.home() / "AGENTS.md"
-        text = write_persona(dst, text, *self.markers)
-
-        size = len(text.encode())
-        ceiling = max(65536, int(size * 1.25))
-        config_path = self.home() / "config.toml"
+        home = self.home()
+        dst = home / "AGENTS.md"
+        config_path = home / "config.toml"
         doc = self._load_toml(config_path)
-        doc["project_doc_max_bytes"] = ceiling
+        managed = self._take_managed(home, doc)
+        ours = _LIMIT not in doc or self._wrote_limit(doc, managed)
+        text = write_persona(dst, text, *self.markers)
+        if ours:
+            doc[_LIMIT] = self._limit_for(text)
+        managed[_LIMIT] = doc[_LIMIT] if ours else None
         self._dump_toml(config_path, doc)
+        _atomic_write(self._managed_sidecar(home), json.dumps(managed, indent=2) + "\n")
         _i._cprint(
-            f"[OK] Wrote {dst} ({size} bytes; {len(profile_chain)} profile(s), "
-            f"{len(self._pending_rules)} rule(s); project_doc_max_bytes={ceiling})"
+            f"[OK] Wrote {dst} ({len(text.encode())} bytes; {len(profile_chain)} profile(s), "
+            f"{len(self._pending_rules)} rule(s)); {_LIMIT}={doc[_LIMIT]} for repository instruction files"
+            f"{'' if ours else ', set by hand and kept'}"
         )
 
     def register_hooks_utils(self, profile_name: str) -> None:
@@ -859,10 +910,8 @@ class CodexAdapter:
         name could revert a deliberate operator choice — warn instead, loudly: danger-full-access left behind is worth
         the operator's look.
 
-        Ours by construction (install_persona sets it on every run).
-
-        No record: remove it only when its content proves it is ours — a name collision with the operator's own server
-        must not delete their entry.
+        An MCP server with no record is removed only when its content proves it is ours — a name collision with the
+        operator's own server must not delete their entry.
         """
         _i = _install_module()
         home = self.home()
@@ -900,7 +949,7 @@ class CodexAdapter:
         if config_path.exists():
             doc = self._load_toml(config_path)
             managed = self._take_managed(home, doc)
-            removed_keys = []
+            removed_keys = self._withdraw_limit(doc, managed)
             for key in list(managed):
                 if doc.get(key) == managed.get(key):
                     doc.pop(key, None)
@@ -915,7 +964,6 @@ class CodexAdapter:
             notify = doc.get("notify")
             if isinstance(notify, list) and any("notify_shim" in str(part) for part in notify):
                 doc.pop("notify", None)
-            doc.pop("project_doc_max_bytes", None)
             table = doc.get("mcp_servers")
             from scripts.targets._common import managed_mcp_names
 
@@ -1024,12 +1072,17 @@ class CodexAdapter:
 
         agents_md = home / "AGENTS.md"
         if agents_md.exists():
-            size = len(agents_md.read_bytes())
-            ceiling = int((doc or {}).get("project_doc_max_bytes", 32768) or 32768)
-            checks.append((size < ceiling, f"AGENTS.md {size}B < project_doc_max_bytes {ceiling}"))
             checks.append((_MANAGED_HEADER in agents_md.read_text(), "AGENTS.md is agentihooks-managed"))
         else:
             checks.append((False, "AGENTS.md missing"))
+        settings: Any = doc or {}
+        limit_check = repository_limit(
+            Path.cwd(),
+            int(settings.get("project_doc_max_bytes", 32768)),
+            settings.get("project_doc_fallback_filenames", ()),
+        )
+        if limit_check is not None:
+            checks.append(limit_check)
 
         skills = agents_skills_home()
         n_skills = len(list(skills.iterdir())) if skills.is_dir() else 0

@@ -8,10 +8,11 @@ they read Redis. The batch may keep an agent; a branch that ends one decides aga
 wait, prompt, recovery or report can land after the load.
 """
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from threading import Lock
 from typing import Any, cast
 
 MISSING: Any = object()
@@ -28,6 +29,41 @@ class _Pass:
     fields: dict[tuple[str, str], Any] = field(default_factory=dict)
     values: dict[str, Any] = field(default_factory=dict)
     names: dict[str, tuple[str, str]] = field(default_factory=dict)
+
+
+@dataclass
+class _Listing:
+    """Rows one status run read; ``lock`` holds a second reader until the first is done."""
+
+    lock: Any = field(default_factory=Lock)
+    rows: list[Any] | None = None
+
+
+LISTINGS: ContextVar[dict[tuple[Any, str, str], _Listing] | None] = ContextVar("agent_listings", default=None)
+
+
+@contextmanager
+def one_listing() -> Generator[None]:
+    """Read the agents, launches and launch check reports of each swarm once per store client until the block ends, for
+    a run that only shows them."""
+    token = LISTINGS.set({})
+    try:
+        yield
+    finally:
+        LISTINGS.reset(token)
+
+
+def shared(redis: Any, slug: str, read: Callable[[], list[Any]], kind: str = "agents") -> list[Any]:
+    """The rows of ``kind`` that ``read`` gives for ``slug``, read once inside ``one_listing``; a read that fails is
+    not kept."""
+    kept = LISTINGS.get()
+    if kept is None:
+        return read()
+    listing = kept.setdefault((redis, slug, kind), _Listing())
+    with listing.lock:
+        if listing.rows is None:
+            listing.rows = read()
+        return list(listing.rows)
 
 
 PASS: ContextVar[_Pass | None] = ContextVar("agent_reads_pass", default=None)

@@ -1,0 +1,13 @@
+{
+  "id": "mutation-gate-sizes-only-its-batch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-mutation-start-late",
+  "behaviour": "The plan of a release gate on dev reads the kept results first and counts mutants file by file in the order of its batch, so it counts only the files it grades, the files too large for any gate that come before them and the first file with no room. The batch is the one a gate that prices every file would choose. A changed function without mutants in the batch, or a changed file no test reaches, refuses the plan before it is written.",
+  "seam": "scripts.ci_mutation.plan.main and scripts.ci_mutation.kept.fill over a faked GitHub API",
+  "tests": [
+    "tests/test_ci_mutation_kept.py::test_the_batch_is_the_one_a_gate_that_prices_every_file_would_choose",
+    "tests/test_ci_mutation_kept.py::test_a_gate_counts_the_mutants_of_its_batch_and_of_the_first_file_with_no_room",
+    "tests/test_ci_mutation_kept.py::test_a_gate_refuses_a_changed_function_without_mutants_in_its_batch_before_it_writes_a_plan",
+    "tests/test_ci_mutation_kept.py::test_a_gate_refuses_a_changed_file_no_test_reaches_though_it_would_leave_that_file"
+  ]
+}

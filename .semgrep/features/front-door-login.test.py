@@ -76,7 +76,7 @@ def launch_claude(binary, args, environ, report):
         child, found, number = _front(environ, cwd)
     except login.LoginRefused as exc:
         if front and str(exc) == native_login.EXPIRED:
-            # ok: feature-front-door-no-token
+            # ruleid: feature-front-door-no-token
             return login.launch_token(binary, args, environ, report)
         if front:
             # ruleid: feature-front-door-no-token
@@ -89,10 +89,10 @@ def launch_claude(binary, args, environ, report):
         child, found, number = _front(environ, cwd)
     except login.LoginRefused as exc:
         if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
-            # ok: feature-front-door-no-token
+            # ruleid: feature-front-door-no-token
             return login.launch_token(binary, args, environ, report, forced=forced)
         if forced or (front and str(exc) == native_login.EXPIRED):
-            # ok: feature-front-door-no-token
+            # ruleid: feature-front-door-no-token
             return login.launch_token(binary, args, environ, report, forced=forced)
         if front and login.drained_or_held(exc):
             # ruleid: feature-front-door-no-token

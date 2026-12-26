@@ -1,7 +1,7 @@
 {
   "id": "herdr-native-resume",
   "origin": "inventory",
-  "behaviour": "herdr native agent resume stays on: herdr configure never forces it off unless AGENTIHOOKS_HERDR_RESUME is off, releases the forced false of earlier releases once and keeps that release when a choice is recorded, a session whose launcher exported AGENTIHOOKS_RESUME_LAUNCHER reports that launcher with the resume arguments, a routed non-swarm session in a herdr pane reports a resume command that reopens it through the agentihooks router on its own account and profile home, the command is offered again until herdr has detected the agent, a herdr client or server that knows no resume command gets the session id under its own source instead and never for a swarm session, unrouted sessions keep herdr's own resume, and a swarm session reports a placeholder naming the agent so herdr never resumes it and the swarm alone reopens it.",
+  "behaviour": "herdr native agent resume stays on: herdr configure never forces it off unless AGENTIHOOKS_HERDR_RESUME is off, releases the forced false of earlier releases once and keeps that release when a choice is recorded, a session whose launcher exported AGENTIHOOKS_RESUME_LAUNCHER reports that launcher with the resume arguments, a routed non-swarm session in a herdr pane reports a resume command that reopens it through the agentihooks router on its own account and profile home, a pane on an API key or an interactive login names that kind of login as its route even when a pool token has the same name, a Claude pane on a stored master login comes back as a shell that says why and never leaves its session id with herdr, the command is offered again until herdr has detected the agent, a herdr client or server that knows no resume command gets the session id under its own source instead and never for a swarm session, unrouted sessions keep herdr's own resume, and a swarm session reports a placeholder naming the agent so herdr never resumes it and the swarm alone reopens it.",
   "seam": "scripts.herdr_setup apply_config and resume_off through configure; hooks.lifecycle.herdr_resume resume_argv, report and kick through the SessionStart handler",
   "tests": [
     "tests/test_herdr_setup.py::test_configure_keeps_agent_resume_the_operator_turned_on",
@@ -27,7 +27,10 @@
     "tests/test_herdr_resume.py::test_a_pane_its_launcher_named_resumes_through_that_launcher",
     "tests/test_herdr_resume.py::test_a_launcher_comes_before_the_router_and_after_the_swarm",
     "tests/test_herdr_resume.py::test_a_launcher_herdr_cannot_type_reports_nothing",
-    "tests/test_herdr_resume.py::test_a_session_the_router_sent_to_the_api_or_a_login_resumes_through_it",
+    "tests/test_herdr_resume.py::test_a_pane_on_an_api_key_or_an_interactive_login_names_that_login",
+    "tests/test_herdr_resume.py::test_a_pool_token_of_the_same_name_never_replaces_an_interactive_login",
+    "tests/test_herdr_resume.py::test_an_interactive_pane_keeps_its_profile_home",
+    "tests/test_herdr_resume.py::test_a_pane_on_a_stored_master_login_comes_back_without_an_agent_and_says_why",
     "tests/test_herdr_resume.py::test_an_empty_session_id_reports_nothing",
     "tests/test_herdr_resume.py::test_a_start_without_a_session_id_never_calls_herdr",
     "tests/test_herdr_resume.py::test_an_empty_profile_home_is_left_out",
@@ -52,6 +55,7 @@
     "tests/test_hook_manager.py::test_session_start_reports_the_herdr_resume_command",
     "tests/test_hook_manager.py::test_a_failing_herdr_resume_report_never_breaks_session_start",
     "tests/swarm/test_fresh_checks.py::test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one",
-    "tests/swarm/test_fresh_checks.py::test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry_or_release"
+    "tests/swarm/test_fresh_checks.py::test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry_or_release",
+    "tests/swarm/test_fresh_checks.py::test_the_own_login_check_fails_once_a_pane_names_a_pool_account_or_a_master_login_opens_an_agent"
   ]
 }

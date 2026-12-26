@@ -34,7 +34,9 @@ def test_promotion_requires_all_push_checks_and_never_runs_for_a_red_grade():
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     promote = workflow["jobs"]["promote"]
     assert promote["uses"] == "./.github/workflows/promote.yml"
-    assert {"promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"} <= set(promote["needs"])
+    graded = {"gate-required", "promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"}
+    assert graded <= set(promote["needs"])
+    assert "needs.gate-required.result == 'success'" in promote["if"]
     assert "github.event_name == 'workflow_dispatch'" in promote["if"]
     assert "github.ref == 'refs/heads/dev'" in promote["if"]
     assert "needs.promotion-ready.result == 'success'" in promote["if"]
@@ -49,11 +51,11 @@ def test_every_graded_job_gates_promotion_or_sits_on_the_promote_script_exempt_l
     listed = subprocess.run(
         ["node", "-p", f"JSON.stringify(require({script}).EXEMPT)"], capture_output=True, text=True, check=True
     )
-    exempt = {"gate-required" if name == ci_budget.GATE else name for name in json.loads(listed.stdout)}
+    exempt = set(json.loads(listed.stdout))
     gating = _needed(jobs, "promotion-ready")
     assert sorted(set(jobs) - gating - exempt - {"promotion-ready", "promote"}) == []
     assert sorted((exempt - set(jobs)) | (exempt & gating)) == []
-    assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == ["gate-required"]
+    assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == []
     assert sorted(job for job, spec in jobs.items() if job not in exempt and spec.get("name") in exempt) == []
 
 
@@ -134,8 +136,7 @@ def test_each_dev_push_runs_the_tick_scale_gate_before_promotion_and_never_on_pu
 
 def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, SimpleNamespace]:
     return {
-        name: SimpleNamespace(result="success", outputs=SimpleNamespace(analysis=analysis, promote="false"))
-        for name in promote["needs"]
+        name: SimpleNamespace(result="success", outputs=SimpleNamespace(analysis=analysis)) for name in promote["needs"]
     }
 
 
@@ -143,12 +144,14 @@ def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, Si
 @pytest.mark.parametrize(
     "job",
     [
+        "gate-required",
         "promotion-ready",
         "refresh-durations",
         "coverage-baseline",
         "flake-budget",
         "sonar",
         "sonar-after-unit",
+        "ledger-equivalence",
         "hierarchy-cpu",
         "tick-scale",
         "tick-pattern-tree",
@@ -161,56 +164,6 @@ def test_a_red_or_cancelled_promotion_dependency_prevents_all_promotion_writes(j
     assert enabled(promote["if"], "workflow_dispatch", needs)
     needs[job].result = result
     assert not enabled(promote["if"], "workflow_dispatch", needs)
-
-
-@pytest.mark.feature("launch-hotfix-promotion")
-@pytest.mark.parametrize("job", ["coverage-baseline", "flake-budget", "sonar", "promotion-ready"])
-def test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode(job: str) -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    promote = jobs["promote"]
-    needs = _graded_needs(promote)
-    needs[job].result = "failure"
-    assert not enabled(promote["if"], "workflow_dispatch", needs)
-    needs["launch-hotfix"].outputs.promote = "true"
-    assert enabled(promote["if"], "workflow_dispatch", needs)
-    assert not enabled(promote["if"], "pull_request", needs)
-    assert "with" not in promote
-
-
-@pytest.mark.feature("launch-hotfix-promotion")
-def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> None:
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    grade = jobs["launch-hotfix"]
-    assert grade["name"] == "Launch hotfix grade"
-    suite = {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
-    assert set(grade["needs"]) == suite | {"admission"}
-    needs = _graded_needs(grade)
-    needs["unit"].result = "failure"
-    assert enabled(grade["if"], "workflow_dispatch", needs)
-    for event in ("pull_request", "merge_group", "push"):
-        assert not enabled(grade["if"], event, needs)
-    needs["admission"].result = "failure"
-    assert not enabled(grade["if"], "workflow_dispatch", needs)
-    assert "launch-hotfix" not in jobs["gate-required"]["needs"]
-    assert grade["permissions"] == {"contents": "read"}
-    token = next(step for step in grade["steps"] if step.get("id") == "app-token")["with"]
-    assert {key: token[key] for key in token if key.startswith("permission-")} == {
-        "permission-contents": "read",
-        "permission-pull-requests": "read",
-    }
-    step, confirm = grade["steps"][-2:]
-    assert step["id"] == "grade"
-    assert step["run"].startswith("python -m scripts.ci_launch_hotfix ")
-    assert step["env"] == {
-        "NEEDS": "${{ toJSON(needs) }}",
-        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
-        "GRADED": "${{ github.event.inputs.head || github.sha }}",
-    }
-    assert confirm["name"] == "Confirm the launch hotfix route"
-    assert confirm["if"] == "steps.grade.outputs.promote == 'true'"
-    script = (ROOT / ".github/scripts/promote.cjs").read_text()
-    assert "const HOTFIX_STEP = 'Confirm the launch hotfix route';" in script
-    assert "const HOTFIX_GRADE = 'Launch hotfix grade';" in script
 
 
 @pytest.mark.parametrize("result", ["success", "failure", "skipped", "cancelled"])

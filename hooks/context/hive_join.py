@@ -18,7 +18,7 @@ def run(payload: dict, event: str) -> None:
     store = connect()
     session = payload.get("session_id", "")
     at = int(time.time() * 1000)
-    agent = next((a for a in store.agents(slug) if a.name == name and join_report.host(a) == hive), None)
+    agent = next((a for a in store.agents_named(slug, [name]) if join_report.host(a) == hive), None)
     if event == "end":
         executions = {r["execution_id"] for r in join_report.listing(store.redis, hive) if r["session_id"] == session}
         if agent and agent.execution_id:

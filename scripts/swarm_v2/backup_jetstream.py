@@ -30,6 +30,7 @@ BUCKET = "KV_"
 CHUNK = 512
 FILL = 1024
 MORE = 100_000
+TRIES = 6
 GAP = "agentihooks-backup-gap"
 EVERY = ">"
 EXPECTATION = "Nats-Expected-"
@@ -38,6 +39,13 @@ REMOVED = ("DEL", "PURGE")
 FACTS = ("first_seq", "last_seq", "messages", "digest", "keys")
 NOT_EMPTY = "the restore target already holds an agentihooks stream; restore into an empty server or force it"
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
+
+
+type Tell = Callable[[str], None]
+
+
+def _untold(step: str) -> None:
+    del step
 
 
 def _bus_replicas() -> int:
@@ -155,7 +163,7 @@ async def _records(js: JetStreamContext, stream: str, state: api.StreamState) ->
     sequence = state.first_seq
     for _ in range(state.messages):
         try:
-            message = await js.get_msg(stream, seq=sequence, subject=EVERY, next=True)
+            message = await _answered(partial(js.get_msg, stream, seq=sequence, subject=EVERY, next=True))
         except NotFoundError:
             return
         found = int(message.seq)  # pyright: ignore[reportArgumentType]
@@ -196,6 +204,16 @@ def _buckets(streams: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
+async def _answered[T](ask: Callable[[], Awaitable[T]]) -> T:
+    """Ask a busy server again when a read is not answered in time; the last try raises."""
+    for _ in range(TRIES - 1):
+        try:
+            return await ask()
+        except TimeoutError:
+            continue
+    return await ask()
+
+
 async def _whole(js: JetStreamContext, info: api.StreamInfo) -> list[dict[str, Any]]:
     """Read a stream to its end while others write to it, and keep as many records of a subject as the stream does, so
     one rewritten during the read counts once, as its newest."""
@@ -204,7 +222,7 @@ async def _whole(js: JetStreamContext, info: api.StreamInfo) -> list[dict[str, A
     sequence = max(1, info.state.first_seq)
     for _ in range(info.state.messages + MORE):
         try:
-            message = await js.get_msg(_name(info), seq=sequence, subject=EVERY, next=True)
+            message = await _answered(partial(js.get_msg, _name(info), seq=sequence, subject=EVERY, next=True))
         except NotFoundError:
             return sorted((record for records in held.values() for record in records), key=lambda record: record["seq"])
         record = _record(message)
@@ -213,16 +231,18 @@ async def _whole(js: JetStreamContext, info: api.StreamInfo) -> list[dict[str, A
     raise Refused(f"{_name(info)} never stood still")
 
 
-async def _named(js: JetStreamContext, store: Store, name: str) -> dict[str, Any]:
+async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> dict[str, Any]:
     """Copy one stream with the two calls a login that lists nothing may make, so its consumers stay out."""
+    tell(f"reading {name}")
     try:
-        info = await js.stream_info(name)
+        info = await _answered(partial(js.stream_info, name))
     except NotFoundError:
         raise Refused(f"there is no stream {name}") from None
     records = await _whole(js, info)
-    after = await js.stream_info(name)
+    after = await _answered(partial(js.stream_info, name))
     if after.created != info.created or after.state.last_seq < info.state.last_seq:
         raise Refused(f"{name} went back while it was copied")
+    tell(f"storing {len(records)} messages of {name}")
     summary = _Summary(name.startswith(BUCKET))
     for record in records:
         summary.add(record)
@@ -237,11 +257,11 @@ async def _named(js: JetStreamContext, store: Store, name: str) -> dict[str, Any
     }
 
 
-async def _capture(js: JetStreamContext, store: Store, now: float, names: Sequence[str] | None) -> str:
+async def _capture(js: JetStreamContext, store: Store, now: float, names: Sequence[str] | None, tell: Tell) -> str:
     if names is None:
         streams = {_name(info): await _captured(js, store, info) for info in await _streams(js) if owned(_name(info))}
     else:
-        streams = {name: await _named(js, store, name) for name in names}
+        streams = {name: await _named(js, store, name, tell) for name in names}
     manifest = {"format": FORMAT, "part": PART, "captured_at": now, "streams": streams, "buckets": _buckets(streams)}
     return store.put(_encoded(manifest))
 
@@ -296,7 +316,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
         await _consumers_added(js, name, entry["consumers"])
 
 
-async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: int) -> list[str]:
+async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: int, tell: Tell) -> list[str]:
     manifest = json.loads(store.get(set_id))
     present = [_name(info) for info in await _streams(bus.js) if owned(_name(info))]
     if present and not force:
@@ -305,6 +325,7 @@ async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: 
         if name in manifest["streams"]:
             await bus.js.delete_stream(name)
     for name, entry in manifest["streams"].items():
+        tell(f"restoring {name}")
         await _restored(bus, store, name, entry, replicas)
     return list(manifest["streams"])
 
@@ -330,11 +351,12 @@ def _status(total: int, lost: dict[str, list[str]]) -> str:
     return PARTIAL if len(lost) < total else FAILED
 
 
-async def _verify(js: JetStreamContext, store: Store, set_id: str) -> dict[str, Any]:
+async def _verify(js: JetStreamContext, store: Store, set_id: str, tell: Tell) -> dict[str, Any]:
     manifest = json.loads(store.get(set_id))
     present = {_name(info): info for info in await _streams(js)}
     lost: dict[str, list[str]] = {}
     for name, entry in manifest["streams"].items():
+        tell(f"comparing {name}")
         expected, found = _expected(entry), await _found(js, present.get(name))
         differing = sorted(key for key in expected if found.get(key) != expected[key])
         if differing:
@@ -342,31 +364,31 @@ async def _verify(js: JetStreamContext, store: Store, set_id: str) -> dict[str, 
     return {"part": PART, "set_id": set_id, "status": _status(len(manifest["streams"]), lost), "lost": lost}
 
 
-def capture(server: Server, store: Store, now: float, names: Sequence[str] | None = None) -> str:
+def capture(server: Server, store: Store, now: float, names: Sequence[str] | None = None, tell: Tell = _untold) -> str:
     """Capture every owned stream, or the named ones alone and without their consumers, into the archive with read only
     calls and return the digest of its manifest."""
-    return asyncio.run(_session(server, lambda bus: _capture(bus.js, store, now, names)))
+    return asyncio.run(_session(server, lambda bus: _capture(bus.js, store, now, names, tell)))
 
 
-def restore(store: Store, set_id: str, server: Server, force: bool = False) -> list[str]:
+def restore(store: Store, set_id: str, server: Server, force: bool = False, tell: Tell = _untold) -> list[str]:
     """Restore a captured set into an empty server at its replica count and return the names of the streams it
     recreated."""
-    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas)))
+    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas, tell)))
 
 
-def verify(store: Store, set_id: str, server: Server) -> dict[str, Any]:
+def verify(store: Store, set_id: str, server: Server, tell: Tell = _untold) -> dict[str, Any]:
     """Compare a server with a captured manifest and report verified, partial or failed."""
-    return asyncio.run(_session(server, lambda bus: _verify(bus.js, store, set_id)))
+    return asyncio.run(_session(server, lambda bus: _verify(bus.js, store, set_id, tell)))
 
 
-def drill(store: Store, set_id: str, server: Server, force: bool = False) -> dict[str, Any]:
+def drill(store: Store, set_id: str, server: Server, force: bool = False, tell: Tell = _untold) -> dict[str, Any]:
     """Restore a captured set and verify it.
 
     A missing or altered chunk, a shifted sequence or a server refusal reports failed. A refused non empty target and
     an unreachable server raise and produce no report, as they say nothing about the set.
     """
     try:
-        restore(store, set_id, server, force)
+        restore(store, set_id, server, force, tell)
     except (archive.EvidenceIntegrityError, Shifted, APIError) as error:
         return {"part": PART, "set_id": set_id, "status": FAILED, "error": str(error)}
-    return verify(store, set_id, server)
+    return verify(store, set_id, server, tell)

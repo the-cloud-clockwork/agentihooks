@@ -1,0 +1,12 @@
+{
+  "id": "swarm-status-first-reads-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "Plain swarm status reads the pull request view, the launches and the launch check reports while its other first reads still run, reads each of them once, and looks the live masters up once.",
+  "seam": "scripts.swarm.cli.cmd_status",
+  "tests": [
+    "tests/swarm/test_status_member_reads.py::test_the_pull_view_and_the_launches_are_read_while_the_admission_read_still_runs",
+    "tests/swarm/test_status_member_reads.py::test_one_plain_status_run_reads_each_heavy_hash_once",
+    "tests/swarm/test_status_member_reads.py::test_one_plain_status_run_looks_the_live_masters_up_once"
+  ]
+}

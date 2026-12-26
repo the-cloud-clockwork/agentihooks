@@ -1,0 +1,10 @@
+{
+  "id": "baseline-lookups-ask-for-small-job-pages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-grades-green-head",
+  "behaviour": "The two baseline lookups of the gate read the jobs of a measured run thirty at a time, so a run whose jobs GitHub cannot list a hundred at a time still serves as the base.",
+  "seam": "The dev run lookups of the select and coverage ratchet jobs in test.yml",
+  "tests": [
+    "tests/test_ci_baseline_lookup.py::test_lookup_reads_the_jobs_of_a_run_github_cannot_list_in_large_pages"
+  ]
+}

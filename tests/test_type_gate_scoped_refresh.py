@@ -32,6 +32,7 @@ def _measured(monkeypatch: pytest.MonkeyPatch, counts: dict[str, int]) -> list[l
         return {path: counts[path] for path in files or [] if counts.get(path)}
 
     monkeypatch.setattr(type_gate, "measure", measure)
+    monkeypatch.setattr(type_gate, "compared", lambda head, files, _allowed: measure(head, files))
     monkeypatch.setattr(type_gate, "settled", lambda _head, counted, _allowed: counted)
     monkeypatch.setattr(type_gate, "_basedpyright_version", lambda: type_gate.BASEDPYRIGHT_VERSION)
     return asked

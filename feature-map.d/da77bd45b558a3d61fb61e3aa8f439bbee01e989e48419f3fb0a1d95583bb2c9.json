@@ -1,0 +1,10 @@
+{
+  "id": "mutation-gate-batch-fits-after-the-early-stage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-mutation-start-late",
+  "behaviour": "A release gate on dev takes only as many files as its shards can still hold after an early stage of six minutes, so the plan after that stage does not refuse the whole batch and leave every file ungraded. The other files are named as left for the next gate.",
+  "seam": "scripts.ci_mutation.plan.main and scripts.ci_mutation.runner.run_gate over a faked GitHub API",
+  "tests": [
+    "tests/test_ci_mutation_kept.py::test_a_gate_takes_only_the_files_its_shards_can_hold_after_a_slow_early_stage"
+  ]
+}

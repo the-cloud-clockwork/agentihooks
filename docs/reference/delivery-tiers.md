@@ -33,7 +33,9 @@ Removing the queue tier, so that a pull request merges on its pull request verdi
 
 ## Pull requests into dev
 
-Work on this repository lands on `dev` by direct push, so no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Three files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `test.yml`, `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
+Work on this repository lands on `dev` by direct push, so no pull request starts the Tests workflow and no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Two files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
+
+Some pages still describe a pull request run of Tests. They tell how such a run worked; none starts any more.
 
 A pull request from an outside contributor or a fork never runs on our own runners: its jobs run on GitHub's hosted runners only, and in a swarm a master reads it.
 
@@ -53,6 +55,41 @@ The CI lab grades pull request heads from content addressed units and a verdict 
 A pull request or hotfix grade runs lab units only for the jobs the pull request rules require. For every listed gate it runs no unit of, such as `unit`, `unit-selected`, `shard-check` or `mutation`, the lab posts a `lab/<gate>` check run completed with conclusion `skipped` on its first pass, so `lab-verdict` publishes `lab_<gate>=skipped` once that check run is on the pull request head instead of `failure` when its 20 minute wait ends. `Gate — Required` accepts `skipped` only for a gate the head does not require: listing `unit` passes a pull request whose `select` scope is `selected` or `none` and keeps one whose scope is `full` red, while a verdict still missing at the deadline stays red. [Skipped checks for authoritative gates](ci-lab.md#skipped-checks-for-authoritative-gates) has the decision table, an example list, limits and troubleshooting.
 
 A long lab wait is back pressure, never a red. Each tick pass reads the lab's capacity document. When its predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20), the Doctor raises its `lab-behind` verdict; no claim is held. A reading older than ten minutes raises nothing. Nobody retries or dispatches to catch up. [Lab wait and capacity](../ci-timing.md#lab-wait-and-capacity) shows how to read the wait.
+
+## Ledger comparison at promotion
+
+The gate run calls `release-equivalence.yml` as `ledger-equivalence`. When a file under `scripts/swarm_ledger`, under
+`tests/swarm_ledger` or the workflow itself changed since the released revision, it replays the same recorded requests
+and page steps on the released revision and on the graded head and compares the stored answers and the pages. Otherwise
+the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
+release. A push to `dev` never starts it and waits for nothing. The released revision's own copy of the check grades; the
+head's copy grades only while the released revision cannot read declared changes yet, and the run warns about it.
+
+### Declare a wanted ledger change
+
+Add one JSON file of your own to `scripts/swarm_ledger/expected_changes/`, named after the task, in the same landing as
+the change. The run counts every file the released revision lacks or holds with other content, so all wanted changes
+since the last release count together and nobody edits another author's file. It prints each reason.
+
+```json
+{
+  "reviewed_by": ["spec-reader"],
+  "added": [{"selector": "#sec-orders", "order": "Operator: show the open orders", "matches": 1}],
+  "stored": [{"path": "stored.owner", "order": "Operator: keep who made the ledger", "matches": 11}]
+}
+```
+
+| List | Names | Counts |
+|---|---|---|
+| `removed` | a CSS `selector`, or a `request` as `METHOD /path`, that only the released page has | the most the released page shows at once, or the requests it makes |
+| `added` | the same, that only the new page has | the same on the new page |
+| `stored` | the `path` of a stored answer that differs, list positions written as `[]`, such as `stored.tasks[].owner` or `response.body.owner` | the places that differ over the whole replay |
+
+A red run prints each undeclared path of the stored answers with its count, ready to copy. `reviewed_by`, `order` and an
+exact `matches` are required. A path names that one place, never a
+difference below it; a key that holds a dot or a bracket is written in quotes. A `selector` hides the element with
+everything inside it from the compare, so name the smallest element that changed. When a later change alters what an
+unreleased file names, correct that file. A file that has been released has no effect and can be deleted.
 
 ## Hierarchy CPU proof at promotion
 
@@ -210,23 +247,22 @@ until it passes does not repair it.
 
 ## Checks each event runs
 
-`lint`, `lint-actions` and `semgrep` pass on the pull request head, and `test-count` and `collect` pass on the pull request head and again on the merged tree in the merge group. Their job `if` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. A push to `dev` no longer dispatches the Tests workflow at all; the gate's dispatched run on `dev` grades the same jobs a pull request does, lint, lint-actions and semgrep included, once `admission` succeeds. `Gate — Required` checks each event's set:
+No pull request starts these jobs. `test-count` and `collect` run on the merged tree in the merge group. The job `if` of `lint`, `lint-actions` and `semgrep` in `.github/workflows/test.yml` excludes `merge_group`, so those three skip there. A push to `dev` no longer dispatches the Tests workflow at all; the gate's dispatched run on `dev` grades all five once `admission` succeeds. `Gate — Required` checks each event's set:
 
-- **Pull request:** `lint`, `lint-actions`, `semgrep`, `test-count` and `collect` must succeed.
 - **Merge group:** `test-count` and `collect` must succeed; `lint`, `lint-actions` and `semgrep` must be skipped, like every job outside the queue set.
 - **Dispatched run (the gate, or any other admitted `workflow_dispatch`):** all five must succeed; a skip fails with `Every required gate must succeed.`
 
-| Job | `pull_request` | `merge_group` | gate run (`workflow_dispatch`) |
-|---|---|---|---|
-| `lint` | runs | skipped | runs |
-| `lint-actions` | runs | skipped | runs |
-| `semgrep` | runs | skipped | runs |
-| `test-count` (3.12) | runs | runs | runs |
-| `collect` (3.12) | runs | runs | runs |
-| `unit` and `shard-check` (3.12) | runs | runs | runs |
+| Job | `merge_group` | gate run (`workflow_dispatch`) |
+|---|---|---|
+| `lint` | skipped | runs |
+| `lint-actions` | skipped | runs |
+| `semgrep` | skipped | runs |
+| `test-count` (3.12) | runs | runs |
+| `collect` (3.12) | runs | runs |
+| `unit` and `shard-check` (3.12) | runs | runs |
+| `sonar` | skipped | runs |
 
-The size and complexity limits `lint` holds on the pull request head are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
-| `sonar` | runs | skipped | runs |
+The size and complexity limits `lint` holds on the gate run are graded again on the merge group's combined tree by the unit test `test_the_checked_out_tree_holds_the_size_limits` in `tests/test_size_limits.py`. It measures the checked out tree with `scripts.size_limits` against that tree's own `tests/SIZE_ALLOWLIST.json` and fails on a unit over a limit without an allowance, a unit grown past its allowance, or an allowlist that differs from the measurement. Two pull requests can each keep a file under the cap and still merge it over: on 20 November pull request 12249 passed `lint` with `tests/ci_lab/test_scheduler.py` at 2943 lines, the merge group combined it with eight later merges into 3077 lines, and every branch cut from `dev` then failed its prepush size step. The test starts `git` and `ruff`, so its dependency record escapes, and the queue planner reruns it whenever a `tests/`, `hooks/`, `scripts/` or `.github/workflows/` path or a global input changed ([Slice 5 as delivered](ci-result-cache.md#slice-5-as-delivered)).
 
 Every job runs Python 3.12 only. `sonar` stays on the gate run: the promotion tier runs the integration scan. The skip removed about 284 runner seconds from each dev push: `lint` 64 s, `semgrep` 42 s and `test-count` 88 s and 90 s for its two Python legs, as measured over the ten dev pushes before the change and recorded in pull request 3517. Delivered by pull request [3517](https://github.com/the-cloud-clockwork/agentihooks/pull/3517), after [3486](https://github.com/the-cloud-clockwork/agentihooks/pull/3486) taught the protected gate check (`gate-protected.yml`, `scripts.gate_protected`) to accept the `promotion` form of the gate step. The check runs the base branch's own `scripts.gate_protected`, whose `_aggregator_problems` accepts a head's `Gate — Required` steps only when they equal one of twelve renderings of `scripts.ci_reuse.gate_steps`: the keyword sets none, `selected`, `queue_tier`, `queue_tier` with `promotion`, `queue_tier` with `consolidated`, and all three of `queue_tier`, `promotion` and `consolidated`, each with `summary` false and true. `dev` now carries the form rendered with `queue_tier=True, promotion=True, consolidated=True, summary=True`. `tests/contracts/ci_tiers/test_workflow.py` pins the gate's job set.
 
@@ -749,11 +785,13 @@ The budget grades each shard on its `elapsed.json` seconds and picks the step fr
 
 ### Running the shard budget
 
-`shard-check` runs it as its last step, `Check every shard's test time fits the Run tests deadline`, on every event except `merge_group`, over every downloaded `durations-3.12-*` artifact:
+`shard-check` runs it as its last check, `Check every shard's test time fits the Run tests deadline`, on every event except `merge_group`, over every downloaded `durations-3.12-*` artifact:
 
 ```bash
 python -m tests.shard_budget $REPORT shard-durations/*/durations.json
 ```
+
+A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red.
 
 | Event | `REPORT` | A shard over its limit |
 |---|---|---|

@@ -114,13 +114,16 @@ def path(session_id: str) -> Path:
 
 
 def observe(session_id: str | None, prompt: str | None, typed: bool, now: float | None = None) -> str:
-    """Open or close the window on the operator's typed phrase in the master pane; returns open, closed or ''."""
+    """Open or close the window on the operator's typed phrase in the master pane; returns open, closed or ''.
+    The opening phrase does not count inside a paste."""
+    from scripts.swarm.order_limits import typed_only
+
     if not (session_id and typed and is_master(session_id)):
         return ""
     if CLOSE.search(str(prompt)):
         close(session_id)
         return "closed"
-    if not OPEN.search(str(prompt)):
+    if not OPEN.search(typed_only(str(prompt))):
         return ""
     path(session_id).parent.mkdir(parents=True, exist_ok=True)
     path(session_id).write_text(json.dumps({"at": time.time() if now is None else now}))

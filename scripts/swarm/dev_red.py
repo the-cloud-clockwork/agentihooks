@@ -9,7 +9,6 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_budget import GATE
 from scripts.swarm import github_reads
 from scripts.swarm.ci_speed import FINISHED, WORKFLOW
 from scripts.swarm.store import PREFIX
@@ -64,8 +63,8 @@ def beside(name: str) -> bool:
 
 
 def only_beside(red: Iterable[str]) -> bool:
-    """Whether at least one job is red and each red one runs beside the release, Gate Required apart, which repeats them."""
-    names = [name for name in red if name != GATE]
+    """Whether at least one job is red and each red one runs beside the release."""
+    names = list(red)
     return bool(names) and all(map(beside, names))
 
 

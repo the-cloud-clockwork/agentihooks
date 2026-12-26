@@ -56,6 +56,7 @@ from scripts.ci_lab import (
     head_bases,
     head_index,
     head_order,
+    head_steps,
     interaction,
     lab_inputs,
     lease_api,
@@ -110,7 +111,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -1881,9 +1882,8 @@ class Scheduler:
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
                 if prompt:
-                    self.queue.enqueue(
-                        prompt, state.head, charged(prompt), base, state.grader, state.tier, state.graded_commit
-                    )
+                    needs = charged(prompt, gate=state.ref == DEV_REF)
+                    self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
                     priority = int(Priority.PULL_REQUEST)
                     self.queue.enqueue(
@@ -2054,6 +2054,7 @@ class Scheduler:
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
+        summary += head_steps.line(name for unit in units if unit.kind == STATIC for name in unit.members)
         summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
@@ -2082,6 +2083,7 @@ class BusInbox:
         self.batch = batch
         self.timeout_ms = timeout_ms
         self.observe = observe
+        self.runs = gate_runs.Runs()
         self.unconfirmed: list[Delivery] = []
 
     def heads(self) -> list[Head]:
@@ -2092,6 +2094,7 @@ class BusInbox:
         them leaves them replayable. A rerequested check keeps when its event was recorded."""
         heads: list[Head] = []
         self.unconfirmed = []
+        self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
         while time.monotonic() < deadline:
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
@@ -2124,11 +2127,11 @@ class BusInbox:
             delivery.ack()
 
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
-        """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
-        none; leave one whose gate run GitHub did not answer for to be delivered again, and terminate one it cannot read
-        with a logged reason."""
+        """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
+        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
         try:
-            asking = gate_runs.heads(check, delivery.event.author)
+            check = self.runs.graded(check)
+            asking = gate_heads(check, delivery.event.author)
             self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchUnanswered as error:
@@ -2483,9 +2486,13 @@ class MirrorExpander:
         gates: dict[str, list[Unit]] = {}
         discovered = discover(workflow, registry, self._workflows(mirror, grader))
         left_out = removed_steps.names(request, discovered, base, head, partial(self._workflows, mirror, reading))
-        for gate in discovered:
-            if gate.missing or gate.name in excluded or gate.name in left_out:
-                continue
+        listed = frozenset[str]()
+        if request.tier < Priority.PROMOTION:
+            listed = authoritative_gates(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
+            listed = frozenset(static_exclusions.authority(listed, excluded))
+        own = head_steps.Commit(reading, head, partial(self._git, mirror), partial(self._workflows, mirror, reading))
+        steps = head_steps.plan(request, discovered, (excluded, left_out), listed, own)
+        for gate in steps.graded:
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
             inputs = StaticInputs(
                 gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
@@ -2506,14 +2513,9 @@ class MirrorExpander:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, merge_base or request.base))
         elif request.tier < Priority.QUEUE and not (request.promotion or request.gate):
             gates.update(self._pulled_mutation(mirror, request, head, merge_base or request.base))
-        listed = frozenset[str]()
-        if request.tier < Priority.PROMOTION:
-            listed = authoritative_gates(lab_block(self._git(mirror, "show", f"{grader}:{DELIVERY}")), request.tier)
-            listed = frozenset(static_exclusions.authority(listed, excluded))
-        decided = release_gate.ready(listed, gates, discovered, left_out)
+        decided = release_gate.ready(listed, gates, discovered, steps.blocked)
         posts = decided and release_gate.flagged(request, mirror.fetch, partial(self._git, mirror))
-        held = [gate for gate in discovered if gate.name not in left_out]
-        gates, elsewhere = release_gate.share(held, gates, excluded, listed if posts else None)
+        gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
         tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
             request.tier,

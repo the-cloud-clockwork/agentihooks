@@ -19,6 +19,7 @@ EVERY += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/2
 EVERY += ["--set", "workers.replicas=1", "--set", "workers.credentialSecret.name=member"]
 EVERY += ["--set", "workers.credentialSecret.key=credential"]
 OWN = {STORE: "records", BUS: "nats", BUS_URL: "tls://bus.example:4222"}
+JOINED = {**OWN, "AGENTIHOOKS_BUS_SCOPED": "1"}
 HIVE_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
 ADDRESS, HELD = "redis://keys.example:6379/0", {"name": "keys", "key": "url"}
 NAMED: list[tuple[str, str, Any]] = [
@@ -81,6 +82,9 @@ def named_problems(chart: str) -> list[str]:
             found.append(f"{name} may open a fresh store although the release names its own")
         if "-ledger" in name and any(row["name"] == STORE for row in rows):
             found.append(f"{name} gets a store the release did not give it")
+        for key, value in JOINED.items() if name.endswith(" hive-join") else ():
+            if (given := [row.get("value") for row in rows if row["name"] == key]) != [value]:
+                found.append(f"{name} without a signer has {key} {given}, expected once {value}")
     return found
 
 

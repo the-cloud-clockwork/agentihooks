@@ -1,0 +1,10 @@
+{
+  "id": "join-answer-own-bus-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-join-answer-own-nats",
+  "behaviour": "The fresh session check join-answer-own-bus passes when the installed join endpoint without a signer sends the stack's own store and bus settings, the member saves them, and an address that holds a login is kept back. It fails when the answer or the saved file loses one of them or the login goes out.",
+  "seam": "scripts.swarm.join_answer_check.sends_own_bus, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_join_answer_check.py::test_the_check_fails_once_the_answer_or_the_member_loses_the_stacks_bus"
+  ]
+}

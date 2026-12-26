@@ -8,6 +8,10 @@ from scripts.swarm_v2.supervision_runtime import Supervisor
 from scripts.swarm_v2.worker_home import Request, bootstrap
 
 
+def checkpoint_seconds(mode):
+    return {"late": 0.8, "missing": 0.8, "forced": 3}.get(mode, 10)
+
+
 def main():
     mode = sys.argv[1]
     identifier = "exe-" + uuid.uuid4().hex
@@ -46,7 +50,7 @@ def main():
         "exporter": [sys.executable, fixture, "exporter", delay, "missing" if mode == "missing" else "complete"],
         "startup_seconds": 15,
         "quiesce_seconds": 2,
-        "checkpoint_seconds": 0.8 if mode in ("late", "missing") else 3,
+        "checkpoint_seconds": checkpoint_seconds(mode),
         "kill_seconds": 1,
     }
     path = attempt / "launch.json"

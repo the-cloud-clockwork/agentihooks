@@ -44,7 +44,7 @@ def test_tick_codex_master_records_staged_home_before_completing_launch(tmp_path
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={},
+        lanes={"master": {"agent": "codex"}},
         autonomy="delegate",
         master_agent="codex",
         codex_inbox_transport=transport,
@@ -77,12 +77,10 @@ def test_tick_codex_master_records_staged_home_before_completing_launch(tmp_path
 
 
 def test_front_door_claude_master_keeps_deferred_login_route_and_staged_binding(tmp_path, monkeypatch):
-    from hooks import config as hooks_config
     from scripts.profiles import binding
     from scripts.routing import native_login
     from scripts.swarm import launch_check
 
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", True)
     home = str(tmp_path / "master-claude-login" / "1" / "claude")
     report = str(tmp_path / "report.json")
     seen, saved = [], []

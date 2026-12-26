@@ -319,6 +319,7 @@ def test_done_reads_select_only_the_requested_repository_rows(path: str, closed_
     rows = [{"id": "open"}, closed_row]
     repository.task_rows.return_value = (None, {"rev": 7}, rows)
     repository.read.return_value = {path: rows}
+    repository.touched_parts.return_value = (7, None)
     repository.current.side_effect = AssertionError("A closed read must not load the whole ledger")
     services = cast(Any, SimpleNamespace(repository=repository))
     query = {"state": "done"}

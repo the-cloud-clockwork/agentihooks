@@ -71,12 +71,12 @@ def census(
 
 
 def sessions_on(store: "RedisStore", hive: str, reading: Mapping[str, Any] | None) -> int:
-    agents = [
-        agent if agent.hive or agent.runtime_target else replace(agent, hive=hive)
-        for slug in store.slugs()
-        for agent in store.agents(slug)
-    ]
-    return sum(census({hive: reading}, agents)[hive].values())
+    return sessions_among([agent for slug in store.slugs() for agent in store.agents(slug)], hive, reading)
+
+
+def sessions_among(agents: "Iterable[AgentRecord]", hive: str, reading: Mapping[str, Any] | None) -> int:
+    placed = [agent if agent.hive or agent.runtime_target else replace(agent, hive=hive) for agent in agents]
+    return sum(census({hive: reading}, placed)[hive].values())
 
 
 def pane_key(agent: "AgentRecord") -> str:
@@ -186,6 +186,13 @@ class Reports:
         if namespace and recorded and namespace != recorded:
             return True
         return bool(agent.pane_id) and agent.pane_id not in panes
+
+    def leaves_out(self, agent: "AgentRecord", after: int) -> bool:
+        """True when the hive ``agent`` names reported at or past ``after`` and names others but not it."""
+        report = judged(self.read(agent.runtime_target.get("host_id") or agent.hive), agent)
+        if report is None or report["observed_at"] < after:
+            return False
+        return bool(report["names"]) and agent.name not in report["names"]
 
     def vanished(self, agent: "AgentRecord", now_ms: int) -> bool:
         """True past startup when the beating hive that admitted ``agent`` no longer lists it, while it lists others

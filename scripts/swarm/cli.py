@@ -152,6 +152,7 @@ from scripts.swarm.status import (
     auto_snapshot,
     findings,
     live_agents,
+    one_run,
     readable_hives,
     section_lines,
     status_report,
@@ -159,6 +160,7 @@ from scripts.swarm.status import (
     transport,
     verdict_store,
     wait_labels,
+    with_view,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -1607,18 +1609,16 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     from scripts.hive import admission
     from scripts.swarm import capacity
 
-    hives, refused = readable_hives(store)
-    record: dict[str, Any] = capacity.read(store, slug)
-    host: dict[str, Any] = record.get("host") or {}
     environ = dict(os.environ)
-    observed = capacity.accounts(environ, time.time(), refresh=False)
-    seats = capacity.quota_seats(observed, capacity.warned_accounts(observed, environ))
-    others: dict[str, int | None] = {"quota seats": seats, "host room": host.get("room")}
+    quota = partial(capacity.accounts, environ, time.time(), refresh=False)
+    (hives, refused), record, seen = at_once(partial(readable_hives, store), partial(capacity.read, store, slug), quota)
+    seats = capacity.quota_seats(seen, capacity.warned_accounts(seen, environ))
+    others: dict[str, int | None] = {"quota seats": seats, "host room": (record.get("host") or {}).get("room")}
     rows = [{"hive": hive["id"], "room": hive["room"], "limit": hive["limit"]} for hive in hives]
     return {"hives": rows, "lines": admission.view_lines(hives, others, refused)}
 
 
-@scope.one_pass()
+@one_run()
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
@@ -1631,13 +1631,13 @@ def cmd_status(store: Any, args: Any) -> None:
         lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
         lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
         lambda: hive_names.by_id(store.redis),
+        lambda: (store.launches(args.slug), launch_check.reports(store, args.slug)),
     ]
-    doc, *rest = at_once(lambda: ledger.state(args.slug), *([] if args.json else plain))
-    view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+    (doc, view), *rest = at_once(lambda: with_view(store, args.slug, ledger.state), *([] if args.json else plain))
     if args.json:
         print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return
-    events, agents, admission_lines, named = rest
+    events, agents, admission_lines, named, _ = rest
     tasks = doc["tasks"]
     found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
     print(

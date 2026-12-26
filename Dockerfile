@@ -30,7 +30,7 @@ ARG TARGETARCH=amd64
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
 COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
-RUN python /opt/swarm-node/worker_image.py install --tool herdr --architecture "$TARGETARCH"
+RUN python /opt/swarm-node/worker_image.py install --tool herdr --architecture "$TARGETARCH" --copies ghcr.io/the-cloud-clockwork/agentihooks-worker-base
 
 FROM mirror.gcr.io/library/python:3.12.12-slim-bookworm
 ENV PATH=/opt/venv/bin:$PATH \

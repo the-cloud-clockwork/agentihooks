@@ -1,0 +1,295 @@
+"""A home that takes the brain through the shared server lists one brain server; every other home lists today's."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import tomllib
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.profiles import brain_server
+from tests.profiles.doctrine_world import disclose
+from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.test_profile_render import _commit, _write
+from tests.test_profile_render import world as world
+
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+
+ROOT = Path(__file__).resolve().parents[2]
+PLACE = "https://swarm-brain-mcp.example.test/mcp"
+DIRECT = {"type": "http", "url": "https://brain.example.test/mcp", "headers": {"X-API-Key": "${BRAIN_TEST_KEY}"}}
+CONNECTOR = """
+import os
+
+from fastmcp import FastMCP
+
+
+class Brain:
+    every = 20
+
+    def start(self, event):
+        return []
+
+    prompt = refresh = start
+
+    def compact(self, event):
+        return None
+
+    def status(self, event):
+        return {"mcp": os.environ["FAKE_BRAIN_PLACE"]}
+
+
+class Mounted(Brain):
+    def proxy(self):
+        if os.environ["FAKE_BRAIN"] == "away":
+            return "http://127.0.0.1:1/mcp"
+        remote = FastMCP("remote")
+        remote.tool(lambda query: query, name="kb_search")
+        remote.tool(lambda text: text, name="brain_ingest")
+        return remote
+
+
+def connector():
+    return Brain() if os.environ["FAKE_BRAIN"] == "off" else Mounted()
+"""
+Serve = Callable[[str], None]
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def _start(folder: Path, mode: str) -> tuple[subprocess.Popen[bytes], int]:
+    package, state, port = folder / "package", folder / f"state-{mode}", _free_port()
+    state.mkdir()
+    dropped = ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_SWARM_BRAIN")
+    env = {name: value for name, value in os.environ.items() if name not in dropped}
+    env |= {
+        "PYTHONPATH": f"{package}{os.pathsep}{ROOT}",
+        "HOME": str(state),
+        "AGENTIHOOKS_HOME": str(state),
+        "BROADCAST_FILE": str(state / "broadcast.json"),
+        "MCP_TRANSPORT": "streamable-http",
+        "MCP_HOST": "127.0.0.1",
+        "MCP_PORT": str(port),
+        "FAKE_BRAIN": mode,
+        "FAKE_BRAIN_PLACE": PLACE,
+    }
+    log = folder / f"{mode}.log"
+    with log.open("wb") as out:
+        server = subprocess.Popen([sys.executable, "-m", "hooks.mcp"], cwd=ROOT, env=env, stdout=out, stderr=out)
+    deadline = time.monotonic() + 60
+    while True:
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                return server, port
+        assert server.poll() is None and time.monotonic() < deadline, log.read_text()
+        time.sleep(0.05)
+
+
+@pytest.fixture(scope="module")
+def ports(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Callable[[str], int]]:
+    """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away."""
+    folder = tmp_path_factory.mktemp("shared-server")
+    _write(folder / "package" / "fake_brain.py", CONNECTOR)
+    info = folder / "package" / "fake_brain-1.0.dist-info"
+    _write(info / "METADATA", "Metadata-Version: 2.1\nName: fake-brain\nVersion: 1.0\n")
+    _write(info / "entry_points.txt", "[agentihooks.connectors]\nbrain = fake_brain:connector\n")
+    running: dict[str, tuple[subprocess.Popen[bytes], int]] = {}
+
+    def port(mode: str) -> int:
+        if mode not in running:
+            running[mode] = _start(folder, mode)
+        return running[mode][1]
+
+    yield port
+    for server, _ in running.values():
+        server.terminate()
+        server.wait(timeout=15)
+
+
+@pytest.fixture
+def serve(ports: Callable[[str], int], monkeypatch: pytest.MonkeyPatch) -> Serve:
+    """Point the renders at the shared server of this mode; "down" is a port nobody listens on."""
+    monkeypatch.setenv("MCP_HOST", "127.0.0.1")
+    monkeypatch.setenv("BRAIN_TEST_KEY", "k-test")
+
+    def point(mode: str) -> None:
+        monkeypatch.setenv("MCP_PORT", str(_free_port() if mode == "down" else ports(mode)))
+
+    return point
+
+
+@pytest.fixture
+def brain(doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """A role that mounts the direct brain server and names the brain connector."""
+    from scripts.swarm import brain_binding
+
+    monkeypatch.delenv(brain_binding.VARIABLE, raising=False)
+    profiles = doctrine_world["profiles"]
+    disclose(profiles)
+    _write(profiles / "dc-base" / ".claude" / ".mcp.json", json.dumps({"mcpServers": {"agentibrain": DIRECT}}))
+    manifest = profiles / "engineer" / "profile.yml"
+    manifest.write_text(manifest.read_text() + "connectors:\n  brain: {}\n")
+    _commit(doctrine_world["bundle"], "name the brain")
+    return doctrine_world
+
+
+def _home(target: str) -> Path:
+    from scripts.profiles import render
+
+    out = getattr(render, f"render_{target}")("engineer", force=True)
+    assert out is not None
+    return out
+
+
+def _servers(target: str, home: Path | None = None) -> dict[str, Any]:
+    out = home or _home(target)
+    if target == "codex":
+        return tomllib.loads((out / "config.toml").read_text())["mcp_servers"]
+    file = {"claude": ".claude.json", "copilot": "mcp-config.json"}[target]
+    return json.loads((out / file).read_text())["mcpServers"]
+
+
+def _bind(monkeypatch: pytest.MonkeyPatch, world: dict[str, Any], mcp: str) -> None:
+    from scripts.swarm import brain_binding
+
+    bound = {"status": "bound", "api": "https://swarm-brain-api.example.test", "api_env": "SWARM_BRAIN_API_TOKEN"}
+    bound |= {"mcp": mcp, "mcp_header": "X-API-Key", "mcp_scheme": "", "mcp_env": "SWARM_BRAIN_MCP_KEY"}
+    monkeypatch.setenv(brain_binding.VARIABLE, json.dumps(bound))
+    monkeypatch.setattr(world["install"], "_resolve_hooks_python", lambda: Path(sys.executable))
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("target", ["claude", "codex"])
+def test_a_home_served_by_the_proxy_lists_the_shared_server_and_no_direct_brain(
+    brain: dict[str, Path], serve: Serve, target: str
+) -> None:
+    serve("off")
+    today = _servers(target)
+    serve("on")
+    served = _servers(target)
+
+    assert set(today) - set(served) == {"agentibrain"}
+    assert set(served) < set(today) and "agentihooks" in served
+    assert "tools" not in served["agentihooks"]
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("mode", ["off", "away", "down"])
+def test_a_proxy_that_serves_nothing_leaves_the_direct_brain(brain: dict[str, Path], serve: Serve, mode: str) -> None:
+    from scripts.profiles import render
+
+    serve(mode)
+    out = _home("claude")
+
+    assert _servers("claude", out)["agentibrain"] == DIRECT
+    assert _servers("codex")["agentibrain"]["env_http_headers"] == {"X-API-Key": "BRAIN_TEST_KEY"}
+    assert brain_server.KEY not in json.loads((out / render.STAMP).read_text())
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_home_that_does_not_name_the_brain_keeps_the_direct_one(brain: dict[str, Path], serve: Serve) -> None:
+    from scripts.profiles import render
+
+    manifest = brain["profiles"] / "engineer" / "profile.yml"
+    manifest.write_text(manifest.read_text().replace("  brain: {}\n", "  brain: false\n"))
+    serve("on")
+    out = _home("claude")
+
+    assert _servers("claude", out)["agentibrain"] == DIRECT
+    assert brain_server.KEY not in json.loads((out / render.STAMP).read_text())
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_copilot_names_no_home_to_the_shared_server_and_keeps_the_direct_brain(
+    brain: dict[str, Path], serve: Serve
+) -> None:
+    serve("on")
+
+    assert _servers("copilot")["agentibrain"]["url"] == DIRECT["url"]
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to(
+    brain: dict[str, Path], world: dict[str, Any], serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve("on")
+    _bind(monkeypatch, world, "https://other-brain.example.test/mcp")
+    for target in ("claude", "codex"):
+        assert _servers(target)["agentibrain"]["url"] == "https://other-brain.example.test/mcp"
+
+    _bind(monkeypatch, world, PLACE)
+    claude = _servers("claude")
+    assert "agentibrain" not in claude
+    assert set(claude["agentihooks"]) == {"type", "url", "headers"}
+    codex = _servers("codex")
+    assert "agentibrain" not in codex
+    assert codex["agentihooks"]["tools"] == {
+        "brain_brain_ingest": {"approval_mode": "approve"},
+        "brain_kb_search": {"approval_mode": "approve"},
+    }
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_the_direct_brain_is_back_at_the_next_render_after_the_proxy_went_away(
+    brain: dict[str, Path], serve: Serve
+) -> None:
+    from scripts.profiles import render
+
+    serve("on")
+    assert "agentibrain" not in _servers("claude")
+    assert render.render_claude("engineer") is None
+    serve("down")
+    again = render.render_claude("engineer")
+
+    assert again is not None
+    assert _servers("claude", again)["agentibrain"] == DIRECT
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("filtered", [{"disabled_tools": ["brain_ingest"]}, {"enabled_tools": ["kb_search"]}])
+def test_the_tool_filter_of_the_direct_brain_follows_its_tools(
+    brain: dict[str, Path], serve: Serve, filtered: dict[str, list[str]]
+) -> None:
+    spec = {"mcpServers": {"agentibrain": {**DIRECT, **filtered}}}
+    _write(brain["profiles"] / "dc-base" / ".claude" / ".mcp.json", json.dumps(spec))
+    serve("on")
+    out = _home("claude")
+
+    assert "agentibrain" not in _servers("claude", out)
+    denied = json.loads((out / "settings.json").read_text())["permissions"]["deny"]
+    assert [rule for rule in denied if "brain" in rule] == ["mcp__agentihooks__brain_brain_ingest"]
+    assert _servers("codex")["agentihooks"]["disabled_tools"] == ["brain_brain_ingest"]
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_a_shared_server_that_answers_too_late_leaves_the_direct_brain(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(brain_server, "ANSWER_SECONDS", 0.001)
+    serve("on")
+
+    assert _servers("claude")["agentibrain"] == DIRECT
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+def test_the_key_the_shared_server_is_asked_with_reaches_no_file(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_MCP_BEARER_ENV", json.dumps({"agentihooks": "BRAIN_TEST_KEY"}))
+    serve("on")
+    out = _home("codex")
+
+    assert "agentibrain" not in _servers("codex", out)
+    files = [path for path in out.parent.rglob("*") if path.is_file()]
+    assert out.parent / "claude" / ".claude.json" in files
+    assert files and not [path for path in files if b"k-test" in path.read_bytes()]

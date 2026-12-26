@@ -14,7 +14,7 @@ Code only, never live; no signal, bypass included, unlocks this.
 
 Outside fast lane (§2.1): edit→commit→merge integration (§3.1)→CI promotes release (§3)→build→GitOps/CI deploy→validate; fail→repeat from edit (§3).
 
-Forbidden (`kubectl_mutation_guard`, PreToolUse `Bash`, default-deny): kubectl `edit`/`patch`/`set <env|image|resources|…>`/`autoscale`; `exec` w/ redirects/heredocs/`tee`/`sed -i`/pkg installs; `cp <local> <pod>:<path>`; `helm install|upgrade|rollback` outside CI/GitOps; `--set` on live release; `argocd app sync --local`; live SSH file edit; `scp <local> <host>:<path>`; `docker exec` writes/installs. Bypass (`disable controls`) unlocks only troubleshooting; §5 HARD FLOOR active.
+Forbidden (`kubectl_mutation_guard`, PreToolUse `Bash`, default-deny): kubectl `edit`/`patch`/`set <env|image|resources|…>`/`autoscale`; `exec` w/ redirects/heredocs/`tee`/`sed -i`/pkg installs; `cp <local> <pod>:<path>`; `helm install|upgrade|rollback` outside CI/GitOps; `--set` on live release; `argocd app sync --local`; SSH edits or `scp` to a host no rule opens; `docker exec` writes/installs. Bypass (`disable controls`) unlocks only troubleshooting; §5 HARD FLOOR active.
 
 Allowed — lifecycle: `kubectl delete pod|<resource>`, `rollout restart|pause|resume`, `scale`, `drain|cordon|uncordon|taint`, `debug`, `annotate|label`, `create <kind>`, `apply -f`, `replace -f`. Read-only: `kubectl logs|describe|get|top|explain|events|auth can-i|port-forward`, `cp <pod>:<path> <local>`, `ps`/`ls`/`cat`/`grep`/`df`/`journalctl`/`docker logs|inspect`/`curl`/`wget` no write flags.
 

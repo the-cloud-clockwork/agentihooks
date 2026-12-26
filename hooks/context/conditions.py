@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
-from hooks.context import gate_import, injection_trace, profile_chain, quarantine, tool_matcher
+from hooks.context import gate_import, injection_trace, profile_chain, quarantine, refusal_trace, tool_matcher
 
 STEPS = {"pre": "PreToolUse", "post": "PostToolUse", "stop": "Stop", "start": "SessionStart"}
 _NO_MATCHER_STEPS = frozenset({"stop", "start"})
@@ -665,6 +665,7 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
         if code == 2:
             result.decisions.append("deny")
             result.reasons.append(f"[condition {label}] {(run.get('stderr') or '').strip() or 'blocked'}")
+            refusal_trace.condition(payload, label, step, run.get("stderr") or "")
             continue
         out = _parse_stdout(run.get("stdout", ""))
         session = str(payload.get("session_id") or "")
@@ -686,6 +687,7 @@ def merge(step: str, payload: dict, runs: list[tuple[dict, dict]]) -> StepResult
                 result.output_writers.append(label)
         if out.get("decision") in ("allow", "ask", "deny"):
             result.decisions.append(out["decision"])
+            refusal_trace.condition(payload, label, step, out.get("reason") or "", out["decision"])
             if out.get("reason"):
                 result.reasons.append(f"[condition {label}] {out['reason']}")
     if len(result.output_writers) > 1:

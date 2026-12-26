@@ -1,6 +1,8 @@
 """A master keeps the hive's current claude ai login slot until its week is spent, then takes the next number with room."""
 
 import json
+import os
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -25,7 +27,6 @@ def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     for name in (login.SLOT_ENV, login.ORDER_ENV, "AGENTIHOOKS_HIVE_POD_IDENTITY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(
@@ -253,3 +254,97 @@ def test_the_pod_that_holds_the_current_login_is_listed_first(monkeypatch: pytes
     registry.beat(redis, HIVE, {"master_logins": held})
     merged = daemon._pod_logins(redis, HIVE, rows)
     assert [(row["member"], row["slot"]) for row in merged] == [("pod-1", 2), ("pod-0", 3), ("pod-0", 1), ("pod-1", 3)]
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_the_operator_order_skips_a_name_that_is_no_account_and_is_empty_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert login.preferred() == {}
+    monkeypatch.setenv(login.ORDER_ENV, ",two@example.com")
+    assert login.preferred() == {NAMED[2]: 0}
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_with_no_login_here_the_active_slot_is_the_current_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(login.SLOT_ENV, "3")
+    assert login.current({}, {}) == 3
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_the_current_slot_is_kept_on_a_machine_without_a_home_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "missing" / "ah")
+    login.keep_current(TWO)
+    assert login.kept() == TWO
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_claim_tells_whether_another_process_holds_the_slot(tmp_path: Path) -> None:
+    assert login._claim(tmp_path, "master@a-1", 10, lambda _: True, 0) == (1, False)
+    assert login._claim(tmp_path, "master@b-1", 11, lambda _: True, 0) == (2, True)
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_refusal_names_every_holder_of_a_slot(rendered: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stored(1)
+    _used(monkeypatch, {1: 0.0})
+    for name in ("master@rig-1", "master@b-1"):
+        login._claim(login.root(1), name, os.getppid(), login._alive, 0)
+    with pytest.raises(login.LoginRefused) as refused:
+        _launched(rendered)
+    assert str(refused.value) == login.ALL_HELD.format(held=f"{NAMED[1]} by master@b-1, master@rig-1")
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_login_only_its_stored_copy_holds_is_judged_by_its_own_week(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = {"grant": '{"refreshToken": "two"}', "account": '{"emailAddress": "two@example.com"}'}
+    monkeypatch.setattr(login, "stored", lambda bao, number=None: copy if number == 2 else {})
+    _used(monkeypatch, {2: 99.0})
+    with pytest.raises(login.LoginRefused) as refused:
+        _launched(rendered)
+    assert str(refused.value) == login.ALL_HELD.format(held=f"{NAMED[2]} drained")
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_failed_login_with_room_is_still_tried_after_the_reserved_primary(
+    rendered: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stored(1, 2)
+    monkeypatch.setenv(login.ORDER_ENV, "one@example.com")
+    _used(monkeypatch, {1: 99.0, 2: 10.0})
+    login.mark_failed(2)
+    assert login.in_order({1: NAMED[1], 2: NAMED[2]}, 1.0) == [1, 2]
+    assert _launched(rendered) == 2
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_a_master_start_moved_off_a_spent_fable_week_says_so_in_its_route_report(
+    rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import claude_quota_balancer as quota
+    from scripts.hive import account_slots
+
+    _stored(1)
+    empty = quota.QuotaWindow()
+    spent = quota.ProbeResult(
+        NAMED[1], "allowed", "NORMAL", 80, empty, empty, quota.QuotaWindow(100, int(time.time()) + 3600)
+    )
+    executed = list[list[str]]()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(quota, "cached_observations", lambda **_: [(time.time(), spent)])
+    monkeypatch.setattr(login, "prepare_launch", lambda *_: (login.home(1), NAMED[1]))
+    monkeypatch.setattr(account_slots, "execute", lambda harness, account, env, invoke, **_: invoke(dict(env)))
+    monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, env: executed.append(argv))
+    environ = {
+        "AGENTIHOOKS_AGENT_NAME": "master@rig-1",
+        "CLAUDE_CONFIG_DIR": str(rendered),
+        WORKER: "x",
+    }
+    report = tmp_path / "route"
+    login.launch_claude("/opt/claude", ["--model", "fable"], environ, str(report))
+    assert executed[0][-2:] == ["--model", "opus"]
+    assert "model_swap=fable to opus: Fable week exhausted; reset " in report.read_text()

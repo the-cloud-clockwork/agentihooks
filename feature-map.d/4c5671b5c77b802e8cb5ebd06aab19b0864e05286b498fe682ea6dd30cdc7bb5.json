@@ -15,6 +15,7 @@
     "tests/routing/test_reservation_hooks.py::test_forced_claude_worker_route_reopens_after_the_week_resets",
     "tests/routing/test_reservation.py::test_slot_gate_reads_the_declared_login_for_each_harness",
     "tests/routing/test_global_reservation.py::test_slot_gate_keeps_declared_logins_when_live_seats_are_unreadable",
-    "tests/routing/test_reservation_hooks.py::test_an_operator_forced_route_outside_a_swarm_or_hive_ignores_the_slot_gate"
+    "tests/routing/test_reservation_hooks.py::test_an_operator_forced_route_outside_a_swarm_or_hive_ignores_the_slot_gate",
+    "tests/routing/test_reservation.py::test_slot_gate_asks_for_the_live_masters_of_its_environment_and_tells_whether_they_answered"
   ]
 }

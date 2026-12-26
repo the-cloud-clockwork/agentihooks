@@ -4,20 +4,32 @@
       "reason": "Reports current run test counts after the test producers settle without grading required results.",
       "owner": "ci-1@rig-grade-swarm-doctor"
     },
+    "test.yml/mutation-plan": {
+      "reason": "The operator decided on 24 December 2026 that surviving mutants are worked off beside a release; this job plans what is graded, keeps its own colour and holds no release.",
+      "owner": "ci-20@rig-grade-swarm"
+    },
+    "test.yml/mutation-stats": {
+      "reason": "The operator decided on 24 December 2026 that surviving mutants are worked off beside a release; this job measures the tests of each mutant, keeps its own colour and holds no release.",
+      "owner": "ci-20@rig-grade-swarm"
+    },
+    "test.yml/mutation": {
+      "reason": "The operator decided on 24 December 2026 that surviving mutants are worked off beside a release; this job merges the shard reports, names survivors by file and files not graded, keeps its own colour and holds no release.",
+      "owner": "ci-20@rig-grade-swarm"
+    },
     "test.yml/mutation-refine": {
-      "reason": "Writes the measured mutation plan the shards run; its result reaches Gate Required through the mutation job, which fails when refinement or any shard does not succeed.",
+      "reason": "Writes the measured mutation plan the shards run; the mutation job fails when refinement or any shard does not succeed, and holds no release.",
       "owner": "ci-5@rig-grade-swarm"
     },
     "test.yml/mutation-probe": {
-      "reason": "Runs each split mutant's head tests once so the shards skip them; its results reach Gate Required through the mutation job, which fails when the early stage, the replan or any shard does not succeed.",
+      "reason": "Runs each split mutant's head tests once so the shards skip them; the mutation job fails when the early stage, the replan or any shard does not succeed, and holds no release.",
       "owner": "ci-3@rig-grade-swarm"
     },
     "test.yml/mutation-replan": {
-      "reason": "Sizes the shards from the mutants the early stage left; its result reaches Gate Required through the mutation job, which fails when the replan or any shard does not succeed.",
+      "reason": "Sizes the shards from the mutants the early stage left; the mutation job fails when the replan or any shard does not succeed, and holds no release.",
       "owner": "ci-3@rig-grade-swarm"
     },
     "test.yml/mutation-shard": {
-      "reason": "Grades one share of the changed line mutants; the mutation job merges every shard report, grades split units and fails when any shard does not succeed.",
+      "reason": "Grades one share of the changed line mutants; the mutation job merges every shard report, fails when any shard does not succeed, and holds no release.",
       "owner": "ci-5@rig-grade-swarm"
     },
     "test.yml/lab-authority": {

@@ -154,7 +154,8 @@ agentihooks hive list                                 # the hive shows live once
   the check.
 - A pane on a worker pod runs as the worker user, so `pane run` prints the pod hostname.
 - The `hive.env` that `hive add` delivers holds exactly the four `AGENTIHOOKS_HIVE_` keys and no `AGENTIHOOKS_BUS_`
-  lines; bus credentials arrive only through a later `hive refresh` against a hub that signs them. The
+  lines; the bus settings arrive only through a later `hive refresh`, see
+  [What the answer carries](#what-the-answer-carries). The
   `AGENTIHOOKS_HIVE_ID` value is the member id `hive add` printed.
 - The hive appears in `hive list` only after `agentihooks hive run` (or the worker pod's start script) beats with
   the delivered credential.
@@ -520,6 +521,20 @@ service; no flag or environment variable changes one.
 
 The answer names the member and carries its bus login, the swarms it may work for and the store settings of the
 deployment. It holds an empty `redis_url`: a host on an older release fails without that field. Nothing reads it any more.
+
+### What the answer carries
+
+| Join endpoint | Store and bus settings in the answer |
+|---|---|
+| With a NATS signer | The signer's NATS address and a login signed for this member, scoped to its swarms |
+| Without a signer, on NATS records | `AGENTIHOOKS_SWARM_STORE=records`, the endpoint's own `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_BIND=1`, `AGENTIHOOKS_BUS_SCOPED=1` when the endpoint has it, and `AGENTIHOOKS_BUS_CREDENTIALS` when it is an `openbao:` reference |
+| Without a signer, and its address holds a login or its credentials are a file or inline | None. `hive serve` names the setting at start and never its value; set the member's bus by hand |
+| On Redis, or with no NATS settings of its own | None |
+
+The member saves them in `hive.env`. The address of the invite (`hive invite --bus-url`) or of an earlier `hive.env`
+replaces the sent one, so name it there when the stack's own address, such as a cluster service name, does not reach the
+member. When the host's `.env` names `AGENTIHOOKS_BUS_URL` itself, the member saves none of the sent settings. A member
+that gets an `openbao:` reference needs its own OpenBao address and token to read it.
 
 A hive sends its pod name in `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is
 on. It is off by default. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
@@ -2010,7 +2025,8 @@ hive. Hives pull offers from the hub over NATS JetStream instead, through one sp
 [Running a spoke](#running-a-spoke)). On every pass a spoke:
 
 1. Recovers its own unfinished claims.
-2. Checks the hive's admission room.
+2. Checks the hive's admission room and, for an eng, ci, review or plan lane, the slots its `max-agents` leaves
+   (see [Slots counted before a take](#slots-counted-before-a-take)).
 3. Takes one offer from the lane work queue, has it admitted and launches the agent.
 
 A master spoke rechecks its offer against the ledger itself. An eng, ci or plan spoke asks the hub to admit it,
@@ -2269,6 +2285,22 @@ A task of kind `plan` still reads the whole ledger document through `readiness.S
 seeds carry the steering evidence of the whole ledger. That read is fetched again only when the revision moved, so a
 plan task admission can still take seconds on a large ledger.
 
+#### Slots counted before a take
+
+A refused offer is hidden from every hive for `ack_wait_ms`, 30 seconds, so a hive with no slot left takes none and
+leaves it to a hive that has one. Before each take a lane spoke counts the hive's live workers of every swarm it serves
+against the `max-agents` of its hive record, as the hub does:
+
+| Slots left | What the spoke takes |
+|---|---|
+| None, or `max-agents` is `0` | Nothing; the poll returns `held` |
+| On the root hive, no more than its `kept_slots` | Only tasks no other hive may run |
+| No more than the waiting experts the hub holds a slot for | Nothing, until the hold ends |
+| More, or `max-agents` is `auto` | Any offer that fits |
+
+The lanes of one pass share one agent list per swarm, read again after a launch, so the count can be a few seconds
+old. The hub counts again when it admits, and its answer decides. A `max-agents` of `auto` is not counted by the spoke.
+
 #### The root slot count and the continuation
 
 When the root hive asks for a task any hive could run, the admission keeps one root slot for each claimable task
@@ -2277,6 +2309,10 @@ only the root hive takes, across every `events` swarm. For each swarm it reads o
 workstation task pinned to no other hive. It then reads the rows they name and counts the tasks that pass both the
 local checks and the ledger's claim gate verdict, which one read, `GET focus/ids:<id>,<id>`, gives for all of them.
 A frozen root only task keeps no slot. A swarm with no such task costs one read.
+
+The hub counts these slots every 40 seconds and records the number with its time as `kept_slots` on the root hive
+record, when it changes and otherwise once a minute. The root hive's spokes read it there and, as the hub does, use no
+count older than 120 seconds.
 
 The claim's continuation reads only the tasks on the branches it may continue from, cut to `branch`,
 `branch_repo` and `pr_url` (`GET tasks?branches=<names>&fields=branch,branch_repo,pr_url`). A row the claim already
@@ -2439,6 +2475,19 @@ older than 15 seconds or nobody at that subject, the first hub answers the claim
 seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
 December the one with the loops was late 13 of 13 times, the other 1 of 7.
 
+A hub that stands still longer than its leases live loses some of them to the other hub, and then no hub is free. On 25
+December such a split stood 78 minutes. The hub with fewer loops ends it, at a tie the one with the greater pod name
+(`scripts/hub/split_loops.py`): once one other hub held all the other loops unchanged for 30 seconds, each of its loops
+gives its lease back at the start of a round, never while its handler works, and only while every lease of the other hub
+has more than half its life left. The other hub takes them within five seconds, so a split lasts under a minute. A lease
+nobody takes comes back after 30 seconds, or at once when the other hub is gone, and is tried again after a minute, three
+times, then every ten minutes. `hive-loss` counts how long a hive was silent and starts anew at each move, so it goes 75
+seconds after it was taken and not again within ten minutes. The hub with few loops reads the other leases every five
+seconds while a split stands; with all loops on one hub nobody reads them. The hub log says `hub: the loops are split, 3
+at <pod> and 15 at <pod>`, `<loop>: lease given by <pod> to <pod>` for each loop, and `hub: no hub was free of loops for a
+minute` when a split lasts. `hub: the leases of the other hub are not read` and `hub: the lease of reactor <loop> is not
+given` mean that a look or a gift failed.
+
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way
@@ -2451,8 +2500,12 @@ The same fill reads the notes of every seat and the swarm's ended agents, the li
 now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
 Then it reads only the elements that were added or rewritten since, which the head names: until 24 December one more
 ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
-wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way
-and read again whole once its head changed.
+wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way.
+Once its head changed, a process that holds it, such as the hub, the controller or the hive service, is sent only the rows
+written since; until 25 December it was sent the whole table again after every change of one agent. It reads the hash
+whole once when it starts, after its connection to the message servers was lost, and when the kept and the changed rows
+are not as many as the head counts. A hash of more than 1,024 names is always read whole, because no server answers for
+the changes of so many.
 
 The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
 read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two
@@ -5155,7 +5208,7 @@ workers:
 |---|---|---|
 | `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
 | `gws` | the shared gws sign in files and their token caches are deleted, and so is a `~/.local/bin/gws` kept from an earlier start, which would hide the image's wrapper; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
-| `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL`, `OPENBAO_TOKEN` and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
+| `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL` and `OPENBAO_TOKEN` |
 
 The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,
 `OPENBAO_TOKEN` to `master-services/access.env` under the agentihooks home, mode 600 in a

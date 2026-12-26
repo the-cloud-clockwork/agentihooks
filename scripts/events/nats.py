@@ -1,6 +1,5 @@
 import asyncio
 import base64
-import datetime
 import functools
 import hashlib
 import logging
@@ -709,7 +708,6 @@ class NatsStateStore:
         self._loop = loop
         self._js = js
         self._bucket = bucket
-        self._swept = None
         self._refusals = refusals
         self._chunked = chunked
         self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))
@@ -723,11 +721,15 @@ class NatsStateStore:
                 raise StateRefused(refusal) from exc
             raise
 
-    async def _create_chunk(self, key: str, value: bytes) -> None:
+    async def _create_chunk(self, owner: str, key: str, value: bytes) -> None:
+        subject, stream = f"$KV.{self._bucket}.{key}", f"KV_{self._bucket}"
         try:
-            await self._kv.create(key, value)
-        except KeyWrongLastSequenceError:
-            return
+            await nats_payload.publish(
+                self._js, subject, value, stream=stream, headers=nats_payload.part_headers(owner)
+            )
+        except APIError as error:
+            if error.err_code not in nats_payload.LOST_CREATE:
+                raise
 
     async def _read_chunk(self, key: str) -> bytes:
         return (await self._kv.get(key)).value
@@ -772,21 +774,16 @@ class NatsStateStore:
         return self._run(erase())
 
     async def _write(self, key: str, value: bytes, last: int, conflict: str) -> int:
-        limit = self._js._nc.max_payload - nats_payload.KV_HEADER_BUDGET
-        value = await nats_payload.encode(
-            self._create_chunk, value, limit, nats_payload.scope(key, last), chunked=self._chunked
-        )
+        limit = nats_payload.room(self._js._nc.max_payload, key)
+        part = functools.partial(self._create_chunk, key)
+        value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), chunked=self._chunked)
         try:
             revision = await (self._kv.update(key, value, last=last) if last else self._kv.create(key, value))
         except KeyWrongLastSequenceError as err:
             await nats_payload.discard(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", value)
             raise StateConflict(conflict) from err
-        if not self._chunked:
-            return revision
-        await self._reclaim(key, revision)
-        if now := nats_payload.due(self._swept, datetime.datetime.now(datetime.UTC)):
-            self._swept = now
-            await nats_payload.sweep(self._js, f"KV_{self._bucket}", f"$KV.{self._bucket}.", self._key_history, now)
+        if self._chunked:
+            await self._reclaim(key, revision)
         return revision
 
     async def _reclaim(self, key: str, below: int) -> None:
@@ -796,14 +793,7 @@ class NatsStateStore:
         )
 
     async def _history(self, subject: str) -> list[bytes]:
-        values, sequence = [], 1
-        while (msg := await self._next(subject, sequence)) is not None:
-            sequence = msg.seq + 1
-            values.append(msg.data or b"")
-        return values
-
-    async def _key_history(self, key: str) -> list[bytes]:
-        return await self._history(f"$KV.{self._bucket}.{key}")
+        return await nats_payload.history(self._js, f"KV_{self._bucket}", subject)
 
     def watch(self, key: str, from_revision: int = 1) -> Iterator[StateEntry]:
         subject = f"$KV.{self._bucket}.{key}"

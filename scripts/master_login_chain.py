@@ -18,14 +18,13 @@ OUTCOMES = ("success", "captcha", "failure")
 class LoginBudget:
     browser: float = 300
     native_check: float = 30
-    token: float = 60
     canary: float = 120
     start: float = 30
     grace: float = 30
 
     @property
     def route(self) -> float:
-        return self.browser + 2 * self.native_check + self.token + self.grace
+        return self.browser + 2 * self.native_check + self.grace
 
     @property
     def launch(self) -> float:
@@ -43,18 +42,14 @@ class LoginBudget:
 BUDGET = LoginBudget()
 
 
-def run(current: Callable[[], T | None], browser: Callable[[], str], token: Callable[[], T]) -> T:
+def run(current: Callable[[], T | None], browser: Callable[[], str]) -> T | None:
     found = current()
     if found is not None:
         return found
     outcome = browser()
     if outcome not in OUTCOMES:
         raise ValueError("browser outcome must be success, captcha or failure")
-    if outcome == "success":
-        found = current()
-        if found is not None:
-            return found
-    return token()
+    return current() if outcome == "success" else None
 
 
 def notification(
@@ -86,14 +81,14 @@ def alert(environ: Mapping[str, str], target: Path, outcome: str, repo: str) -> 
     if _emailed(target, agent):
         return ""
     text = (
-        f"{agent} runs on subscription token routing without Remote Control: "
-        f"the current claude.ai session failed and the browser authorization ended in {outcome}."
+        f"{agent} did not start: no stored claude.ai login is usable and the browser authorization ended in {outcome}. "
+        "Sign in again with agentihooks claude login --master."
     )
-    refused = operator_email.send("Master login fell back to token routing", text, environ, repo)
+    refused = operator_email.send("Master did not start without a claude.ai login", text, environ, repo)
     if refused:
-        notification(target, "token", outcome, "refused", agent, refused)
+        notification(target, "refusal", outcome, "refused", agent, refused)
     else:
-        notification(target, "token", outcome, "email", agent)
+        notification(target, "refusal", outcome, "email", agent)
     return refused
 
 

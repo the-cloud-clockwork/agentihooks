@@ -1,6 +1,6 @@
 {
   "gate": "semgrep/charts/the-fleet-state-lists-reach-every-workload-and-wrong-lists-are-refused",
-  "reason": "The bucket list takes counters, a store that never moves to its own NATS bucket",
+  "reason": "the render was not refused: the bucket list takes counters, a store that never moves to its own NATS bucket",
   "edits": [
     {
       "path": "deploy/helm/agentihooks-swarm/templates/_helpers.tpl",

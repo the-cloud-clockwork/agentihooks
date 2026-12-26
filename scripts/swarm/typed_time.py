@@ -8,8 +8,11 @@ pane a master runs in. No hook reads that pane: the hive heartbeat does, and who
 
 import json
 import os
+import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ WORD, WORD_SENT = ".word", ".word-sent"
 HANDED, ANSWERED = ".handed", ".answered"
 PANE, UNSENT, UNSENT_SENT = ".pane", ".unsent", ".unsent-sent"
 PHONE, PHONE_SENT = ".phone", ".phone-sent"
+NOT_STORED = "the time the operator typed to {name} is not in the store"
 
 
 def _home() -> Path:
@@ -175,19 +179,43 @@ def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
     _write(_file(slug, name, SENT), at)
 
 
+def _refusals() -> tuple[type[Exception], ...]:
+    from scripts.events.bus import StateConflict, StateRefused
+    from scripts.inbox.seats import SeatError
+    from scripts.storage.errors import StoreError
+    from scripts.swarm.store import SwarmError
+
+    return StoreError, SwarmError, SeatError, StateConflict, StateRefused
+
+
+def _read_kept(slug: str, name: str) -> None:
+    """Raise the error of a file of ``name`` that cannot be read, which every reader here takes for an empty one."""
+    for kind in (TYPED, WORD, UNSENT, PHONE, PANE):
+        with suppress(FileNotFoundError):
+            _file(slug, name, kind).read_text(encoding="utf-8")
+
+
 def resend(redis: Any) -> None:
     """Look into the input line of every master on this machine and send every time kept here that the store has not
-    taken; a refusal of one never keeps back another, and names each agent whose time is missing."""
-    from scripts.storage.errors import StoreError
+    taken. A master the store refuses, or one of whose files fails, is written to the log with the reason and never
+    keeps back a later one; the step then fails as a refusal that names each of them. A store that does not answer
+    ends the step at once."""
+    from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 
-    refused: StoreError | None = None
+    refused: StoreRefused | None = None
     kept = ((path, kind) for kind in (TYPED, PANE) for path in _home().glob(f"*/typed/*{kind}"))
     for slug, name in sorted({(path.parents[1].name, path.name.removesuffix(kind)) for path, kind in kept}):
-        _look(slug, name)
-        try:
-            send(redis, slug, name)
-        except StoreError as error:
-            refused = refused or error
-            refused.add_note(f"the time the operator typed to {name} is not in the store")
+        for step in (partial(_look, slug, name), partial(send, redis, slug, name), partial(_read_kept, slug, name)):
+            try:
+                step()
+            except (StoreGone, StoreSilent, ConnectionError, TimeoutError):
+                raise
+            except (OSError, UnicodeError, *_refusals()) as error:
+                local = isinstance(error, (OSError, UnicodeError))
+                failed = f"a file kept here for {name} failed" if local else NOT_STORED.format(name=name)
+                reason = f"{type(error).__name__}: {error}"
+                print(f"hive typed time: {failed} ({reason}); the next pass tries again", file=sys.stderr)
+                refused = refused or (error if isinstance(error, StoreRefused) else StoreRefused(reason))
+                refused.add_note(failed)
     if refused is not None:
         raise refused

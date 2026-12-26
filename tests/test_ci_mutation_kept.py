@@ -3,6 +3,7 @@
 import io
 import json
 import platform
+import random
 import subprocess
 import zipfile
 from collections.abc import Callable
@@ -13,7 +14,7 @@ import pytest
 import yaml
 
 from scripts import ci_test_plan
-from scripts.ci_mutation import kept, merge, plan, runner
+from scripts.ci_mutation import kept, measured, merge, plan, runner
 from scripts.ci_mutation.regrade import regrade
 from scripts.ci_mutation.stats import SharedStats
 
@@ -190,6 +191,7 @@ def one_file(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.usefixtures("one_file")
 def test_a_second_gate_grades_only_the_files_the_first_one_left(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
+    assert measured.MUTANT_SECONDS == 5.6
     for kept_files, graded, left in ((0, "a", 2), (1, "b", 1), (2, "c", 0), (3, "", 0)):
         report = gate.run()
         assert gate.graded == [f"scripts/{name}.py" for name in graded]
@@ -230,6 +232,137 @@ def test_a_file_no_gate_has_room_for_goes_last_and_alone_so_it_holds_up_no_other
     rest = {path: costs[path] for path in ("huge", "slow")}
     assert kept.fill(rest, selection, seconds, 100.0, 50.0) == ["huge"]
     assert kept.fill({"slow": 1.0}, selection, seconds, 100.0, 50.0) == ["slow"]
+
+
+def eager_fill(
+    costs: dict[str, float],
+    selection: dict[str, list[str]],
+    seconds: dict[str, float],
+    shard_room: float,
+    stats_room: float,
+) -> list[str]:
+    """Choose the batch with the price of every file at hand, as the gate did before it priced files one by one."""
+
+    def order(path: str) -> tuple[bool, int, str]:
+        alone = sum(seconds[test] for test in selection[path])
+        return costs[path] > shard_room or alone > stats_room, len(selection[path]), path
+
+    chosen: list[str] = []
+    tests: set[str] = set()
+    cost = spent = 0.0
+    for path in sorted(costs, key=order):
+        added = sum(seconds[test] for test in set(selection[path]) - tests)
+        if chosen and (cost + costs[path] > shard_room or spent + added > stats_room):
+            break
+        chosen.append(path)
+        tests.update(selection[path])
+        cost += costs[path]
+        spent += added
+    return chosen
+
+
+@pytest.mark.feature("mutation-gate-sizes-only-its-batch")
+def test_the_batch_is_the_one_a_gate_that_prices_every_file_would_choose() -> None:
+    draw = random.Random(16706)
+    for _ in range(3000):
+        seconds = {f"t{index}": float(draw.randint(0, 9)) for index in range(6)}
+        selection = {f"f{index}": draw.sample(sorted(seconds), draw.randint(1, 6)) for index in range(6)}
+        costs = {path: float(draw.randint(0, 30)) for path in selection}
+        rooms = float(draw.randint(0, 40)), float(draw.randint(0, 30))
+        assert kept.fill(costs, selection, seconds, *rooms) == eager_fill(costs, selection, seconds, *rooms)
+
+
+@pytest.fixture
+def counted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record each file whose mutants the plan counts, two for each file, with room in a gate for one file."""
+    found: list[str] = []
+
+    def count(path: str, source: str, lines: set[int]) -> tuple[int, list[str]]:
+        found.append(path)
+        return 2, []
+
+    monkeypatch.setattr(plan, "mutation_counts", count)
+    monkeypatch.setattr(plan, "MUTANT_SECONDS", 1e4)
+    return found
+
+
+@pytest.mark.feature("mutation-gate-sizes-only-its-batch")
+def test_a_gate_counts_the_mutants_of_its_batch_and_of_the_first_file_with_no_room(
+    gate: Gate, counted: list[str]
+) -> None:
+    for graded, sized in (("a", "ab"), ("b", "bc"), ("c", "c"), ("", "")):
+        counted.clear()
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        assert counted == [f"scripts/{name}.py" for name in sized]
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
+
+
+@pytest.mark.feature("mutation-gate-sizes-only-its-batch")
+@pytest.mark.parametrize("stats_fill", [0.9, 0])
+def test_a_gate_refuses_a_changed_function_without_mutants_in_its_batch_before_it_writes_a_plan(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch, stats_fill: float
+) -> None:
+    monkeypatch.setattr(plan, "GATE_STATS_FILL", stats_fill)
+    monkeypatch.setattr(plan, "mutation_counts", lambda *args: (0, ["f"]))
+    with pytest.raises(SystemExit, match=r"^scripts/a\.py: not mutated, changed functions produce no mutants: f$"):
+        plan.main()
+    assert not (gate.root / ".mutation-kept.json").exists()
+
+
+@pytest.mark.feature("mutation-gate-sizes-only-its-batch")
+def test_a_gate_refuses_a_changed_file_no_test_reaches_though_it_would_leave_that_file(
+    gate: Gate, counted: list[str]
+) -> None:
+    for name in ("test_c", "test_c_more", "test_c_most"):
+        (gate.root / f"tests/{name}.py").unlink()
+    with pytest.raises(SystemExit, match=r"^scripts/c\.py: not mutated, no matching or importing test modules$"):
+        plan.main()
+    assert not (gate.root / ".mutation-kept.json").exists()
+
+
+@pytest.mark.feature("mutation-gate-statistics-in-one-wave")
+def test_a_gate_takes_only_the_files_whose_statistics_fit_the_runners_of_one_wave(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timed(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
+        return dict.fromkeys(files, 800.0)
+
+    monkeypatch.setattr(plan, "file_seconds", timed)
+    wave = plan.BATCH_RUNNERS * plan.STATS_BUCKET_SECONDS
+    assert 3 * 800.0 < wave < 6 * 800.0 < 2 * wave
+    for graded in ("ab", "c", ""):
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
+
+
+@pytest.mark.feature("mutation-gate-statistics-in-one-wave")
+def test_a_gate_still_grades_a_file_whose_statistics_need_more_than_one_wave_alone(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timed(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
+        return dict.fromkeys(files, 3000.0)
+
+    monkeypatch.setattr(plan, "file_seconds", timed)
+    for graded in "abc":
+        gate.run()
+        assert gate.graded == [f"scripts/{graded}.py"]
+    assert gate.code == 0
+
+
+@pytest.mark.feature("mutation-gate-batch-fits-after-the-early-stage")
+def test_a_gate_takes_only_the_files_its_shards_can_hold_after_a_slow_early_stage(
+    gate: Gate, counted: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(plan, "MUTANT_SECONDS", 7000.0)
+    slow_early_stage = 351.0
+    held = plan.MAX_SHARD_CEILING * plan.shard_capacity(1, plan.SHARD_BUDGET - slow_early_stage)
+    assert 14000.0 < held < 28000.0
+    for graded in ("a", "b", "c", ""):
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
 
 
 def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:

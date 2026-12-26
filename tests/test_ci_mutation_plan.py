@@ -1542,7 +1542,14 @@ def test_main_writes_one_matrix_entry_per_shard(tmp_path, monkeypatch, capsys):
         "shards=[0, 1, 2, 3]\nstats_parts=[0, 1, 2]\nbases=earlier,merged\nchanged=1\nbrowser=false\ndocker=false\n"
     )
     text = capsys.readouterr().out
-    assert "Mutation bases: earlier merged\nChanged line mutants: 40\n" in text
+    assert re.sub(r": \d+\.\d$", "", text, flags=re.MULTILINE).startswith(
+        "Mutation bases: earlier merged\n"
+        "Mutation plan seconds, changes and recorded coverage\n"
+        "Mutation plan seconds, test selection and mutant counts\n"
+        "Mutation plan seconds, first tests\n"
+        "Mutation plan seconds, test checks and statistics parts\n"
+        "Changed line mutants: 40\n"
+    )
     assert "Estimated mutation seconds: 1601, slowest stats bucket: 121\n" in text
     assert "Mutation shards: 4\nStats parts: 3\n" in text
     assert re.search(r"^Mutation plan CPU seconds: \d+\.\d$", text, re.MULTILINE)

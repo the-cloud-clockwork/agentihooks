@@ -293,21 +293,30 @@ def test_a_lagging_server_is_not_believed(
     client.hset("big", mapping={f"f{number}": "old" for number in range(600)})
     together = records._together
     old: dict[str, Any] = {}
+    held: list[dict[str, int]] = []
 
-    async def lagging(subjects: list[str]) -> Any:
-        name = " ".join(subjects)
-        if name not in old:
-            old[name] = await together(subjects)
+    async def lagging(subjects: list[str], **start: int) -> Any:
+        name = f"{' '.join(subjects)} {start}"
+        if name in old:
+            held.append(start)
+        else:
+            old[name] = await together(subjects, **start)
         return old[name]
 
     monkeypatch.setattr(records, "_together", lagging)
     assert set(client.mget(keys)) == {"old"} and set(client.hgetall("big").values()) == {"old"}
+    other = StoreClient(None, lambda: records)
+    assert set(other.hgetall("big").values()) == {"old"}
+    client.hset("big", mapping={f"f{number}": "between" for number in range(600)})
+    assert set(other.hgetall("big").values()) == {"between"}
     with client.pipeline() as pipe:
         for key in keys:
             pipe.set(key, "new")
         pipe.execute()
     client.hset("big", mapping={f"f{number}": "new" for number in range(600)})
+    held.clear()
     assert set(client.mget(keys)) == {"new"} and set(client.hgetall("big").values()) == {"new"}
+    assert any("seq" in start for start in held)
 
 
 @pytest.mark.feature("swarm-record-store")

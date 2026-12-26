@@ -1,0 +1,250 @@
+"""Refusal trace: each refusal a guard makes is recorded once with the guard's name, and counted per guard."""
+
+import json
+import sys
+from itertools import islice
+from traceback import walk_stack
+from types import FrameType, SimpleNamespace
+
+import pytest
+
+from hooks.context import conditions, refusal_trace
+from hooks.hook_manager import BlockAction
+from scripts.trace_cli import main as trace
+
+pytestmark = [pytest.mark.unit]
+
+SID = "sess-refusal-1"
+PAYLOAD = {"session_id": SID, "hook_event_name": "PreToolUse", "tool_name": "Bash"}
+GUARD = {"file": "pre-bash.guard.sh", "path": "/x/pre-bash.guard.sh"}
+
+
+@pytest.fixture(autouse=True)
+def event() -> None:
+    refusal_trace.begin(dict(PAYLOAD))
+
+
+def _rows(session: str = SID) -> list[dict]:
+    path = refusal_trace.folder() / f"{session}.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
+
+
+def _guard_refuses() -> None:
+    raise BlockAction("BLOCKED: not here")
+
+
+def _blocked() -> BlockAction:
+    try:
+        try:
+            _guard_refuses()
+        except BlockAction as inner:
+            raise BlockAction(f"{inner}\n\nbuffered context") from inner
+    except BlockAction as outer:
+        return outer
+    raise AssertionError("the guard did not refuse")
+
+
+def _emit(decision: str | None) -> None:
+    refusal_trace.decision("PermissionRequest", decision, "the question tool is off")
+
+
+def _prompt_guard(decision: str | None = "deny") -> None:
+    _emit(decision)
+
+
+def _past(rows: list[tuple[str, str, str]]) -> None:
+    refusal_trace.folder().mkdir(parents=True, exist_ok=True)
+    for session, at, guard in rows:
+        with (refusal_trace.folder() / f"{session}.jsonl").open("a") as file:
+            file.write(json.dumps({"at": at, "guard": guard, "event": "PreToolUse", "tool": "Bash"}) + "\n")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_condition_that_refuses_is_recorded_by_its_file() -> None:
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "not on this\n branch"})])
+    [row] = _rows()
+    assert (row["guard"], row["event"], row["tool"], row["step"]) == (
+        "condition pre-bash.guard.sh",
+        "PreToolUse",
+        "Bash",
+        "pre",
+    )
+    assert row["text"] == "not on this branch"
+    assert row["at"].endswith("Z")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_condition_that_denies_in_its_answer_is_recorded_too() -> None:
+    owner = {"file": "pre-write.owner.py", "path": "/x/pre-write.owner.py"}
+    answer = json.dumps({"decision": "deny", "reason": "ask the owner"})
+    conditions.merge("pre", dict(PAYLOAD), [(owner, {"returncode": 0, "stdout": answer})])
+    [row] = _rows()
+    assert (row["guard"], row["text"]) == ("condition pre-write.owner.py", "ask the owner")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_condition_that_allows_leaves_no_row() -> None:
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 0, "stdout": ""})])
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_secret_in_the_reason_is_not_written() -> None:
+    key = "AKIA" + "IOSFODNN7EXAMPLE"
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": f"no file may hold {key}"})])
+    [row] = _rows()
+    assert key not in row["text"]
+    assert row["text"].startswith("no file may hold [REDACTED:")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_block_is_recorded_by_the_function_that_raised_it_through_a_second_raise() -> None:
+    refusal_trace.block("PreToolUse", _blocked())
+    [row] = _rows()
+    assert row["guard"] == "test_refusal_trace._guard_refuses"
+    assert (row["event"], row["tool"], row["step"]) == ("PreToolUse", "Bash", "")
+    assert row["text"] == "BLOCKED: not here buffered context"
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_the_block_that_carries_a_condition_out_is_not_counted_again() -> None:
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refusal_trace.block("PreToolUse", _blocked())
+    _prompt_guard()
+    assert [row["guard"] for row in _rows()] == ["condition pre-bash.guard.sh"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_block_and_the_deny_it_emits_make_one_row() -> None:
+    refusal_trace.block("PreToolUse", _blocked())
+    _prompt_guard()
+    assert [row["guard"] for row in _rows()] == ["test_refusal_trace._guard_refuses"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_the_next_event_is_recorded_again() -> None:
+    refusal_trace.block("PreToolUse", _blocked())
+    refusal_trace.begin(dict(PAYLOAD))
+    refusal_trace.block("PreToolUse", _blocked())
+    assert len(_rows()) == 2
+
+
+@pytest.fixture
+def without_trampoline_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a mutated copy the trampoline adds its own frames below the caller; leave them out of the stack."""
+    if not hasattr(refusal_trace.decision, "__wrapped__"):
+        return
+    trampoline = refusal_trace.decision.__code__.co_filename
+
+    def frame(depth: int) -> FrameType:
+        frames = (found for found, _ in walk_stack(sys._getframe(1)) if found.f_code.co_filename != trampoline)
+        return next(islice(frames, depth, None))
+
+    monkeypatch.setattr(refusal_trace, "sys", SimpleNamespace(_getframe=frame))
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.usefixtures("without_trampoline_frames")
+def test_a_deny_that_leaves_as_a_decision_is_recorded_by_its_caller() -> None:
+    _prompt_guard()
+    [row] = _rows()
+    assert (row["guard"], row["event"], row["text"]) == (
+        "test_refusal_trace._prompt_guard",
+        "PermissionRequest",
+        "the question tool is off",
+    )
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.parametrize("decision", ["allow", "ask", None])
+def test_a_decision_that_does_not_deny_leaves_no_row(decision: str | None) -> None:
+    _prompt_guard(decision)
+    assert _rows() == []
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_refusal_without_a_session_is_still_recorded() -> None:
+    refusal_trace.begin({"hook_event_name": "Stop"})
+    refusal_trace.block("Stop", _blocked())
+    [row] = _rows("unknown")
+    assert (row["event"], row["tool"]) == ("Stop", "")
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_a_record_that_cannot_be_written_never_stops_the_refusal(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    occupied = tmp_path / "a-file"
+    occupied.write_text("")
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(occupied))
+    refusal_trace.block("PreToolUse", _blocked())
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    _prompt_guard()
+    assert (refused.decisions, _rows()) == (["deny"], [])
+
+
+@pytest.mark.feature("guard-refusal-record")
+@pytest.mark.parametrize("part", ["_write", "_raised_in", "_named"])
+def test_a_record_that_breaks_in_any_way_leaves_the_refusal_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    def broken(*args: object) -> None:
+        raise RuntimeError("the record broke")
+
+    monkeypatch.setattr(refusal_trace, part, broken)
+    refusal_trace.block("PreToolUse", _blocked())
+    refusal_trace.begin(dict(PAYLOAD))
+    refused = conditions.merge("pre", dict(PAYLOAD), [(GUARD, {"returncode": 2, "stderr": "no"})])
+    refusal_trace.begin(dict(PAYLOAD))
+    _prompt_guard()
+    assert refused.decisions == ["deny"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none() -> None:
+    owner = {"file": "pre-bash.owner.sh", "path": "/x/pre-bash.owner.sh"}
+    refused = {"returncode": 2, "stderr": "no"}
+    conditions.merge("pre", dict(PAYLOAD), [(GUARD, refused), (owner, refused)])
+    refusal_trace.block("PreToolUse", _blocked())
+    assert [row["guard"] for row in _rows()] == ["condition pre-bash.guard.sh", "condition pre-bash.owner.sh"]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_refusals_are_counted_per_guard_with_the_last_time() -> None:
+    _past(
+        [
+            ("s1", "2026-12-25T10:00:00Z", "condition a.sh"),
+            ("s2", "2026-12-25T12:00:00Z", "condition a.sh"),
+            ("s1", "2026-12-25T11:00:00Z", "venv_guard.check"),
+        ]
+    )
+    assert refusal_trace.counts() == {
+        "condition a.sh": {"count": 2, "last": "2026-12-25T12:00:00Z"},
+        "venv_guard.check": {"count": 1, "last": "2026-12-25T11:00:00Z"},
+    }
+    assert refusal_trace.counts(since="2026-12-25T11:30:00Z") == {
+        "condition a.sh": {"count": 1, "last": "2026-12-25T12:00:00Z"},
+    }
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_trace_refusals_lists_each_guard_with_its_count_and_last_time(capsys: pytest.CaptureFixture[str]) -> None:
+    _past(
+        [
+            ("s1", "2026-12-25T11:00:00Z", "venv_guard.check"),
+            ("s1", "2026-12-25T10:00:00Z", "condition a.sh"),
+            ("s2", "2026-12-25T12:00:00Z", "condition a.sh"),
+        ]
+    )
+    assert trace(["refusals"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "condition a.sh\t2\t2026-12-25T12:00:00Z",
+        "venv_guard.check\t1\t2026-12-25T11:00:00Z",
+    ]
+
+
+@pytest.mark.feature("guard-refusal-record")
+def test_trace_refusals_keeps_only_the_last_hours(capsys: pytest.CaptureFixture[str]) -> None:
+    _past([("s1", "2020-01-01T00:00:00Z", "condition old.sh")])
+    refusal_trace.block("PreToolUse", _blocked())
+    assert trace(["refusals", "--hours", "1"]) == 0
+    [line] = capsys.readouterr().out.splitlines()
+    assert line.startswith("test_refusal_trace._guard_refuses\t1\t")

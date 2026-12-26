@@ -1,0 +1,10 @@
+{
+  "id": "gate-run-graders-come-from-the-promoted-revision",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-gate-cost-and-leftovers",
+  "behaviour": "A gate run dispatched on dev takes the graders of its lint job and of its mutation plan, statistics and shard jobs from the promoted revision it names as base, so a head whose own grader passes its own fault is refused by the promoted copy.",
+  "seam": "The base and grader checkout steps and one grading step of each job of the Tests workflow, executed in a temporary repository whose promoted graders refuse and whose head graders pass everything",
+  "tests": [
+    "tests/test_ci_gate_promoted_graders.py::test_a_gate_head_whose_grader_passes_itself_is_refused_by_the_promoted_copy"
+  ]
+}

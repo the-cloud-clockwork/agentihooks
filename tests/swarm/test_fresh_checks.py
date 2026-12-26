@@ -1305,6 +1305,20 @@ def test_the_lost_answer_check_fails_once_a_claim_is_not_asked_for_again_or_by_i
             assert not check()
 
 
+@pytest.mark.feature("swarm-record-store")
+def test_the_shared_record_check_fails_once_a_record_names_one_writer_or_a_lost_claim_is_told_as_stored() -> None:
+    from scripts.inbox import records
+
+    def always(self: Any, step: records.Step, name: str) -> bool:
+        return True
+
+    check = fresh_proof.CHECKS["lost-answer-shared-record"]
+    assert check()
+    for owner, name, broken in ((records, "STEPS_KEPT", 1), (records.Records, "_holds_after_all", always)):
+        with patch.object(owner, name, broken):
+            assert not check()
+
+
 @pytest.mark.feature("plan-shared-slice-own-document")
 def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link() -> None:
     from scripts.swarm_ledger import plan_read
@@ -1570,6 +1584,20 @@ def test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry
     with patch.object(herdr_resume, "TRIES", 1):
         assert not check()
     with patch.object(herdr_policy, "load", return_value={"artifact": {"version": "0.9.1"}}):
+        assert not check()
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_the_own_login_check_fails_once_a_pane_names_a_pool_account_or_a_master_login_opens_an_agent() -> None:
+    from hooks.lifecycle import herdr_resume
+
+    check = fresh_proof.CHECKS["herdr-pane-own-login"]
+    assert check()
+    with patch.object(herdr_resume, "login_route", return_value=""):
+        assert not check()
+    with patch.object(herdr_resume, "own_route", return_value=[]):
+        assert not check()
+    with patch.object(herdr_resume, "outside_login", dict):
         assert not check()
 
 

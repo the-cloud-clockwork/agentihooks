@@ -381,7 +381,6 @@ def test_a_login_that_may_not_purge_writes_verdicts_without_sweeping_the_bucket(
     async def swept(*_: Any) -> None:
         raise AssertionError("a write swept the bucket")
 
-    monkeypatch.setattr(nats.nats_payload, "sweep", swept)
     monkeypatch.setattr(nats.nats_payload, "reclaim", swept)
     found = verdict_bus.opened(environ, fake_redis(), LocalObjects(tmp_path / "objects"))
     for kind in KINDS:

@@ -20,6 +20,7 @@ from scripts.ci_lab.manifests import Actions, Fetcher, FetchRefused, FetchUnansw
 COMMIT = "c" * 40
 OTHER = "d" * 40
 COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?branch=dev&head_sha={COMMIT}"
+GATE_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 URL = "https://api.github.com/repos/example/repo/"
 HEADERS = {
     "Authorization": "Bearer fixture",
@@ -81,7 +82,7 @@ def github(
     runs: list[int], artifacts: Mapping[int, list[dict[str, Any]]], archives: Mapping[int, bytes | None]
 ) -> FakeGitHub:
     """Return a fake API whose commit has the dev push runs, each with its artifacts and their archives."""
-    fake = FakeGitHub()
+    fake = FakeGitHub({GATE_RUNS_PATH: {"workflow_runs": []}})
     fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{"id": run, "event": "workflow_dispatch"} for run in runs]}
     for run, found in artifacts.items():
         fake.listings[listed(run)] = {"artifacts": found}
@@ -127,11 +128,12 @@ def test_fetch_never_reads_a_fork_pull_request_run_from_a_branch_named_dev() -> 
     fake = github([7], {7: [artifact(9)]}, {9: archive({"packed.json": packed(COMMIT)})})
     fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][0]["event"] = "pull_request"
     assert manifests.fetch(fake, COMMIT) is None
-    assert fake.asked == [COMMIT_RUNS_PATH]
+    assert fake.asked == [COMMIT_RUNS_PATH, GATE_RUNS_PATH]
+    fake.asked.clear()
     fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][:0] = [{"id": 6, "event": "pull_request"}]
     fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][1]["event"] = "push"
     assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
-    assert fake.asked == [COMMIT_RUNS_PATH, COMMIT_RUNS_PATH, listed(7), zipped(9)]
+    assert fake.asked == [COMMIT_RUNS_PATH, listed(7), zipped(9)]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")
@@ -141,14 +143,14 @@ def test_fetch_answers_none_for_a_commit_whose_dev_push_run_kept_no_manifest(
 ) -> None:
     fake = github(runs, artifacts, {})
     assert manifests.fetch(fake, COMMIT) is None
-    assert fake.asked == [COMMIT_RUNS_PATH, *map(listed, runs)]
+    assert fake.asked == [COMMIT_RUNS_PATH, *map(listed, runs), GATE_RUNS_PATH]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")
 def test_fetch_never_downloads_an_expired_artifact_and_answers_none_for_one_whose_archive_is_gone() -> None:
     fake = github([7], {7: [artifact(8, expired=True), artifact(9)]}, {9: None})
     assert manifests.fetch(fake, COMMIT) is None
-    assert fake.asked == [COMMIT_RUNS_PATH, listed(7), zipped(9)]
+    assert fake.asked == [COMMIT_RUNS_PATH, listed(7), zipped(9), GATE_RUNS_PATH]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")
@@ -159,6 +161,19 @@ def test_fetch_passes_over_dead_artifacts_and_another_commits_manifest_to_the_ne
     fake = github([6, 7], runs, {9: None, 10: other, 11: found})
     assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
     assert fake.asked == [COMMIT_RUNS_PATH, listed(6), zipped(9), listed(7), zipped(10), zipped(11)]
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+def test_fetch_finds_the_manifest_of_a_commit_a_gate_run_graded_from_a_newer_tip() -> None:
+    fake = github([], {8: [artifact(9)]}, {9: archive({"packed.json": packed(COMMIT)})})
+    since = f"since {'e' * 40}"
+    fake.listings[GATE_RUNS_PATH]["workflow_runs"] = [
+        {"id": 6, "head_sha": OTHER, "display_title": f"Tests {since}"},
+        {"id": 7, "head_sha": COMMIT, "display_title": f"Tests {since}"},
+        {"id": 8, "head_sha": OTHER, "display_title": f"Tests of {COMMIT} {since}"},
+    ]
+    assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
+    assert fake.asked == [COMMIT_RUNS_PATH, GATE_RUNS_PATH, listed(8), zipped(9)]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")

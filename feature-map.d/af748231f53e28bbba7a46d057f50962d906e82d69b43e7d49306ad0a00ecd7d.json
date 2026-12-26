@@ -1,0 +1,12 @@
+{
+  "id": "type-gate-reads-graded-sources-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-type-check-first",
+  "behaviour": "A grade against a base first counts the sources it grades on their own, two hundred to a checker process, and reads no other source when each stays at or under its allowed errors. A source above them is counted in its run of the head's every source layout and then once more alone, and is refused only when all three counts are above. The whole tree gate and a baseline refresh keep counting every source in its run.",
+  "seam": "scripts.type_gate.main with --base through the source lists of its basedpyright runs",
+  "tests": [
+    "tests/test_type_gate.py::test_a_grade_with_no_source_above_its_record_reads_the_graded_sources_only",
+    "tests/test_type_gate.py::test_a_source_above_its_record_is_counted_in_its_run_and_alone_before_it_is_refused",
+    "tests/test_type_gate.py::test_a_source_above_its_record_only_beside_the_other_graded_ones_is_not_refused"
+  ]
+}
