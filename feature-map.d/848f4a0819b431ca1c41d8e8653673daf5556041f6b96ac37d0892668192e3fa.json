@@ -28,6 +28,7 @@
     "tests/test_bus_backup.py::test_a_run_stores_a_copy_restores_it_and_ends_ok",
     "tests/test_bus_backup.py::test_a_login_the_server_refuses_a_reader_still_gets_a_whole_copy",
     "tests/test_bus_backup.py::test_a_kept_copy_is_restored_again_without_the_live_server",
+    "tests/test_bus_backup.py::test_the_throwaway_server_keeps_one_copy_of_a_store_whatever_the_list_says",
     "tests/test_bus_backup.py::test_a_damaged_or_lost_part_of_a_copy_fails_the_check",
     "tests/test_bus_backup.py::test_a_copy_that_does_not_restore_is_never_the_newest_one",
     "tests/test_bus_backup.py::test_a_stream_the_server_lost_fails_the_run",
