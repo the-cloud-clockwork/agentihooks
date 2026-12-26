@@ -1,5 +1,5 @@
 name: Runner reachability
-run-name: probe ${{ inputs.role }} ${{ inputs.note }} attempt ${{ github.run_attempt }} file first
+run-name: probe ${{ inputs.role }} ${{ inputs.note }} attempt ${{ github.run_attempt }} file second
 
 on:
   workflow_dispatch:
@@ -31,7 +31,7 @@ jobs:
     with:
       pool: light
       recipe: job
-      command: ${{ format('{{"job":"runner-reachability/probe","minutes":40,"file":"first","role":{0},"note":{1},"attempt":{2},"sha":{3},"workflow_sha":{4},"actor":{5},"triggering_actor":{6},"group":{7}}}', toJSON(inputs.role), toJSON(inputs.note), toJSON(github.run_attempt), toJSON(github.sha), toJSON(github.workflow_sha), toJSON(github.actor), toJSON(github.triggering_actor), toJSON((inputs.role == 'hold' || github.run_attempt != 1) && 'rerun-probe-shared' || format('rerun-probe-own-{0}', github.run_id))) }}
+      command: ${{ format('{{"job":"runner-reachability/probe","minutes":40,"file":"second","role":{0},"note":{1},"attempt":{2},"sha":{3},"workflow_sha":{4},"actor":{5},"triggering_actor":{6},"group":{7}}}', toJSON(inputs.role), toJSON(inputs.note), toJSON(github.run_attempt), toJSON(github.sha), toJSON(github.workflow_sha), toJSON(github.actor), toJSON(github.triggering_actor), toJSON((inputs.role == 'hold' || github.run_attempt != 1) && 'rerun-probe-shared' || format('rerun-probe-own-{0}', github.run_id))) }}
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

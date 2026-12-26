@@ -15,5 +15,5 @@ runs:
         echo "PROBE passed $CONTEXT"
         echo "PROBE job attempt=$GITHUB_RUN_ATTEMPT sha=$GITHUB_SHA ref=$GITHUB_REF actor=$GITHUB_ACTOR triggering_actor=$GITHUB_TRIGGERING_ACTOR workflow_sha=$GITHUB_WORKFLOW_SHA"
         echo "PROBE inputs $(jq -c .inputs "$GITHUB_EVENT_PATH")"
-        echo "PROBE action first"
+        echo "PROBE action second"
         if [[ "$ROLE" == hold ]]; then sleep 2100; fi
