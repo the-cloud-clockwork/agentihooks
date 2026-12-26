@@ -140,6 +140,50 @@ def test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_as
 
 
 @pytest.mark.feature("login-expired-screen-healed")
+def test_a_fault_for_one_session_keeps_what_the_beat_did_for_the_others(
+    item: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    slave = AgentRecord(name="slave@rig-7", lane="slave", task="", pane_id="p2", harness="claude")
+    _slot(LIVE)
+    _slot(ENDED, holder=slave.name, number=2)
+    herdr = Herdr({"p1": SCREEN, "p2": SCREEN}, live={MASTER.name, slave.name})
+    told: list[str] = []
+
+    def tell(slug: str, name: str, since: float, text: str) -> bool:
+        told.append(name)
+        if name == slave.name and len(told) < 4:
+            raise RuntimeError("relay broke")
+        return True
+
+    for beat in range(3):
+        login_screens.step([("rig", slave), ("rig", MASTER)], herdr, NOW + 15 * beat, tell)
+    assert told == [slave.name, MASTER.name, slave.name, slave.name]
+    assert herdr.told == [(MASTER.name, login_screens.GO_ON)]
+    kept = login_screens.episodes()
+    assert kept[MASTER.name] == {"since": NOW, "item": 1.0, "told": NOW}
+    assert kept[slave.name] == {"since": NOW, "item": 1.0}
+    assert capsys.readouterr().err.count("RuntimeError: relay broke") == 2
+
+
+@pytest.mark.feature("login-expired-screen-healed")
+def test_an_episode_is_carried_over_a_beat_that_lists_no_such_session_and_ends_by_itself_after_a_day(
+    item: Mock,
+) -> None:
+    _slot(ENDED)
+    herdr = Herdr({"p1": SCREEN})
+    login_screens.step([("rig", MASTER)], herdr, NOW)
+    login_screens.step([], herdr, NOW + 15)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 30)
+    item.assert_called_once()
+    assert login_screens.episodes()[MASTER.name]["since"] == NOW
+    login_screens.step([], herdr, NOW + login_screens.EPISODE_S)
+    assert login_screens.episodes() == {}
+    login_screens.step([("rig", MASTER)], herdr, NOW + login_screens.EPISODE_S + 15)
+    assert item.call_count == 2
+    assert login_screens.episodes()[MASTER.name]["since"] == NOW + login_screens.EPISODE_S + 15
+
+
+@pytest.mark.feature("login-expired-screen-healed")
 def test_only_claude_masters_and_slaves_live_on_this_machine_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
     slave = AgentRecord(name="slave@rig-3", lane="slave", task="", pane_id="p2", harness="claude")
     others = [
