@@ -9,26 +9,36 @@ PROMOTED, HEAD = "a" * 40, "b" * 40
 
 def _starts(status: str, conclusion: str | None, *promotion: str) -> bool:
     """Whether the installed start begins a new gate for a commit that has one gate run. The promotion is how that run's
-    promotion job ended, and is left out when the job was skipped."""
+    promotion job ended, and is left out when the job was skipped. A run the start sends is listed as reserved."""
     from scripts import ci_gate_dispatch
+
+    listed = [{"id": 1, "run_attempt": 2, "status": status, "conclusion": conclusion, "check_suite_id": 7}]
+    sent: list[str] = []
 
     def api(path: str) -> Any:
         if "/check-suites/7/" in path:
             ends = promotion if path.endswith("?check_name=promote%20%2F%20promote") else ("skipped",)
             return {"check_runs": [{"conclusion": ended} for ended in ends]}
         if "/test.yml/" in path:
-            held = {"status": status, "conclusion": conclusion, "head_sha": HEAD, "check_suite_id": 7}
-            return {"workflow_runs": [held]}
+            made = {"head_sha": HEAD, "actor": {"login": ci_gate_dispatch.STARTER}}
+            return {"workflow_runs": [{**made, **run} for run in listed]}
+        if "/git/trees/" in path:
+            return {"tree": [{"path": ".github", "sha": "same"}]}
         return {"sha": HEAD, "commit": {"message": f"Graded dev revision: {PROMOTED}"}}
 
-    run = Mock(return_value="")
+    def run(*command: str) -> str:
+        sent.append(command[-1])
+        if command[1] == "workflow":
+            listed.append({"id": 2, "run_attempt": 1, "status": "completed", "conclusion": "skipped"})
+        return ""
+
     with (
         patch.object(ci_gate_dispatch, "_api", api),
         patch.object(ci_gate_dispatch, "_run", run),
         patch.object(ci_gate_dispatch, "contains", Mock(return_value=True)),
     ):
         ci_gate_dispatch.start("o/r", HEAD)
-    return run.called
+    return any(command.endswith("/runs/2/rerun") for command in sent)
 
 
 def started_again() -> bool:

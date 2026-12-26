@@ -79,6 +79,7 @@ def enabled(
     needs: dict[str, SimpleNamespace],
     base_ref: str = "dev",
     ref: str = "refs/heads/dev",
+    attempt: int = 2,
 ) -> bool:
     if isinstance(condition, bool):
         return condition
@@ -96,6 +97,7 @@ def enabled(
                     event_name=event,
                     base_ref=base_ref,
                     ref=ref,
+                    run_attempt=attempt,
                     repository="the-cloud-clockwork/agentihooks",
                     event=SimpleNamespace(
                         pull_request=SimpleNamespace(
@@ -425,17 +427,21 @@ def test_the_shard_time_budget_grades_pull_requests_and_reports_on_promotion():
     )
 
 
+CI = "tcc-main-ci[bot]"
+
+
 def _concurrency(
-    event: str, run_id: int, number: int | None = None, actor: str = "tcc-main-ci[bot]", attempt: int = 1
+    event: str, run_id: int, number: int | None = None, actor: str = CI, again: str = CI, attempt: int = 2
 ) -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     return _resolve(
         workflow["concurrency"],
         event_name=event,
         ref="refs/heads/dev",
-        run_id=run_id,
         actor=actor,
+        triggering_actor=again,
         run_attempt=attempt,
+        run_id=run_id,
         event={"pull_request": {"number": number}},
     )
 
@@ -445,20 +451,27 @@ def test_gate_runs_share_one_group_without_cancelling_the_running_one() -> None:
     assert all(_concurrency("workflow_dispatch", run_id) == expected for run_id in (1000, 1061, 1004, 1009))
 
 
+@pytest.mark.feature("gate-reserved-at-the-push")
+def test_a_reserved_gate_waits_in_no_shared_group() -> None:
+    expected = {"group": "gate-own-1000", "queue": "single", "cancel-in-progress": False}
+    assert _concurrency("workflow_dispatch", 1000, attempt=1) == expected
+
+
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 @pytest.mark.parametrize(
-    ("actor", "attempt", "group", "queue"),
+    ("actor", "again", "attempt", "group", "queue"),
     [
-        ("agenticore-app[bot]", 1, "gate-by-hand-1000", "single"),
-        ("nestorcolt", 2, "gate-by-hand-1000", "max"),
-        ("tcc-main-ci[bot]", 2, "promotion-dev", "max"),
+        ("agenticore-app[bot]", "agenticore-app[bot]", 1, "gate-own-1000", "max"),
+        ("nestorcolt", "nestorcolt", 2, "gate-own-1000", "max"),
+        ("nestorcolt", CI, 2, "gate-own-1000", "single"),
+        (CI, "nestorcolt", 2, "promotion-dev", "max"),
     ],
-    ids=["started-by-hand", "started-and-rerun-by-hand", "gate-of-ci-rerun"],
+    ids=["started-by-hand", "started-and-rerun-by-hand", "started-by-hand-rerun-by-ci", "gate-of-ci-rerun-by-hand"],
 )
 def test_a_gate_started_or_rerun_by_hand_replaces_no_waiting_gate(
-    actor: str, attempt: int, group: str, queue: str
+    actor: str, again: str, attempt: int, group: str, queue: str
 ) -> None:
-    found = _concurrency("workflow_dispatch", 1000, actor=actor, attempt=attempt)
+    found = _concurrency("workflow_dispatch", 1000, actor=actor, again=again, attempt=attempt)
     assert found == {"group": group, "queue": queue, "cancel-in-progress": False}
 
 
