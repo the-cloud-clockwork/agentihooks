@@ -8,7 +8,7 @@ import pytest
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxError, InboxStore, Item
-from scripts.storage.errors import Changed, StoreError, StoreGone, StoreSilent
+from scripts.storage.errors import Changed, NotPermitted, StoreError, StoreGone, StoreSilent
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_exits import seat_mail
 from tests.inbox.test_exits_batch import Fleet, fleet, leave, occupy
@@ -170,8 +170,9 @@ def test_a_notice_another_process_is_sending_ends_no_exit_and_is_sent_once(
 
 
 @pytest.mark.feature("ended-agent-sender-told")
+@pytest.mark.parametrize("error", [InboxError("no such address"), NotPermitted("no such address")])
 def test_a_refused_notice_stays_owed_and_the_sweep_goes_on(
-    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: Exception
 ) -> None:
     inbox, store = InboxStore(redis), RedisStore(redis)
     items = [own_mail(inbox, store)[0], inbox.send(SENDER, "sw-eng-3", "contract")]
@@ -181,7 +182,7 @@ def test_a_refused_notice_stays_owed_and_the_sweep_goes_on(
             exits.settle(inbox, name, "", EXIT)
     refused = next(iter(owed(inbox)))
     with monkeypatch.context() as patch:
-        fail_notices(patch, InboxError("no such address"), about=refused)
+        fail_notices(patch, error, about=refused)
         assert exits.sweep(inbox, "sw", store, dict) == []
     assert {item.id: told(inbox, item) for item in items} == {item.id: int(item.id != refused) for item in items}
     assert list(owed(inbox)) == [refused]
