@@ -99,6 +99,36 @@ def test_a_claim_write_whose_answer_was_lost_ends_one_ack_wait_later(
 
 
 @pytest.mark.feature("hive-claim-without-reservation-ends")
+def test_an_owner_that_stalls_between_its_two_writes_never_starts_the_task_a_second_time(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = spoke_of(rig, OWNER)
+    tasks, runtime = Mock(), Mock()
+    tasks.request.return_value = rig.request
+    runtime.spawn.return_value = rig.runtime.spawn.return_value
+    config = replace(rig.config, hive="hive-a")
+    other = Spoke(config, rig.bus, runtime, tasks, reading, clock=lambda: rig.clock.now)
+    reserve = owner._reserve
+    raced: list[str] = []
+
+    def stalled(delivery: Any) -> int:
+        rig.clock.now += rig.config.policy.ack_wait_ms
+        raced.append(other.poll())
+        return reserve(delivery)
+
+    monkeypatch.setattr(owner, "_reserve", stalled)
+
+    assert owner.poll() == "retry"
+    assert raced == ["started"]
+    owner.poll()
+
+    runtime.spawn.assert_called_once()
+    rig.runtime.spawn.assert_not_called()
+    assert claim(rig)["event"]["data"]["hive"] == "hive-a"
+    assert len(rig.bus.events.consumer("stall-audit", "swarm.rig.execution.started").fetch(5, 0)) == 1
+
+
+@pytest.mark.feature("hive-claim-without-reservation-ends")
 def test_a_hive_takes_back_the_claim_it_left_itself(rig: SimpleNamespace) -> None:
     beating(rig)
     marked(rig, "claimed")
