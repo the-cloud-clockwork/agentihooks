@@ -1,5 +1,7 @@
 import json
 import time
+from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from scripts.storage.errors import StoreError
@@ -62,10 +64,13 @@ def shown(hive: dict[str, Any], now_ms: int) -> bool:
 
 @ports.swarm().agent_reads.one_listing()
 def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
-    launch = ports.hive().launch
-    leads = masters(store)
     refused: dict[str, str] = {}
-    hives = [hive for hive in launch.loaded_hives(store, launch.pending_reader(refused)) if shown(hive, now_ms)]
+    return ports.hive().launch.in_few_rounds(store, refused, partial(_rows, store, now_ms, refused))
+
+
+def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[Any, str], int]) -> list[dict[str, Any]]:
+    leads = masters(store)
+    hives = [hive for hive in ports.hive().launch.loaded_hives(store, pending) if shown(hive, now_ms)]
     counted = ports.hive().reports.census(
         {hive["id"]: ports.hive().headroom.read(store.redis, hive["id"], now_ms) for hive in hives},
         (agent for slug in store.slugs() for agent in store.agents(slug)),

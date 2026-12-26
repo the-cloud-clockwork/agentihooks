@@ -4,16 +4,19 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from hooks.context import profile_chain
 from scripts import claude_quota_balancer as balancer
+from scripts.events.redis_state import RedisStateStore
 from scripts.hive import (
     admission,
     agent_hives,
     ceiling,
     headroom,
+    hive_state,
     orders,
     placement,
     placement_waits,
@@ -25,11 +28,12 @@ from scripts.hive import (
 from scripts.hive import config as hive_config
 from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
+from scripts.inbox.record_step import as_one
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
 from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness, slave_login
-from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import PREFIX, ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2 import front_door
@@ -179,6 +183,27 @@ def pending_reader(refused: dict[str, str]) -> Callable[[Any, str], int]:
             return 0
 
     return count
+
+
+def in_few_rounds[T](store: RedisStore, refused: dict[str, str], listed: Callable[[Callable[[Any, str], int]], T]) -> T:
+    """The answer of ``listed``, which only reads the hives and is given their pending admission counts. The agents of
+    every swarm and those counts are read side by side first, each refused count kept in ``refused``, and then the small
+    records of all hives in one request, so a slow store is waited on a few times and not once for each record.
+    ``listed`` finds the agents already read only inside ``agent_reads.one_listing``."""
+    from scripts.swarm.status import at_once
+
+    redis: Any = store.redis  # pyright: ignore[reportUnknownMemberType]
+    slugs, ids = at_once(store.slugs, partial(hive_state.index, redis))
+    count = pending_reader(refused)
+    reads = [*(partial(count, redis, each) for each in ids), *(partial(store.agents, slug) for slug in slugs)]
+    counts: dict[str, int] = dict(zip(ids, at_once(*reads) if reads else []))
+    states = [key for each in (hive_state.INDEX, *ids) for key in RedisStateStore(redis, f"hive-{each}").keys]
+    reports = [key for each in ids for key in (f"{registry.key(each)}:sessions", headroom.key(each))]
+
+    def counted(_: Any, machine: str) -> int:
+        return counts[machine] if machine in counts else count(redis, machine)
+
+    return as_one(redis, partial(listed, counted), [f"{PREFIX}:index", *states, *reports], checked=False)
 
 
 def hosted_profiles(redis: Any, hives: list[dict[str, Any]]) -> dict[str, frozenset[str]]:
