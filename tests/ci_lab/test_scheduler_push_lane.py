@@ -219,6 +219,29 @@ def test_the_mutation_units_of_the_newest_push_to_dev_stay(lab: Callable[..., Ru
     assert scheduler.job_id(HEAD_A, kept) in run.engine.queue.pending()
 
 
+@pytest.mark.feature("lab-newer-push-ends-mutation")
+def test_a_pass_cut_before_it_stores_the_ended_units_still_closes_the_dev_grade(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"mutation": (unit(1, "mutant"),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    before = run.grade(HEAD_A).run
+    _pushed(run, HEAD_B)
+
+    def cut(state: scheduler.State) -> None:
+        raise ConnectionError(state.run)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run.engine, "save", cut)
+        with pytest.raises(ConnectionError, match=before):
+            run.tick(1100)
+    assert run.engine.queue.pending() == []
+    assert f"completed {before} neutral" in run.tick(1200)
+    run.tick(1300)
+    assert run.grade(HEAD_B).lane == "dev"
+
+
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
 @pytest.mark.parametrize("ref", ["refs/heads/feature", "refs/heads/main", "refs/heads/feature/dev"])
 def test_a_push_to_a_branch_other_than_dev_holds_no_head_and_starts_no_grade(lab: Callable[..., Run], ref: str) -> None:
