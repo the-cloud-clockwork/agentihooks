@@ -13,7 +13,7 @@ def ended() -> bool:
 
     records, repo, old = cast(Any, fresh_proof)._LabRecords(), "https://github.com/example/repo", "a" * 40
     records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(lambda: cast(Any, records))
+    client = StoreClient(lambda: records)
     engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
     units = [Unit(kind, f"{kind}-v1-1", ("tests/a.py",), "") for kind in ("static", "stats", "mutant")]
     names = engine.queue.enqueue(units, old, {})
