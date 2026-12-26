@@ -9,6 +9,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import pytest
@@ -149,6 +150,17 @@ async def test_a_call_without_identity_is_refused_and_never_answered_from_the_se
         "success": False,
         "error": NO_AUTHOR,
     }
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link(url: str) -> None:
+    from hooks.mcp.doctrine import NETWORK as NO_HOME
+
+    refused = {"success": False, "error": NO_HOME}
+    with TemporaryDirectory(prefix="mcp-linked-", dir=ROOT.parent) as folder:
+        os.link(ROOT / "hooks/mcp/_current.py", Path(folder) / "linked.py")
+        assert await _call(url, "doctrine_index", {}) == refused
+    assert await _call(url, "doctrine_index", {}) == refused
 
 
 CONDITION = {"step": "pre", "matcher": "webfetch", "name": "note", "script": "exit 0", "scope": "directory"}
