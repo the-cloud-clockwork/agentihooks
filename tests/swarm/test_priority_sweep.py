@@ -1,4 +1,6 @@
 import time
+from collections.abc import Sequence
+from typing import Any
 
 import pytest
 
@@ -512,7 +514,7 @@ class Recorder:
         self.calls = []
 
     def __getattr__(self, name):
-        return lambda *args: self.calls.append((name, *args))
+        return lambda *args: self.calls.append((name, *args)) or set()
 
 
 def row(item, at=1, derived=False, rid=None):
@@ -721,3 +723,87 @@ def test_the_sweep_clears_its_stale_priorities_in_one_batch() -> None:
     assert calls == [
         ("clear_priorities", "d", [("p-tasks/t1", "its item is done"), ("p-tasks/t2", "its item is done")])
     ]
+
+
+class RefusingLedger(ledger_client.LedgerClient):
+    """A ledger client whose server refuses to clear ``refused`` and takes every other operation of a write."""
+
+    def __init__(self, refused: str) -> None:
+        super().__init__()
+        self.refused = refused
+        self.asked: list[str] = []
+        self.other: list[str] = []
+
+    def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        clears = [op for op in ops or [] if op["op"] == "priority_clear"]
+        self.asked += [op["target"] for op in clears]
+        self.other += [op.get("thread") or op["path"] for op in ops or [] if op not in clears]
+        rejected = [op["id"] for op in clears if op["target"] == self.refused]
+        if rejected:
+            error = ledger_client.LedgerRefused(f"ledger {slug} refused: nothing waits there")
+            error.rejected = rejected
+            raise error
+        return {}
+
+
+def refusing_pass(
+    ledger: ledger_client.LedgerClient, events: Sequence[dict[str, Any]] = (), **lists: list[dict[str, Any]]
+) -> list[str]:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
+    store.redis.set(store.key("d", priority_sweep.CURSOR), 0)
+    rows = [row(f"{name}/{found['id']}") for name, items in lists.items() for found in items]
+    doc = {**lists, "priorities": rows, "_meta": {"rev": 99, "events": list(events)}}
+    return priority_pass_on(store, doc, ledger, Judge(), no_github)
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_the_sweep_goes_on_after_a_refused_entry_and_tries_it_again_next_pass(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(ledger_client, "OPS_LIMIT", 1)
+    ledger = RefusingLedger("p-tasks/t1")
+    tasks = [{"id": name, "state": "done"} for name in ("t1", "t2", "t3")]
+    told = [f"cleared the priority on tasks/{name}: its item is done" for name in ("t2", "t3")]
+    assert refusing_pass(ledger, tasks=tasks) == told
+    assert ledger.asked == ["p-tasks/t1", "p-tasks/t2", "p-tasks/t3"]
+    assert capsys.readouterr().err.count("p-tasks/t1") == 1
+    assert refusing_pass(ledger, tasks=tasks[:1]) == []
+    assert ledger.asked[3:] == ["p-tasks/t1"]
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_a_refused_stale_entry_does_not_hold_the_writes_that_wait_to_be_judged() -> None:
+    ledger = RefusingLedger("p-tasks/t1")
+    tasks = [{"id": "t1", "state": "done"}, {"id": "t2", "title": "Ship"}]
+    [told] = refusing_pass(ledger, [write(1, "tasks/t2", "Ship it.")], tasks=tasks)
+    assert told.startswith("cleared the priority on tasks/t2: the classifier judged")
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_a_refused_judged_entry_is_not_told_as_cleared_and_the_next_one_is_judged(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ledger = RefusingLedger("p-followups/f1")
+    followups = [{"id": "f1", "text": "Pick a port"}, {"id": "f2", "text": "Pick a name"}]
+    events = [write(1, "followups/f1", "Port nine."), write(2, "followups/f2", "Call it nine.")]
+    [told] = refusing_pass(ledger, events, followups=followups)
+    assert told.startswith("cleared the priority on followups/f2: ")
+    assert ledger.other == ["followups/f1/comments", "followups/f2/comments", "followups/f2/done"]
+    assert capsys.readouterr().err.count("p-followups/f1") == 1
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_an_outage_ends_the_sweep_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    class DownLedger(ledger_client.LedgerClient):
+        def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+            asked.extend(op["target"] for op in ops or [])
+            raise ledger_client.LedgerUnreachable("ledger server not answering")
+
+    monkeypatch.setattr(ledger_client, "OPS_LIMIT", 1)
+    with pytest.raises(ledger_client.LedgerUnreachable):
+        refusing_pass(DownLedger(), tasks=[{"id": "t1", "state": "done"}, {"id": "t2", "state": "done"}])
+    assert asked == ["p-tasks/t1"]
