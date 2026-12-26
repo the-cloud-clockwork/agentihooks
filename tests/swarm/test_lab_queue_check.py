@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.ci_lab import queue, retired_checks, scheduler
-from scripts.feature_checks import lab_newer_push, lab_retired_checks
+from scripts.feature_checks import lab_newer_push, lab_retired_checks, lab_start_branches
 from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
@@ -60,4 +60,15 @@ def test_the_retired_grade_check_fails_once_its_checks_stay_open() -> None:
     with patch.object(retired_checks, "cancel", return_value=[]):
         assert not check()
     with patch.object(lab_retired_checks._Posts, "post", side_effect=OSError("refused")):
+        assert not check()
+
+
+@pytest.mark.feature("lab-start-keeps-branch-grades")
+def test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_stays() -> None:
+    check = lab_start_branches.kept
+    assert fresh_proof.CHECKS["lab-start-keeps-branch-grades"] is check
+    assert check()
+    with patch.object(scheduler.MirrorExpander, "branches", return_value=frozenset()):
+        assert not check()
+    with patch.object(scheduler.stale_heads, "stale", return_value={}):
         assert not check()

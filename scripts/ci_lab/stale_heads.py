@@ -1,8 +1,8 @@
 """The heads a repository still wants graded, and the live pull request grades that are none of them.
 
 `OpenHeads` is the scheduler's listing port, read from GitHub through the lab App: the head of every open pull
-request and of every plant branch of a repository, from paged listings read until two readings in a row agree and
-never one head at a time. `repositories` names the repositories the first pass of a scheduler lists, `stale` the
+request and of every plant branch of a repository, from paged listings read until two readings in a row agree, and the
+head of every branch, from one git listing, never one head at a time. `repositories` names the repositories the first pass of a scheduler lists, `stale` the
 grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
 head into those a closed pull request's base ends and those that stay. `branchless` names the promotion work a push
 that named no branch asks for, which intake refuses and the first pass retires, and `unbranched` the line that
@@ -77,20 +77,28 @@ def _settled(slug: str, auth: Token) -> frozenset[str]:
     raise OSError(f"the listings of {slug} changed through {READINGS} readings")
 
 
-class OpenHeads:
-    """The open pull request heads and plant branch heads of a repository."""
+def _unread(repo: str) -> frozenset[str]:
+    """Return no branch heads, for a listing built with no git to read them."""
+    return frozenset()
 
-    def __init__(self, auth: Callable[[str], Token] = app) -> None:
+
+class OpenHeads:
+    """The open pull request heads and branch heads of a repository."""
+
+    def __init__(self, auth: Callable[[str], Token] = app, branches: Callable[[str], frozenset[str]] = _unread) -> None:
         self.auth = auth
+        self.branches = branches
 
     def __call__(self, repo: str) -> frozenset[str]:
         """Return the heads the repository still wants graded. The listings are read until two readings in a row
         name the same heads, since a pull request closed between two pages moves a later one out of a single
-        reading. Whatever keeps a listing from being read or understood is raised as an OSError."""
+        reading. The branches are read once, after them, since git answers every branch at one time and thousands of
+        them never stand still for a second reading. Whatever keeps a listing from being read or understood is raised
+        as an OSError."""
         slug = urlsplit(repo).path.removeprefix("/")
         try:
-            return _settled(slug, self.auth(slug))
-        except (KeyError, TypeError, ValueError) as error:
+            return _settled(slug, self.auth(slug)) | self.branches(repo)
+        except (KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
             raise OSError(f"the listings of {slug} cannot be read: {error!r}") from error
 
 

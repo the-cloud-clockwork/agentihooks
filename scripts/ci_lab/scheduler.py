@@ -1479,7 +1479,7 @@ class Scheduler:
 
     def _retire_heads(self, wanted: Callable[[str], frozenset[str]]) -> list[str]:
         """Close every live pull request grade with no grade ref whose head is neither an open pull request head nor
-        a plant branch head, listing the wanted heads of each such repository once and never asking about one head:
+        a branch head, listing the wanted heads of each such repository once and never asking about one head:
         the run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
         grades that head. Its open checks end as cancelled. A listing that fails retires nothing of that repository and is named in
         the actions, and each listed repository gets one line counting the heads listed, its live pull request
@@ -1497,7 +1497,7 @@ class Scheduler:
         units: defaultdict[str, int] = defaultdict(int)
         for run, (repo, head) in sorted(gone.items()):
             dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
-            reason = f"{head} is no open pull request head or plant head of {repo}"
+            reason = f"{head} is no branch head or open pull request head of {repo}"
             refused = retired_checks.cancel(self, run, reason, gone)
             self._forget(run)
             units[repo] += len(dropped)
@@ -2236,6 +2236,15 @@ class MirrorExpander:
         )
         return head in {line.split()[0] for line in listing.stdout.splitlines()}
 
+    def branches(self, repo: str) -> frozenset[str]:
+        """Return the head of every branch the repository lists; git fails when it cannot list them within
+        GROUPS_TIMEOUT_S. A pull request head ref counts for none, since a closed pull request keeps its own."""
+        argv = ["git", "ls-remote", repo, "refs/heads/*"]
+        listing = subprocess.run(
+            argv, env=self._environment(repo), capture_output=True, text=True, check=True, timeout=GROUPS_TIMEOUT_S
+        )
+        return frozenset(line.split()[0] for line in listing.stdout.splitlines())
+
     @pass_times.step("reachable")
     def reachable(self, repo: str, head: str) -> bool:
         """Return whether a ref every node mirror fetches reaches the head: a branch or pull request head ref of the
@@ -2688,7 +2697,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
         poster,
         hotfixes,
         pods,
-        stale_heads.OpenHeads(),
+        stale_heads.OpenHeads(branches=expander.branches),
         resolve_merges,
         expander.bundle,
         ahead=resolve_merges.ask,
