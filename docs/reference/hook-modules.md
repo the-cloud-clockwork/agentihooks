@@ -32,7 +32,8 @@ of a swarm hive, and played when they held nothing: its case went to the
 installed hook command in a throwaway home, beside a harmless control. The cases
 and their output are in
 [the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16783).
-Only `claim_fence` is marked fails; it stays, and its repair is filed.
+Only `claim_fence` was marked fails; it was repaired the same day in
+[its own issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16823).
 
 ## Hook modules
 
@@ -55,7 +56,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
 | `hooks/context/broadcast.py` | Injects only: broadcast messages; it also keeps the session list the account balance reads | Seen in 125 sessions, last on 23 December. Kept by the front door master's ruling of 24 December: its session list is how an inbox message finds its session | works |
 | `hooks/context/ci_manifesto.py` | Reads the typed manifesto signals in the operator's prompts and question answers, which lift refusals of `branch_guard`; adds no text | Played on 26 December: `branch_guard` refused a pull request into a side branch after an ordinary prompt, and let it through after the typed words `open a pr` | works |
-| `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale | Seen on 26 December, 03:55 UTC, on a swarm hive: three of three reads of the claim got no answer, because the message server client refuses to open the claim record before a swarm is selected. The module lets the call through then, so it ends no worker. `claim_watch` still refuses the calls of a worker that lost its claim | fails |
+| `hooks/context/claim_fence.py` | Ends a worker whose claim generation is stale, at any hook event; masters are left out | Played on 26 December, 06:19 UTC, on a swarm hive with the repaired code and real claims of the live store: it ended a stand-in worker whose claim had a successor after 0.70 seconds, and let one that holds its claim go on through three calls. Before the repair every read was refused, because no swarm was selected | works |
 | `hooks/context/claim_watch.py` | Refuses the next tool call of a worker that lost its task claim | 173 live refusals, last on 24 December | works |
 | `hooks/context/claude_md_sanity.py` | Refuses a write that takes CLAUDE.md past its line limit | Played on 26 December: refused a CLAUDE.md of 201 lines, and let one of 200 through | works |
 | `hooks/context/conditions.py` | Runs the condition scripts and refuses a condition write by a session that is no master | 17 live refusals, last on 24 December | works |
