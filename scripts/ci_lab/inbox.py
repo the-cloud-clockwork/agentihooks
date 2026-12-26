@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import MISSING, dataclass, field, fields
+from threading import Lock
 from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
@@ -57,7 +58,8 @@ class BusInbox:
 
     With `beside`, one thread records the completed checks that name no gate head, in delivery order, at about 45 ms
     each. The bus delivers an unacknowledged check again after 30 seconds and drops it after its fifth delivery, so
-    intake fetches no further batch while `BESIDE` checks wait for that thread."""
+    intake fetches no further batch while `BESIDE` checks wait for that thread. The observer takes one check at a time,
+    also when the pass reads a gate check meanwhile."""
 
     def __init__(
         self,
@@ -76,6 +78,7 @@ class BusInbox:
         self.beside = beside
         self.pool = ThreadPoolExecutor(1)
         self.recording: list[Future[None]] = []
+        self.observing = Lock()
 
     def _room(self) -> bool:
         """Whether fewer than `BESIDE` checks wait to be recorded beside the pass."""
@@ -149,7 +152,8 @@ class BusInbox:
         try:
             check = self.runs.graded(check)
             asking = gate_heads(check, delivery.event.author)
-            self.observe(check)
+            with self.observing:
+                self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchUnanswered as error:
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)

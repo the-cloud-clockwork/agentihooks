@@ -10,6 +10,7 @@
     "tests/ci_lab/test_checks_beside.py::test_intake_stops_fetching_while_too_many_checks_wait_and_the_next_pass_reads_on",
     "tests/ci_lab/test_checks_beside.py::test_a_check_whose_record_fails_stays_unacknowledged_and_the_next_one_is_recorded",
     "tests/ci_lab/test_checks_beside.py::test_an_unreadable_check_is_ended_beside_the_pass",
-    "tests/ci_lab/test_checks_beside.py::test_an_inbox_not_set_beside_records_in_the_pass"
+    "tests/ci_lab/test_checks_beside.py::test_an_inbox_not_set_beside_records_in_the_pass",
+    "tests/ci_lab/test_checks_beside.py::test_the_observer_takes_one_check_at_a_time_while_the_pass_reads_a_gate_check"
   ]
 }

@@ -136,3 +136,24 @@ def test_an_inbox_not_set_beside_records_in_the_pass() -> None:
     assert len(inbox.heads()) == 1
     assert recorder.seen == [("job 0", True)]
     assert check.acked
+
+
+@pytest.mark.feature("lab-completed-checks-beside-the-pass")
+def test_the_observer_takes_one_check_at_a_time_while_the_pass_reads_a_gate_check() -> None:
+    entered, overlapped, busy = threading.Event(), threading.Event(), threading.Lock()
+
+    def record(check: Mapping[str, Any]) -> None:
+        if not busy.acquire(blocking=False):
+            overlapped.set()
+            return
+        entered.set()
+        overlapped.wait(0.2)
+        busy.release()
+
+    inbox = BusInbox(Pages([*checks(1)]), observe=record, beside=True)
+    assert inbox.heads() == []
+    assert entered.wait(WAIT_S)
+    inbox.consumer = Pages([Delivery(completed_check(GATE_JOB, "success"))])
+    assert len(inbox.heads()) == 1
+    settle(inbox)
+    assert not overlapped.is_set()
