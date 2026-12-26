@@ -226,8 +226,8 @@ def _blame(
     pointed, landed = _since(repo, start, head, found, run)
     suspects = {error: tasks or landed for error, tasks in pointed.items()}
     lost = [error for error, tasks in pointed.items() if not tasks and "::" in error]
-    for base, errors in (_proven(repo, greens, lost, run) if greens else {}).items():
-        if base != start:
+    for base, errors in _proven(repo, greens, lost, run).items():
+        if base not in ("", start):
             again, older = _since(repo, base, head, {error: found[error] for error in errors}, run)
             suspects |= {error: tasks or older for error, tasks in again.items()}
             pointed |= again
