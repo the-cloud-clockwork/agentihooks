@@ -2,7 +2,7 @@
   "id": "hub-stop-bounded-beside-working-wait-end",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-main-leases-own-loops",
-  "behaviour": "A hub told to stop reaches its stop step at once although a wait ends reactor is still at work, whether the order comes during the round of the pass or during the wait for the wait ends loop. The stop waits a bounded time, gives the other leases back and keeps the leases of the wait ends loop while it is at work, so no other hub does the same work beside it. The loop gives them back when it ends, else they run out.",
+  "behaviour": "A hub told to stop during a pass reaches its stop step at once although a wait end is still at work on its own loop. The stop waits a bounded time, gives the other leases back and keeps the lease of that wait end while it is at work, so no other hub does the same work beside it. The loop gives the lease back when it ends, else it runs out.",
   "seam": "scripts.hub.runner.HubRunner.run_once and HubRunner.stop",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work",

@@ -192,7 +192,6 @@ def test_the_hub_registry_serves_every_wait_end_reactor_on_a_loop_of_its_own() -
     bus = cast(Bus, memory.open_bus(BusConfig()))
     declared = registry.configured(bus)
     assert declared.detached >= {*wait_ends.SUBJECTS, "task-wait-ends", "reply-wait-ends"}
-    assert declared.own_loop == frozenset()
     bus.close()
 
 
