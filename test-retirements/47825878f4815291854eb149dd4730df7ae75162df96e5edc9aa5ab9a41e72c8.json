@@ -1,0 +1,6 @@
+{
+  "tests/test_python_floor.py::test_no_ci_job_or_doc_names_python_311[.github/workflows/equivalence.yml]": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}

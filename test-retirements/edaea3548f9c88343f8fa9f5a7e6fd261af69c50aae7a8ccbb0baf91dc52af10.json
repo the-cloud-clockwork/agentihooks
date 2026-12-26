@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_branch_reuse_workflow.py::test_the_record_step_passes_every_flag_the_writer_parses[cancelled-before-the-first-test]": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}

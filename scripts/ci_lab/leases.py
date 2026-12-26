@@ -179,6 +179,7 @@ class Leases:
                 continue
             if job.requirement.memory_bytes > free_memory_bytes:
                 if self._keeps_room(job, worker, free_memory_bytes, memory_bytes):
+                    call.left_out["room"] += 1
                     call.ended = "room for a large unit"
                     break
                 call.left_out["memory"] += 1
@@ -212,7 +213,7 @@ class Leases:
                     job.requirement.memory_bytes,
                 )
             )
-            call.granted += 1
+            call.grant(job.rank, job.unit, job.requirement.memory_bytes)
             held = True if solo(job.unit) else held
             free_slots -= job.requirement.slots
             free_memory_bytes -= job.requirement.memory_bytes

@@ -49,6 +49,11 @@ def _positive(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def copied_stores(environ: Mapping[str, str] = os.environ) -> frozenset[str]:
+    """The names of the state stores that are created with COPIES copies."""
+    return frozenset(environ.get(COPIED_STORES_ENV, "").replace(",", " ").split())
+
+
 @dataclass(frozen=True)
 class QueuePolicy:
     max_deliver: int = 5
@@ -106,7 +111,7 @@ class BusConfig:
             provision=environ.get(BIND_ENV) != "1",
             scoped=environ.get(SCOPED_ENV) == "1",
             replicas=int(environ.get(REPLICAS_ENV) or 1),
-            copied=frozenset(environ.get(COPIED_STORES_ENV, "").replace(",", " ").split()),
+            copied=copied_stores(environ),
         )
 
     def new_replicas(self, store: str) -> int:

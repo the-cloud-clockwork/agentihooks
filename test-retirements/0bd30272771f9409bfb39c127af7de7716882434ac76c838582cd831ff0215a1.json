@@ -1,0 +1,6 @@
+{
+  "tests/test_codeowners.py::test_gate_path_has_a_code_owner[tests/branch_record.py]": {
+    "reader": "Standards reader",
+    "reason": "The step that ran this script is gone, since no event started it, and no workflow runs the script any more, so it is no gate path; the scripts that workflows still run keep their own cases."
+  }
+}

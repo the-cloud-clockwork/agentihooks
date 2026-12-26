@@ -6,13 +6,14 @@ from typing import Any
 import pytest
 
 from scripts import ci_gate_queue, ci_reuse, ci_wiring, gate_protected
+from tests.helpers.dead_jobs import with_select_key
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def legacy(workflows: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    base = ci_gate_queue.normalize(workflows)
+    base = ci_gate_queue.normalize(with_select_key(workflows))
     jobs = base["test.yml"]["jobs"]
     jobs.pop("type-gate", None)
     jobs["gate-required"]["needs"] = [name for name in jobs["gate-required"]["needs"] if name != "type-gate"]

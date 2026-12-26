@@ -278,16 +278,19 @@ Location: `~/.agentihooks/active-sessions.json`
 
 **UserPromptSubmit (stdout — system-reminder)**
 
-For `alert` and `info` severity. Uses `inject_banner()` to print a formatted banner to stdout, which Claude Code captures and injects as a system-reminder.
+Printed to stdout as plain lines, which Claude Code captures and injects as a system-reminder.
 
 ```
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  BROADCAST ALERT                                                             ║
-╠══════════════════════════════════════════════════════════════════════════════╣
-║  Deploy freeze until 3am — do NOT push or deploy to any environment.         ║
-║  Source: operator | Expires: 2026-04-08T03:00:00Z                            ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+=== BROADCAST [ALERT] ===
+From: operator
+ID: 3f2a91c4-7de
+Deploy freeze until 3am — do NOT push or deploy to any environment.
+==============================
 ```
+
+A brain feed ends its headings with a time stamp, as in `## Signals — 2026-12-26`, and writes it anew on every pass. A
+feed text that is only such a heading repeating its own title is not sent, and one that changed nothing but the stamp is
+not sent again. A date among the words of a heading is news.
 
 **PreToolUse (additionalContext JSON)**
 

@@ -2657,6 +2657,12 @@ At the cap, step 2 is skipped and the claim dead letters, whose `reopen` with `d
 A claim left `asked`, or `claimed` for longer than one 10,000 millisecond request wait, is never reopened: the hub
 may hold an admission for it, so the spoke asks `admit` again and launches the admission it receives.
 
+A claim whose `spoke-pending` reservation was never written cannot be recovered this way: the spoke stopped between
+the two writes, or the answer to the claim write was lost. The next hive that takes the offer, the owner included,
+looks for the owner's reservation. When there is none for that offer and the claim is older than one `ack_wait_ms`,
+that hive takes the claim over and logs `ends the claim hive HIVE left on TASK with no reservation`. A claim that
+carries no time counts as old. A `launching` claim is never taken over this way.
+
 #### Late admissions keep their claim
 
 An admission that finishes past the answer budget keeps its claim; see

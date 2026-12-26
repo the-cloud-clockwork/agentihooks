@@ -2722,9 +2722,16 @@ Each lease call of a worker prints one line on stderr once it is answered (`scri
 the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
 pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
 themselves. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
-capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim. The call
-ends on full slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name
-of the error it raised.
+capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim; `room`
+counts the walks that stopped at a large unit the worker keeps room for. A call that granted units names them at its end
+by class, kind, the job of a static one and charge: `granted 2: 2 promotion test at 1024 MiB`. The call ends on full
+slots, the deadline, room for a large unit, the end of the list, another image, a stale worker or the name of the error
+it raised.
+
+Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
+queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand over between threads took 4 ms, a store
+read 210 ms`. A write that holds the turn does little more than wait for those two, so they tell a busy process from a
+slow store.
 
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
@@ -3719,9 +3726,9 @@ and both passed in
 ### Test units
 
 `scripts.ci_lab.expand_tests.units` turns the dependency manifest into test units of kind `test`:
-one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) from the head's
-`.test_durations`. Each unit's key is `digests.test_key` over its tests' fingerprints on the head
-tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
+one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) by the seconds of each
+test: the ones the lab measured itself, and the head's `.test_durations` for a test it never measured.
+Each unit's key is `digests.test_key` over its tests' fingerprints on the head tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
 list), the pytest invocation and the toolchain. The expander reads every head file in one
 `git cat-file --batch` for the fingerprints, and `fingerprints` hashes each tree file at most once
 per call, however many tests open, own or reach it.
@@ -3730,19 +3737,24 @@ A batch starts as one test file. A file is split only when its tests' summed dur
 seconds and none of its tests carries an xdist group. `expand_tests._parts` then deals its tests,
 longest first, each to the lightest part, and keeps the smallest part count from two up whose
 parts each fit 60 seconds; when no count below the file's test count fits, every test is its own
-batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
-`.test_durations` file expands with no durations, so each of its test files is one batch.
+batch. A test with neither time counts 0 seconds, and a head whose tests all lack one expands with no
+durations, so each of its test files is one batch.
 
 On a promotion or backfill head `expand_tests.joined` then puts whole files, in path order, into one unit while their
-summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test that
-`.test_durations` does not list counts the mean of the listed ones, and with no durations nothing is joined. The parts
+summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test with
+neither time counts the mean of the known ones, and with no durations nothing is joined. The parts
 of a split file, a file over 60 seconds and a module that changed since the manifest stay units of their own. A merge
 group or plant head joins nothing, since it picks units by the files they hold. Starting a unit costs about 9 seconds
 beside its tests, measured on 111 units of 26 December 2026 ([issue
 17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
-tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
-many files are missing from them. Leave out the test names shaped like a credential, which `tests/test_shards.py`
-refuses in a stored file.
+tests.
+
+`scripts.ci_lab.measured_times.MeasuredTimes` keeps the seconds of each test per repository. The scheduler takes them
+from the `durations` of a passed test unit's report, saves them when a grade completes to
+`lab/times/<owner>--<name>/<save>.json`, two saves at most, and reads the last one after a restart. A kept time moves
+only to one more than twice or less than half of it and over 0.25 seconds away: a unit cut anew has another key and
+loses its cached verdict, so the small swings of every run may not reach the cut. Nobody has to refresh
+`.test_durations` for the lab; it answers for a test the lab never measured.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
@@ -4455,7 +4467,6 @@ On a pull request into `dev` listing each gate gives:
 | A gate whose job has a step in `static_gate_exclusions.json`, which names none now | None: the lab and `lab-verdict` both drop it | Reads the Actions job, which runs |
 | `docs`, `writer-lock` | `skipped`: no unit | Red: every pull request requires them |
 | `unit`, `shard-check` | `skipped` | Passes on a `selected` or `none` select scope, red on `full` |
-| `unit-selected` | `skipped` | Passes on a `full` or `none` select scope, red on `selected` |
 | `mutation` | `skipped` | Red unless the mutation shard [runs inline](mutation-gate.md#when-the-shard-runs-inline) |
 
 A merge group grade reads `lab.queue.authoritative` and posts `lab/<gate>` only for listed gates
@@ -4739,6 +4750,7 @@ PY
 | `lab/stats-records/<digest>.json.gz` | A worker, through a [signed URL](#shared-stats-records) | One mutation stats record with the parts it refers to, as gzip JSON |
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
+| `lab/times/<owner>--<name>/<save>.json` | The scheduler, when a grade completes and a kept time moved; the last two saves stay | The seconds the lab measured per test, which cut the next [test units](#test-units) |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
 | `lab/uploads/<job>/failed.jsonl` | The scheduler, before a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or the scheduler drops it | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 

@@ -483,6 +483,8 @@ class ClaudeAdapter:
         Guard: only prune when the FULL intended profile chain resolved this run — a transiently-missing profile source
         would otherwise shrink the managed set and falsely delete that profile's servers.
         """
+        from scripts.profiles import installed_servers
+
         _i = _install_module()
 
         intended_chain = [p.strip() for p in persisted_profile.split(",") if p.strip()]
@@ -501,4 +503,5 @@ class ClaudeAdapter:
                 "resolve this run (transient source loss); ledger left unchanged."
             )
 
+        installed_servers.finish(self.name)
         _i._snapshot_claude_json()

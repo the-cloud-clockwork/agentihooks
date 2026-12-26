@@ -15,6 +15,7 @@ from scripts import ci_frozen, ci_gate_queue, ci_runner_trust, ci_wiring
 from scripts import ci_lab_verdict as verdict
 from scripts.dep_manifest import _git
 from tests.ci_lab.gate_required_cases import load, materialize
+from tests.helpers.dead_jobs import with_dead_jobs
 
 ROOT = Path(__file__).resolve().parents[1]
 ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
@@ -265,6 +266,7 @@ def late_read_forms(grader: dict[str, Any]) -> tuple[dict[str, Any], dict[str, A
     """Return the workflows with no late read, the same with it before the summing step, and that job's steps."""
     base = ci_wiring.load(ROOT)
     getattr(ci_gate_queue, "_unreserved")(base["test.yml"]["jobs"])
+    base, _ = with_dead_jobs(base, {})
     job = base["test.yml"]["jobs"]["gate-required"]
     [aggregate] = [step for step in job["steps"] if step.get("name") == "Require every gate to succeed"]
     aggregate["env"]["NEEDS"] = "${{ toJSON(needs) }}"

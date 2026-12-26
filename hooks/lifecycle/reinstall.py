@@ -289,18 +289,13 @@ def _schedule(python: str, root: str) -> str:
     from scripts.swarm.store import child_environ
 
     try:
-        scheduler = _scheduler()
-        for entry_id in scheduled(scheduler):
-            scheduler.get(entry_id).cancel()
         notify = os.environ.get(NOTIFY_ENV) or (
             f"master@{os.environ['AGENTIHOOKS_SWARM']}" if os.environ.get("AGENTIHOOKS_SWARM") else "operator"
         )
         from hooks.config import AGENTIHOOKS_HOME
 
         payload = json.dumps({"python": python, "root": root, "notify": notify, "home": str(AGENTIHOOKS_HOME)})
-        cron = scheduler.cron(owner=UNIT, payload=payload, expression=CRON)
-        cron.timeout.connect(sweep)  # pyright: ignore[reportUnknownMemberType]
-        cron.start()
+        _scheduler().cron(owner=UNIT, payload=payload, expression=CRON, slot=sweep, replace=True)
     except state.unavailable():
         return "[--] Redis unreachable: fleet reinstall sweep not scheduled"
     ensure_running(child_environ())

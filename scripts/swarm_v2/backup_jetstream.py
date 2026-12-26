@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
 from array import array
@@ -23,8 +24,9 @@ from nats.js.errors import APIError, NotFoundError
 
 from hooks.memory import archive
 from scripts.events import nats_batch
-from scripts.events.config import REPLICAS_ENV
+from scripts.events.config import REPLICAS_ENV, BusConfig, copied_stores
 from scripts.events.nats import auth_options  # pyright: ignore[reportUnknownVariableType]
+from scripts.events.subjects import state_store
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
 
 FORMAT = "1.0"
@@ -45,6 +47,9 @@ EVERY = ">"
 EXPECTATION = "Nats-Expected-"
 KV_OPERATION = "KV-Operation"
 REMOVED = ("DEL", "PURGE")
+NO_PEERS = 10005
+NO_CLUSTER = 10074
+TOO_FEW_SERVERS = (NO_PEERS, NO_CLUSTER)
 FACTS = ("first_seq", "last_seq", "messages", "digest", "keys")
 NOT_EMPTY = "the restore target already holds an agentihooks stream; restore into an empty server or force it"
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
@@ -69,12 +74,25 @@ class Store(Protocol):
     def get(self, digest: str) -> bytes: ...
 
 
+def _state(stream: api.StreamConfig) -> str:
+    """The state store a stream holds, by the name the list of copied stores gives it, or an empty text."""
+    name = stream.name or ""
+    if name.startswith(BUCKET):
+        return name.removeprefix(BUCKET)
+    return next(filter(None, map(state_store, stream.subjects or [])), "")
+
+
 @dataclass(frozen=True)
 class Server:
     url: str
     credentials: str | None = None
     replicas: int = field(default_factory=_bus_replicas)
     inbox: str | None = None
+    copied: frozenset[str] = field(default_factory=copied_stores)
+
+    def counts(self, stream: api.StreamConfig) -> tuple[int, int]:
+        """The replica count of every stream, and the one this stream is to be created at."""
+        return BusConfig(replicas=self.replicas, copied=self.copied).counts(_state(stream))
 
 
 class Shifted(Exception):
@@ -418,7 +436,29 @@ async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict
         await add_consumer(name, api.ConsumerConfig.from_response(consumer))
 
 
-async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], replicas: int) -> None:
+async def _created(js: JetStreamContext, stream: api.StreamConfig, replicas: int, copies: int) -> api.StreamInfo:
+    """Create a stream with ``copies``, or with ``replicas`` and a line that says so while fewer servers are up.
+
+    The server gives a copy to one that is down only when too few others are up, and accepts the stream then. That
+    stream, still empty, is deleted and created with ``replicas``."""
+    if copies > replicas:
+        try:
+            created = await js.add_stream(stream, num_replicas=copies)  # pyright: ignore[reportUnknownMemberType]
+        except APIError as error:
+            if error.err_code not in TOO_FEW_SERVERS:
+                raise
+            reason = error.description
+        else:
+            peers = created.cluster.replicas if created.cluster else None
+            if not any(peer.offline for peer in peers or []):
+                return created
+            await js.delete_stream(str(stream.name))
+            reason = "a server that would hold a copy is down"
+        print(f"restore: {stream.name} gets {replicas} instead of {copies} copies: {reason}", file=sys.stderr)
+    return await js.add_stream(stream, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+
+
+async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], server: Server) -> None:
     js = bus.js
     config = api.StreamConfig.from_response(entry["config"])
     gap = f"{GAP}.{name}"
@@ -432,7 +472,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
         max_bytes=None,
         duplicate_window=STAGING_S,
     )
-    created = await js.add_stream(staging, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    created = await _created(js, staging, *server.counts(config))
     interest = config.retention == api.RetentionPolicy.INTEREST
     if interest:
         await _consumers_added(js, name, entry["consumers"])
@@ -450,7 +490,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
         await _consumers_added(js, name, entry["consumers"])
 
 
-async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: int, tell: Tell) -> list[str]:
+async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, server: Server, tell: Tell) -> list[str]:
     manifest = json.loads(store.get(set_id))
     present = [_name(info) for info in await _streams(bus.js) if owned(_name(info))]
     if present and not force:
@@ -460,7 +500,7 @@ async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: 
             await bus.js.delete_stream(name)
     for name, entry in manifest["streams"].items():
         tell(f"restoring {name}")
-        await _restored(bus, store, name, entry, replicas)
+        await _restored(bus, store, name, entry, server)
     return list(manifest["streams"])
 
 
@@ -505,9 +545,9 @@ def capture(server: Server, store: Store, now: float, names: Sequence[str] | Non
 
 
 def restore(store: Store, set_id: str, server: Server, force: bool = False, tell: Tell = _untold) -> list[str]:
-    """Restore a captured set into an empty server at its replica count and return the names of the streams it
-    recreated."""
-    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas, tell)))
+    """Restore a captured set into an empty server, its copied stores with COPIES copies when enough servers are up and
+    every other stream at its replica count, and return the names of the streams it recreated."""
+    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server, tell)))
 
 
 def verify(store: Store, set_id: str, server: Server, tell: Tell = _untold) -> dict[str, Any]:

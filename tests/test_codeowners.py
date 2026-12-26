@@ -10,6 +10,7 @@ GATE_ROOTS = [".github", "scripts/gates", "scripts/ci_mutation", "mutation-clear
 GATE_FILES = [
     "mutation-cleared.txt",
     "tests/test_codeowners.py",
+    "tests/shard_check.py",
     "tests/test_rulesets.py",
     "tests/test_ci_gate_workflow.py",
     "tests/test_count_floor.py",

@@ -150,8 +150,10 @@ def give_name(folder: Path, seat: Seat) -> Seat:
     if not name:
         return seat
     named = _change(folder, seat.seat, lambda found: found.state == LAUNCHING, name=name)
+    if named is None:
+        return seat
     asked.unlink(missing_ok=True)
-    return named or seat
+    return named
 
 
 def take(folder: Path, name: str, want: str, then: str) -> Seat | None:

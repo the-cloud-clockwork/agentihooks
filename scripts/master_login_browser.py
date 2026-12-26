@@ -13,21 +13,22 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts import aicode_tokens
+from scripts import aicode_tokens, operator_env
 from scripts.headless import claude, tiers
 from scripts.headless.request import SEALED, Request
 from scripts.master_login_chain import BUDGET
 from scripts.swarm_v2.resource_sampling import stop_group
 
 TABLES = "profiles/*/login-browsers.json"
+WINDOWS = "/mnt/c/Windows/System32"
 NAVIGATE, CLICK = "browser_navigate", "browser_click"
 TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")
 AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
@@ -143,15 +144,26 @@ def _registered(profile: Path, email: str, name: str) -> Browser | None:
     return Browser(email, name, entry["command"], tuple(entry["args"]), tuple(entry.get("env", {}).items()))
 
 
-def _browser(account: str) -> Browser | None:
+def _row(account: str) -> tuple[Path, str, str] | None:
+    """The profile whose table names ``account``, with the email and the browser server of its row."""
     state = cast("dict[str, Any]", cast("Any", profile_chain).read_state())
     for _, root in profile_chain.bundle_roots(state):
         for table in sorted(root.glob(TABLES)):
             rows: dict[str, str] = json.loads(table.read_text())
             for email, name in rows.items():
                 if _name(email) == _name(account):
-                    return _registered(table.parent, email, name)
+                    return table.parent, email, name
     return None
+
+
+def _browser(account: str) -> Browser | None:
+    row = _row(account)
+    return _registered(*row) if row else None
+
+
+def _found(command: str, environ: Mapping[str, str]) -> str | None:
+    """Where ``command`` is: on the path, or in the Windows folder, which no service of this machine has on its path."""
+    return shutil.which(command, path=environ.get("PATH", "")) or shutil.which(command, path=WINDOWS)
 
 
 def _command(browser: Browser, snapshots: str, environ: Mapping[str, str]) -> list[str]:
@@ -222,20 +234,36 @@ def _decide(seen: Seen, email: str) -> Outcome:
     return Outcome.TIMEOUT
 
 
+def fill(accounts: Iterable[str], environ: MutableMapping[str, str]) -> None:
+    """Bring the names the browsers of ``accounts`` need and ``environ`` lacks from the operator's login shell."""
+    needed = {name for account in accounts if (browser := _browser(account)) for name in browser.needs()}
+    unset = sorted(name for name in needed if not environ.get(name))
+    if unset:
+        environ.update(operator_env.exported(environ, unset))
+
+
+def missing(account: str, environ: Mapping[str, str]) -> list[str]:
+    """The names of what the browser of ``account`` lacks here; nothing for an account no table of this machine names."""
+    row = _row(account)
+    if row is None:
+        return []
+    browser = _registered(*row)
+    if browser is None:
+        return [row[2]]
+    unset = [name for name in browser.needs() if not environ.get(name)]
+    return unset if _found(browser.command, environ) else [*unset, browser.command]
+
+
 def held(account: str, environ: Mapping[str, str]) -> bool:
     """Whether the browser of ``account`` belongs to this machine: its row, its settings and its command are here."""
-    browser = _browser(account)
-    return (
-        browser is not None
-        and all(environ.get(name) for name in browser.needs())
-        and shutil.which(browser.command, path=environ.get("PATH")) is not None
-    )
+    return _browser(account) is not None and not missing(account, environ)
 
 
 def authorize(link: str, account: str, environ: Mapping[str, str], timeout: float = BUDGET.browser) -> Outcome:
     browser = _browser(account)
     if browser is None or not all(environ.get(name) for name in browser.needs()):
         return Outcome.BROWSER_NOT_REACHABLE
+    browser = replace(browser, command=_found(browser.command, environ) or browser.command)
     env = {**claude.route(environ), **{name: environ[name] for name in browser.needs()}}
     with tempfile.TemporaryDirectory(prefix="login-browser-", ignore_cleanup_errors=True) as snapshots:
         command = _command(browser, snapshots, environ)

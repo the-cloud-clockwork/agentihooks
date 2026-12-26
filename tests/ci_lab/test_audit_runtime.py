@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import audit, audit_command, audit_runtime, contract, evidence, lab_records, scheduler
+from scripts.ci_lab.measured_times import MeasuredTimes
 from scripts.ci_lab.objects import LocalObjects, unit_path, upload_path
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.scheduler import Flags, Slot, State
@@ -402,7 +403,13 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
         assert service is True
         return tasks
 
+    times = MeasuredTimes(harness.objects)
+    times.note("owner/name", {"tests/test_a.py::test_one": 40.0})
+    times.save("owner/name")
+
     class Expander:
+        measured: Any = None
+
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             assert len(args) == 5 and set(kwargs) == {"auth"}
             assert args[0] == tmp_path / "mirror" and args[1] == tmp_path / "work"
@@ -421,6 +428,7 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
                 assert kwargs["auth"](repository) is token
 
         def expand(self, request: Any) -> scheduler.Plan:
+            assert self.measured("owner/name") == {"tests/test_a.py::test_one": 40.0}
             seen["request"] = request
             return scheduler.Plan(HEAD, HEAD, {"unit": harness.units, "mutation": (extra,)})
 

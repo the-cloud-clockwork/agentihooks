@@ -177,6 +177,15 @@ def test_a_kept_copy_is_restored_again_without_the_live_server(
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
+def test_the_throwaway_server_keeps_one_copy_of_a_store_whatever_the_list_says(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_BUS_COPIED_STORES", "names")
+    assert bus_backup.main(["run"]) == 0
+    assert "copies" not in capsys.readouterr().err
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
 def test_a_damaged_or_lost_part_of_a_copy_fails_the_check(live: Bucket, capsys: pytest.CaptureFixture[str]) -> None:
     _ended(capsys, "run")
     part = next(key for key, data in live.objects.items() if data.startswith(b"[{"))

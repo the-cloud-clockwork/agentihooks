@@ -128,5 +128,5 @@ def test_no_test_job_lists_a_need_it_neither_reads_nor_first_reaches() -> None:
         "drop it, or add it to _PINNED_EDGES with its reason."
     )
     jobs["unit"]["needs"].insert(0, "reuse")
-    jobs["sonar"]["needs"].append("collect")
-    assert _redundant_edges(jobs) == set(_PINNED_EDGES) | {("unit", "reuse"), ("sonar", "collect")}
+    jobs["sonar"]["needs"].append("split")
+    assert _redundant_edges(jobs) == set(_PINNED_EDGES) | {("unit", "reuse"), ("sonar", "split")}

@@ -3182,7 +3182,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     so the next profile that drops the name deletes the operator's server
     outright. Such names are left alone and remembered as foreign.
     """
-    from scripts.targets._common import drop_if_credentialed, sanitize_env_and_headers
+    from scripts.targets._common import drop_if_credentialed, is_shipped, sanitize_env_and_headers
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
     existing_servers: dict = existing.get("mcpServers", {})
@@ -3201,7 +3201,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             # sweep.
             if (
                 name not in ours
-                and existing_servers[name] != config
+                and not is_shipped(name, existing_servers[name], config, CLAUDE_HOME)
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)

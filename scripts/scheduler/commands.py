@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from scripts.scheduler.core import Entry, Scheduler
+from scripts.scheduler.core import OPEN, Entry, Scheduler
 from scripts.scheduler.lease import held_by
 from scripts.scheduler.slots import (
     HIVE,
@@ -27,7 +27,6 @@ from scripts.scheduler.slots import (
 T = TypeVar("T")
 TARGETS = ("fleet", "swarm", "seat", "session", "workflow")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-OPEN = ("ready", "active", "pending")
 SESSION_CRON = (
     "a cron cannot target a session, which ends with its agent: aim it at a seat with --seat SEAT@SLUG"
     " or use a one shot timer"
@@ -207,8 +206,10 @@ def add_cron(
     except (ValueError, ZoneInfoNotFoundError):
         raise CommandError(f"{timezone} is not a time zone") from None
     with _refusal():
-        entry = scheduler.cron(owner=owner, payload=message, expression=expression, timezone=timezone)
-    return _arm(entry, slot, now)
+        entry = scheduler.cron(
+            owner=owner, payload=message, expression=expression, timezone=timezone, now=now, slot=slot
+        )
+    return describe(entry.record)
 
 
 def entries(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:

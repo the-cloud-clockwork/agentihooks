@@ -21,8 +21,22 @@ pytestmark = pytest.mark.unit
         ("scripts.routing.login_clock.GAP_S", 0),
         ("scripts.master_claude_login.refused", lambda number: False),
         ("scripts.master_login_renewal.last_try", lambda number: None),
+        ("scripts.operator_env.exported", lambda environ, names: {}),
+        ("scripts.master_login_browser._found", lambda command, environ: None),
+        ("scripts.master_login_browser.missing", lambda account, environ: []),
     ],
-    ids=["whole", "never started", "too late", "too early", "each hour", "refused waits", "try forgotten"],
+    ids=[
+        "whole",
+        "never started",
+        "too late",
+        "too early",
+        "each hour",
+        "refused waits",
+        "try forgotten",
+        "names not brought",
+        "command not found",
+        "silent",
+    ],
 )
 def test_the_registered_check_fails_once_a_rule_of_the_clock_is_gone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str, value: object

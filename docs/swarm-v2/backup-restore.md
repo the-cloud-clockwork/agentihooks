@@ -70,7 +70,7 @@ archive and reports the same status words; a JetStream set has its own manifest 
 |---|---|
 | `capture(Server(url, credentials), store, now)` | reads every owned stream with read only calls and returns the manifest digest |
 | `capture(Server(url, credentials, inbox=prefix), store, now, names)` | reads the named streams alone, with a login that may list nothing |
-| `restore(store, set_id, server, force=False)` | recreates the captured streams in an empty server at `server.replicas` and returns their names |
+| `restore(store, set_id, server, force=False)` | recreates the captured streams in an empty server at `server.replicas`, the stores in `server.copied` with three copies, and returns their names |
 | `verify(store, set_id, server)` | compares the server with the manifest and returns the status report |
 | `drill(store, set_id, server, force=False)` | restores, then verifies; a stopped restore reports `failed` with its error |
 
@@ -107,6 +107,13 @@ acknowledgement is checked against the captured sequence; a mismatch stops the r
 applied unchanged at the created replica count, so the bus provisions a restored stream again exactly as it does the
 source. Durable consumers are recreated after the messages, except on an interest retention stream, where they are
 created before the first message so the server keeps what they had not acknowledged.
+
+A state store named in `server.copied`, which defaults to `AGENTIHOOKS_BUS_COPIED_STORES`, is created with three
+replicas from the start, so the restart of the server that leads it does not stop it. While fewer than three servers are
+up it is created at `server.replicas` instead, and standard error says so:
+`restore: KV_names gets 1 instead of 3 copies: a server that would hold a copy is down`. The servers decide who is up:
+one that was stopped counts as down at once, and one that was killed once nothing was heard of it for 150 seconds
+(`orphMax` in nats-server 2.15.4). The throwaway server of `agentihooks bus-backup` is given an empty list.
 
 | `status` | Meaning |
 |---|---|
