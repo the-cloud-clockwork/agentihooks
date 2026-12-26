@@ -3481,7 +3481,8 @@ A head is tried twice (`loads.TRIES`). Its ask and its cache folders are forgott
 
 The summary of every completed check run with units, the required check included, carries a line
 `Units: F failed, L lost, P passed` and one line per failed or lost unit with its state, kind, whole
-key and a link. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
+key and a link. A unit that failed, then passed on identical inputs, counts as passed and has a line of its own after
+those, `passed only on its retry`, with the link to its report, whether this grade ran it or read it from the store. A cancelled check carries neither. The link opens the unit's stored `report.json`; its
 log is beside it as `log.txt`. A unit that ended with no stored verdict, such as a lost, crashed or
 dropped one, links `lab/grades/<run>/units/<key>.json` instead: its outcome, worker, attempts and
 lease history, or that its job record was gone. An `unbuilt` unit is in the count `L lost` and its line reads `refused (unbuilt)`; only
@@ -6701,15 +6702,16 @@ selects another protected revision; `--repository` overrides the GitHub URL infe
 
 Each edit names a file of the base and an old text found there exactly once. A path missing in the
 base and an empty old text are refused. The one exception is a single edit with an empty old text that
-adds a new `test_*.py` module directly under `tests/ci_lab`, as the `unit.fail-once` plant does.
+adds a new `test_*.py` module directly under `tests/ci_lab`, as the twin of the `unit.fail-once` plant does.
 
-A plant grade runs only the test modules its head adds or changes, so an unchanged twin gets no `unit` check. Two
-optional keys let a pair prove a test fault, as `unit.broken-batch` does:
+A plant grade runs only the test modules its head adds or changes, so an unchanged twin gets no `unit` check. Three
+optional keys let a pair prove a test fault, as `unit.broken-batch` and `unit.fail-once` do:
 
 | Key | Holds | Effect |
 |---|---|---|
 | `twin` | Edits in the same form as `edits` | They make up the twin commit, and the plant's own edits apply on top of them. Together they add at most one module |
 | `also` | Names of further jobs, such as `test-count` | The plant must turn each of them red beside the job of its `gate`, and no other; the twin must pass each of them |
+| `retry` | `true` | The planted test fails its first attempt and passes the retry, which the lab grades green. Both grades must pass, the summary of the plant's `gate` check must name a unit that `passed only on its retry` and the twin's must name none. The plant's `reason` is not looked for, and the `red` link opens the plant's green grade |
 
 A twin without a passing check of every named job is refused.
 
@@ -6726,7 +6728,8 @@ Only checks carrying the exact grade key are read. The twin's required check mus
 the plant's required check must fail with the jobs the plant names as its only failing ones. Failed
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
-`forbidden comment`. A check title or summary cannot satisfy that requirement.
+`forbidden comment`. A check title or summary cannot satisfy that requirement. A plant with the `retry` key is the
+exception to both: see its row above.
 
 The expected diagnostic is the `reason` of the plant up to its first colon. It must be text the check prints:
 a message, a test name or a rule id. `scripts.ci_lab.plant_texts` reads those from the scripts, inline Python

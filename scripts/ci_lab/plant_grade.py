@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from scripts.ci_lab import plant_proofs, plant_publish
 from scripts.ci_lab.digests import GradeInputs, grade_key
+from scripts.ci_lab.outcomes import RETRIED
 from scripts.ci_lab.remote.checkout import at
 
 NOT_FAILED = frozenset({"success", "skipped", "neutral"})
@@ -70,17 +71,21 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
     required = checks.pop("required")
     gate = pair.gate.partition("/")[0]
     named = {gate, *pair.also}
-    expected = "failure" if planted else "success"
+    side = "plant" if planted else "twin"
+    red = planted and not pair.retry
+    expected = "failure" if red else "success"
     failed = {gate for gate, check in checks.items() if check["conclusion"] not in NOT_FAILED}
     if (
         required["conclusion"] != expected
-        or failed != (named if planted else set())
+        or failed != (named if red else set())
         or any(name not in checks or checks[name]["conclusion"] != expected for name in named)
     ):
-        raise ValueError(f"{pair.name} {'plant' if planted else 'twin'} grade has the wrong verdict: {failed}")
-    if planted:
+        raise ValueError(f"{pair.name} {side} grade has the wrong verdict: {failed}")
+    output: Mapping[str, Any] = checks[gate].get("output") or {}
+    if pair.retry and (f"- {RETRIED} " in (output.get("summary") or "")) != planted:
+        raise ValueError(f"{pair.name} {side} grade names {'no' if planted else 'a'} retry")
+    if red:
         diagnostic = pair.reason.partition(":")[0]
-        output: Mapping[str, Any] = checks[gate].get("output") or {}
         if not re.search(rf"\b{re.escape(diagnostic)}\b", output.get("text") or ""):
             raise ValueError(f"{pair.name} plant grade lacks the expected diagnostic: {diagnostic}")
     return str(required["html_url"])

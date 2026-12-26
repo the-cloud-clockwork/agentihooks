@@ -1695,7 +1695,7 @@ class Scheduler:
         lookup = contract.CACHE_MISSES_TOTAL if verdict is None else contract.CACHE_HITS_TOTAL
         self.registry.inc(lookup, 1.0, {"cache": caches.VERDICT})
         if verdict is not None:
-            slot.outcome = PASSED if verdict.passed else FAILED
+            slot.outcome, slot.flaky = PASSED if verdict.passed else FAILED, verdict.flaky
         elif ref in carried:
             slot.job = carried[ref]
         else:
@@ -1810,7 +1810,7 @@ class Scheduler:
         stale_heads.retire_unserved(self.queue, self.ports.expander.reachable, job, state.repo, state.head)
         if not self._rerun(job):
             slot.outcome = job.outcome
-            self._remember(job, uploaded, state)
+            slot.flaky = self._remember(job, uploaded, state)
             unit_reports.keep(self.objects, state, slot, job, uploaded)
             rerun_rows.ended(self.objects, job)
 
@@ -1822,14 +1822,14 @@ class Scheduler:
             return False
         return rerun_rows.rerun(self.objects, job, self.queue.retry)
 
-    def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> None:
+    def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
         rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
         manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
         on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
-        ones."""
+        ones. Return whether the verdict is flaky."""
         if job.outcome in UNSTORED or uploaded is None:
-            return
+            return False
         report, log = uploaded
         passed = job.outcome == PASSED
         kept = rerun_rows.kept(self.objects, job) if passed and job.attempts else []
@@ -1842,6 +1842,7 @@ class Scheduler:
             self.objects.write_once(flakes_path(verdict.kind, verdict.key), rows.encode())
         if report.get("outside") and state.manifest:
             note_outside(self.objects, state.repo, state.manifest, job.unit.members, report["outside"])
+        return flaky
 
     def _drop_pending(self, head: str, drop: Callable[[str], list[str]]) -> list[str]:
         """Drop the head's pending jobs through drop, a queue drop or supersede, removing the kept flake rows of each

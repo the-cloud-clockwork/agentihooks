@@ -49,8 +49,8 @@ class Plan:
 
 @dataclass
 class Slot:
-    """One unit of a grade: the job grading it, if any, its outcome once final, whether a worker started it and
-    whether it waits for the day's budget to admit it to the queue."""
+    """One unit of a grade: the job grading it, if any, its outcome once final, whether a worker started it,
+    whether it waits for the day's budget to admit it to the queue and whether it passed only on its retry."""
 
     kind: str
     key: str
@@ -60,6 +60,7 @@ class Slot:
     started: bool = False
     held: bool = False
     manifest_digest: str = ""
+    flaky: bool = False
 
 
 @dataclass

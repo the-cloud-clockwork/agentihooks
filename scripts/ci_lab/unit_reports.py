@@ -15,7 +15,7 @@ from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
 from scripts.ci_lab.contract import METRICS_PORT, at_port
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
-from scripts.ci_lab.outcomes import LOST, PASSED, UNBUILT, UNGRADED, UNSTORED
+from scripts.ci_lab.outcomes import LOST, PASSED, RETRIED, UNBUILT, UNGRADED, UNSTORED
 from scripts.ci_lab.queue import Job
 
 __all__ = ["address", "keep", "loss", "read", "report"]
@@ -37,11 +37,12 @@ class Graded(Protocol):
 
 
 class Final(Protocol):
-    """A unit of a grade with its outcome."""
+    """A unit of a grade with its outcome and whether it passed only on its retry."""
 
     kind: str
     key: str
     outcome: str
+    flaky: bool
 
 
 def address(lab: str) -> str:
@@ -106,28 +107,31 @@ def loss(objects: Objects, run: str, key: str) -> str:
 
 
 def _line(unit: Final, path: str, base: str) -> str:
-    """Return the line of a failed, lost or refused unit, with no link for one that has no path."""
+    """Return the line of a failed, lost, refused or retried unit, with no link for one that has no path."""
     ended = "refused" if unit.outcome == UNBUILT else "lost"
-    state = f"{ended} ({unit.outcome})" if unit.outcome in UNGRADED else "failed"
+    state = f"{ended} ({unit.outcome})" if unit.outcome in UNGRADED else RETRIED if unit.flaky else "failed"
     link = f"[report]({base}/{path})" if base else f"`{path}`"
     return f"- {state} {unit.kind} `{unit.key}`{f': {link}' if path else ''}\n"
 
 
 def report(objects: Objects, grade: Graded, check: str, units: Sequence[Final], base: str) -> UnitReport | None:
-    """Return the counts of a completed check's units and a line per failed or lost one, failed first, storing the
-    lines as the check's page when there are any; None for a superseded grade and a check of no unit."""
+    """Return the counts of a completed check's units and a line per failed or lost one and per one that passed only on
+    its retry, failed first, storing the lines as the check's page when there are any; None for a superseded grade and
+    a check of no unit."""
     if grade.superseded or not units:
         return None
     run = grade.run
     lost = [unit for unit in units if unit.outcome in UNGRADED]
     failed = [unit for unit in units if unit.outcome != PASSED and unit.outcome not in UNGRADED]
+    retried = [unit for unit in units if unit.outcome == PASSED and unit.flaky]
     passed = len(units) - len(lost) - len(failed)
     counts = f"Units: {len(failed)} failed, {len(lost)} lost, {passed} passed"
-    if not (failed or lost):
+    named = [*failed, *lost, *retried]
+    if not named:
         return UnitReport(counts, (), "")
     kept = set(objects.keys(_records(run)))
     lines: list[str] = []
-    for unit in [*failed, *lost]:
+    for unit in named:
         record = f"{_records(run)}{unit.key}.json"
         stored = "" if unit.outcome == UNBUILT else unit_path(unit.kind, unit.key, "report")
         lines.append(_line(unit, record if record in kept else stored, base))

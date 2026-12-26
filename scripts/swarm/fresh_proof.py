@@ -1257,6 +1257,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-expected-text": plant_expected_text.told_apart,
+    "lab-plant-retry-pair": plant_test_pair.retry_proven,
     "lab-plant-test-pair": plant_test_pair.proven,
     "lab-plant-unknown-name-refused": plant_name_refused.refused_by_name,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,

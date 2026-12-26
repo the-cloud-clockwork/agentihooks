@@ -27,6 +27,7 @@ class Pair:
     gate: str
     reason: str
     also: tuple[str, ...] = ()
+    retry: bool = False
 
 
 def _git(root: Path, *arguments: str, data: str | None = None, environ: Mapping[str, str] | None = None) -> str:
@@ -85,4 +86,5 @@ def prepare(root: Path, name: str, base: str) -> Pair:
     trees = [_tree(root, revision, _edited(root, name, revision, edits)) for edits in (twin, twin + fixture["edits"])]
     green = _git(root, "commit-tree", trees[0], "-p", revision, data=f"CI lab {name} twin\n", environ=IDENTITY).strip()
     red = _git(root, "commit-tree", trees[1], "-p", green, data=f"CI lab {name} plant\n", environ=IDENTITY).strip()
-    return Pair(name, revision, green, red, fixture["gate"], fixture["reason"], tuple(fixture.get("also", ())))
+    also, retry = tuple(fixture.get("also", ())), fixture.get("retry", False)
+    return Pair(name, revision, green, red, fixture["gate"], fixture["reason"], also, retry)
