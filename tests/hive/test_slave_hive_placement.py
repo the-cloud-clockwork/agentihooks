@@ -47,7 +47,7 @@ def _master(hive: str) -> AgentRecord:
 
 def _led(setup: Any, hive: str, **fields: Any) -> None:
     """A live master on ``hive``, which stores the login the master runs on."""
-    setup.store.put_agent(SLUG, _master(hive))
+    setup.store.put_agent(SLUG, _master(""))
     write_hive(setup, id=hive, **{"ui": "yes", "excluded": [], "master_login": {"claude": "account"}, **fields})
 
 

@@ -519,7 +519,7 @@ class HiveLaunch:
             return self._record_wait(lane, task, placement.Wait(f"unsupported hive harness: {harness}", role))
         rows = self._account_rows(now)
         rows = [row for row in rows if f"{row.harness}:{row.name}" not in accounts]
-        rows = capacity.unreserved(rows) if lane == "master" else rows
+        rows = capacity.unreserved(rows) if lane in (placement.MASTER, SLAVE) else rows
         if lane == "master" and (_master_harness(config) == CLAUDE or not task.get("route_kind")):
             selected = self._master_selection(config, decision, hives, now, rows, task, accounts)
             return self._record_wait(lane, task, selected)
