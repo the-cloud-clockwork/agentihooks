@@ -858,3 +858,6 @@ def test_sonar_scans_the_graded_revision_without_reading_the_dev_head() -> None:
     gate = next(step for step in steps if step.get("name") == "SonarQube Quality Gate")
     assert "if" not in scan
     assert "if" not in gate
+    for read in ("git fetch origin refs/heads/dev", "git checkout origin/dev", "gh api commits/refs/heads/dev"):
+        planted = {**gate, "run": f"{gate['run']}\n{read}\n"}
+        assert _steps_reading_the_dev_head([planted]) == ["SonarQube Quality Gate"], read
