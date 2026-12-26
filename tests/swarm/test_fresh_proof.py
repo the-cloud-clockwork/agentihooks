@@ -87,6 +87,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         ledger_bytecode,
         ledger_light_imports,
         pages_from_home,
+        release_tag_newest,
     )
     from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.scheduler.lease import Holder
@@ -115,6 +116,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_overlay_skills_check import with_worn_overlay
     from tests.test_pages_from_home_check import public
     from tests.test_plain_profile_check import with_plain_profile
+    from tests.test_release_tag_newest_check import public as released
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
@@ -151,6 +153,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())
+    monkeypatch.setattr(release_tag_newest, "opened", released())
     dockerfile = Path(__file__).resolve().parents[2] / "Dockerfile"
     monkeypatch.setattr(controller_herdr_copy, "read", lambda url: dockerfile.read_text())
     monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", past_mutmut(ledger_light_imports.FIRST_REQUEST))
