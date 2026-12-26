@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -193,4 +194,41 @@ def test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at(tmp_path
         "test_looks": (["seen.json"], False),
         "test_removes": ([], False),
         "test_descriptor": (["pages/", "pages/one.md"], False),
+    }
+
+
+@pytest.mark.feature("dep-child-tree-reports")
+def test_a_message_server_keeps_the_mark_only_when_its_start_can_reach_the_repository(tmp_path: Path) -> None:
+    root, scratch = tmp_path / "repository", tmp_path / "scratch"
+    root.mkdir()
+    (root / "server.conf").write_text("{}")
+    for name in ("bin", "script"):
+        (scratch / name).mkdir(parents=True)
+    shutil.copy(str(shutil.which("true")), scratch / "bin" / "nats-server")
+    (scratch / "script" / "nats-server").write_text("#!/bin/sh\nexit 0\n")
+    (scratch / "script" / "nats-server").chmod(0o755)
+    configs = {
+        "own": '{"jetstream": {"store_dir": "' + str(scratch / "store") + '"}}',
+        "include": "include ./more.conf",
+        "root": '{"tls": {"cert_file": "' + str(root / "server.conf") + '"}}',
+        "beside": "tls { cert_file: server.conf }",
+    }
+    for name, text in configs.items():
+        (scratch / f"{name}.conf").write_text(text)
+    server = str(scratch / "bin" / "nats-server")
+    starts = {
+        "plain": (server, "-js", "-p", "-1", "-sd", str(scratch / "store")),
+        **{name: (server, "-c", str(scratch / f"{name}.conf")) for name in configs},
+        "word": (server, "-c", "server.conf"),
+        "joined": (server, "--config=server.conf"),
+        "script": (str(scratch / "script" / "nats-server"), "-js"),
+    }
+    script = "".join(f"def test_{name}():\n    start(*{command!r})\n" for name, command in starts.items())
+    nested = f"import subprocess; subprocess.run([{server!r}, '-js'], check=True)"
+    script += f"def test_nested():\n    start(sys.executable, '-c', {nested!r})\n"
+    rows = recorded(root, script, TMPDIR=str(scratch))
+    mark = [["subprocess.Popen:nats-server", "test_sample.py", False]]
+    unmarked = {"plain", "own", "nested"}
+    assert {name.removeprefix("test_"): row.get("reasons") for name, row in rows.items()} == {
+        name: None if name in unmarked else mark for name in (*starts, "nested")
     }
