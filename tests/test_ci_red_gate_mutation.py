@@ -49,6 +49,38 @@ def test_a_gate_whose_shards_were_skipped_ends_red() -> None:
     assert "exit 1" in finish["run"]
 
 
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
+@pytest.mark.parametrize("stats", ["success", "failure", "cancelled"])
+def test_a_lost_statistics_job_starts_the_refinement_and_the_shards(stats: str) -> None:
+    jobs = mutation_run.jobs()
+    refine, shard = jobs["mutation-refine"], jobs["mutation-shard"]
+    results = dict.fromkeys(shard["needs"], "success") | {"mutation-stats": stats}
+    assert _runs(refine["if"], results, RUN)
+    assert _runs(shard["if"], results, RUN)
+    assert not _runs(refine["if"], results | {"mutation-stats": "skipped"}, RUN)
+    unplanned = {"mutation-probe": "skipped", "mutation-replan": "skipped"}
+    assert not _runs(shard["if"], results | unplanned | {"mutation-refine": "failure"}, RUN)
+
+
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
+def test_a_failed_lone_statistics_job_starts_no_shard(monkeypatch: pytest.MonkeyPatch) -> None:
+    shard = mutation_run.jobs()["mutation-shard"]
+    monkeypatch.setitem(OUTPUTS, "mutation-plan", OUTPUTS["mutation-plan"] | {"stats_parts": "[0]"})
+    skipped = dict.fromkeys(("mutation-refine", "mutation-probe", "mutation-replan"), "skipped")
+    results = dict.fromkeys(shard["needs"], "success") | skipped
+    assert _runs(shard["if"], results, RUN)
+    assert not _runs(shard["if"], results | {"mutation-stats": "failure"}, RUN)
+
+
+@pytest.mark.feature("mutation-run-grades-beside-lost-statistics")
+def test_a_shard_that_left_out_a_file_keeps_the_closing_job_red() -> None:
+    merge = mutation_run.jobs()["mutation"]
+    results = dict.fromkeys(merge["needs"], "success") | {"mutation-stats": "failure", "mutation-shard": "failure"}
+    finish = next(step for step in merge["steps"] if step.get("name") == "Fail when a shard did not finish")
+    assert _runs(merge["if"], results, RUN)
+    assert _runs(finish["if"], results, RUN)
+
+
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_the_measured_test_stats_are_saved_once_whether_or_not_a_shard_ran() -> None:
     jobs = mutation_run.jobs()
