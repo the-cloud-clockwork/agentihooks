@@ -125,6 +125,21 @@ def test_a_landing_without_a_run_of_the_test_goes_with_the_one_command_and_one_l
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
+def test_a_landing_that_changes_only_the_shared_checks_file_is_told_and_logged(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _github(monkeypatch, [])
+    _git(push, "reset", "-q", "--hard", "base")
+    _commit(push, {"scripts/swarm/fresh_checks.py": "F = 1\n"}, "the shared file alone")
+
+    said = land(push)
+
+    assert said.startswith("::warning::no green run")
+    assert said.count(COMMAND) == 1
+    assert len(_logged()) == 1
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
 @pytest.mark.parametrize("paths", [[f"{TEST}::test_one"], ["tests/test_alpha.py"]], ids=["one-test", "another-file"])
 def test_a_green_run_that_did_not_run_the_whole_test_file_counts_for_nothing(
     push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, paths: list[str]
