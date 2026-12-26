@@ -20,6 +20,7 @@ const hive = { id: "pair", name: "pair", live: true, ui: "no", ephemeral: "no", 
 export const readHives = async () => ({ ok: true, json: async () => ({ data: [hive] }) });
 export const writeHive = () => null;""",
     "controls.js": "export const showNote = () => {};",
+    "logins.js": "export const renderLogins = () => {};",
     "render_cycle.js": "export const unchanged = () => false;",
     "swarm.js": """export const UNNAMED = "", pending = null, swarm = null;
 export const label = (text) => ({ nodeType: 1, text }), renderQuota = () => {}, swarmControl = () => {};""",
