@@ -509,6 +509,31 @@ def test_a_changed_test_file_or_its_changed_helper_stays_whole_beside_a_shared_i
     ]
 
 
+@pytest.mark.feature("mutation-plan-narrows-past-shared-inputs")
+def test_a_changed_helper_the_root_conftest_loads_keeps_whole_only_the_test_files_that_import_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest, source = _line_project(tmp_path, monkeypatch, "line")
+    (tmp_path / "tests/guard.py").write_text("G = 1\n")
+    (tmp_path / "tests/conftest.py").write_text("from tests.guard import G\n")
+    (tmp_path / "tests/double.py").write_text("from tests.guard import G\n")
+    for name, helper in (("test_core", "guard"), ("test_helper", "double")):
+        path = tmp_path / f"tests/{name}.py"
+        path.write_text(f"from tests import {helper}\n" + path.read_text())
+    manifest["commit"] = _commit(tmp_path, "recorded helpers")
+    (tmp_path / "scripts/core.py").write_text(source.replace("value - 1", "value - 2"))
+    (tmp_path / "tests/guard.py").write_text("G = 2\n")
+    _commit(tmp_path, "edited branch beside a shared helper")
+    selection: dict[str, list[str]] = {}
+    plan.estimate(tmp_path, {"scripts/core.py": {4}}, selection, manifest)
+    assert selection["scripts/core.py"] == [
+        "tests/test_core.py",
+        "tests/test_edited.py",
+        "tests/test_fresh.py",
+        "tests/test_helper.py::test_helper",
+    ]
+
+
 @pytest.mark.parametrize("shift", [0, 2])
 def test_the_plan_names_the_tests_whose_recorded_lines_reach_each_changed_line(tmp_path, monkeypatch, shift):
     manifest, source = _line_project(tmp_path, monkeypatch, "line")

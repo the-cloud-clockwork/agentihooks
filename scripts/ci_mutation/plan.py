@@ -196,7 +196,7 @@ def record_drift(root: Path, manifest: dict) -> tuple[set[str], set[int], set[st
     return tests, units, paths
 
 
-def shared_input_changed(root: Path, manifest: dict, path: str) -> bool:
+def shared_input_changed(root: Path, manifest: dict[str, Any], path: str) -> bool:
     """Tell whether a changed file can change what every recorded test reaches."""
     if path.startswith(".github/workflows/"):
         return workflow_changed(root, manifest, path)
@@ -239,7 +239,7 @@ def collection_changed(old: str | None, new: str | None, jobs: tuple[str, ...]) 
 def helper_tests(root: Path, path: str, by_line: bool) -> set[str] | None:
     """Return the test files a changed file under tests reaches, or nothing when it reaches code outside tests.
 
-    With by_line the walk stays inside tests and passes by the files every test loads.
+    With by_line the walk stays inside tests and names only the direct test files of a helper every test loads.
     """
     importers = _importers(root)
     reached = [path]
@@ -255,6 +255,8 @@ def helper_tests(root: Path, path: str, by_line: bool) -> set[str] | None:
             keys.update((Path(current).stem, Path(current).name))
             found = set()
         found.update(name for key in keys for name in importers.get(key, ()))
+        if by_line and "tests/conftest.py" in found:
+            found = {name for name in found if Path(name).name.startswith("test_")}
         reached.extend(sorted(found.difference(reached)))
     if not by_line and any(not found.startswith("tests/") for found in reached):
         return None
@@ -809,11 +811,12 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     keeps = bool(args.repository) and os.environ.get("MUTATION_KEPT") == "true"
 
     def counted(root: Path, path: str, lines: set[int]) -> int:
+        if keeps:
+            return 0
         counts[path] = graded_mutants(root, path, lines)
         return counts[path]
 
-    count = (lambda *args: 0) if keeps else counted
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, count)
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, counted)
     clock = lap("test selection" if keeps else "test selection and mutant counts", clock)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)

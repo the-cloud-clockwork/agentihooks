@@ -400,7 +400,7 @@ test merely to meet a time target.
 | Candidate test file changed since the manifest, a defined test has no recorded id, a test has no recorded units, or a line manifest lacks that test's line context | Keep that whole candidate test file |
 | A changed function has no recorded unit | Keep candidate files whole for that source path |
 | Manifest has no commit | Disable narrowing; retain candidate files |
-| A shared test helper or a conftest below the root one changed | Keep whole the test files that import it, directly or through other files in `tests/`; a path through `hooks` or `scripts` adds none |
+| A shared test helper or a conftest below the root one changed | Keep whole the test files that import it, directly or through other files in `tests/`; a path through `hooks` or `scripts` adds none. Of a helper the root conftest loads, only the test files that import it themselves |
 | Dependency inputs, a job that collects tests or a Python module outside the measured roots changed | Narrowing goes on; the tests that opened the changed file are added |
 | The root `tests/conftest.py` or `tests/__init__.py` changed | Narrowing goes on and nothing is added: the record names them for about one test of nearly every file, because the first test to load them is recorded as their reader |
 | The manifest is older and has no `lines`, and one of the inputs in the three rows above changed so that it can reach every test | Disable narrowing; retain candidate files |
