@@ -1,0 +1,13 @@
+{
+  "id": "lab-queue-writes-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "Writes of the CI lab queue that wait for its turn at the same time are stored as one step: each still sees the changes of those before it, so no unit is granted twice and no worker's memory is lent twice, and each gets its own answer. A write that breaks fails alone while the others are stored; a step whose answer is lost fails each of its writes and is not repeated.",
+  "seam": "scripts.ci_lab.queue.Queue over the store double, whose stored steps the test counts and holds up",
+  "tests": [
+    "tests/ci_lab/test_joined_writes.py::test_writes_that_wait_for_the_turn_are_stored_together",
+    "tests/ci_lab/test_joined_writes.py::test_claims_stored_together_grant_no_unit_twice_and_no_memory_twice",
+    "tests/ci_lab/test_joined_writes.py::test_a_write_that_breaks_in_a_common_step_fails_alone",
+    "tests/ci_lab/test_joined_writes.py::test_a_common_step_without_an_answer_fails_each_write_and_is_not_repeated"
+  ]
+}
