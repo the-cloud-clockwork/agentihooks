@@ -218,6 +218,7 @@ def test_a_claim_counts_once_and_its_offer_asked_again_on_a_full_lane_gets_the_s
 def test_the_agent_of_a_group_holds_one_place_for_all_its_tasks_and_keeps_it(rig: SimpleNamespace) -> None:
     for each in ("t3", "t4", "t5", "t6"):
         offered(rig, each)
+        rig.rows[each]["description"] = f"what {each} asks"
     rig.rows["t2"]["group_members"] = ["t3", "t4"]
     lead = rig.admitter.admit(SLUG, ask(**CI))["name"]
 
