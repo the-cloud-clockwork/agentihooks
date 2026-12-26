@@ -1,0 +1,6 @@
+{
+  "tests/test_gate_protected.py::test_the_required_grader_refuses_a_head_that_rewrites_the_equivalence_grading[_skip_store]": {
+    "reader": "Standards reader",
+    "reason": "The protected grader no longer grades the old ledger equivalence workflow, whose result nothing reads; the gate to main compares the ledger itself."
+  }
+}
