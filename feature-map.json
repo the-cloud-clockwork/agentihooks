@@ -14771,10 +14771,11 @@
       "id": "tick-time-left-survives-a-lost-drained-resume",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-time-left-keeps-focus",
-      "behaviour": "The tick's time left step runs after the drained resume step but also when that step was cut or dropped; only a lost ledger state drops it.",
+      "behaviour": "The tick's time left step sends its write also when the drained resume step was cut or dropped; only a lost ledger state drops it.",
       "seam": "The time left step of scripts.tick.steps.place through registry.site_edges and the engine's dropped set",
       "tests": [
-        "tests/tick/test_place.py::test_a_lost_drained_resume_orders_the_time_left_step_and_never_drops_it"
+        "tests/tick/test_place.py::test_a_lost_drained_resume_never_drops_the_time_left_step",
+        "tests/tick/test_place.py::test_the_time_left_write_goes_out_through_the_site_gate_while_drained_resume_hangs"
       ]
     },
     {

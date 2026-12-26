@@ -44,12 +44,12 @@ def lab(store: Any, slug: str) -> dict[str, Any]:
     return {"lab": block} if block else {}
 
 
-def refresh(slug: str, store: Any, ledger: Any, runtime: Any, config: Any, doc: dict[str, Any]) -> list[str]:
+def refresh(slug: str, store: Any, ledger: Any, runtime: Any, doc: dict[str, Any]) -> list[str]:
     writer = getattr(ledger, "time_left", None)
     if writer is not None:
-        inputs = inputs_of(store, slug, runtime)
+        inputs = {**inputs_of(store, slug, runtime), **focus(store.config(slug), doc)}
         try:
-            write(writer, slug, {**inputs, **focus(config, doc)})
+            write(writer, slug, inputs)
         except sqlite3.DatabaseError as exc:
             raise LedgerRefused(f"time left write failed: {exc}") from exc
         except LedgerUnreachable as exc:

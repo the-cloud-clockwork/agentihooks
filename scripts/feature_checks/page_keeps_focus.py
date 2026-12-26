@@ -18,12 +18,12 @@ def kept() -> bool:
     from scripts.swarm import freeze, ledger_probe, ledger_watchdog, time_left
 
     meta: dict[str, Any] = {"rev": 0, "stamps": {}, "events": []}
-    ledger = SimpleNamespace(metadata=_nothing, time_left=_client(meta).time_left)
-    store = SimpleNamespace(redis=SimpleNamespace(get=_nothing), key="{}:{}".format)
+    ledger = SimpleNamespace(metadata=_nothing, time_left=client(meta).time_left)
+    config = SimpleNamespace(template=priming.TEMPLATE)
+    store = SimpleNamespace(redis=SimpleNamespace(get=_nothing), key="{}:{}".format, config=lambda slug: config)
 
-    def full(template: str, watched: list[str]) -> None:
-        config, doc = SimpleNamespace(template=template), {freeze.WATCHED: watched}
-        time_left.refresh(SLUG, store, ledger, None, config, doc)
+    def full(watched: list[str]) -> None:
+        time_left.refresh(SLUG, store, ledger, None, {freeze.WATCHED: watched})
 
     def left() -> list[tuple[object, object]]:
         """The focus the ledger holds after a probe write, then after the watchdog's writes."""
@@ -33,10 +33,10 @@ def kept() -> bool:
         ledger_watchdog.writes(ledger, SLUG, inputs, time.monotonic)
         return [probed, _focus(meta)]
 
-    full(priming.TEMPLATE, WATCHED)
+    full(WATCHED)
     held = left()
-    full("", [])
-    return held == [(loop.FIX_PHASE, WATCHED)] * 2 and left() == [("", [])] * 2
+    full([])
+    return held == [(loop.FIX_PHASE, WATCHED)] * 2 and left() == [(loop.FIX_PHASE, [])] * 2
 
 
 def _nothing(name: str) -> None:
@@ -48,7 +48,7 @@ def _focus(meta: dict[str, Any]) -> tuple[object, object]:
     return inputs.get("fix_phase"), inputs.get("watched")
 
 
-def _client(meta: dict[str, Any]) -> Any:
+def client(meta: dict[str, Any]) -> Any:
     """The installed ledger client, its ops applied by the ledger's own time left op to ``meta``."""
     op_context_typed.importable()
     from scripts.swarm.ledger_client import LedgerClient

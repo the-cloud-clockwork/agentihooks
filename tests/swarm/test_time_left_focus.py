@@ -2,43 +2,33 @@
 
 import time
 from collections.abc import Callable
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.doctor import loop, priming
-from scripts.feature_checks import op_context_typed
+from scripts.feature_checks import page_keeps_focus
 from scripts.swarm import freeze, ledger_probe, ledger_watchdog, time_left
-from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 
-DOCTOR = SimpleNamespace(template=priming.TEMPLATE)
 WATCHED = ["the focus on phase p1 in the watched swarm"]
 KEPT = {"fix_phase": loop.FIX_PHASE, "watched": WATCHED}
 RUNTIME = object()
 
 
-class Estimates(LedgerClient):
-    """The real client over the ledger's own time left op, applied to one ledger record held in memory."""
+class Estimates:
+    """The real client and the ledger's own time left op over one ledger record held in memory, counting the writes."""
 
     def __init__(self) -> None:
-        super().__init__()
         self.meta: dict[str, Any] = {"rev": 0, "stamps": {}, "events": [], "members": {}}
+        self.client = page_keeps_focus.client(self.meta)
         self.writes = 0
 
-    def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-        op_context_typed.importable()
-        from scripts.swarm_ledger import ledger_core, ledger_time_left
-
-        for op in ops or []:
-            self.writes += 1
-            ledger_time_left.check(op)
-            doc: dict[str, Any] = {"phases": [], "followups": [], "tasks": []}
-            ledger_time_left.apply(doc, op, ledger_core.Context(self.meta, self.writes))
-        return {}
+    def time_left(self, *args: Any, **named: Any) -> None:
+        self.writes += 1
+        self.client.time_left(*args, **named)
 
     def metadata(self, slug: str) -> dict[str, Any]:
         return {}
@@ -52,7 +42,9 @@ class Estimates(LedgerClient):
 def store() -> RedisStore:
     from tests.store_double import StoreDouble
 
-    return RedisStore(StoreDouble())
+    found = RedisStore(StoreDouble())
+    found.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, template=priming.TEMPLATE))
+    return found
 
 
 def probe(ledger: Estimates, store: RedisStore) -> None:
@@ -69,7 +61,7 @@ def test_a_write_without_the_focus_keeps_the_one_of_the_last_full_write(
     partial: Callable[[Estimates, RedisStore], None], writes: int, store: RedisStore
 ) -> None:
     ledger = Estimates()
-    time_left.refresh("sw", store, ledger, RUNTIME, DOCTOR, {freeze.WATCHED: WATCHED})
+    time_left.refresh("sw", store, ledger, RUNTIME, {freeze.WATCHED: WATCHED})
     assert ledger.focus() == KEPT
     partial(ledger, store)
     assert ledger.focus() == KEPT
@@ -79,8 +71,8 @@ def test_a_write_without_the_focus_keeps_the_one_of_the_last_full_write(
 @pytest.mark.feature("swarm-page-keeps-focus-between-estimates")
 def test_a_full_write_clears_a_lifted_focus_and_the_next_probe_leaves_it_cleared(store: RedisStore) -> None:
     ledger = Estimates()
-    time_left.refresh("sw", store, ledger, RUNTIME, DOCTOR, {freeze.WATCHED: WATCHED})
-    time_left.refresh("sw", store, ledger, RUNTIME, SimpleNamespace(template=""), {})
-    assert ledger.focus() == {"fix_phase": "", "watched": []}
+    time_left.refresh("sw", store, ledger, RUNTIME, {freeze.WATCHED: WATCHED})
+    time_left.refresh("sw", store, ledger, RUNTIME, {})
+    assert ledger.focus() == {**KEPT, "watched": []}
     probe(ledger, store)
-    assert ledger.focus() == {"fix_phase": "", "watched": []}
+    assert ledger.focus() == {**KEPT, "watched": []}

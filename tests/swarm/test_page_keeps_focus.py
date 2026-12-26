@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 
 from scripts.feature_checks import page_keeps_focus
-from scripts.swarm import fresh_proof, time_left
+from scripts.swarm import freeze, fresh_proof, time_left
 
 pytestmark = pytest.mark.unit
 
@@ -17,7 +17,7 @@ def emptied(writer: Callable[..., object], slug: str, inputs: dict[str, Any]) ->
 
 
 def unnamed(config: Any, doc: dict[str, Any]) -> dict[str, Any]:
-    return {"watched": doc["watched_focus"]} if doc.get("watched_focus") else {}
+    return {"watched": doc[freeze.WATCHED]} if doc.get(freeze.WATCHED) else {}
 
 
 @pytest.mark.feature("swarm-page-keeps-focus-between-estimates")

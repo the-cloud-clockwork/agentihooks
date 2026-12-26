@@ -20,7 +20,7 @@ from scripts.tick.adapters.calls import (
 from scripts.tick.cpu_worker import Expired, WorkerTimeout
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.records import RevisionConflict
-from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, hook_domains, pass_domains
+from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
 gate_log: Any = import_module("scripts.gates.log")
@@ -58,8 +58,8 @@ def _lost_runner(tick: Any, get: Get) -> Any:
 
 
 def _time_left(tick: Any, get: Get) -> Any:
-    keys = ("slug", "store", "ledger", "runtime", "config", "doc")
-    return tick.skip_refused(time_left.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    keys = ("slug", "store", "ledger", "runtime", "doc")
+    return tick.skip_refused(time_left.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]  # pyright: ignore[reportUnknownMemberType]
 
 
 def _codex_hook_order(tick: Any, get: Get) -> Any:
@@ -216,7 +216,7 @@ STEPS = (
         feature="quota-compute-on-a-bounded-cpu-worker",
     ),
     CallStep("lost runner", NOTICES, held(_lost_runner), RESUMED, pass_domains("config"), lane=SLOW),
-    CallStep("time left", NOTICES, held(_time_left), LISTED, pass_domains("doc") | hook_domains("config"), lane=SLOW),
+    CallStep("time left", NOTICES, held(_time_left), LISTED, pass_domains("doc"), lane=SLOW),
     CallStep(
         "codex hook order",
         ACKS,

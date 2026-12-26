@@ -842,7 +842,7 @@ def test_the_swarm_timer_pass_runs_the_probe(store, monkeypatch):
         def metadata(self, slug):
             raise TimeoutError("timed out")
 
-        def time_left(self, slug, slots, ci_minutes):
+        def time_left(self, slug, slots, ci_minutes, **focus):
             self.written = (slots, ci_minutes)
 
     ledger, runtime = TimingOut([]), FakeRuntime()
@@ -867,7 +867,7 @@ def test_a_database_connection_closed_during_a_write_keeps_the_tick_running(
         def metadata(self, slug: str) -> dict[str, str]:
             return {"title": "Swarm"}
 
-        def time_left(self, slug: str, slots: Any, ci_minutes: Any) -> None:
+        def time_left(self, slug: str, slots: Any, ci_minutes: Any, **focus: Any) -> None:
             raise sqlite3.DatabaseError("connection already closed")
 
     monkeypatch.setattr(ledger_host, "facts", lambda: FACTS)
@@ -880,7 +880,7 @@ def test_a_database_connection_closed_during_a_write_keeps_the_tick_running(
 
 
 class PacedLedger(ProbedLedger):
-    def time_left(self, slug: str, slots: object, ci_minutes: object) -> None:
+    def time_left(self, slug: str, slots: object, ci_minutes: object, **focus: object) -> None:
         time.sleep(self.write_s)
         super().time_left(slug, slots, ci_minutes)
 

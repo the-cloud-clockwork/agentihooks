@@ -12,7 +12,7 @@ FOCUS = ("fix_phase", "watched")
 OPTIONAL = (*FOCUS, "lab")
 
 
-def check(op: dict) -> None:
+def check(op: dict[str, Any]) -> None:
     if not FIELDS <= set(op) <= FIELDS | set(OPTIONAL) or op["by"] != "swarm":
         raise ValueError(
             "time_left takes id, by swarm, slots and ci_minutes, and optionally fix_phase, watched and lab"
@@ -37,7 +37,7 @@ def _kept(meta: dict[str, Any]) -> dict[str, Any]:
     return {key: before[key] for key in FOCUS if key in before}
 
 
-def apply(doc: dict, op: dict, ctx: OpContext) -> bool:
+def apply(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     named = {key: op[key] for key in OPTIONAL if key in op}
     inputs = {"slots": op["slots"], "ci_minutes": op["ci_minutes"], **_kept(ctx.meta), **named}
     result = ledger_stats.calculate(doc, ctx.meta["events"] + ctx.events, ctx.at, inputs)
