@@ -99,7 +99,7 @@ def _record(grant: dict[str, object], renewer: str = "", epoch: int = 1) -> dict
     }
 
 
-@pytest.mark.feature("master-login-one-store")
+@pytest.mark.feature("master-login-order-by-dates")
 def test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -109,7 +109,7 @@ def test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher(
     assert store.record["renewer"] == "workstation"
 
 
-@pytest.mark.feature("master-login-one-store")
+@pytest.mark.feature("master-login-order-by-dates")
 @pytest.mark.parametrize("stored", [NEW, {**NEW, "accessToken": "other"}])
 def test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is_higher(
     monkeypatch: pytest.MonkeyPatch, stored: dict[str, object]
@@ -120,7 +120,7 @@ def test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is
     assert store.writes == 0
 
 
-@pytest.mark.feature("master-login-one-store")
+@pytest.mark.feature("master-login-order-by-dates")
 def test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it(monkeypatch: pytest.MonkeyPatch) -> None:
     renewed = {**OLD, "expiresAt": 9000}
     signed_in = {**NEW, "refreshTokenExpiresAt": 950_000, "expiresAt": 5000}

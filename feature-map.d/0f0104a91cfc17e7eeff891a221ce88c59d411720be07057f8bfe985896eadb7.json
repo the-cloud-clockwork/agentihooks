@@ -7,18 +7,12 @@
   "behaviour": "The OpenBao record of a master claude ai login slot is the one login of that slot for every machine. Two logins are ordered by their own dates, the end of the sign in and then the end of the access, never by the holder epoch, so a newer login of any machine is published and an older one never replaces a newer one, forced or not. The record names its renewer, the only machine that holds the renewal key; every other machine holds the login without it. One sync per slot publishes or takes, also under live holders, at each stop of a session, by agentihooks claude login --master --sync and in the keeper pass of the hive service every minute. A machine takes the renewal by one check-and-set write only where no machine holds it; the renewer lets Claude Code renew a login about to end and publishes it; a refused renewal takes the stored login again and is not sent twice; a login of another account replaces nothing unless the sign in command says so.",
   "seam": "scripts.master_claude_login.order, publish, restore, way, sync, renewal, for_launch, tend, tend_all, in_use, other_account and checkpoint; scripts.claude_login.syncing; scripts.hive.master_login_recovery.refresh; scripts.feature_checks.master_login_one_store.fault and main",
   "semgrep_rule": "feature-master-login-one-writer",
-  "rules": [
-    "feature-master-login-order-by-dates"
-  ],
   "live_check": [
     "python",
     "-m",
     "scripts.feature_checks.master_login_one_store"
   ],
   "tests": [
-    "tests/test_master_login_one_store.py::test_a_newer_login_is_published_though_the_stored_holder_counter_is_higher",
-    "tests/test_master_login_one_store.py::test_an_older_or_equal_login_is_never_published_though_its_holder_counter_is_higher",
-    "tests/test_master_login_one_store.py::test_a_new_sign_in_wins_over_a_later_renewal_of_the_sign_in_before_it",
     "tests/test_master_login_one_store.py::test_a_machine_that_is_not_the_renewer_takes_the_login_without_its_renewal_key",
     "tests/test_master_login_one_store.py::test_the_renewer_and_a_record_that_names_none_get_the_whole_login",
     "tests/test_master_login_one_store.py::test_the_same_login_held_with_its_renewal_key_loses_the_key_on_a_machine_that_is_not_the_renewer",
