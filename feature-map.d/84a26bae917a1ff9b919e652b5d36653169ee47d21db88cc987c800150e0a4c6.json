@@ -1,0 +1,23 @@
+{
+  "id": "intent-ruling-every-machine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3094",
+  "behaviour": "The intent verdict of a task's plan is kept in the swarm's shared store beside its task as well as in the home of the machine that judged it. Before the intent gate refuses a merge or a close on a plan refusal of its own machine, and before trace-plan judges a plan, a newer shared verdict replaces it when the plan, the task text or the phase differs or a ruling it was not judged on was. A refusal with no ruling holds on every machine, a fault only a coverage ruling clears outlives a scope ruling, a ruling clears only its own task, and a store that fails changes no answer. A plan can be judged again once its task holds a commit link.",
+  "seam": "scripts.gates.plan_verdicts share and newest, scripts.gates.intent plan_check and IntentGate",
+  "tests": [
+    "tests/gates/test_plan_verdicts.py::test_a_ruling_judged_on_one_machine_closes_the_task_on_the_other",
+    "tests/gates/test_plan_verdicts.py::test_a_refusal_with_no_ruling_holds_on_every_machine_and_is_judged_once",
+    "tests/gates/test_plan_verdicts.py::test_a_pass_another_machine_gave_with_no_ruling_clears_no_refusal",
+    "tests/gates/test_plan_verdicts.py::test_a_ruling_clears_only_the_task_it_stands_on",
+    "tests/gates/test_plan_verdicts.py::test_a_fault_only_a_coverage_ruling_clears_outlives_a_scope_ruling",
+    "tests/gates/test_plan_verdicts.py::test_a_revised_plan_that_passed_elsewhere_replaces_the_refusal",
+    "tests/gates/test_plan_verdicts.py::test_an_older_shared_verdict_never_replaces_a_newer_refusal",
+    "tests/gates/test_plan_verdicts.py::test_a_store_that_fails_changes_no_answer_and_is_counted",
+    "tests/gates/test_plan_verdicts.py::test_a_write_the_store_refuses_keeps_the_verdict_on_its_machine",
+    "tests/gates/test_plan_verdicts.py::test_a_plan_is_judged_again_on_a_ruling_once_the_task_holds_a_commit_link",
+    "tests/gates/test_plan_verdicts.py::test_a_call_the_machines_own_verdict_lets_through_opens_no_store",
+    "tests/gates/test_plan_verdicts.py::test_an_unanswered_check_is_not_shared_and_a_shared_verdict_lapses",
+    "tests/gates/test_plan_verdicts.py::test_a_caller_that_names_its_home_keeps_to_it",
+    "tests/swarm/test_intent_ruling_machines.py::test_the_ruling_check_fails_once_a_verdict_stays_behind_or_any_newer_one_counts"
+  ]
+}
