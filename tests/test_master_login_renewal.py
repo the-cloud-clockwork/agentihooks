@@ -17,6 +17,7 @@ import pytest
 
 from scripts import claude_login, master_login_browser, openbao_kv, openbao_step
 from scripts import master_claude_login as login
+from scripts.feature_checks import login_renewed
 from scripts.master_login_browser import Outcome
 from scripts.swarm import fresh_proof
 
@@ -503,5 +504,6 @@ def test_the_registered_check_fails_once_a_part_of_the_renewal_is_gone(
     if broken:
         monkeypatch.setattr(broken, lambda *_, **__: value)
     files, kept = _files(slot), json.dumps(records.kept)
-    assert fresh_proof.CHECKS["login-renewed-beside-holder"]() is not bool(broken)
+    assert fresh_proof.CHECKS["login-renewed-beside-holder"] is login_renewed.renewed
+    assert login_renewed.renewed() is not bool(broken)
     assert (_files(slot), json.dumps(records.kept)) == (files, kept)
