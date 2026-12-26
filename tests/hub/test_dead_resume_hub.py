@@ -246,12 +246,18 @@ def test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off
 
     beat()
     acting[0] = "pod-new"
+    consumer, runtime = _hive(rig, _resumed())
+    waited: list[int] = []
     for _ in range(20):
         rig.clock.return_value += 5_000
         beat()
         loss.poll()
-    consumer, runtime = _hive(rig, _resumed())
-    consumer.poll_commands()
+        consumer.poll_commands()
+        if _commands(rig) and not runtime.recover.called:
+            waited.append(rig.clock() - NOW)
+
+    assert bool(waited) is not handed
+    assert handed or waited[0] < waited[-1] == registry.LIVE_MS
 
     assert not any(call.args[0] for call in loss._report.call_args_list)
     assert runtime.recover.called is not handed

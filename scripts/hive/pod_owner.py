@@ -37,10 +37,12 @@ def alone(redis: Any, hive: str) -> bool:
     return not siblings(redis, hive)
 
 
-def one_place(redis: Any, hive: str) -> bool:
-    """Whether the hive's record wants one pod, so a new pod replaces the one before it and has its home."""
+def one_place(redis: Any, hive: str, left: str = "") -> bool:
+    """Whether the hive's record wants one pod and lists no more than one live beside ``left``, the pod that went quiet:
+    a new pod there replaces the one before it and has its home, while a hive on its way to a pair has two."""
     record: dict[str, Any] = registry.show(redis, hive) or {}
-    return record.get(registry.WANTED) == 1
+    live = set(registry.live_members(record, registry.wall_ms())) - {left}
+    return record.get(registry.WANTED) == 1 and len(live) <= 1
 
 
 def took_over(redis: Any, hive: str) -> bool:

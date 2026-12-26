@@ -68,7 +68,7 @@ class HiveLoss:
                 break
             lost = self._lost(swarm, hive, pod, now)
             if lost or prune:
-                reason = "" if lost and lost != hive and self._replaced(hive) else REASON
+                reason = "" if lost and lost != hive and self._replaced(hive, pod) else REASON
                 settled, exits = self._settle(starts, bool(lost), now, reason)
                 done += settled
                 if exits and reason:
@@ -100,10 +100,10 @@ class HiveLoss:
             return ""
         return f"{hive} pod {pod}" if now - self._quiet.setdefault((swarm, hive, pod), now) >= GAP_MS else ""
 
-    def _replaced(self, hive: str) -> bool:
-        """Whether a quiet pod of the beating hive left its one place to a new pod, which can resume its agents: their
-        exit then names no reason, since the hub orders no resume for one that does."""
-        return self._store is not None and pod_owner.one_place(self._store.redis, hive)
+    def _replaced(self, hive: str, pod: str) -> bool:
+        """Whether the quiet ``pod`` of the beating hive left its one place to a new pod, which can resume its agents:
+        their exit then names no reason, since the hub orders no resume for one that does."""
+        return self._store is not None and pod_owner.one_place(self._store.redis, hive, pod)
 
     def _observe(self, now: int, watching: bool) -> None:
         """Record since when each swarm has been on the events engine, keeping the last record when the store fails."""
