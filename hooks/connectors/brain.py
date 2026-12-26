@@ -34,6 +34,19 @@ def served(caller: Caller | None = None) -> bool:
     return host.loads(NAME)
 
 
+def left_out(caller: Caller) -> str:
+    """Why the brain connector this home names does not load; empty when it does or the home names none."""
+    if NAME not in settings(caller.home):
+        return ""
+    from hooks.connectors import contract, discovery
+
+    try:
+        discovery.load(NAME)
+    except contract.ConnectorError as exc:
+        return str(exc)
+    return ""
+
+
 def status(caller: Caller) -> dict[str, Any]:
     if served(caller):
         from hooks.connectors import host
@@ -45,11 +58,13 @@ def status(caller: Caller) -> dict[str, Any]:
 
 
 def refresh(caller: Caller) -> bool:
-    """Read the brain again; whether that published anything new."""
+    """Read the brain again; whether that published anything new. ConnectorError names a connector that failed."""
     if served(caller):
         from hooks.connectors import contract, host
 
         said = host.ask(caller, contract.REFRESH, [NAME])
+        if NAME in said.faults:
+            raise contract.ConnectorError(f"connector {NAME!r} failed: {said.faults[NAME]}")
         return bool(said.texts or said.created)
     from hooks.context.brain_adapter import force_refresh
 

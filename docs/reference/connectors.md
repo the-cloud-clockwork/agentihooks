@@ -127,6 +127,7 @@ The brain still reaches a session through the adapter inside AgentiHooks. When a
 that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
 is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
 for `connector_status` and `connector_refresh` with the name `brain`.
+[`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
 
 A brain connector with a `proxy` puts the brain's tools on the shared server, where a home may already mount the brain
 as `agentibrain`. So that a session lists each tool once, the render asks the running shared server which tools a home
