@@ -337,17 +337,8 @@ def _reap_agent(judging: _Reaping, agent: AgentRecord) -> list[str]:
         or _grace_held(judging, agent)
     ):
         return []
-    if tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-        with agent_reads.live():
-            if reason := tick.timing.timed(tick._remote_gone_reason, slug, store, runtime, agent, now_ms):
-                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
-                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
-                    return []
-                if (kept := _paneless_away(judging, agent)) is not None:
-                    return kept
-                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
-    elif agent.lane == tick.MASTER and tick.reports.host(agent):
-        _pane_found(judging, agent)
+    if (gone := _remote_gone(judging, agent)) is not None:
+        return gone
     ended = tick._ended(agent, rows) and not _claim_unwritten(judging, agent)
     if agent.state == "retiring" and not ended:
         return []
@@ -407,11 +398,25 @@ def _paneless_away(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
     return tick.timing.timed(lost_pane.away, store, slug, agent, judging.now_ms)
 
 
-def _pane_found(judging: _Reaping, agent: AgentRecord) -> None:
-    """Start the minutes of a master again whose hive reports its pane, or reports nothing."""
+def _remote_gone(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
+    """The actions on an agent of another hive that is gone there, on values read again; None for one that is not, whose
+    minutes without a pane start again when it is a master."""
     from scripts.swarm import lost_pane
 
-    lost_pane.found(judging.store, judging.slug, agent)
+    slug, store, ledger, rows, now_ms = judging.slug, judging.store, judging.ledger, judging.rows, judging.now_ms
+    asked = (tick._remote_gone_reason, slug, store, judging.runtime, agent, now_ms)
+    if tick.timing.timed(*asked):
+        with agent_reads.live():
+            if reason := tick.timing.timed(*asked):
+                if not tick._ended(agent, rows) and tick.held_elsewhere.placed(slug, store, agent, now_ms):
+                    store.refresh(slug, agent.task, agent.name, tick.LEASE_MS)
+                    return []
+                if (kept := _paneless_away(judging, agent)) is not None:
+                    return kept
+                return [tick.timing.timed(tick._drop_remote, slug, store, ledger, rows, agent, reason)]
+    elif agent.lane == tick.MASTER and tick.reports.host(agent):
+        lost_pane.found(store, slug, agent)
+    return None
 
 
 def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
