@@ -3739,7 +3739,8 @@ group or plant head joins nothing, since it picks units by the files they hold. 
 beside its tests, measured on 111 units of 26 December 2026 ([issue
 17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
 tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
-many files are missing from them.
+many files are missing from them. Leave out the test names shaped like a credential, which `tests/test_shards.py`
+refuses in a stored file.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with

@@ -14,6 +14,7 @@ from tests.ci_lab.test_scheduler import ACTOR, HEAD_A, SLUG, FixtureToken, Run, 
 from tests.ci_lab.test_scheduler import lab as _lab
 from tests.ci_lab.test_store import BUCKET, Bucket
 
+pytestmark = pytest.mark.timeout(180)
 lab = _lab
 UNITS = 1000
 LIMIT = 65535
@@ -32,7 +33,6 @@ def limited(bodies: list[dict[str, Any]]) -> Callable[..., Mock]:
     return request
 
 
-@pytest.mark.timeout(180)
 @pytest.mark.feature("lab-check-summary-limit")
 @pytest.mark.parametrize(
     ("outcome", "conclusion"), [(outcomes.CANNOT_RUN, "neutral"), (outcomes.MISSING_MANIFEST, "failure")]
