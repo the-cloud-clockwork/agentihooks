@@ -32,9 +32,9 @@ def quiet() -> bool:
 
     def warned(five_left: float, week_left: float) -> tuple[list[str], bool]:
         account = capacity.Account("claude", ACCOUNT, "OPEN", 0, five_left, week_left, 3)
-        thresholds = quota_handoff.Thresholds()
+        thresholds = quota_handoff.Thresholds.from_env({})
         return quota_handoff.windows(account, thresholds), quota_handoff.exclusion(account, thresholds) != ""
 
-    spent_five = decided(99.0, 50.0), warned(1.0, 50.0)
+    spent_five = decided(99.0, min(50.0, policy.QUOTA_HANDOFF_WEEK_PCT / 2)), warned(1.0, 50.0)
     spent_week = decided(0.0, 100.0), warned(100.0, 0.0)
     return spent_five == (None, ([], False)) and spent_week == (("handoff", OTHER), (["week"], True))
