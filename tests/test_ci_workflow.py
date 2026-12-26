@@ -1591,10 +1591,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
         for step in job["steps"][run_index + 1 : upload_index]
         if not step["name"].endswith((", wait before attempt 2", ", attempt 2"))
     ]
-    assert [step["name"] for step in between] == ["Cancel an obsolete queue run after the execution check"]
-    assert between[0]["if"] == (
-        "failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'"
-    )
+    assert between == []
     assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
