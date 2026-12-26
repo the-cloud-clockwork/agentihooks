@@ -8,6 +8,7 @@
   "behaviour": "The content watcher of the MCP serving process logs an error of its wait or of a reload with its traceback and keeps reloading changed documents, and a cancellation still ends it.",
   "seam": "scripts.mcp_serving.watch._watch",
   "tests": [
-    "tests/test_mcp_disclosure.py::test_a_failed_round_is_logged_and_the_next_round_still_reloads"
+    "tests/test_mcp_disclosure.py::test_a_failed_round_is_logged_and_the_next_round_still_reloads",
+    "tests/swarm/test_repaired_loops_check.py::test_the_check_fails_once_an_error_ends_the_content_watcher"
   ]
 }
