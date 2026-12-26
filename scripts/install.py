@@ -2235,7 +2235,7 @@ def _env_manifest_keys(body: str, *, comments: bool = True) -> set[str]:
 def _seed_user_env_file() -> list[str]:
     """Refresh managed defaults without changing user assignments."""
     AGENTIHOOKS_STATE_DIR.mkdir(parents=True, exist_ok=True)
-    body = _ENV_FILE_DST.read_text(encoding="utf-8") if _ENV_FILE_DST.exists() else ""
+    body = runtime_env.drop_retired(_ENV_FILE_DST)
     defaults = _discover_user_env_defaults()
     previous = set()
     user_body = body.strip()

@@ -1,10 +1,13 @@
+import json
 import re
 from collections.abc import Callable, Mapping
+from io import StringIO
 from pathlib import Path
 from shlex import quote
 
 from scripts.events import config
 
+RETIRED_SETTINGS = Path(__file__).resolve().parents[1] / "profiles" / "_base" / "env.retired.json"
 KEY = "LANGFUSE_MCP_URL"
 START = "# BEGIN agentihooks sampler environment"
 END = "# END agentihooks sampler environment"
@@ -24,6 +27,38 @@ STORE_NAMES = frozenset(
         "AGENTIHOOKS_STATE_BUS_BUCKETS",
     }
 )
+
+
+def retired() -> frozenset[str]:
+    """The settings no code reads any more, which an install and hive setup take out."""
+    return frozenset(json.loads(RETIRED_SETTINGS.read_text(encoding="utf-8")))
+
+
+def without(body: str, names: frozenset[str]) -> tuple[str, list[str]]:
+    """The env file text without the statements that set these names, and the names it held."""
+    from dotenv.parser import parse_stream
+
+    kept: list[str] = []
+    dropped: set[str] = set()
+    for statement in parse_stream(StringIO(body)):
+        text = statement.original.string
+        if statement.key in names:
+            dropped.add(statement.key)
+            text = text[: text.rfind("\n", 0, len(text) - len(text.lstrip())) + 1]
+        kept.append(text)
+    return "".join(kept), sorted(dropped)
+
+
+def drop_retired(path: Path) -> str:
+    """Take the retired settings out of the env file, name them without a value, and return the text it holds now."""
+    if not path.exists():
+        return ""
+    body, dropped = without(path.read_text(encoding="utf-8"), retired())
+    if dropped:
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o600)
+        print(f"  [OK] Removed retired settings from {path}: {', '.join(dropped)}")
+    return body
 
 
 def seed(seeder: Callable[[], list[str]], destination: Path, settings: dict) -> list[str]:
