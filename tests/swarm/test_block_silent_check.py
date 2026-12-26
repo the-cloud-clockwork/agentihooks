@@ -9,7 +9,7 @@ import pytest
 from scripts.storage.errors import StoreGone, StoreSilent
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("block-survives-silent-store")]
+pytestmark = pytest.mark.unit
 CHECK = "block-survives-silent-store"
 
 
@@ -28,6 +28,7 @@ def names_nothing(step: Callable[[], object], _: float) -> bool:
     return True
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("broken", [ends_at_the_first_miss, names_nothing])
 def test_the_check_fails_once_a_missed_answer_ends_the_block_or_a_silent_step_goes_unnamed(
     broken: Callable[[Callable[[], object], float], bool],

@@ -16,7 +16,6 @@ from tests.swarm import test_close_silent_store as close
 from tests.swarm.test_cli import env, run
 from tests.swarm.test_done_direct_fix import AGENT, seat_state
 
-pytestmark = pytest.mark.feature("block-survives-silent-store")
 _fixture = env
 NOTE = "waits on t2"
 AGAIN = "run this block again"
@@ -66,6 +65,7 @@ def states(held: Any) -> tuple[Any, ...]:
 DONE = ("blocked", "finished", None, "cancelled", "done", True)
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("step, error", MISSED)
 def test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left(
     held: Any,
@@ -85,6 +85,7 @@ def test_a_step_the_server_missed_once_is_tried_again_and_nothing_is_left(
     assert len(close.told(held)) == 1
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("step", STEPS)
 def test_a_step_the_server_never_answered_is_named_and_the_other_steps_still_run(
     held: Any,
@@ -111,6 +112,7 @@ def test_a_step_the_server_never_answered_is_named_and_the_other_steps_still_run
     assert reopens is (step != REOPEN)
 
 
+@pytest.mark.feature("block-survives-silent-store")
 def test_a_server_silent_for_every_step_is_told_in_one_line(
     held: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -123,6 +125,7 @@ def test_a_server_silent_for_every_step_is_told_in_one_line(
     assert AGAIN in left and all(name in left for name in (close.SEAT, close.NOTICES, close.MAIL))
 
 
+@pytest.mark.feature("block-survives-silent-store")
 def test_a_block_whose_note_names_nothing_to_wait_for_promises_no_reopening(
     held: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -133,6 +136,7 @@ def test_a_block_whose_note_names_nothing_to_wait_for_promises_no_reopening(
     assert "left" not in close.said(capsys)
 
 
+@pytest.mark.feature("block-survives-silent-store")
 def test_the_same_block_again_finishes_what_a_silent_server_left(
     held: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -151,6 +155,7 @@ def test_the_same_block_again_finishes_what_a_silent_server_left(
     assert len(prerequisite_wait.reopen_pass(SLUG, held.store, held.rows, held.rows.rows)) == 1
 
 
+@pytest.mark.feature("block-survives-silent-store")
 def test_a_second_block_repeats_nothing(held: Any) -> None:
     def traces() -> tuple[Any, ...]:
         histories = [held.inbox.history(entry.id) for entry in (held.item, held.notice)]
@@ -164,6 +169,7 @@ def test_a_second_block_repeats_nothing(held: Any) -> None:
     assert traces() == first
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("error", [*close.ERRORS, SwarmError("the ledger is not answering")])
 @pytest.mark.parametrize("saving", ["the red run", "the task"])
 def test_a_block_whose_task_is_not_saved_is_an_error_and_settles_nothing(
@@ -191,6 +197,7 @@ def test_a_block_whose_task_is_not_saved_is_an_error_and_settles_nothing(
     assert before == ("claimed", "working", AGENT, "pending", "pending", False)
 
 
+@pytest.mark.feature("block-survives-silent-store")
 def test_any_other_error_after_the_save_still_ends_the_block(
     held: Any, naps: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -200,6 +207,7 @@ def test_any_other_error_after_the_save_still_ends_the_block(
     assert naps == []
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("times", [1, None])
 def test_a_red_dev_block_never_frees_the_claim_before_its_refund_is_taken(
     held: Any,
@@ -223,6 +231,7 @@ def test_a_red_dev_block_never_frees_the_claim_before_its_refund_is_taken(
     assert (held.store.claimant(SLUG, "t1"), held.store.claims(SLUG, "t1")) == (None, lives - 1)
 
 
+@pytest.mark.feature("block-survives-silent-store")
 @pytest.mark.parametrize("command", ["trace-plan", "workflow"])
 def test_the_other_commands_that_block_a_task_name_what_is_left(
     held: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
