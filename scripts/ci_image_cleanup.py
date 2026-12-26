@@ -83,12 +83,14 @@ def fetch(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            if attempt == last or (error.code != 429 and error.code < 500):
+            asked = error.headers.get("Retry-After")
+            if attempt == last or (not asked and error.code != 429 and error.code < 500):
                 raise
+            time.sleep(int(asked or 2**attempt))
         except (urllib.error.URLError, TimeoutError):
             if attempt == last:
                 raise
-        time.sleep(2**attempt)
+            time.sleep(2**attempt)
     raise AssertionError
 
 
@@ -133,20 +135,23 @@ class Packages:
     def __init__(self, reader: str, writer: str) -> None:
         self.reader = {"Authorization": f"Bearer {reader}", "Accept": "application/vnd.github+json"}
         self.writer = {**self.reader, "Authorization": f"Bearer {writer}"}
-        self.basic = base64.b64encode(f"token:{writer}".encode()).decode()
+        self.basic = base64.b64encode(f"token:{reader}".encode()).decode()
 
     def url(self, package: str) -> str:
-        return f"{API}/orgs/{ORG}/packages/container/{urllib.parse.quote(package, safe='')}/versions"
+        return f"{API}/orgs/{ORG}/packages/container/{urllib.parse.quote(package, safe='')}"
 
     def versions(self, package: str) -> list[Version]:
+        expected = json.loads(fetch(self.url(package), self.reader))["version_count"]
         found: dict[int, Version] = {}
         page = 1
         while True:
-            rows = json.loads(fetch(f"{self.url(package)}?per_page=100&page={page}", self.reader))
+            rows = json.loads(fetch(f"{self.url(package)}/versions?per_page=100&page={page}", self.reader))
             for row in rows:
                 tags = tuple(row["metadata"]["container"]["tags"])
                 found[row["id"]] = Version(row["id"], row["name"], tags, datetime.fromisoformat(row["created_at"]))
             if len(rows) < 100:
+                if len(found) < expected:
+                    raise RuntimeError(f"{len(found)} of {expected} versions were listed")
                 return list(found.values())
             page += 1
 
@@ -164,7 +169,7 @@ class Packages:
         return read
 
     def delete(self, package: str, version: Version) -> bool:
-        url = f"{self.url(package)}/{version.id}"
+        url = f"{self.url(package)}/versions/{version.id}"
         if json.loads(fetch(url, self.reader))["metadata"]["container"]["tags"]:
             return False
         fetch(url, self.writer, "DELETE")
@@ -177,9 +182,9 @@ def all_tags(read: Callable[[str], dict[str, Any]]) -> set[str]:
     while True:
         query = urllib.parse.urlencode({"n": TAGS_PAGE, "last": last})
         rows: list[str] = read(f"tags/list?{query}")["tags"] or []
-        found |= set(rows)
-        if len(rows) < TAGS_PAGE:
+        if not rows:
             return found
+        found |= set(rows)
         last = rows[-1]
 
 

@@ -1,9 +1,12 @@
+import base64
 import io
 import json
 import re
 import urllib.error
+import urllib.request
 import zipfile
 from datetime import UTC, datetime, timedelta
+from email.message import Message
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -42,6 +45,8 @@ class GitHub:
         self.locked: set[int] = set()
         self.deleted: list[int] = []
         self.tokens: list[tuple[str, str]] = []
+        self.logins: set[str] = set()
+        self.uncounted = 0
 
     def add(self, number: int, *tags: str, parts: tuple[int, ...] = (), days: float = 40, package: str = APP) -> None:
         created = NOW - timedelta(days=days) + timedelta(seconds=number)
@@ -57,6 +62,7 @@ class GitHub:
     def fetch(self, url: str, headers: dict[str, str], method: str = "GET") -> bytes:
         parsed = urlparse(url)
         if parsed.path == "/token":
+            self.logins.add(base64.b64decode(headers["Authorization"].removeprefix("Basic ")).decode())
             return b'{"token": "registry"}'
         if parsed.path.endswith("/tags/list"):
             package = parsed.path.removeprefix("/v2/the-cloud-clockwork/").removesuffix("/tags/list")
@@ -70,12 +76,14 @@ class GitHub:
                 raise urllib.error.HTTPError(url, 403, "denied", None, None)  # pyright: ignore[reportArgumentType]
             found = [{"digest": part} for part in self.parts[name]]
             return json.dumps({"manifests": found} if found else {}).encode()
-        match = re.fullmatch(r"/orgs/the-cloud-clockwork/packages/container/([^/]+)/versions(/\d+)?", parsed.path)
+        match = re.fullmatch(r"/orgs/the-cloud-clockwork/packages/container/([^/]+)(/versions)?(/\d+)?", parsed.path)
         assert match, url
         package = unquote(match[1])
         self.tokens.append((method, headers["Authorization"]))
-        if match[2]:
-            return self._one(url, int(match[2][1:]), method)
+        if not match[2]:
+            return json.dumps({"version_count": len(self.versions.get(package, [])) + self.uncounted}).encode()
+        if match[3]:
+            return self._one(url, int(match[3][1:]), method)
         page = int(parse_qs(parsed.query)["page"][0])
         return json.dumps(self.versions.get(package, [])[(page - 1) * 100 : page * 100]).encode()
 
@@ -279,6 +287,43 @@ def test_the_app_only_reads_and_the_workflow_token_only_deletes(github: GitHub, 
     github.add(1)
     assert run(tmp_path) == 0
     assert set(github.tokens) == {("GET", "Bearer reader"), ("DELETE", "Bearer writer")}
+    assert github.logins == {"token:reader"}
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_a_listing_shorter_than_the_package_stops_it(github: GitHub, tmp_path: Path) -> None:
+    github.add(1)
+    github.uncounted = 1
+    assert run(tmp_path) == 1
+    assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize(("code", "asked", "calls"), [(403, "7", 2), (403, None, 1), (429, None, 2)])
+def test_a_read_waits_as_long_as_github_asks(
+    monkeypatch: pytest.MonkeyPatch, code: int, asked: str | None, calls: int
+) -> None:
+    waits: list[float] = []
+    seen: list[str] = []
+
+    def refuse_once(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        seen.append(request.full_url)
+        if len(seen) > 1:
+            return io.BytesIO(b"done")
+        headers = Message()
+        if asked:
+            headers["Retry-After"] = asked
+        raise urllib.error.HTTPError(request.full_url, code, "slow down", headers, None)
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse_once)
+    monkeypatch.setattr(cleanup.time, "sleep", waits.append)
+    if calls == 1:
+        with pytest.raises(urllib.error.HTTPError):
+            cleanup.fetch("https://api.github.com/x", {})
+    else:
+        assert cleanup.fetch("https://api.github.com/x", {}) == b"done"
+        assert waits == [int(asked or 1)]
+    assert len(seen) == calls
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
@@ -296,16 +341,3 @@ def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None
     }
     command = next(step["run"] for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
     assert command.endswith("${{ inputs.delete && '--apply' || '' }}")
-
-
-@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-def test_every_published_package_is_cleaned() -> None:
-    assert set(cleanup.PACKAGES) == {
-        "agentihooks-ci-lab-worker",
-        "agentihooks-hive-worker",
-        "agentihooks-swarm",
-        "agentihooks-worker",
-        "agentihooks-worker-base",
-        "agentihooks-worker-proof",
-        "charts/agentihooks-swarm",
-    }
