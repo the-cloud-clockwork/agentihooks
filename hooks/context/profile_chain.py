@@ -29,7 +29,7 @@ def state_path() -> Path:
     return AGENTIHOOKS_HOME / "state.json"
 
 
-def read_state() -> dict[str, Any]:
+def read_state() -> dict:
     try:
         path = state_path()
         if path.exists():
@@ -132,7 +132,7 @@ def active_profile(state: dict) -> str | None:
     return os.environ.get("AGENTIHOOKS_PROFILE") or global_record(state).get("profile") or None
 
 
-def linked_profiles(state: dict[str, Any]) -> dict[str, Path]:
+def linked_profiles(state: dict) -> dict[str, Path]:
     linked = {}
     for entry in state.get("linked_profiles", []) or []:
         if not isinstance(entry, dict) or not entry.get("name") or not entry.get("path"):

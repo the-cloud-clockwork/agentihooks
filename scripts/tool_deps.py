@@ -13,6 +13,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts import dependency_environment
@@ -59,7 +60,9 @@ def connector_packages() -> list[str]:
     A `uv tool install` drops every package it does not name, and the shared server loads connectors from there.
     """
     found: dict[str, None] = {}
-    for profile in profile_chain.linked_profiles(profile_chain.read_state()).values():
+    state = cast(Callable[[], dict[str, Any]], profile_chain.read_state)()
+    linked = cast(Callable[[dict[str, Any]], dict[str, Path]], profile_chain.linked_profiles)(state)
+    for profile in linked.values():
         checkout = next((folder for folder in profile.parents if (folder / "pyproject.toml").is_file()), None)
         if checkout and _offers_connector(checkout):
             found[str(checkout)] = None
