@@ -17,6 +17,7 @@
     "tests/profiles/test_brain_server_once.py::test_the_key_the_shared_server_is_asked_with_reaches_no_file",
     "tests/profiles/test_brain_server_once.py::test_a_render_with_an_older_client_asks_from_the_python_of_the_command",
     "tests/profiles/test_brain_server_once.py::test_a_command_that_gives_no_answer_leaves_the_direct_brain",
+    "tests/profiles/test_brain_server_once.py::test_a_question_without_an_answer_is_asked_once_more",
     "tests/profiles/test_brain_server_once.py::test_the_key_reaches_the_python_of_the_command_on_no_command_line",
     "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_sees_one_brain_server",
     "tests/swarm/test_brain_server_once_check.py::test_the_registered_check_fails_once_a_served_home_keeps_the_direct_brain",

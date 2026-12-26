@@ -364,6 +364,18 @@ def test_a_command_that_gives_no_answer_leaves_the_direct_brain(
 
 
 @pytest.mark.feature("brain-server-once-per-home")
+def test_a_question_without_an_answer_is_asked_once_more(
+    brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    serve("on")
+    asked = tmp_path / "asked"
+    answer = f'exec "{sys.executable}" "$@"'
+    _command_elsewhere(monkeypatch, tmp_path, f'[ -e "{asked}" ] || {{ touch "{asked}"; exit 1; }}\n{answer}')
+
+    _without_direct_brain("claude")
+
+
+@pytest.mark.feature("brain-server-once-per-home")
 def test_the_key_reaches_the_python_of_the_command_on_no_command_line(
     brain: dict[str, Path], serve: Serve, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
