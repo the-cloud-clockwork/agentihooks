@@ -235,6 +235,7 @@ def check(op: dict[str, Any]) -> None:
     check_generation(op)
     check_quote(op)
     check_lists(fields)
+    ports.swarm().delivery_scope.check_release_writer(by, fields)
     check_review_rounds(fields)
     check_stack(fields)
     check_confirmed_pull(fields)

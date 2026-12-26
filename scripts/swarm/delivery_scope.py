@@ -1,6 +1,8 @@
 from collections.abc import Callable
 from typing import Any, Concatenate, Protocol, TypeGuard
 
+from scripts.swarm import naming
+
 
 class ScopeContext(Protocol):
     at: int
@@ -40,6 +42,12 @@ def check_pending_comments(fields: dict[str, Any]) -> None:
         raise ValueError("pending_comments must map comment ids to an object with by and text")
     if not _pending_release(fields.get("pending_release", {})):
         raise ValueError("pending_release must hold id, address and text")
+
+
+def check_release_writer(by: str, fields: dict[str, Any]) -> None:
+    """Refuse the release message of a task, which the swarm sends in its own name, from any other lane."""
+    if "pending_release" in fields and by != "swarm" and not naming.master_lane(by):
+        raise ValueError(f"{by} cannot set pending_release: only the swarm, a master or a slave writes it")
 
 
 def check_pending_guards(expected: dict[str, Any]) -> None:
