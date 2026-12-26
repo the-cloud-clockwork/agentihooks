@@ -76,6 +76,7 @@ def _armed(scheduler: Scheduler, address: str) -> None:
 @pytest.mark.parametrize(
     ("address", "seat"), [(live_swarm.MASTER, "master"), (live_swarm.WORKER, "eng-1")], ids=["master", "worker"]
 )
+@pytest.mark.feature("session-cron-block")
 def test_the_address_of_a_live_quick_seat_names_its_room_and_survives_the_store(
     folder: Path, address: str, seat: str
 ) -> None:
@@ -85,12 +86,14 @@ def test_the_address_of_a_live_quick_seat_names_its_room_and_survives_the_store(
 
 
 @pytest.mark.parametrize("address", [f"eng-9@{live_swarm.QUICK_ID}", "master@quick-00000000"], ids=["seat", "swarm"])
+@pytest.mark.feature("session-cron-block")
 def test_a_quick_address_that_names_no_live_seat_is_refused(folder: Path, address: str) -> None:
     with pytest.raises(commands.CommandError) as refused:
         commands.target_slot("seat", address)
     assert str(refused.value) == f"{address} is no seat of a live quick swarm on this host"
 
 
+@pytest.mark.feature("session-cron-block")
 def test_a_seat_of_a_ledger_swarm_keeps_its_inbox(folder: Path) -> None:
     assert commands.target_slot("seat", "master@quick-fixes") == InboxSlot("master@quick-fixes")
 
@@ -100,6 +103,7 @@ def test_a_seat_of_a_ledger_swarm_keeps_its_inbox(folder: Path) -> None:
     [(live_swarm.MASTER, "master", live_swarm.MASTER_PANE), (live_swarm.WORKER, "eng-1", live_swarm.WORKER_PANE)],
     ids=["master", "worker"],
 )
+@pytest.mark.feature("session-cron-block")
 def test_a_due_seat_cron_posts_its_text_and_wakes_the_idle_pane_at_every_firing(
     scheduler: Scheduler, folder: Path, panes: Panes, address: str, seat: str, pane: str
 ) -> None:
@@ -112,6 +116,7 @@ def test_a_due_seat_cron_posts_its_text_and_wakes_the_idle_pane_at_every_firing(
     assert set(panes.sockets) == {SOCKET}
 
 
+@pytest.mark.feature("session-cron-block")
 def test_a_busy_seat_keeps_the_line_in_its_room_and_its_pane_is_not_typed_into(
     scheduler: Scheduler, folder: Path, panes: Panes
 ) -> None:
@@ -121,6 +126,7 @@ def test_a_busy_seat_keeps_the_line_in_its_room_and_its_pane_is_not_typed_into(
     assert (room.waiting(folder, "eng-1"), panes.prompts) == (1, [])
 
 
+@pytest.mark.feature("session-cron-block")
 def test_one_firing_delivered_twice_posts_one_line(folder: Path, panes: Panes) -> None:
     state = RedisStateStore(StoreDouble(), "scheduler")
     event = {"owner": OWNER, "payload": "check in", "fired_at": 120.5}
@@ -129,6 +135,7 @@ def test_one_firing_delivered_twice_posts_one_line(folder: Path, panes: Panes) -
     assert room.waiting(folder, "eng-1") == 1
 
 
+@pytest.mark.feature("session-cron-block")
 def test_a_firing_after_the_quick_swarm_stopped_writes_nothing(
     scheduler: Scheduler, folder: Path, panes: Panes
 ) -> None:
