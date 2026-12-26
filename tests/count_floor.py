@@ -835,14 +835,14 @@ def hold_approvals(base: Path, head: Path) -> int:
     return 1 if refused else 0
 
 
-def code_owners(root: Path, path: str) -> list[str]:
-    """Return the owners named by the last rule of the tree's CODEOWNERS that matches a repository path.
+def owner_rules(root: Path) -> list[tuple[re.Pattern[str], list[str]]]:
+    """Return the pattern and the owners of each rule of the tree's CODEOWNERS, in file order.
 
     Rules are read as anchored paths with a star inside one segment and a trailing slash for a folder; one rule
     outside that grammar leaves every path without a known owner.
     """
     rules = root / ".github" / "CODEOWNERS"
-    owners: list[str] = []
+    read: list[tuple[re.Pattern[str], list[str]]] = []
     for line in rules.read_text().splitlines() if rules.is_file() else []:
         pattern, *named = line.split() or ["#"]
         if pattern.startswith("#"):
@@ -856,9 +856,18 @@ def code_owners(root: Path, path: str) -> list[str]:
             print(f"CODEOWNERS rule {pattern} is outside the grammar the floor matches, so no code owner is known")
             return []
         body = re.escape(pattern.strip("/")).replace(r"\*", "[^/]*") + ("/.*" if folder else "")
-        if re.fullmatch(body, path):
-            owners = named
-    return owners
+        read.append((re.compile(body), named))
+    return read
+
+
+def owners_of(rules: list[tuple[re.Pattern[str], list[str]]], path: str) -> list[str]:
+    """Return the owners named by the last of the rules that matches a repository path."""
+    return next((named for pattern, named in reversed(rules) if pattern.fullmatch(path)), [])
+
+
+def code_owners(root: Path, path: str) -> list[str]:
+    """Return the owners the tree's CODEOWNERS names for one repository path."""
+    return owners_of(owner_rules(root), path)
 
 
 def approvers(reviews: Path, commit: str) -> set[str]:
