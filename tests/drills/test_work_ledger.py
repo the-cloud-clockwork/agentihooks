@@ -224,21 +224,21 @@ def test_snapshot_takes_the_latest_value_of_a_key_rewritten_past_its_history(liv
 
 
 @pytest.mark.feature("drill-work-ledger")
-def test_snapshot_fails_when_a_listed_key_is_lost_during_the_read(live: tuple[NatsBus, Any, str]) -> None:
+def test_snapshot_leaves_out_a_key_deleted_during_the_read(live: tuple[NatsBus, Any, str]) -> None:
     bus, client, url = live
     stream = stream_name("drill", "STATE_spoke-work")
-    for key in ("kept", "lost"):
+    for key in ("kept", "ended"):
         bus.for_swarm("drill").state("spoke-work").create(key, b'{"state":"ready"}')
     read = nats_batch.one_by_one
 
-    async def losing(js: Any, name: str, subjects: list[str]) -> Any:
+    async def ending(js: Any, name: str, subjects: list[str]) -> Any:
         if name == stream:
-            await js.purge_stream(stream, subject=subject("drill", "state", "spoke-work", "lost"))
+            await js.purge_stream(stream, subject=subject("drill", "state", "spoke-work", "ended"))
         return await read(js, name, subjects)
 
-    with patch.object(nats_batch, "one_by_one", new=losing):
-        with pytest.raises(RuntimeError, match="lost 1 listed keys during capture"):
-            capture(url, client)
+    with patch.object(nats_batch, "one_by_one", new=ending):
+        rows = capture(url, client)["work"]
+    assert [row["key"] for row in rows if row["kind"] == "spoke-work"] == ["kept"]
 
 
 @pytest.mark.feature("drill-work-ledger")

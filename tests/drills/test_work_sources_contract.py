@@ -217,11 +217,24 @@ def test_latest_allows_purged_pages_and_refuses_lost_keys() -> None:
     names = {"state.one": 1, "state._chunks.old": 1}
     with (
         patch.object(work_sources, "listed", new=AsyncMock(return_value=(names, 2))),
-        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[found, None], [None, None]])),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[found, None], [None, None], [None]])),
     ):
         assert asyncio.run(work_sources.latest(object(), "state-one")) == {"state.one": found}
         with pytest.raises(RuntimeError, match="^NATS stream lost 1 listed keys during capture: state-one$"):
             asyncio.run(work_sources.latest(object(), "state-one"))
+
+
+@pytest.mark.feature("drill-work-ledger")
+def test_latest_leaves_out_a_key_deleted_during_the_read_and_takes_one_written_again() -> None:
+    kept, written = nats_batch.Last(b"value", {}, 1), nats_batch.Last(b"again", {}, 5)
+    before = {"state.kept": 1, "state.ended": 1, "state.written": 1}
+    after = {"state.kept": 1, "state.written": 1}
+    with (
+        patch.object(work_sources, "listed", new=AsyncMock(side_effect=[(before, 3), (after, 5)])),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[kept, None, None], [written]])) as reader,
+    ):
+        assert asyncio.run(work_sources.latest(object(), "state-one")) == {"state.kept": kept, "state.written": written}
+    assert reader.await_args_list[1].args[2] == ["state.written"]
 
 
 @pytest.mark.feature("drill-work-ledger")
