@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::The dev coverage {artifact} from {args.commit} is unusable ({unusable})")
             return 1
     deselected = json.loads(args.reused.read_text())
-    tests = set(deselected["tests"]) - set(deselected.get("branch", []))
+    tests = set(deselected["tests"])
     moved = moved_lines(args.repo, args.commit, args.head)
     count = keep_each(sources, args.out, tests, moved)
     captures = keep_captures(args.captures, args.captures_out, tests)

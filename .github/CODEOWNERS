@@ -58,7 +58,6 @@
 /tests/*BASELINE* @nestorcolt
 /tests/swarm/tick_scenarios/ @nestorcolt
 /tests/*ALLOWLIST* @nestorcolt
-/tests/branch_record.py @nestorcolt
 /tests/count_floor.py @nestorcolt
 /tests/coverage_*.py @nestorcolt
 /tests/dep_inputs.py @nestorcolt

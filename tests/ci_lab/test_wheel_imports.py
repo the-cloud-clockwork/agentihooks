@@ -1,4 +1,4 @@
-"""Every CI lab module, the CI test and mutation planners and the branch coverage script use shipped packages alone."""
+"""Every CI lab module, the CI test and mutation planners and the reused coverage scripts use shipped packages alone."""
 
 import os
 import subprocess
@@ -11,7 +11,7 @@ from scripts import ci_lab_smoke
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
-BRANCH_COVERAGE = ["scripts.ci_branch_coverage", "scripts.coverage_check", "scripts.reused_coverage"]
+COVERAGE = ["scripts.coverage_check", "scripts.reused_coverage"]
 WITHOUT_TESTS = """
 import importlib
 import sys
@@ -92,8 +92,8 @@ def test_every_lab_module_imports_without_the_tests_package() -> None:
 
 
 @pytest.mark.feature("branch-coverage-wheel-imports")
-def test_the_branch_coverage_script_imports_without_the_tests_package() -> None:
-    result = _import_without_tests(BRANCH_COVERAGE)
+def test_the_reused_coverage_scripts_import_without_the_tests_package() -> None:
+    result = _import_without_tests(COVERAGE)
     assert result.returncode == 0, result.stderr
 
 

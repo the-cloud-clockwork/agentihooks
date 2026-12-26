@@ -9,7 +9,7 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
+        options: [tests, tests-docker, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
       base:
         description: Base revision for mutation, mutation gate or Semgrep scope, or the dev commit the lab plants are cut from
         required: true
@@ -602,17 +602,6 @@ jobs:
       pool: standard
       recipe: job
       command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  coverage-carry:
-    if: inputs.proof == 'coverage-carry'
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: batch
-      recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "tests/coverage_carry_replay.py", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": true, "browser": ${{ toJSON(inputs.browser) }}, "replay": true}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

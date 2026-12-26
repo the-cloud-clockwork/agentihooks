@@ -266,18 +266,7 @@
         "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
         "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
         "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
-        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection",
-        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
-      ]
-    },
-    {
-      "id": "small-reuse-import-coverage",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
-      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
-      "seam": "scripts.ci_branch_coverage.main",
-      "tests": [
-        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection"
       ]
     },
     {
@@ -14041,7 +14030,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-manifest-coverage-slow",
       "behaviour": "The coverage database check reads each database file fully before SQLite opens it, so a downloaded shard database that has left the page cache is read in one pass instead of page by page from a busy node disk.",
-      "seam": "scripts.coverage_check.problem, run by the dep-manifest and unit jobs of the Tests workflow, scripts.ci_branch_coverage and scripts.reused_coverage",
+      "seam": "scripts.coverage_check.problem, run by the dep-manifest and unit jobs of the Tests workflow and by scripts.reused_coverage",
       "tests": [
         "tests/test_reused_coverage.py::test_the_check_reads_each_database_through_before_sqlite_opens_it"
       ]
@@ -16626,10 +16615,10 @@
       "id": "branch-coverage-wheel-imports",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2659",
-      "behaviour": "The branch coverage script and the coverage check and reused coverage modules it runs import from the hooks, scripts and profiles packages the wheel ships, never from the tests package. The coverage check lives in scripts.coverage_check and the reused coverage filter in scripts.reused_coverage.",
-      "seam": "a fresh interpreter whose import system cannot find the tests package imports scripts.ci_branch_coverage, scripts.coverage_check and scripts.reused_coverage",
+      "behaviour": "The coverage check and reused coverage modules import from the hooks, scripts and profiles packages the wheel ships, never from the tests package. The coverage check lives in scripts.coverage_check and the reused coverage filter in scripts.reused_coverage.",
+      "seam": "a fresh interpreter whose import system cannot find the tests package imports scripts.coverage_check and scripts.reused_coverage",
       "tests": [
-        "tests/ci_lab/test_wheel_imports.py::test_the_branch_coverage_script_imports_without_the_tests_package"
+        "tests/ci_lab/test_wheel_imports.py::test_the_reused_coverage_scripts_import_without_the_tests_package"
       ]
     },
     {
@@ -19278,6 +19267,16 @@
     {
       "id": "feature-suite-pull-request-tier",
       "reason": "No pull request run starts the feature suite any more; the gate to main runs it on every release candidate as a job of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
+    },
+    {
+      "id": "small-reuse-import-coverage",
+      "reason": "Nothing carries the coverage of earlier pull request runs any more; small-reuse-compact-coverage holds the import time arcs of the reused dev results.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
+    },
+    {
+      "id": "selected-bundle-review-regressions",
+      "reason": "The planner and the coverage carry that read the bundles of earlier pull request runs left with those runs.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
     }
   ]

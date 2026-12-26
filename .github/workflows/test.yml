@@ -1155,10 +1155,6 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GRADER: ${{ github.event.merge_group.base_sha || github.event_name == 'pull_request' && 'origin/dev' || github.event.inputs.head || github.sha }}
           PYTHON_PATH: ${{ steps.python.outputs.python-path }}
-          PULL: ${{ github.event.pull_request.number }}
-          HEAD_REF: ${{ github.head_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          ENVIRONMENT: ${{ steps.day.outputs.key }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
           PYTHONUNBUFFERED: "1"
         run: |
@@ -1186,20 +1182,6 @@ jobs:
             fi
             "$PYTHON_PATH" -m scripts.ci_test_plan --repository "$GITHUB_REPOSITORY" --head "$GRADED" \
               --repo "$GITHUB_WORKSPACE" --before "$before" --out "$GITHUB_WORKSPACE/reused-tests.json"
-            if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
-              return 0
-            fi
-            if [[ ! -f "$RUNNER_TEMP/planner/scripts/ci_branch_plan.py" ]]; then
-              echo "The grader has no branch planner; no test is reused from an earlier run of this pull request."
-              return 0
-            fi
-            dev_plan=()
-            if grep -qx 'reused=[1-9][0-9]*' "$GITHUB_OUTPUT"; then
-              dev_plan=(--dev-plan "$GITHUB_WORKSPACE/reused-tests.json")
-            fi
-            "$PYTHON_PATH" -m scripts.ci_branch_plan --repository "$GITHUB_REPOSITORY" --pull "$PULL" --head-ref "$HEAD_REF" \
-              --head-repo "$HEAD_REPO" --run "$GITHUB_RUN_ID" --created "$before" --environment "$ENVIRONMENT" \
-              "${dev_plan[@]}" --root "$GITHUB_WORKSPACE" --out "$RUNNER_TEMP/reused-branch.json"
           }
           ( (set -e; plan); echo "$?" > "$RUNNER_TEMP/plan.status.tmp"; mv "$RUNNER_TEMP/plan.status.tmp" "$RUNNER_TEMP/plan.status" ) > "$RUNNER_TEMP/plan.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/plan.pid"
@@ -1261,14 +1243,13 @@ jobs:
 
       # The grader's manifest code picks what is skipped; the head supplies only the plan and its collection.
       - name: Deselect the reused tests
-        if: &deselect (steps.plan.outputs.reused != '' && steps.plan.outputs.reused != '0') || (steps.plan.outputs.branch != '' && steps.plan.outputs.branch != '0')
+        if: &deselect steps.plan.outputs.reused != '' && steps.plan.outputs.reused != '0'
         env:
           PYTHON_PATH: ${{ steps.python.outputs.python-path }}
-          DEV_PLAN: ${{ steps.plan.outputs.reused != '' && steps.plan.outputs.reused != '0' && format('{0}/reused-tests.json', github.workspace) || '' }}
-          BRANCH_PLAN: ${{ steps.plan.outputs.branch != '' && steps.plan.outputs.branch != '0' && format('{0}/reused-branch.json', runner.temp) || '' }}
+          DEV_PLAN: ${{ github.workspace }}/reused-tests.json
         run: |
           cd "$RUNNER_TEMP/planner"
-          "$PYTHON_PATH" -m scripts.dep_manifest deselect ${DEV_PLAN:+--plan "$DEV_PLAN"} ${BRANCH_PLAN:+--plan "$BRANCH_PLAN"} \
+          "$PYTHON_PATH" -m scripts.dep_manifest deselect --plan "$DEV_PLAN" \
             --collected "$RUNNER_TEMP/collected.json" --out "$RUNNER_TEMP/reused.json"
 
       - name: Upload the deselected tests
@@ -1327,7 +1308,6 @@ jobs:
       UV_CONSTRAINT: ${{ github.workspace }}/.github/test-constraints.txt
     outputs:
       reused: ${{ steps.plan.outputs.reused }}
-      branch: ${{ steps.plan.outputs.branch }}
       run: ${{ steps.plan.outputs.run }}
       commit: ${{ steps.plan.outputs.commit }}
       queue_312: ${{ steps.queue-size.outputs.queue_312 }}
@@ -1684,7 +1664,7 @@ jobs:
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
       - name: Download the tests this run reuses
-        if: ((needs.split.outputs.reused != '' && needs.split.outputs.reused != '0') || (needs.split.outputs.branch != '' && needs.split.outputs.branch != '0'))
+        if: needs.split.outputs.reused != '' && needs.split.outputs.reused != '0'
         uses: ./.github/actions/retry-download
         with:
           name: reused-${{ matrix.python-version }}
@@ -2147,30 +2127,9 @@ jobs:
             exit 1
           fi
 
-      - name: Download the pull request runs' test plan
-        id: branch-plan
-        if: needs.split.outputs.branch != '' && needs.split.outputs.branch != '0'
-        continue-on-error: true
-        uses: actions/download-artifact@v8.0.2
-        with: &shard-check-download-the-pull-request-runs-test-plan
-          name: reused-branch-${{ matrix.python-version }}
-          path: branch-plan
-
-      - name: Download the pull request runs' test plan, wait before attempt 2
-        if: steps.branch-plan.outcome == 'failure'
-        shell: bash
-        run: |
-          echo "::warning::Download the pull request runs' test plan failed, as an artifact service outage does; retrying it once in 30 seconds."
-          sleep 30
-
-      - name: Download the pull request runs' test plan, attempt 2
-        if: steps.branch-plan.outcome == 'failure'
-        uses: actions/download-artifact@v8.0.2
-        with: *shard-check-download-the-pull-request-runs-test-plan
-
       - name: Check every collected test ran in exactly one shard
         env:
-          REUSED: ${{ format('{0}{1}', hashFiles('reused-plan/reused-tests.json') != '' && '--reused reused-plan/reused-tests.json' || '', hashFiles('branch-plan/reused-branch.json') != '' && ' --reused branch-plan/reused-branch.json' || '') }}
+          REUSED: ${{ hashFiles('reused-plan/reused-tests.json') != '' && '--reused reused-plan/reused-tests.json' || '' }}
         run: python3 -m tests.shard_check shard-reports/durations-*/durations.json --collected collected-data/collected.json $REUSED
 
       - name: Summarize reused, ran and flaky tests
@@ -2179,10 +2138,9 @@ jobs:
         env:
           PYTHON_VERSION: ${{ matrix.python-version }}
           PLAN: reused-plan/reused-tests.json
-          BRANCH_PLAN: ${{ hashFiles('branch-plan/reused-branch.json') != '' && '--branch-plan branch-plan/reused-branch.json' || '' }}
         run: |
           python3 -m tests.shard_summary --version "$PYTHON_VERSION" --durations shard-reports/durations-*/durations.json \
-            --collected collected-data/collected.json --plan "$PLAN" --flakes shard-reports/flakes-*/flakes.jsonl $BRANCH_PLAN | tee -a "$GITHUB_STEP_SUMMARY"
+            --collected collected-data/collected.json --plan "$PLAN" --flakes shard-reports/flakes-*/flakes.jsonl | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check every shard's test time fits the Run tests deadline
         if: github.event_name != 'merge_group'

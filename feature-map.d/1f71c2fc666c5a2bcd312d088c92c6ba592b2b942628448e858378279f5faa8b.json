@@ -1,0 +1,12 @@
+{
+  "id": "test-run-reuses-dev-results-alone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3220",
+  "behaviour": "The main test run plans, deselects, grades and summarizes only tests whose passed result comes from a run of dev. It reads no plan and no result of an earlier pull request run.",
+  "seam": "the plan and deselect steps of collect, the outputs of split and the check and summary steps of shard-check in test.yml",
+  "tests": [
+    "tests/test_ci_branch_reuse_workflow.py::test_the_plan_reuses_the_results_of_dev_alone",
+    "tests/test_ci_branch_reuse_workflow.py::test_the_deselect_leaves_out_the_tests_of_the_dev_plan",
+    "tests/test_ci_branch_reuse_workflow.py::test_shard_check_grades_and_summarizes_the_dev_plan_alone"
+  ]
+}

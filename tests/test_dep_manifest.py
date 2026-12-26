@@ -2282,26 +2282,19 @@ def test_the_share_command_passes_its_defaults_and_typed_options(
     assert capsys.readouterr().out == 2 * (json.dumps({"rows": []}, indent=2) + "\n")
 
 
-def test_the_deselect_command_reads_every_plan_and_the_collection(
+def test_the_deselect_command_reads_the_plan_and_the_collection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     collected = ["tests/a.py::one", "tests/a.py::two", "tests/b.py::one"]
     (tmp_path / "collected.json").write_text(json.dumps(collected))
     (tmp_path / "dev.json").write_text(json.dumps({"tests": ["tests/a.py::one", "tests/a.py::two"]}))
-    (tmp_path / "branch.json").write_text(json.dumps({"runs": [], "tests": ["tests/b.py::one"]}))
     out = tmp_path / "out.json"
-    plans = ["--plan", str(tmp_path / "dev.json"), "--plan", str(tmp_path / "branch.json")]
+    plan = ["--plan", str(tmp_path / "dev.json")]
     assert (
-        dep_manifest.main(["deselect", *plans, "--collected", str(tmp_path / "collected.json"), "--out", str(out)]) == 0
+        dep_manifest.main(["deselect", *plan, "--collected", str(tmp_path / "collected.json"), "--out", str(out)]) == 0
     )
-    assert json.loads(out.read_text()) == {
-        "tests": collected,
-        "files": ["tests/a.py", "tests/b.py"],
-        "branch": ["tests/b.py::one"],
-    }
-    assert capsys.readouterr().out == (
-        "Reusing 3 collected tests; 2 test files are not collected\n1 of them passed on earlier runs of this pull request\n"
-    )
+    assert json.loads(out.read_text()) == {"tests": collected[:2], "files": ["tests/a.py"]}
+    assert capsys.readouterr().out == "Reusing 2 collected tests; 1 test files are not collected\n"
 
 
 def test_a_function_inside_a_block_and_the_line_after_it_map_as_written() -> None:

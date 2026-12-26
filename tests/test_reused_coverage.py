@@ -258,15 +258,6 @@ def test_coverage_attachment_faults_fail_the_readonly_protection(
         test_the_carried_source_rejects_writes_after_attachment(tmp_path, monkeypatch)
 
 
-@pytest.mark.feature("small-reuse-compact-coverage")
-@pytest.mark.parametrize("equal,before,after", [(False, 2.0, 1.0), (True, 1.0, 2.0), (True, 1.0, 1.0)])
-def test_coverage_carry_acceptance_rejects_loss_or_no_improvement(equal: bool, before: float, after: float) -> None:
-    from tests.coverage_carry_replay import _accepted
-
-    with pytest.raises(AssertionError):
-        _accepted({"equal": equal, "before_seconds": before, "after_seconds": after})
-
-
 def _steps(job: str) -> dict[str, dict]:
     return {step.get("name"): step for step in yaml.safe_load(WORKFLOW.read_text())["jobs"][job]["steps"]}
 
@@ -349,26 +340,6 @@ def test_the_command_remaps_files_changed_since_the_dev_commit(tmp_path):
     args += ["--captures", str(tmp_path / "none"), "--captures-out", str(tmp_path / "js")]
     assert reused_coverage.main([*args, "--out", str(out)]) == 0
     assert _arcs(out) == {"hooks/a.py": {(-4, 5), (5, -4)}}
-
-
-def test_the_dev_carry_leaves_out_tests_reused_from_pull_request_runs(tmp_path, monkeypatch):
-    source = tmp_path / "dev.coverage"
-    _record(
-        source,
-        {
-            "tests/test_a.py::dev|run": {"hooks/a.py": [(-1, 2), (2, -1)]},
-            "tests/test_a.py::branch@grp|run": {"hooks/a.py": [(-5, 6), (6, -5)]},
-        },
-    )
-    reused = tmp_path / "reused.json"
-    tests = ["tests/test_a.py::branch", "tests/test_a.py::dev"]
-    reused.write_text(json.dumps({"tests": tests, "files": [], "branch": ["tests/test_a.py::branch"]}))
-    monkeypatch.setattr(reused_coverage, "moved_lines", lambda repo, commit, head: {})
-    out = tmp_path / "out" / ".coverage"
-    args = ["--coverage", str(source), "--commit", "a" * 40, "--reused", str(reused)]
-    args += ["--captures", str(tmp_path / "none"), "--captures-out", str(tmp_path / "js")]
-    assert reused_coverage.main([*args, "--out", str(out)]) == 0
-    assert _arcs(out) == {"hooks/a.py": {(-1, 2), (2, -1)}}
 
 
 def _truncate(path: Path) -> None:
