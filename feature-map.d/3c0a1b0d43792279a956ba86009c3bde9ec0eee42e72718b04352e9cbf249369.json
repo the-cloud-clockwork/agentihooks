@@ -7,6 +7,9 @@
   "tests": [
     "tests/test_init_agent.py::test_stored_login_start_keeps_its_normal_launch_deadline",
     "tests/test_init_agent.py::test_launch_deadline_preserves_route_timeout_and_shared_end",
-    "tests/swarm/test_runtime.py::test_stored_login_launch_keeps_five_minutes_and_its_route_timeout"
+    "tests/swarm/test_runtime.py::test_stored_login_launch_keeps_five_minutes_and_its_route_timeout",
+    "tests/swarm/test_master_start_five_minutes_check.py::test_installed_launch_deadline_check_is_registered_and_passes",
+    "tests/swarm/test_master_start_five_minutes_check.py::test_installed_launch_deadline_check_rejects_an_extended_deadline",
+    "tests/swarm/test_master_start_five_minutes_check.py::test_installed_launch_deadline_check_rejects_a_changed_route_timeout"
   ]
 }
