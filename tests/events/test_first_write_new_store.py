@@ -69,7 +69,7 @@ def _written(url: str, replicas: int, kind: str, name: str) -> tuple[str, int]:
 
 
 @pytest.mark.timeout(180)
-@pytest.mark.parametrize(("size", "replicas", "rounds"), [(2, 1, 1), (3, 3, 3)], ids=["one-copy", "three-copies"])
+@pytest.mark.parametrize(("size", "replicas", "rounds"), [(2, 1, 3), (3, 3, 3)], ids=["one-copy", "three-copies"])
 @pytest.mark.parametrize("kind", list(KINDS))
 @pytest.mark.feature("new-store-takes-its-first-write")
 def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_late_of_it(

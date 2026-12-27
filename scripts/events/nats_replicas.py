@@ -34,7 +34,7 @@ async def raised(js: JetStreamContext, info: StreamInfo, replicas: int) -> Strea
 
 async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
     """Return the stream a create answered with, a new one of a cluster only once the connected server passes a write
-    on to its leader, HEARD_S at most.
+    on to its leader, or once HEARD_S and the ask then under way are over.
 
     The answer to a create can overtake the interest in the subjects, which arrives in their order, and a write in that
     gap is refused. The write asked with names another stream, so the leader refuses it and stores nothing. A login that
