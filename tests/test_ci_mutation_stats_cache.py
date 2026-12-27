@@ -527,6 +527,80 @@ def test_a_feature_map_edit_reuses_only_an_audited_nonreader(tmp_path: Path, aud
     assert calls[-1] == nodes
 
 
+LISTED = "scripts/checks/"
+LISTER, ASKER = "tests/test_lists.py", "tests/test_asks.py"
+
+
+def _collected_after(tmp_path: Path, reads: dict[str, list[str] | None], edits: list[str]) -> list[list[str]]:
+    """Store the statistics of two test files that reach the same listing call and were seen to read what reads names,
+    then write each file of edits and return the test files collected again after it."""
+    from scripts.ci_mutation.stats_cache import collect_cached_stats
+
+    root = tmp_path / "repo"
+    listing = "from pkgutil import iter_modules\n\nfrom scripts import checks\n\nNAMES = lambda: iter_modules(checks.__path__)\n"
+    _repository(
+        root,
+        {
+            f"{LISTED}__init__.py": "",
+            f"{LISTED}one.py": "value = 1\n",
+            "scripts/register.py": listing,
+            LISTER: "from scripts import register\n",
+            ASKER: "from scripts import register\n",
+        },
+    )
+    calls: list[list[str]] = []
+
+    def collect(chosen: list[str]) -> list[dict[str, Any]]:
+        calls.append(chosen)
+        nodes = {f"{path}::test_it": path for path in chosen}
+        return [
+            {
+                "status": 0,
+                "tests": {"scripts.checks.one.x_value": list(nodes)},
+                "durations": dict.fromkeys(nodes, 1),
+                "cpu": 1,
+                "dependencies": {
+                    node: [path, "scripts/register.py", f"{LISTED}one.py"] for node, path in nodes.items()
+                },
+                "reads": {node: reads[path] for node, path in nodes.items()},
+            }
+        ]
+
+    again: list[list[str]] = []
+    for edit in [None, *edits]:
+        if edit:
+            (root / edit).parent.mkdir(parents=True, exist_ok=True)
+            (root / edit).write_text("value = 2\n")
+            subprocess.run(["git", "add", "--", edit], cwd=root, check=True)
+        calls.clear()
+        collect_cached_stats(root, tmp_path / "cache", {}, [LISTER, ASKER], [], collect)
+        again.append([path for chosen in calls for path in chosen])
+    assert again[0] == [LISTER, ASKER]
+    return again[1:]
+
+
+@pytest.mark.feature("mutation-stats-listed-folders")
+def test_a_new_file_collects_again_only_the_test_files_that_listed_its_folder(tmp_path: Path) -> None:
+    edits = [f"{LISTED}two.py", f"{LISTED}deeper/three.py", "scripts/elsewhere.py"]
+    assert _collected_after(tmp_path, {LISTER: [LISTED], ASKER: []}, edits) == [[LISTER], [LISTER], []]
+
+
+@pytest.mark.feature("mutation-stats-listed-folders")
+def test_a_changed_file_collects_again_every_test_file_that_ran_it(tmp_path: Path) -> None:
+    reads: dict[str, list[str] | None] = {LISTER: [LISTED], ASKER: []}
+    assert _collected_after(tmp_path, reads, [f"{LISTED}one.py"]) == [[LISTER, ASKER]]
+
+
+@pytest.mark.feature("mutation-stats-listed-folders")
+def test_a_new_file_at_the_top_collects_again_a_test_file_that_listed_the_root(tmp_path: Path) -> None:
+    assert _collected_after(tmp_path, {LISTER: ["./"], ASKER: []}, ["top.py", "scripts/two.py"]) == [[LISTER], []]
+
+
+@pytest.mark.feature("mutation-stats-listed-folders")
+def test_a_test_file_without_whole_evidence_counts_every_folder_its_code_may_list(tmp_path: Path) -> None:
+    assert _collected_after(tmp_path, {LISTER: None, ASKER: []}, [f"{LISTED}two.py"]) == [[LISTER]]
+
+
 @pytest.mark.feature("mutation-stats-resource-reads")
 def test_audited_resource_evidence_unions_reports_and_keeps_unknown_escapes_conservative(tmp_path: Path) -> None:
     import json
