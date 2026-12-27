@@ -17,8 +17,10 @@ from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.inbox.records import (
+    ANSWERS,
     NAMED,
     ROOM,
+    TOGETHER,
     WRITTEN,
     Record,
     Records,
@@ -317,7 +319,7 @@ def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
 
 @pytest.mark.feature("swarm-record-store")
 def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
-    """The server ends an answer early, once it holds the bytes asked for, and only says how many are left."""
+    """The server ends an answer early, once it holds the 8 MiB asked for, and only says how many are left."""
     names = [key_of("large", str(number)) for number in range(15)]
     records.load({name: Write(name.encode().ljust(700_000, b".")) for name in names})
     found, one = records.at_once([*names, "missing"])
@@ -463,7 +465,7 @@ def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
 
 
 @pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize(("read", "at_once"), [("many", ROOM), ("at_once", ROOM)], ids=["pages", "one moment"])
+@pytest.mark.parametrize(("read", "at_once"), [("many", ROOM), ("at_once", ANSWERS)], ids=["pages", "wide answers"])
 def test_two_large_reads_share_the_answers_that_run_at_once(
     records: Records, monkeypatch: pytest.MonkeyPatch, read: str, at_once: int
 ) -> None:
@@ -493,10 +495,10 @@ def test_a_read_that_comes_during_a_long_one_is_sent_after_few_of_its_pages(
 ) -> None:
     names = [key_of("row", str(number)) for number in range(3000)]
     records.load(dict.fromkeys(names, Write(b"x")))
-    answer, sent, begun = records._answer, list[str](), asyncio.Event()
+    answer, sent, begun = records._answer, list[int](), asyncio.Event()
 
     async def noted(subjects: list[str]) -> Any:
-        sent.append(subjects[0])
+        sent.append(len(subjects))
         begun.set()
         return await answer(subjects)
 
@@ -507,13 +509,13 @@ def test_a_read_that_comes_during_a_long_one_is_sent_after_few_of_its_pages(
         sweep = asyncio.ensure_future(records._last_all(names))
         await begun.wait()
         before = len(sent)
-        found, _ = await records._last_all(claim)
+        found, _ = await records._last_all(claim, TOGETHER)
         return before, found, (await sweep)[0]
 
     before, claimed, swept = records._run(a_claim_during_a_sweep())
     assert [last.data for last in claimed] == [b"x"] * len(claim)
     assert [last.data for last in swept] == [b"x"] * len(names)
-    at = sent.index(sent[0], before)
+    at = sent.index(len(claim) + 1)
     assert at - before <= ROOM < len(sent) - at
 
 
