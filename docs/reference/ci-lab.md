@@ -3182,7 +3182,7 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   every such grade whose head neither names, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
-  repository one line counting the heads listed, the branches alone when they held every head, the pull request grades looked at, the grades
+  repository one line counting the heads listed, which are the branch heads alone when GitHub was not asked, the pull request grades looked at, the grades
   retired and the pending units dropped. Each part lists its repositories again, so a head wanted again
   before its part keeps its grade. When GitHub refuses a page, a listing is longer than 50 pages,
   a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a

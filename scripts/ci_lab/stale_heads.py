@@ -3,7 +3,8 @@
 `OpenHeads` is the scheduler's listing port: the head of every branch, from one git listing, and only when a head looked
 at is none of them, the head of every open pull request and of every plant branch of the repository, read from GitHub
 through the lab App from paged listings until two readings in a row agree, never one head at a time. `repositories`
-names the repositories a part of the sweep of old grades lists, `looked_at` the heads it looks for there, `stale` the grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
+names the repositories a part of the sweep of old grades lists, `looked_at` the heads it looks for there, `stale`
+the grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
 head into those a closed pull request's base ends and those that stay. `branchless` names the promotion work a push
 that named no branch asks for, which intake refuses and the sweep retires, and `unbranched` the line that
 counts it.
@@ -87,11 +88,10 @@ class OpenHeads:
         self.branches = branches
 
     def __call__(self, repo: str, looked: frozenset[str]) -> frozenset[str]:
-        """Return heads the repository still wants graded, every one of the heads looked at that it wants among them.
-        The branches alone answer when they hold them all. For a head they do not hold, the listings are read until two
-        readings in a row name the same heads, since a pull request closed between two pages moves a later one out of a
-        single reading. The branches are then read once more, since a head may have become one meanwhile, and only once,
-        since git answers every branch at one time and thousands of them never stand still for another reading.
+        """Return the branch heads alone when they hold every head looked at, else all heads the repository still wants
+        graded. For those the listings are read until two readings in a row name the same heads, since a pull request
+        closed between two pages moves a later one out of a single reading, and then the branches again, since a head
+        may have become a branch meanwhile. One reading of the branches is enough: git answers them all at one time.
         Whatever keeps a listing from being read or understood is raised as an OSError."""
         slug = urlsplit(repo).path.removeprefix("/")
         try:
