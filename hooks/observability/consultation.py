@@ -1,3 +1,4 @@
+import hashlib
 import json
 import logging
 import math
@@ -9,13 +10,14 @@ from collections.abc import Callable
 from dataclasses import replace
 from functools import wraps
 from pathlib import Path
-from typing import ParamSpec
+from typing import Any, ParamSpec
 from uuid import uuid4
 
+from hooks import config
 from hooks.connectors import brain
 from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
-from scripts.swarm_v2.keyspace import Namespace, key
+from scripts.swarm_v2.keyspace import Namespace, key, stamp
 
 SCHEMA = "CREATE TABLE IF NOT EXISTS consultation_event (scope TEXT, id TEXT, data TEXT, PRIMARY KEY(scope, id))"
 COMMON = {"kind", "session", "task", "context"}
@@ -31,6 +33,9 @@ CHOICES = {
 }
 OPAQUE = {"session", "task", "context", "lesson", "incident"}
 SEARCH_TOOLS = {"kb_search", "kb_brief", "brain_search_arcs"}
+NO_MEMORY = "No project memory yet."
+UNREACHABLE = "Stale project memory: the brain is unreachable"
+RECEIPT_TTL = 14400
 LOG = logging.getLogger(__name__)
 P = ParamSpec("P")
 
@@ -201,21 +206,60 @@ def emit(session: str, operation: str, event: dict) -> None:
     Metrics(Path(AGENTIHOOKS_HOME) / "brain/consultation.sqlite3", namespace).record(grant, operation, event)
 
 
-def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> None:
-    from hooks.context import task_context
+def _consultation_path(session: str) -> Path:
+    return project_cache._state_dir() / f"{key(project_cache.namespace(), 'consultation', session)}.json"
 
+
+def consulted(session: str) -> dict[str, Any]:
+    """The receipt of the brain text this session's task was last told, empty without one."""
+    return project_cache._scoped(_consultation_path(session), project_cache.namespace(), "consultation")
+
+
+def binding(swarm: str | None, task: str | None) -> dict[str, Any]:
+    if not (swarm and task):
+        return {}
+    from scripts.gates.brain import bind, task_row
+    from scripts.swarm_ledger.repository.folder import ledger_folder
+
+    row = task_row(ledger_folder(os.environ), swarm, task)
+    return bind(task, row, project_cache.namespace().brain) if row else {}
+
+
+def classify(pack: str) -> str:
+    from scripts.gates.brain import DELIVERED, EMPTY, FAILED
+
+    lines = pack.splitlines()
+    if any(line.startswith(UNREACHABLE) for line in lines):
+        return FAILED
+    return EMPTY if NO_MEMORY in lines else DELIVERED
+
+
+def _consult(session: str, bound: dict[str, Any], pack: str) -> None:
+    now = time.time()
+    told = {
+        "result": classify(pack),
+        "digest": hashlib.sha256(pack.encode()).hexdigest(),
+        "at": now,
+        "expires": now + float(os.environ.get("AGENTIHOOKS_BRAIN_RECEIPT_TTL") or RECEIPT_TTL),
+    }
+    project_cache._write(
+        _consultation_path(session), stamp(project_cache.namespace(), "consultation", {**bound, **told})
+    )
+
+
+def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> None:
     task = os.environ.get("AGENTIHOOKS_SWARM_TASK")
     swarm = os.environ.get("AGENTIHOOKS_SWARM")
     if not (swarm and task):
         return
-    receipt = task_context.consultation(session)
+    receipt = consulted(session)
     if outcome == "missing":
         from scripts.gates.brain import check
 
-        bound = task_context.binding(swarm, task)
+        bound = binding(swarm, task)
         if not bound or (receipt and not check(receipt, bound, time.time())):
             return
-    unsaid = receipt["result"] if outcome == "deduplicated" and not pack else "missing"
+    unsaid = receipt["result"] if outcome == "deduplicated" else "missing"
     _delivered_event(
         session,
         task,
@@ -223,14 +267,21 @@ def _delivery(session: str, pack: str | None, outcome: str, purpose: str) -> Non
         purpose,
         pack_bytes=len((pack or "").encode()),
         outcome=outcome,
-        retrieval=task_context.classify(pack) if pack else unsaid,
+        retrieval=classify(pack) if pack else unsaid,
     )
 
 
 def _connector(session: str, pack: str | None, purpose: str) -> None:
-    from hooks.context import task_context
-
-    task_context.connector_told(session, pack, purpose)
+    """Record what the brain connector told the session: None when it failed, empty when it had nothing new."""
+    if pack:
+        bound = binding(os.environ.get("AGENTIHOOKS_SWARM"), os.environ.get("AGENTIHOOKS_SWARM_TASK"))
+        if bound:
+            _consult(session, bound, pack)
+        _delivery(session, pack, "delivered", purpose)
+    elif pack is not None and purpose == "refresh" and consulted(session):
+        _delivery(session, pack, "deduplicated", purpose)
+    elif config.BRAIN_ENABLED:
+        _delivery(session, None, "missing", purpose)
 
 
 def _delivered_event(
@@ -263,8 +314,6 @@ def _search(payload: dict) -> None:
     server, _, name = brain.direct_name(str(payload.get("tool_name"))).rpartition("__")
     if not server.startswith("mcp__") or name not in SEARCH_TOOLS:
         return
-    from hooks.context import task_context
-
     task = os.environ.get("AGENTIHOOKS_SWARM_TASK")
     if not (os.environ.get("AGENTIHOOKS_SWARM") and task):
         return
@@ -274,7 +323,7 @@ def _search(payload: dict) -> None:
     _delivered_event(
         session,
         task,
-        task_context.consultation(session),
+        consulted(session),
         "search",
         pack_bytes=len(text.encode()),
         outcome="delivered",
@@ -282,6 +331,5 @@ def _search(payload: dict) -> None:
     )
 
 
-delivery = _best_effort(_delivery)
 connector = _best_effort(_connector)
 search = _best_effort(_search)
