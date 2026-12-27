@@ -1,10 +1,11 @@
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts.swarm import automated_gc, launch_check
+from scripts.swarm.runtime import Runtime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
 
@@ -27,7 +28,7 @@ def checked(store: RedisStore, task: str, state: str = "working", held: bool = F
 
 
 def cleanup(store: RedisStore, at: int = AT + 1) -> list[str]:
-    return automated_gc.run("sw", store, SimpleNamespace(), SimpleNamespace(), at)
+    return automated_gc.run("sw", store, SimpleNamespace(), cast(Runtime, SimpleNamespace()), at)
 
 
 @pytest.mark.feature("swarm-launch-check")
