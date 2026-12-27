@@ -131,6 +131,7 @@ def test_ordinary_init_still_recalls_linked_profiles(
     state = json.loads(installed_home.read_text())
     assert {record["profile"] for record in state["targets"]["global"].values()} == {expected}
 
+
 @pytest.mark.feature("hive-worker-exact-profile")
 @pytest.mark.parametrize("linked_name", ["brain", "XXXX"])
 def test_available_link_without_a_previous_chain_is_not_installed(
