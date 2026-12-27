@@ -270,7 +270,7 @@ def _relay(listen: str, late: str) -> Iterator[str]:
 
 
 @contextmanager
-def cluster(root: Path, size: int = 3, late: str = "") -> Iterator[Servers]:
+def cluster(root: Path, size: int = 3, late: str = "", *, authorization: dict | None = None) -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
@@ -299,6 +299,7 @@ def cluster(root: Path, size: int = 3, late: str = "") -> Iterator[Servers]:
                             "cluster": {"name": CLUSTER, "listen": listen, "routes": routes}
                             | ({"advertise": door} if late else {}),
                         }
+                        | ({"authorization": authorization} if authorization else {})
                     )
                 )
                 with (root / f"server-{index}.log").open("w") as out:

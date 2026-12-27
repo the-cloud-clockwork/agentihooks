@@ -2,6 +2,7 @@
 against real nats servers and faked answers."""
 
 import asyncio
+import secrets
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -255,3 +256,104 @@ def test_a_store_nobody_listens_for_is_still_opened_after_a_while(monkeypatch: p
     js, made = _created(True, True, NoStreamResponseError())
     assert asyncio.run(nats_replicas.create(js, 1, "S", StreamConfig(subjects=["s.>"]))) is made
     assert js.publish.await_count > 1
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(tmp_path: Path) -> None:
+    failures: list[str] = []
+    attempts = 2001
+
+    def written(bus: nats.NatsBus, name: str, key: str) -> int:
+        return bus.state(name).create(key, b"x")
+
+    with (
+        nats_server.cluster(tmp_path / "cluster") as servers,
+        _opened_bus(servers[0], replicas=3) as one,
+        _opened_bus(servers[1], replicas=3) as other,
+        ThreadPoolExecutor(2) as both,
+    ):
+        for number in range(attempts):
+            name = f"opened{number}"
+            writes = [both.submit(written, bus, name, key) for bus, key in ((one, "one"), (other, "other"))]
+            revisions: list[int] = []
+            for write in writes:
+                try:
+                    revisions.append(write.result())
+                except Exception as error:
+                    failures.append(f"{number}: {type(error).__name__}: {error}")
+            if revisions and len(revisions) == 2 and sorted(revisions) != [1, 2]:
+                failures.append(f"{number}: revisions {revisions}")
+            one._loop.run(one._js.delete_stream(f"KV_{name}"))
+    print(f"concurrent opening: {attempts} fresh stores, {len(failures)} failures")
+    assert not failures, f"{len(failures)} failures in {attempts} trials: {failures[:10]}"
+
+
+@pytest.mark.timeout(600)
+@pytest.mark.parametrize(("attempts", "late"), [(2001, ""), (6, "$KV.")], ids=["two-thousand", "late-interest"])
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_restricted_login_writes_first_to_new_records_stores(tmp_path: Path, attempts: int, late: str) -> None:
+    username, password = secrets.token_urlsafe(18), secrets.token_urlsafe(24)
+    maker, maker_password = secrets.token_urlsafe(18), secrets.token_urlsafe(24)
+    authorization = {
+        "users": [
+            {"user": maker, "password": maker_password},
+            {
+                "user": username,
+                "password": password,
+                "permissions": {"publish": {"allow": [">"], "deny": ["$JS.API.STREAM.CREATE.>"]}},
+            },
+        ]
+    }
+    failures: list[str] = []
+    with nats_server.cluster(tmp_path / "cluster", late=late, authorization=authorization) as servers:
+        urls = [url.replace("://", f"://{username}:{password}@") for url in servers]
+        creator = servers[0].replace("://", f"://{maker}:{maker_password}@")
+        with _opened_bus(creator) as one, _opened_bus(urls[1], provision=False) as other:
+            for number in range(attempts):
+                name = f"records{number}"
+                config = StreamConfig(
+                    name=f"KV_{name}",
+                    subjects=[f"$KV.{name}.>"],
+                    max_msgs_per_subject=1,
+                    discard=nats.api.DiscardPolicy.NEW,
+                    deny_delete=True,
+                    allow_atomic=True,
+                    allow_direct=True,
+                    allow_msg_ttl=True,
+                )
+                one._loop.run(one._js.add_stream(config, num_replicas=3))
+                records = Records(other, name)
+                try:
+                    records.run(lambda step: step.put("first", b"x"))
+                    assert records.get("first").value == b"x"
+                except Exception as error:
+                    failures.append(f"{number}: {type(error).__name__}: {error}")
+                one._loop.run(one._js.delete_stream(f"KV_{name}"))
+    print(f"restricted records first write: {attempts} fresh stores, {len(failures)} failures")
+    assert not failures, f"{len(failures)} failures in {attempts} trials: {failures[:10]}"
+
+
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_opening_retries_metadata_until_the_new_store_has_a_leader(monkeypatch: pytest.MonkeyPatch) -> None:
+    js, made = _created(True, False, REFUSED, age_s=0)
+    kv = SimpleNamespace()
+    js.stream_info = AsyncMock(side_effect=[NoAnswer(), made])
+    js.key_value = AsyncMock(side_effect=[NoAnswer(), kv])
+    monkeypatch.setattr(nats_replicas, "ASKED_S", 0.02)
+    assert asyncio.run(nats._bound(js, "proof")) is kv
+    assert js.key_value.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "error", [NotFoundError(), APIError(code=403, description="refused")], ids=["missing", "refused"]
+)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
+    js = SimpleNamespace(key_value=AsyncMock(side_effect=error), stream_info=AsyncMock(side_effect=error))
+    sleep = AsyncMock()
+    monkeypatch.setattr(nats_replicas.asyncio, "sleep", sleep)
+    with pytest.raises(type(error)):
+        asyncio.run(nats._bound(js, "proof"))
+    assert js.key_value.await_count == 1
+    assert not sleep.await_count
