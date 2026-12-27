@@ -245,7 +245,10 @@ def test_a_swarm_started_later_is_bound_and_read_by_the_next_round() -> None:
 
 @pytest.mark.feature("hub-reader-binds-swarms-at-once")
 def test_the_calls_that_bind_a_swarm_share_one_limit() -> None:
-    left: list[float] = []
-    reader = _reader([Swarm("s", lambda: left.append(CALLS_UNTIL.get() - time.monotonic()))])
+    until: list[float] = []
+    began = time.monotonic()
+    reader = _reader([Swarm(name, lambda: until.append(CALLS_UNTIL.get())) for name in ("a", "b", "c")])
     reader.fetch(10, 1_000)
-    assert len(left) == 1 and 0 < left[0] <= scope.BIND_S
+    assert len(until) == 3 and len(set(until)) == 1
+    assert began + scope.BIND_S <= until[0] <= time.monotonic() + scope.BIND_S
+    assert CALLS_UNTIL.get() == float("inf")
