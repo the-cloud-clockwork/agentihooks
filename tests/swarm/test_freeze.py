@@ -390,7 +390,7 @@ def test_marks_do_not_compare_each_node_with_each_focus() -> None:
             held_nodes = freeze.marks(found, graph, "", False)["held"]
         finally:
             sys.setprofile(None)
-        assert len(held_nodes) == len(phases) + 2
+        assert set(held_nodes) == {"plans/b", "phases/p2", "slices/a.first", *(f"phases/{row['id']}" for row in phases)}
         return counted[0]
 
     assert calls(40) - calls(20) < len(phases)
