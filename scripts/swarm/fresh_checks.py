@@ -1611,7 +1611,7 @@ def live_agents_sampled() -> bool:
     """Whether a metrics pass writes the registry's agents per lane, harness and account, and one zero for none."""
     from scripts.swarm import metrics_swarm
     from scripts.swarm.host_budget import HostSample
-    from scripts.swarm.store import AgentRecord
+    from scripts.swarm.store import AgentRecord, SwarmConfig
 
     def written(*agents: AgentRecord) -> list[tuple[str, str, str, int]]:
         measured, store, box = cast(Any, metrics_swarm), cast(Any, MagicMock()), cast(Any, MagicMock())
@@ -1620,7 +1620,7 @@ def live_agents_sampled() -> bool:
         store.redis.get.return_value = ""
         store.launches.return_value = []
         store.agents.return_value = [*agents]
-        store.config.return_value.lanes = {}
+        store.config.return_value = SwarmConfig("probe", "", 0, 0)
         with (
             patch.object(metrics_swarm.host_budget, "read_host", return_value=HostSample(1.0, 1, 1, 1)),
             patch.object(metrics_swarm.transfers, "since", return_value=[]),
