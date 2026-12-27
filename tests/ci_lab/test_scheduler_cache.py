@@ -516,6 +516,21 @@ def test_a_generation_whose_deletion_was_killed_is_removed_at_the_next_start(
     assert {path.name for path in Path(policy[cache.ROOT]).iterdir()} == {".owner", ".lock", SECOND_POD}
 
 
+@pytest.mark.feature("lab-scheduler-interrupted-deletion")
+def test_an_empty_generation_without_an_owner_mark_never_stops_a_start_and_does_not_stay(
+    policy: dict[str, str],
+) -> None:
+    second = policy | {cache.POD_UID: SECOND_POD}
+    cache.run(lambda _found: 0, second)
+    root = Path(policy[cache.ROOT])
+    (root / FIRST_POD).mkdir()
+    assert cache.run(lambda _found: 0, second) == 0
+    assert not (root / FIRST_POD).exists()
+    (root / FIRST_POD).mkdir()
+    assert cache.run(lambda _found: 0, policy) == 0
+    assert (root / FIRST_POD / ".owner").read_text() == cache.MARKER
+
+
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
 def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
     policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
