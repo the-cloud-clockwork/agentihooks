@@ -637,6 +637,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         cut_at, lost = time.monotonic(), cluster.cut()
         for writer in writers:
             writer.cancel()
+        stages["cut"] = since(began)
         cluster.start()
         stages["started again"] = since(began)
         keeping = keeper(cluster, folder) if scene.keeper else None
