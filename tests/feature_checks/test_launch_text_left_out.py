@@ -75,20 +75,28 @@ def test_the_check_refuses_missing_operator_text(monkeypatch: pytest.MonkeyPatch
     ],
 )
 def test_the_identical_check_is_red_before_the_correction_and_green_after(revision: str, expected: bool) -> None:
+    root = Path(__file__).resolve().parents[2]
+    source = subprocess.run(
+        ["git", "show", f"{revision}:hooks/context/operator_words.py"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    ).stdout
     result = subprocess.run(
         [
             sys.executable,
             "-c",
-            "import subprocess, sys; "
+            "import sys; "
             "from hooks.context import operator_words; "
             "from scripts.feature_checks.launch_text_left_out import left_out; "
-            "source = subprocess.run(['git', 'show', sys.argv[1] + ':hooks/context/operator_words.py'], "
-            "check=True, capture_output=True, text=True).stdout; "
-            "exec(compile(source, sys.argv[1], 'exec'), operator_words.__dict__); "
+            "exec(compile(sys.stdin.read(), sys.argv[1], 'exec'), operator_words.__dict__); "
             "print(left_out())",
             revision,
         ],
-        cwd=Path(__file__).resolve().parents[2],
+        cwd=root,
+        input=source,
         capture_output=True,
         text=True,
         timeout=30,
