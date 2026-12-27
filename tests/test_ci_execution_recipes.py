@@ -294,3 +294,20 @@ def test_checkout_destinations_cannot_overlap() -> None:
                 (api.CheckoutStep(api.Revision.BASE, "base"), api.CheckoutStep(api.Revision.HEAD, "base/nested")),
             )
         )
+
+
+@pytest.mark.feature("protected-execution-admission-only")
+def test_admission_selects_no_executor_and_returns_only_its_decision() -> None:
+    assert select("admission", {}) == "recipe=admission\nbase=\n"
+    contract = candidate_contract()
+    called = contract["on"]["workflow_call"]
+    assert called["inputs"]["recipe"]["default"] == "command"
+    for name in ("runner", "commit", "authoritative"):
+        assert called["outputs"][name]["value"].startswith(
+            "${{ inputs.recipe == 'admission' && jobs.admission.outputs." + name
+        )
+    for name, job in contract["jobs"].items():
+        if name != "admission":
+            assert "needs.admission.outputs.recipe == 'admission'" not in job["if"]
+            assert "needs.admission.outputs.recipe == '" in job["if"]
+    assert "execute_admission" not in contract["jobs"]

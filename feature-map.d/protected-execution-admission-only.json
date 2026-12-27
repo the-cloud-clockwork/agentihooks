@@ -1,0 +1,12 @@
+{
+  "id": "protected-execution-admission-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-protected-admission-only",
+  "behaviour": "A caller selecting the admission recipe receives the admitted runner, commit and authoritative decision without any executor selected. Existing recipes retain their execution outputs and default command. A refused actor receives no authoritative answer, even though admission succeeds with a hosted fallback. Admission retains its protected policy and App token boundary.",
+  "seam": "scripts.ci_executor.candidate_contract and selection, scripts.ci_runner_trust.admit_command and executor_call",
+  "tests": [
+    "tests/test_ci_execution_recipes.py::test_admission_selects_no_executor_and_returns_only_its_decision",
+    "tests/test_ci_runner_trust.py::test_admission_authority_requires_an_admitted_actor",
+    "tests/test_ci_runner_trust.py::test_admission_only_call_uses_the_existing_read_grant_and_app_pair"
+  ]
+}

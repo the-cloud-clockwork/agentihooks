@@ -1998,3 +1998,42 @@ def test_runner_cli_discovers_both_yaml_suffixes_and_reports_full_counts(tmp_pat
     assert "3 workflows, 3 jobs, 2 problems" in output
     assert "::error::first.yml/private" in output
     assert "::error::second.yaml/private" in output
+
+
+@pytest.mark.feature("protected-execution-admission-only")
+@pytest.mark.parametrize("actor", ["nestorcolt", "stranger"])
+def test_admission_authority_requires_an_admitted_actor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, actor: str
+) -> None:
+    case = source(actor=actor, triggering_actor=actor)
+
+    def fake(token: str) -> Callable[[str], tuple[int, object]]:
+        return github({})
+
+    monkeypatch.setattr(ci_runner_trust, "_github", fake)
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(case.payload))
+    output = tmp_path / "outputs"
+    environ = {
+        "GITHUB_EVENT_NAME": case.event,
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_REPOSITORY": case.repository,
+        "GITHUB_SHA": case.sha,
+        "GITHUB_REF": case.ref,
+        "GITHUB_ACTOR": actor,
+        "GITHUB_TRIGGERING_ACTOR": actor,
+        "JOB_WORKFLOW_REF": case.workflow_ref,
+        "POOL": "light",
+        "GH_TOKEN": "installation-value",
+        "GITHUB_OUTPUT": str(output),
+    }
+    assert ci_runner_trust.admit_command(environ, protect(tmp_path)) == 0
+    returned = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert returned["authoritative"] == ("true" if actor == "nestorcolt" else "")
+    assert returned["runner"] == ("anton-oss-light" if actor == "nestorcolt" else "ubuntu-latest")
+    assert returned["commit"] == COMMIT
+
+
+@pytest.mark.feature("protected-execution-admission-only")
+def test_admission_only_call_uses_the_existing_read_grant_and_app_pair() -> None:
+    assert ci_runner_trust.executor_call(caller(recipe="admission")["jobs"]["unit"])
