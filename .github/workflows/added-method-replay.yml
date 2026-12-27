@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
   actions: read
+defaults:
+  run:
+    shell: bash
 jobs:
   measure:
     if: &trusted github.repository == 'the-cloud-clockwork/agentihooks' && github.event_name != 'pull_request_target' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
@@ -25,7 +28,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
-        run: timeout --kill-after=15s 8m /opt/agentihooks-venv/bin/python tests/measure_added_methods.py 2>&1 | tee measure-output.log
+        run: |
+          timeout --kill-after=15s 8m /opt/agentihooks-venv/bin/python tests/measure_added_methods.py 2>&1 | tee measure-output.log
+          test -s added-method-proof/selected.json
+          test -s added-method-proof/summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -54,7 +60,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
-        run: timeout --kill-after=15s 11m /opt/agentihooks-venv/bin/python tests/measure_added_methods.py audit 2>&1 | tee audit-output.log
+        run: |
+          timeout --kill-after=15s 11m /opt/agentihooks-venv/bin/python tests/measure_added_methods.py audit 2>&1 | tee audit-output.log
+          test -s added-method-proof/all-reruns-with-code.json
+          test -s added-method-proof/summary.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

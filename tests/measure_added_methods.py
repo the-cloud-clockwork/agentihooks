@@ -134,9 +134,15 @@ def _inputs() -> tuple[dict[str, Any], list[tuple[str, str | None, str | None]],
     faulthandler.dump_traceback_later(180, repeat=True)
     dep_ahead.PROCESSES = 2
     _stage("download")
-    blob = subprocess.check_output(
-        ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17951936866/zip"], timeout=120
-    )
+    try:
+        blob = subprocess.check_output(
+            ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17951936866/zip"], timeout=120
+        )
+    except subprocess.TimeoutExpired:
+        _stage("download-timeout", retry=1)
+        blob = subprocess.check_output(
+            ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17951936866/zip"], timeout=120
+        )
     _stage("unpack", bytes=len(blob))
     manifest = ci_test_plan._manifest(blob)
     del blob
