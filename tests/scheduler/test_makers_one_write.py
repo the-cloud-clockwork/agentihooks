@@ -25,7 +25,6 @@ from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
-FEATURE = pytest.mark.feature("standing-timer-one-write")
 NOW = datetime(2026, 12, 27, 2, 0, 40, tzinfo=UTC).timestamp()
 GUARD = "scripts.host_guard.sync:tick"
 LOGIN = "scripts.routing.login_schedule:fire"
@@ -106,7 +105,7 @@ def cut_after(state: Outage, writes: int, run: Callable[[], None]) -> None:
     state.left = None
 
 
-@FEATURE
+@pytest.mark.feature("standing-timer-one-write")
 @pytest.mark.parametrize("writes", [1, 2])
 @pytest.mark.parametrize("maker", DUE)
 def test_a_store_lost_while_a_maker_writes_leaves_no_timer_that_calls_nobody(
@@ -119,7 +118,7 @@ def test_a_store_lost_while_a_maker_writes_leaves_no_timer_that_calls_nobody(
     assert targets(scheduler) == sorted(DUE[maker])
 
 
-@FEATURE
+@pytest.mark.feature("standing-timer-one-write")
 @pytest.mark.parametrize("writes", [1, 2])
 @pytest.mark.parametrize("maker", DUE)
 def test_a_store_lost_while_a_maker_replaces_its_timer_leaves_one_running_timer_of_each(
@@ -132,7 +131,7 @@ def test_a_store_lost_while_a_maker_replaces_its_timer_leaves_one_running_timer_
     assert targets(scheduler) == sorted(DUE[maker])
 
 
-@FEATURE
+@pytest.mark.feature("standing-timer-one-write")
 @pytest.mark.parametrize("maker", DUE)
 def test_each_timer_made_again_is_due_at_its_usual_time_and_calls_its_target_once(
     scheduler: Scheduler, make: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, maker: str
