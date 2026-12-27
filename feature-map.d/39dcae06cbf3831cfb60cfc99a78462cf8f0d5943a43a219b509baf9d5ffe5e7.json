@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_type_gate_messages.py::test_the_branch_grade_prints_the_message_and_line_of_a_planted_error_before_an_older_one",
     "tests/test_type_gate_messages.py::test_a_long_report_shows_the_errors_on_new_lines_first_and_counts_the_ones_left_out",
-    "tests/test_type_gate_messages.py::test_a_file_at_its_allowed_errors_prints_no_message"
+    "tests/test_type_gate_messages.py::test_a_file_at_its_allowed_errors_prints_no_message",
+    "tests/swarm/test_type_proof_messages.py::test_the_messages_check_fails_once_the_gate_keeps_no_error_of_a_refused_file"
   ]
 }
