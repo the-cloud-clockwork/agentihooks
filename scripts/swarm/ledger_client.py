@@ -12,8 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
-from scripts.inbox import tenure
-from scripts.swarm import notice_text
+from scripts.swarm import notice_text, tenure
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:

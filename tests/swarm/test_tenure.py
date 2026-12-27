@@ -3,7 +3,7 @@ from threading import Thread
 
 import pytest
 
-from scripts.inbox import tenure
+from scripts.swarm import tenure
 
 pytestmark = pytest.mark.unit
 
@@ -102,12 +102,43 @@ def test_a_lock_taken_after_the_run_was_given_up_is_freed_at_once() -> None:
 
 
 @pytest.mark.feature("given-up-step-frees-placement-lock")
-def test_a_lock_the_run_left_is_not_freed_again_and_the_run_still_writes(run: Run) -> None:
+def test_a_lock_the_run_left_is_freed_once_and_the_run_still_writes(run: Run) -> None:
     run.tenure.left(run.free)
+    assert run.freed == ["lock"]
     run.tenure.give_up()
     with tenure.into(run.tenure), tenure.write():
         pass
-    assert run.freed == []
+    assert run.freed == ["lock"]
+
+
+@pytest.mark.feature("given-up-step-frees-placement-lock")
+def test_a_given_up_run_that_leaves_its_lock_keeps_it_until_its_write_ends(run: Run) -> None:
+    with tenure.into(run.tenure), tenure.write():
+        run.tenure.give_up()
+        run.tenure.left(run.free)
+        assert run.freed == []
+    assert run.freed == ["lock"]
+    run.tenure.left(run.free)
+    assert run.freed == ["lock"]
+
+
+@pytest.mark.feature("given-up-step-frees-placement-lock")
+def test_the_lease_keeper_of_a_given_up_run_still_renews(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import Any, cast
+
+    from scripts.swarm import lease
+
+    renewed: list[str] = []
+
+    def beat(store: Any, slug: str, held: Any, stop: Any) -> None:
+        with tenure.write():
+            renewed.append(slug)
+
+    monkeypatch.setattr(lease, "beat", beat)
+    run.tenure.give_up()
+    with tenure.into(run.tenure), lease.kept(cast(Any, None), "sw", cast(Any, None)):
+        assert tenure.CURRENT.get() is run.tenure
+    assert renewed == ["sw"]
 
 
 @pytest.mark.feature("given-up-step-frees-placement-lock")

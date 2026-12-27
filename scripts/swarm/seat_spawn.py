@@ -6,9 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.inbox import tenure
 from scripts.inbox.seats import seat_address
-from scripts.swarm import spawn_counts
+from scripts.swarm import spawn_counts, tenure
 from scripts.swarm.naming import TYPES
 from scripts.swarm.store import AgentRecord
 

@@ -13,7 +13,7 @@ from time import monotonic
 from types import MappingProxyType
 from typing import IO, TypeVar
 
-from scripts.inbox import tenure
+from scripts.swarm import tenure
 from scripts.tick.deadline import Deadline
 
 __all__ = [
@@ -368,11 +368,13 @@ class HostLock:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        """Release the lock taken last in this thread, unless the pass freed it when it gave the step up."""
+        """Release the lock taken last in this thread. In a tick step its ``tenure`` does: a step the pass gave up may
+        have freed it before, or still has a write on its way that frees it."""
         free: Callable[[], None] = self._held.stack.pop()
-        if (run := tenure.CURRENT.get()) is not None:
+        if (run := tenure.CURRENT.get()) is None:
+            free()
+        else:
             run.left(free)
-        free()
 
     def _free(self, handle: IO[str]) -> None:
         """Release the lock ``handle`` holds, from any thread, once."""

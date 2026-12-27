@@ -3,10 +3,11 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-placement-lock-freed-on-give-up",
   "behaviour": "A tick step the pass gives up at its budget while it holds the host placement lock, or that gets the lock after that, lets go of it and stores nothing more: its next write to the record store or the ledger and its next change of an agent end the step. A write on its way at that moment, a whole seat placement included, ends first and only then is the lock free, so two steps never place at once. What the step took is given back. A step inside its budget keeps the lock to its end, and a step given up without the lock still writes.",
-  "seam": "scripts.inbox.tenure, engine.run_step, pool.HostLock, Answering.commit, LedgerClient writes, FencedRuntime agent changes, seat_spawn.place_seat",
+  "seam": "scripts.swarm.tenure, engine.run_step, pool.HostLock, Answering.commit, LedgerClient writes, FencedRuntime agent changes, seat_spawn.place_seat",
   "tests": [
     "tests/tick/test_given_up_step_frees_lock.py::test_the_next_placing_step_runs_once_a_slow_store_has_one_given_up",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_write_on_its_way_ends_before_the_next_placing_step_starts",
+    "tests/tick/test_given_up_step_frees_lock.py::test_a_write_of_a_thread_keeps_the_lock_after_the_given_up_step_left_it",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_step_given_up_while_it_waits_for_the_lock_places_nothing_once_it_has_it",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_step_that_ends_in_its_budget_keeps_the_lock_to_its_end",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_given_up_step_that_never_held_the_lock_still_stores",
@@ -14,12 +15,14 @@
     "tests/tick/test_given_up_step_frees_lock.py::test_a_given_up_placing_step_reads_the_ledger_and_writes_nothing_to_it",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_placement_begun_ends_whole_and_holds_the_lock_until_then",
     "tests/tick/test_given_up_step_frees_lock.py::test_a_given_up_step_gives_its_store_lock_back",
-    "tests/inbox/test_tenure.py::test_a_run_given_up_frees_its_lock_once_and_may_not_write",
-    "tests/inbox/test_tenure.py::test_the_lock_is_freed_when_the_last_write_on_its_way_ends",
-    "tests/inbox/test_tenure.py::test_a_thread_of_a_write_on_its_way_may_write_until_that_write_ends",
-    "tests/inbox/test_tenure.py::test_what_a_refused_run_took_is_given_back",
-    "tests/inbox/test_tenure.py::test_a_lock_taken_after_the_run_was_given_up_is_freed_at_once",
-    "tests/inbox/test_tenure.py::test_a_lock_the_run_left_is_not_freed_again_and_the_run_still_writes",
-    "tests/inbox/test_tenure.py::test_a_write_outside_a_step_goes_through_and_the_step_around_a_block_is_back_after_it"
+    "tests/swarm/test_tenure.py::test_a_run_given_up_frees_its_lock_once_and_may_not_write",
+    "tests/swarm/test_tenure.py::test_the_lock_is_freed_when_the_last_write_on_its_way_ends",
+    "tests/swarm/test_tenure.py::test_a_thread_of_a_write_on_its_way_may_write_until_that_write_ends",
+    "tests/swarm/test_tenure.py::test_what_a_refused_run_took_is_given_back",
+    "tests/swarm/test_tenure.py::test_a_lock_taken_after_the_run_was_given_up_is_freed_at_once",
+    "tests/swarm/test_tenure.py::test_a_lock_the_run_left_is_freed_once_and_the_run_still_writes",
+    "tests/swarm/test_tenure.py::test_a_given_up_run_that_leaves_its_lock_keeps_it_until_its_write_ends",
+    "tests/swarm/test_tenure.py::test_the_lease_keeper_of_a_given_up_run_still_renews",
+    "tests/swarm/test_tenure.py::test_a_write_outside_a_step_goes_through_and_the_step_around_a_block_is_back_after_it"
   ]
 }
