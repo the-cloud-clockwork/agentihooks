@@ -6,13 +6,14 @@ from scripts import init_agent
 from scripts.swarm import fresh_proof, naming, runtime
 
 NAME = "master-start-keeps-five-minutes"
-pytestmark = pytest.mark.feature("stored-login-launch-deadline")
 
 
+@pytest.mark.feature("stored-login-launch-deadline")
 def test_installed_launch_deadline_check_is_registered_and_passes() -> None:
     assert fresh_proof.CHECKS[NAME]()
 
 
+@pytest.mark.feature("stored-login-launch-deadline")
 @pytest.mark.parametrize("outer", [False, True])
 def test_installed_launch_deadline_check_rejects_an_extended_deadline(
     monkeypatch: pytest.MonkeyPatch, outer: bool
@@ -22,6 +23,7 @@ def test_installed_launch_deadline_check_rejects_an_extended_deadline(
     assert not fresh_proof.CHECKS[NAME]()
 
 
+@pytest.mark.feature("stored-login-launch-deadline")
 @pytest.mark.parametrize("lane,agent", [("master", "claude"), ("slave", "claude"), ("master", "codex")])
 def test_installed_launch_deadline_check_rejects_a_changed_route_timeout(
     monkeypatch: pytest.MonkeyPatch, lane: str, agent: str
