@@ -163,7 +163,7 @@ def _old_record_only_read(install: Any) -> bool:
     """Whether a command that only reads a record in the shape from before Codex reads it right and never writes it."""
     kept = install.STATE_JSON.read_text()
     record = json.loads(kept)
-    record["targets"]["global"] |= {"path": "/old", "profile": PROFILE}
+    record["targets"]["global"] = {"path": "/old", "profile": PROFILE}
     old = json.dumps(record)
     install.STATE_JSON.write_text(old)
     with redirect_stdout(StringIO()) as told:
