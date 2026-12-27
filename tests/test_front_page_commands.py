@@ -35,9 +35,9 @@ def _parser(monkeypatch: pytest.MonkeyPatch) -> ArgumentParser:
 
 
 def _commands() -> list[str]:
+    """Each command of the shell examples, without the variables set before it."""
     blocks = re.findall(r"^```bash\n(.*?)^```", FRONT_PAGE.read_text(), re.DOTALL | re.MULTILINE)
-    lines = [line.strip() for block in blocks for line in block.splitlines()]
-    return [line for line in lines if line.startswith("agentihooks ")]
+    return re.findall(r"^(?:\w+=\S+ )*(agentihooks .*)$", "".join(blocks), re.MULTILINE)
 
 
 @pytest.mark.feature("front-page-commands-exist")

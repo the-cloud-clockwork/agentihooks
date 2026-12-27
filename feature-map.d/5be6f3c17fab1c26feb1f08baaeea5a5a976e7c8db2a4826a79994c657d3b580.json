@@ -2,7 +2,7 @@
   "id": "every-command-record-lock",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3178",
-  "behaviour": "Every command that changes the install record holds the lock every install takes: connector link and unlink, the tool server lists, prune, migrate, the rule refresh, the profile link and rename of init, and a forced init until its first target is installed or put back. An install beside it waits and keeps its entry. The forced init never deletes the lock file, a command inside an install does not wait for itself, and the lock of a killed process holds nobody.",
+  "behaviour": "Every command that changes the install record holds the lock every install takes: the tool server file init adds, prune, migrate, the rule refresh, the profile link and rename of init, and a forced init until its first target is installed or put back. An install beside it waits and keeps its entry. The forced init never deletes the lock file, a command inside an install does not wait for itself, and the lock of a killed process holds nobody.",
   "seam": "scripts.install._sync_lock and scripts.reinstall_snapshot.run beside scripts.install.install_project on one state.json",
   "tests": [
     "tests/profiles/test_command_record_lock.py::test_a_command_beside_an_install_loses_no_entry",
