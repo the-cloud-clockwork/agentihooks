@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3185",
   "behaviour": "A quota order to hand off or stop goes out whole once per decision and then, on every later tool call and prompt, as one line that keeps its first words, its numbers and the account. It goes out whole again after a compaction and when the action, the account or the route to the API slot changes; another subscription account with room, a moved percentage, session count or cache age is no new decision. It counts as told only when the whole text went out: a text the context budget cut, a sub agent's call and a session without an id use nothing up.",
-  "seam": "hooks.context.quota_policy.pretool, hooks.context.quota_policy.prompt_context, hooks.context.quota_policy.claim_told, hooks.hook_manager.on_pre_tool_use, hooks.hook_manager.on_pre_compact",
+  "seam": "hooks.context.quota_policy.pretool, hooks.context.quota_policy.prompt_context, hooks.context.quota_policy.claim_shown, hooks.context.quota_policy.posttool_context, hooks.hook_manager.on_pre_tool_use, hooks.hook_manager.on_pre_compact",
   "tests": [
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_the_order_is_whole_once_and_then_one_line",
     "tests/context/test_quota_policy.py::TestOrderWholeOnce::test_moving_numbers_do_not_make_a_new_order",

@@ -501,6 +501,14 @@ def claim_told(session_id: str) -> None:
         state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(told=True))
 
 
+def claim_shown(payload: dict[str, Any], order: str | None, context: str) -> None:
+    """Claim an order that went out whole before a tool call; the call of a sub agent uses nothing up."""
+    from hooks.targets.capabilities import can_inject_context
+
+    if order and order in context and not payload.get("agent_id") and can_inject_context("PreToolUse"):
+        claim_told(payload.get("session_id", ""))
+
+
 def forget_told(session_id: str) -> None:
     """Send the order whole again, because the conversation that held it was compacted or ended."""
     if session_id:
@@ -527,7 +535,9 @@ def prompt_context(session_id: str, cwd: str) -> str | None:
         return early_warning(session_id)
     if d.action == "push":
         return f"QUOTA PUSH — {_trigger_text(d)}; the operator said to keep pushing on this account until 100%."
-    return _directive(d, session_id, cwd)
+    order = _directive(d, session_id, cwd)
+    claim_told(session_id)
+    return order
 
 
 def _claim_path(account: str, window: str) -> Path:
@@ -597,8 +607,10 @@ def early_warning(session_id: str) -> str | None:
     return _warning_text(account, window, week_used, week_reset, QUOTA_HANDOFF_WEEK_PCT)
 
 
-def posttool_context(session_id: str, tool_name: str | None, cwd: str) -> str | None:
+def posttool_context(session_id: str, tool_name: str | None, cwd: str, agent_id: str = "") -> str | None:
     if not QUOTA_POLICY_ENABLED:
         return None
     _, directive = pretool(session_id, tool_name, cwd)
+    if directive and not agent_id:
+        claim_told(session_id)
     return directive or early_warning(session_id)

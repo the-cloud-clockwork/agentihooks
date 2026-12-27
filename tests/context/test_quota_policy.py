@@ -1194,6 +1194,7 @@ class TestOrderWholeOnce:
         for name in ("_inject_inbox", "_inject_quota_refresh", "_inject_refocus"):
             monkeypatch.setattr(hook_manager, name, lambda *_a, **_k: None)
         for _ in range(2):
+            hook_manager.on_pre_tool_use({"session_id": ORDERED, "tool_name": "Unknown", "tool_input": {}})
             hook_manager._inject_after_tool({"session_id": ORDERED, "tool_name": "Unknown", "cwd": "/repo"})
         orders = [text for text in seen if text.startswith("QUOTA HANDOFF REQUIRED")]
         assert [STEP in text for text in orders] == [True, False]
