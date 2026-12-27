@@ -5,6 +5,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import replace
+from functools import cache
 from typing import Any
 
 from scripts.events import factory
@@ -58,6 +59,21 @@ def _out_of_room(hive: dict[str, Any]) -> bool:
     return not hive["room"] and hive_admission.category(hive["refusal"]) != hive_admission.MISSING
 
 
+def _crowded(store: Any, slug: str, admitter: admission.Admission) -> Callable[[str, dict[str, Any]], frozenset[str]]:
+    """Names the live hives that admit a task when each is out of room, from one read of the hives for the pass."""
+
+    @cache
+    def hives() -> list[dict[str, Any]]:
+        readable, unreadable = status.readable_hives(store)
+        return [] if unreadable else readable
+
+    def crowded(lane: str, task: dict[str, Any]) -> frozenset[str]:
+        taking = [hive for hive in hives() if not admitter.refusal(slug, task, hive["id"])]
+        return frozenset(hive["id"] for hive in taking) if all(map(_out_of_room, taking)) else frozenset()
+
+    return crowded
+
+
 def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
     records: dict[str, Any] = {}
     environ = dict(os.environ)
@@ -100,7 +116,6 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
 
     admitter = admission.Admission(store)
     live: list[dict[str, Any]] | None = None
-    hives: list[dict[str, Any]] | None = None
     origin: str | None = None
 
     def probe(lane: str, task: dict[str, Any]) -> str:
@@ -120,15 +135,7 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return now
         return min((at for at in written if at >= holder.started_at), default=None)
 
-    def crowded(lane: str, task: dict[str, Any]) -> frozenset[str]:
-        nonlocal hives
-        if hives is None:
-            readable, unreadable = status.readable_hives(store)
-            hives = [] if unreadable else readable
-        taking = [hive for hive in hives if not admitter.refusal(config.slug, task, hive["id"])]
-        return frozenset(hive["id"] for hive in taking) if all(map(_out_of_room, taking)) else frozenset()
-
-    return preempt.Placement(probe, eligible, pushed, crowded)
+    return preempt.Placement(probe, eligible, pushed, _crowded(store, config.slug, admitter))
 
 
 class Preemption:
