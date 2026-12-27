@@ -231,8 +231,14 @@ def due(agent: AgentRecord, found: dict, now_ms: int) -> bool:
 
 
 def record(
-    store: RedisStore, slug: str, agent: AgentRecord, found: dict, at: int, elapsed_ms: int, held: bool = False
-) -> dict:
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    found: dict[str, Any],
+    at: int,
+    elapsed_ms: int,
+    held: bool = False,
+) -> dict[str, Any]:
     report = {
         "agent": agent.name,
         "task": agent.task,
@@ -242,18 +248,18 @@ def record(
         "misses": found,
         "held": held,
     }
-    with store.redis.pipeline() as pipe:
-        pipe.hset(store.key(slug, "launch-check-reports"), agent.task, json.dumps(report))
-        unbound = store.key(slug, "launch-check-unbound")
-        if store.agents_named(slug, [agent.name]):
-            pipe.srem(unbound, agent.task)
-        else:
-            pipe.sadd(unbound, agent.task)
-        pipe.execute()
+    pipe = store.redis.pipeline()
+    pipe.hset(store.key(slug, "launch-check-reports"), agent.task, json.dumps(report))
+    unbound = store.key(slug, "launch-check-unbound")
+    if store.agents_named(slug, [agent.name]):
+        pipe.srem(unbound, agent.task)
+    else:
+        pipe.sadd(unbound, agent.task)
+    pipe.execute()
     return report
 
 
-def report(store: RedisStore, slug: str, task: str) -> dict:
+def report(store: RedisStore, slug: str, task: str) -> dict[str, Any]:
     raw = store.redis.hget(store.key(slug, "launch-check-reports"), task)
     return json.loads(raw) if raw else {}
 
