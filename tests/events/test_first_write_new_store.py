@@ -349,12 +349,15 @@ def test_a_restricted_login_writes_first_to_new_records_stores(tmp_path: Path, a
     assert not failures, f"{len(failures)} failures in {attempts} trials: {failures[:10]}"
 
 
+@pytest.mark.parametrize("error", [NoAnswer(), APIError(code=503, description="leader unavailable")])
 @pytest.mark.feature("new-store-takes-its-first-write")
-def test_opening_retries_metadata_until_the_new_store_has_a_leader(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_opening_retries_metadata_until_the_new_store_has_a_leader(
+    error: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
     js, made = _created(True, False, REFUSED, age_s=0)
     kv = SimpleNamespace()
-    js.stream_info = AsyncMock(side_effect=[NoAnswer(), made])
-    js.key_value = AsyncMock(side_effect=[NoAnswer(), kv])
+    js.stream_info = AsyncMock(side_effect=[error, made])
+    js.key_value = AsyncMock(side_effect=[error, kv])
     monkeypatch.setattr(nats_replicas, "ASKED_S", 0.02)
     assert asyncio.run(nats._bound(js, "proof")) is kv
     assert js.key_value.await_count == 2
@@ -372,6 +375,30 @@ def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monk
         asyncio.run(nats._bound(js, "proof"))
     assert js.key_value.await_count == 1
     assert not sleep.await_count
+
+
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_opening_stops_retrying_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    js = SimpleNamespace(key_value=AsyncMock(side_effect=NoAnswer()), stream_info=AsyncMock(side_effect=NoAnswer()))
+    monkeypatch.setattr(nats_replicas, "HEARD_S", 0.02)
+    with pytest.raises(TimeoutError):
+        asyncio.run(nats._bound(js, "proof"))
+    assert js.key_value.await_count > 1
+
+
+@pytest.mark.parametrize(
+    "error", [NotFoundError(), APIError(code=403, description="refused")], ids=["missing", "refused"]
+)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_missing_or_refused_records_store_never_attempts_a_write(error: Exception) -> None:
+    js = SimpleNamespace(stream_info=AsyncMock(side_effect=error))
+    nc = SimpleNamespace(request=AsyncMock())
+    bus = SimpleNamespace(_js=js, _nc=nc, _config=BusConfig(backend="nats", provision=False))
+    records = Records(bus, "proof")
+    with pytest.raises(type(error)):
+        asyncio.run(records._publish([("$KV.proof.first", b"x", {})], "first"))
+    assert js.stream_info.await_count == 1
+    assert not nc.request.await_count
 
 
 @pytest.mark.feature("new-store-takes-its-first-write")
