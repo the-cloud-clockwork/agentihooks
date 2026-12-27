@@ -268,13 +268,18 @@ def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(
     attempts = 2001
 
     def written(bus: nats.NatsBus, name: str, key: str) -> int:
-        timeout = bus._js._timeout
+        request = bus._js._api_request
+
+        async def asked(subject: str, req: bytes = b"", timeout: float = 5) -> dict[str, Any]:
+            if opening_s is not None and ".STREAM.INFO." in subject:
+                timeout = opening_s
+            return await request(subject, req, timeout=timeout)
+
+        bus._js._api_request = asked
         try:
-            if opening_s is not None:
-                bus._js._timeout = opening_s
             store = bus.state(name)
         finally:
-            bus._js._timeout = timeout
+            bus._js._api_request = request
         return store.create(key, b"x")
 
     with (
