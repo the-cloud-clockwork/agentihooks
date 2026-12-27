@@ -374,7 +374,10 @@ a login file on the machine, whether a session reads the slot or not:
 3. It lets Claude Code renew that login: one small request from a folder of its
    own, `renewal` beside the slot's `claude` folder, under Claude Code's own
    lock. It then publishes the renewed login, and every other machine takes it
-   at its next pass, before its copy ends.
+   at its next pass, normally before its copy ends. The service may refuse the
+   old access as soon as the login is renewed, whatever its end date says, so a
+   session on another machine can be refused in the seconds before that pass.
+   It then shows the line of the next section and goes on by itself.
 4. Refused means the service refused the key, which Claude Code answers by
    emptying the login file. The pass then marks the login in its record, unless
    the record holds another login by then, and takes the stored login again. A
@@ -395,12 +398,13 @@ login its Claude Code can renew. A session on a login without renewal key keeps
 sending its access key up to the real end and never empties the file; it reads a
 replaced file by itself, with no restart.
 
-### A session that shows Login expired
+### A session that shows Login expired or OAuth token revoked
 
 A master or slave whose login ended, or whose login file was emptied, stops at
-`Login expired · Please run /login`. The hive service of its own machine reads
-the pane of every Claude master and slave it runs at each beat, every 15
-seconds, and acts when that line is the whole last reply:
+`Login expired · Please run /login`. One whose access was refused before its end
+stops at `OAuth token revoked · Please run /login`. The hive service of its own
+machine reads the pane of every Claude master and slave it runs at each beat,
+every 15 seconds, and acts when one of these lines is the whole last reply:
 
 1. The front door seat of the session's swarm gets one inbox item for the
    episode. It is sent under the session's own name, so a member machine can
@@ -410,14 +414,22 @@ seconds, and acts when that line is the whole last reply:
 3. Once the slot of the session holds an access that has not ended and nothing
    is typed in its pane, the session is told to go on, at most once a minute,
    until the line is gone.
+4. A session that shows `OAuth token revoked` is told only when its slot holds
+   another login than the refused one, and once for each login, so an account
+   that is really revoked is not told again and again. A login that came into the
+   slot up to a minute before the line was first seen counts as another one: the
+   keeper may replace the file between the refusal and the beat that sees it.
 
 The episodes are kept in `login-screens.json` under the agentihooks home, so a
-restart of the hive service tells nobody twice. Each session is handled on its
-own: a fault for one is printed, keeps its episode and leaves the others their
-beat, and the file is written as the episodes change. An episode of a session
-that one beat does not list is carried on, and an episode ends by itself after a
-day, when a session that still shows the line starts a new one. The play of this step runs on a
-throwaway folder with a made up login and touches no real one:
+restart of the hive service tells nobody twice. `slot-logins.json` beside it
+names the login of each slot by the short digest of its access key, with the
+time it replaced another one there and the sessions told on it. Each session is
+handled on its own: a fault for one is printed, keeps its episode and leaves the
+others their beat, and the file is written as the episodes change. An episode of
+a session that one beat does not list is carried on, and an episode ends by
+itself after a day, when a session that still shows the line starts a new one.
+The play of this step runs on a throwaway folder with a made up login and
+touches no real one:
 
 ```bash
 python -m scripts.feature_checks.login_expired_screen

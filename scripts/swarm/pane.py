@@ -16,7 +16,8 @@ class PaneObservation:
 
 REPLY_HEADS = ("●", "⎿")
 LOGIN_ERRORS = {"claude": ("Login reached its time limit · Please run /login",)}
-LOGIN_EXPIRED = {"claude": ("Login expired · Please run /login",)}
+LOGIN_REVOKED = "OAuth token revoked · Please run /login"
+LOGIN_EXPIRED = {"claude": ("Login expired · Please run /login", LOGIN_REVOKED)}
 LOGIN_MARKS = "●⎿ \t\r\f\v"
 PROVIDER_ERRORS = {
     "claude": (
@@ -77,7 +78,8 @@ def login_limit(harness: str, text: str) -> str:
 
 
 def login_expired(harness: str, text: str) -> str:
-    """The Claude line of a login that ended or was emptied, when it is the whole last reply above the input box."""
+    """The Claude line of a login that ended, was emptied or was refused before its end, when it is the whole last
+    reply above the input box."""
     last = _last_reply(text)
     return next((error for error in LOGIN_EXPIRED.get(harness, ()) if error == last), "")
 
