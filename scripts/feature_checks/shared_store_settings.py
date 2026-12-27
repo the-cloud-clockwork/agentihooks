@@ -1,4 +1,5 @@
 import os
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,11 +26,15 @@ def _open(bucket: str) -> StateStore:
 def shared() -> bool:
     root = memory.open_bus(BusConfig())
     opened: list[BusConfig] = []
-    private: list[Bus] = []
+    private: list[memory.MemoryBus] = []
     bus = Mock()
-    bus.state.side_effect = lambda bucket, **kwargs: root.state(bucket)
 
-    def connect(config: BusConfig) -> Bus:
+    def stored(bucket: str, **kwargs: object) -> StateStore:
+        return root.state(bucket)
+
+    bus.state.side_effect = stored
+
+    def connect(config: BusConfig) -> Bus | memory.MemoryBus:
         opened.append(config)
         if config.backend == "nats" and config.url == URL:
             return cast(Bus, bus)
@@ -37,9 +42,7 @@ def shared() -> bool:
         private.append(held)
         return held
 
-    key = naming.proof_slug(
-        {"AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "abcdef", 1), "AGENTIHOOKS_SWARM_TASK": "shared-stores"}
-    )
+    key = naming.build("engineer", "abcdef", 1).replace("@", "-")
     try:
         with TemporaryDirectory() as folder:
             saved = Path(folder) / ROOT_BUS_FILE
@@ -54,8 +57,8 @@ def shared() -> bool:
             with (
                 patch.dict(os.environ, environ, clear=True),
                 patch.object(factory, "open_bus", connect),
-                patch.object(state, "_root", lru_cache(state._root.__wrapped__)),
-                patch.object(scheduler_state, "_bus", lru_cache(scheduler_state._bus.__wrapped__)),
+                patch.object(state, "_root", lru_cache(cast(Callable[[BusConfig], Bus], getattr(state, "_root").__wrapped__))),
+                patch.object(scheduler_state, "_bus", lru_cache(cast(Callable[[BusConfig], Bus], getattr(scheduler_state, "_bus").__wrapped__))),
                 patch("atexit.register"),
             ):
                 for bucket in BUCKETS:
