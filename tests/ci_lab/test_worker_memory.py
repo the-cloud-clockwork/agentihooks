@@ -617,7 +617,9 @@ def _child_of(parent: int) -> bool:
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
 @pytest.mark.parametrize("moment", range(50))
-def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(tmp_path: Path, moment: int) -> None:
+def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(
+    tmp_path: Path, moment: int
+) -> None:
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
