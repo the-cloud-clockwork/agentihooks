@@ -227,20 +227,22 @@ def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fix
     first = held.get(request.param, "")
     if not first:
         monkeypatch.setattr(tls_first, "HELD_S", 30.0)
-    config.write_text(
-        f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\njetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
-        f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
-    )
-    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
-    server = nats_server.binary()
-    with (tmp_path / "tls.log").open("w") as log:
-        process = subprocess.Popen([server, "-c", str(config)], stdout=log, stderr=log)
-    try:
-        found = nats_server._wait_url(tmp_path / f"{Path(server).name}_{process.pid}.ports", process)
-        yield f"tls://localhost:{found.rpartition(':')[2]}"
-    finally:
-        process.terminate()
-        process.wait(10)
+    with nats_server.storage(tmp_path / "js") as store:
+        config.write_text(
+            f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\n'
+            f'jetstream: {{store_dir: "{store}", max_file_store: {nats_server.STORE_LIMIT}}}\n'
+            f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
+        )
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+        server = nats_server.binary()
+        with (tmp_path / "tls.log").open("w") as log:
+            process = subprocess.Popen([server, "-c", str(config)], stdout=log, stderr=log)
+        try:
+            found = nats_server._wait_url(tmp_path / f"{Path(server).name}_{process.pid}.ports", process)
+            yield f"tls://localhost:{found.rpartition(':')[2]}"
+        finally:
+            process.terminate()
+            process.wait(10)
 
 
 @pytest.fixture(params=("memory", "disk"))
