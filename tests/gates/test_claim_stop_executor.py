@@ -46,7 +46,6 @@ MERGED = {
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
-    """The rig with its ledger in memory, so no stop waits on a disk sync of a busy runner."""
     with served(tmp_path) as (client, url), storage(tmp_path / "ledgers") as ledgers:
         yield from _rig(tmp_path, monkeypatch, ledger_port, client, url, ledgers)
 

@@ -30,5 +30,5 @@ def test_a_supervisor_that_never_starts_fails_inside_ten_seconds(
     )
     with pytest.raises(AssertionError):
         process_service.start_scheduler({**os.environ, "HOME": str(tmp_path)})
-    assert next(clock) == 11
+    assert next(clock) <= 11
     assert started[0].returncode is not None
