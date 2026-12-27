@@ -13,7 +13,7 @@ from scripts.swarm import checkpoints, expert_launch, expert_lineage, expert_mis
 from scripts.swarm.store import RedisStore
 
 MASTER = naming.build("master", "a1b2c3", 1)
-SLUG = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": MASTER, "AGENTIHOOKS_SWARM_TASK": "deadline"})
+SLUG: str = cast(Any, naming).proof_slug({"AGENTIHOOKS_AGENT_NAME": MASTER, "AGENTIHOOKS_SWARM_TASK": "deadline"})
 WORDS = "Finish the ordered work within one hour"
 
 
