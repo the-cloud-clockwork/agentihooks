@@ -18,6 +18,7 @@ def _record(rig: SimpleNamespace, item_id: str) -> Any:
 
 
 @pytest.mark.parametrize("finish", ["done", "cancel", "withdraw"])
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_closed_message_leaves_no_wake_record(rig: SimpleNamespace, finish: str) -> None:
     item, _ = send(rig)
     other, _ = send(rig)
@@ -31,6 +32,7 @@ def test_closed_message_leaves_no_wake_record(rig: SimpleNamespace, finish: str)
     assert _record(rig, other.id) is not None
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_closed_late_arrival_and_expiry_stay_gone_after_restart(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     [arrival] = rig.bus.events.consumer("late-closed", "swarm.*.inbox-wake.requested").fetch(10, 0)
@@ -46,6 +48,7 @@ def test_closed_late_arrival_and_expiry_stay_gone_after_restart(rig: SimpleNames
     assert rig.ledger.alerts == [] and rig.ledger.followups == []
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_message_closed_before_its_first_arrival_creates_no_record(rig: SimpleNamespace) -> None:
     item = rig.inbox.send("sender", "worker", "request")
     rig.inbox.close(item.id, "worker", "done", "handled")
@@ -53,6 +56,7 @@ def test_message_closed_before_its_first_arrival_creates_no_record(rig: SimpleNa
     assert _record(rig, item.id) is None
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_missing_message_ends_its_record_at_expiry(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     rig.inbox.redis.delete(rig.inbox.key("item", item.id))
@@ -61,6 +65,7 @@ def test_missing_message_ends_its_record_at_expiry(rig: SimpleNamespace) -> None
     assert rig.herdr.prompts == []
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_open_copy_in_another_world_keeps_the_wake_record(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -80,6 +85,7 @@ def test_open_copy_in_another_world_keeps_the_wake_record(
     assert _record(rig, item.id) is None
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_failed_cancellation_keeps_record_and_note_for_retry(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -103,6 +109,7 @@ def test_failed_cancellation_keeps_record_and_note_for_retry(
     assert rig.inbox.closed_names(rig.clock.now, 32) == []
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_lease_guard_keeps_closed_wake_record(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     rig.inbox.close(item.id, "worker", "done", "handled")
@@ -112,6 +119,7 @@ def test_lease_guard_keeps_closed_wake_record(rig: SimpleNamespace) -> None:
     assert _record(rig, item.id) is None
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_open_wake_survives_restart_and_redelivery(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     advance(rig, 1000)
