@@ -149,3 +149,13 @@ def test_a_running_hub_learns_from_the_claims_lease_when_another_hub_answers(mon
         runner.main(["run"])
 
     assert seen == [[], [*WAITING]]
+
+
+@pytest.mark.feature("lone-hub-holds-back-polls")
+def test_a_clock_set_back_holds_no_poll_back(bus: Bus, now: list[int]) -> None:
+    now[0] = 3_600_000
+    hub = Hub(bus, lambda: now[0], lambda: False)
+    assert hub.polled() == HELD
+    now[0] -= 60_000
+
+    assert hub.polled() == ALL

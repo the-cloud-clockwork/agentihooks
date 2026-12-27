@@ -229,7 +229,8 @@ class HubRunner:
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
                     self._holding.add(name)
-                    self._taken_ms[name] = self._clock()
+                    if name in CAN_WAIT:
+                        self._taken_ms[name] = self._clock()
                     self._split.took(name, self._leases[name].handed)
                 else:
                     self._holding.discard(name)
@@ -317,7 +318,7 @@ class HubRunner:
         ALONE_MS ago, as the one fresh hub of a roll does until the next one is ready."""
         if name not in CAN_WAIT or self._free is None or self._free():
             return False
-        return self._clock() - self._taken_ms.get(name, 0) < ALONE_MS
+        return 0 <= self._clock() - self._taken_ms.get(name, 0) < ALONE_MS
 
     def _deliver(self, reactor: Reactor, delivery: Delivery) -> str:
         event = delivery.event

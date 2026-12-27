@@ -9,6 +9,7 @@
     "tests/hub/test_lone_hub_polls.py::test_a_hub_that_stays_alone_holds_them_back_for_two_minutes_from_when_it_took_the_loops",
     "tests/hub/test_lone_hub_polls.py::test_a_held_back_loop_keeps_its_lease_and_handles_its_events",
     "tests/hub/test_lone_hub_polls.py::test_a_hub_that_no_other_can_relieve_polls_every_loop_at_once",
-    "tests/hub/test_lone_hub_polls.py::test_a_running_hub_learns_from_the_claims_lease_when_another_hub_answers"
+    "tests/hub/test_lone_hub_polls.py::test_a_running_hub_learns_from_the_claims_lease_when_another_hub_answers",
+    "tests/hub/test_lone_hub_polls.py::test_a_clock_set_back_holds_no_poll_back"
   ]
 }
