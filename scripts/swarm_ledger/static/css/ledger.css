@@ -840,6 +840,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .overview-head .title-pen::after { inset: -14px; }
   .sw-doctor a { display: inline-block; padding-block: 13px; }
   .sw-gate .sw-mode { min-width: 44px; min-height: 44px; }
+  .sw-gates { --gate-gap: var(--space-row); }
   .sw-cap.sw-gate { gap: 12px; }
   .prio > .link { min-width: 44px; }
   .item-actions, .prio { column-gap: 20px; }
