@@ -47,7 +47,7 @@ KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
-PORTS = itertools.count(20000 + os.getpid() * 37 % 8000)
+PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -118,7 +118,8 @@ def stream(bucket: str) -> str:
 
 def own_port() -> int:
     """A port below those the kernel lends to outgoing connections, so no connection takes it while its server is
-    down between the cut and the start; every process counts from a place of its own."""
+    down between the cut and the start; every worker of a test run counts in a thousand of its own, so two plays
+    side by side never give two servers the same port."""
     for port in PORTS:
         with socket.socket() as probe:
             try:
