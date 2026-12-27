@@ -330,20 +330,23 @@ async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> 
     raise Refused(f"{_name(info)} never stood still")
 
 
-async def _still_held(js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int) -> int:
-    """How many messages the stream still holds of the range that ends with the sequence end, at least: each one after it
-    is taken for held. All of them were there during the read, so fewer stored ones since the stream's first are a short
-    copy, unless a second look says that they went: the server that sent them may drop an old one before the leader."""
-    have = held = 0
-    for look in range(2):
-        if look:
-            await asyncio.sleep(LAG_S)
-            state = (await _answered(partial(js.stream_info, name))).state
-        have = sum(sequence >= state.first_seq for sequence in stored)
-        held = max(0, state.messages - max(0, state.last_seq - end))
-        if have >= held:
-            return held
-    raise Refused(f"{name}: the copy holds {have} messages and the stream {held}")
+def _counts(state: api.StreamState, stored: Sequence[int], end: int) -> tuple[int, int]:
+    have = sum(sequence >= state.first_seq for sequence in stored)
+    return have, max(0, state.messages - max(0, state.last_seq - end))
+
+
+async def compared(
+    js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int
+) -> tuple[int, int]:
+    """How many of the stored messages lie in the stream as it is now, and how many it still holds of the range that
+    ends with the sequence end, at least: each one after it is taken for held. All of them were there during the read, so
+    a first number below the second is a short copy. It is counted twice before it is told, since the server that sent
+    the messages may drop an old one before the leader. The records backup of the swarm calls this too."""
+    have, held = _counts(state, stored, end)
+    if have < held:
+        await asyncio.sleep(LAG_S)
+        have, held = _counts((await _answered(partial(js.stream_info, name))).state, stored, end)
+    return have, held
 
 
 async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> dict[str, Any]:
@@ -369,7 +372,9 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
                 stored.append(record["seq"])
             first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])
             chunks.append(await asyncio.to_thread(store.put, _encoded(batch)))
-    held, count = await _still_held(js, name, after.state, stored, last), len(stored)
+    (have, held), count = await compared(js, name, after.state, stored, last), len(stored)
+    if have < held:
+        raise Refused(f"{name}: the copy holds {have} messages and the stream {held}")
     tell(f"counted {name}: {count} messages stored, the stream holds {held} of them and {count - held} ended since")
     return {
         "config": info.config.as_dict(),

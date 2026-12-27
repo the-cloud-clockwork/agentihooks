@@ -90,6 +90,8 @@ Before a stream is done, the stored messages are compared with the state the str
 holds at least its message count less the sequences after the range that was read, and all of those were there during the
 read. A copy with fewer messages from the stream's first sequence on is compared once more after `LAG_S` seconds, since a
 follower may drop an aged message before the leader does, and is then refused with the stream's name and both numbers.
+`compared` makes this comparison and gives both numbers. The hourly records backup calls it too, with the newest record of
+each name it read, less those whose own end passed.
 `tell` is called with each step and its stream before the step starts. `agentihooks bus-backup` runs this mode against an
 object store and drills every copy; see `docs/reference/cli-commands.md`.
 
