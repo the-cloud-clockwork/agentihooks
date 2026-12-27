@@ -125,4 +125,5 @@ def test_a_write_past_the_budget_lands_and_is_counted_until_a_push_lands(rig: An
     pushed = rig.hook("git push -u origin feature")
     assert pushed.returncode == 0, pushed.stderr
     after = rig.redis.hgetall(key)
-    assert after == {**counted, "outcome": "pushed", "outcome_at": after["outcome_at"], "talk": "0"}
+    assert int(after.pop("outcome_at")) > int(counted.pop("outcome_at"))
+    assert after == {**counted, "outcome": "pushed", "talk": "0"}
