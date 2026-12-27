@@ -64,6 +64,7 @@ class Settings:
     tick_s: float = 5.0
     lead_on: str = ""
     token_file: str = ""
+    befores: Mapping[str, str] = field(default_factory=dict[str, str])
     connect: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     @classmethod
@@ -178,21 +179,35 @@ class Keeper:
         self.tell(line)
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
-        """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything."""
+        """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
+        A waiting copy is read as it stood before its server started, once for every copy kept from before a start:
+        at its start the server deleted what its snapshot names. A standing copy, and a waiting one with none kept,
+        is read as it stands."""
         settings, copies = self.settings, dict[str, Path]()
-        for server in stream.holders:
+        for copy in stream.copies:
+            server = copy.server
             try:
                 store = settings.stores[server]
+                kept = files.kept(Path(settings.befores[server])) if copy.waiting and server in settings.befores else []
+                before = [one for one in kept if files.folder(one, stream.account, stream.name)]
                 if store.startswith("http"):
                     token = Path(settings.token_file).read_text().strip()
                     files.fetch(store, token, stream.account, stream.name, folder / server)
                     alone.stand_alone(folder / server / "jetstream")
                     copies[server] = folder / server
-                else:
+                for one in before:
+                    name = f"{server}@{one.name}"
+                    copies[name] = alone.secure(one, folder / name, stream.account, stream.name)
+                if not before and not store.startswith("http"):
                     copies[server] = alone.secure(Path(store), folder / server, stream.account, stream.name)
             except (OSError, KeyError, tarfile.TarError, alone.NotACopy) as error:
                 raise CannotFinish(f"the copy of {server} was not secured: {error!r}") from error
         return copies
+
+    def settled(self) -> None:
+        """Every kept stream leads and nothing waits for a hand: only the newest copy from before a start stays."""
+        for into in self.settings.befores.values():
+            files.prune(Path(into))
 
     async def hold(self, client: Client) -> int:
         """Hold the gate and remember how it stood; the sequence of the hold."""
@@ -402,6 +417,8 @@ class Keeper:
                 self.note(settings.gate_stream, "opened")
             else:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
+        if not down and not stopped and not (settings.rescue / GATE).exists():
+            self.settled()
         for name in settings.streams if settings.lead_on and not down else ():
             if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
                 if await lead.hand(client, settings.monitors, name, settings.lead_on):

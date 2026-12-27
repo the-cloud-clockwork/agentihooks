@@ -32,6 +32,7 @@ from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
+from scripts.stream_keeper import files
 from tests.chaos import disk
 from tests.events.nats_server import wait_listening
 
@@ -49,6 +50,8 @@ MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
+FLUSHED_S = 1.0
+KEPT = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -138,6 +141,7 @@ class Server:
         self.sync_takes_s = 0.0
         self.client, self.route, self.monitor = own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
+        self.before = folder / "before"
         self.process: subprocess.Popen[bytes] | None = None
 
     def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
@@ -154,6 +158,9 @@ class Server:
         }
 
     def start(self) -> None:
+        """Start the server under the disk watch, after the copy of its record streams that the step before a
+        live server's start takes."""
+        files.keep(self.data, self.before, KEPT, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
         watch = [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
         with self.log.open("a") as out:
             self.process = subprocess.Popen(
@@ -375,26 +382,30 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
             written.note(key, count)
 
 
-async def last_seconds(cluster: Cluster) -> None:
+async def last_seconds(cluster: Cluster) -> float:
     """Write down each machine's disk at the age its kernel had reached, the oldest first, then wait until every copy
-    has compacted its log once more: its snapshot is synced and so ahead of the records on its disk at the cut."""
+    has compacted its log once more: its snapshot is synced and so ahead of the records on its disk at the cut. The
+    time of the last disk written down: what a server had handed to its files by then is on a disk at the cut."""
     ages = sorted(cluster.scene.reached_s.items(), key=lambda item: -item[1])
+    settled = time.monotonic()
     for (machine, age), following in zip(ages, [*ages[1:], ("", 0.0)], strict=True):
         cluster.settle(machine)
+        settled = time.monotonic()
         await asyncio.sleep(age - following[1])
     holders = [cluster.servers[number] for number in cluster.scene.copies]
     before, stop = [one.snapshots() for one in holders], time.monotonic() + COMPACTED_S
     while time.monotonic() < stop and not all(one.compacted(old) for one, old in zip(holders, before, strict=True)):
         await asyncio.sleep(0.05)
+    return settled
 
 
-async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
+async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> float:
     """Wait until both streams hold enough for every copy to have compacted its log, then through the last seconds
-    before the cut."""
+    before the cut; the time the last disk was written down."""
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
-    await last_seconds(cluster)
+    return await last_seconds(cluster)
 
 
 async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[str]:
@@ -449,10 +460,10 @@ async def takes(client: Client, bucket: str) -> bool:
 
 
 async def came_back(
-    client: Client, scene: Scene, written: dict[str, Written], cut_at: float, within_s: float
+    client: Client, owed: Mapping[str, Mapping[str, Mapping[str, int]]], within_s: float
 ) -> dict[str, Any]:
-    """Whether each record stream leads again within the time with the gate open, which owed records it lost and
-    which deleted keys it holds again."""
+    """Whether each record stream leads again within the time with the gate open, which of its owed records it does
+    not hold, by the name of each list of them, which deleted keys it holds again and whether it takes a record."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in BUCKETS:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
@@ -463,7 +474,8 @@ async def came_back(
         one = found[stream(bucket)]
         one["after_s"] = round(time.monotonic() - began, 1)
         if one["leader"]:
-            one["lost"] = await missing(client, bucket, written[bucket].owed(cut_at, scene.loss_s))
+            for kind, wanted in owed[bucket].items():
+                one[kind] = await missing(client, bucket, wanted)
             one["revived"] = await revived(client, bucket)
             one["takes"] = await takes(client, bucket)
     found["gate"] = said
@@ -486,6 +498,7 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
         "url": cluster.urls[-1],
         "monitors": {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers},
         "stores": {one.name: str(one.data) for one in cluster.servers},
+        "befores": {one.name: str(one.before) for one in cluster.servers},
         "streams": [stream(bucket) for bucket in BUCKETS],
         "rescue": str(folder / "rescue"),
         "binary": cluster.servers[0].binary,
@@ -598,7 +611,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for bucket in BUCKETS
             for number in range(WRITERS)
         ]
-        await fill(js, cluster, written)
+        settled_at = await fill(js, cluster, written)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
         cut_at, lost = time.monotonic(), cluster.cut()
@@ -606,7 +619,11 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             writer.cancel()
         cluster.start()
         keeping = keeper(cluster, folder) if scene.keeper else None
-        streams = await came_back(client, scene, written, cut_at, within_s)
+        owed = {
+            bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": one.owed(settled_at - FLUSHED_S, 0.0)}
+            for bucket, one in written.items()
+        }
+        streams = await came_back(client, owed, within_s)
         said = streams.pop("gate")
         await client.close()
         report = {
@@ -657,7 +674,8 @@ def told(report: dict[str, Any]) -> str:
             f" led then by {report['led_before_the_cut'][name] or 'nobody'}"
         )
         kept = (
-            f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('revived', []))} deleted keys back,"
+            f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('unheld', []))} keys older than its"
+            f" copies held them, {len(one.get('revived', []))} deleted keys back,"
             f" a new record {'taken' if one.get('takes') else 'not taken'}"
         )
         lines.append(f"  {name}: {state}, {one['way']}, {kept}, {took}")
