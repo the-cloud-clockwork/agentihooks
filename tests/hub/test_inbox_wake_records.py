@@ -21,6 +21,7 @@ def _record(rig: SimpleNamespace, item_id: str) -> Any:
 def route_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.swarm.naming.NameRegistry.slug_of", lambda self, address: "sw")
 
+
 @pytest.mark.feature("inbox-wake-record-ends")
 def test_type_diagnostics() -> None:
     import json
