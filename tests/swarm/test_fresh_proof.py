@@ -197,6 +197,16 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     assert found == {}
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
+def test_wake_record_check_refuses_retained_closed_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import inbox_wake_records
+    from scripts.hub.inbox_wake import InboxWake
+
+    assert inbox_wake_records.ended()
+    monkeypatch.setattr(InboxWake, "_end_wake", lambda *args: None)
+    assert not inbox_wake_records.ended()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.parametrize("fault", ["unrecorded", "room-counted"])
 def test_slave_placement_check_rejects_broken_refusal_recording(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:

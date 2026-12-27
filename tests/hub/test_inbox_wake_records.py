@@ -120,6 +120,22 @@ def test_lease_guard_keeps_closed_wake_record(rig: SimpleNamespace) -> None:
 
 
 @pytest.mark.feature("inbox-wake-record-ends")
+def test_legacy_record_without_close_note_is_swept_and_open_one_stays(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item, _ = send(rig)
+    other, _ = send(rig)
+    rig.inbox.close(item.id, "worker", "done", "handled")
+    for item_id, address in rig.inbox.closed_names(rig.clock.now, 32):
+        rig.inbox.drop_note(item_id, address)
+    rows = [_record(rig, item.id), _record(rig, other.id)]
+    monkeypatch.setattr(rig.reactor.records, "page", lambda limit: rows)
+    rig.reactor.flush()
+    assert _record(rig, item.id) is None
+    assert _record(rig, other.id) is not None
+
+
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_open_wake_survives_restart_and_redelivery(rig: SimpleNamespace) -> None:
     item, _ = send(rig)
     advance(rig, 1000)
