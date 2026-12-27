@@ -5,12 +5,12 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from scripts.hub.outages import Outages
 
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import presence, registry
 from scripts.hub import outages as outages_module
+from scripts.hub.outages import Outages
 from scripts.inbox.store import InboxStore
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -77,7 +77,7 @@ def test_a_reboot_of_one_machine_opens_one_outage_and_closes_fyi_once_its_hive_b
     assert items[0].fyi is True
     assert "node-1" in items[0].text and "hive-a" in items[0].text
     assert "booted at" in items[0].text
-    assert "beat again 50 seconds after its machine booted" in items[0].text
+    assert "beat again 150 seconds after its machine booted" in items[0].text
     assert outages_module.NO_REPAIR in items[0].text
 
 

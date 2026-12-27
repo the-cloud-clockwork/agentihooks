@@ -103,6 +103,7 @@ class Outages:
         boots: dict[str, dict[str, Any]],
         hives: list[str],
         reading: tuple[str, str, int],
+        presence_by_hive: dict[str, dict[str, Any] | None],
         now: int,
     ) -> dict[str, Any]:
         source, machine, boot_s = reading
@@ -117,7 +118,8 @@ class Outages:
             if boots.get(hive_id, {}).get("machine") == machine:
                 open_["hives"].setdefault(hive_id, None)
         if source in open_["hives"]:
-            open_["hives"][source] = now
+            beat_ms = (presence_by_hive.get(source) or {}).get("heartbeat_ms")
+            open_["hives"][source] = beat_ms if isinstance(beat_ms, int) else now
         return open_
 
     def _settled(
@@ -159,7 +161,7 @@ class Outages:
             changed = True
             if known is None:
                 continue
-            open_ = self._joined(store, open_, boots, hives, (source, machine, boot_s), now)
+            open_ = self._joined(store, open_, boots, hives, (source, machine, boot_s), presence_by_hive, now)
 
         if open_ is not None:
             open_ = self._settled(store, open_, boots, hives, presence_by_hive, now)
