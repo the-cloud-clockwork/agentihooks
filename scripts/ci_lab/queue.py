@@ -237,7 +237,8 @@ class Queue:
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             self._enqueue(keys=keys, args=[job, head, rank, lag, *fields], client=pipe)
 
-        return self._in_steps("enqueue", [*named], one, transaction=False)
+        parts = (("zmscore", _key("pending")), ("smismember", _head(head, "pending")))
+        return self._in_steps("enqueue", [*named], one, transaction=False, ahead=parts)
 
     def supersede(self, head: str) -> list[str]:
         """Remove the head's pending jobs; its leased jobs run to completion."""
@@ -267,18 +268,28 @@ class Queue:
         self._in_steps("retain", jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
 
     def _in_steps(
-        self, name: str, jobs: Sequence[str], stage: Callable[[str, Any], object], transaction: bool = True
+        self,
+        name: str,
+        jobs: Sequence[str],
+        stage: Callable[[str, Any], object],
+        transaction: bool = True,
+        ahead: Sequence[tuple[str, str]] = (),
     ) -> list[str]:
-        """Stage a change of each job, STEP jobs a pipeline, each holding the turn under the name; return the jobs
+        """Stage a change of each job, STEP calls a pipeline, each holding the turn under the name; return the jobs
         whose change answered yes. One transaction may change 1,000 records on NATS, and dropping STEP jobs of a head
-        changes at most 914. Enqueuing them may change more, so it opens none and each job stands for itself."""
+        changes at most 914. Enqueuing them may change more, so it opens none and each job stands for itself. ahead
+        names reads of all the jobs of a pipeline, a command and its key each: the store then reads the parts of that
+        key together, where each change would ask for its own. A lone job has one part to read either way."""
         changed: list[str] = []
-        for some in batched(jobs, STEP):
+        for some in batched(jobs, STEP - len(ahead)):
             pipe = self.client.pipeline(transaction=transaction)
+            reads = ahead if len(some) > 1 else ()
+            for command, key in reads:
+                getattr(pipe, command)(key, some)
             for job in some:
                 stage(job, pipe)
             with self.joined.holds.taken(self.turn, name), part("queue write"):
-                answers = pipe.execute()
+                answers = pipe.execute()[len(reads) :]
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
 
