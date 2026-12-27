@@ -9,6 +9,7 @@
     "tests/inbox/test_exits_listing_pages.py::test_a_sweep_without_the_marker_reads_the_same_seat_pointers_whatever_the_counters_say",
     "tests/inbox/test_exits_listing_pages.py::test_the_listing_goes_on_where_the_last_page_ended_and_marks_its_end",
     "tests/inbox/test_exits_listing_pages.py::test_a_listing_that_ends_in_its_first_page_keeps_no_cursor",
+    "tests/inbox/test_exits_listing_pages.py::test_a_cursor_lives_no_longer_than_a_marker_and_goes_with_its_swarm",
     "tests/inbox/test_exits_listing_pages.py::test_a_page_that_fails_leaves_the_short_list_swept_and_the_listing_where_it_was",
     "tests/inbox/test_exits_listing_pages.py::test_a_pass_that_skipped_a_world_reads_the_same_page_again",
     "tests/inbox/test_exits_listing_pages.py::test_a_page_leaves_out_the_names_every_world_holds_as_settled_and_keeps_their_seats",

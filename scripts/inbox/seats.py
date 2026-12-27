@@ -236,7 +236,7 @@ class SeatRegistry:
         page the marker stands."""
         self.reopen_exits(slug, unsettled)
         if after:
-            self.redis.set(self.exits_cursor(slug), after)
+            self.redis.set(self.exits_cursor(slug), after, ex=EXITS_RELIST_S)
             return
         with self.redis.pipeline() as pipe:
             pipe.delete(self.exits_cursor(slug))

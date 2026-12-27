@@ -21,7 +21,7 @@ PAGE = 4
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     from tests.store_double import StoreDouble
 
-    monkeypatch.setattr(seats, "EXITS_PAGE", PAGE, raising=False)
+    monkeypatch.setattr(seats, "EXITS_PAGE", PAGE)
     saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", ".", 1, 0, state="paused"))
     saved.names.mint_code("sw", "sw", ".")
@@ -99,8 +99,17 @@ def test_a_listing_that_ends_in_its_first_page_keeps_no_cursor(store: RedisStore
     exits.sweep(InboxStore(store.redis), "sw", store, dict)
     assert exited(store, names) == names
     assert store.redis.exists(store.seats.exits_listed("sw"))
-    assert store.seats.exits_cursor("sw") in store.seats.sweep_keys("sw")
     assert not store.redis.exists(store.seats.exits_cursor("sw"))
+
+
+@pytest.mark.feature("exits-listing-pages")
+def test_a_cursor_lives_no_longer_than_a_marker_and_goes_with_its_swarm(store: RedisStore) -> None:
+    lost(store, PAGE + 2)
+    exits.sweep(InboxStore(store.redis), "sw", store, dict)
+    cursor = store.seats.exits_cursor("sw")
+    assert 0 < store.redis.ttl(cursor) <= seats.EXITS_RELIST_S
+    store.remove("sw")
+    assert not store.redis.exists(cursor)
 
 
 @pytest.mark.feature("exits-listing-pages")
