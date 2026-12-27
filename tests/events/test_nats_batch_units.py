@@ -325,10 +325,30 @@ def test_a_listing_ends_at_a_heartbeat_that_says_all_was_received_and_at_no_othe
     stalled = _beat(1, 9, **{"Nats-Consumer-Stalled": "$JS.FC.KV_S.c.1"})
     messages = [_beat(0, 0), _msg("s.a", b"one", None, 4), _beat(1, 4), stalled, _beat(2, 9)]
     messages += [_msg("s.b", b"two", None, 5), _beat(2, 5), _beat(2, 9)]
-    client = _Client({"num_pending": 3, "delivered": {"consumer_seq": 0, "stream_seq": 0}}, messages)
-    found = asyncio.run(nats_batch.last_per_subject(_js(client), "KV_S", ["s.a", "s.b", "s.c"], paced=True))
+    client = _Client({"num_pending": 3, "delivered": {"consumer_seq": 0, "stream_seq": 0}}, messages, newest=9)
+    found, asked = _asked_of_leader(client, ["s.a", "s.b", "s.d"], paced=True)
     assert found == {"s.a": nats_batch.Last(b"one", {}, 4), "s.b": nats_batch.Last(b"two", {}, 5)}
+    assert asked == ["s.d"]
     assert client.sub.unsubscribed
+
+
+@pytest.mark.feature("bus-state-batch")
+def test_a_listing_goes_on_at_a_heartbeat_before_all_the_leader_held() -> None:
+    """The server pauses at a counted message that is gone and names its place, though others are left."""
+    messages = [_msg("s.a", b"one", None, 4), _beat(1, 7), _msg("s.b", b"two", None, 9), _beat(2, 9)]
+    client = _Client({"num_pending": 3, "delivered": {"consumer_seq": 0, "stream_seq": 0}}, messages, newest=9)
+    found, _ = _asked_of_leader(client, ["s.a", "s.b", "s.d"])
+    assert found == {"s.a": nats_batch.Last(b"one", {}, 4), "s.b": nats_batch.Last(b"two", {}, 9)}
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("last", [4, 9])
+def test_a_counted_key_that_never_came_is_asked_of_the_leader(last: int) -> None:
+    """It ended its life, as s.d, or was written again and is sent after the heartbeat, as s.c."""
+    client = _Client(_served_by("lead", 3), [_msg("s.a", b"one", None, last), _beat(1, 9)], newest=9)
+    found, asked = _asked_of_leader(client, ["s.a", "s.c", "s.d"])
+    assert found == {"s.a": nats_batch.Last(b"one", {}, last), "s.c": nats_batch.Last(b"held", {"h": "v"}, 12)}
+    assert asked == ["s.c", "s.d"]
 
 
 @pytest.mark.feature("bus-state-batch")
@@ -360,8 +380,9 @@ def test_a_server_behind_the_leader_shows_by_a_heartbeat_that_nothing_newer_is_l
     held = [_msg("s.a", b"one", None, 4)] if pending else []
     beats = [_beat(len(held), 8), _beat(len(held), 9)]
     client = _Client(_served_by("other", pending), [*held, *beats, _msg("s.a", b"later", None, 10)], newest=9)
-    found = asyncio.run(nats_batch.last_per_subject(_js(client), "S", ["s.a", "s.b"]))
+    found, asked = _asked_of_leader(client, ["s.a", "s.b"])
     assert found == ({"s.a": nats_batch.Last(b"one", {}, 4)} if pending else {})
+    assert asked == (["s.b"] if pending == 2 else [])
     assert [message.data for message in client.sub.messages] == [b"later"]
 
 
