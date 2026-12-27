@@ -267,7 +267,8 @@ class Session:
         from scripts.swarm.store import connect
 
         note("session", name=self.name, seat=self.seat)
-        while True:
+        parent = os.getppid()
+        while os.getppid() == parent:
             self.tell(*self.may_act())
             try:
                 if not self.step(connect()):

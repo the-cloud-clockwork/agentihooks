@@ -93,9 +93,10 @@ class Drill:
     def environ(self, machine: str, port: int) -> dict[str, str]:
         home = self.folder / machine
         (home / ".agentihooks").mkdir(parents=True, exist_ok=True)
-        kept = {key: os.environ[key] for key in ("PATH", "LANG", "TZ") if key in os.environ}
+        kept = {key: os.environ[key] for key in ("LANG", "TZ") if key in os.environ}
         return {
             **kept,
+            "PATH": f"{os.environ['PATH']}:{self.folder / 'tools'}",
             "HOME": str(home),
             "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
             "GH_CONFIG_DIR": str(home / "gh"),
@@ -122,9 +123,14 @@ class Drill:
 
     def ground(self) -> None:
         """Start the store, the ledger, the hives and the tick, and found the swarm."""
+        from scripts.swarm import seat_crons
         from scripts.swarm.seat_words_smoke import free_port, listening, nats_binary
 
         self.repo.mkdir(parents=True)
+        (self.folder / "tools").mkdir()
+        for tool in {tool for cron in seat_crons.CRONS for tool in cron.tools}:
+            (self.folder / "tools" / tool).write_text("#!/bin/sh\nexit 1\n")
+            (self.folder / "tools" / tool).chmod(0o755)
         port, self.ledger_port = free_port(), free_port()
         store = [nats_binary(self.folder), "-js", "-a", "127.0.0.1", "-p", str(port), "-sd", str(self.folder / "store")]
         self.relay = Relay(port)
@@ -165,9 +171,11 @@ class Drill:
             time.sleep(every)
         raise Red(f"not within {seconds:g} seconds: {what}; seen: {json.dumps(self.seen())[-900:]}")
 
-    def during(self, what: str, seconds: float, found: Callable[[dict[str, Any]], Any]) -> dict[str, Any]:
+    def during(
+        self, what: str, seconds: float, found: Callable[[dict[str, Any]], Any], every: float = READ_S
+    ) -> dict[str, Any]:
         """Read the swarm into the record until a reading shows it."""
-        return self.wait(what, seconds, lambda: (now := self.read("during")) and (now if found(now) else None))
+        return self.wait(what, seconds, lambda: (now := self.read("during")) and (now if found(now) else None), every)
 
     def settled(self) -> bool:
         """Whether every seat of the state is held by a working session, each on its hive."""
@@ -194,7 +202,7 @@ class Drill:
         self.during(f"{acting} acts on {AWAY}", STAGE_S, away)
         if not self.short:
             until = every_cron(time.time())
-            self.wait("a slot of every cron", until - time.time() + 60, lambda: time.time() > until, every=20)
+            self.during("a slot of every cron", until - time.time() + 60, lambda _: time.time() > until, every=20)
         self.during("the duties still away", 60, away)
         self.say("the home hive is back")
         self.relay.mend()
@@ -258,7 +266,8 @@ def every_cron(since: float) -> float:
 
 
 def found(slug: str, state: str) -> dict[str, Any]:
-    """Make the scratch swarm with its ledger."""
+    """Make the scratch swarm with its ledger and every standing seat cron."""
+    from scripts.swarm import seat_crons
     from scripts.swarm.store import SwarmConfig, connect
     from scripts.swarm_ledger.new_ledger import create
     from scripts.swarm_v2.masters import MasterSeats
@@ -269,8 +278,25 @@ def found(slug: str, state: str) -> dict[str, Any]:
         SwarmConfig(slug, repo, 0, 0, max_plan=0, scratch=True, master_hives=[HOME, AWAY], master_move_grace=GRACE_S)
     )
     MasterSeats(store.redis).set_count(slug, 2 if state == "stand-in" else 1)
+    mail(time.time() + 24 * 3600)
+    readings = Path.home() / ".agentihooks" / "swarm" / slug / "master" / "resource-check.log"
+    readings.parent.mkdir(parents=True)
+    readings.write_text("played\n")
     store.update(slug, state="running")
-    return {"slug": slug}
+    seat_crons.on_start(store, slug)
+    held = {cron.name for cron in seat_crons.CRONS for view in views(store, slug) if view == cron.expression}
+    if missing := sorted({cron.name for cron in seat_crons.CRONS} - held):
+        raise Red(f"the scratch swarm has no {', '.join(missing)} cron")
+    return {"slug": slug, "crons": sorted(held)}
+
+
+def views(store: Any, slug: str) -> list[str]:
+    """The schedules of the crons the scratch swarm holds."""
+    from scripts.scheduler import commands
+    from scripts.swarm import seat_crons
+
+    entries = cast("list[dict[str, Any]]", cast(Any, commands).entries(seat_crons.document(store, slug), "cron"))
+    return [entry["expression"] for entry in entries]
 
 
 def look(slug: str) -> dict[str, Any]:
@@ -293,16 +319,16 @@ def look(slug: str) -> dict[str, Any]:
     }
 
 
-def mail_on(slug: str) -> dict[str, Any]:
-    """Switch the status mail on, due at its next check, to an address nobody has."""
+def mail(due: float) -> dict[str, Any]:
+    """Set the status mail to be due then, to an address nobody has."""
     from scripts.swarm import progress_email
     from scripts.swarm.store import connect
 
     given: dict[str, Any] = {"enabled": True, "cadence_hours": 4, "recipient": ADDRESS}
     change: Callable[..., Any] = progress_email.change
     repo = Path(os.environ["DRILL_REPO"]).name
-    change(connect(), repo, Path.home(), lambda kept: progress_email.settings(kept, given, 0))
-    return {"recipient": ADDRESS}
+    change(connect(), repo, Path.home(), lambda kept: progress_email.settings(kept, given, due))
+    return {"recipient": ADDRESS, "due": due}
 
 
 def tick(slug: str) -> None:
@@ -310,7 +336,8 @@ def tick(slug: str) -> None:
     from scripts.swarm.cli import run_tick
     from scripts.swarm.store import connect
 
-    while True:
+    parent = os.getppid()
+    while os.getppid() == parent:
         began = time.time()
         try:
             for line in run_tick(connect(), slug, scheduled=True):
@@ -331,7 +358,7 @@ def action(name: str, state: str, given: list[str]) -> dict[str, Any]:
     if name == "look":
         return look(slug)
     if name == "mail-on":
-        return mail_on(slug)
+        return mail(time.time())
     if name == "move-home":
         return master_move.order(connect(), slug, HOME, int(time.time() * 1000))
     if name == "read":
@@ -346,7 +373,7 @@ def play(state: str, folder: Path, short: bool = False) -> bool:
     drill, result = Drill(state, folder, short), dict[str, Any]()
     try:
         result = drill.run()
-    except (Exception, KeyboardInterrupt) as error:
+    except Exception as error:
         result.update(red=f"{type(error).__name__}: {error}")
     finally:
         drill.end()
@@ -362,6 +389,7 @@ def play(state: str, folder: Path, short: bool = False) -> bool:
 def main() -> int:
     if len(sys.argv) > 2 and sys.argv[1] == "tick":
         tick(SLUGS[sys.argv[2]])
+        return 0
     if len(sys.argv) > 2 and sys.argv[1] in ("found", "look", "mail-on", "move-home", "read", "grade"):
         print(json.dumps(action(sys.argv[1], sys.argv[2], sys.argv[3:])))
         return 0
