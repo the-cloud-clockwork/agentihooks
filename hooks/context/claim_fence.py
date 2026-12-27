@@ -12,7 +12,7 @@ from typing import Any, cast
 
 from hooks import common
 from hooks.context.account_sessions import agent_pid
-from scripts.events.bus import calls_within
+from scripts.events.bus import Bus, OpensOneStore, StateStore, calls_within
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.tls_first import opened
@@ -20,6 +20,7 @@ from scripts.swarm.naming import lane_of
 
 VARIABLE = "AGENTIHOOKS_CLAIM_FENCE"
 SWARM = "AGENTIHOOKS_SWARM"
+CLAIMS = "spoke-work"
 READ_S = 0.5
 ATTEMPTS = 3
 DELAY = 0.2
@@ -46,6 +47,11 @@ def report(raw: str, refusal: str) -> None:
         cast(Any, common).log("claim fence read refused", {"swarm": os.environ.get(SWARM), "refusal": refusal})
 
 
+def claims(bus: Bus, swarm: str) -> StateStore:
+    """The claims of ``swarm``, opened alone where the bus can, since the read has READ_S for all its requests."""
+    return bus.swarm_state(swarm, CLAIMS) if isinstance(bus, OpensOneStore) else bus.for_swarm(swarm).state(CLAIMS)
+
+
 def owned(raw: str) -> bool | None:
     """Return whether the pinned claim is still held, or None when the bus read fails."""
     try:
@@ -53,7 +59,7 @@ def owned(raw: str) -> bool | None:
         bus = opened(BusConfig.from_environ(), open_bus)
         try:
             with calls_within(READ_S):
-                entry = bus.for_swarm(os.environ[SWARM]).state("spoke-work").get(claim["key"])
+                entry = claims(bus, os.environ[SWARM]).get(claim["key"])
             current = json.loads(entry.value) if entry else {}
             revision = current.get("claim_revision", entry.revision if entry else None)
             return current.get("state") in ("launching", "started") and revision == claim["revision"]
