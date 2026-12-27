@@ -118,16 +118,17 @@ def _told(session_id: str, content: str) -> None:
 
 
 def started(payload: dict[str, Any]) -> None:
-    """Note the text of the session's own home, which a start and a compaction load, so a refresh tells only of another.
+    """Note the text of the session's own home, which it has just read, so a refresh tells it only of another text.
 
-    A resumed session keeps the note of what it was told.
+    A session resumed on a home older than the newest keeps its note: it may know the newer text from a notice.
     """
-    session_id = payload.get("session_id", "")
-    if payload.get("source") == "resume" and state_file.read(TOLD, session_id, TOLD_SECONDS):
+    session_id, home = payload.get("session_id", ""), claude_home()
+    behind = current_home(home).resolve() != home.resolve()
+    if payload.get("source") == "resume" and behind and state_file.read(TOLD, session_id, TOLD_SECONDS):
         return
     state_file.drop(TOLD, session_id)
     try:
-        _told(session_id, _content(claude_home()))
+        _told(session_id, _content(home))
     except OSError as e:
         log("rules_refresh: start note failed", {"session_id": session_id, "error": str(e)})
 
