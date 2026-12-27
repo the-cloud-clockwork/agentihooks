@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import threading
 import tracemalloc
 from collections import OrderedDict
@@ -15,9 +16,12 @@ import pytest
 
 from hooks.mcp import _session
 from hooks.mcp._library import LIBRARY
+from scripts.profiles import doctrine
 from tests.mcp_homes import caller, reply, skill, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
+from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _write
 from tests.test_profile_render import world as world
 
@@ -190,6 +194,51 @@ async def test_a_bundle_layer_overrides_what_the_package_serves(doctrine_world: 
     assert asset.text == "Bundle template\n"
     assert "PACKAGE RULE MARKER" in rule.text
     assert greeting == "Bundle speaks."
+
+
+async def _skills_served(target: str, home: Path) -> set[str]:
+    """The skills the server lists to a session of this harness whose own home variable names the home."""
+    from fastmcp.utilities.tests import asgi_client
+
+    variable = dict(zip(TARGETS, doctrine.HOMES, strict=True))[target]
+    headers = {_session.header(_session.TARGET): target, _session.header(variable): str(home)}
+    LIBRARY.refresh()
+    async with asgi_client(_server(), headers=headers, cache=False) as client:
+        listed = [str(found.uri) for found in await client.list_resources()]
+    return {uri.split("/")[2] for uri in listed if uri.startswith("skill://") and uri.endswith("/SKILL.md")}
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+@pytest.mark.parametrize("target", TARGETS)
+async def test_an_installed_home_is_served_the_skills_the_installer_wrote_for_it(
+    machine: Any, doctrine_world: dict[str, Path], target: str
+) -> None:
+    disclose(doctrine_world["profiles"])
+    _install(machine, target)
+    home = _persona(target).parent
+    assert "swarm-engineer" in await _skills_served(target, home)
+
+    shutil.rmtree(_skills(target) / "swarm-engineer")
+
+    assert "swarm-engineer" not in await _skills_served(target, home)
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+async def test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder(
+    doctrine_world: dict[str, Path], target: str
+) -> None:
+    from scripts.profiles import render
+
+    disclose(doctrine_world["profiles"])
+    home = {"codex": render.render_codex, "copilot": render.render_copilot}[target]("engineer")
+    assert home is not None
+    assert "swarm-engineer" in await _skills_served(target, home)
+    _write(_skills(target) / "swarm-engineer" / "SKILL.md", skill("swarm-engineer"))
+
+    (home / "skills" / "swarm-engineer" / "SKILL.md").unlink()
+
+    assert "swarm-engineer" not in await _skills_served(target, home)
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
