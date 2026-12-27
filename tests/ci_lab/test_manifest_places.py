@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.ci_lab import manifest_cache, mutation_build, scheduler
+from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FRESH_S, FetchPending, FetchRefused, FetchUnanswered
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
@@ -42,7 +43,7 @@ def test_two_preparations_of_one_base_search_the_record_once_and_prepare_the_uni
     second = fixtures._commit(suite.repo, {"scripts/alpha.py": fixtures.ALPHA.replace("return 2", "return 7")})
     requests = [suite.request(Priority.PULL_REQUEST), suite.request(Priority.PULL_REQUEST, second)]
 
-    def prepared(name: str, search: Mock, asked: Sequence[scheduler.GradeRequest]) -> list[scheduler.Plan]:
+    def prepared(name: str, search: Mock, asked: Sequence[GradeRequest]) -> list[scheduler.Plan]:
         (tmp_path / name).mkdir()
         expander = _expander(tmp_path / name, scheduler.StoredManifests(objects, unfetched, search=search))
         expander.builds = mutation_build.Builds(beside=True)

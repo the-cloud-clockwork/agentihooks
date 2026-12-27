@@ -4137,6 +4137,13 @@ That preparation finds its manifest with the same search, described under [Test 
 that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
 manifest is used, and the head goes without units only when none is stored.
 
+`manifest_cache.Places` keeps the commit whose manifest a search found, by the base it searched from, for `FRESH_S`
+(300 seconds). A later preparation of that base, or of a later base on the same first parent chain, reads the manifest
+at that commit and searches neither the store nor GitHub; its notes are read each time. Only the commit is kept, never the file. A
+nearer manifest this process stores drops the places of its repository, so the next preparation finds it, and one only
+GitHub holds is found once the 300 seconds ended. The place a refused or unanswered search falls back to is not kept.
+The line of a slow preparation counts reading the file and its notes as `manifest read`, inside `manifest search`.
+
 A head graded without mutation units because they could not be built gets one line in the scheduler log,
 `no mutation units for <head> against <base>: <error>: <cause>`:
 
