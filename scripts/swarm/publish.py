@@ -128,7 +128,7 @@ def task_row(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict[str, A
     return task
 
 
-def existing(repo: Path, task: dict, agent: AgentRecord) -> Path | None:
+def existing(repo: Path, task: dict[str, Any], agent: AgentRecord) -> Path | None:
     own = re.compile(rf"{re.escape(naming.plain(agent.name))}(?:-\d+)?")
     found, recorded = [], []
     for entry in git(repo, "worktree", "list", "--porcelain").split("\n\n"):
@@ -137,9 +137,10 @@ def existing(repo: Path, task: dict, agent: AgentRecord) -> Path | None:
         branch = next((line.removeprefix("branch refs/heads/") for line in lines if line.startswith("branch ")), "")
         if not (path / ".git").is_file():
             continue
-        if task.get("branch") and branch == task["branch"]:
+        identity = branch or path.name
+        if task.get("branch") and identity == task["branch"]:
             recorded.append(path)
-        elif own.fullmatch(branch):
+        elif own.fullmatch(identity):
             found.append(path)
     found = recorded or found
     if len(found) > 1:
