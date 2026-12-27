@@ -1,6 +1,9 @@
 import contextlib
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
@@ -404,25 +407,26 @@ def _opens(url: str, credentials: str | None) -> bool:
 
 
 @contextlib.contextmanager
-def _server(tmp_path, port: int, merge: dict):
+def _server(tmp_path: Path, port: int, merge: dict[str, Any]) -> Iterator[str]:
     preload = "".join(f"  {key}: {jwt}\n" for key, jwt in merge["resolver_preload"].items())
     config = tmp_path / "nats.conf"
-    config.write_text(
-        f"host: 127.0.0.1\nport: {port}\nmax_control_line: 65536\n"
-        f"operator: {merge['operator']}\nsystem_account: {merge['system_account']}\n"
-        f'jetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
-        f'resolver: {{type: full, dir: "{tmp_path / "jwt"}"}}\n'
-        f"resolver_preload: {{\n{preload}}}\n"
-    )
-    process = subprocess.Popen(
-        [nats_server.binary(), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    try:
-        nats_server.wait_listening(port, process)
-        yield f"nats://127.0.0.1:{port}"
-    finally:
-        process.terminate()
-        process.wait(10)
+    with nats_server.storage(tmp_path / "data") as data:
+        config.write_text(
+            f"host: 127.0.0.1\nport: {port}\nmax_control_line: 65536\n"
+            f"operator: {merge['operator']}\nsystem_account: {merge['system_account']}\n"
+            f'jetstream: {{store_dir: "{data / "js"}", max_file_store: {nats_server.STORE_LIMIT}}}\n'
+            f'resolver: {{type: full, dir: "{data / "jwt"}"}}\n'
+            f"resolver_preload: {{\n{preload}}}\n"
+        )
+        process = subprocess.Popen(
+            [nats_server.binary(), "-c", str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        try:
+            nats_server.wait_listening(port, process)
+            yield f"nats://127.0.0.1:{port}"
+        finally:
+            process.terminate()
+            process.wait(10)
 
 
 def test_a_server_run_from_the_trust_values_admits_service_users_and_minted_members(bao, admin, tmp_path):

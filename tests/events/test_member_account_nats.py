@@ -70,7 +70,7 @@ class Accounts:
             "max_control_line": 65536,
             "operator": nkey.encode_jwt(self.operator, self.operator.public, "op", claims),
             "system_account": system.public,
-            "jetstream": {"store_dir": str(folder / "js")},
+            "jetstream": {"store_dir": str(folder / "js"), "max_file_store": nats_server.STORE_LIMIT},
             "resolver": {"type": "full", "dir": str(folder / "jwt")},
             "resolver_preload": {
                 system.public: self.account(system, UNLIMITED),
@@ -104,15 +104,17 @@ class Accounts:
 
 @pytest.fixture
 def accounts(tmp_path: Path) -> Iterator[Accounts]:
-    found = Accounts(tmp_path)
-    command = [nats_server.binary(), "-c", str(found.config)]
-    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        nats_server.wait_listening(found.port, process)
-        yield found
-    finally:
-        process.terminate()
-        process.wait(10)
+    with nats_server.storage(tmp_path / "data") as data:
+        data.mkdir(parents=True, exist_ok=True)
+        found = Accounts(data)
+        command = [nats_server.binary(), "-c", str(found.config)]
+        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            nats_server.wait_listening(found.port, process)
+            yield found
+        finally:
+            process.terminate()
+            process.wait(10)
 
 
 @pytest.fixture

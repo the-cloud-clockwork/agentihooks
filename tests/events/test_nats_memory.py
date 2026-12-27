@@ -34,7 +34,8 @@ def test_ci_refuses_disk_fallback_or_an_oversized_memory_mount(
     memory = tmp_path / "memory"
     if room is not None:
         memory.mkdir()
-        monkeypatch.setattr(nats_server.shutil, "disk_usage", lambda _: SimpleNamespace(total=room[0], free=room[1]))
+        total, free = room
+        monkeypatch.setattr(nats_server.shutil, "disk_usage", lambda _: SimpleNamespace(total=total, free=free))
     monkeypatch.setattr(nats_server, "MEMORY", memory)
     with pytest.raises(RuntimeError, match="memory"):
         with nats_server.storage(tmp_path / "store"):
