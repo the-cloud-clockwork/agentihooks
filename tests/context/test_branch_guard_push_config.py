@@ -177,8 +177,6 @@ def test_zero_number_values_allowed(command: str, value: str) -> None:
         "/bin/echo git config remote.origin.mirror true",
         "grep -r git config push.followTags true",
         "rg git config push.followTags true",
-        "sudo -u root echo git config push.followTags true",
-        "LANG=C timeout 5 echo git config push.followTags true",
         "bash -c 'echo git config push.followTags true'",
     ],
 )
@@ -211,6 +209,50 @@ def test_literal_git_arguments_allowed(command: str) -> None:
 def test_executed_git_commands_stay_blocked(command: str) -> None:
     with pytest.raises(BlockAction, match="Pushing tags is blocked"):
         check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize(
+    "printed",
+    [
+        "git config push.followTags true",
+        "git -c remote.origin.mirror=true push origin HEAD",
+        "git -C /repo push origin main",
+    ],
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "$(echo PRINTED)",
+        "eval $(printf '%s ' PRINTED)",
+        "echo PRINTED > step; . step",
+        "echo PRINTED > step; source ./step",
+        "echo PRINTED > step && chmod +x step && ./step",
+        ". <(echo PRINTED)",
+        "echo PRINTED | . /dev/stdin",
+        "printf -v line '%s ' PRINTED; $line",
+        'echo() { "$@"; }; echo PRINTED',
+        "./echo PRINTED",
+        "sudo -u root echo PRINTED",
+    ],
+)
+def test_printed_git_words_that_can_run_stay_blocked(command: str, printed: str) -> None:
+    with pytest.raises(BlockAction, match="Pushing tags is blocked|Pushing directly to main/master"):
+        check_branch_guard({"tool_input": {"command": command.replace("PRINTED", printed)}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "echo git config push.followTags true; bash build.sh",
+        "echo git -C /repo push origin main && ls",
+        "grep -r git -C 3 tag | head",
+        "rg git config push.followTags true > found.txt",
+    ],
+)
+def test_words_that_cannot_run_pass(command: str) -> None:
+    check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
 
 
 @pytest.mark.feature("branch-guard-push-config-tags")
