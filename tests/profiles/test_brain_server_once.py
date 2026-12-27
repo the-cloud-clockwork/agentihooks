@@ -294,16 +294,16 @@ def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
     serve("on")
     shared = _servers("copilot")["agentihooks"]
     _write(
-        brain["profiles"] / "dc-base" / ".copilot" / "mcp-config.json",
+        brain["profiles"] / "dc-base" / ".copilot" / "mcp-config.overrides.json",
         json.dumps({"mcpServers": {"agentihooks": {**shared, **policy}, "agentibrain": DIRECT}}),
     )
     _commit(brain["bundle"], "filter the shared server")
 
     servers = _servers("copilot")
 
-    assert servers["agentibrain"]["url"] == DIRECT["url"]
     for key, value in policy.items():
         assert servers["agentihooks"][key] == value
+    assert servers["agentibrain"]["url"] == DIRECT["url"]
 
 
 @pytest.mark.feature("brain-server-once-per-home")
