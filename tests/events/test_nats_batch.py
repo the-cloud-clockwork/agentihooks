@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -149,6 +150,61 @@ def test_one_reader_gives_every_message_of_a_stream_in_order_and_is_gone_after(f
     assert filled._loop.run(read(3)) == [last]
     assert filled._loop.run(read(4)) == []
     assert _readers_left(filled) == []
+
+
+async def _sequences(js: Any, stream: str) -> list[int]:
+    return [msg.metadata.sequence.stream async for msg in nats_batch.messages_from(js, stream, 1)]
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("held_back_s", [0, 1], ids=["at once", "after some heartbeats"])
+def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone(
+    filled: Any, monkeypatch: pytest.MonkeyPatch, held_back_s: int
+) -> None:
+    """The server starts at the third message, so a heartbeat before it names 2. It sends one while it is paused."""
+    body = nats_batch._body  # pyright: ignore[reportPrivateUsage]
+
+    def paused(*args: Any) -> bytes:
+        asked = json.loads(body(*args))
+        until = datetime.now(UTC) + timedelta(seconds=held_back_s)
+        return json.dumps({**asked, "config": {**asked["config"], "pause_until": until.isoformat()}}).encode()
+
+    for value in (b"three", b"four"):
+        filled._loop.run(filled._js.publish("$KV.batch.c", value))
+    filled._loop.run(filled._js.purge_stream("KV_batch", seq=3))
+    if held_back_s:
+        monkeypatch.setattr(nats_batch, "_body", paused)
+    held = filled._loop.run(filled._js.stream_info("KV_batch")).state
+    assert filled._loop.run(_sequences(filled._js, "KV_batch")) == [*range(held.first_seq, held.last_seq + 1)]
+    assert held.first_seq > 1
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("read", ["stream", "listing"])
+def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
+    filled: Any, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    """Flow control stops the server about 2 MiB into the 7 MB it holds, and then the last message but one goes."""
+    create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
+    js, names = filled._js, [f"$KV.batch.big{number}" for number in range(8)]
+
+    async def meanwhile(*args: Any) -> Any:
+        sub, info = await create(*args)
+        while sub.pending_msgs < 2:
+            await asyncio.sleep(0.01)
+        await js.delete_msg("KV_batch", 9)
+        return sub, info
+
+    for name in names:
+        filled._loop.run(js.publish(name, b"x" * 900_000))
+    monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
+    began = time.monotonic()
+    if read == "stream":
+        assert filled._loop.run(_sequences(js, "KV_batch")) == [1, 2, 3, 4, 5, 6, 7, 8, 10]
+    else:
+        found = filled._loop.run(nats_batch.last_per_subject(js, "KV_batch", names, paced=True))
+        assert list(found) == [name for name in names if name != "$KV.batch.big6"]
+    assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

@@ -6,6 +6,8 @@
   "tests": [
     "tests/events/test_nats_batch.py::test_one_reader_gives_every_message_of_a_stream_in_order_and_is_gone_after",
     "tests/events/test_nats_batch.py::test_a_login_may_read_a_whole_stream_only_with_both_rights_on_it",
+    "tests/events/test_nats_batch.py::test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone",
+    "tests/events/test_nats_batch.py::test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent",
     "tests/swarm_v2/test_backup_jetstream.py::test_capture_by_name_takes_the_named_streams_alone_and_no_consumer",
     "tests/swarm_v2/test_backup_jetstream.py::test_capture_by_name_refuses_a_stream_the_server_does_not_hold",
     "tests/swarm_v2/test_backup_jetstream.py::test_a_record_rewritten_during_the_copy_is_kept_once_as_its_newest",
