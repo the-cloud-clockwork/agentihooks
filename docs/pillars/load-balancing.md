@@ -531,6 +531,13 @@ set, the directive tells it to write its Handoff v2, run
 routes the successor through swarm capacity, so the successor is never placed
 on the closed account. See [Quota policy](#quota-policy).
 
+A quick swarm seat, engineer or master, stays in its seat too. Outside a ledger
+swarm the directive tells it to write its Handoff v2 into its seat's
+`handoff.md`, run `agentihooks quick handoff` and stop. The successor starts in
+the same pane under the same name, and the router places it on an account with
+room. The early warning of a quick Codex seat names the same move. A seat
+started with `--auth default` or `named:` gets neither text.
+
 Troubleshooting:
 
 - A lane agent landed on the account of a live master: check that the account's
@@ -669,7 +676,7 @@ need at least two accounts; with one, the session stops.
 
 | Directive | What the agent does | Enforcement |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat | Injected on every tool call until done |
+| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat; a quick swarm seat runs `agentihooks quick handoff` and stops, keeping its pane and name | Injected on every tool call until done |
 | `QUOTA STOP` | Tells the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session, outside a pasted block |
 

@@ -216,7 +216,7 @@ def directive(
         return None
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    form = _quick_instructions(found) if found else instructions(slug, env)
+    form = quick_instructions(found) if found else instructions(slug, env)
     if hard:
         return _HEAD.format(used=used // 1000, limit=_gate_limit(limit)) + form
     deadline = (now or datetime.now(timezone.utc)) + timedelta(minutes=25)
@@ -287,7 +287,7 @@ def _quick(environ: Mapping[str, str]) -> Member | None:
     return find_member(environ)
 
 
-def _quick_instructions(found: Member) -> str:
+def quick_instructions(found: Member) -> str:
     return _quick_text(found.folder, found.seat.seat)
 
 
@@ -425,7 +425,7 @@ def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, env
     if tokens and os.path.basename(tokens[0]) == "agentihooks" and tokens[1:3] == ["quick", "handoff"]:
         return _quick_refusal(tokens[3:], found)
     head = _HEAD.format(used=used // 1000, limit=_gate_limit())
-    return "BLOCKED: " + head + _quick_instructions(found) + _QUICK_ALLOWED
+    return "BLOCKED: " + head + quick_instructions(found) + _QUICK_ALLOWED
 
 
 def _quick_refusal(rest: list[str], found: Member) -> str | None:
