@@ -50,4 +50,3 @@ def test_the_quota_check_rejects_the_exact_code_before_the_lock_repair(
     monkeypatch.setattr(sys.modules["scripts.tick"], "quota_path", parent)
     spec.loader.exec_module(parent)
     assert not check()
-
