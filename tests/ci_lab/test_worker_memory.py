@@ -632,10 +632,9 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
             "import ctypes, os, sys, threading",
             "blocks = [b'x' * int(sys.argv[1])]",
             "def grow():",
-            "    sys.stdin.buffer.read(1)",
-            "    blocks.append(b'x' * 1024**2)",
-            "    print('grown', flush=True)",
-            "    sys.stdin.buffer.read(1)",
+            "    while sys.stdin.buffer.read(1):",
+            "        blocks.append(b'x' * 1024**2)",
+            "        print('grown', flush=True)",
             "threading.Thread(target=grow, daemon=True).start()",
             "libc = ctypes.CDLL(None)",
             "actions = ctypes.create_string_buffer(1024)",
@@ -658,23 +657,19 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
                 time.sleep(0.01)
             assert _child_of(parent.pid)
             held = sandbox._held
-            shifted = False
             readings = []
 
-            def across_growth(process: Path) -> tuple[int, sandbox._Memory]:
-                nonlocal shifted
+            def before_growth(process: Path) -> tuple[int, sandbox._Memory]:
                 value = held(process)
                 readings.append((process.name, value))
-                if not shifted:
-                    shifted = True
-                    assert parent.stdin is not None and parent.stdout is not None
-                    parent.stdin.write(b"x")
-                    parent.stdin.flush()
-                    assert select.select([parent.stdout], [], [], 30)[0]
-                    assert parent.stdout.readline() == b"grown\n"
+                assert parent.stdin is not None and parent.stdout is not None
+                parent.stdin.write(b"x")
+                parent.stdin.flush()
+                assert select.select([parent.stdout], [], [], 30)[0]
+                assert parent.stdout.readline() == b"grown\n"
                 return value
 
-            monkeypatch.setattr(sandbox, "_held", across_growth)
+            monkeypatch.setattr(sandbox, "_held", before_growth)
             measured = sandbox.tree_bytes(parent.pid)
             assert size <= measured < 2 * size, (moment, measured, readings)
         finally:
