@@ -945,9 +945,7 @@ def _copilot_config(
     direct = declared.get(brain_binding.SERVER, {})
     if direct.keys().isdisjoint(("tools", "excludeTools")):
         declared = brain_server.without_direct(declared, current.get(brain_server.KEY, ()))
-    return {
-        "mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(declared)
-    }
+    return {"mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(declared)}
 
 
 def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
