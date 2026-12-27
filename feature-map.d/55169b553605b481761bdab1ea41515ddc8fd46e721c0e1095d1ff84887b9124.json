@@ -7,6 +7,6 @@
   "tests": [
     "tests/swarm/test_master_alarm.py::test_a_backend_master_prevents_three_front_door_refusals_from_announcing_an_outage",
     "tests/swarm/test_master_alarm.py::test_a_real_outage_returns_once_only_to_its_down_recipients",
-    "tests/swarm/test_master_alarm.py::test_the_alarm_uses_ledger_evidence_to_decide_whether_a_starting_master_is_seated"
+    "tests/tick/steps/test_master_alarm.py::test_master_alarm"
   ]
 }

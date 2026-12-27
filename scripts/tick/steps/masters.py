@@ -379,7 +379,15 @@ STEPS = (
         effects=frozenset({"coordination", "ledger", "runtime", "processes", "source_control"}),
         feature="night-watch-worker-freshness",
     ),
-    CallStep("master alarm", WATCH, _held(_master_alarm), lane=SLOW),
+    CallStep(
+        "master alarm",
+        WATCH,
+        _held(_master_alarm),
+        LISTED,
+        pass_domains("doc"),
+        lane=SLOW,
+        feature="master-outage-notices",
+    ),
 )
 
 

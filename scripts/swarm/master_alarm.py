@@ -90,7 +90,7 @@ def run(
         {
             **state,
             "doctor": state.get("doctor") or doctor,
-            "doctor_down": state.get("doctor_down", not bound),
+            **({"doctor_down": False} if bound else {}),
             "told": sorted([*told, *agents]),
         },
     )

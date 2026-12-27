@@ -142,7 +142,7 @@ def test_master_alarm_passes_the_promoted_master(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(tick_master, "promoted", lambda *args: promoted.append(args) or "promoted")
     calls, found = _call("master alarm", _pass())
     assert promoted == [("store", "sw")]
-    assert calls == [(master_alarm.run, "sw", "store", "runtime", "promoted")]
+    assert calls == [(master_alarm.run, "sw", "store", "runtime", "promoted", "doc", 7)]
     assert found == ["ran 1"]
 
 
