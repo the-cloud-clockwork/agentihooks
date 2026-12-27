@@ -78,13 +78,13 @@ def heard_after(
     shared = doctrine_world["bundle"] / ".claude" / "CLAUDE.md"
     first = shared.read_text()
 
-    def heard(marker: str = "ICON") -> bool:
+    def heard(marker: str = "ICON", home: Path = disclosed) -> bool:
         text = first.replace("ICON", marker)
         if text != shared.read_text():
             shared.write_text(text)
             _commit(doctrine_world["bundle"], "rules changed")
         _refresh(machine)
-        return "=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed)
+        return "=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, home)
 
     return heard
 
@@ -184,6 +184,29 @@ def test_a_compacted_session_is_told_again(heard_after: Callable[..., bool], sou
 
     heard = [heard_after(marker) for marker in ("ICON CHANGED", "ICON TWICE", "ICON TWICE")]
     assert heard == [again, True, False]
+
+
+@pytest.mark.feature("profile-reload-notice")
+def test_a_session_resumed_on_the_newest_home_is_not_told_of_its_text(
+    machine: Any,
+    heard_after: Callable[..., bool],
+    disclosed: Path,
+    doctrine_world: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hooks import hook_manager
+
+    hook_manager.on_session_start({"session_id": "s1", "source": "startup"})
+    shared = doctrine_world["bundle"] / ".claude" / "CLAUDE.md"
+    shared.write_text(shared.read_text().replace("ICON", "ICON CHANGED"))
+    _commit(doctrine_world["bundle"], "rules changed while the session was closed")
+    _refresh(machine)
+    newest = rules_refresh.current_home(disclosed).resolve()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(newest))
+    hook_manager.on_session_start({"session_id": "s1", "source": "resume"})
+
+    heard = [heard_after(marker, newest) for marker in ("ICON CHANGED", "ICON TWICE", "ICON TWICE")]
+    assert heard == [False, True, False]
 
 
 @pytest.mark.feature("profile-reload-notice")
