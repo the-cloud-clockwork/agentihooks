@@ -796,6 +796,7 @@ def get_pretool_broadcasts(session_id: str) -> list[dict]:
     channels = _get_session_channels(session_id)
     session = _load_sessions().get(session_id, {})
     out = {msg["id"]: msg for msg in get_unseen_broadcasts(session_id)}
+    standing = []
     for m in msgs:
         if (
             not m.get("persistent")
@@ -806,8 +807,9 @@ def get_pretool_broadcasts(session_id: str) -> list[dict]:
         ):
             continue
         if BROADCAST_CRITICAL_ON_PRETOOL and _SEVERITY_RANK.get(m.get("severity", "info"), 9) <= min_rank:
-            out[m["id"]] = _as_read(m)
-    return _admitted(session_id, list(out.values()))
+            standing.append(m)
+    out.update({m["id"]: _as_read(m) for m in _admitted(session_id, standing)})
+    return list(out.values())
 
 
 def claim_delivery(session_id: str, message_id: str) -> bool:

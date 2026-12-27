@@ -352,7 +352,7 @@ def as_read(message: str) -> str:
         head, body = head + _FRAMING, body[len(_FRAMING) :]
     content = _trim_hot_arcs_table(body, BRAIN_HOT_ARCS_TOP_N) if BRAIN_HOT_ARCS_TOP_N > 0 else body
     if 0 < BRAIN_PAYLOAD_MAX_BYTES < len(content):
-        cut = len(body) - BRAIN_PAYLOAD_MAX_BYTES
+        cut = len(content) - BRAIN_PAYLOAD_MAX_BYTES
         content = content[:BRAIN_PAYLOAD_MAX_BYTES] + f"\n…[+{cut} bytes trimmed]"
     return head + content
 
