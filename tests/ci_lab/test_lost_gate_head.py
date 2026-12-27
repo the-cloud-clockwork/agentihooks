@@ -11,7 +11,8 @@ from scripts.ci_lab import open_pulls, reconciliation, scheduler
 from scripts.ci_lab.intake import RECONCILE
 from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
 from scripts.ci_lab.webhooks import GATE, HeadEvent
-from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, SLUG, Run, plan, unit
+from tests.ci_lab.test_gate_head import recorded
+from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, HEAD_B, REPO, SLUG, Consumer, Run, plan, unit
 from tests.ci_lab.test_scheduler_reconciliation import NOW, FakeReader, _pull, _restarted
 from tests.ci_lab.test_scheduler_reconciliation import lab as lab
 
@@ -64,7 +65,7 @@ def test_a_gate_head_the_lab_was_told_of_is_left_alone(
 @pytest.mark.parametrize(("started", "taken"), [(STARTED, 1), (STARTED + 1, 0)])
 def test_the_event_of_a_young_gate_run_gets_three_minutes_to_arrive(started: int, taken: int) -> None:
     reader = FakeReader(running=[(started, gate()), (started, gate())])
-    found = reconciliation.gates(reader, NOW, frozenset({SLUG}), lambda repo, head, lane="", /: False)
+    found = reconciliation.gates(reader, NOW, frozenset({SLUG}), lambda repo, name: False)
     assert found == ([gate()] * taken, [])
 
 
@@ -89,8 +90,8 @@ def test_a_failed_listing_of_the_gate_runs_is_named_and_hides_no_pull_request(la
 def test_a_gate_event_that_arrives_while_the_search_runs_wins() -> None:
     told: set[str] = set()
 
-    def known(repo: str, head: str, lane: str = "", /) -> bool:
-        return lane in told
+    def known(repo: str, name: str) -> bool:
+        return name in told
 
     search = reconciliation.Reconciliation(beside=True)
     reader, served = FakeReader(running=[(STARTED, gate())]), frozenset({SLUG})
@@ -139,6 +140,14 @@ def test_the_gate_runs_in_progress_are_read_with_one_request_as_their_events_wou
     found = open_pulls.OpenPulls(actions=lambda repo: github).gates(REPO)
     assert found == [(datetime(2026, 12, 27, 15, 37, 21, tzinfo=timezone.utc), gate())] * 2
     assert github.asked == ["actions/runs?branch=dev&event=workflow_dispatch&status=in_progress&per_page=100"]
+
+
+@pytest.mark.feature("lab-grades-a-gate-head-it-never-received")
+def test_a_gate_run_is_searched_in_the_lane_its_delivered_event_is_held_in() -> None:
+    [delivered] = scheduler.BusInbox(Consumer([recorded(REPO)])).heads()
+    [(_, searched)] = open_pulls.OpenPulls(actions=lambda repo: Runs([listed()])).gates(REPO)
+    assert delivered.event.head == searched.head
+    assert delivered.lane == searched.lane == reconciliation.known_as(searched) == LANE
 
 
 @pytest.mark.feature("lab-grades-a-gate-head-it-never-received")

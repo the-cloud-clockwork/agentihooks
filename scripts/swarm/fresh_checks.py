@@ -728,7 +728,7 @@ def lab_plant_without_delivery() -> bool:
     def known(repo: str, head: str) -> bool:
         return head == "graded"
 
-    reader = Mock(return_value=[], pushed=pushed)
+    reader = Mock(return_value=[], pushed=pushed, gates=lambda repo: [])
     reader.plants.return_value = {f"refs/{head}": head for head in pushes}
     taken, lines = reconciliation.Reconciliation().run(reader, now_ms, frozenset({"probe/lab"}), known)
     found = [(event.event, event.repo, event.head, event.actor) for event in taken]

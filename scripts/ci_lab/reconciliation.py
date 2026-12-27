@@ -22,9 +22,11 @@ FRESH_MS = 86_400_000
 ASKED_MS = 180_000
 PER_PASS = 4
 PLANT_READS = 20
+GATE_LANE = f"{GATE}/"
 
 Tip = tuple[str, str, str]
 Found = tuple[list[HeadEvent], list[str]]
+Known = Callable[[str, str], bool]
 
 
 class Reader(Protocol):
@@ -41,12 +43,6 @@ class Reader(Protocol):
     def pushed(self, repo: str, ref: str, sha: str) -> tuple[datetime, str]: ...
 
     def gates(self, repo: str) -> list[tuple[datetime, HeadEvent]]: ...
-
-
-class Known(Protocol):
-    """Whether the lab knows a head of a repository, or, given a gate lane, whether it knows the head as a gate."""
-
-    def __call__(self, repo: str, head: str, lane: str = "", /) -> bool: ...
 
 
 def due(last_ms: int | None, now_ms: int) -> bool:
@@ -87,10 +83,10 @@ def line(event: HeadEvent) -> str:
     return f"reconciled {event.head} of {event.repo}{pull}: no head event reached the lab"
 
 
-def gate_lane(event: HeadEvent) -> str:
-    """Return the lane of a gate head, empty for any other head: every gate head was a push to dev before, so only its
-    lane tells whether the lab knows it as a gate."""
-    return event.lane if event.event == GATE else ""
+def known_as(event: HeadEvent) -> str:
+    """Return the name the lab knows a head by: a gate head's lane, since every gate head was a push to dev before, and
+    any other head itself."""
+    return f"{GATE_LANE}{event.head}" if event.event == GATE else event.head
 
 
 def gates(reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> Found:
@@ -106,7 +102,7 @@ def gates(reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> 
             continue
         for started, event in listed:
             asked = now_ms - int(started.timestamp() * 1000) >= ASKED_MS
-            if asked and not known(event.repo, event.head, gate_lane(event)):
+            if asked and not known(event.repo, known_as(event)):
                 taken.setdefault((event.repo, event.head), event)
     return list(taken.values()), lines
 
@@ -204,7 +200,7 @@ class Reconciliation:
             return [], []
         self.searching = None
         events, lines = searching.result()
-        return [event for event in events if not known(event.repo, event.head, gate_lane(event))], lines
+        return [event for event in events if not known(event.repo, known_as(event))], lines
 
     def _search(self, reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> Found:
         """Return what one reconciliation finds: the gate heads `gates` takes in, the heads of the recent pull requests

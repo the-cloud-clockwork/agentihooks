@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3293",
   "behaviour": "Every two minutes the lab scheduler lists the gate runs in progress on dev of each repository it serves, with one request each, and takes in the head of a run that started at least three minutes ago when it holds that head neither waiting nor graded as a gate, so a gate whose event was lost on any way still gets the lab's own verdict on its own head against the base its run names. The grade of the same commit as a push to dev does not count. A head is taken in once, a stranger's run is refused as its event would be, and a failed listing is named in one line and hides no pull request.",
-  "seam": "scripts.ci_lab.reconciliation.gates, scripts.ci_lab.reconciliation.Reconciliation.run, scripts.ci_lab.open_pulls.OpenPulls.gates, scripts.ci_lab.scheduler.Scheduler._known",
+  "seam": "scripts.ci_lab.reconciliation.gates, scripts.ci_lab.reconciliation.Reconciliation.run, scripts.ci_lab.open_pulls.OpenPulls.gates, scripts.ci_lab.scheduler.Scheduler._known, scripts.feature_checks.lab_lost_gate_head.found",
   "tests": [
     "tests/ci_lab/test_lost_gate_head.py::test_a_gate_head_the_lab_was_never_told_of_is_graded_as_a_gate_against_the_base_its_run_names",
     "tests/ci_lab/test_lost_gate_head.py::test_a_gate_head_the_lab_was_told_of_is_left_alone",
@@ -12,6 +12,11 @@
     "tests/ci_lab/test_lost_gate_head.py::test_a_failed_listing_of_the_gate_runs_is_named_and_hides_no_pull_request",
     "tests/ci_lab/test_lost_gate_head.py::test_a_gate_event_that_arrives_while_the_search_runs_wins",
     "tests/ci_lab/test_lost_gate_head.py::test_the_gate_runs_in_progress_are_read_with_one_request_as_their_events_would_name_them",
-    "tests/ci_lab/test_lost_gate_head.py::test_gate_runs_that_cannot_be_read_raise_an_os_error"
+    "tests/ci_lab/test_lost_gate_head.py::test_a_gate_run_is_searched_in_the_lane_its_delivered_event_is_held_in",
+    "tests/ci_lab/test_lost_gate_head.py::test_gate_runs_that_cannot_be_read_raise_an_os_error",
+    "tests/feature_checks/test_lab_lost_gate_head.py::test_the_registered_check_holds_on_the_search_as_it_is",
+    "tests/feature_checks/test_lab_lost_gate_head.py::test_the_check_fails_once_gate_runs_are_not_searched",
+    "tests/feature_checks/test_lab_lost_gate_head.py::test_the_check_fails_once_the_dev_grade_of_a_head_counts_as_its_gate",
+    "tests/feature_checks/test_lab_lost_gate_head.py::test_the_check_fails_once_a_young_run_counts_as_lost"
   ]
 }

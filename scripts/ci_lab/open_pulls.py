@@ -61,7 +61,7 @@ def _checked(row: Any) -> Mapping[str, Any]:
 
 def _gate(run: Mapping[str, Any]) -> tuple[datetime, HeadEvent]:
     """Return the start of a gate run and the event its passed authority check would have named its head with."""
-    repo, head, actor = run["repository"]["html_url"], graded_head(run), run["triggering_actor"]["login"]
+    repo, head, actor = run["repository"]["html_url"], graded_head(dict(run)), run["triggering_actor"]["login"]
     event = HeadEvent(GATE, repo, head, named_base(run), actor, RECONCILE, lane=f"{GATE}/{head}")
     return datetime.fromisoformat(run["run_started_at"]), event
 
