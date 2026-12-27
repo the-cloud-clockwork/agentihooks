@@ -165,8 +165,8 @@ def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = lo
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
     """One beat over the sessions of this machine. A fault here is named and never ends the beat of the hive."""
     try:
-        hosted = sessions(redis, herdr)
-        moves(hosted, RedisStore(redis).put_agent)
+        hosted, store = sessions(redis, herdr), cast("Any", RedisStore(redis))
+        moves(hosted, store.put_agent)
         step(hosted, herdr, now)
     except Exception as exc:
         print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)

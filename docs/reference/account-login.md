@@ -213,6 +213,13 @@ own check then asks such a master for its handoff, with the operator hold in
 force, and retires such a slave, so the successor starts on the new account and
 the 70 percent rule reads the right one. Until it ends, such a session files no
 quota reading.
+
+```bash
+python -m scripts.feature_checks.login_moved_sessions
+```
+
+The live check plays this on a throwaway folder with made up logins and a made
+up record, and ends with a line that starts with `ok` when every step held.
 Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
 a record that could not be read ends it with `record not read`, exit 1, and no
 change. `--read` needs `--sync`, `--sync` needs `--master`, and a slot outside
