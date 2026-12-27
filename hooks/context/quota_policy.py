@@ -9,6 +9,7 @@ session count per account. Outcomes:
 - push: the operator said "keep pushing"; continue to 100%.
 """
 
+import hashlib
 import math
 import os
 import time
@@ -482,23 +483,37 @@ def _reminder(d: Decision) -> str:
     )
 
 
-def _directive(d: Decision, session_id: str, cwd: str) -> str:
-    """The directive for one decision, whole until claim_told says so, kept on record until its quota is refreshed."""
+def _directive(d: Decision, session_id: str, cwd: str, agent_id: str = "") -> str:
+    """The directive for one decision, whole until claim_told says so, kept on record until its quota is refreshed.
+
+    A sub agent never saw what its parent was told, so it always gets the whole text and leaves the record alone.
+    """
     quota_refresh.told(session_id, {"seven_day": (d.week_used, d.week_limit)}, time.time())
+    order = render(d, session_id, cwd)
+    if not session_id or agent_id:
+        return order
     key = _order_key(d)
-    if session_id:
-        kept = state_file.read(ORDER, session_id, ORDER_KEPT_S)
-        if kept.get("key") != key:
-            state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(key=key, told=False))
-        elif kept.get("told"):
-            return _reminder(d)
-    return render(d, session_id, cwd)
+    kept = state_file.read(ORDER, session_id, ORDER_KEPT_S)
+    if kept.get("key") == key and kept.get("told"):
+        return _reminder(d)
+    sent = {"key": key, "told": False, "text": _text_digest(order)}
+    state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(sent))
+    return order
 
 
-def claim_told(session_id: str) -> None:
-    """Record that the order last returned for this session went out whole."""
+def _text_digest(order: str) -> str:
+    return hashlib.sha256(order.encode()).hexdigest()
+
+
+def claim_told(session_id: str, order: str) -> None:
+    """Record that this whole order went out, unless another hook process has put a different one on record since."""
+
+    def tell(state: dict[str, Any]) -> None:
+        if state.get("text") == _text_digest(order):
+            state["told"] = True
+
     if session_id:
-        state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(told=True))
+        state_file.update(ORDER, session_id, ORDER_KEPT_S, tell)
 
 
 def claim_shown(payload: dict[str, Any], order: str | None, context: str) -> None:
@@ -506,7 +521,7 @@ def claim_shown(payload: dict[str, Any], order: str | None, context: str) -> Non
     from hooks.targets.capabilities import can_inject_context
 
     if order and order in context and not payload.get("agent_id") and can_inject_context("PreToolUse"):
-        claim_told(payload.get("session_id", ""))
+        claim_told(payload.get("session_id", ""), order)
 
 
 def forget_told(session_id: str) -> None:
@@ -515,7 +530,7 @@ def forget_told(session_id: str) -> None:
         state_file.drop(ORDER, session_id)
 
 
-def pretool(session_id: str, tool_name: str, cwd: str) -> tuple[str | None, str | None]:
+def pretool(session_id: str, tool_name: str, cwd: str, agent_id: str = "") -> tuple[str | None, str | None]:
     """(block_reason, context) for one tool call."""
     blocked = handed_off_block(session_id)
     if blocked:
@@ -523,7 +538,7 @@ def pretool(session_id: str, tool_name: str, cwd: str) -> tuple[str | None, str 
     d = evaluate(session_id)
     if d is None or d.action == "push":
         return None, None
-    return None, _directive(d, session_id, cwd)
+    return None, _directive(d, session_id, cwd, agent_id)
 
 
 def prompt_context(session_id: str, cwd: str) -> str | None:
@@ -536,7 +551,7 @@ def prompt_context(session_id: str, cwd: str) -> str | None:
     if d.action == "push":
         return f"QUOTA PUSH — {_trigger_text(d)}; the operator said to keep pushing on this account until 100%."
     order = _directive(d, session_id, cwd)
-    claim_told(session_id)
+    claim_told(session_id, order)
     return order
 
 
@@ -610,7 +625,7 @@ def early_warning(session_id: str) -> str | None:
 def posttool_context(session_id: str, tool_name: str | None, cwd: str, agent_id: str = "") -> str | None:
     if not QUOTA_POLICY_ENABLED:
         return None
-    _, directive = pretool(session_id, tool_name, cwd)
+    _, directive = pretool(session_id, tool_name, cwd, agent_id)
     if directive and not agent_id:
-        claim_told(session_id)
+        claim_told(session_id, directive)
     return directive or early_warning(session_id)

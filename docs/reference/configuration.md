@@ -193,7 +193,7 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 | `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and after-compaction enforcement injection. |
 | `ENFORCEMENT_FILE` | `~/.agentihooks/enforcements.json` | Mutable global runtime enforcement store. |
 | `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters, read by the quota usage banner and the brain refresh; enforcements no longer use them. |
-| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. A digest of each told text outlives the session end for seven days, so a resumed Claude Code session is told only new or changed entries. |
+| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. A digest of each told text is kept apart, in `~/.agentihooks/hook-state/enforcement-digests/`, for seven days and past the session end, so a resumed Claude Code session is told only new or changed entries. |
 
 ---
 

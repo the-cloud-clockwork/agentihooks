@@ -1161,6 +1161,31 @@ class TestOrderWholeOnce:
         assert STEP not in _call(capsys)
 
     @pytest.mark.feature("quota-order-whole-once")
+    @pytest.mark.parametrize("before", [True, False])
+    def test_a_sub_agent_gets_the_whole_order_after_its_parent(
+        self, capsys: pytest.CaptureFixture[str], before: bool
+    ) -> None:
+        assert STEP in _call(capsys)
+        for _ in range(2):
+            helper = (
+                _call(capsys, agent_id="helper")
+                if before
+                else qp.posttool_context(ORDERED, "Unknown", "/repo", "helper") or ""
+            )
+            assert STEP in helper
+        assert STEP not in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_claim_never_counts_for_an_order_another_process_put_on_record_since(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = qp.pretool(ORDERED, "Unknown", "/repo")[1] or ""
+        _decides(monkeypatch, STOP)
+        assert "No other account has room" in (qp.pretool(ORDERED, "Unknown", "/repo")[1] or "")
+        qp.claim_told(ORDERED, first)
+        assert "No other account has room" in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
     def test_an_order_the_budget_cut_is_told_whole_again(
         self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:

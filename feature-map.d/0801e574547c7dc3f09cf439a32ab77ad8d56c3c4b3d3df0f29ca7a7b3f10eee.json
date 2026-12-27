@@ -18,6 +18,9 @@
     "tests/test_enforcement.py::TestResume::test_any_other_start_tells_every_rule",
     "tests/test_enforcement.py::TestResume::test_a_compaction_forgets_what_a_resume_could_bring_back",
     "tests/test_enforcement.py::TestResume::test_a_resume_never_reads_the_record_of_another_session",
-    "tests/test_enforcement.py::TestResume::test_a_harness_not_seen_to_keep_hook_text_on_resume_is_told_again"
+    "tests/test_enforcement.py::TestResume::test_a_harness_not_seen_to_keep_hook_text_on_resume_is_told_again",
+    "tests/test_enforcement.py::TestResume::test_a_cleared_session_brings_back_only_what_it_was_told_since",
+    "tests/test_enforcement.py::TestResume::test_a_sub_agent_start_keeps_what_its_parent_can_bring_back",
+    "tests/test_enforcement.py::TestResume::test_a_resume_that_cannot_read_what_was_told_tells_every_rule"
   ]
 }

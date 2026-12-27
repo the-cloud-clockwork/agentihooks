@@ -480,11 +480,18 @@ def _keep_digests(key: str, told: list[dict[str, Any]]) -> None:
 
 
 def _bring_back(session_id: str, cwd: str) -> None:
-    """Count as told what a resumed conversation still holds: every enforcement whose text is the one it was told."""
-    kept = state_file.read(DIGESTS, session_id, DIGESTS_KEPT_S) if session_id else {}
-    if kept:
-        held = [entry for entry in _tool_entries(cwd) if entry.get("id") in kept]
+    """Count as told what a resumed conversation still holds: every enforcement whose text is the one it was told.
+
+    When that cannot be read nothing counts as told, and the start tells every enforcement again.
+    """
+    from hooks.common import log
+
+    try:
+        kept = state_file.read(DIGESTS, session_id, DIGESTS_KEPT_S) if session_id else {}
+        held = [entry for entry in _tool_entries(cwd) if entry.get("id") in kept] if kept else []
         _claim_unseen_enforcements(session_id, [entry for entry in held if kept[entry["id"]] == _digest(entry)])
+    except Exception as e:
+        log("enforcement resume failed", {"error": str(e)})
 
 
 @functools.lru_cache(maxsize=256)
@@ -612,6 +619,8 @@ def inject_at_start(payload: dict[str, Any]) -> None:
             reset_session_delivery(session_id)
         elif payload.get("source") == "resume" and current_target() == "claude":
             _bring_back(session_id, payload.get("cwd", ""))
+        elif not payload.get("agent_id"):
+            state_file.drop(DIGESTS, session_id)
         context = get_session_start_enforcements(
             session_id, payload.get("cwd", ""), agent_id=payload.get("agent_id", "")
         )

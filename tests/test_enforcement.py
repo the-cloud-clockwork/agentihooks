@@ -1005,6 +1005,45 @@ class TestResume:
         assert len(told) == 2
 
     @pytest.mark.feature("enforcement-told-once")
+    def test_a_cleared_session_brings_back_only_what_it_was_told_since(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
+
+        add_enforcement("watch the pipeline", 3, matcher="bash.git")
+        call = {"tool_name": "Bash", "tool_input": {"command": "git push"}}
+        inject_at_start({"session_id": "back", "source": "startup"})
+        assert "watch the pipeline" in (get_pretool_enforcements("back", **call) or "")
+        self._end_and_start("resume")
+        assert get_pretool_enforcements("back", **call) is None
+        self._end_and_start("clear")
+        self._end_and_start("resume")
+        assert "watch the pipeline" in (get_pretool_enforcements("back", **call) or "")
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_sub_agent_start_keeps_what_its_parent_can_bring_back(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        inject_at_start({"session_id": "back", "agent_id": "helper"})
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_resume_that_cannot_read_what_was_told_tells_every_rule(
+        self, told: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context import enforcement
+
+        def broken(cwd: str) -> list[dict[str, str]]:
+            raise RuntimeError("no home")
+
+        enforcement.add_enforcement("no live patches", 3)
+        enforcement.inject_at_start({"session_id": "back", "source": "startup"})
+        monkeypatch.setattr(enforcement, "_tool_entries", broken)
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_resume_never_reads_the_record_of_another_session(self, told: list[str]) -> None:
         from hooks.context.enforcement import add_enforcement, inject_at_start
 
