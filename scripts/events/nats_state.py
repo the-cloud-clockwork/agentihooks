@@ -36,13 +36,13 @@ class ScopedStateStore:
         )
         if root._config.provision:
             root._loop.run(self._provision(importing))
-        found = root._loop.run(root._js.stream_info(self._stream))
-        info = root._loop.run(nats_replicas.heard(root._js, found))
+        info = root._loop.run(nats_replicas.ready(root._js, self._stream))
         metadata = info.config.metadata or {}
         if metadata.get(IMPORT_PENDING) and not root._config.provision:
             raise RuntimeError("scoped state migration is incomplete")
         self._revision_base = int(metadata.get(REVISION_BASE, "0"))
 
+    @nats_replicas.opening
     async def _provision(self, importing: bool) -> None:
         try:
             await self._root._js.stream_info(self._stream)

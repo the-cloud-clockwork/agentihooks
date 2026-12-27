@@ -17,6 +17,7 @@ def permits(jwt: str, subject: str) -> bool:
     return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
 
 
+@nats_replicas.opening
 async def existing_stream(js: Any, desired: str, legacy: str) -> str:
     for name in (legacy, desired):
         try:
