@@ -2,9 +2,12 @@ import os
 import re
 import shlex
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path, PurePath
+from typing import Any
 
 from hooks.common import log
+from hooks.context.hidden_commands import filled
 
 LANES = {"eng", "ci"}
 MARGIN = 10
@@ -44,15 +47,15 @@ def check(payload: dict, environ: Mapping[str, str] | None = None) -> str | None
 
 
 def _decide(env: Mapping[str, str], slug: str, tool_name: str, tool_input: dict) -> str | None:
-    text = _operands(tool_name, tool_input, _text(tool_name, tool_input))
-    folder = _names_folder(text, _ledger_dir(env))
-    if not PLAN_ID.search(text) and not folder:
+    texts = _readings(tool_name, tool_input)
+    named = {plan for text in texts for plan in PLAN_ID.findall(text)}
+    folder = any(_names_folder(text, _ledger_dir(env)) for text in texts)
+    if not named and not folder:
         return None
     try:
         plans, window = _plans(env, slug)
     except Exception:
         return refusal(None)
-    named = set(PLAN_ID.findall(text))
     if not (named & plans or (plans and folder)):
         return None
     if window and named == {window[0]} and DISPATCH[tool_name](tool_input, window):
@@ -96,6 +99,16 @@ def _never(tool_input: dict, window) -> bool:
 
 
 DISPATCH = {"Read": _read, "Grep": _never, "Bash": _bash, "WebFetch": _never}
+
+
+def _readings(tool_name: str, tool_input: dict[str, Any]) -> list[str]:
+    inputs = [tool_input]
+    if tool_name == "Bash" and tool_input.get("command"):
+        command = str(tool_input["command"])
+        with suppress(ValueError):
+            shlex.split(command)
+            inputs.append({**tool_input, "command": filled(command)})
+    return [_operands(tool_name, each, _text(tool_name, each)) for each in inputs]
 
 
 def _text(tool_name: str, tool_input: dict) -> str:

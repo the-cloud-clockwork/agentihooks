@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hooks.context.shell_commands import located
+from hooks.context.git_folders import after_cds, located_readings
 from hooks.hook_manager import BlockAction
 from scripts import tool_deps
 
@@ -40,15 +40,6 @@ def _project_root(cwd: Path) -> Path | None:
 
 def _expanded(word: str) -> str:
     return os.path.expanduser(os.path.expandvars(word))
-
-
-def _cwd_after_cds(cwd: Path, folders: list[str]) -> Path:
-    """The folder a command runs in once the cd words before it have run."""
-    for folder in folders:
-        target = cwd / _expanded(folder)
-        if target.is_dir():
-            cwd = target
-    return cwd
 
 
 def _installs(tokens: list[str]) -> bool:
@@ -126,10 +117,10 @@ def _editable_refusal(command: str, cwd: Path) -> str:
     """The refusal for an editable install into the hooks' venv whose source is not inside a primary checkout, or that
     brings the MCP server packages along."""
     assigns_venv = bool(_ASSIGNS_VENV.search(command))
-    for tokens, folders in located(command):
+    for tokens, folders in located_readings(command):
         if not _installs(tokens):
             continue
-        here = _cwd_after_cds(cwd, folders)
+        here = after_cds(cwd, folders)
         if _into_hooks_venv(tokens, here, assigns_venv):
             for source in _sources(tokens):
                 folder = here / _expanded(source)

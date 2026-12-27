@@ -1,13 +1,14 @@
-"""Read git's own options, those before its subcommand, and the folder they name, for the commit guard and the check
-before a push."""
+"""Read the commands of a shell line and the folder each runs in, and git's own options, those before its subcommand,
+for the commit guard, the check before a push and the venv guard."""
 
 import os
 import re
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 
-from hooks.context.hidden_commands import filled
-from hooks.context.shell_commands import _GLOBAL_VALUES, _SUBSTITUTIONS, _options
+from hooks.context.hidden_commands import Located, filled
+from hooks.context.shell_commands import _GLOBAL_VALUES, _SUBSTITUTIONS, _options, located
 from hooks.hook_manager import BlockAction
 
 _CUT = "$?"
@@ -47,6 +48,29 @@ def is_cut(options: Sequence[str]) -> bool:
 
 def names_folder(options: Sequence[str]) -> bool:
     return any(name in _FOLDERS for name, _ in option_values(options))
+
+
+def located_readings(command: str) -> Located:
+    """Return the commands of a command with the variables it sets filled in, and each git call whose own options hold
+    a command substitution. A command the shared parser cannot read raises ValueError."""
+    found = located(command)
+    whole, *cut = readings(command)
+    with suppress(ValueError):
+        found = located(whole)
+    for text in cut:
+        with suppress(ValueError):
+            found += [(tokens, folders) for tokens, folders in located(text) if is_cut(git_call(tokens[1:])[0])]
+    return found
+
+
+def after_cds(cwd: Path, folders: Sequence[str]) -> Path:
+    """Return the folder a command runs in once the cd words before it have run; a missing folder is never entered."""
+    previous = cwd
+    for folder in folders:
+        target = previous if folder == "-" else cwd / os.path.expanduser(os.path.expandvars(folder))
+        if os.path.isdir(target):
+            cwd, previous = target, cwd
+    return cwd
 
 
 def place(cwd: Path, options: Sequence[str], verb: str) -> tuple[Path, Path | None]:

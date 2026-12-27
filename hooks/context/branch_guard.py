@@ -14,6 +14,7 @@ import re
 import shlex
 import subprocess
 from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from itertools import takewhile
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,16 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.git_folders import git_call, is_cut, option_values, place, readings
+from hooks.context.git_folders import (
+    after_cds,
+    git_call,
+    is_cut,
+    located_readings,
+    option_values,
+    place,
+    readings,
+)
+from hooks.context.hidden_commands import filled
 from hooks.context.shell_commands import _SHELLS
 from hooks.hook_manager import BlockAction
 
@@ -371,15 +381,23 @@ def _check_tag_config(text: str, commands: list[list[str]]) -> None:
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
+def _checked_lines(text: str) -> Iterator[str]:
+    """The command lines of a text as written and with the variables it sets filled in, unless nobody can read it."""
+    for reading in dict.fromkeys((text, filled(text))):
+        commands: list[list[str]] = []
+        lines = _command_lines(reading, commands=commands)
+        _check_tag_config(reading, commands)
+        yield lines
+        if not commands:
+            return
+
+
 def _judged(command: str) -> list[str]:
     """Return the texts the refusals read of one command, once its tag settings passed."""
     from hooks.context._strip import strip_non_command_content
 
-    commands: list[list[str]] = []
     text = strip_non_command_content(command)
-    check_text = _command_lines(text, commands=commands)
-    _check_tag_config(text, commands)
-    return [check_text, *_without_git_options(text)]
+    return [*_checked_lines(text), *_without_git_options(text)]
 
 
 def check_branch_guard(payload: dict[str, Any]) -> None:
@@ -468,6 +486,17 @@ def _commit_options(command: str) -> list[list[str]]:
     return [options for options, call in _read_calls(strip_non_command_content(command)) if call[:1] == ["commit"]]
 
 
+def _located_commits(command: str, cwd: Path) -> list[tuple[str, list[str]]]:
+    """The folder and git's own options of each commit, every cd before it followed; none when nobody can read it."""
+    with suppress(ValueError):
+        return [
+            (str(after_cds(cwd, folders)), git_call(tokens[1:])[0])
+            for tokens, folders in located_readings(command)
+            if Path(tokens[0]).name == "git" and git_call(tokens[1:])[1][:1] == ["commit"]
+        ]
+    return []
+
+
 def _commits(command: str, cwd: str) -> Iterator[tuple[str, list[str]]]:
     """Yield the folder and git's own options of each commit in the command and in the texts its shells run."""
     from hooks.context._strip import shell_texts, strip_non_command_content
@@ -476,11 +505,13 @@ def _commits(command: str, cwd: str) -> Iterator[tuple[str, list[str]]]:
     if _COMMIT_PATTERN.search(command):
         yield folder, []
     yield from ((folder, options) for options in _commit_options(command))
+    yield from _located_commits(command, Path(_resolve_cwd("", cwd)))
     for text in shell_texts(command):
         entered = _resolve_cwd(text, folder)
         if _COMMIT_PATTERN.search(_command_lines(strip_non_command_content(text))):
             yield entered, []
         yield from ((entered, options) for options in _commit_options(text))
+        yield from _located_commits(text, Path(folder))
 
 
 def _selected(cwd: str, options: Sequence[str]) -> list[str]:
