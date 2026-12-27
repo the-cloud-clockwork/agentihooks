@@ -41,6 +41,8 @@ RENEWED: dict[str, object] = {
 }
 FAR: dict[str, object] = {**NEW, "expiresAt": 4_000_000_000_000}
 FARTHER: dict[str, object] = {**FAR, "accessToken": "farther-access", "expiresAt": 4_200_000_000_000}
+ANEW: dict[str, object] = {**NEW, "accessToken": "anew-access", "refreshTokenExpiresAt": 950_000}
+UNDATED: dict[str, object] = {key: value for key, value in OLD.items() if key != "refreshTokenExpiresAt"}
 EARLIER: dict[str, object] = {
     "accessToken": "earlier-access",
     "refreshToken": "earlier-renewal",
@@ -965,14 +967,32 @@ def test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_a
 
 @pytest.mark.feature("master-login-former-login-kept-aside")
 @pytest.mark.parametrize(
-    ("former", "stays"),
-    [(OLD, False), ({key: value for key, value in OLD.items() if key != "refreshTokenExpiresAt"}, True)],
-    ids=["its sign in ended", "saved without that date"],
+    ("former", "elsewhere", "stays"),
+    [
+        (OLD, _record(ANEW), False),
+        (OLD, {}, True),
+        (OLD, {**_record(ANEW), "refused": login.digest(ANEW)}, True),
+        (OLD, _record(OLD), True),
+        (UNDATED, _record(ANEW), True),
+    ],
+    ids=[
+        "its account signed in anew",
+        "no record holds its account",
+        "the new sign in of its account was refused",
+        "the record of its account holds no newer login",
+        "saved without the end of its sign in",
+    ],
 )
-def test_the_keeper_drops_a_login_kept_aside_once_the_slot_holds_its_record_and_the_sign_in_of_that_login_ended(
-    monkeypatch: pytest.MonkeyPatch, former: dict[str, object], stays: bool
+def test_the_keeper_drops_a_login_kept_aside_only_once_its_sign_in_ended_and_its_account_signed_in_anew(
+    monkeypatch: pytest.MonkeyPatch, former: dict[str, object], elsewhere: dict[str, str], stays: bool
 ) -> None:
     store = _stored_of_another_account(monkeypatch)
+
+    def read(bao: object, path: str) -> tuple[dict[str, str], int]:
+        found = store.record if path == RECORD else elsewhere if path == f"{RECORD}-3" else {}
+        return dict(found), 1
+
+    monkeypatch.setattr(openbao_kv, "read", read)
     _slot(former)
     _used(monkeypatch, False)
     assert login.tend({}, 1, now=DUE) == "take"

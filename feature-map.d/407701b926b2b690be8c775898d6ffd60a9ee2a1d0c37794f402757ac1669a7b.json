@@ -10,7 +10,7 @@
     "tests/test_master_login_one_store.py::test_a_second_replacement_keeps_both_former_logins_aside",
     "tests/test_master_login_one_store.py::test_under_a_live_session_of_the_machine_the_login_of_another_account_stays_until_that_session_is_gone",
     "tests/test_master_login_one_store.py::test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_another_account_to_its_record",
-    "tests/test_master_login_one_store.py::test_the_keeper_drops_a_login_kept_aside_once_the_slot_holds_its_record_and_the_sign_in_of_that_login_ended",
+    "tests/test_master_login_one_store.py::test_the_keeper_drops_a_login_kept_aside_only_once_its_sign_in_ended_and_its_account_signed_in_anew",
     "tests/test_master_login_one_store.py::test_removing_a_slot_removes_the_login_kept_aside_beside_it"
   ]
 }
