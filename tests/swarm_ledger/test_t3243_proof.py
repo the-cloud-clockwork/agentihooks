@@ -13,7 +13,6 @@ import pytest
 
 from tests.swarm_ledger import test_stream_swarm_parts as parts
 
-pytestmark = [pytest.mark.browser]
 browser = parts.browser
 live = parts.live
 JS = parts.EVENTS_JS.parent
@@ -76,18 +75,21 @@ def burners(request: pytest.FixtureRequest) -> Iterator[None]:
 
 @REASONS
 @ANSWERS
+@pytest.mark.browser
 def test_the_tabs_are_wired_after_the_click(browser: Any, live: Any, answer: Any, reason: str | None) -> None:
     CASE(Prepared(browser, held_session(True, 1500)), live, *answer, reason)
 
 
 @REASONS
 @ANSWERS
+@pytest.mark.browser
 def test_the_page_starts_late(browser: Any, live: Any, answer: Any, reason: str | None) -> None:
     CASE(Prepared(browser, held_session(False, 11000)), live, *answer, reason)
 
 
 @REASONS
 @ANSWERS
+@pytest.mark.browser
 def test_a_late_read_that_marks_the_swarm_live_is_caught(
     browser: Any, live: Any, answer: Any, reason: str | None
 ) -> None:
@@ -113,6 +115,7 @@ def test_a_late_read_that_marks_the_swarm_live_is_caught(
 @pytest.mark.parametrize("burners", [0, 4], indirect=True)
 @REASONS
 @ANSWERS
+@pytest.mark.browser
 def test_natural_runs(browser: Any, live: Any, answer: Any, reason: str | None, burners: None, turn: int) -> None:
     before, started = kernel(), time.perf_counter()
     try:
