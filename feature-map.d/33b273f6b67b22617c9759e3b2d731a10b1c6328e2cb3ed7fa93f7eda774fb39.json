@@ -1,0 +1,27 @@
+{
+  "id": "credential-guard-folder-search",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-credential-guard-folder-search",
+  "behaviour": "A content search that opens a folder prints no line of a credential file in it. On Claude in bypass mode the credential guard adds excludes after the caller's own filters to the Grep tool, grep with or without a recursive flag, rg and git grep, also behind a shell keyword, a launcher, find -exec or xargs. Where the call can not be changed, and for ag, ack and an rg over files a shell glob names, the guard scans the folder and refuses the search when it holds a credential file the caller's own filters let in; the form the refusal names passes. Names only searches, single files, templates and searches whose filters keep credential files out run unchanged.",
+  "seam": "hooks.context.credential_guard.evaluate on a Grep or Bash tool input",
+  "tests": [
+    "tests/test_credential_guard_folder_search.py::test_a_shell_search_over_a_folder_prints_code_and_no_credential_line",
+    "tests/test_credential_guard_folder_search.py::test_without_a_rewrite_the_search_is_refused_and_no_value_is_named",
+    "tests/test_credential_guard_folder_search.py::test_the_way_the_refusal_names_passes_without_a_rewrite",
+    "tests/test_credential_guard_folder_search.py::test_a_startup_file_the_refusal_names_can_be_left_out_by_name",
+    "tests/test_credential_guard_folder_search.py::test_rg_leaves_credential_files_out_after_the_globs_of_the_caller",
+    "tests/test_credential_guard_folder_search.py::test_rg_case_blind_globs_do_not_bring_a_credential_file_back",
+    "tests/test_credential_guard_folder_search.py::test_a_search_no_exclude_can_narrow_is_refused",
+    "tests/test_credential_guard_folder_search.py::test_find_roots_are_scanned_when_xargs_feeds_the_search",
+    "tests/test_credential_guard_folder_search.py::test_a_search_that_opens_no_credential_file_is_left_alone",
+    "tests/test_credential_guard_folder_search.py::test_the_grep_tool_over_a_folder_leaves_credential_files_out",
+    "tests/test_credential_guard_folder_search.py::test_the_grep_tool_without_a_path_searches_the_working_folder",
+    "tests/test_credential_guard_folder_search.py::test_the_grep_tool_is_refused_where_the_call_can_not_be_rewritten",
+    "tests/test_credential_guard_folder_search.py::test_the_grep_tool_passes_when_no_credential_file_can_print",
+    "tests/test_credential_guard_folder_search.py::test_a_grep_tool_glob_that_names_a_credential_file_stays_refused",
+    "tests/test_credential_guard_folder_search.py::test_glob_lists_names_and_read_opens_no_folder",
+    "tests/test_credential_guard_folder_search.py::test_a_folder_too_large_to_scan_is_refused_until_the_search_leaves_credentials_out",
+    "tests/test_credential_guard_folder_search.py::test_a_normal_search_over_this_repository_prints_the_same_lines",
+    "tests/test_credential_guard_folder_search.py::test_a_normal_grep_tool_search_over_this_repository_is_not_refused"
+  ]
+}
