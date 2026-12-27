@@ -43,7 +43,7 @@ from tests.shards import (
     slowest_first,
     warm_imports,
 )
-from tests.workflow_commands import refuse_commands
+from tests.workflow_commands import refuse_commands, short_id
 
 sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
@@ -126,6 +126,10 @@ def pytest_configure_node(node: Any) -> None:
             },
             "owners": {path: owners for path, owners in node.config.stash[FILE_SHARDS].items() if path in files},
         }
+
+
+def pytest_make_parametrize_id(val: object, argname: str) -> str | None:
+    return short_id(val, argname)
 
 
 def pytest_itemcollected(item: pytest.Item) -> None:
