@@ -1,4 +1,5 @@
-"""Live check that a plain read of the records client names at most eight records beside the gate in one request."""
+"""Live check that a read of the records client, one of one moment too, names at most eight records beside the gate
+in one request."""
 
 import asyncio
 import json
@@ -9,8 +10,8 @@ from typing import Any
 
 KEYS = 30
 NEWEST = 1
-HELD = "PASS: a plain read names at most eight records beside the gate in one request"
-LACKS = "FAIL: a plain read names {most} records beside the gate in one request; a read of one moment took {one}"
+HELD = "PASS: a read names at most eight records beside the gate in one request, a read of one moment too"
+LACKS = "FAIL: a plain read names {most} records beside the gate in one request and a read of one moment {one}"
 
 
 class Noted:
@@ -68,9 +69,9 @@ def named(read: str) -> list[int]:
 
 def line() -> str:
     plain, one = named("many"), named("at_once")
-    if max(plain) <= 8 and sum(plain) == KEYS and one == [KEYS]:
+    if max(plain) <= 8 and max(one) <= 8 and sum(plain) == sum(one) == KEYS:
         return HELD
-    return LACKS.format(most=max(plain), one=len(one))
+    return LACKS.format(most=max(plain), one=max(one))
 
 
 def main() -> int:

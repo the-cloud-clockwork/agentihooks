@@ -13,13 +13,13 @@ class Kept:
 
     def at_once(self, keys: list[str]) -> Any:
         # ok: feature-record-read-names-few-records
-        return self._run(self._last_all(keys, TOGETHER))
+        return self._run(self._last_all(keys))
 
-    async def _last_all(self, keys: list[str], named: int = NAMED) -> Any:
+    async def _last_all(self, keys: list[str]) -> Any:
         # ok: feature-record-read-names-few-records
-        pages = [[*page] for page in batched(keys, named)]
+        pages = [[*page] for page in batched(keys, NAMED)]
         # ok: feature-record-read-names-few-records
-        return pages, await self._last_all(keys[1:], named)
+        return pages, await self._last_all(keys[1:])
 
     async def _below(self, subjects: list[str], leader: Any) -> Any:
         if self._believed_s:
@@ -37,6 +37,10 @@ class Regressed:
     NAMED = 500
 
     def many(self, keys: list[str]) -> Any:
+        # ruleid: feature-record-read-names-few-records
+        return self._run(self._last_all(keys, TOGETHER))
+
+    def at_once(self, keys: list[str]) -> Any:
         # ruleid: feature-record-read-names-few-records
         return self._run(self._last_all(keys, TOGETHER))
 
