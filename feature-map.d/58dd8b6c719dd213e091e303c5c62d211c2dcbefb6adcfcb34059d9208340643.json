@@ -4,6 +4,7 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-round-names-lost-line",
   "behaviour": "An author can start a warning only coverage proof on dev, using complete head measurements and the gate base and grader for the Python files a landing changed; missing evidence is named not judged and no landing or release depends on it.",
   "seam": "scripts.ci_coverage_loss.judge and measurements; Proofs coverage-loss jobs",
+  "semgrep_rule": "coverage-loss-shared-grader",
   "tests": [
     "tests/ci/test_coverage_loss.py::test_real_unchanged_losses_use_the_gate_grade",
     "tests/ci/test_coverage_loss.py::test_a_loss_outside_the_landing_is_left_to_the_gate",
