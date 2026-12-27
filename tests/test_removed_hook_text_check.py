@@ -87,6 +87,11 @@ hook_manager.EVENT_HANDLERS.update({{name: speaker(name, act) for name, act in h
         ("Consider using sonnet for this agent type", "event == 'PostToolUse' and given.get('model') == 'opus'"),
         ("TOKEN CONTROL ACTIVE", "event == 'SessionStart'"),
         (
+            "[Project memory:",
+            "event == 'SessionStart' and os.environ.get('BRAIN_ENABLED') == 'true'"
+            " and (Path(payload['cwd']) / '.git').is_dir()",
+        ),
+        (
             "MCP overhead",
             "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
         ),
