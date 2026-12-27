@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3258",
   "behaviour": "A sub agent stop without an agent identity ends nothing and preserves every guard signal. Copilot's documented agentId is normalized at payload intake, with a populated canonical identity taking precedence. A named sub agent stop clears only its own bypass, release, branch and pull request signals and counter. Session end clears its session signals, including hotfix authorization, for Claude, Codex and Copilot while unrelated records survive.",
-  "seam": "hooks.targets.normalizer.normalize_payload; hooks.hook_manager.on_subagent_stop and on_session_end",
+  "seam": "hooks.targets.normalizer.normalize_payload; hooks.hook_manager.on_subagent_stop and on_session_end; scripts.feature_checks.sub_agent_cleanup_record.check",
   "tests": [
     "tests/context/test_subagent_signal_lifetime.py::test_unnamed_subagent_stop_preserves_all_signals",
     "tests/context/test_subagent_signal_lifetime.py::test_named_subagent_stop_clears_only_its_signals",

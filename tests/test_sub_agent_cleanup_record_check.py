@@ -5,6 +5,7 @@ import pytest
 
 from hooks import hook_manager
 from hooks.targets import normalizer
+from scripts.feature_checks import sub_agent_cleanup_record
 from scripts.swarm import fresh_proof
 
 CHECK = "sub-agent-cleanup-record"
@@ -12,7 +13,9 @@ CHECK = "sub-agent-cleanup-record"
 
 @pytest.mark.feature("subagent-stop-preserves-session-signals")
 def test_fresh_cleanup_check_passes() -> None:
-    assert fresh_proof.CHECKS[CHECK]() is True
+    check = fresh_proof.CHECKS[CHECK]
+    assert check is sub_agent_cleanup_record.check
+    assert check() is True
 
 
 @pytest.mark.parametrize("fault", ["keeps_child", "clears_parent", "loses_copilot_identity"])
