@@ -557,8 +557,12 @@ answer after 5 seconds, so a stalled store frees the handler: it answers 503 and
 | 200 | none | The credential was accepted; the body carries the grant. |
 | 400 | `the body must be a JSON object with a string ledger_credential` | The body is missing, over 4096 bytes, not JSON, or lacks that string field. |
 | 403 | the refusal reason, such as `the ledger credential belongs to no hive member` | The credential is not valid, or the store refused a read or write while the service refreshed the member. |
+| 403 | `the hive endpoint is refused by its own store; trying again changes nothing` | NATS refused the endpoint's own login, or the endpoint holds no settings that reach it. The endpoint's log names which. |
 | 404 | `not found` | The path is not `/hive/refresh`. |
-| 503 | `the hive store did not answer; try again` | A store call timed out, or the connection to NATS was refused or dropped. |
+| 503 | `the hive store did not answer; try again` | A store call timed out, the connection to NATS was refused or dropped, or the gate of the swarm's records is held. |
+
+`agentihooks hive join --wait` asks again only on a 503, on any answer of 500 and above, and on an endpoint that does
+not answer. Every other answer, a certificate that does not check and a ledger CA it cannot read end it at once.
 
 The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
 the client's reply is the only record.
