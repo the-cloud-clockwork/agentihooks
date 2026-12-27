@@ -200,6 +200,8 @@ def test_literal_git_arguments_allowed(command: str) -> None:
         "echo ready && git config push.followTags true",
         "echo $(git config push.followTags true)",
         "echo git config push.followTags true | sh",
+        "echo git config push.followTags true | ksh",
+        "ksh -c 'git config push.followTags true'",
         "echo git config push.followTags true | sudo bash -s",
     ],
 )

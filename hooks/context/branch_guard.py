@@ -21,7 +21,7 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.shell_commands import _GLOBAL_VALUES, _options, unwrap
+from hooks.context.shell_commands import _GLOBAL_VALUES, _SHELLS, _options, unwrap
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -206,7 +206,6 @@ _BLOCKED_PATTERNS = [
 _COMMAND_SEPARATORS = ";&|()\n"
 _INLINE_WHITESPACE = " \t\r"
 _WHITESPACE = re.compile(r"\s")
-_SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 _TEXT_COMMANDS = frozenset({"agentihooks", "echo", "grep", "printf", "rg"})
 _GIT_PRINTS = frozenset({"-h", "--help", "-v", "--version", "--exec-path", "--html-path", "--man-path", "--info-path"})
