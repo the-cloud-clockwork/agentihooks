@@ -28,7 +28,8 @@ from types import SimpleNamespace
 from typing import Any
 
 from scripts.swarm import capacity
-from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
+from scripts.swarm.store import AgentRecord
+from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
 from tests.chaos.journal import Journal, now_ms
 
 LANE = "eng"
@@ -94,12 +95,15 @@ def _windows(lines: list[dict[str, Any]], task_ids: list[str]) -> dict[str, list
     open_by_name: dict[str, dict[str, Any]] = {}
     windows: dict[str, list[dict[str, Any]]] = {task: [] for task in task_ids}
     for said in lines:
-        if said.get("kind") == "launched" and said.get("task") in windows:
-            window = {"name": said.get("name"), "launched_at": said["t"], "reaped_at": None}
-            windows[said["task"]].append(window)
-            open_by_name[said.get("name")] = window
+        name, task = said.get("name"), said.get("task")
+        if not isinstance(name, str):
+            continue
+        if said.get("kind") == "launched" and task in windows:
+            window = {"name": name, "launched_at": said["t"], "reaped_at": None}
+            windows[task].append(window)
+            open_by_name[name] = window
         elif said.get("kind") == "reaped":
-            window = open_by_name.pop(said.get("name"), None)
+            window = open_by_name.pop(name, None)
             if window is not None:
                 window["reaped_at"] = said["t"]
     return windows
@@ -185,6 +189,21 @@ class StandIn:
             process.wait(30)
             self.journal.write("reaped", name=name, task=task)
         return Outcome("reap", Status.OK, self.backend)
+
+    def observe(self, agent: AgentRecord) -> Outcome:
+        return Outcome("observe", Status.UNSUPPORTED, self.backend, detail="a stand-in runtime observes nothing")
+
+    def command(self, agent: AgentRecord, text: str) -> Outcome:
+        return Outcome("command", Status.UNSUPPORTED, self.backend, detail="a stand-in runtime takes no command")
+
+    def drain(self, agent: AgentRecord) -> Outcome:
+        return Outcome("drain", Status.UNSUPPORTED, self.backend, detail="a stand-in runtime drains nothing")
+
+    def terminate(self, agent: AgentRecord, homes: tuple = ()) -> Outcome:
+        return self.reap(agent.name)
+
+    def recover(self, agent: AgentRecord, mode: Recovery, config: Any, text: str) -> Outcome:
+        return Outcome("recover", Status.UNSUPPORTED, self.backend, detail="a stand-in runtime recovers nothing")
 
 
 def _accounts(*_args: Any, **_kwargs: Any) -> list[capacity.Account]:

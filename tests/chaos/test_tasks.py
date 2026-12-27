@@ -56,12 +56,14 @@ def test_history_names_a_task_with_two_successors_after_the_cut(tmp_path: Path) 
     _write(
         path,
         {"t": 5_000, "kind": "launched", "task": "t1", "name": "a"},
-        {"t": 5_100, "kind": "launched", "task": "t1", "name": "b"},
+        {"t": 6_000, "kind": "reaped", "task": "t1", "name": "a"},
+        {"t": 7_000, "kind": "launched", "task": "t1", "name": "b"},
     )
 
     found = tasks.history(path, ["t1"], cut_at_ms=0)
 
     assert found["t1"]["successors_after_the_cut"] == 2
+    assert found["t1"]["one_owner_at_every_moment"] is True
     assert tasks.misses(found) == ["task t1 had 2 successors after the cut, not one"]
 
 
@@ -74,8 +76,9 @@ def test_history_names_two_owners_of_one_task_at_the_same_moment(tmp_path: Path)
         {"t": 3_000, "kind": "reaped", "task": "t1", "name": "a"},
     )
 
-    found = tasks.history(path, ["t1"], cut_at_ms=0)
+    found = tasks.history(path, ["t1"], cut_at_ms=1_500)
 
+    assert found["t1"]["successors_after_the_cut"] == 1
     assert found["t1"]["one_owner_at_every_moment"] is False
     assert tasks.misses(found) == ["task t1 had two owners holding it at the same time"]
 

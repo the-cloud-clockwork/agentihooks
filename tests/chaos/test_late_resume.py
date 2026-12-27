@@ -36,7 +36,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     from scripts.events import memory
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
-    from scripts.hive import execution_events
+    from scripts.hive import execution_events, registry, reports
     from scripts.hub import lifecycle, reconciler
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from tests.store_double import StoreDouble
@@ -93,6 +93,14 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
     execution_events.started(bus, started)
     bus.state("spoke-work").create("claim", json.dumps({"state": "started", "claim_revision": 1}).encode())
+
+    def report(pane_state: str = "exited") -> None:
+        store.redis.sadd(registry.INDEX, HIVE)
+        record = {"slug": SLUG, "name": name, "generation": agent.generation, "pane": {"state": pane_state}}
+        body = {"observed_at": clock(), "pane_ids": [], "executions": {agent.execution_id: record}}
+        store.redis.set(reports.key(HIVE), json.dumps(body))
+
+    report()
     react = reconciler.Reconciler(bus, store=store, lifecycle=life, clock=clock)
     return SimpleNamespace(
         bus=bus,
@@ -103,6 +111,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         ledger=ledger,
         returned=returned,
         clock=clock,
+        report=report,
         life=life,
         react=react,
     )
