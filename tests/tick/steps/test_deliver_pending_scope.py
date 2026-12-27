@@ -185,6 +185,35 @@ def test_a_task_that_left_pr_state_delivers_without_checking_the_pull_request() 
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_a_commit_link_delivers_its_held_line_on_the_next_pass() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    commit = f"https://github.com/o/r/commit/{'a' * 40}"
+    held_comment = {"c1": {"by": "operator", "text": "In scope: handle retries"}}
+    doc = {"tasks": [{**TASK, "pr_url": commit, "pending_comments": held_comment}]}
+    ledger, inbox = FakeLedger(), FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: None, ledger, inbox))
+    assert lines == ["released pending scope on tasks/t1"]
+    assert ledger.calls[0][2]["pending_comments"] == {}
+    [(_, address, text)] = inbox.calls
+    assert address == "engineer@x-0001"
+    assert "handle retries" in text
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_a_pull_request_that_could_not_be_read_keeps_its_held_line() -> None:
+    import_module("scripts.tick.steps.pending_scope")
+    doc = {"tasks": [{**TASK, "pending_scope": ["first"]}]}
+    ledger, inbox = FakeLedger(), FakeInbox()
+    found = {step.name: step for step in registry.steps()}["deliver pending scope"]
+    assert isinstance(found, CallStep)
+    lines = found.call(import_module("scripts.swarm.tick"), _get(doc, lambda url: None, ledger, inbox))
+    assert lines == []
+    assert ledger.calls == [] and inbox.calls == []
+
+
+@pytest.mark.feature("deliver-pending-scope-on-settle")
 def test_a_held_comment_is_released_with_the_pending_description_in_one_message() -> None:
     import_module("scripts.tick.steps.pending_scope")
     held_comment = {"c1": {"by": "operator", "text": "In scope: handle retries"}}
