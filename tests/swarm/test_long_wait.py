@@ -27,7 +27,7 @@ NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 TIME = {"kind": "time", "target": AWAY}
-MOST_REQUESTS = 15
+MOST_REQUESTS = 13
 
 
 class Ledger:
@@ -98,11 +98,14 @@ class Rig:
         self.store.redis.hset(self.store.key("sw", "hosts"), name, hive)
 
     def asks(self, now: int) -> tuple[int, dict[str, int]]:
-        """The store requests one pass makes, and its commands by the key they name."""
+        """The store requests one pass makes after the tick read the hive members, and its commands by the key they
+        name."""
         made, kinds = store_calls.Count(), Counter[str]()
-        self.store.redis.server.on_command = lambda *command: kinds.update([" ".join(map(str, command[:2]))])
-        with scope.one_pass(), store_calls.into(made):
-            self.run(now)
+        with scope.one_pass():
+            scope.joined(self.store.redis)
+            self.store.redis.server.on_command = lambda *command: kinds.update([" ".join(map(str, command[:2]))])
+            with store_calls.into(made):
+                self.run(now)
         return made.calls, dict(kinds)
 
     def run(self, now: int = NOW) -> list[str]:

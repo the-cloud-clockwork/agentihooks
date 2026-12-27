@@ -33,8 +33,8 @@ def test_the_check_of_the_reads_passes_on_one_batch() -> None:
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_the_check_of_the_reads_fails_when_each_agent_is_read_alone(monkeypatch: pytest.MonkeyPatch) -> None:
-    def alone(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, str]]:
-        return {name: redis.hgetall(name) or {"1": name} for name in names}
+    def alone(redis: Any, slug: str, resolved: idle.Resolved) -> dict[str, dict[str, str]]:
+        return {name: {"1": name} for name in resolved if redis.hgetall(name) is not None}
 
     monkeypatch.setattr(idle, "stored_waits", alone)
     assert long_wait_rule.read_together() is False

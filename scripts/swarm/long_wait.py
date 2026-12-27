@@ -16,7 +16,7 @@ from typing import Any
 
 from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
-from scripts.swarm import done_gate, hash_pages, idle, waits
+from scripts.swarm import agent_reads, done_gate, hash_pages, idle, waits
 from scripts.swarm.store import AgentRecord
 
 MINUTE_MS = 60_000
@@ -104,8 +104,7 @@ def run(work: Pass) -> list[str]:
     mode = str(modes.configured(GATE, work.store.config(work.slug).gates))  # pyright: ignore[reportUnknownMemberType]
     if mode == "off":
         return actions
-    waiting = _waiting(work, closed)
-    stored = idle.stored_waits(work.store.redis, work.slug, [agent.name for agent, _ in waiting])
+    waiting, stored = _waiting(work, closed)
     seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
     tasks = [agent.task for agent, _ in waiting] if mode == "enforce" else []
     hung = hash_pages.picked(work.store.redis, work.key(OPEN), tasks)
@@ -126,15 +125,21 @@ def run(work: Pass) -> list[str]:
     return actions
 
 
-def _waiting(work: Pass, closed: dict[str, str]) -> list[tuple[AgentRecord, dict[str, Any]]]:
-    """Each worker that holds its claim and waits now, with its wait."""
+def _waiting(
+    work: Pass, closed: dict[str, str]
+) -> tuple[list[tuple[AgentRecord, dict[str, Any]]], dict[str, dict[str, str]]]:
+    """Each worker that holds its claim and waits now, with its wait, and by name the stored waits of them all."""
+    redis = work.store.redis
     agents: list[AgentRecord] = [
         agent
         for agent in work.store.agents(work.slug)
         if agent.task not in closed and quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
     ]
-    held = idle.waits(work.store.redis, work.slug, [agent.name for agent in agents])
-    return [(agent, wait) for agent in agents if (wait := held[agent.name]) and wait["until"] > work.now_ms]
+    names = [agent.name for agent in agents]
+    resolved = agent_reads.resolutions(redis, work.slug, names)
+    held = idle.waits(redis, work.slug, names, resolved)
+    waiting = [(agent, wait) for agent in agents if (wait := held[agent.name]) and wait["until"] > work.now_ms]
+    return waiting, idle.stored_waits(redis, work.slug, {agent.name: resolved[agent.name] for agent, _ in waiting})
 
 
 def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
