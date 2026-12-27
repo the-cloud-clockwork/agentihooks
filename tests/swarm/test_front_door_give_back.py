@@ -17,7 +17,7 @@ from scripts.tick.steps import masters as master_steps
 from tests.swarm.test_master_hive_failover import NOW, hive, seated
 from tests.swarm.test_tick import FakeRuntime, store  # noqa: F401
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("front-door-give-back")]
+pytestmark = pytest.mark.unit
 
 FRONT, SECOND, HOME_SLAVE, SECOND_SLAVE = "master@sw", "master-2@sw", "slave@sw", "slave-2@sw"
 LAUNCHED, SILENCE, BEAT, MINUTE = NOW - 7_200_000, 900_000, 15_000, 60_000
@@ -103,6 +103,7 @@ def world(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     return World(store, now)
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_session_that_was_only_cut_off_gets_its_duties_back_as_it_is(world: World) -> None:
     assert world.run() == []
     world.back()
@@ -119,6 +120,7 @@ def test_a_session_that_was_only_cut_off_gets_its_duties_back_as_it_is(world: Wo
     assert world.run() == []
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_each_master_gets_one_note_and_the_operator_none(world: World) -> None:
     inbox = InboxStore(world.store.redis)
     answered = inbox.send("operator", FRONT, "is it up")
@@ -146,12 +148,14 @@ def test_each_master_gets_one_note_and_the_operator_none(world: World) -> None:
         assert words in told
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_with_no_progress_email_in_that_time_the_note_says_so(world: World) -> None:
     world.back()
     world.run()
     assert "no progress email went out" in world.notes()[FRONT][0]
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_front_door_that_died_with_its_machine_starts_again_at_home_and_master_two_acts_until_it_reports(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,6 +186,7 @@ def test_a_front_door_that_died_with_its_machine_starts_again_at_home_and_master
     assert world.acting() == FRONT
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_session_its_hive_has_not_named_for_long_enough_is_not_ended(world: World) -> None:
     world.front = AgentRecord(**{**world.front.__dict__, "launched_at": world.now.ms})
     world.store.put_agent("sw", world.front)
@@ -191,6 +196,7 @@ def test_a_session_its_hive_has_not_named_for_long_enough_is_not_ended(world: Wo
     assert world.store.handoff("sw", MASTER) == ""
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_session_whose_hooks_never_reported_since_its_start_does_not_get_the_duties(world: World) -> None:
     world.store.redis.delete(idle.key("sw", "heartbeat", world.front.name))
     world.back()
@@ -198,6 +204,7 @@ def test_a_session_whose_hooks_never_reported_since_its_start_does_not_get_the_d
     assert world.acting() == SECOND
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_the_return_waits_while_the_operator_talks_to_master_two(world: World) -> None:
     world.back()
     idle.prompted(world.store.redis, "sw", world.second.name, world.now.ms)
@@ -213,6 +220,7 @@ def test_the_return_waits_while_the_operator_talks_to_master_two(world: World) -
     assert world.acting() == FRONT
 
 
+@pytest.mark.feature("front-door-give-back")
 @pytest.mark.parametrize("cut", ["mark_returning", "return_mail", "close_record"])
 def test_a_pass_cut_after_any_step_is_finished_by_the_next(
     world: World, monkeypatch: pytest.MonkeyPatch, cut: str
@@ -236,6 +244,7 @@ def test_a_pass_cut_after_any_step_is_finished_by_the_next(
     assert {seat: len(texts) for seat, texts in world.notes().items()} == {FRONT: 1, SECOND: 1}
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_pass_cut_between_the_two_notes_sends_neither_twice(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
     world.back()
     real, sent = InboxStore.send, list[str]()
@@ -255,6 +264,7 @@ def test_a_pass_cut_between_the_two_notes_sends_neither_twice(world: World, monk
     assert {seat: len(texts) for seat, texts in world.notes().items()} == {FRONT: 1, SECOND: 1}
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_hive_that_beats_once_and_goes_silent_leaves_master_two_acting(world: World) -> None:
     world.beat(world.front.name)
     assert world.run() == []
@@ -264,6 +274,7 @@ def test_a_hive_that_beats_once_and_goes_silent_leaves_master_two_acting(world: 
     assert (world.acting(), world.record().state, world.record().epoch) == (SECOND, stand_in.ACTING, 1)
 
 
+@pytest.mark.feature("front-door-give-back")
 @pytest.mark.parametrize("why", ["silent", "typed"])
 def test_a_return_that_can_no_longer_end_leaves_master_two_acting_with_its_mail(world: World, why: str) -> None:
     world.back()
@@ -280,6 +291,7 @@ def test_a_return_that_can_no_longer_end_leaves_master_two_acting_with_its_mail(
     assert world.notes() == {}
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_progress_email_in_flight_holds_the_close(world: World) -> None:
     due: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
     change = progress_email.change
@@ -294,6 +306,7 @@ def test_a_progress_email_in_flight_holds_the_close(world: World) -> None:
     assert world.acting() == FRONT
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_a_record_the_operator_ended_sends_no_note(world: World) -> None:
     stand_in.end(world.store.redis, "sw", world.now.ms)
     world.back()
@@ -301,6 +314,7 @@ def test_a_record_the_operator_ended_sends_no_note(world: World) -> None:
     assert world.notes() == {}
 
 
+@pytest.mark.feature("front-door-give-back")
 def test_with_no_record_ever_open_the_step_does_nothing(store: RedisStore) -> None:  # noqa: F811
     runtime = SimpleNamespace(live_names=lambda: pytest.fail("the live sessions were read"))
     assert stand_in.give_back("sw", store.config("sw"), store, runtime, NOW) == []
