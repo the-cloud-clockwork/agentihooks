@@ -26,7 +26,8 @@ def in_the_class_that_needs_it() -> bool:
     inbox = SimpleNamespace(heads=list, confirm=lambda: None)
     client, dev, backfill = proof._lab_client(proof._LabRecords()), int(Priority.PROMOTION), int(Priority.BACKFILL)
     with TemporaryDirectory() as folder:
-        ports = scheduler.Ports(cast(Any, inbox), cast(Any, None), checks, frozenset)
+        expander = SimpleNamespace(reachable=lambda repo, head: True)
+        ports = scheduler.Ports(cast(Any, inbox), cast(Any, expander), checks, frozenset)
         engine = scheduler.Scheduler(client, LocalObjects(Path(folder)), ports, scheduler.Settings(frozenset()))
         jobs = engine.queue
         units = [Unit("mutant", name, (name,), "") for name in ("lost", "crashed")]
