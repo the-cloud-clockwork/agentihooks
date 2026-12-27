@@ -11,6 +11,7 @@
     "tests/ci/test_coverage_loss.py::test_a_missing_measurement_names_every_unjudged_file",
     "tests/ci/test_coverage_loss.py::test_partial_or_wrong_head_receipts_are_never_graded",
     "tests/ci/test_coverage_loss.py::test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_dependency",
-    "tests/ci/test_coverage_loss.py::test_the_proof_uses_the_canonical_gate_base_and_grader"
+    "tests/ci/test_coverage_loss.py::test_the_proof_uses_the_canonical_gate_base_and_grader",
+    "tests/ci/test_coverage_loss.py::test_coverage_options_do_not_reach_a_nested_proof_runner"
   ]
 }
