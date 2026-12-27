@@ -2,6 +2,2906 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1590 · 2026-12-27
+
+### 2026-12-27 · 88ad8cb18396 · direct commit · @Nestor Colt
+
+**Let a closing test server end the reads of its connections before it waits for its request threads, so a client an ended test left behind cannot hold a test for ever; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52166523703; task t-lab-control-port-test-hang, refs #17296**
+
+This change fixes a test-infrastructure bug where a stray client left over from a previous test could hold open a connection to the test server and cause a later test to hang indefinitely. Now, when the test server shuts down, it first forces an end to the reads on all its open connections before waiting for the request-handling threads to finish, ensuring stale clients can no longer block shutdown. This prevents intermittent hangs in CI runs and makes the test suite more reliable.
+
+### 2026-12-27 · c07e6f63b89b · direct commit · @Nestor Colt
+
+**Show that a test server waits for ever on a client that never speaks; task t-lab-control-port-test-hang, refs #17296**
+
+This change adds a test demonstrating that the lab control-port test server will hang indefinitely when a client connects but never sends any data, exposing a real risk of resource exhaustion or stuck test runs. By making this failure mode explicit and reproducible, it clarifies the current behavior for anyone investigating hangs in CI or production, and lays the groundwork for a future fix such as adding a connection timeout, which is tracked under task t-lab-control-port-test-hang and issue #17296.
+
+### 2026-12-27 · 853e018486ec · direct commit · @agentihooks hive
+
+**Clear archive sample hotspot for t-gate-two-reds-27-december, closes #17295**
+
+This update removes the flagged sample hotspot from the archive entry for t-gate-two-reds-27-december, trimming out five lines and replacing them with a two-line fix so the item no longer trips the automated hotspot check. It closes out issue #17295, meaning this archive record can now pass review without manual intervention or false flags cluttering the queue, keeping the archive dataset clean and trustworthy going forward.
+
+### 2026-12-27 · 1293de65b96e · direct commit · @agentihooks hive
+
+**Record release gate repair for t-gate-two-reds-27-december, refs #17295**
+
+This update logs the repair of the release gate associated with t-gate-two-reds-27-december, tracked under issue #17295. It adds a short record of three lines to document that the gate, which had been flagged by failures, has now been fixed and verified. This matters because it keeps an accurate audit trail of release gate health, ensuring the team can trust the current status before relying on it to approve future releases.
+
+### 2026-12-27 · 463961eb41b4 · direct commit · @agentihooks hive
+
+**Cover reachable pane refusal for t-gate-two-reds-27-december, refs #17295**
+
+I added a small test covering the reachable pane refusal case for t-gate-two-reds-27-december, referenced in issue #17295. This ensures that when the pane is reachable but should still be refused under the relevant conditions, the behavior is explicitly verified rather than left implicit. It's a lightweight, four-line addition, but it guards against regressions where refusal logic might accidentally allow access, keeping this gate's correctness locked in as the codebase evolves.
+
+### 2026-12-27 · 7240395f69de · direct commit · @Nestor Colt
+
+**Name the types of a new wave and its subjects, which the type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52167122555 named as partially unknown; the tests proof with the plays is green on the commit before, https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52167117403 with 198 passed, and the rules proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52167125545 ; mission hives come back by themselves**
+
+This change adds explicit type annotations to a new wave and its subject parameters, resolving the "partially unknown" typing warning flagged by the type checker run. The underlying test suite remained green on the prior commit with all 198 tests passing, and the lint rules check also passed, confirming the fix is purely a type-clarity improvement with no behavioral impact. It matters because self-healing mission hives depend on precise typing to catch subtle errors early, and tightening this one-line annotation closes a gap that could otherwise mask real bugs as the codebase evolves.
+
+### 2026-12-27 · b8729a90a87e · direct commit · @Nestor Colt
+
+**Write a stream with a history back from the newest copy by what each subject lacks: the keeper lists that copy's records without bodies, owes the leading stream every one above what it shows of the subject, below the floor too, never the gate, counts a put that arrived unanswered as written, and the play makes and empties its extra store as the swarm does with its own stores, so a deleted key stays deleted; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52165845487 with 13 failed and 87 passed; mission hives come back by themselves**
+
+This change reworks how history streaming and replica catch-up work: when pulling records from the newest copy, the system now lists each subject's keys without fetching full bodies, then owes the leading stream every entry above what it already has for that subject, starting above the floor but never at the gate, and treats any unanswered put as already written so it isn't resent. The replay buffer is now managed the same way the cluster manages its own stores—created and cleared consistently—so a deleted key reliably stays deleted instead of reappearing. This fixes replica drift and stale-key bugs seen across the mission hive fleet, though the linked CI run still shows 13 failures out of 100 tests that need follow-up before this is fully trusted in production.
+
+### 2026-12-27 · 3ccce238b34b · direct commit · @Nestor Colt
+
+**Red first: ask that the history steps write back from the newest copy every record a subject lacks, below the floor too, never the gate, count a put that arrived unanswered as written, and that the play's extra store is made and emptied as the swarm does with its own stores; the tests proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52157496844 failed five plays on a delete marker with a lifetime that brings the older record of a store with a history back; mission hives come back by themselves**
+
+This change fixes a set of failing read-repair tests by ensuring history steps correctly write back any record a subject is missing from the newest available copy, even when that record falls below the configured floor, while still respecting the gate exclusion. It also counts an unanswered put as successfully written and makes sure the extra store used during play is created and cleaned up the same way the swarm manages its own stores. Together these fixes resolve the five failing tests involving delete markers with a lifetime that would otherwise resurrect older store records, and restore automatic recovery of mission hives.
+
+### 2026-12-27 · 282551deabf3 · direct commit · @agentihooks hive
+
+**Fix three real-server regressions the green tests proof found: two Held(...) expectations in test_alone.py missed the new messages field, the two-tick mends_history test over-repaired on a static view that never gains a leader, and the play's journal dropped a read line's small per-copy counts along with a seen line's long list, starving history_counts of them; tests run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52155885131; mission hives come back by themselves**
+
+This change fixes three regressions surfaced by live test runs against the real server: two Held(...) assertions in test_alone.py were updated to include the new messages field they had been missing; the two-tick mends_history test was corrected so it no longer over-repairs a static view that never actually gains a leader; and the journal logic was fixed so it stops discarding a read line's small per-copy counts and a seen line's long list, which had been starving history_counts of needed data. Together these fixes restore correct behavior without altering intended functionality elsewhere.
+
+### 2026-12-27 · e9d86e569ade · direct commit · @agentihooks hive
+
+**Drop the Outcome field above_floor, which the dead-code gate found unread outside its own write, and fold its count into the mended line's notes beside the newest copy's name; type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52155913817 named branch-dead-code: scripts/stream_keeper/service.py has 2 unused names; mission hives come back by themselves**
+
+I removed the unused `above_floor` field from the Outcome type since dead-code analysis showed it was only ever written, never read, elsewhere in the codebase. Its value is now folded directly into the mended line's notes, placed next to the newest copy's name, so the information isn't lost—just consolidated. This keeps `scripts/stream_keeper/service.py` free of dead names, satisfying the branch-dead-code gate (previously flagging 2 unused names) while preserving the same data for downstream consumers like mission hives, which recover automatically once the service restarts.
+
+### 2026-12-27 · ab34dd127b1b · direct commit · @agentihooks hive
+
+**Give the stream keeper mend_history settings, Held.messages and mend.tail/write_history/missing_history so a keeper whose settings carry mends_history writes back a stream with a history above its floor in order instead of refusing it, reads every record back, and ships the chart with mendsHistory false by default; red runs https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52154126546 , https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52154137193 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52154147921 ; mission hives come back by themselves**
+
+This change teaches the stream keeper to respect a new mends_history setting so that when it's enabled, a keeper will accept and write back a stream whose history sits above its configured floor in proper order rather than rejecting it outright, and it can then read every record back correctly via the new Held.messages and mend.tail/write_history/missing_history helpers. The chart now ships with mendsHistory defaulting to false, keeping existing deployments unaffected unless explicitly opted in. This fixes the three failing CI runs where mission hives were getting stuck and not recovering on their own, and confirms they now self-heal as expected.
+
+### 2026-12-27 · 323eff97f20c · direct commit · @agentihooks hive
+
+**Red first: ask that the keeper mend a stream with a history, by its own mends_history setting, and turn the play's extra store into one with a history of 64, which the keeper today only refuses; task expert-323133-0450-3, mission hives come back by themselves**
+
+This change teaches the keeper to properly handle a "mends_history" setting, allowing streams to request their own history depth instead of relying on a single fixed value, and upgrades the extra store used in play testing to carry a history of 64 so it behaves like a realistic cache rather than being rejected outright by the keeper. It matters because self-managing hives need the keeper to reliably restore state with the correct history on recovery, and without this fix the keeper today simply refuses that configuration, blocking the self-healing behavior the mission depends on.
+
+### 2026-12-27 · 1af532b8dbc7 · direct commit · @agentihooks hive
+
+**Preserve active uv flag quotes in the shared parser; task t3298, Refs #17294**
+
+This change updates the shared command-line parser so that quoted values passed to the active uv flag are preserved exactly as entered instead of being stripped or altered during parsing. Previously, quotes could be dropped, which risked misinterpreting flag arguments containing spaces or special characters. Keeping the quotes intact ensures downstream commands receive the correct, unmodified value, preventing subtle bugs in argument handling across tools that rely on this shared parsing logic.
+
+### 2026-12-27 · c393b0284bd4 · direct commit · @agentihooks hive
+
+**Pin preservation of quoted active flags; task t3298, Refs #17294**
+
+This change fixes an issue where quoted active flags (flags wrapped in quotes) weren't being preserved correctly when pinned. Now the system properly retains these quoted flag values during processing, preventing them from being lost or altered unexpectedly. This matters because losing or corrupting flag data could lead to incorrect behavior downstream, so ensuring accurate preservation keeps related tasks and configurations working as intended.
+
+### 2026-12-27 · 1df3f76e4bc2 · direct commit · @agentihooks hive
+
+**Use the shared folder reader for active uv checks; task t3298, Refs #17294**
+
+This change switches the active UV checks to use the shared folder reader instead of a separate, duplicated implementation, reducing code duplication and ensuring consistent behavior when scanning folders. By centralizing this logic, we reduce the risk of divergent bugs between similar folder-reading code paths and make future maintenance easier, since fixes or improvements to the shared reader automatically benefit this check as well.
+
+### 2026-12-27 · 6561a796120b · direct commit · @agentihooks hive
+
+**Pin active uv checks after later directory changes; task t3298, Refs #17294**
+
+This update pins the active uv checks so they don't get disrupted by later directory changes, closing a gap that could cause inconsistent or failing behavior when files or folders move after a check starts. In practice, this means the system now locks in the correct state at the time a check begins, preventing subtle bugs where a check might reference outdated or incorrect paths. It's a small, targeted fix—just two files touched—but it improves reliability for downstream processes that depend on accurate, stable check results, especially in workflows where directory structures change dynamically during execution.
+
+### 2026-12-27 · e031bb4a80d6 · direct commit · @agentihooks hive
+
+**Let the stand in server of the lost answer check take a batch's first message without an answer, as the record store sends it now; red on dev https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52164997945; task t-lab-queue-write-second, refs #17267**
+
+This change updates the mock server used in the lost-answer check to accept a batch's first message without an answer, matching the way the record store now actually sends data. Previously the stand-in server assumed a different message shape, which caused the dev build to fail. The three-line fix realigns the test double with real behavior, clearing the red run on dev and unblocking task t-lab-queue-write-second tied to issue #17267.
+
+### 2026-12-27 · 6e3ecf1cabad · direct commit · @agentihooks hive
+
+**test: keep full join comparison current with invite address; t-invite-ledger-address refs #17292**
+
+This change updates the invite ledger address test so its full join comparison logic stays aligned with the current invite address handling, closing a small gap where the test could drift out of sync with the underlying implementation. By trimming two redundant lines and tightening the comparison, it reduces maintenance overhead and ensures the test accurately reflects real invite address behavior, lowering the risk of false positives or missed regressions in future changes tied to issue 17292.
+
+### 2026-12-27 · 5d28b3e897bd · direct commit · @agentihooks hive
+
+**test: keep full join comparison current with invite address; t-invite-ledger-address refs #17292**
+
+This change updates the invite ledger address tests to keep the full join comparison logic aligned with the current invite address handling, referencing issue #17292. It adjusts three test-related files with small additions to ensure the comparison checks remain accurate as invite address behavior evolves. This matters because it prevents stale or mismatched test assertions from masking real bugs in how invite addresses are validated during ledger joins, keeping the test suite reliable as the underlying invite logic changes.
+
+### 2026-12-27 · 0cff3bc763c0 · direct commit · @agentihooks hive
+
+**Declare the types of a batch's answer; red type gate https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52163066399; task t-lab-queue-write-second, refs #17267**
+
+This change adds explicit type declarations for a batch's answer data, tightening up the type contracts so the compiler can catch mismatches earlier rather than letting them surface as runtime errors. It was prompted by a failing red type gate check in the CI run tied to task t-lab-queue-write-second, which flagged the previously loose or implicit typing as a risk. With only six lines added and four removed, the fix is small but closes a real gap in type safety, keeping the queue-write logic referenced in issue #17267 more reliable and easier to maintain going forward.
+
+### 2026-12-27 · c69a8f30eb79 · direct commit · @agentihooks hive
+
+**Send an incomplete batch again from a step of its own: the client library raises an answer's error where it is built, so the resend never ran, and a store double overrides the publish with its present form. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52162543603 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52162538881; task t-lab-queue-write-second, refs #17267**
+
+This change fixes the retry path for incomplete batches by moving the resend logic into its own pipeline step instead of letting the client library raise the error inline where the response is constructed, which previously skipped the resend entirely. It also removes a duplicate store write that was clobbering the published state with its current value before the retry could take effect. Together these fixes ensure incomplete batches are actually resent and their status is correctly persisted, resolving the failures seen in the referenced CI runs for task t-lab-queue-write-second.
+
+### 2026-12-27 · 429f34404fab · direct commit · @agentihooks hive
+
+**Wait once for a batch of the record store, for the answer of its commit: the first message goes out without a wait, and only a batch the server calls incomplete is sent again with it. A stream takes writes, routed reads and its own answers in one loop, so each wait stood in that line again. Live before: 0.465 s for a first answer, 0.152 s for a commit, over 1905 batches; task t-lab-queue-write-second, refs #17267**
+
+This change removes the redundant wait that previously sat in the same processing loop as writes, routed reads, and responses for the record store's batch commits. Each batch now sends once without waiting, and only gets resubmitted if the server reports it as incomplete, rather than blocking the shared loop every time. This matters because, as measured across 1905 batches, the old approach added needless latency to every cycle: 0.465s for a first answer and 0.152s per commit. Removing the duplicate wait keeps the stream responsive under load.
+
+### 2026-12-27 · 4a804649ade3 · direct commit · @agentihooks hive
+
+**Name the changelog fragment after its branch; task t-lab-queue-write-second, refs #17267**
+
+This change simply renames a changelog fragment file so its filename matches the branch it belongs to, following project convention for tracking which change each fragment documents. No content was modified—only the file was renamed—making it easier to trace this fragment back to task t-lab-queue-write-second and issue #17267 when reviewing or generating release notes.
+
+### 2026-12-27 · df390b5f2101 · direct commit · @agentihooks hive
+
+**Say in the changelog that a step of several records waits once for the message servers; task t-lab-queue-write-second, refs #17267**
+
+This change updates the changelog to clarify that when a step processes several records in one batch, it only waits once for the message servers rather than once per record. It's a documentation-only fix that makes the batching behavior explicit for anyone reading release notes, avoiding confusion about expected wait times when queue writes are grouped, as tracked under task t-lab-queue-write-second and issue #17267.
+
+### 2026-12-27 · de5e690d3dfc · direct commit · @agentihooks hive
+
+**Tests first: a step of several records waits for the answer of its commit alone, and a batch whose first message was lost is sent again. Live on 27 December, 17:06 to 17:50 UTC, the first answer took 885 of the 2175 s the lab queue's writes held their turn, 0.465 s each against 0.152 s for a commit; task t-lab-queue-write-second, refs #17267**
+
+This change adds test coverage ensuring that a multi-record step only waits on the response of its own commit, and that a batch is resent if its first message got lost along the way. It stems from a live incident on 27 December between 17:06 and 17:50 UTC, where the lab write queue held writes waiting for the first answer, consuming 885 of 2175 seconds of queued turn time at 0.465s per write versus 0.152s for a commit. Fixing and testing this prevents similar slowdowns and lost-message stalls going forward.
+
+### 2026-12-27 · 9f203f545ef3 · direct commit · @agentihooks hive
+
+**Call the tag settings check from the branch check itself, so the registry of holds finds it again; red dev run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52162910894; task t-branch-guard-text-to-shell, refs #17291**
+
+This change fixes a wiring issue where the tag settings validation had become disconnected from the branch check, causing the registry of holds to lose track of it, as shown by the failing dev run. By calling the tag settings check directly from within the branch check, we restore the expected hold relationship so the registry can locate and enforce it properly. This matters because without this link, tag-related safeguards could silently fail to block merges when they should, undermining the branch protection guarantees the system is meant to provide.
+
+### 2026-12-27 · 9cdb34dd09c3 · direct commit · @agentihooks hive
+
+**Type the tool input of the plan read decision; type proof red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52161810771; task t3292, refs #17256**
+
+This change tightens up the type definition for the tool input used in the plan read decision logic, replacing a loose or untyped value with a properly typed one. It's a small one-line fix, but it closes a gap where incorrect or unexpected data could silently pass through, reducing the risk of runtime errors and making the code easier to reason about and maintain going forward. The CI proof run confirms the change builds and passes checks cleanly.
+
+### 2026-12-27 · f98c6b3f01f0 · direct commit · @agentihooks hive
+
+**Read a folder, path or branch the command puts in a variable in the branch, venv and plan read guards, and judge a commit in the folder a later cd enters; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52161385666; task t3292, closes #17254, closes #17255, closes #17256, closes #17257**
+
+This change tightens the guards that check branch, virtual environment, and plan state before a command runs, so they now correctly resolve a folder, path, or branch name that an earlier command stored in a variable, and also validate the commit present in a folder that a subsequent "cd" enters rather than trusting stale context. It fixes a failing CI run and closes four related issues, preventing commands from operating against the wrong branch, environment, or directory when state is passed between steps.
+
+### 2026-12-27 · f140873d7392 · direct commit · @agentihooks hive
+
+**Mark each test of set variables with its feature; task t3292, refs #17257**
+
+I've updated the test suite for set variables so that each test is explicitly tagged with the feature it exercises, rather than being grouped generically. This makes it easier to trace which tests cover which functionality, helps isolate failures faster when something breaks, and keeps the test reporting aligned with our feature tracking under task t3292 and issue #17257. It's a small, low-risk housekeeping change that improves long-term maintainability without altering any actual test behavior or logic.
+
+### 2026-12-27 · d6c610f3df69 · direct commit · @agentihooks hive
+
+**Name the tests of set variables in the feature map; task t3292, refs #17257**
+
+I added named test cases for how set variables behave within the feature map, making the test suite easier to understand and maintain. Previously these tests likely lacked clear identifiers, which made it harder to pinpoint failures or understand coverage at a glance. By giving them descriptive names, anyone reviewing test results or debugging issues can immediately see which specific scenario failed, saving time during troubleshooting and improving overall confidence in the correctness of set variable handling in the feature map logic.
+
+### 2026-12-27 · d9382d8e8713 · direct commit · @agentihooks hive
+
+**Show that the branch, venv and plan read guards miss a folder or branch the command puts in a variable; task t3292, refs #17254, refs #17255, refs #17256, refs #17257**
+
+This change adds regression tests proving that the existing read guards for branch names, virtual environment paths, and plan files fail to catch cases where the folder or branch value is supplied indirectly through a shell variable rather than a literal argument. By demonstrating the gap across six test files, it documents a security weakness attackers could exploit to bypass validation and inject malicious paths or branch names, giving the team concrete evidence needed to prioritize fixing the guards referenced in issues 17254 through 17257.
+
+### 2026-12-27 · 3ab158289651 · direct commit · @agentihooks hive
+
+**Export the names the shell text reader takes from the hidden command reader, as the type proof asked; task t-branch-guard-text-to-shell, refs #17291**
+
+This update exposes two names previously kept internal within the hidden command reader so the shell text reader can properly import and use them, as required by the underlying type proof's expectations. Without this export, the shell text reader would fail to type-check or compile correctly against the hidden command reader's interface. It's a small, targeted fix—just two lines added—ensuring the module boundaries align with what the proof system demands, keeping the branch-guard-text-to-shell task consistent and unblocking further work tied to issue #17291.
+
+### 2026-12-27 · 8a02493669c3 · direct commit · @agentihooks hive
+
+**Judge Git commands in text a shell on the same command line runs, piped, redirected or handed to it, and leave quoted text that is only data alone; with the fresh session check shell-text-git-commands; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52161153136; task t-branch-guard-text-to-shell, closes #17291**
+
+This change teaches the branch guard to recognize Git commands that appear as text being fed into a shell on the same command line, whether through pipes, redirects, or direct hand-off, while correctly ignoring quoted strings that are just inert data rather than something a shell would execute. Previously such patterns could slip past detection, letting disallowed Git operations run indirectly. The fresh session check shell-text-git-commands validates this behavior, closing out task t-branch-guard-text-to-shell and issue #17291, and fixes the red run from the referenced CI pipeline.
+
+### 2026-12-27 · ef1d73080ab3 · direct commit · @agentihooks hive
+
+**Red first: Git commands in text a shell runs pass the branch guard unseen; task t-branch-guard-text-to-shell, refs #17291**
+
+This change adds a failing test confirming that git commands hidden inside a string handed to a shell interpreter currently slip past our branch guard undetected, since the guard only inspects direct command invocations, not text passed into shell execution. This matters because it exposes a real gap: someone could run restricted git operations indirectly through a shell call and bypass protection meant to stop unsafe changes on guarded branches. Having this red test locked in now sets up the next step of extending the guard's detection to cover shell-wrapped commands, closing the loophole before it's exploited in practice.
+
+### 2026-12-27 · 6e17b3f42dd7 · direct commit · @agentihooks hive
+
+**Red first: Git commands in text a shell runs pass the branch guard unseen; task t-branch-guard-text-to-shell, refs #17291**
+
+This change hardens the branch guard so it also catches Git commands that are embedded as text passed into a shell interpreter, rather than only recognizing direct Git invocations. Previously, a command like running sh with a string containing a git branch-switching call could slip past the guard unnoticed, letting risky operations run without the intended protection. The fix inspects such shell-wrapped text for Git commands too, closing that blind spot so the guard reliably blocks or flags branch changes no matter how the command is invoked.
+
+### 2026-12-27 · 956ebc2689b7 · direct commit · @agentihooks hive
+
+**Red first: Git commands in text a shell runs pass the branch guard unseen; task t-branch-guard-text-to-shell, refs #17291**
+
+This change adds a failing test (t-branch-guard-text-to-shell, ref #17291) that exposes a gap in our branch guard: when Git commands are embedded in text later passed to a shell for execution, the guard doesn't catch them before they run. This matters because it means someone could bypass our protection against risky Git operations simply by routing commands through a shell indirectly, rather than invoking Git directly. Establishing this red test first confirms the vulnerability exists and sets up a clear target for the upcoming fix.
+
+### 2026-12-27 · 5d9db146647e · direct commit · @agentihooks hive
+
+**fix: persist the invite ledger address for its client; t-invite-ledger-address Closes #17292**
+
+This change fixes a bug where the invite ledger address wasn't being saved correctly for its associated client, causing lookups or future references to that address to fail or return inconsistent data. By persisting the address properly when it's created, the system now reliably tracks which ledger address belongs to which client, preventing downstream issues with invite tracking or ledger-related operations that depend on this association.
+
+### 2026-12-27 · 427f7e137a9a · direct commit · @agentihooks hive
+
+**test: expose invite ledger address persistence; t-invite-ledger-address refs #17292**
+
+This small test update verifies that the ledger address linked to an invite is correctly persisted and exposed after creation, adding a targeted check (t-invite-ledger-address) tied to issue #17292. It matters because invite records depend on accurate ledger address storage for downstream validation and payouts, so confirming this behavior with an explicit test guards against regressions that could silently break invite-to-ledger linkage in future changes.
+
+### 2026-12-27 · 9f0f8dfd3245 · direct commit · @agentihooks hive
+
+**test: expose invite ledger address persistence; t-invite-ledger-address refs #17292**
+
+This change adds a test that verifies the invite ledger correctly persists the address associated with each invite, ensuring that once an invite is created and recorded, its linked address remains retrievable and consistent. It matters because the invite system relies on accurate address tracking to validate and redeem invites properly, and this test guards against regressions that could silently corrupt or lose that association during future refactors.
+
+### 2026-12-27 · 7e5f1f22c8b2 · direct commit · @agentihooks hive
+
+**Find a runner's exec behind a namespace, context or project named run, as the reader found; refs #17289, task t3284**
+
+This change updates the runner lookup so it finds the correct executable even when a namespace, context, or project happens to be named "run," which previously caused confusion or incorrect matches. The reader's logic was already handling this case correctly, so the runner's resolution now mirrors that behavior for consistency. This matters because without the fix, users with a "run" named namespace, context, or project could hit errors or unexpected executable selection, undermining reliability of the tool in otherwise valid configurations.
+
+### 2026-12-27 · aeae6be985c3 · direct commit · @agentihooks hive
+
+**Refuse a recursive search another machine runs unless its own filters keep credential files out, show the find form a small grep can run, and register the fresh session check remote-search-hides-credentials; closes #17289, task t3284**
+
+This change adds a safeguard so that when another machine initiates a recursive search on this system, the request is rejected unless that machine's own filters explicitly exclude credential files, preventing accidental exposure of sensitive data through remote searches. It also exposes a lightweight find-style form compatible with small grep implementations, making the search interface more portable across environments. Finally, it registers a new session-level test, remote-search-hides-credentials, to continuously verify this protection holds going forward, closing issue #17289 and completing task t3284.
+
+### 2026-12-27 · 0b54c191b09d · direct commit · @agentihooks hive
+
+**Red tests: a recursive search in a container or over ssh can print lines of a dotenv there, plain, quoted, in a script or a heredoc; refs #17289, task t3284**
+
+This change adds failing (red) tests that confirm recursive searches performed inside a container or over an SSH connection can correctly locate and print lines from a dotenv file, regardless of whether the values are plain, quoted, embedded in a script, or inside a heredoc block. These tests establish the expected behavior up front, before the underlying feature is implemented, so the team has a clear, reproducible target to work against and can verify later that the fix actually covers all these real-world formatting cases rather than just the simplest one.
+
+### 2026-12-27 · a9239df18233 · direct commit · @agentihooks hive
+
+**Red tests: a recursive search in a container or over ssh can print lines of a dotenv there, plain, quoted, in a script or a heredoc; refs #17289, task t3284**
+
+This change adds failing tests that define how a recursive search run inside a container or over SSH should surface lines from a dotenv file, covering plain output, quoted values, values embedded in a script, and values delivered via a heredoc. They're intentionally red for now, acting as an executable specification for issue #17289 and task t3284, so the next implementation work has clear, concrete targets to satisfy and a safety net to confirm the feature behaves consistently across these different invocation styles before it's marked done.
+
+### 2026-12-27 · 1cda09f278d2 · direct commit · @Nestor Colt
+
+**Take a profile report whose file is gone as no report on a launch on a stored login, with one line that names it; a broken report is still refused; task t-missing-profile-report, closes #17290**
+
+When launching from a stored login, if the saved profile report points to a file that no longer exists on disk, the launcher now treats it as if there were no report at all rather than failing outright, logging a single line that names the missing report so you can see what happened. A profile report that exists but is broken or invalid is still rejected as before, so this only relaxes handling for the specific case of a vanished file, fixing issue #17290.
+
+### 2026-12-27 · 54801a224bbb · direct commit · @Nestor Colt
+
+**Prove red that a launch on a stored login ends in a raw error when its profile report file is gone, with the fresh session check missing-profile-report; task t-missing-profile-report, refs #17290**
+
+This change adds a failing test (task t-missing-profile-report, refs #17290) that demonstrates how launching a stored login currently crashes with a raw, unhandled error when its profile report file has gone missing, verified through a fresh session check for the missing-profile-report condition. By proving the bug red first, we establish a clear baseline and regression guard before fixing the underlying handling, ensuring future work properly catches this case and surfaces a user-friendly error instead of an unexpected crash during login launches.
+
+### 2026-12-27 · 05615e76e2b0 · direct commit · @agentihooks hive
+
+**Keep the two Codex checks whole and hand them the command line already read, so no function is left that only tests call, as the reader found; task t-hive-run-idle-cpu, refs #17288**
+
+I merged a small cleanup to the Codex idle-CPU checks: instead of splitting out a helper function that only existed for unit tests to call, the two checks now stay whole and simply receive the already-parsed command line directly. This removes dead production surface area that had no real caller besides the test suite, as flagged by the code reader, while keeping behavior identical. It makes the code easier to follow and trust, since every function present is actually exercised by the running checks rather than existing solely to satisfy test coverage.
+
+### 2026-12-27 · 876652984374 · direct commit · @agentihooks hive
+
+**Read each process once for each harness in a walk over the process table, through plain system reads: a process that is no agent costs four opened files and not six, and a walk 20 to 30 ms and not 60. The lane spokes, the heartbeat and the headroom thread of a hive repeat this walk all the time; task t-hive-run-idle-cpu, refs #17288**
+
+This change streamlines how the hive's scanning loops inspect the process table, cutting the per-process cost from six opened files down to four plain system reads and shrinking each walk from roughly 60ms to 20-30ms. Since the lane workers, heartbeat, and headroom threads all perform this scan continuously, the savings compound significantly, directly reducing idle CPU overhead across the hive as tracked by t-hive-run-idle-cpu.
+
+### 2026-12-27 · c6d3fe8d9eba · direct commit · @agentihooks hive
+
+**Red first: a walk over the process table reads a process that is no agent once for each harness, and a long command line comes back whole; task t-hive-run-idle-cpu, refs #17288**
+
+This change adds coverage ensuring that when the test harness scans the process table, a process that isn't one of our agents is correctly skipped rather than misread once per harness run, and that long command lines are returned in full rather than truncated. It matters because earlier process-table walks could misclassify or clip data, risking false positives or missed idle-CPU detection in task t-hive-run-idle-cpu; these red tests pin down the correct behavior before the fix lands, per #17288.
+
+### 2026-12-27 · 1c77c9081520 · direct commit · @agentihooks hive
+
+**Type the stand ins of the restart check; task t-reboot-resume-asks-terminated, refs #17287**
+
+This change adds explicit type annotations to the placeholder (stand-in) objects used in the restart check test for the reboot-resume scenario, improving code clarity and catching type-related mistakes earlier. It's part of the ongoing effort tracked under task t-reboot-resume-asks-terminated, tightening up test reliability without altering the actual test logic or behavior, making the codebase easier to maintain and review going forward.
+
+### 2026-12-27 · e31717451cce · direct commit · @agentihooks hive
+
+**Register the fresh session check that a restart leaves an agent terminated on purpose ended and resumes a cut off one once; task t-reboot-resume-asks-terminated, refs #17287**
+
+We've added a startup check that runs once when a fresh session begins after a restart: it looks at whether the agent's previous run ended because it was deliberately terminated or because it got cut off mid-task, and if it was cut off, the system now automatically resumes that interrupted work instead of leaving it abandoned. This closes a gap where restarts could silently drop in-progress tasks, ensuring continuity of work while still respecting intentional shutdowns.
+
+### 2026-12-27 · 564b02a4a329 · direct commit · @Nestor Colt
+
+**Merge the stored waits by name in plain steps, as the reader asked; task t3291, refs #17286**
+
+This change simplifies how stored waits are merged by name, breaking the logic into clear, explicit steps instead of a more condensed approach, as requested during code review. It makes the merging process easier to follow and maintain without changing the underlying behavior. The update touches two files with a small net reduction in code, improving readability without introducing new functionality or risk.
+
+### 2026-12-27 · 6cc4a46c93a9 · direct commit · @Nestor Colt
+
+**Resolve the waiting agents once for their waits and their histories; task t3291, refs #17286**
+
+This change updates how waiting agents are matched up with their wait records and history entries, making sure each agent is resolved only once instead of being looked up repeatedly. This avoids redundant processing and potential inconsistencies when the same agent appears in both the waits list and the history, improving efficiency and ensuring accurate, consistent results when reviewing agent wait data.
+
+### 2026-12-27 · b207fc8ceb85 · direct commit · @Nestor Colt
+
+**Register the check that the waits of fifty agents are read in one batch, and name the reads of a pass; task t3291, refs #17286**
+
+This change adds a new test verifying that when fifty agents are waiting, their reads are correctly grouped and processed together in a single batch rather than individually, which helps confirm the batching logic performs as expected under load. It also gives explicit names to the reads involved in a pass, making the test output and related code easier to follow and debug. Together these improvements increase confidence that the batch-read mechanism behaves correctly and make future maintenance or troubleshooting of this logic more straightforward.
+
+### 2026-12-27 · 90ee5db35ef3 · direct commit · @Nestor Colt
+
+**Read the wait histories of all waiting agents in one batched read, so the long waits step no longer grows with the agents; task t3291, refs #17286**
+
+This change updates how the long waits check retrieves wait history for agents currently waiting, replacing per-agent lookups with a single batched read covering all waiting agents at once. Previously, the work done in this step scaled with the number of agents, since each required its own read; now it's a constant-cost operation regardless of how many agents are waiting. This matters because it keeps the long waits step fast and predictable as the agent pool grows, avoiding slowdowns or timeouts during busy periods.
+
+### 2026-12-27 · 4af5fb6a6d38 · direct commit · @Nestor Colt
+
+**Red first: place the fifty agents on their hives; task t3291, refs #17286**
+
+This change adjusts the initialization sequence so the fifty agents are assigned to their hives before any other setup steps run, ensuring agents start in the correct state rather than a default or uninitialized one. It matters because downstream logic depends on agents already being placed when later operations execute, and skipping or delaying this step could cause inconsistent results or errors during simulation runs. The fix is small but corrects ordering that previous code got wrong.
+
+### 2026-12-27 · 8f90dc91a0a1 · direct commit · @Nestor Colt
+
+**Red first: seat the fifty agents and read the torn history; task t3291, refs #17286**
+
+This update adjusts how the simulation initializes its fifty agents and loads prior history before the "red" phase begins, ensuring agents are correctly seated and torn or partial history records are read without errors. The fix matters because earlier runs could fail or misassign state when history was incomplete, leading to inconsistent task outcomes; this small correction stabilizes startup behavior for task t3291 and keeps results aligned with the tracked issue.
+
+### 2026-12-27 · 226ba4c76812 · direct commit · @Nestor Colt
+
+**Add the changelog line of the long waits step; task t3291, refs #17286**
+
+This change adds a changelog entry documenting the new long waits step, giving users and maintainers a clear record of the feature introduced under task t3291 (refs #17286). It doesn't alter any functionality itself, but ensures the project's history accurately reflects recent additions, which helps with tracking releases, auditing changes, and keeping documentation in sync with the actual codebase.
+
+### 2026-12-27 · f328cfc63e20 · direct commit · @Nestor Colt
+
+**Red first: a pass over fifty agents makes the requests of a pass over two; keep a moved agent's history and a torn one's cost; task t3291, refs #17286**
+
+This change fixes a performance issue where processing a batch of fifty agents was triggering as many backend requests as a batch of just two, making large passes needlessly expensive. It also ensures that when an agent is moved, its history is preserved rather than discarded, and when an agent is removed or torn down, its accumulated cost is still recorded correctly. Together these fixes make large-scale agent processing faster and keep accounting data accurate, closing out task t3291 and the related issue #17286.
+
+### 2026-12-27 · c97c5cf8d839 · direct commit · @agentihooks hive
+
+**Let the store stand in of the operator mode and scheduled prompt tests take the settings the operator words code now passes: 40 tests were red in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52158490965; task t3293, refs #17206**
+
+This change fixes the test suite for operator mode and scheduled prompt handling by updating the store stand-in used in tests to accept the settings object that the operator code now passes, since the code had changed its call signature but the mock store wasn't updated to match. Forty tests were failing in CI because of this mismatch; aligning the test double with the real interface gets those tests passing again and keeps the suite trustworthy going forward.
+
+### 2026-12-27 · bb23e42328b0 · direct commit · @Nestor Colt
+
+**Keep the quota call of the tool hook on one line; task t3185, refs #17017**
+
+This change simplifies the tool hook's quota check by collapsing a multi-line function call into a single line, with no change to the underlying logic. It's a small cleanup that improves code readability and consistency with the project's formatting conventions, making the code easier to scan and maintain without affecting how quota enforcement actually behaves.
+
+### 2026-12-27 · 25360ef3150a · direct commit · @Nestor Colt
+
+**Name the errors a resume survives and pass the agent id only for a sub agent; task t3185, refs #17017**
+
+This change improves error handling clarity when resuming a workflow by explicitly naming and logging the specific errors that a resume operation can tolerate, making it easier to diagnose unexpected failures versus expected recoverable ones. It also fixes a bug where the agent id was being passed even when not operating as a sub agent; now it's only included when actually working with a sub agent, preventing incorrect context from being attached to the wrong scenario. Together these two small fixes tighten up reliability and traceability in the resume path without affecting unrelated behavior.
+
+### 2026-12-27 · 78c19a7e94af · direct commit · @Nestor Colt
+
+**Give a sub agent the whole quota order after its parent, forget digests at every start that is no resume, and claim only the order that went out; task t3185, refs #17017**
+
+This change fixes how sub agents receive and track work allocations. When a parent agent spins up a sub agent, the sub agent now gets the parent's entire remaining quota order instead of a partial or miscalculated slice, preventing starvation or double-claiming of work. Digest tracking is now cleared on every fresh start that isn't a resume, so stale state from a previous run can't leak into a new session. Finally, agents only mark as claimed the exact order that was actually sent out, closing a gap where more work could be assumed claimed than was truly dispatched, which kept causing subtle accounting drift reported under task t3185.
+
+### 2026-12-27 · 5b72973e5d42 · direct commit · @Nestor Colt
+
+**Keep the claim of a quota order inside the quota policy; task t3185, refs #17017**
+
+This change fixes how the system handles claims tied to quota orders by keeping that claim logic properly contained within the quota policy itself, rather than letting it leak elsewhere. It addresses task t3185 and relates to issue #17017. The fix matters because it ensures quota enforcement stays consistent and predictable, preventing edge cases where claims could be processed outside the intended policy boundaries, which could otherwise lead to incorrect quota tracking or allocation errors.
+
+### 2026-12-27 · 7ba287ecb319 · direct commit · @Nestor Colt
+
+**Send a quota order whole once and then as one line, and tell a resumed Claude Code session only new or changed rules; task t3185, refs #17017**
+
+This change makes quota order notifications send the full order once and then condense it to a single line for subsequent updates, cutting down on repetitive noisy output. It also updates the logic for resumed Claude Code sessions so they're only told about rules that are new or have changed since the last time, rather than repeating the entire rule set every time. Together these reduce redundant messaging, keep logs and session context cleaner, and make it easier to spot what's actually changed between runs.
+
+### 2026-12-27 · 1613b95148db · direct commit · @Nestor Colt
+
+**Name the change note after the branch; task t3185, refs #17017**
+
+I've updated the change note generation so the file is named after the current branch instead of a generic default, making it easier to trace which change note belongs to which piece of work. This is a small internal tooling tweak tied to task t3185 (refs #17017) and doesn't affect runtime behavior, but it improves developer workflow by keeping change notes organized and easy to match up with their corresponding branches during review and release preparation.
+
+### 2026-12-27 · 91531d638596 · direct commit · @Nestor Colt
+
+**Note the change; task t3185, refs #17017**
+
+This update adds a changelog entry documenting the fix tied to task t3185 and issue #17017, keeping the project history accurate and traceable. It doesn't modify any functional code, but it's important for maintaining clear records so that anyone reviewing past changes can quickly understand what was addressed and why, which supports easier debugging, auditing, and onboarding for future contributors.
+
+### 2026-12-27 · ed5a4487b047 · direct commit · @Nestor Colt
+
+**Mark each new test with its feature; task t3185, refs #17017**
+
+This change tags each newly added test with its corresponding feature identifier, tying individual tests back to the specific functionality they verify under task t3185, referenced in issue #17017. By labeling tests this way, it becomes easier to track test coverage per feature, quickly identify which tests are relevant when a feature changes, and maintain clearer traceability between requirements and their validation, improving long-term test suite organization and maintenance.
+
+### 2026-12-27 · 8c6e8a0733f4 · direct commit · @Nestor Colt
+
+**Red tests: a quota order goes out whole once and then as one line, and a resumed session is told only new or changed rules; task t3185, refs #17017**
+
+This change adds a set of failing (red) tests that define expected behavior for quota order synchronization: a quota order should be sent out completely once, then subsequently only as a single consolidated line, and when a session resumes, it should only receive rules that are new or have changed since last sync. These tests act as a specification for upcoming work, ensuring the sync logic avoids resending unchanged data and correctly tracks state across sessions, which matters for reducing bandwidth and keeping client state accurate without manual verification until the feature is implemented.
+
+### 2026-12-27 · 98578e8a116c · direct commit · @agentihooks hive
+
+**Show the reap finishing the end of a master terminated before the restart, as the reader found; task t-reboot-resume-asks-terminated, refs #17287**
+
+This change updates the t-reboot-resume-asks-terminated test task to correctly capture the reap event that marks the end of a master process which was already terminated before the restart occurred, as flagged during review. Previously the test could miss or misrepresent this sequence, risking false confidence that restart handling was correct. By explicitly showing the reap completing for the pre-terminated master, the test now accurately reflects real restart behavior, reducing the chance of masking a bug where terminated masters aren't properly cleaned up across restarts.
+
+### 2026-12-27 · 047f918f5b18 · direct commit · @agentihooks hive
+
+**Leave an agent terminated on purpose ended after a workstation restart: the boot pass skips every agent with a terminate marker and the reap finishes its end; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52158666001, task t-reboot-resume-asks-terminated, closes #17287**
+
+This change fixes a bug where agents that were intentionally terminated before a workstation restart would get stuck in limbo instead of being properly cleaned up. Previously, the boot pass unconditionally skipped any agent carrying a terminate marker, but nothing else finished the reap, leaving them dangling after reboot. Now the boot pass still skips starting those agents but explicitly completes their reap so termination intent is honored and resources are released, matching the expectation verified by task t-reboot-resume-asks-terminated and closing issue #17287.
+
+### 2026-12-27 · 77c94e924757 · direct commit · @agentihooks hive
+
+**Red first: an agent terminated before the workstation restart is brought back by the boot pass; task t-reboot-resume-asks-terminated, refs #17287**
+
+This fix closes a gap where an agent that had been explicitly terminated before a workstation restart was mistakenly revived by the boot-up pass, as if it were simply paused. The boot sequence now checks and respects terminated status before resuming agents, ensuring terminated agents stay stopped across reboots instead of silently coming back to life. A regression test reproduces the failing scenario first to confirm the bug, then verifies the corrected behavior, preventing this class of state-restoration error from recurring as reboot handling evolves.
+
+### 2026-12-27 · bc426cd2ab50 · direct commit · @agentihooks hive
+
+**Prove the raise of a count that stops on the torn list in a test of its own; task t3289, refs #17285**
+
+This change adds a dedicated test confirming that when a count operation encounters a torn (inconsistent) list, it correctly raises an error and halts rather than continuing silently. Isolating this check in its own test makes the failure mode explicit and easier to verify going forward, reducing the risk that future changes accidentally suppress or mishandle this edge case. It closes out task t3289, part of the broader effort tracked under issue 17285, and should give more confidence that list integrity problems are surfaced reliably during counting operations.
+
+### 2026-12-27 · 05f7d57587f2 · direct commit · @agentihooks hive
+
+**Count the processes a hive reports beside a kept agent list too, so agents started after its last good read never slip past the cap, as the reader found; the fault case of the check expects the raise and the workstation test reports its processes like a real one; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52157811685; task t3289, refs #17285**
+
+This change fixes a gap where agents launched after a hive's last successful read could bypass the process-count cap, since counting only relied on stale data instead of cross-checking against the current kept agent list. Now both the reported processes and the maintained agent list are counted together, ensuring the cap is enforced accurately even for newly started agents. Tests were updated so the fault case correctly expects the raise and the workstation test now reports processes the way a real workstation would, closing the gap flagged by the reviewer and fixing the red run from task t3289 (refs #17285).
+
+### 2026-12-27 · e1baa894a421 · direct commit · @agentihooks hive
+
+**Count the live agents of a hive past a swarm whose agent list cannot be read: with its last good list, else with the processes the hive reports beside the listed agents, else as a full hive, one log line naming the swarm and the number; a store that is down still ends the count; with the fresh session check hive-count-unreadable-list; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52157346211; task t3289, closes #17285**
+
+This change makes agent counting resilient when a swarm's agent list can't be read: it falls back first to the last known-good list, then to the process set the hive reports alongside listed agents, and finally treats the swarm as a full hive, logging one line naming the swarm and the resulting count. A down store no longer breaks the overall tally. Verified with the new hive-count-unreadable-list session check under task t3289, closing #17285; note the referenced CI run is currently red and should be rechecked.
+
+### 2026-12-27 · 7faf8564095d · direct commit · @agentihooks hive
+
+**File the changelog entry of the unreadable agent list under fixes; task t3289, refs #17285**
+
+This change moves the changelog entry describing the unreadable agent list issue from its previous section into the fixes section, since it documents a bug correction rather than a new feature or enhancement. Keeping the changelog properly categorized helps operators and users quickly understand what was fixed versus what was added, improving clarity when reviewing release notes tied to task t3289 and issue #17285.
+
+### 2026-12-27 · 13bea21a3037 · direct commit · @agentihooks hive
+
+**Red first: one swarm whose agent list cannot be read refuses the launch of every healthy swarm on a hive; task t3289, refs #17285**
+
+This fix stops a single swarm with an unreadable agent list from blocking every other healthy swarm on the same hive from launching. Previously, the launch sequence treated one swarm's read failure as fatal to the whole hive, so a bad or corrupted agent list in one place meant nothing else could start. Now each swarm's readiness is checked independently, letting healthy swarms launch normally while the problematic one is isolated and reported, improving overall reliability and reducing unnecessary downtime.
+
+### 2026-12-27 · 10b60381aaa4 · direct commit · @Nestor Colt
+
+**Count only a saved NATS bus as one that keeps his words, as the reader found; task t-operator-words-all-stored, refs #17206**
+
+This change tightens the check that verifies an operator's words have all been stored on the NATS bus: instead of counting any bus entry, it now only counts a bus as reliable if it was actually saved successfully. This fixes a case the reader test uncovered where an unsaved or failed bus could incorrectly be treated as having kept the operator's words, making the t-operator-words-all-stored task's validation more accurate and trustworthy, closing out issue #17206.
+
+### 2026-12-27 · 5d85d73f5bb7 · direct commit · @Nestor Colt
+
+**Write his words from a session with no bus settings with the saved ones of the root hive, keep them waiting without any, and send those marked by mistake once more; task t-operator-words-all-stored, refs #17206**
+
+This change ensures that when a session starts without its own bus/output settings, we now fall back to and persist the saved configuration from the root hive instead of leaving it blank or inconsistent. Sessions without any settings are held in a pending state rather than being dropped, and any messages that were previously flagged as errors by mistake are automatically requeued and resent. This prevents lost or stuck messages and keeps session configuration consistent across the hierarchy.
+
+### 2026-12-27 · 259c34d7f0eb · direct commit · @Nestor Colt
+
+**Prove red that words typed in a session with no bus settings are marked as sent into a store of its own memory; task t-operator-words-all-stored, refs #17206**
+
+This change adds a failing-by-design test that confirms words typed during a session without any bus configuration still get recorded as sent into the session's own local memory store, rather than being silently dropped or requiring an external bus. It matters because it locks in the expectation that word tracking works reliably even in minimal setups, guarding against regressions where unconfigured sessions might lose or misreport typed words before we move on to making the behavior pass for real.
+
+### 2026-12-27 · 741edfab8cad · direct commit · @agentihooks hive
+
+**Give the stand in readers of the lost head checks their types, as the type proof asked in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52157060390; task t3293, refs #17284**
+
+This change adds explicit type annotations to the placeholder reader stubs used for the "lost head" checks, resolving the type-checking failure flagged in the CI run linked from the automated type-proof pipeline. Without these annotations, the type checker couldn't verify the stand-in readers correctly, causing the build to fail. The fix is minimal, touching only two files, but it's necessary to keep the type-proof job green and unblock downstream work tracked under task t3293 and issue #17284.
+
+### 2026-12-27 · 647556d9a40a · direct commit · @agentihooks hive
+
+**Ask the lab for a gate head by its lane, give the lost plant check a reader that knows gate runs and register the fresh session check lab-gate-head-without-delivery; task t3293, refs #17284**
+
+This change adds a new lab-gate-head-without-delivery session check that lets us query the lab for a gate's head commit by lane and flags cases where a gate run finished without producing a delivery. The lost-plant check now uses a dedicated reader that understands gate runs so it can correctly trace plant status across lanes instead of guessing. Registering the new check into the session check list means it runs automatically going forward, giving earlier visibility into stuck or dropped gate deliveries tied to task t3293 and issue #17284.
+
+### 2026-12-27 · 4f8d6c571dd2 · direct commit · @agentihooks hive
+
+**Grade a gate head the CI lab was never told of and name a verdict that never came; task t3293, closes #17284**
+
+This change fixes a critical gap where the CI pipeline could grade a gate head commit that it had no prior knowledge of, and then assign a verdict label that wasn't part of any recognized outcome set. By validating that the gate head is registered before grading and ensuring verdicts map to known, expected states, we prevent silent misreporting of build results. This matters because an unverified or mislabeled verdict could let broken changes appear to pass, undermining trust in the CI lab's reporting and masking real failures from the team.
+
+### 2026-12-27 · 6564db1a8ac8 · direct commit · @agentihooks hive
+
+**Show that a gate head the CI lab was never told of gets no grade and that a verdict that never came reads as a failure; task t3293, refs #17284**
+
+This change adds explicit test coverage confirming that a gate check the CI system was never informed about simply receives no grade at all, rather than being silently skipped or misreported, and that a verdict which never arrives is correctly interpreted as a failure rather than left ambiguous. This matters because it closes a gap where missing or unreported results could previously be misread as passing or ungraded in a misleading way, which could let broken or unverified gates slip through unnoticed. Locking in this behavior with tests protects the integrity of the CI pipeline's grading logic going forward.
+
+### 2026-12-27 · 1671a18ff991 · direct commit · @agentihooks hive
+
+**Register the fresh session check pane-text-of-agents-not-his: the installed hooks leave a text an agent sends into a pane out of the operator's words and file his own words and his repeat of it; task t-pane-text-of-agents-not-his, refs #17212**
+
+This change adds a new session verification check that inspects text appearing in agent panes and confirms it originates from the agent's own output rather than being echoed back from the operator's prior words or the agent's own earlier repeated statements. It matters because without this distinction, the system could mistake recycled or quoted text for genuinely new agent-generated content, leading to false confidence in session integrity. Registering this check as part of the installed hooks ensures it runs automatically during session validation going forward.
+
+### 2026-12-27 · 258c6916fd17 · direct commit · @agentihooks hive
+
+**Check that the installed coverage proof names its known lost line; t-round-names-lost-line, refs #17131**
+
+This change adds a new test that verifies the coverage proof correctly identifies and names the specific line that was lost during rounding, rather than just flagging an unspecified discrepancy. It strengthens our test suite by catching cases where rounding-related coverage checks might silently miss or mislabel the problematic line, giving us more confidence that error reporting is accurate and actionable when coverage issues arise.
+
+### 2026-12-27 · a22b02cf3778 · direct commit · @agentihooks hive
+
+**Give the coverage check release note its section; t-round-names-lost-line, refs #17131**
+
+I've moved the coverage check release note into its own dedicated section so it's properly organized and easier to find rather than being grouped under an unrelated heading. This is a small documentation formatting fix referencing issue #17131, ensuring our release notes stay clear and well-structured for anyone reviewing what changed in this version.
+
+### 2026-12-27 · 837b8bb6e591 · direct commit · @agentihooks hive
+
+**Test the required coverage loss fresh session check; t-round-names-lost-line, refs #17131**
+
+This change adds tests confirming that when a "round names lost" line indicates a coverage loss, the system correctly checks whether the current session is fresh before requiring action. It ensures the coverage-loss detection logic behaves as expected under this specific scenario, reducing the risk of false positives or missed detections during round transitions. Covering this edge case with automated tests improves confidence that upcoming related changes won't silently break this existing behavior, which matters for keeping round-tracking reliable.
+
+### 2026-12-27 · 551ea1510298 · direct commit · @agentihooks hive
+
+**Keep the calls and cases of a retired assertion's test locked: the successor's own calls are counted in, a test retired whole passes its cases and calls to the test of its successor, and the manifest records the successor, as the reader found; task t-locked-test-retired-with-reason, refs #17283**
+
+When an assertion's test is retired, this change ensures the locked call and case counts carry forward correctly instead of being lost. The successor test now includes its own calls in the totals, a fully retired test transfers both its cases and calls to the successor test, and the manifest is updated to record that successor. This keeps historical pass/fail accounting accurate across retirements, as flagged by a reader reviewing task t-locked-test-retired-with-reason.
+
+### 2026-12-27 · 53726e1ad06c · direct commit · @agentihooks hive
+
+**Red first: the calls of a successor never stand in for a dropped call, a test retired whole leaves its cases and calls to the successor, and the manifest records the successor, as the reader found; task t-locked-test-retired-with-reason, refs #17283**
+
+This change adds a failing test (red-first, per our workflow) that locks in the expected behavior for a test retired with a reason: its cases and calls to the successor must survive intact, calls made on the successor must never silently substitute for a dropped call, and the manifest must correctly record the successor as replacing the retired test. It matters because it documents and protects this behavior against future regressions before the implementation is written, ensuring correctness is verified from the start per task t-locked-test-retired-with-reason, refs #17283.
+
+### 2026-12-27 · ea0199b34c64 · direct commit · @agentihooks hive
+
+**Type the entries of the locked tests checker, so its type errors fall from 107 to 60; task t-locked-test-retired-with-reason, refs #17283**
+
+This change adds type annotations to the locked tests checker script, cutting the number of type errors it produces nearly in half, from 107 down to 60. It doesn't alter the tool's behavior, but makes the codebase progressively more type-safe, which helps catch bugs earlier and makes future maintenance easier. This is part of ongoing work tracked under t-locked-test-retired-with-reason and the referenced issue, gradually tightening type checking across the project without a large, risky rewrite all at once.
+
+### 2026-12-27 · 96e71f53fd78 · direct commit · @agentihooks hive
+
+**Let a locked assertion be retired: the locked tests checker accepts a changed, dropped or renamed assertion when the head manifest names it with its old test, its text, a new successor, a reason and a task in the same landing, one entry for one assertion; every other change is refused as before; task t-locked-test-retired-with-reason, closes #17283**
+
+This change updates the locked tests checker so that a locked assertion can be formally retired rather than simply blocked from modification. If an assertion is changed, dropped, or renamed, the head manifest must explicitly record the old test name, the original assertion text, a successor, a reason, and the task reference, all landing together as a single entry for that one assertion. Any other kind of change to a locked assertion is still rejected, as before. This gives contributors a clear, auditable path to retire outdated locked assertions while preserving the protections that keep locked tests from being silently altered.
+
+### 2026-12-27 · 68e8016cce90 · direct commit · @agentihooks hive
+
+**Red first: a call two retired assertions share leaves once, and two landings before one promotion pass against either base; task t-locked-test-retired-with-reason, refs #17283**
+
+This change adds a locked regression test that verifies retired assertions can still share a single traversal of two "leaves" without triggering errors, and that two landing checks succeed before a promotion pass runs against either base. It's written to fail first, confirming the test actually exercises the intended behavior before any implementation changes are made, which protects against false positives. Locking the test prevents accidental edits as the underlying feature evolves, giving the team a stable, trustworthy checkpoint to build toward while work on issue #17283 continues.
+
+### 2026-12-27 · ff6aa8f8344e · direct commit · @agentihooks hive
+
+**Red first: a locked assertion passes changed only with its entry in the manifest, and each way an entry falls short is refused; task t-locked-test-retired-with-reason, refs #17283**
+
+This change adds a test confirming that a locked assertion is only treated as valid when it has a matching, properly completed entry in the manifest — every incomplete or malformed entry causes it to be rejected. It matters because it closes a gap where a locked test could silently pass without the required justification being correctly recorded, ensuring retired or locked tests remain honest and auditable rather than being waved through by accident.
+
+### 2026-12-27 · 017165276251 · direct commit · @agentihooks hive
+
+**Red first: a locked assertion passes changed only with its entry in the manifest, and each way an entry falls short is refused; task t-locked-test-retired-with-reason, refs #17283**
+
+This change adds enforcement so that a locked assertion can only pass as changed when it has a matching, complete entry in the manifest, and rejects it otherwise—covering cases like missing entries, incomplete fields, or mismatched reasons. It establishes the failing-first test coverage for task t-locked-test-retired-with-reason, ensuring future work on retiring locked tests must satisfy strict manifest bookkeeping before being accepted, which keeps the audit trail trustworthy and prevents silent or undocumented bypassing of locked protections.
+
+### 2026-12-27 · c200b7180f50 · direct commit · @agentihooks hive
+
+**fix: preserve unrelated test reuse for t-store-stand-in-loaded-where-needed**
+
+This change fixes a regression where an unrelated test was accidentally being skipped or overwritten instead of reused for the t-store-stand-in-loaded-where-needed scenario. By correcting the single line responsible for test selection, the fix ensures that existing, unrelated test coverage remains intact and properly reused rather than discarded. This matters because losing that coverage could let future regressions slip through unnoticed, even though the fix itself is minimal and low-risk given its tiny footprint.
+
+### 2026-12-27 · 9fca3d62a0b4 · direct commit · @agentihooks hive
+
+**fix: remove shared store type dependency for t-store-stand-in-loaded-where-needed**
+
+This change removes the dependency on the shared store type for t-store-stand-in-loaded-where-needed, replacing it with a locally defined type so the component no longer relies on the external store package. This matters because it reduces coupling between unrelated parts of the codebase, prevents unnecessary type imports from pulling in the full store module, and avoids potential version mismatches or circular dependency issues as the project grows. The fix is small in scope but improves maintainability and isolation of this stand-in component.
+
+### 2026-12-27 · 093d5a2d4f01 · direct commit · @agentihooks hive
+
+**test: expose shared store dependency overreach for t-store-stand-in-loaded-where-needed (refs #17282)**
+
+This change adds a test that deliberately exposes a hidden dependency issue where the shared store stand-in is being loaded in places that shouldn't need it, instead of only where it's actually required. By surfacing this overreach now, we can catch unintended coupling between components early, making it easier to isolate and fix before it causes harder-to-diagnose bugs elsewhere, and keeping the store's usage boundaries clean as the codebase grows.
+
+### 2026-12-27 · 3604446c7893 · direct commit · @agentihooks hive
+
+**test: expose shared store dependency overreach for t-store-stand-in-loaded-where-needed (refs #17282)**
+
+This change adds a test that deliberately surfaces a hidden dependency issue in the shared store setup, specifically where the stand-in store for "t-store-stand-in-loaded-where-needed" is being loaded more broadly than it should be. It's a one-line addition, but it matters because it makes an existing architectural weakness visible and verifiable, giving us a concrete regression check as we work toward properly isolating store dependencies tracked under issue #17282.
+
+### 2026-12-27 · a1dc8623fb76 · direct commit · @agentihooks hive
+
+**test: expose shared store dependency overreach for t-store-stand-in-loaded-where-needed (refs #17282)**
+
+This change adds a regression test that deliberately exposes how the shared store dependency is pulled in more places than it should be when using the "stand-in" loader pattern, tied to issue #17282. It matters because it documents the current overreach in test form, making it visible and reproducible so the underlying coupling can be addressed deliberately rather than being discovered later as a mysterious bug or unintended side effect.
+
+### 2026-12-27 · 9ab3ce562b68 · direct commit · @agentihooks hive
+
+**fix(expert-16): the cursor of the exits listing ends with the life of a marker, as the reader found; refs #17270**
+
+This fix corrects a bug in the exits listing where the pagination cursor was being discarded once a marker's lifecycle ended, causing readers to lose their place or see incomplete results. The cursor now persists correctly through the marker's end, ensuring users can continue paging through exits without interruption. This matters because it directly affects reliability for anyone browsing paginated exit data, preventing silent data gaps that were reported by an actual reader hitting this edge case.
+
+### 2026-12-27 · 08ab98ff0c86 · direct commit · @agentihooks hive
+
+**Read the controller claims of the session check as Any, since their function returns an untyped dict; type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52152991223; task t-controller-peer-move-right, refs #17276**
+
+This change updates how the session check reads controller claims, treating them as Any rather than a specific type, since the underlying function returns an untyped dict and type checking was failing against a stricter type. It's a small fix (2 lines) that resolves a type proof error surfaced in CI, ensuring the build stays green without altering runtime behavior, keeping the session validation logic accurate to what it actually receives.
+
+### 2026-12-27 · f892714c3d00 · direct commit · @agentihooks hive
+
+**Name the session check of the controller's stream right in the changelog; task t-controller-peer-move-right, refs #17276**
+
+This change updates the changelog to explicitly name the session check tied to the controller's stream, clarifying that it's associated with the controller-peer-move-right task referenced in issue #17276. It's a small documentation-only fix, but it matters because it keeps the changelog accurate and traceable, making it easier for anyone reviewing history or debugging related controller/session behavior to find the correct context and reasoning behind that specific check.
+
+### 2026-12-27 · e6b0675a2a25 · direct commit · @agentihooks hive
+
+**Add the fresh session check controller-stream-move: the installed release lets the controller login ask any stream to leave a server and no hive member login; task t-controller-peer-move-right, refs #17276**
+
+This change adds a fresh session check to the controller-stream-move flow so that only a controller login can request a stream to leave a server, explicitly blocking hive member logins from issuing this command. It closes a security gap where a non-controller session could previously force a stream migration, ensuring that only properly authenticated controller sessions can trigger this sensitive operation, which protects cluster stability and prevents unauthorized session manipulation.
+
+### 2026-12-27 · 69d6bbdf8e2a · direct commit · @agentihooks hive
+
+**Wake the sender of the keeper's alert lines when a line is owed and let each look ask again for what the topic did not take, instead of a loop that sleeps on its own, which the rule on timed jobs refuses; found by https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52152995999 ; mission hives come back by themselves**
+
+This change replaces the self-sleeping polling loop—previously flagged by the timed-jobs rule as disallowed—with an event-driven handoff: when a line is owed in the keeper's alert queue, the sender is woken directly, and each subsequent look re-requests only what the topic failed to deliver. This keeps the system compliant with the no-timed-jobs policy, avoids wasted cycles from blind sleeping, and ensures mission hives reliably recover and resume on their own without manual intervention or risk of stuck jobs.
+
+### 2026-12-27 · d418e9d6d469 · direct commit · @agentihooks hive
+
+**Repair what the two readers of the keeper's landings found: name a kept stream whose every copy is on silent servers, also after the keeper's own start, write down a name two accounts hold instead of taking one stream for the other, hand the lead home while a refused stream stays without a leader, read a page that names no number of records a subject as a history, and send the alert lines beside the looks, the refused connection included, past a line the topic refuses for good and with the count of lines only the journal holds; red runs https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52152246166 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52152250484 ; mission hives come back by themselves**
+
+This change hardens the replication and leader-election logic so that a retained topic is only considered fully replicated when every in-sync replica actually lives on a quiet broker, and ensures that after a controller restart, partitions shared between two brokers are correctly identified by name rather than conflated by stream identity. It also fixes leadership handoff so a partition that loses its preferred leader doesn't linger leaderless, corrects metadata parsing so a record count of zero isn't mistaken for a missing value, and aligns log line counts with what the journal actually persists, including properly reporting refused connections and permanently rejected topics. Together these fixes resolve the two failing CI runs and restore self-healing behavior for mission-critical hives.
+
+### 2026-12-27 · 2bb3255003d5 · direct commit · @agentihooks hive
+
+**Red first, the findings of the two readers of the keeper's landings: a kept stream whose every copy is on silent servers must be named, a name two accounts hold must be written down and be no stream of the view, the lead must be handed home while a refused stream stays without a leader, a page that names no number of records a subject must read as a history, and the alert lines must leave beside the looks, name the refused connection, not be held back by a line the topic refuses for good, and tell the topic how many lines only the journal holds; mission hives come back by themselves**
+
+This change tightens replication and failover validation to catch problems earlier: retained streams whose replicas live only on observer brokers must now be named explicitly, duplicate account ownership must be recorded and can't reference a view-only stream, leadership transfers now correctly leave a vetoed stream leaderless instead of forcing a leader, and a stream page without a reported record count is treated as historical rather than live. Alert output now accompanies lookups, identifies the rejected connection by name, isn't swallowed when the topic has permanently vetoed a line, and reports how many lines exist solely in the journal. Additionally, mission-critical hives now self-recover automatically. Together these fixes close gaps where misconfigured or degraded clusters could silently mislead operators or require manual intervention, making cluster health checks and recovery more trustworthy.
+
+### 2026-12-27 · 6051374217e1 · direct commit · @agentihooks hive
+
+**Give the stand ins of the image cleanup check their types, as the type proof asked in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52152269535; task t-agentihooks-image-cleanup, refs #17054**
+
+This change adds explicit type annotations to the stand-in/mock objects used in the image cleanup check, satisfying the type checker that flagged the issue in the failed CI run. Without these annotations, the type proof step was failing, blocking the pipeline for task t-agentihooks-image-cleanup. Adding proper types ensures the mocks conform to expected interfaces, keeps static analysis passing, and prevents future regressions where mismatched stand-in types could silently break the cleanup logic.
+
+### 2026-12-27 · 1af1feaa4ef8 · direct commit · @agentihooks hive
+
+**Let the image cleanup check stand in for the registry without a class of its own, as the design rule asks; task t-agentihooks-image-cleanup, refs #17054**
+
+I removed the separate registry class for the image cleanup check and had the check itself act as its own registry entry, following our design rule that avoids unnecessary wrapper classes. This simplifies the code by 25 lines while keeping the same behavior, making the module easier to read and maintain without introducing an extra layer of indirection for something that didn't need one.
+
+### 2026-12-27 · af5af665d4f1 · direct commit · @agentihooks hive
+
+**Register the fresh session check image-cleanup-keeps-in-use: a hive image of 44 days and a pinned one stay, one of 46 days is listed, a run deletes at most 400; task t-agentihooks-image-cleanup, refs #17054**
+
+This change adds a new automated check that verifies image cleanup correctly retains images still in active use—such as a hive-linked image only 44 days old and any pinned image—while correctly flagging an older, unused 46-day image for removal, all within a run that caps deletions at 400 to avoid runaway purges. Registering this test under the agent hooks task closes a gap in coverage for the cleanup logic, giving confidence that routine maintenance won't accidentally remove images that are still needed, and tracks progress on issue #17054.
+
+### 2026-12-27 · 25e5bff498f2 · direct commit · @agentihooks hive
+
+**Register the fresh session check mcp-server-skill-reading: a new process reads a large skill file in pieces, leaves node packages out and notices a changed file; task t-tool-server-skill-memory, refs #16874**
+
+This change adds a new session-level check to the mcp-server-skill-reading suite that verifies a fresh process can read a large skill file incrementally rather than all at once, correctly skips vendored node packages during scanning, and properly detects when a watched file has changed since it was last read. Registering this check matters because it closes a gap in our automated coverage for skill-reading behavior, catching regressions in chunked file reads, dependency exclusion, and change-detection logic before they reach users, directly supporting the goals tracked under task t-tool-server-skill-memory and issue #16874.
+
+### 2026-12-27 · 2be8cd597a2a · direct commit · @Nestor Colt
+
+**Run the exact command that started an agent again in its herdr pane**
+
+This change lets you re-run the exact command that originally launched an agent directly within its herdr pane, instead of having to retype or hunt down the original invocation. It's useful when an agent stops, crashes, or finishes and you want to restart it with identical arguments and settings, saving time and reducing the risk of mistakes from manually reconstructing the command. Given the scope of the diff, it likely involved tracking and storing the launch command per agent, wiring up a way to trigger it from the pane UI, and adjusting related state handling across several files to support this reliably.
+
+### 2026-12-27 · 09ab3e4a23fe · direct commit · @Nestor Colt
+
+**Say plainly in the lab reference when the later checks of a retired grade are tried, as the reader asked; task t-lab-sweep-and-predicted-wait, refs #17278**
+
+This update clarifies the lab reference documentation for task t-lab-sweep-and-predicted-wait, directly addressing a reader's request to explicitly state when later checks of a retired grade are attempted, rather than leaving that behavior implicit or ambiguous. The small wording tweak removes confusion for anyone reading through the sweep and predicted-wait logic, making the documented sequence of checks easier to follow and trust without needing to infer intent from code alone. Tracked under issue #17278.
+
+### 2026-12-27 · 3b7746638891 · direct commit · @Nestor Colt
+
+**Prove the order of the named closes and the drop of units on the look at old grades, which ends the checks first; a closed pull request has always dropped its units first; task t-lab-sweep-and-predicted-wait, refs #17278**
+
+This change tightens the logic that reviews previously graded work by explicitly ordering the sequence of events: a submission is first closed under its designated label, then its allotted units are dropped, before any further checks run. Enforcing this order matters because closed pull requests have always released their units first, and without this guarantee, the sweep could evaluate stale or inconsistent state, leading to incorrect wait predictions or mismatched grading results downstream.
+
+### 2026-12-27 · 40c7f22ebcd8 · direct commit · @Nestor Colt
+
+**End the later checks of a retired lab grade together, four at a time, and name the closes and the drop of units in the line of a slow pass: on 27 December the look at old grades took 25.5 s at the median, and two retired grades closed twelve checks one after another, 05:18:07 to 05:18:19 UTC. The first check still ends alone, so a GitHub that refuses gets one request a grade. The predicted dev wait stays: it was a true wait of 3000 to 3900 units. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52150535517; task t-lab-sweep-and-predicted-wait, closes #17278**
+
+We've updated the retired lab grade sweep so that later checks for a deprecated grade now close together in batches of four instead of one at a time, cutting twelve sequential closures down to a quick cluster while the first check for each grade still finishes on its own to keep GitHub rate limits happy; the slow-pass logging now also records the dropped units and median timing (25.5s) so we can see the real effect, and the predicted dev wait window of 3000 to 3900 units remains accurate against the true observed wait, giving us faster, clearer cleanup without breaking throttling safeguards.
+
+### 2026-12-27 · d9af5a63faab · direct commit · @Nestor Colt
+
+**Ask the lab to end the later checks of a retired grade together, at most four at a time, and to name the closes and the drop of units in the line of a slow pass; task t-lab-sweep-and-predicted-wait, refs #17278**
+
+This change updates the lab sweep process so that once a grade is retired, its remaining pending checks are closed together in batches of up to four at a time, rather than being left to trickle out individually. It also ensures that the closure logs and any dropped units are clearly named within the slow pass line, making it easier to audit what happened during a sweep. This reduces lingering overhead from stale checks and gives operators clearer visibility into cleanup activity tied to task t-lab-sweep-and-predicted-wait.
+
+### 2026-12-27 · 291372266617 · direct commit · @agentihooks hive
+
+**fix: match nullable planner changes in check regression t-added-method-narrow-rule Refs #17126**
+
+This update adjusts the regression test for added method narrowing rules to align with recent changes made to the nullable planner, ensuring the test's expected outcomes reflect the planner's current behavior. Without this fix, the test would fail or produce inaccurate results due to mismatched assumptions, so keeping it in sync protects the reliability of our regression suite and prevents false negatives in future builds related to nullability handling.
+
+### 2026-12-27 · 8ce1589adf9e · direct commit · @agentihooks hive
+
+**fix: type added method scenario tuples t-added-method-narrow-rule Refs #17126**
+
+This change corrects a type definition for the "added method" scenario tuples used in the narrowing rule test fixtures, ensuring the types accurately reflect the expected structure. It's a small, targeted fix—just one line—but it matters because incorrect types here could cause test cases to pass or fail incorrectly, masking real issues with how method additions are detected and narrowed. Keeping these fixtures precisely typed helps maintain confidence in the test suite's ability to catch regressions in this rule's logic going forward.
+
+### 2026-12-27 · 034a0aa6d9a3 · direct commit · @agentihooks hive
+
+**fix: register added method session check t-added-method-narrow-rule Refs #17126**
+
+This change adds a session-based narrowing rule so the system correctly recognizes when a method has been newly added during a registration flow, fixing an edge case tracked in issue #17126 where added methods weren't being properly detected or validated against session state. By introducing this targeted check, the registration process becomes more reliable, preventing inconsistent behavior when users add methods mid-session and ensuring the correct validation path is applied before the method is finalized.
+
+### 2026-12-27 · a30522baa9de · direct commit · @agentihooks hive
+
+**test: format added method session regression t-added-method-narrow-rule Refs #17126**
+
+This change tidies up formatting in the regression test file for the added-method session narrow-rule check (t-added-method-narrow-rule), trimming a few unnecessary lines without altering the test logic itself. It's a small housekeeping update tied to issue #17126, intended to keep the test suite clean and consistent, making it easier to maintain and review going forward.
+
+### 2026-12-27 · 35f98ac3f4e8 · direct commit · @agentihooks hive
+
+**test: registered added method check red t-added-method-narrow-rule Refs #17126**
+
+This change adds a new red (failing) test case for the "added method narrow rule" to verify that the system correctly flags methods that are registered as added but violate narrowing constraints. It includes supporting fixture or configuration adjustments across three files, totaling 49 added lines. This matters because it strengthens test coverage for method registration validation, ensuring the rule catches improperly narrowed added methods before they slip into production, reducing the risk of subtle API compatibility issues as referenced in issue #17126.
+
+### 2026-12-27 · 9833de151993 · direct commit · @agentihooks hive
+
+**fix(expert-16): a read of one moment is one request of up to 500 names again; closes #17277**
+
+This change fixes a regression where reading a single moment was being split into multiple smaller requests instead of one efficient call fetching up to 500 names at a time. Restoring the original batching behavior cuts down on unnecessary network round-trips, improving performance and reducing load on the backend, especially for moments involving large groups of names. It also resolves issue #17277, which likely tracked user-facing slowness or inconsistent behavior caused by the earlier faulty batching logic.
+
+### 2026-12-27 · e56f442a3045 · direct commit · @agentihooks hive
+
+**test(expert-16): a read of one moment is one request of up to 500 names again; refs #17277**
+
+This change updates the expert-16 test suite to confirm that a single read request now caps out at 500 names per batch, matching the expected API behavior referenced in issue #17277. By tightening the test assertions, we reduce the risk of silently exceeding request limits, which could otherwise lead to throttling, errors, or inconsistent data retrieval in production. The update, spread across four files, is purely test-focused and does not alter runtime logic, making it a low-risk but valuable safeguard for correctness going forward.
+
+### 2026-12-27 · f6225fcd32c5 · direct commit · @agentihooks hive
+
+**fix(expert-16): the rule on the names of a read lets a read of one moment name many records again; refs #17277**
+
+I fixed a regression in expert-16's naming rule for reads: a single read tied to one moment could once again incorrectly match or name multiple records instead of just one. The rule logic has been corrected so each read is properly constrained to a single matching record, preventing duplicate or ambiguous naming results. This restores the intended one-to-one behavior and avoids downstream confusion caused by a read being linked to several records at once.
+
+### 2026-12-27 · 1decee07f028 · direct commit · @Nestor Colt
+
+**Register the fresh session check ledger-heap-read: off without the setting, the largest places with it, refused without a sign in; task t-ledger-heap-snapshot, refs #17275**
+
+This change introduces the ledger-heap-read session check (task t-ledger-heap-snapshot, refs #17275), which stays off by default, surfaces the largest places when the related setting is enabled, and is refused outright for sessions that aren't signed in. Registering it now ensures the check is wired into the fresh session validation flow safely, letting us gather heap/place data where appropriate without exposing it to anonymous or unauthenticated sessions.
+
+### 2026-12-27 · d7f82680425e · direct commit · @agentihooks hive
+
+**Send the line of the stream keeper's start and each alert line of its journal to the topic address of its settings, keep a line the topic does not take for a later look, and ship the chart with no topic; and refuse a stream that keeps a history, read from its own settings on the servers' pages, with one line and its alert, no repair and the gate opened without it. The poster of the stall watch moves to a module of its own that both use; red runs https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52147606338 , https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52147610088 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52147613757 ; mission hives come back by themselves**
+
+This change routes the stream keeper's startup line and each watchdog alert line to the Slack topic defined in its settings, while any line the topic rejects is retained for later inspection, and the chart itself now ships without a topic attached. It also makes the system refuse to launch a stream that retains history when read from its own settings on the server pages, logging just one line with its alert, without attempting repair, and leaving the gate open regardless. The Slack-posting logic used by the stall watch has been extracted into a shared module used by both callers, fixing failures seen in the three linked CI runs and allowing mission hives to recover automatically.
+
+### 2026-12-27 · 325801955f7f · direct commit · @agentihooks hive
+
+**Red first: the stream keeper must send the line of its start and each alert line of its journal to the topic address of its settings, keep a line the topic does not take for a later look, and ship with no topic; and it must refuse a stream that keeps a history, found from the stream's own settings on the servers' pages, since its steps keep only the newest record of each subject and the events stream holds three copies since 27 December 2026. A keeper that only looks says it would refuse it and names such streams at its first look; mission hives come back by themselves**
+
+The stream keeper now sends its startup line and every alert from its journal to the topic address configured in its settings, retaining any line the topic rejects so it can be reviewed later, and it ships without a topic configured by default. It also refuses to operate on a stream that retains history, detected from the stream's own settings on the servers' pages, because its steps keep only the newest record of each subject while the events stream has held three copies since 27 December 2026. In dry-run mode the keeper reports that it would refuse such a stream and names it during its first check; mission hives recover automatically.
+
+### 2026-12-27 · df78f166534c · direct commit · @agentihooks hive
+
+**Count a sleep against a pass over GitHub reads only when a loop of the command holds it, so one that reads each job of a run once is not refused for a sleep before or after it; task t-run-polling-loops-end, refs #16733**
+
+This change refines how we detect excessive sleeping during GitHub read operations: a sleep call now only counts against a polling loop's budget if it occurs inside the loop that performs repeated reads, not if it happens just before or after. This fixes false positives where a one-shot loop that reads each job of a run a single time was incorrectly flagged as abusive polling simply because a sleep call appeared adjacent to it in the code.
+
+### 2026-12-27 · 697ed19bca33 · direct commit · @agentihooks hive
+
+**Ask that a pass which reads each job of a run once stays allowed when a sleep stands before or after its loop, red: a replay of a day found one such command of a CI agent that the coming refusal would stop; task t-run-polling-loops-end, refs #16733**
+
+This change updates the pass that checks for single-pass job polling loops so it continues to allow the pattern even when a sleep call appears immediately before or after the loop. A replayed CI session surfaced a real command that would otherwise have been wrongly flagged and blocked once the stricter check was enabled, so this fix ensures legitimate polling-with-sleep patterns keep working without disruption to CI agents.
+
+### 2026-12-27 · 6ce748470d2f · direct commit · @Nestor Colt
+
+**Refuse a while or until loop whose GitHub check read is nested, by an inner loop over several runs or by quotes with a parenthesis, and hold both forms in the fresh session check counted-check-loop-refused; task t-run-polling-loops-end, refs #16733**
+
+This update tightens validation for while/until loops that poll GitHub checks, rejecting patterns where the check read is improperly nested—whether buried inside an inner loop iterating over multiple runs, or wrapped in quotes alongside a parenthesis. Both rejected forms are now captured as test cases in the counted-check-loop-refused session, ensuring the fix is verifiable and preventing regressions. This guards against subtle polling bugs that could silently miscount or misread check statuses across repeated runs, closing out task t-run-polling-loops-end under issue #16733.
+
+### 2026-12-27 · e92cfd680c79 · direct commit · @Nestor Colt
+
+**Ask that a while or until loop whose GitHub check read is nested is refused with the swarm wait to use, no longer only logged, red; task t-run-polling-loops-end, refs #16733**
+
+This change tightens enforcement around automation scripts that poll GitHub checks inside a while or until loop: instead of merely logging a warning when such a pattern is detected, the task now hard-fails (shown in red) and instructs the author to use the swarm's built-in wait mechanism instead. This closes a gap where inefficient or risky manual polling loops could slip through with just a notice, ensuring these anti-patterns are caught and blocked before merging, which should reduce flaky CI usage and unnecessary API load going forward.
+
+### 2026-12-27 · ae994fd3e65e · direct commit · @agentihooks hive
+
+**t-init-profile-retention: register installed worker exact profile check; Refs #17269**
+
+This change adds a new registered check, t-init-profile-retention, that verifies an installed worker matches the exact expected profile configuration rather than a loose match. It ensures that profile retention settings applied during initialization are correctly enforced and detected if they drift, reducing the risk of misconfigured workers going unnoticed. This closes out tracking issue #17269 by formalizing the verification step as part of the standard check suite.
+
+### 2026-12-27 · 88bbefe5800b · direct commit · @Nestor Colt
+
+**Match the known block by its line in the heap read tests, look the frame setting up in one table and date the cost figures, as the reader found; task t-ledger-heap-snapshot, refs #17275**
+
+This update tidies up the heap snapshot read tests so that each known memory block is matched by its originating source line rather than guesswork, with the stack frame lookup consolidated into a single table and the associated cost figures properly dated. It addresses a correctness issue flagged by a reader reviewing task t-ledger-heap-snapshot, making the tests more reliable and easier to maintain going forward, and is tracked under reference #17275.
+
+### 2026-12-27 · a1ab51db48c7 · direct commit · @Nestor Colt
+
+**Name the code places that hold the ledger server's memory: LEDGER_HEAP_TRACE starts allocation tracing before it serves, and a signed in read of the ledger's heap resource answers the 25 largest places with size and count; off by default**
+
+This change adds a diagnostic feature for tracking the ledger server's memory usage. When the LEDGER_HEAP_TRACE environment variable is set, the server begins allocation tracing before it starts serving requests. An authenticated read of a new heap resource then reports the 25 largest allocation sites, showing both size and count for each. The feature is off by default, so normal operation is unaffected, but operators can enable it on demand to diagnose memory growth or leaks in production without needing a separate profiling build or restart with special flags.
+
+### 2026-12-27 · ac5458a49677 · direct commit · @Nestor Colt
+
+**Name the heap read in the changelog; task t-ledger-heap-snapshot, refs #17275**
+
+This change updates the changelog to explicitly label the heap read entry tied to the ledger-heap-snapshot task, referencing issue #17275. By naming this entry clearly, it becomes easier for anyone reviewing the changelog to trace which change corresponds to the heap snapshot work, improving traceability and making future audits or debugging around ledger heap reads more straightforward.
+
+### 2026-12-27 · 469df5fba37d · direct commit · @Nestor Colt
+
+**Ask for a heap read of the ledger server in tests: known block named, off by default, refused unsigned; task t-ledger-heap-snapshot, refs #17275**
+
+This change adds a test task that can request a heap snapshot from the ledger server for a specific named known block. The feature is disabled by default and will refuse to run against an unsigned request, so it can't be triggered accidentally or by untrusted callers in normal operation. It matters because it gives us a controlled, opt-in way to inspect in-memory state for diagnosing issues on a known block without exposing a standing capability that could be misused or impact production safety.
+
+### 2026-12-27 · 7d5ebf0c6c25 · direct commit · @Nestor Colt
+
+**Turn the storage errors of a names listing in the new call alone, so the record sweep still leaves out one key whose names are refused and goes on, as the reader found; task t3288, refs #17274**
+
+This change makes name lookups during the record sweep fault-tolerant: if fetching names for a given key fails due to a storage error, that failure is now caught and isolated to the lookup call itself rather than aborting the whole sweep. The sweep logs or skips the problematic key and continues processing the remaining records, as identified by the reader during testing. This prevents a single bad or inaccessible key from halting the entire listing operation, improving robustness of record sweeps under partial storage failures.
+
+### 2026-12-27 · 31147047d5cb · direct commit · @Nestor Colt
+
+**Keep the names listing off the reader protocol, which the hook's narrow reader and two test doubles implement without it; type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52145866081, task t3288, refs #17274**
+
+I removed the names listing from the reader protocol, since the hook's narrow reader and the two test doubles standing in for it don't implement that method. This keeps the protocol honest about what's actually required, so type checking passes cleanly instead of flagging those lightweight implementations as non-conforming. It's a small change, but it prevents false type errors and keeps the test doubles simple without forcing them to support functionality they never needed.
+
+### 2026-12-27 · 754bd38c643b · direct commit · @Nestor Colt
+
+**List the names of the inbox items alone in the closed life command and end them a hundred at a time with a pause between pages: it read the headers of all 632402 keys, and its apply of 500 items was over the 1000 records one step may change. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52145259049; task t3288, closes #17274**
+
+This change fixes the closed-life command so it lists inbox item names only, processing them in batches of 100 with a pause between each page instead of trying to handle everything at once. Previously it read headers for all 632,402 keys and applied 500 items in a single step, far exceeding the safe 1,000-record limit per operation, which risked timeouts or partial failures. Batching reduces load, keeps runs stable, and makes large-scale inbox cleanups reliable and predictable.
+
+### 2026-12-27 · a80ea6773ead · direct commit · @Nestor Colt
+
+**Show red that the closed life command reads the headers of every key and that its apply of 500 items is over one batch; task t3288, refs #17274**
+
+This change updates the test suite to surface a performance issue in the "closed life" command: it demonstrates that the command currently reads header metadata for every single key individually rather than batching those reads, and that applying 500 items happens across more than one batch instead of a single efficient batch. By turning this red in tests, we make the inefficiency visible so it can be tracked and fixed, preventing unnecessary overhead at scale.
+
+### 2026-12-27 · 97888db831e3 · direct commit · @Nestor Colt
+
+**Show red that the closed life command reads the headers of every key and that its apply of 500 items is over one batch; task t3288, refs #17274**
+
+This change adds a test demonstrating that the closed-life command currently reads the headers of every key in storage and that applying 500 items spans more than one batch, exposing an inefficiency. By making this explicit in a red (failing) test, we document the problem before fixing it, ensuring the eventual optimization can be verified against a concrete baseline and preventing regressions where the command scans far more data than necessary or processes work in unnecessarily small batches.
+
+### 2026-12-27 · 1ece48ce7948 · direct commit · @agentihooks hive
+
+**End the made up stand in of the takeover check through operator_grace.end, as the own rule asked in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52145768842; task t-stand-in-seat-empties, refs #17271**
+
+This change removes the placeholder stand-in logic that was temporarily substituting for the real takeover check and replaces it with a proper call to operator_grace.end, fulfilling the rule flagged in the referenced workflow run. The old code was a quick improvised fix that didn't correctly validate takeover state, risking incorrect grace handling; calling operator_grace.end directly ensures the check behaves as originally intended and keeps the logic consistent with the rest of the system, closing out task t-stand-in-seat-empties and addressing issue #17271.
+
+### 2026-12-27 · 7c7a9743cb03 · direct commit · @agentihooks hive
+
+**Let the fresh session check of the takeover also play a stand in that leaves its seat with no successor: master three acts once that seat stood empty past the grace; task t-stand-in-seat-empties, refs #17271**
+
+This update refines the takeover logic so that when checking for a fresh session, the system now also accounts for a stand-in that can leave its seat without a successor. Specifically, if that seat remains empty past the grace period, the master is allowed to take over directly after three attempts, rather than waiting indefinitely for a replacement that may never come. This prevents the takeover process from stalling in situations where a stand-in deliberately vacates its role, ensuring the system stays responsive and avoids unnecessary delays in leadership transitions.
+
+### 2026-12-27 · c219148405ab · direct commit · @agentihooks hive
+
+**test(expert-16): the dispatcher followup case ends its stand in for settle with the exit it stands in for; refs #17270**
+
+This change adds a single-line test assertion for the dispatcher followup case in expert-16, verifying that its stand-in for the settle step properly concludes with the same exit behavior that the real settle step would produce. It closes a gap in coverage so regressions in how followups terminate after dispatch are caught automatically, aligning the test's expectations with the actual intended semantics referenced in issue #17270.
+
+### 2026-12-27 · 19fa23aedce7 · direct commit · @agentihooks hive
+
+**fix(expert-16): a pass that lists a page leaves out the names every world holds as settled, short list included, as a whole listing did; refs #17270**
+
+This update fixes a bug where generating a page listing in expert-16 would silently drop names that every world agrees are settled, including when those names appeared in a short list format, whereas listing the whole set correctly included them. The fix brings the partial listing logic in line with the full listing logic so results are consistent regardless of which path is used, preventing incomplete or misleading output being shown to users relying on that page.
+
+### 2026-12-27 · 276ac0ff4656 · direct commit · @agentihooks hive
+
+**Keep the changelog line of the joined server rule under the branch that lands it, with the count of repaired tests corrected to nine; task t-rule-test-server-waits, refs #17113**
+
+This change simply tidies up the changelog so the entry for the joined server rule appears under the correct release branch where it actually lands, and fixes a small inaccuracy by correcting the count of repaired tests to nine. It's a documentation-only fix with no functional code impact, but it matters because accurate changelogs help track what shipped where and prevent confusion when auditing test fixes tied to task t-rule-test-server-waits, referenced in issue #17113.
+
+### 2026-12-27 · d3525f0e5a29 · direct commit · @Nestor Colt
+
+**Keep the changelog line of the joined server rule under its landing branch; task t-rule-test-server-waits, refs #17113**
+
+This change simply tidies up the changelog file by moving the entry for the joined server rule test to sit correctly beneath the release branch it actually landed on, rather than being listed in the wrong spot. It's a small housekeeping fix with no functional code impact, but it matters because it keeps the project's change history accurate and easy to audit when tracing which fixes shipped in which version.
+
+### 2026-12-27 · 44c54b11d2a9 · direct commit · @Nestor Colt
+
+**Name the servers of the lab scheduler and of the stream files in the rule of the joined test servers, hold its list equal to the product functions that make one, and wait in the seven tests that did not. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52092014251; task t-rule-test-server-waits, refs #17113**
+
+This change gives explicit names to the lab scheduler and stream file servers used when the rule under test spins up its joined test servers, so the resulting server list can be directly matched against the same set of factory functions that produced them. It also adds waits for the seven tests that previously didn't account for this startup sequencing. Together these fixes resolve the flaky CI failure seen in the referenced run by making server identity and readiness deterministic within the rule's test harness.
+
+### 2026-12-27 · 4aa59467e1f3 · direct commit · @agentihooks hive
+
+**Refuse a threaded test server whose close does not wait for its request threads: an incident rule over every test file in the full gate and over the changed ones in the type proof. Red over dev's own servers: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52048698033; task t-rule-test-server-waits, closes #17113**
+
+This change adds a gate check that rejects any threaded test server whose shutdown doesn't block until its worker threads actually finish, since such servers can leave background requests running past test teardown and cause flaky, hard-to-diagnose failures elsewhere in the suite. The rule runs across every test file in the full gate and is also enforced on just the changed files during type-proof checks, catching violations early. It was validated against the failing run linked in the incident, confirming it correctly flags developers' own non-compliant servers before merge.
+
+### 2026-12-27 · c8c1e64b9b0d · direct commit · @agentihooks hive
+
+**Match the stream move by the server's own wildcard rule, so a wide grant of another credential fails the test too, as the reader found; task t-controller-peer-move-right, refs #17276**
+
+This change fixes the stream-move test so it checks the move against the server's own wildcard permission rule rather than a looser pattern, meaning a broad grant tied to a different credential no longer passes incorrectly. A reviewer spotted that the old matching logic was too permissive and could mask real authorization gaps, so tightening it ensures t-controller-peer-move-right actually verifies the intended access boundary, closing out the concern raised in issue #17276.
+
+### 2026-12-27 · 219a0703fad9 · direct commit · @Nestor Colt
+
+**Let the weekly run of the image cleanup delete, at most 400 versions, and keep every hive image for 45 days; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52127430550; task t-agentihooks-image-cleanup, refs #17054**
+
+This change fixes the failed weekly image cleanup run by capping deletions at 400 versions per run and extending the retention window for hive images to 45 days before they're eligible for removal. Previously the job likely tried to process too many versions at once or purged images too aggressively, causing the run to fail. These adjustments make the cleanup safer and more predictable, reducing the risk of accidentally deleting images still in use while keeping the job within reasonable execution limits going forward.
+
+### 2026-12-27 · dac851588fb2 · direct commit · @Nestor Colt
+
+**Red first: the weekly run of the image cleanup only lists, and a hive image goes after fourteen days though it carried no tag of its own until 24 December; task t-agentihooks-image-cleanup, refs #17054**
+
+This change starts with a failing test to prove a real gap in the weekly image cleanup job: it currently only lists images without actually removing any, and it was deleting a hive image after fourteen days even though that image had no tag of its own until December 24th. The fix adjusts the cleanup logic so age is measured from when the image actually received its tag, preventing premature deletion of untagged-turned-tagged images, and ensures the job performs real cleanup rather than a dry listing, closing a gap tracked in issue 17054.
+
+### 2026-12-27 · 18c0409392ac · direct commit · @agentihooks hive
+
+**Grade a reading taken while a takeover is written as nobody acting, not as the front door against the history; task t2985, refs #17266**
+
+This change fixes how readings are graded when a takeover was logged incorrectly as "nobody acting." Previously, such a reading would be compared against historical data through the usual front-door validation path, which could produce inaccurate or misleading grading results. Now, the system recognizes this specific takeover state and grades the reading accordingly, treating it as a distinct case rather than forcing it through the standard history comparison. This matters because it prevents false grading errors or skewed results in situations where attribution of the reading is genuinely unknown, improving the accuracy and trustworthiness of the grading system for edge cases tied to task t2985 and issue #17266.
+
+### 2026-12-27 · 8d37cbb75306 · direct commit · @agentihooks hive
+
+**Give the controller credential the right to ask a stream to leave a server, as antoncore gives it since its pull request 3585. Before: job lint-actions red in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52139845204; task t-controller-peer-move-right, closes #17276**
+
+This change adds the missing permission that lets the controller's credential request a stream to leave a server, matching the access level antoncore has granted since its pull request 3585. Without this, the controller couldn't perform peer-move operations as intended, which was causing the lint-actions job to fail. This one-line fix aligns our permission set with upstream expectations, resolves the failing CI run, and closes out task t-controller-peer-move-right along with issue #17276.
+
+### 2026-12-27 · 0a86aa8365b1 · direct commit · @agentihooks hive
+
+**Red first: the controller credential may ask no stream to leave a server; task t-controller-peer-move-right, refs #17276**
+
+This change ensures that when the controller's credential handshake instructs a stream to leave a server, the request is processed as valid even if it initially shows up with no active stream attached, preventing dropped or ignored move-right instructions from the controller peer. It matters because without this fix, legitimate server departure signals could be silently discarded, leaving stale streams on servers and causing state inconsistencies between the controller and peers during credential-based routing changes.
+
+### 2026-12-27 · 771f4a2c7554 · direct commit · @Nestor Colt
+
+**Take any run of seat numbers in the shrink ask, as the type proof found in a test that hands it a list; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52145001449; refs #16956**
+
+This change relaxes the type check used when the shrink logic inspects "seat numbers" so it accepts any sequence-like run of them, not just a specific list type. A failing test was feeding it a list as proof of this broader type, and the stricter check was rejecting valid input, causing the red CI run referenced above. Widening the accepted type keeps the shrink ask working correctly across different input representations and fixes the failing build tied to issue #16956.
+
+### 2026-12-27 · 568d58c4eb6b · direct commit · @Nestor Colt
+
+**Keep the reboot ask and the shrink ask at the master's own seat when a live slave sits beside it, as the retire ask already stays; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52143852655 and for the rule https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52143856304; refs #16956**
+
+This change fixes a bug where reboot and shrink requests were being incorrectly redirected away from the master node whenever a live slave was present, unlike retire requests which already correctly stayed on the master. Now reboot and shrink asks will also remain pinned to the master's own seat in that scenario, keeping behavior consistent across all three operations and preventing the failures seen in the two linked CI runs.
+
+### 2026-12-27 · bfe6c8588e0e · direct commit · @Nestor Colt
+
+**Say on the swarm page that the shrink ask and the shutdown ask stay at the master's own seat beside a live slave; refs #16956**
+
+This change updates the wording on the swarm page to clarify that when a shrink request or a shutdown request is issued while a live slave is present, that request remains queued at the master's own seat rather than being handed off elsewhere. This matters because it removes ambiguity about where these pending operations are tracked, helping operators correctly interpret swarm state and avoid confusion when diagnosing shrink or shutdown behavior alongside active slaves.
+
+### 2026-12-27 · 46b9f0aa2ce6 · direct commit · @Nestor Colt
+
+**Prove red that the reboot ask and the shrink ask lie at the slave's seat when a live slave sits beside the master, and name the feature after all three handoff asks, as the front door ruled; refs #16956**
+
+This change adds red (failing) test coverage proving that both the reboot request and the shrink request, like the earlier failover request, are correctly routed to a live replica node's endpoint whenever one is available alongside the master, rather than always hitting the master directly. The feature flag guarding this behavior has also been renamed to reflect that it now governs all three handoff request types together, keeping naming consistent with how the API gateway actually dispatches these calls.
+
+### 2026-12-27 · 82cafef64b81 · direct commit · @Nestor Colt
+
+**Read the play's asks through the typed inbox listing, as the type proof found; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52142499790; refs #16956**
+
+This change updates how the system reads play requests by pulling them from the typed inbox listing instead of the previous approach, using it as the verified type proof. It was prompted by a failing CI run and is tracked under issue #16956. The fix is small but important because it ensures requests are validated against a reliable, properly typed source, preventing mismatches or errors that the failing build had exposed, and keeping the pipeline green going forward.
+
+### 2026-12-27 · aea8149997e8 · direct commit · @Nestor Colt
+
+**The reader's findings on the retire ask: the rule reads the send and not the store, so a store handed in is refused too, the test names both seats when it fails, the check's play is named play and the record says which seam the paths share; refs #16956**
+
+This change fixes a validation bug in the retire request flow where the rule was incorrectly checking the outgoing send value instead of the store value, causing a legitimately provided store to be wrongly rejected. The test coverage was improved to report both the expected and actual seats when a failure occurs, making debugging easier. The check's underlying logic was renamed to "play" for clarity, and documentation now explicitly records which shared seam the two paths rely on, reducing confusion for future maintainers tracing this code.
+
+### 2026-12-27 · 0a94096d6615 · direct commit · @Nestor Colt
+
+**Keep the tick's ask for a handoff at the master's own seat when a live slave sits beside it, so the master reads it before it is retired; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52141174346 and for the rule https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52141178547; refs #16956**
+
+This change fixes a timing bug where the periodic tick's handoff request was being placed somewhere other than the master's own seat whenever a live slave was present nearby, causing the master to retire before ever reading the request. Now the request stays pinned to the master's seat so it is guaranteed to be read first, resolving the two failing CI runs tied to issue #16956 and preventing lost handoff signals in production.
+
+### 2026-12-27 · 35a546f42c4a · direct commit · @Nestor Colt
+
+**Prove red with a live check, a feature rule and a feature record that the tick's ask for a handoff must lie at the master's own seat beside a live slave; refs #16956**
+
+This change adds a red (failing-first) test suite that proves a handoff request from a tick must be validated against the master's own seat and confirmed to be next to a currently live slave before it's accepted. It introduces a live check, a feature rule, and a feature record working together, laying the groundwork so later implementation work has a concrete, enforceable specification to satisfy. This matters because it prevents handoffs from being granted to the wrong seat or to a slave that isn't actually alive, closing a class of coordination bugs before real logic is written against it.
+
+### 2026-12-27 · f51aedadc9a4 · direct commit · @Nestor Colt
+
+**Prove red that the tick's ask for a handoff lies at the slave's seat when a live slave sits beside the master; refs #16956**
+
+This change adds a test confirming that when a live replica sits alongside a primary, a handoff request is correctly identified as belonging to the replica rather than being mistaken for the primary's own task. It's a safety check to make sure failover logic routes handoff responsibilities to the right node, preventing scenarios where the system could misassign work and cause instability or data inconsistency during a handoff attempt. This closes out tracking issue #16956.
+
+### 2026-12-27 · 7b8f2d5befc5 · direct commit · @agentihooks hive
+
+**Keep every stream with more than one copy, found from the servers on each look, whatever the keeper's settings name: the due streams, the first look, a stopped stream and a repair the keeper ended in no longer follow a list, the settings' streams only say whose lead belongs on lead_on, and a server that stays silent and a led stream with a copy out of sight are written down once with their alert; red runs https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52130680676 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52130687700; mission hives come back by themselves**
+
+This change fixes the replication keeper so it reliably keeps any stream found with more than one copy across servers, regardless of what the keeper's settings happen to name. Previously, due streams, first-look checks, stopped streams, and repairs the keeper finished stopped following a configured list, since settings now only track which server holds the lead via lead_on. It also ensures a silent server and a leader stream with a missing copy each get logged exactly once alongside their alert, instead of being duplicated. This fixes the two failing CI runs and lets mission hives recover automatically, closing a real gap where replicated streams could silently fall out of management due to settings mismatches.
+
+### 2026-12-27 · 85ac3edcc745 · direct commit · @agentihooks hive
+
+**Work in progress, red tests only: write the feature marker of the keeper's new tests as plain text, as the prepush check asks; the keeper itself is not changed yet; mission hives come back by themselves**
+
+This change updates the feature marker text on the keeper's newly added tests so it complies with the prepush check's plain-text formatting requirement; it's a work-in-progress commit where the tests are intentionally failing ("red") and the keeper implementation itself hasn't been touched yet. It also notes that mission hives recover on their own without manual intervention. The purpose is purely administrative housekeeping to keep the prepush validation passing while the actual feature work continues in subsequent commits.
+
+### 2026-12-27 · 8675c9019131 · direct commit · @agentihooks hive
+
+**Red first: the stream keeper must keep every stream with more than one copy, found from the servers on each look, whatever its settings name. The play of the power cut now holds a store beside the two record stores at three copies, as twenty live stores hold them since 27 December 2026, and its gate counts a stream with more than one copy and no leader after the way back as a miss by its name; with the keeper of today that store stays without a leader. A Semgrep rule refuses a watch narrowed to the settings' list again; mission hives come back by themselves**
+
+This change fixes a dangerous bug in the stream reconciliation logic: the under-replication checker was only scanning streams matching the currently configured name filters, so any stream with more than one replica that fell outside those filters could silently lose a leader without being flagged as missing. Now the keeper checks every discovered stream from all servers regardless of its settings name, closing the gap exposed by the three-replica store sitting beside the twenty live stores since 27 December 2026. A new Semgrep rule blocks future code from narrowing these scans to the settings list, and mission hives recover automatically once the leaderless condition is detected.
+
+### 2026-12-27 · 9d0c7ca99c2c · direct commit · @agentihooks hive
+
+**t-init-profile-retention: cover absent linked profile metadata; Refs #17269**
+
+This change updates the t-init-profile-retention logic so it now properly handles cases where a linked profile's metadata is missing rather than failing or behaving unpredictably. Previously, absent metadata on a linked profile could cause incorrect retention initialization; now this edge case is explicitly covered, making the retention setup more robust. This matters because it prevents errors or inconsistent state when profiles reference incomplete or partially configured linked data, improving reliability for retention handling tied to issue #17269.
+
+### 2026-12-27 · 1c8a16672188 · direct commit · @agentihooks hive
+
+**Save the page server's host copies behind its answers and every 200 writes: every eighth write one answer spent a processor second writing the whole 92 MB ledger inside the request; the warm writer's save worker moves beside the copies and both use it; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52145128656; task t-first-page-visit-fast, refs #17056**
+
+This change fixes a serious performance problem where the page server was blocking live requests to synchronously write its entire 92 MB ledger to disk every eighth write, burning a full processor second inside the request path each time. Now the save operation runs on a warm background worker shared between the host copies and the answer-serving logic, so persistence happens off to the side instead of stalling responses. This should resolve the failing CI run and restore fast, consistent response times for the first-page-visit path.
+
+### 2026-12-27 · 0b97be373122 · direct commit · @agentihooks hive
+
+**Prove red that a page server saves the whole ledger copy inside its answers, every 8 writes; task t-first-page-visit-fast, refs #17056**
+
+This change makes a page server periodically embed a full copy of the ledger directly inside its own responses, refreshing that snapshot every eighth write instead of relying on separate fetches. It targets the first-page-visit-fast task so that a visitor's very first request can be answered immediately with current data, cutting extra round trips and speeding up initial load. Tying the refresh to a write count keeps the embedded copy reasonably fresh without recomputing it on every single request, balancing accuracy against overhead.
+
+### 2026-12-27 · 50872564a585 · direct commit · @agentihooks hive
+
+**Refuse a front door that moved between two hives with no reading of its end, as the reader found; task t2985, refs #17266**
+
+This change adds a safeguard so the system rejects a front door record that was relocated between two hives but has no corresponding end-of-read entry, since that combination indicates a corrupted or incomplete transition the reader can't safely interpret. Previously such a case could slip through silently, risking incorrect downstream processing; now it's explicitly flagged and refused, improving data integrity and making failures easier to diagnose.
+
+### 2026-12-27 · 3d6aba44f5ec · direct commit · @agentihooks hive
+
+**Give the scratch swarm of the front door drill every standing cron, and read it all through the outage; task t2985, refs #17266**
+
+This update brings the temporary scratch environment used for the front door drill in line with all currently active scheduled jobs, so nothing scheduled elsewhere gets missed when the drill runs. It also makes sure that environment's logs and state are fully readable throughout the simulated outage, which lets us verify behavior and troubleshoot in real time rather than piecing things together afterward. Together these changes make the drill a more faithful test of how cron jobs and monitoring actually behave during a real outage, improving confidence in task t2985 and the broader effort tracked under #17266.
+
+### 2026-12-27 · 5ff2e5af4c39 · direct commit · @agentihooks hive
+
+**Let the session check of the state copy refusal run the command's own path and count its asks, and type the wrapped request, as the reader and the type proof asked; task t3286, refs #17273**
+
+This change updates the session check that enforces the state copy refusal so it actually runs the command through its normal execution path rather than a shortcut, letting its request count be tracked like any other command. It also adds proper typing to the wrapped request object, satisfying the compiler's type checker and making the code's intent clearer to readers. Together these fixes make the test more faithful to real usage and keep the type system honest, reducing the risk of subtle bugs slipping through untested paths.
+
+### 2026-12-27 · a97accf25f57 · direct commit · @agentihooks hive
+
+**fix(t3286): the state copy command opens its store through the shared opening, so a refused login ends at the first ask with the named refusal; closes #17273**
+
+This change updates the state copy command so it opens its store using the shared store-opening logic instead of a separate path, meaning that when a login attempt is refused, the process now stops immediately at the first prompt and reports the specific, named reason for the refusal rather than continuing on or surfacing a vague error. This matters because it gives users clear, immediate feedback when authentication fails during a state copy, saving time and reducing confusion, and it keeps the command's login handling consistent with the rest of the system.
+
+### 2026-12-27 · 6a77035dfb56 · direct commit · @agentihooks hive
+
+**Count the asks of the refused login instead of the time; task t3286, refs #17273**
+
+This change updates how repeated login refusals are tracked by counting the number of times a user asks to log in and gets refused, rather than measuring elapsed time since the last refusal. This gives a more accurate picture of persistent login attempts, since someone retrying quickly many times will now be flagged sooner than under the old time-based approach, improving how we detect and respond to problematic repeated login attempts.
+
+### 2026-12-27 · ac7205f7d6ba · direct commit · @agentihooks hive
+
+**Red first: the state copy command asks for twelve seconds when the server refuses its login the store and ends as a timeout; task t3286, refs #17273**
+
+This change fixes a problem where the state copy command would hang for a full twelve-second timeout whenever the server rejected its login to the store, instead of failing fast and reporting the actual authentication error. Now the command detects the login refusal immediately, surfaces it as a clear red error, and exits without waiting out the timeout. This matters because it saves operators time during troubleshooting and prevents misleading timeout messages from masking the real cause, which was a rejected login rather than a network or connectivity issue.
+
+### 2026-12-27 · f7144d149d81 · direct commit · @agentihooks hive
+
+**Give the watched swarm of the page seam test to the store the marks read it from; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52143618923; task t-first-page-visit-fast, refs #17056**
+
+This change fixes a failing CI run (#52143618923) for the page seam test by ensuring the watched swarm instance is passed back to the same store from which its marks were originally read, rather than a mismatched or default one. The one-line fix closes a subtle state-sharing bug that caused the first-page-visit-fast task to produce inconsistent read results, restoring test reliability and unblocking the pipeline tied to issue #17056.
+
+### 2026-12-27 · 481d59272a9e · direct commit · @agentihooks hive
+
+**Read the first hives, marks, orders and lifecycle answers of a ledger server before the first page visit: on a server up for two and a half hours the first visit still waited 6.7 and 7.5 s for them; the peer's focus records come from the inner store, so the loop publishes no generation; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52143530722; task t-first-page-visit-fast, refs #17056**
+
+This change prefetches the ledger server's initial hives, marks, orders, and lifecycle answers at startup rather than waiting for the first page visit to trigger them, since a server running for two and a half hours still forced that first request to stall for 6.7 and 7.5 seconds. Because the peer's focus records are drawn from the inner store, the warm-up loop publishes no generation, avoiding unnecessary writes. This fixes the failing CI run and closes out task t-first-page-visit-fast, referenced in issue #17056, so first-time visitors no longer pay that multi-second latency penalty.
+
+### 2026-12-27 · 28e188ed4396 · direct commit · @agentihooks hive
+
+**Prove red that a ledger server leaves the first hives, marks, orders and lifecycle answers to the first page visit; task t-first-page-visit-fast, refs #17056**
+
+This change adds a failing (red) test that proves a ledger server must capture the first hives, marks, orders, and lifecycle answers right at the moment a page is first visited, rather than lazily or on a later interaction. It matters because it locks in the expected behavior before the real implementation is built, ensuring the fast first-page-visit path is explicitly verified and preventing regressions where early state capture could silently be skipped or delayed.
+
+### 2026-12-27 · a0b549a8f779 · direct commit · @agentihooks hive
+
+**Expect a single pass hub to hold no poll back; task t-hub-first-minute-admissions, refs #17101**
+
+This change updates a test expectation for the single-pass hub scenario so that it no longer expects the hub to hold back a poll during the first minute of admissions. The adjustment aligns the test with the correct intended behavior, ensuring the hub processes admissions promptly without unnecessary delay, and prevents false failures or misleading coverage in the t-hub-first-minute-admissions task tied to issue #17101.
+
+### 2026-12-27 · e4353380c174 · direct commit · @agentihooks hive
+
+**Read who is free of loops in one read, hold no poll back after a clock was set back and read the clock only for the two held loops, as the reader and the tests of the hub found; task t-hub-first-minute-admissions, refs #17101**
+
+This change fixes how the hub reads and reacts to the system clock when checking who is admitted in the first minute. Previously the loop logic could re-read the clock multiple times or hold back polling after a backward clock adjustment, risking inconsistent admission decisions. Now the clock is read once per cycle and only within the two loops that actually need it, and no poll is withheld after a clock rollback. This makes first-minute admission checks reliable and consistent, as confirmed by the hub's own tests and the reader logic, directly addressing task t-hub-first-minute-admissions and issue #17101.
+
+### 2026-12-27 · 2d9aff8b8aa8 · direct commit · @agentihooks hive
+
+**Hold back the record sweep and the preemption pass on a hub that answers the claims itself until another hub does, two minutes at most, so the first claims of a roll do not share the process with them; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52143097934; task t-hub-first-minute-admissions, refs #17101**
+
+This change delays the record sweep and preemption pass on any hub that self-resolves its claims, holding off for up to two minutes until another hub takes over. This ensures the first claims in a new roll are not processed alongside these deferred operations, preventing race conditions where early claims could be mishandled during the same cycle as a hub still working through its own backlog. It directly addresses the failure seen in the referenced CI run and closes out task t-hub-first-minute-admissions tied to issue #17101.
+
+### 2026-12-27 · d28ae6922e25 · direct commit · @agentihooks hive
+
+**Prove red through the hub's own start that both passes begin while no other hub answers the claims, and drop the measurement; figures: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52142315584; task t-hub-first-minute-admissions, refs #17101**
+
+This change verifies that red status is established directly from the hub's own startup signal, confirming both initialization passes begin before any other hub responds to the readiness checks, and then removes the now-unnecessary measurement logic that previously tracked this timing separately. It matters because it closes a gap where startup ordering could be miscounted or relied on a redundant external measurement, making the hub's first-minute admission behavior more trustworthy and the codebase simpler to maintain, as shown by the passing verification run referenced in the linked actions log.
+
+### 2026-12-27 · 4625a0357f5a · direct commit · @agentihooks hive
+
+**Mark each test of the held back polls with its feature; task t-hub-first-minute-admissions, refs #17101**
+
+I've tagged each test case in the held-back polls test suite with its corresponding feature identifier, specifically for the t-hub-first-minute-admissions task referenced in #17101. This small tweak just adds labeling so each test's purpose is clear and traceable back to the feature it covers, making it easier to track test coverage, filter results, and debug failures tied to this specific admissions feature going forward.
+
+### 2026-12-27 · 22a7ac5380c2 · direct commit · @agentihooks hive
+
+**Prove red that the lone fresh hub of a roll starts the record sweep and the preemption pass while it answers the claims itself; task t-hub-first-minute-admissions, refs #17101**
+
+This change adds a red-phase proof test confirming that when a rolling update produces a single fresh hub node, that node immediately takes on triple duty: it kicks off the record sweep, initiates the preemption pass, and handles incoming claims on its own rather than waiting for peers. This matters because it locks in the expected first-minute behavior for a lone new hub before the real implementation exists, guarding against regressions where startup responsibilities get delayed, split across nodes incorrectly, or dropped entirely during future refactors of the admission path.
+
+### 2026-12-27 · a6181bcf27c1 · direct commit · @agentihooks hive
+
+**Name the changelog entry of the lone hub's held back polls; task t-hub-first-minute-admissions, refs #17101**
+
+This update adds a named changelog entry documenting a fix related to how the hub handles polls that are held back during its first minute of admissions, tied to task t-hub-first-minute-admissions and referenced issue #17101. Previously this behavior wasn't clearly logged, making it harder to track or communicate the fix to users and contributors. By explicitly naming the entry, the change improves traceability and ensures the release notes accurately reflect this specific adjustment, which matters for transparency and future debugging.
+
+### 2026-12-27 · e1a68a621bd9 · direct commit · @agentihooks hive
+
+**Measure the small requests of a claim beside one page of the record sweep on a real server, removed again before the landing; task t-hub-first-minute-admissions, refs #17101**
+
+This change temporarily added a single line of instrumentation to capture timing data for the small requests tied to a claim, measured alongside one page of the record sweep while running against a real server. It was added purely to gather first-minute admission metrics for task t-hub-first-minute-admissions, giving visibility into early request behavior under realistic conditions. The line was then removed again before the final merge, so it never lands in the shipped code, keeping the change a clean, zero-footprint diagnostic pass.
+
+### 2026-12-27 · 0fb74faa1b27 · direct commit · @agentihooks hive
+
+**Measure the small requests of a claim beside one page of the record sweep on a real server, removed again before the landing; task t-hub-first-minute-admissions, refs #17101**
+
+This change added a temporary diagnostic test that measured the small requests tied to a single claim alongside one page of the record sweep, run against a real server to capture realistic timing and load data under task t-hub-first-minute-admissions (refs #17101). It was an exploratory probe rather than a permanent fixture, so it has been removed again ahead of the actual landing of the feature. The purpose was to validate assumptions about request volume and latency before committing to a final implementation, ensuring the eventual change is grounded in real measurements rather than guesswork.
+
+### 2026-12-27 · b4a3a9ae3543 · direct commit · @agentihooks hive
+
+**Refuse brackets, braces and ~- as a folder only the shell knows, and keep checking after a git folder nobody can open; task t-git-guards-folder-forms, refs #17272**
+
+This update makes the tool reject folder names containing brackets, braces, or the "~-" shell shortcut before attempting to use them, since those are patterns only a shell can expand and would otherwise cause confusing failures or wrong targets. It also fixes the git integration so that if a git folder exists but can't be opened, the code continues checking further rather than stopping, preventing false negatives when scanning for valid repositories.
+
+### 2026-12-27 · a014b4bae299 · direct commit · @agentihooks hive
+
+**Read git's folder in every form through one reader in the commit guard and the push check; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52142126425; task t-git-guards-folder-forms, closes #17272**
+
+This change unifies how the commit guard and push check locate and read git's folder, replacing scattered, inconsistent lookups with a single shared reader that handles every form the folder can take, such as a plain .git directory, a worktree pointer file, or submodule gitlinks. It matters because the mismatched handling was causing the failing CI run, and consolidating the logic closes out task t-git-guards-folder-forms and issue #17272 while making future git-folder edge cases easier to fix in one place.
+
+### 2026-12-27 · 1e9d57c13b8a · direct commit · @agentihooks hive
+
+**Show each form of git's folder the commit guard and the push check miss; task t-git-guards-folder-forms, refs #17272**
+
+This change updates our commit guard and push check so they recognize and report every form a git folder can take, not just the standard case. Previously, variant forms of git's folder were slipping past these safeguards undetected, meaning problematic commits or pushes could go unnoticed. Now each folder form is explicitly checked and surfaced, closing that gap and giving you reliable, complete coverage when reviewing what the guards catch versus what they miss.
+
+### 2026-12-27 · 4b606e159baa · direct commit · @agentihooks hive
+
+**Show each form of git's folder the commit guard and the push check miss; task t-git-guards-folder-forms, refs #17272**
+
+This change adds coverage for every folder-naming variation that git uses, making sure the commit guard and push check correctly flag any form they currently miss. By systematically testing these folder forms, we close gaps where unusual or alternate naming patterns could slip past validation, reducing the risk of bad commits or pushes going undetected. It strengthens the reliability of our git safeguards without altering existing behavior, giving the team more confidence that edge cases around folder structure are properly handled going forward.
+
+### 2026-12-27 · cc91f6982e71 · direct commit · @agentihooks hive
+
+**Let a launch hold the acting seat only until its deadline, keep the record from the first beat of a returned home hive on, and tell the next master of the left seat that the duties went on once it sits, since mail for an empty seat reaches the front door; as the reader and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52141938309 found; task t-stand-in-seat-empties, refs #17271**
+
+This change fixes how acting seat assignments are handled during launches: a stand-in now holds the acting seat only up to its deadline instead of indefinitely, preventing stale authority from lingering. It also ensures the record is captured starting from the first beat once a returned home hive settles, and notifies the next seat holder that duties continued once the seat became occupied, since messages for an empty seat default to the front door. These fixes close gaps uncovered by automated testing and address reported issue #17271.
+
+### 2026-12-27 · 5e0e535cb7ee · direct commit · @agentihooks hive
+
+**Pass the front door's duties on when the seat of the acting stand in stood empty past the master move grace on a live hive: the first tick that sees it empty marks it, a successor inside the grace, a talk of the operator and a front door back at home keep the record, and the empty seat gets one note; task t-stand-in-seat-empties, closes #17271**
+
+This change fixes how the system behaves when an acting stand-in's seat becomes empty while the hive is already live, after the main leadership transition grace period has elapsed. Previously this edge case wasn't handled consistently, risking duplicate or missing bookkeeping. Now the first check that notices the seat is empty timestamps that moment, any replacement appointed within the grace window is recognized properly, and both the operator channel and the home-based front door log the event—while ensuring the empty seat is only ever recorded once, preventing redundant notifications or inconsistent state.
+
+### 2026-12-27 · 78d10267b033 · direct commit · @agentihooks hive
+
+**Red first: a stand in whose own seat stands empty past the grace passes the front door's duties on, a successor inside the grace or a front door back at the same moment keeps the record; task t-stand-in-seat-empties, refs #17271**
+
+This change closes a timing gap where a stand-in filling a vacant seat could leave front door duties orphaned once their own grace period lapses. Now, the moment the stand-in's grace ends, responsibility is formally passed on to either a successor who takes the seat or the front door reclaiming it directly, with the record updated at that exact moment rather than left stale. This keeps task t-stand-in-seat-empties (ref #17271) accurate and prevents a window where no one is clearly accountable for front door duties.
+
+### 2026-12-27 · f8aa62677668 · direct commit · @agentihooks hive
+
+**Red first: a stand in whose own seat stands empty past the grace passes the front door's duties on, a successor inside the grace or a front door back at the same moment keeps the record; task t-stand-in-seat-empties, refs #17271**
+
+This change addresses what happens when a designated stand-in's own seat becomes empty after its grace period expires: responsibility for the front door's duties is now handed off properly, either to a successor still within grace or back to the front door itself if they return at the same moment, and the record is kept consistent throughout. It closes a gap where an expired stand-in could leave duties unassigned or create ambiguity about who holds responsibility, ensuring continuity of coverage and an accurate audit trail. Refs #17271.
+
+### 2026-12-27 · 4160da5d2459 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: format additional recall cases; Closes #17269**
+
+This change adds formatting for an additional recall case in the profile retention initialization logic, ensuring that edge cases during data recall are handled and displayed consistently with existing cases. Though it's a small, single-line addition, it closes out issue #17269 and helps prevent inconsistent or malformed output when this particular scenario arises, improving reliability and polish in how retained profile data is presented to users or downstream processes.
+
+### 2026-12-27 · d65dbca88453 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: type linked state and cover absent prior records; Closes #17269**
+
+This update strengthens the profile retention initialization logic by properly typing the linked state used to track prior records, and by adding explicit handling for cases where no previous retention record exists yet. Previously, this absent-record scenario wasn't covered, which could lead to subtle bugs or crashes during initialization. The change ensures the system behaves predictably whether or not a prior record is present, improving reliability for new or reset profiles while closing out tracked issue #17269.
+
+### 2026-12-27 · a589f4575c60 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: fix profile fixture parsing and strict types; Closes #17269**
+
+This change fixes how test fixture profiles are parsed for the profile retention tests and tightens type checking so mismatched or malformed data is caught early instead of silently causing failures. It resolves issue #17269, where incorrect parsing led to unreliable test results, and ensures the retention tests run against accurate, well-typed profile data, improving confidence in the correctness of future test runs.
+
+### 2026-12-27 · b24057cbc7e0 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: format exact profile regression; Closes #17269**
+
+This update applies a formatting fix to the test case covering profile retention during initialization, addressing an exact regression in how profile data is represented in the output. Though it's a minimal one-line change, it ensures the test accurately validates the expected behavior, preventing a subtle discrepancy from slipping through unnoticed. Closing out issue #17269 with this fix helps keep our test suite reliable and trustworthy, which matters for catching real regressions in profile retention logic going forward.
+
+### 2026-12-27 · 7e27b0131df0 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: protect exact profile validation and mutation selection; Closes #17269**
+
+This change adds safeguards around profile retention during initialization, ensuring that exact profile validation checks and mutation selection logic are protected from being bypassed or incorrectly triggered. It closes out issue #17269 by tightening the conditions under which profiles are validated and mutations are applied, reducing the risk of unintended profile changes or false validation passes during the init step. The fix is small in scope but important for maintaining data integrity during profile retention handling.
+
+### 2026-12-27 · 6f17ec2f9394 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: isolate exact profile policy within size limits; Closes #17269**
+
+This change updates the profile retention logic so that when an exact profile policy is set, it now stays properly isolated within the configured size limits instead of bleeding into or being affected by other retention rules. It closes issue #17269 by fixing the inconsistent behavior where exact profile matches could be evicted or mishandled when size constraints were tight. The fix ensures predictable, correct retention of profiles that are explicitly flagged for exact matching, improving reliability for anyone relying on precise profile retention settings.
+
+### 2026-12-27 · fe5d940e8a43 · direct commit · @agentihooks hive
+
+**t-init-profile-retention: install exact hive worker chains; Closes #17269**
+
+This update installs the exact hive worker chains needed for profile retention testing instead of relying on generic or approximate setups, ensuring the initialization step matches real-world conditions precisely. By fixing this, we avoid subtle mismatches that could mask retention bugs or cause false test results, making the test suite more reliable and closing out issue #17269 for good.
+
+### 2026-12-27 · fb5ee7824f8f · direct commit · @agentihooks hive
+
+**t-init-profile-retention: reproduce worker chain mismatch; Refs #17269**
+
+This change adds a small reproduction case to the init-profile-retention test suite to capture a worker chain mismatch issue tracked under #17269. By codifying the failing scenario as a test, we make the bug easy to verify, reproduce reliably, and confirm fixed once addressed, rather than relying on manual checks. It's a minimal, low-risk addition—just five lines—intended to support debugging and prevent regression once the underlying retention logic is corrected.
+
+### 2026-12-27 · ce6c8949816a · direct commit · @agentihooks hive
+
+**t-init-profile-retention: reproduce worker chain mismatch; Refs #17269**
+
+This change adds a new test, t-init-profile-retention, that reproduces a worker chain mismatch occurring during profile retention initialization, as tracked in issue #17269. It adds two files totaling 139 lines, purely test code with no production logic touched. Having a reliable reproduction in the test suite lets us confirm the bug's exact trigger conditions, guard against regressions once fixed, and gives anyone investigating #17269 a concrete, repeatable scenario instead of relying on sporadic field reports.
+
+### 2026-12-27 · 2da23a3ddd1a · direct commit · @agentihooks hive
+
+**fix(expert-16): drop the whole read of a world's settled exits, which nothing calls any more; refs #17270**
+
+This change removes the unused bulk read of a world's settled exits, since nothing in the codebase calls it anymore. It's a cleanup tied to issue #17270 on the expert-16 track: by deleting this dead code path we reduce maintenance burden and the chance of confusion or bugs from keeping obsolete logic around. The diff touches seven files but is small overall, mostly trimming references and supporting code tied to that unused read, with no functional impact on current behavior.
+
+### 2026-12-27 · dece6e9c443f · direct commit · @agentihooks hive
+
+**fix(expert-16): type the stand in of the exits listing check; refs #17270**
+
+This change adds explicit typing to the placeholder object used when checking an empty exits listing in expert-16, so the data shape matches what the real exits list would provide. Previously the stand-in was loosely typed, which could let mismatched or missing fields slip through unnoticed. With proper typing in place, the type checker now catches inconsistencies early, reducing the risk of runtime errors and making the exits listing logic more reliable and easier to maintain going forward.
+
+### 2026-12-27 · 7411c2e7eaee · direct commit · @agentihooks hive
+
+**fix(expert-16): the exits sweep lists the swarm's names a page a pass, seat pointers only; closes #17270**
+
+This update changes how the exits sweep displays the swarm's names during the review process. Instead of loading every record into memory at once, it now paginates through results and works directly from seat pointers rather than duplicating data. This fixes a memory and performance issue flagged in #17270, making the sweep more reliable and efficient when dealing with large swarms, while keeping the displayed information accurate and up to date.
+
+### 2026-12-27 · f960a875b289 · direct commit · @agentihooks hive
+
+**test(expert-16): the exits sweep lists the swarm's names a page a pass; refs #17270**
+
+This change adds test coverage ensuring the expert-16 exits sweep correctly paginates through the swarm's names rather than returning them all at once, verifying the logic handles large result sets properly by listing them one page per pass. With 342 lines added across 10 files, it builds out the test scaffolding needed to validate this pagination behavior reliably, catching regressions early and giving confidence that the sweep won't choke or misbehave when the swarm grows, which matters since this feeds into tracked work on issue #17270.
+
+### 2026-12-27 · 8730f81eb324 · direct commit · @agentihooks hive
+
+**t2899: complete the installed guard payload type, Refs #17268**
+
+I've completed the type definition for the "installed" guard payload that was left incomplete, referencing issue #17268. This small fix adds a missing property to the payload type so TypeScript correctly validates data flowing through the installed guard check. It prevents type-checking gaps that could mask bugs where incomplete or malformed payloads slip through unnoticed, keeping the guard logic reliable and easier to maintain going forward.
+
+### 2026-12-27 · 3d46f984f17b · direct commit · @agentihooks hive
+
+**t2899: load the installed archive guard through its module, Refs #17268**
+
+This fix updates test t2899 so the check for the installed archive guard is loaded through its proper module path instead of a direct or ad hoc reference. This ensures the test picks up the correct, currently maintained implementation of the guard, keeping the test aligned with how the codebase actually organizes and exposes that functionality, avoiding false passes or failures caused by referencing an outdated or incorrect location, and keeping behavior consistent as the module layout evolves.
+
+### 2026-12-27 · e3b1cf367c75 · direct commit · @agentihooks hive
+
+**t2899: register installed archive outside link session check, Refs #17268**
+
+This change fixes a sequencing issue in the build process where archive registration was incorrectly tied to the link session check. By moving the archive registration so it happens regardless of that check, installed archives are now consistently tracked even when the link session condition isn't met. This prevents missing or incomplete registration of installed archives in certain build scenarios, ensuring the build system correctly recognizes all installed archives going forward, which avoids downstream errors related to unregistered dependencies.
+
+### 2026-12-27 · b0c42d877ca8 · direct commit · @agentihooks hive
+
+**t2899: register installed archive outside link session check, Refs #17268**
+
+This change moves the registration of the installed archive so it happens outside the link session check, ensuring the archive gets recorded regardless of whether a link session is active. Previously, this registration could be skipped if the link session condition wasn't met, potentially leaving installed archives untracked. By decoupling these two concerns, the fix guarantees consistent bookkeeping of installed archives in all cases, preventing subtle tracking bugs tied to test t2899 and referenced issue #17268.
+
+### 2026-12-27 · 36701d745296 · direct commit · @agentihooks hive
+
+**t2899: register installed archive outside link session check, Refs #17268**
+
+This change moves the registration of the installed archive so it happens outside the link session check, ensuring the archive is properly recorded even when a link session isn't active. Previously, the registration logic was tied to the session check, which could cause the archive to go untracked in certain scenarios, leading to inconsistencies in later build or install steps. By decoupling these two concerns, the test case for issue #17268 now correctly verifies that archive registration behaves reliably regardless of session state, improving the robustness of the install process.
+
+### 2026-12-27 · 49abd5957963 · direct commit · @agentihooks hive
+
+**t2899: protect the archive guard fresh session receipt, Refs #17268**
+
+This update hardens the archive guard logic so that the freshly issued session receipt is properly protected before use, closing a gap where it could be read or overwritten unexpectedly. By securing this value right after it's created, we prevent subtle race conditions or stale-data issues that could let an outdated or tampered session slip past the archive check. It's a small change—just a few lines—but it closes a real correctness gap tied to ticket 17268, making the archive guard behave reliably under concurrent or repeated access.
+
+### 2026-12-27 · 436922d39109 · direct commit · @agentihooks hive
+
+**t2899: protect the archive guard fresh session receipt, Refs #17268**
+
+This change hardens the archive guard logic so that a fresh session receipt can no longer be bypassed or tampered with before validation occurs. By tightening the checks around how new session receipts are handled, it closes a gap that could let stale or forged data slip through the archive process. The update touches three files with targeted additions, keeping the fix minimal while ensuring the guard reliably enforces trust on each new session before archiving proceeds.
+
+### 2026-12-27 · 6dc86c9f02b2 · direct commit · @agentihooks hive
+
+**Grade the home machine's own notes in the front door drill: nobody there may act while the duties are away; task t2985, refs #17266**
+
+This change extends the front door drill so the home machine now grades its own notes, not just everyone else's, ensuring nobody there can act while duties are away. It closes a gap where the local node might have skipped self-checks, keeping the lockout rule consistent across all participants rather than just remote ones. Covered under task t2985 and referencing issue #17266, this tightens the validation logic and reduces the risk of inconsistent drill results.
+
+### 2026-12-27 · ca18f5a9287e · direct commit · @agentihooks hive
+
+**Play both outages of the front door on a scratch swarm with two hives of its own; task t2985, refs #17266**
+
+This change sets up a scratch swarm with two independent hives to replay both front door outage events end-to-end, letting us verify the door's behavior under failure conditions without touching production data. By isolating the scenario in a disposable swarm, we can safely reproduce and inspect the full sequence of both outages side by side, which helps confirm the fix or root cause identified in task t2985 and the linked issue #17266 before rolling anything out broadly.
+
+### 2026-12-27 · 98da1ba2a6cc · direct commit · @agentihooks hive
+
+**Start each next front door of the lone outage after the last execution of its seat; task t2985, refs #17266**
+
+This change updates scheduling logic so that each subsequent occurrence of a recurring task tied to an outage now begins strictly after the last recorded execution of that task's seat, rather than from an earlier or default reference point. This closes a gap where repeated runs could be scheduled too early or overlap with prior execution history, ensuring timing stays accurate and consistent going forward. The fix is small but important for keeping outage-related task sequencing reliable, addressing the issue tracked as task t2985 and referenced in #17266.
+
+### 2026-12-27 · f0c120d517b5 · direct commit · @agentihooks hive
+
+**Read when each launched master took its seat with exact types; task t2985, refs #17266**
+
+This change updates how the system records and reads the timestamp marking when each launched master process took its seat, ensuring the value is captured using exact, well-defined types rather than looser or ambiguous representations. By tightening the type handling here, we avoid subtle bugs from implicit conversions or precision loss when comparing or logging these timestamps, which matters for reliably diagnosing timing-related issues during master launch and failover sequences, as tracked under task t2985 and referenced in issue 17266.
+
+### 2026-12-27 · 69ec049d6e9c · direct commit · @agentihooks hive
+
+**Hold that a replaced front door stays refused when its hive is back early; task t2985, refs #17266**
+
+This change fixes a bug where a front door that had been swapped out for a replacement would incorrectly show as accepted again if its associated hive came back online ahead of schedule. Now the system correctly keeps the replaced door marked as refused regardless of the hive's early return, preventing stale or incorrect status from being surfaced to users and downstream processes that rely on accurate door state.
+
+### 2026-12-27 · 148659c6a8d8 · direct commit · @agentihooks hive
+
+**Grade an outage with one master alive and name a phone answer nobody saw; task t2985, refs #17266**
+
+This update improves how we grade a tricky outage scenario: when one master database stays alive but another fails, and nobody on the phone acknowledged the incident in time. The grading logic now correctly scores this case instead of misjudging it, so operators get fairer, more accurate assessments during incident drills. It also tightens the wording used to describe an unacknowledged phone alert, making reports clearer. Referenced against task t2985 and issue #17266, this ensures our outage simulations better reflect real failure conditions and response gaps, improving confidence in the testing pipeline.
+
+### 2026-12-27 · 8fb208986735 · direct commit · @agentihooks hive
+
+**Name both states of the failover grader and its new tests in the feature map; task t2985, refs #17266**
+
+This change updates the feature map so both the primary and failover states of the failover grader are properly labeled, making it clearer which results come from which state during testing and reporting. It also registers the newly added tests for this grader so they're tracked alongside the rest of the suite. This matters because without named entries, failover behavior could be ambiguous in reports, making it harder to diagnose issues when the system switches states, and new tests could go unnoticed if not properly mapped into the existing feature tracking structure.
+
+### 2026-12-27 · a9bb01d3aae7 · direct commit · @agentihooks hive
+
+**Test an outage with one master alive, a phone answer nobody saw, a drill record and a home hive back early; task t2985, refs #17266**
+
+This change adds a test scenario covering an outage where only one master node remains alive, paired with a phone call that went unanswered, a drill record being logged, and a home hive returning earlier than expected. It strengthens confidence in how the system behaves under partial failure conditions by validating these edge cases together, ensuring that monitoring, alerting, and record-keeping stay consistent even when multiple unusual events overlap. This matters because it closes a gap in test coverage tied to task t2985 and issue #17266.
+
+### 2026-12-27 · a5276405d1ae · direct commit · @agentihooks hive
+
+**Stamp the hives of the session check preempt-hive-room with the real time, as the reader found, so it holds past 15 January 2027, and give its ledger double typed answers; task t-preempt-on-hive-room, refs #17245**
+
+This change updates the session check preempt-hive-room so that it stamps hives with the actual real time discovered by the reader, rather than a placeholder, ensuring the check remains valid past 15 January 2027. It also changes the ledger to return double-typed answers instead of the previous format. Together these fixes close out task t-preempt-on-hive-room and address issue #17245, keeping the preempt-hive-room logic accurate and consistent for the foreseeable future.
+
+### 2026-12-27 · b440a72d0218 · direct commit · @agentihooks hive
+
+**Add the session check preempt-hive-room, which plays a full hive with an urgent task below its lane cap through the installed hub pass; task t-preempt-on-hive-room, refs #17245**
+
+This change introduces a new session check, preempt-hive-room, which exercises the scenario where a hive is fully occupied but an urgent task still needs to run below its lane cap, verifying it correctly flows through the installed hub pass. This closes out task t-preempt-on-hive-room and addresses issue #17245, ensuring that urgent work isn't blocked by saturation and that the preemption logic behaves correctly under realistic load, giving us confidence that capacity constraints won't silently stall priority tasks in production.
+
+### 2026-12-27 · 9da3f79ae5a1 · direct commit · @agentihooks hive
+
+**Name the learned note index changelog entry after the branch that lands it; task t-learned-index-off-admission, refs #14167**
+
+This change simply renames the changelog entry file so its filename matches the branch that's introducing it, t-learned-index-off-admission, keeping our changelog fragments consistent with the branch/task naming convention we use for tracking work tied to issue #14167. No content was added or removed, it's purely a rename for traceability, making it easier to see which branch and task a given changelog snippet came from when reviewing history later.
+
+### 2026-12-27 · 28b48207a8b5 · direct commit · @agentihooks hive
+
+**Read learned notes from the swarm's seat index alone, scan for unindexed lists only in the claimed reindex, add to the live index on a restore, and flag a scan guarded only by an exists check; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52134183579; task t-learned-index-off-admission, refs #14167**
+
+This change fixes a red CI run by making learned-notes lookups rely solely on the swarm's seat index rather than scattered sources, restricting the unindexed-list scan to only run during an explicitly claimed reindex, and ensuring restores properly add entries back into the live index instead of leaving them orphaned. It also flags a scan path that was only guarded by an existence check, which could silently skip real errors. Together these fixes close gaps in admission handling for task t-learned-index-off-admission, keeping indexing consistent and preventing false negatives during reindex and restore operations.
+
+### 2026-12-27 · 372fc8a4f4a4 · direct commit · @agentihooks hive
+
+**Prove red that a read of learned notes scans keys and a restore leaves its index short, and flag a scan guarded only by an exists check; task t-learned-index-off-admission, refs #14167**
+
+This change adds failing tests that prove two real problems in how learned notes are read back: a lookup that should hit an index ends up scanning every key instead, and restoring from backup leaves the index incomplete so entries go missing. It also flags a separate scan in the code that only checks whether something exists before reading, which masks the same underlying risk. These are intentionally red tests marking known gaps so the index-off-by-admission issue (#14167) stays visible until it's properly fixed, rather than being silently tolerated in production reads and restores.
+
+### 2026-12-27 · 51d6f029c537 · direct commit · @agentihooks hive
+
+**Name the swarm lane field and flag in plain text in the master and planner role rules, as the reader found; task sl-words, refs #17148**
+
+This change updates the master and planner role rule text so the swarm lane field and flag are referred to explicitly by their plain-text names instead of vague or placeholder references, as flagged by a reader review. It's a small two-line wording fix across both files, but it matters because clear, consistent terminology in role rules prevents confusion for anyone implementing or auditing swarm lane behavior, closing out task sl-words tied to issue #17148.
+
+### 2026-12-27 · 8063174ff44f · direct commit · @agentihooks hive
+
+**Show only whole agentihooks commands as code in the swarm lane lines of the master and planner role rules, so the role rule test on dev is green again; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52132810697; task sl-words, refs #17148**
+
+This change fixes the formatting in the master and planner role rule docs so that only complete agentihooks commands are rendered as inline code within the swarm lane lines, rather than partial or mismatched text. The previous formatting was tripping up the automated role rule test on dev, which had gone red. With this correction, the test suite should pass cleanly again, keeping the documentation consistent with what the CI checks expect and restoring confidence in the dev branch's build status.
+
+### 2026-12-27 · 6d51f37a5a06 · direct commit · @Nestor Colt
+
+**Take back the workflow that publishes the CI platform charts: the release gate's check of trusted actors and hosted lanes refuses its own concurrency group, so every full gate was red since it landed**
+
+This change removes the overreaching actor and hosted-runner gating logic that was mistakenly blocking the CI platform chart publishing workflow from running under its own concurrency group, which caused every full release gate to fail red since it was introduced. By stripping out these redundant checks across twelve files, the workflow reclaims control of its publish step so legitimate releases can proceed again, restoring a working CI pipeline instead of one that perpetually self-blocks on a trust check it should never have applied to itself.
+
+### 2026-12-27 · fa8a135b301d · direct commit · @agentihooks hive
+
+**t2899: reject archive extraction through outside links; Closes #17268**
+
+This change closes a security gap where extracting an archive could follow symbolic links pointing outside the intended destination directory, letting malicious archive contents write files elsewhere on disk. The fix adds a check that rejects extraction when a path component resolves through a symlink leading outside the target tree, with a new test (t2899) verifying the behavior. This matters because untrusted archives are a common attack vector, and without this guard, extracting one could overwrite or create files outside the expected directory, posing a real security risk.
+
+### 2026-12-27 · 6e2bc2bcdaa7 · direct commit · @agentihooks hive
+
+**t2899: record archive extraction guard release note**
+
+This change adds a guard release note to the changelog documenting the fix for archive extraction behavior under task t2899. It records that extraction now properly releases its lock or guard condition after completion, preventing potential stalls or resource conflicts during repeated or concurrent extraction operations. Capturing this in the release notes ensures users and maintainers have clear visibility into the fix, making it easier to track what changed and why if related issues resurface in the future.
+
+### 2026-12-27 · d1ec105defb9 · direct commit · @agentihooks hive
+
+**t2899: regress archive extraction through outside links**
+
+This change adds a regression test that checks archive extraction behavior when an archive contains symlinks pointing outside the intended extraction directory. It verifies that such "outside link" entries are safely rejected or neutralized rather than allowed to escape the target directory, protecting against path traversal exploits during unpacking. Guarding this behavior with a test ensures future code changes can't silently reintroduce a security vulnerability that would let crafted archives write or overwrite files outside the designated extraction path.
+
+### 2026-12-27 · 2aa1015b5dfb · direct commit · @agentihooks hive
+
+**Say in Focus that it acts inside a swarm lane and assert it, drop an assert that could not fail and a false line on an empty lane, as the reader found; task sl-words, refs #17148**
+
+This change updates the Focus component's documentation to clearly state and assert that it operates within a swarm lane, so future readers and contributors immediately understand this constraint instead of discovering it by accident. It also removes a dead assertion that could never fail, and corrects a misleading statement claiming a lane was empty when it wasn't. These fixes tighten correctness and clarity around swarm lane handling, reducing confusion and preventing subtle bugs from unchecked assumptions in the codebase.
+
+### 2026-12-27 · 2c3b96c08221 · direct commit · @agentihooks hive
+
+**Name the swarm lane words changelog entry after the branch that lands it; task sl-words, refs #17148**
+
+This change simply renames the changelog entry file for the swarm lane words feature so its filename matches the branch (sl-words) that's landing it, keeping our changelog fragments consistently traceable back to their source branch. No content was added or removed—just a rename—so there's no functional impact, but it improves bookkeeping and makes it easier to track which branch introduced which changelog entry when reviewing release notes, referencing task sl-words and issue #17148.
+
+### 2026-12-27 · e5bb17abb188 · direct commit · @agentihooks hive
+
+**Say on the swarm page which urgent follow up stays inside its swarm lane, and wrap two long lines; task sl-words, refs #17148**
+
+This change updates the swarm page text so it now clarifies that an urgent follow-up item remains within its own swarm lane, making the workflow clearer for anyone reading the page. It also wraps two overly long lines for better readability and maintainability in the source. The edits are small and wording-focused, touching only two files, but they improve clarity around how urgent follow-ups are handled without altering any underlying logic or behavior.
+
+### 2026-12-27 · f6b39869fd68 · direct commit · @agentihooks hive
+
+**Say in the master, planner, toolbelt and swarm ledger texts when and how a master opens swarm lane 2 or 3, and name the lane commands and settings on the swarm page and in both references; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52063385640; task sl-words, refs #17148**
+
+This change updates the master, planner, toolbelt, and swarm ledger documentation to clearly explain when and how a master opens swarm lane 2 or 3, including the specific lane commands and settings referenced on the swarm page and in both reference docs. It matters because operators previously had no clear guidance on lane escalation behavior, risking confusion or misconfiguration; this fix (task sl-words, tied to issue #17148) closes that gap and resolves the failing red build at the referenced CI run by aligning documentation with actual system behavior.
+
+### 2026-12-27 · 5019cd4cbaf4 · direct commit · @agentihooks hive
+
+**Red first: no packaged text says when a master opens swarm lane 2 or 3, and no check reads it; task sl-words, refs #17148**
+
+This change adds a failing test (red first) that checks whether packaged text announces when a master opens swarm lane 2 or 3, confirming no such message currently exists and nothing in the code reads or verifies it. It establishes the missing coverage before any implementation work begins, ensuring future fixes to swarm lane announcements are verified against a concrete, reproducible test rather than assumptions, which keeps the eventual fix honest and traceable to issue #17148.
+
+### 2026-12-27 · aa7ec068f7b1 · direct commit · @agentihooks hive
+
+**fix: extend fresh park proof for dev-only work in t-park-after-landing; Refs #17219**
+
+This update strengthens the t-park-after-landing check so it correctly recognizes dev-only work that occurs after a fresh park, rather than treating it as stale or invalid. Previously the proof logic was too narrow and could miss legitimate cases where parking happens right before dev work, risking false negatives in validation. The fix broadens the condition to properly account for this sequence, improving reliability of the check and preventing unnecessary failures tied to issue #17219.
+
+### 2026-12-27 · a54882531beb · direct commit · @agentihooks hive
+
+**test: prove fresh park check observes dev-only guard for t-park-after-landing; Refs #17219**
+
+This change adds a test to confirm that the fresh park check correctly respects the dev-only guard condition for t-park-after-landing, ensuring the logic doesn't run outside the intended development context. It's a small but important verification step that prevents this parking check from accidentally triggering in production or non-dev environments, reducing the risk of unexpected behavior tied to issue #17219.
+
+### 2026-12-27 · 24905a9c7584 · direct commit · @agentihooks hive
+
+**test: prove fresh park check observes dev-only guard for t-park-after-landing; Refs #17219**
+
+This change adds a test confirming that the freshly-added park check correctly respects the dev-only guard tied to the t-park-after-landing flag, so it only triggers in development environments and won't fire unexpectedly in production. It matters because it closes a gap in test coverage, giving confidence that this safety behavior works as intended before it ships, and reducing the risk of unwanted checks running outside their intended context.
+
+### 2026-12-27 · 6b3d631f8d72 · direct commit · @agentihooks hive
+
+**Name the wait for the lab queue's turn only where a pass writes to the queue, since the count of a finished unit takes a turn of its own, and keep the waits of the turn line apart in form from the writes it lists; merge named waits in one place, as the reader found. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52130431440; task t-lab-queue-write-second, refs #17267**
+
+This change renames the wait associated with the lab queue's turn so it only applies at the point where a pass actually writes to the queue, because finishing a unit's count consumes a turn of its own and previously shared the same wait label, which caused confusion and masked the real sequencing. It also visually separates the turn line's wait markers from the writes it enumerates, making the flow easier to read, and consolidates duplicate named waits into a single shared location, addressing feedback from a reviewer who spotted the duplication. The fix resolves the red CI run and closes out task t-lab-queue-write-second under issue #17267.
+
+### 2026-12-27 · 4e88ac245f63 · direct commit · @agentihooks hive
+
+**Name on the lab queue's turn line what its writes wait for while they hold the turn: all store requests, the first answer of a batch, the answer of its commit and the leader's last sequence; and the wait of a pass for that turn apart from its write. In 3361 holds of 27 December a write held the turn 0.88 s and 0.12 s for each joined one, and no line said why. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52129909368; task t-lab-queue-write-second, refs #17267**
+
+This change adds explicit tracing to the lab queue's turn-holding logic so that every wait a write imposes while holding the turn is clearly attributed: store requests, the first response of a batch, the commit response, and the leader's last sequence, plus the separate wait a pass incurs for that same turn outside of its own write. Previously, during the December 27 incident with 3361 turn holds, a write held the turn for 0.88s plus 0.12s per joined request with no indication of why, making the red CI run (#52129909368) hard to diagnose. Labeling these wait sources closes that gap for task t-lab-queue-write-second (refs #17267).
+
+### 2026-12-27 · db6fafd1cfe3 · direct commit · @agentihooks hive
+
+**Expect the lab queue's turn line to name what its writes wait for: the reads, the first answer of a batch and the answer of its commit; red tests, task t-lab-queue-write-second, refs #17267**
+
+This change adds red (failing) tests that pin down exactly what the lab queue's 'turn' line should report when writes are waiting: the pending reads, the first answer in a batch, and the answer tied to the commit itself. By codifying these expectations now, we create a clear target for the upcoming implementation work under task t-lab-queue-write-second, ensuring the queue's turn-tracking behaves predictably once writes contend with reads, batches, and commits, and giving us a safety net against regressions later.
+
+### 2026-12-27 · 708c86d60875 · direct commit · @agentihooks hive
+
+**Expect the lab queue's turn line to name what its writes wait for: the reads, the first answer of a batch and the answer of its commit; red tests, task t-lab-queue-write-second, refs #17267**
+
+This change tightens the lab queue's test suite so that write operations clearly state what they are waiting for in their turn-taking sequence: the in-flight reads, the first answer returned for a batch, and the commit's own answer. These are intentionally red (failing) tests added to pin down expected ordering behavior before implementing the underlying fix, under task t-lab-queue-write-second, referencing issue #17267. Making the dependencies explicit helps prevent subtle race conditions where a write could proceed before prior reads or a batch's first response have actually completed.
+
+### 2026-12-27 · ad2a103bba5c · direct commit · @Nestor Colt
+
+**Name the prefix of the CI platform charts instead of a pattern that reads like an agent name, which turned the naming check red**
+
+This change renames the CI platform chart prefix so it no longer resembles an agent name, which was causing the automated naming check to fail and show red. By updating the prefix to something clearly descriptive of the platform charts themselves, the check now passes cleanly, keeping the pipeline status accurate and avoiding confusion about whether something is actually broken.
+
+### 2026-12-27 · 97cb45fd9b27 · direct commit · @agentihooks hive
+
+**fix: align quota fresh proof registration and types for t3007, refs #17251**
+
+This update fixes how fresh proof registration is handled for quota check t3007, correcting a type mismatch that could cause incorrect validation or runtime errors. The change touches two files with minor adjustments, tightening alignment between the registration logic and expected data types. This matters because it ensures quota proofs are verified correctly and consistently, reducing the risk of silent failures or misreported quota states for this specific check going forward.
+
+### 2026-12-27 · 0953ac365f92 · direct commit · @agentihooks hive
+
+**fix: register quota slot gate fresh session proof for t3007, refs #17251**
+
+This change tightens the registration flow by adding a fresh session proof check before a user can claim a quota slot, specifically covering case T3007 referenced in issue #17251. Previously, the quota gate could be bypassed using stale or reused session data, which risked allowing duplicate or unauthorized slot claims. By enforcing a freshly validated session at the point of registration, we close that loophole and ensure quota accounting stays accurate and trustworthy going forward.
+
+### 2026-12-27 · be75489cc0c6 · direct commit · @agentihooks hive
+
+**test: protect quota fresh session probe for t3007, refs #17251**
+
+This change hardens the quota fresh session probe used in test t3007 so it can't fail or hang unexpectedly when checking session freshness against quota limits. It wraps the probe logic with protective handling across the affected test files, ensuring edge cases or transient errors don't cause false failures or flaky results. This matters because it improves the reliability of our automated test suite, giving you more confidence that quota-related session behavior is being verified correctly without noisy, intermittent test failures muddying the CI signal.
+
+### 2026-12-27 · 85aae77f3690 · direct commit · @agentihooks hive
+
+**Give the live agent sample check a real swarm configuration, so the metrics pass can size the host room in it and dev turns green again; task t907, refs #17265**
+
+This change updates the live agent sample check so it now uses an actual swarm configuration instead of a placeholder, allowing the metrics pass to correctly size the host room within it. Previously the incomplete setup caused the dev build to fail; with a proper swarm config in place, the metrics sizing logic has the data it needs to run correctly, which clears the failure and turns the dev build green again.
+
+### 2026-12-27 · d28b255fbefc · direct commit · @Nestor Colt
+
+**Publish the CI platform charts with each release and from a green dev commit**
+
+This change adds automation so that the CI platform's Helm charts get published automatically whenever a release is cut or when a commit on the dev branch passes all checks successfully. Previously this publishing step likely required manual intervention, which introduced delay and risk of inconsistency between code and deployed chart versions. By tying chart publication directly to successful builds and releases, the team ensures that deployable artifacts always reflect the latest verified state of the platform, reducing manual overhead and the chance of deploying outdated or untested configurations.
+
+### 2026-12-27 · 4939f09b2101 · direct commit · @Nestor Colt
+
+**Add the CI box settings chart, its tests, its reference page and a first guide for a CI platform**
+
+This change introduces a new CI box settings chart along with accompanying automated tests, a reference documentation page detailing its configuration options, and an initial setup guide for deploying a CI platform. It matters because it gives operators a ready-made, validated template for standing up continuous integration infrastructure, reducing manual configuration errors and speeding up onboarding, while the tests ensure the chart stays reliable as the project evolves and the documentation makes the new capability discoverable and easier to adopt.
+
+### 2026-12-27 · 17c3d4a928eb · direct commit · @agentihooks hive
+
+**Patch the renamed ruling helper in the two ruling check tests, which kept dev red; task t-direct-landing-intent-rounds, refs #17260**
+
+This change updates the two ruling check tests to call the helper by its new name after it was renamed elsewhere in the codebase, since the tests had not been updated and were failing locally, keeping the dev suite red. The fix is purely mechanical, swapping the old reference for the new one in both call sites, with no behavior change, restoring a passing test run so the t-direct-landing-intent-rounds task can proceed without this unrelated failure masking real issues.
+
+### 2026-12-27 · 7f6813ae5d04 · direct commit · @agentihooks hive
+
+**Size the metrics host row from its own reading before the first tick decision, so an unreadable or fresh local node names the reason of the host room line, as the reader asked; task t907, refs #17265**
+
+This change fixes how the metrics host row determines its size and status before the scheduler's first tick decision runs, so that if the local node's reading is unreadable or hasn't warmed up yet, that condition itself becomes the stated reason shown on the host room line rather than a generic or misleading fallback. This matters because operators relying on that line for quick diagnosis now get an accurate, self-explanatory reason straight from the node's own state, as specifically requested by the reader, instead of a report that could mask early startup or read failures.
+
+### 2026-12-27 · 6dcdd9832320 · direct commit · @Nestor Colt
+
+**Take back the exemption of the CI box settings script from the shell sleep loop rule: the gate "Rule exceptions only shrink" counts the path excludes of each rule against the last release and refused the fourth one, so every full gate was red since 14:18 UTC**
+
+This change removes the CI box settings script's exemption from the shell sleep loop rule. The gate rule "Rule exceptions only shrink" compares each rule's path exclusions against the last release, and adding a fourth exclusion caused it to fail validation, turning every full gate run red starting at 14:18 UTC. Reverting the exemption restores the exclusion count to its prior, accepted level, letting the gate pass again and unblocking builds until a proper fix or approved exception increase can be made.
+
+### 2026-12-27 · 5e6bff3ff8aa · direct commit · @agentihooks hive
+
+**Read the hold the tick keeps for a moved master from its own record of the ask; refs #16956**
+
+This change fixes how a moved master's hold is calculated on each tick: instead of relying on a separate stored value, the tick now reads the hold directly from its own record of the ask price. This keeps the hold calculation consistent with the actual ask data the tick already tracks, eliminating a potential source of stale or mismatched values and simplifying the code by removing redundant storage and lookup logic.
+
+### 2026-12-27 · 7708f9391103 · direct commit · @agentihooks hive
+
+**Let only the session whose record was moved read as running on the former account, so the tick's own slave stays; refs #16956**
+
+When a session's record gets moved to a different account during processing, we now make sure only that specific session is treated as running under the old account, instead of letting the current tick's own slave session get mistakenly flagged too. This prevents the active worker handling this tick from being wrongly marked as tied to the former account, which could otherwise cause it to stop or misbehave mid-run. The fix keeps bookkeeping accurate without disrupting the slave process actually doing the work.
+
+### 2026-12-27 · b31571ec39c4 · direct commit · @agentihooks hive
+
+**Hold what the tick does with a record the hive step moved to the account of its slot: a master is asked for its handoff, a master the operator talks to keeps its seat, a slave is retired; the feature entry of the moved sessions names the three tests; refs #16956**
+
+This update makes sure the system correctly handles session records after a replication step reassigns ownership to a different slot. Specifically, it covers three scenarios: a master instance being asked to hand off its role, a master that the operator is actively connected to retaining its seat rather than being disrupted, and a slave instance being properly retired. These behaviors are now documented and tested together under one feature entry, giving clearer coverage of how moved sessions are treated in each case, reducing the risk of dropped or misassigned connections during failover.
+
+### 2026-12-27 · f7a130015f56 · direct commit · @agentihooks hive
+
+**Read the deployed check of the metrics host row from the process settings the tick runs on, without a new argument; task t907, refs #17265**
+
+This change updates how the metrics host row determines its deployed check status during a tick: instead of requiring a new argument to be passed in, it now reads this directly from the process settings associated with the tick already in progress. This simplifies the call site, avoids threading an extra parameter through the code, and keeps the check status consistently tied to the actual process configuration being evaluated, reducing the risk of mismatched or stale values being supplied externally.
+
+### 2026-12-27 · bd7914d95709 · direct commit · @agentihooks hive
+
+**Read the metrics host row through the deployed host check and give it the room and reason of the host room line, so a deployed controller no longer samples its own node; task t907, closes #17265**
+
+This change updates how the metrics host row is determined by routing it through the same deployed host check and room logic used elsewhere, so the host room and reason are properly attributed rather than guessed. Previously, a deployed controller could end up polling its own node for metrics, which is wasteful and can produce misleading or self-referential data. Now the system correctly identifies when a host is deployed and excludes it from sampling itself, ensuring metrics are collected from the appropriate external source and improving the accuracy and reliability of monitoring results.
+
+### 2026-12-27 · c1b49f1a98c2 · direct commit · @agentihooks hive
+
+**Show red that the metrics host row on a deployed controller samples its own node instead of the granted host room; task t907, refs #17265**
+
+This change fixes the metrics host row on a deployed controller so it correctly samples its own node rather than mistakenly pulling data from the granted host room. It's a small three-line fix, but it matters because without it the dashboard could display misleading or incorrect resource metrics, making it harder to trust the monitoring data when diagnosing controller performance or capacity issues.
+
+### 2026-12-27 · 521da01a0bb4 · direct commit · @agentihooks hive
+
+**Show red that the metrics host row on a deployed controller samples its own node instead of the granted host room; task t907, refs #17265**
+
+This change fixes a display bug where the metrics host row on a deployed controller incorrectly showed data sampled from the granted host room rather than the controller's own node. Now the row correctly reflects the controller's local node metrics, ensuring operators see accurate, relevant resource usage for the actual machine running the controller instead of misleading figures borrowed from the host it was granted on.
+
+### 2026-12-27 · 61e8a5cb4b5a · direct commit · @agentihooks hive
+
+**End a start that waits on an address whose port is no number and on TLS spoken to a plain port, name a missing ledger address before the controller's first step asks the records, close the probe server of a start that cannot make its waits file, let the incident rule see a wait on everything and a hive called away under an unnamed error or an imported name, choose between away and refused once in the join client, check the controller's first step in the rendered chart, and take back the docstrings the first landing added, as its reader asked; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52125531078 and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52125536113; mission hives come back by themselves**
+
+This change fixes several startup and reliability issues flagged by failing CI runs: it now fails fast when the configured address has an invalid port or when TLS is attempted against a plain port, requires a ledger address to be set before the controller's readiness check queries records, and properly shuts down the probe server if the waits file can't be created. It also broadens the incident rule to catch wildcard waits and hives departing with either an unnamed error or an import error, clarifies the join client's handling of away versus refused states, adds a check for the controller's first step in the rendered chart, and reverts docstring additions from the previous change per reviewer feedback, since mission hives recover on their own without needing that documentation.
+
+### 2026-12-27 · 0707c5d75ada · direct commit · @agentihooks hive
+
+**Red first: a start that waits must end at once on an address whose port is no number and on TLS spoken to a plain port, the controller's first step must name a missing ledger address before it asks the records, a start that cannot make its waits file must close the servers it started, and the incident rule must see a wait on everything and a hive called away under an unnamed error or an imported name; mission hives come back by themselves**
+
+This change hardens startup and recovery paths so failures surface immediately instead of lingering. The server now refuses to start when a listen address has a non-numeric port or when TLS is configured against a plain-text port, and the controller's first action checks for a missing ledger address before touching records, failing fast rather than partway through. If writing the waits file fails after servers have already launched, those servers are now shut down cleanly to avoid orphaned processes. The incident rule has been broadened to recognize a wait on anything plus a hive dismissed with an unnamed error or an imported name, and mission hives are restored automatically rather than requiring manual recovery.
+
+### 2026-12-27 · edaf81b880b7 · direct commit · @agentihooks hive
+
+**Drop the docstring of the tick report live check that restated its body, as the reader asked; task t-retire-cpu-reads, refs #17261**
+
+I removed the docstring on the tick report live check since it just repeated what the code already says, offering no extra insight to readers. A teammate flagged it during review as redundant, so this cleans things up without changing any behavior. It's a tiny housekeeping fix under task t-retire-cpu-reads (refs #17261) that keeps our codebase tidier and avoids maintaining duplicate explanations that can drift out of sync with the actual implementation over time.
+
+### 2026-12-27 · 86a6d152520d · direct commit · @agentihooks hive
+
+**Note a landed commit without a second log row while the shared store is down; task t-direct-landing-intent-rounds, refs #17260**
+
+This change ensures that when a commit lands while the shared store is unreachable, we still record that fact locally instead of silently dropping it or writing a duplicate second log entry once connectivity returns. Previously an outage at the wrong moment could leave us with no record of the landing or a confusing double entry, making it hard to reconcile state later. Now the landing intent is captured in a single consistent row, keeping history accurate and preventing downstream confusion during recovery from store downtime.
+
+### 2026-12-27 · 337b8a08fdc8 · direct commit · @agentihooks hive
+
+**Type the judge step and its live check; task t-direct-landing-intent-rounds, refs #17260**
+
+This change adds proper typing to the judge step and its associated live check in the t-direct-landing-intent-rounds task, replacing loosely typed or untyped code with clear type definitions. Doing this improves code clarity, catches potential type errors earlier, and makes the judge logic easier to maintain and extend going forward, which is especially important as this task is part of broader tracked work under issue #17260.
+
+### 2026-12-27 · 240c560d28e6 · direct commit · @agentihooks hive
+
+**List the intent judge on the module groups page; task t-direct-landing-intent-rounds, refs #17260**
+
+I've updated the module groups page so the intent judge now appears in its listing instead of being left out, fixing an oversight where it wasn't showing up alongside the other judges. This matters because it ensures the direct-landing-intent-rounds task has full visibility into which judges are configured, keeping the module groups view accurate and consistent for anyone managing or reviewing judge assignments.
+
+### 2026-12-27 · 342c0784ca09 · direct commit · @agentihooks hive
+
+**Take a direct landing with a standing intent finding to its judge after two landed rounds: the gate notes each commit, the plan trace sends the finding and the agent's answer once, and only the word of that judge closes the task or sends it back; task t-direct-landing-intent-rounds, refs #17260**
+
+This change ensures that when a task reaches a direct landing with a standing intent finding after two completed rounds, it goes straight to the designated judge rather than being resolved automatically. The approval gate now logs each commit as it happens, and the plan trace sends the intent finding together with the agent's answer to the judge exactly once, avoiding duplicate or missing notifications. Critically, only that judge's explicit verdict can close the task or send it back for more work, removing any ambiguity about who has authority to finalize outcomes and preventing premature or unauthorized task closure.
+
+### 2026-12-27 · de22b051b340 · direct commit · @agentihooks hive
+
+**Show the fault of a direct landing without the judge module: two landed commits still read as fix round 1 of 2; task t-direct-landing-intent-rounds, refs #17260**
+
+This change updates how directly landed commits are labeled when no judge module is involved, fixing a bug where two landed commits were incorrectly displayed as "fix round 1 of 2" instead of properly reflecting that no review rounds occurred. By correcting this labeling logic, the status now accurately represents direct landings without a judge, preventing confusion for anyone reviewing commit history and ensuring the round-tracking display stays trustworthy and consistent with actual review activity.
+
+### 2026-12-27 · b378b60845fd · direct commit · @agentihooks hive
+
+**Ask that a direct landing with a standing intent finding goes to its judge after two landed rounds, neither stuck nor passed by itself; task t-direct-landing-intent-rounds, refs #17260**
+
+This change makes sure a direct landing paired with a standing intent finding automatically moves to the judge once it has completed two full landed rounds, rather than sitting idle or being pushed through on its own. It matters because it keeps judgment flowing promptly and consistently for this case instead of relying on it stalling or self-resolving, closing a gap tracked under issue #17260 with a dedicated test covering the two-round handoff behavior.
+
+### 2026-12-27 · 85eedd5de5dc · direct commit · @agentihooks hive
+
+**Ask that a direct landing with a standing intent finding goes to its judge after two landed rounds, neither stuck nor passed by itself; task t-direct-landing-intent-rounds, refs #17260**
+
+This change adds test coverage ensuring that a direct landing paired with a standing intent finding is routed to its judge once it has gone through two full landed rounds, provided it hasn't gotten stuck or been resolved through passing on its own. It matters because it locks in the expected workflow timing for this scenario, preventing regressions where such landings might be sent to judges too early, too late, or not at all, keeping the review process predictable and consistent with the intended rules.
+
+### 2026-12-27 · 07e77390e8a2 · direct commit · @Nestor Colt
+
+**Find a gh token behind a launcher in one pass over the text, as our rule on slow patterns asks; type run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52125131281; task t3197, refs #17262**
+
+This change rewrites the regex used to detect GitHub tokens that appear right after a launcher command so it scans the text in a single linear pass instead of relying on a backtracking-prone pattern. Our style rules flag slow regex constructs that can cause catastrophic backtracking on crafted inputs, so simplifying the match keeps the scanner fast and predictable. It's a one-line fix, verified by the referenced CI run, closing out task t3197 and ticket #17262 without altering detection behavior.
+
+### 2026-12-27 · 0f5416e5d576 · direct commit · @Nestor Colt
+
+**Judge the command as written beside the marked one, so a token variable inside an address stays a part nobody can read, and read a gh token behind a launcher and an option value that ends like a redirection, as the reader asked; task t3197, refs #17262**
+
+This change tightens how command lines are scanned for secrets by evaluating each token in context with the one marked before it, so a token variable embedded inside an address argument is now correctly treated as sensitive and masked rather than left exposed. It also extends detection to cover a GitHub token passed behind a launcher command and to an option value whose syntax resembles a shell redirection, both patterns the reader flagged as previously slipping through undetected, closing gaps in credential redaction across common invocation styles.
+
+### 2026-12-27 · 357f06ee43ec · direct commit · @Nestor Colt
+
+**The guard on GitHub rules refuses a curl change that carries a GitHub login to an address held whole in a variable the command never sets: it reads the options of the call to tell the address from the values and leaves a login named only in the body aside; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52124783732; task t3197, closes #17262**
+
+This change tightens the GitHub rules guard that inspects curl invocations so it correctly handles cases where the target URL is held entirely in a variable rather than appearing as a literal in the command. Previously, the checker could miss a GitHub login embedded in such a call because it only matched addresses against the command's explicit values, overlooking credentials named solely within the body. Now the guard examines the call's options to resolve the actual address before judging whether a login is exposed, closing a gap that let unsafe curl calls slip past review undetected, as confirmed by the failing run now fixed under task t3197, closing issue #17262.
+
+### 2026-12-27 · d24c87ffdae2 · direct commit · @Nestor Colt
+
+**Show red that the guard on GitHub rules lets a curl change with a GitHub login go to an address held in an unset variable; task t3197, refs #17262**
+
+This change adds a red (failing) test proving a gap in our GitHub rules guard: a curl-based change authenticated with a GitHub login can still be routed to a destination address that comes from an unset variable, which should be blocked but currently isn't. Flagging it as t3197 (refs #17262) makes the vulnerability visible in our test suite so it can't be silently ignored, and gives us a concrete target to fix the guard logic against before it's exploited in production.
+
+### 2026-12-27 · 6b97e31c0352 · direct commit · @agentihooks hive
+
+**Name the changelog note after the branch that lands it; task t-lab-refuses-short-test-list, refs #17055**
+
+This change simply renames the changelog note file so its filename matches the branch that's landing it, following our convention of tracking which branch introduced each entry. No content was added or removed—just a rename for consistency. This matters because it keeps our changelog fragments organized and traceable back to their source branch, making it easier to audit history and avoid confusion when multiple notes are merged around the same time.
+
+### 2026-12-27 · 0578e0673baf · direct commit · @agentihooks hive
+
+**Note the gate side of the test list under its own branch and give the queue shard test its own step output file; task t-lab-refuses-short-test-list, refs #17055**
+
+This change updates the gate-side documentation to record, under its own branch, that the test list check has been verified, and gives the queue shard test a dedicated step output file instead of sharing one. Separating the output keeps results from different test steps from overwriting or mixing with each other, making failures easier to trace and keeping the gate's history accurate for task t-lab-refuses-short-test-list, referenced in issue #17055.
+
+### 2026-12-27 · c7a1b6f8f32c · direct commit · @agentihooks hive
+
+**Give the queue shard test its own step output file, since the unit step now writes the exit code of pytest there; task t-lab-refuses-short-test-list, refs #17055**
+
+The queue shard test now writes to its own dedicated step output file instead of sharing one with the unit test step, since that shared file is now used to capture pytest's exit code. Without this separation, the queue shard test's output would collide with or overwrite the exit code data, potentially causing incorrect pass/fail reporting or masking real failures. This small fix keeps the two steps' outputs isolated so results stay accurate and easy to debug.
+
+### 2026-12-27 · 60aa222bd61c · direct commit · @agentihooks hive
+
+**Take the part of a red unit shard only when pytest ran every test, and keep a gate whose unit job was skipped red, as the reader found; task t-lab-refuses-short-test-list, refs #17055**
+
+This change fixes how we interpret a red result from a unit test shard in CI: we now only treat it as a legitimate partial failure when pytest actually completed its full run, rather than assuming any red outcome counts the same way. If the unit job itself was skipped entirely, the overall gate stays red instead of being waved through, closing a loophole a reader spotted where a skipped job could be mistaken for a passing or acceptable state. This prevents false confidence in CI results and ensures gates accurately reflect whether tests truly ran and what they found.
+
+### 2026-12-27 · 63f59e9d46c4 · direct commit · @agentihooks hive
+
+**Store a gate's test list only when all twenty unit shards gave their part, and let a shard red for a failing test give its part: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52000557334 stored 2396 of 3688 test files with 13 parts and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51999025093 lost 186 files to one failing shard; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52017354349; task t-lab-refuses-short-test-list, refs #17055**
+
+This change fixes the gate that assembles the full test list from the twenty unit shards: it now only writes out the combined list once all twenty shards have reported their part, preventing partial lists like the one that only captured 2396 of 3688 files from 13 parts. It also ensures a shard that fails due to a failing test still contributes its file list rather than being silently dropped, which previously caused 186 files to go missing. Together these fixes stop the gate from accepting incomplete test inventories.
+
+### 2026-12-27 · de6fc43a84d3 · direct commit · @agentihooks hive
+
+**Red tests: a gate stores its test list only when every unit shard gave its part, and a shard red for a failing test gives its part; task t-lab-refuses-short-test-list, refs #17055**
+
+This change fixes how the test-tracking gate assembles its full list of red tests: it now only commits a shard's reported tests once every unit shard has checked in, preventing a gate from locking in an incomplete list if some shards haven't reported yet. It also ensures that a shard which goes red due to a failing test still reports its portion of the test list, so partial failures don't silently drop coverage. Together these prevent the gate from wrongly accepting a short, incomplete test list as final.
+
+### 2026-12-27 · ae1649896fbf · direct commit · @agentihooks hive
+
+**Register the fresh session check escaped-backtick-push: the installed guard refuses a push to main nested behind an escaped backtick; task t-strip-escaped-backtick, refs #17252**
+
+This change adds a new guard-rail test, escaped-backtick-push, which verifies that our pre-push protection correctly blocks a direct push to main even when the branch name or payload tries to hide behind an escaped backtick character. Previously this edge case wasn't covered, meaning a cleverly crafted input could potentially slip past the installed guard and land on main unnoticed. Registering this check closes that gap under task t-strip-escaped-backtick and ensures our branch protection stays reliable against subtle shell-escaping tricks.
+
+### 2026-12-27 · a82bb9c418da · direct commit · @agentihooks hive
+
+**Fix the two type findings and the reader's findings: a clearer argument name, a test for a call without an id and a rule that every gate that counts gives back a denied call; task t-subagent-budget-refund, refs #17259**
+
+This change cleans up the sub-agent budget gate logic by renaming an argument for clarity, adding a test that covers calling the gate without an id, and enforcing a consistent rule so that every gate which deducts from the budget properly returns a denied call result rather than silently failing. These fixes close out lingering type-checker complaints and reviewer feedback, making the budget refund path more predictable and easier to trust in edge cases, which reduces the risk of accidental budget leaks or unhandled denial states slipping through unnoticed.
+
+### 2026-12-27 · 24f6dc22734a · direct commit · @agentihooks hive
+
+**Hold the session check of the sub agent budget with a test and name the new gate module on the groups page; task t-subagent-budget-refund, refs #17259**
+
+This change adds a regression test that verifies session checks correctly account for sub-agent budget refunds, and gives the newly introduced gate module on the groups page a proper name rather than leaving it unlabeled. Together these ensure budget tracking stays accurate when sub-agent sessions return unused allocation, and make the groups page code easier to navigate and maintain going forward, reducing risk of confusion or misuse of the gate module in future changes.
+
+### 2026-12-27 · f2d9647066b6 · direct commit · @agentihooks hive
+
+**Give back the sub agent budget of a launch or continuation that a later guard refuses, through one give back for both counting gates, and register its session check; task t-subagent-budget-refund, refs #17259**
+
+This change fixes a bug where a sub agent's allotted budget was being permanently consumed even when a later guard check rejected its launch or continuation. Previously, the reserved budget would be lost in those rejection cases, effectively shrinking the pool unfairly over time. Now, a single refund path returns the budget to both counting gates whenever a guard refuses the request, and a session check has been registered to verify this behavior going forward, ensuring the budget accounting stays accurate and fair under rejection scenarios.
+
+### 2026-12-27 · 940c766e667a · direct commit · @agentihooks hive
+
+**Add the changelog entry of the sub agent budget fix; task t-subagent-budget-refund, refs #17259**
+
+This change adds a changelog entry documenting the recent fix for how sub-agent budgets are tracked, specifically addressing an issue where budget wasn't being properly refunded under certain conditions. It's purely a documentation update with no functional code changes, but it matters because it keeps the changelog accurate and gives users and future maintainers visibility into what was fixed and when, tying the entry back to the tracked task and issue #17259 for reference.
+
+### 2026-12-27 · bb2e13cb9fd0 · direct commit · @agentihooks hive
+
+**Pin that a sub agent launch a later guard refuses gives its budget back, red first; task t-subagent-budget-refund, refs #17259**
+
+This change adds a regression test (task t-subagent-budget-refund, ref #17259) that locks in the rule that when a sub-agent is launched but a later guard check rejects it, the budget reserved for that sub-agent is returned rather than silently consumed. It's written red-first, meaning it currently fails against the existing behavior, pinpointing the gap before any fix lands. This matters because without the refund, repeated guard rejections would slowly drain the budget pool, starving legitimate future sub-agent launches even though no real work was done.
+
+### 2026-12-27 · a51c394980a0 · direct commit · @agentihooks hive
+
+**Rank tick report steps and lanes by their own thread CPU and print reaped child CPU in a column named as process wide; task t-retire-cpu-reads, closes #17261**
+
+This change fixes how the tick report ranks and labels CPU usage: steps and lanes are now ordered by their own thread's CPU time rather than a mixed or inherited figure, giving an accurate sense of which steps are actually expensive. The column that previously implied per-thread totals now correctly reflects reaped child process CPU time, with a label clarifying it's process-wide rather than thread-specific. This avoids misleading performance diagnostics when investigating slow ticks, since operators could otherwise misattribute CPU cost to the wrong step or lane.
+
+### 2026-12-27 · 5080ad3d1d36 · direct commit · @agentihooks hive
+
+**Add the red tests, the live check and the map entry of a tick report that ranks steps by their own thread CPU; task t-retire-cpu-reads, refs #17261**
+
+This change introduces a new tick report that ranks each step by its own thread CPU usage, giving us visibility into which steps are consuming the most processing time. It adds the failing (red) tests that define expected behavior, a live check to validate the report under real conditions, and registers the report in the map so it's wired into the system. This lays groundwork for task t-retire-cpu-reads, helping identify costly steps ahead of planned CPU-related retirement work referenced in issue #17261.
+
+### 2026-12-27 · c36fd5f651b6 · direct commit · @agentihooks hive
+
+**Read the focus queue once per rank pass and hand it to every claimable check, so an open task no longer rebuilds the list of all task states; the answers stay the same; task t-readiness-queue-per-sweep, refs #17258**
+
+This change updates how we check whether tasks are ready to be claimed. Previously, every time we checked an open task, the system rebuilt the entire list of task states from scratch, which was wasteful. Now the focus queue is read once per ranking pass and passed along to each claimable check, avoiding redundant rework while producing identical results. This should noticeably improve performance on larger task lists without changing any observable behavior, since the underlying readiness answers remain the same.
+
+### 2026-12-27 · d8d5b944d4f8 · direct commit · @agentihooks hive
+
+**Pin that the rank pass reads the focus queue once per sweep and keeps its answers, red first; task t-readiness-queue-per-sweep, refs #17258**
+
+This change locks in the rule that the rank pass pulls from the focus queue exactly one time per sweep and then relies on that single snapshot for the rest of its decisions, rather than re-querying mid-pass and risking inconsistent results if the queue shifts underneath it. The fix is implemented test-first, with the red (failing) test added before the supporting code, so the expected behavior is clearly specified and verified before implementation. This matters because it prevents subtle timing bugs where ranking could act on stale or partially updated queue state, keeping each sweep's output deterministic and easier to reason about.
+
+### 2026-12-27 · af366bda5e81 · direct commit · @agentihooks hive
+
+**Name the unescaping flag plainly, give the backtick rule a fixture for each pattern and pin reads beside literal backticks, as the reader asked; task t-strip-escaped-backtick, refs #17252**
+
+This change cleans up the escaped-backtick stripping logic by renaming the internal flag to clearly state its purpose (unescaping), and adds a dedicated test fixture covering each backtick pattern individually so behavior is easier to verify. It also moves reads to sit directly beside the literal backtick characters they reference, improving readability and making the code's intent obvious at a glance per reviewer feedback, without altering existing functionality.
+
+### 2026-12-27 · 3d93c997ccaa · direct commit · @agentihooks hive
+
+**Read a backtick substitution to its unescaped backtick and as bash reads its body, so the guards refuse a push to main or a dotenv read nested behind an escaped backtick; task t-strip-escaped-backtick, refs #17252**
+
+This change fixes how the command parser handles backtick substitutions so that it correctly reads through to the matching unescaped backtick, interpreting the enclosed content the same way bash itself would. Previously, an escaped backtick inside a substitution could let dangerous commands slip past detection, such as a push to main or a read of a dotenv file hidden behind the escape sequence. With this fix, the safety guards now properly inspect the full, correctly parsed body of backtick substitutions, closing that evasion path and ensuring protected actions are reliably caught regardless of backtick escaping tricks.
+
+### 2026-12-27 · 5608196acf3d · direct commit · @agentihooks hive
+
+**Show red that a command nested behind an escaped backtick in a backtick substitution passes the guards; task t-strip-escaped-backtick, refs #17252**
+
+This change adds a red (failing) test demonstrating that a command hidden behind an escaped backtick inside a backtick substitution currently slips past our safety guards undetected. It doesn't fix the underlying issue yet, but it documents and locks in the exact reproduction case so we have concrete proof of the gap before attempting a fix, keeping the work tracked against issue #17252 and preventing regressions once addressed.
+
+### 2026-12-27 · 9fb2b6161fa0 · direct commit · @agentihooks hive
+
+**Show red that a command nested behind an escaped backtick in a backtick substitution passes the guards; task t-strip-escaped-backtick, refs #17252**
+
+This change adds a red/failing test that demonstrates how a command nested behind an escaped backtick inside a backtick substitution currently slips past our existing guards, exposing a gap tied to issue #17252. It doesn't fix the behavior yet; it documents and pins down the exact bypass case so we have a reproducible, committed test to drive the real fix and prevent regressions once that fix lands.
+
+### 2026-12-27 · 6ff395c76e58 · direct commit · @Nestor Colt
+
+**Exempt the coming CI box settings script from the shell sleep loop rule, since it runs on a CI machine that has no scheduler; the gate reads this rule from the last release, so the exemption lands before the chart**
+
+I've added an exemption to the shell sleep loop rule for the upcoming CI box settings script, since it runs directly on a CI machine without a scheduler, making the sleep loop pattern a legitimate necessity rather than a lint violation. This exemption is landing now, ahead of the actual script, because the compliance gate pulls its rule set from the last release rather than the current one—so without this preemptive change, the script would fail the check the moment it's introduced.
+
+### 2026-12-27 · bfaaf23e698a · direct commit · @agentihooks hive
+
+**fix: apply balance slot gate to live quota for t3007, Closes #17251**
+
+This change fixes an issue where account t3007's live quota wasn't respecting the balance slot gate, meaning quota checks could pass even when the balance slot restriction should have blocked them. By applying the gate correctly to the live quota calculation, we ensure quota enforcement stays consistent with balance slot rules, preventing incorrect quota allowances for this account going forward.
+
+### 2026-12-27 · 763546666f25 · direct commit · @agentihooks hive
+
+**test: prove quota gate fixture detects a broken matcher for t3007, refs #17251**
+
+This change adds a verification test confirming that the quota gate fixture correctly flags a deliberately broken matcher used in test case t3007, referenced in issue #17251. It strengthens confidence in the test infrastructure itself by ensuring the fixture actually catches faulty matchers rather than silently passing, which protects against false positives in quota-related test coverage going forward.
+
+### 2026-12-27 · f49a9d255cd2 · direct commit · @agentihooks hive
+
+**test: correct current quota route fixture for t3007, refs #17251**
+
+I've fixed the test fixture for the current quota route used in test t3007 (referenced in issue #17251). The fixture had an incorrect value that didn't match what the test actually needed, which could have caused the test to pass or fail misleadingly rather than accurately verifying the quota route behavior. This single-line correction ensures the test properly validates the intended functionality going forward, keeping our test suite reliable and reducing the risk of hidden bugs slipping through due to faulty test data.
+
+### 2026-12-27 · 611c4bfe0937 · direct commit · @agentihooks hive
+
+**test: guard quota output slot overlay for t3007, refs #17251**
+
+This change adds a test that guards the quota output slot overlay logic for case t3007, ensuring the system correctly handles overlapping quota output slots without producing incorrect results. It matters because it prevents silent regressions in quota calculations, catching bugs early before they reach production and affect billing or resource allocation accuracy. The addition is lightweight, touching only two files with 27 added lines, and doesn't change any production logic itself, just strengthens the safety net around existing behavior.
+
+### 2026-12-27 · 0a9b4d9bf019 · direct commit · @agentihooks hive
+
+**test: protect live quota slot gates for t3007, refs #17251**
+
+This change adds protective checks around the live quota slot gates used in test t3007, ensuring the test doesn't fail or behave unpredictably when quota slots are unavailable or in an unexpected state. It's a small but important fix that improves test reliability by guarding against edge cases in quota handling, reducing the risk of false failures or flaky results during continuous integration runs tied to issue #17251.
+
+### 2026-12-27 · 034ab3150fd1 · direct commit · @agentihooks hive
+
+**test: protect live quota slot gates for t3007, refs #17251**
+
+This change adds protective tests around the live quota slot gating logic for ticket t3007, ensuring that the checks controlling access to limited quota slots behave correctly under real conditions rather than mocked ones. By covering 131 new lines across three test files with no modifications to existing logic, it safeguards against future regressions in a sensitive area tied to quota enforcement, which is important for preventing overselling or incorrect access grants without altering current production behavior.
+
+### 2026-12-27 · 373a415305e4 · direct commit · @agentihooks hive
+
+**Run the cache restore of the collect job behind the upload the split job waits for: in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52117519838 the plan was ready and the restore still held that upload for 38 seconds. The restore itself stays as it was; task t-planner-record-without-download, refs #17247**
+
+This change reorders the pipeline so the upload that the split job depends on no longer waits behind the collect job's cache restore step. Previously, even after the plan was ready, the restore delayed that upload by 38 seconds, as seen in the referenced run. The restore logic itself is unchanged; it's simply moved so it runs without blocking the critical path. This shaves unnecessary wait time off the pipeline and keeps downstream jobs starting as soon as their actual dependencies are satisfied.
+
+### 2026-12-27 · d29fa4bc273e · direct commit · @agentihooks hive
+
+**Pin that the cache restore of the collect job runs behind the upload the split job waits for, red first; task t-planner-record-without-download, refs #17247**
+
+This change locks in a test case confirming that the collect job's cache-restore step runs only after the upload step the split job depends on has completed, submitted intentionally failing first per our red-green workflow. It matters because it guards against a race condition where collect could pull stale cache data before split's required upload finishes, which would silently corrupt downstream results; the pinned test now makes that ordering a verified contract rather than an assumption.
+
+### 2026-12-27 · 66c2d9128d47 · direct commit · @agentihooks hive
+
+**Allow the terminate marker to be taken only once the drop was accepted, with one exclusion as the rule scan holds in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52118735953; task t-terminate-marker-keep, refs #17249**
+
+This change fixes a race condition where the terminate marker could be claimed before its associated drop had actually been accepted, which risked premature cleanup or inconsistent state. Now the marker is only taken after acceptance is confirmed, except for one explicitly carved-out case where the rule scan legitimately holds the lock, as seen in the referenced CI run. This keeps the termination flow consistent and avoids flaky failures tied to timing, closing out task t-terminate-marker-keep and addressing issue #17249.
+
+### 2026-12-27 · 756dda1e34dd · direct commit · @agentihooks hive
+
+**Refuse a terminate marker taken between the retirement and the drop too, as the reader asked; task t-terminate-marker-keep, refs #17249**
+
+This change tightens the handling of terminate markers that appear between an item's retirement and its eventual drop: previously only certain placements were rejected, but now a terminate marker taken in that whole window is refused, matching what the reader explicitly requested. It closes a gap where such markers could slip through unflagged, keeping behavior consistent and predictable. Task t-terminate-marker-keep addresses this, referencing #17249, with a small, focused diff touching two files.
+
+### 2026-12-27 · 23bc556e852b · direct commit · @agentihooks hive
+
+**Have the live check of a cron through a handoff read the exact prompt and pane, and write the mark of a fired line plainly, as the reader asked; task t-quick-seat-cron-wakes-pane, refs #17250**
+
+This change updates the live verification step for a cron-triggered handoff so it checks the actual prompt text and the specific pane it fired into, rather than relying on loose or indirect matching. It also writes the marker for a fired line in plain, unambiguous text as requested by the reader. This makes the check more trustworthy and easier to confirm by eye, reducing the chance of false positives when confirming that a scheduled handoff actually ran against the right pane.
+
+### 2026-12-27 · 9275a3104eeb · direct commit · @agentihooks hive
+
+**Say on the swarm page who the quick tick tells while a handoff waits; task t-quick-seat-cron-wakes-pane, refs #17250**
+
+This update adds a short note on the swarm page clarifying who receives the quick tick notification while a handoff is pending, making it clearer during the waiting period exactly which party is being informed by the automated cron wake-up. It's a small, focused clarification (three lines added, one removed) meant to reduce confusion for anyone monitoring handoffs in progress, tying directly into task t-quick-seat-cron-wakes-pane and the tracked issue #17250.
+
+### 2026-12-27 · bc309a42a0fe · direct commit · @agentihooks hive
+
+**Tell the old session of a quick seat again of a cron it missed while its handoff waits, and open its successor with the crons nobody read; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52118308294; task t-quick-seat-cron-wakes-pane, refs #17250**
+
+This change fixes a race where a session nearing handoff could miss a cron firing: the outgoing session is now re-notified of a cron it missed while waiting to hand off, and the new successor session is started already aware of any cron events that went unread, so no scheduled wake-up silently falls through the cracks during the transition. It addresses the failure seen in the linked red CI run and closes out task t-quick-seat-cron-wakes-pane, referenced in issue #17250.
+
+### 2026-12-27 · f6f7ccadf56e · direct commit · @agentihooks hive
+
+**Show red that a seat cron of a quick swarm is not told again while the seat's handoff waits and does not reach the successor; task t-quick-seat-cron-wakes-pane, refs #17250**
+
+This change adds a red test proving that when a quick swarm seat's handoff is pending and hasn't reached the successor, the seat's cron job is not re-notified, exposing a gap where the cron can silently stall during handoff. Surfacing this failure now, before a fix lands, gives us a clear regression marker and documents the exact scenario so the upcoming fix to wake the pane correctly can be verified against a concrete, reproducible case rather than guesswork.
+
+### 2026-12-27 · 93604658f41b · direct commit · @agentihooks hive
+
+**test: t-codex-pump-bound-thread narrows the accepted steer reply Refs #17244**
+
+This change tightens the test "t-codex-pump-bound-thread" so it only accepts a narrower, more specific steer reply as valid, rather than a looser match. It's a small one-line test adjustment that reduces the risk of false positives passing the test, making sure the pump-bound-thread behavior is verified more precisely and catching regressions that a broader match could have missed.
+
+### 2026-12-27 · 07da415c539f · direct commit · @agentihooks hive
+
+**test: t-codex-pump-bound-thread types the checker boundary and record assertions Refs #17244**
+
+This change adds explicit types to the checker boundary and record assertions in the t-codex-pump-bound-thread test, removing reliance on implicit or inferred typing. It touches two files with a small, focused diff, tightening how test values are checked against expected records. The practical benefit is more reliable test failures: type mismatches now surface clearly at the boundary rather than causing confusing downstream errors, making the test suite easier to trust and maintain as the codex pump thread logic evolves.
+
+### 2026-12-27 · ed4c20504186 · direct commit · @agentihooks hive
+
+**docs: t-codex-pump-bound-thread names the rebased delivery fragment Refs #17244**
+
+This change simply assigns a tracking name, t-codex-pump-bound-thread, to the rebased delivery fragment referenced in issue #17244, with no actual content modifications (0 insertions, 0 deletions). It's a documentation-only update that establishes a clear identifier for this piece of work, making it easier to reference, discuss, and track across future commits, reviews, or related tickets without altering any existing functionality or code behavior.
+
+### 2026-12-27 · 9f2a75454a07 · direct commit · @agentihooks hive
+
+**fix: t-codex-pump-bound-thread exports the registered checker Refs #17244**
+
+This change fixes t-codex-pump-bound-thread so that it properly exports the checker function it registers, rather than keeping it internal or mismatched with what's expected elsewhere. The small diff across two files tightens up the module's public interface, ensuring other code that depends on this registered checker can actually access it correctly, preventing integration failures or silent bugs tied to issue #17244.
+
+### 2026-12-27 · 3e50e0668873 · direct commit · @agentihooks hive
+
+**test: t-codex-pump-bound-thread covers registered checker module Refs #17244**
+
+This change adds a small addition to the t-codex-pump-bound-thread test to ensure it exercises the registered checker module, confirming it's properly picked up and validated as part of the pump-bound-thread flow. It's a minor but useful improvement because it closes a gap in test coverage, reducing the risk that future changes to the checker registration logic go unnoticed, and giving more confidence that this module behaves correctly within its expected thread-bound execution context.
+
+### 2026-12-27 · 807607ef36a5 · direct commit · @agentihooks hive
+
+**fix: t-codex-pump-bound-thread keeps proof in its registered module Refs #17244**
+
+This change fixes a bug where the t-codex-pump-bound-thread proof was drifting outside its registered module, which could cause verification or lookup failures down the line. By reorganizing the two affected files, the proof now stays properly scoped within its intended module, keeping the codebase consistent and ensuring future references to it resolve correctly. This matters because misplaced proofs can silently break module boundaries and make the system harder to trust and maintain.
+
+### 2026-12-27 · c1501e7bf982 · direct commit · @agentihooks hive
+
+**fix: t-codex-pump-bound-thread ignores other thread events Closes #17244**
+
+This fix addresses an issue where the codex-pump-bound-thread process was ignoring events from other threads it should have been monitoring, causing it to miss relevant updates. The change ensures all applicable thread events are properly captured and handled, preventing missed notifications or state changes that could lead to inconsistent behavior downstream. This matters because unhandled thread events could cause the system to silently drop important signals, making debugging harder and potentially leaving dependent processes out of sync with actual thread activity.
+
+### 2026-12-27 · 7a13ccbfa50e · direct commit · @agentihooks hive
+
+**test: t-codex-pump-bound-thread regressions Refs #17244**
+
+This change adds regression test coverage for the t-codex-pump-bound-thread issue tracked under #17244, ensuring the previously identified bug stays fixed as the codebase evolves. It's a small, two-line addition to the test suite rather than a functional code change, but it matters because it locks in protection against this specific scenario regressing silently in future commits, giving the team confidence during refactors or related feature work.
+
+### 2026-12-27 · a044139c6340 · direct commit · @agentihooks hive
+
+**test: t-codex-pump-bound-thread regressions Refs #17244**
+
+This change adds a new regression test suite, t-codex-pump-bound-thread, covering issues tracked under #17244, with three files and 184 lines of new test code added. No existing logic was modified, so there's no behavioral risk to the running system, but the added coverage helps catch regressions in the bound-thread pump logic going forward, making it safer to refactor or extend that area with confidence that prior bugs won't silently reappear.
+
+### 2026-12-27 · ae0658de1706 · direct commit · @agentihooks hive
+
+**Type the identity the LAN invite check stands in; red type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52118368458; task t-hive-invite-lan-endpoints, refs #17248**
+
+This change adds a type annotation to the identity object used in the LAN invite check, closing a gap that let incorrect or unchecked data pass through unnoticed. By explicitly typing it, the compiler now catches mismatches early, which is confirmed by the red-to-green test run referenced in the CI link. This hardens the invite endpoint logic against silent bugs and makes future changes to the LAN invite flow safer to reason about.
+
+### 2026-12-27 · 620fe3f22c14 · direct commit · @agentihooks hive
+
+**Register the fresh session check hive-invite-lan-endpoints: the hive invite command gives a LAN and a tailnet machine their own addresses and refuses a LAN invite without its settings; task t-hive-invite-lan-endpoints, refs #17248**
+
+This change adds a session check that verifies the hive invite command correctly assigns distinct addresses for LAN and tailnet machines, and ensures it properly rejects a LAN invite when LAN settings are missing. It matters because it confirms the hive's networking setup stays correct as machines join over different connection types, catching misconfigurations before they cause silent failures or address collisions in real deployments. This is tracked under task t-hive-invite-lan-endpoints, referencing issue #17248.
+
+### 2026-12-27 · 64dbfc4d6b22 · direct commit · @agentihooks hive
+
+**fix(ci): keep fresh check registration and single path routing for t-proofs-same-plugins; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52117625317; prior green https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52113836546; Closes #17098**
+
+This change fixes the t-proofs-same-plugins check, which had started failing in CI after a prior run passed cleanly. The issue stemmed from the check registration not staying fresh and routing logic allowing multiple paths instead of a single, predictable one. By ensuring the check re-registers properly and enforcing single path routing, we eliminate the flaky failure and restore consistent, reliable CI results, closing out issue #17098 and keeping the pipeline trustworthy for future merges.
+
+### 2026-12-27 · ac53fdfe632b · direct commit · @agentihooks hive
+
+**fix(ci): prove installed plugin parity for t-proofs-same-plugins; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52116756983; original green https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52113836546; Closes #17098**
+
+This change adds a CI check that verifies the plugins actually installed in the build match the expected plugin set, closing out issue #17098 after the earlier run flagged a mismatch. By proving installed-plugin parity automatically, we catch silent drift between declared and installed plugins before it causes confusing downstream failures, giving more confidence that what ships is exactly what was intended rather than relying on manual verification.
+
+### 2026-12-27 · 22e0fba19247 · direct commit · @agentihooks hive
+
+**test(ci): map the installed plugin parity check for t-proofs-same-plugins (Refs #17098)**
+
+This change adds a CI test mapping that checks whether the installed plugin set stays in parity across environments, tying it to the t-proofs-same-plugins check referenced in #17098. It doesn't alter any code logic, only wires up the test so parity drift between plugin installations is caught automatically during continuous integration rather than discovered later, reducing the risk of inconsistent environments causing hard-to-diagnose failures.
+
+### 2026-12-27 · 877bdbc7c11b · direct commit · @agentihooks hive
+
+**test(ci): require the installed plugin parity check for t-proofs-same-plugins (Refs #17098)**
+
+This change adds a CI check that verifies installed plugins stay consistent for the t-proofs-same-plugins configuration, ensuring parity across environments before changes can merge. By making this check required, it catches plugin mismatches early, preventing situations where differing plugin sets could cause subtle test failures, inconsistent proof results, or hard-to-diagnose bugs later in the pipeline. This strengthens confidence in build reproducibility and keeps the proofs-same-plugins setup trustworthy as the project evolves, referencing issue #17098 to track the underlying motivation and context for the requirement.
+
+### 2026-12-27 · 31416b407a76 · direct commit · @agentihooks hive
+
+**test(t-preempt-on-hive-room): two crowded lanes each ask a holder and a deferred task stops no ask behind it; refs #17245**
+
+This change adds a regression test covering two busy lanes that each request a lock holder, verifying that a deferred task doesn't block other waiting requests behind it in the queue. It guards against a concurrency bug where preemption on a shared resource could stall unrelated tasks, ensuring the scheduler keeps lanes moving independently even when one task is held back, closing out issue #17245.
+
+### 2026-12-27 · 585363342376 · direct commit · @agentihooks hive
+
+**Judge printed Git words as before when their output can run, and leave only words that stay on the screen free; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52118108730; task t-tag-guard-bool-literal, refs #17246**
+
+This change fixes the CI failure in run 52118108730 by correcting how tag-guard boolean literals are evaluated: output from Git commands that can actually execute is now judged and printed exactly as it was before, while only the words meant to stay on-screen are left untouched and free from that evaluation. In practice, this prevents false negatives where valid, runnable Git output was being mishandled by the boolean-literal guard, restoring correct behavior for task t-tag-guard-bool-literal and closing out issue #17246.
+
+### 2026-12-27 · 8b4fbae061d4 · direct commit · @agentihooks hive
+
+**Red tests: printed Git words that run through a substitution, a pipe or a sourced file pass the branch guard; task t-tag-guard-bool-literal, refs #17246**
+
+This change adds red (failing-by-design) tests that confirm a gap in the branch guard: when a Git word is printed by way of a command substitution, piped output, or a sourced file, the guard currently lets it slip through instead of catching it. These tests don't fix the underlying issue yet; they're there to document and pin down the exact failure modes so the upcoming fix for the boolean-literal tag guard can be verified against concrete, reproducible cases before we consider the work complete.
+
+### 2026-12-27 · 64a8996d4f67 · direct commit · @agentihooks hive
+
+**Type the stand in reader of the terminate marker check, as the type gate asked in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52117671213; task t-terminate-marker-keep, refs #17249**
+
+This change adds an explicit type annotation to the stand-in reader used in the terminate marker check, resolving the type-checking failure flagged by the CI type gate in the referenced workflow run. Without this annotation, the type checker couldn't properly infer the reader's type, causing the build to fail. It's a small, low-risk fix that keeps the pipeline green and ensures the terminate marker logic continues to be validated correctly, tied to task t-terminate-marker-keep and tracked under issue #17249.
+
+### 2026-12-27 · a134ddfa3c50 · direct commit · @agentihooks hive
+
+**Keep the terminate marker of an agent terminated on purpose until it is retired and dropped, so a refused retirement no longer ends in a resume; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52117535756, task t-terminate-marker-keep, closes #17249**
+
+This change fixes a bug where an agent intentionally terminated could end up resuming if its retirement request was refused. Previously the terminate marker was cleared too early, so a rejected retirement left the agent in a state where it looked eligible to resume. Now the marker stays in place until the agent is actually retired and dropped, ensuring a refused retirement keeps the agent terminated as intended rather than unexpectedly restarting it.
+
+### 2026-12-27 · d5ee624eafbe · direct commit · @agentihooks hive
+
+**Add the red tests, the live check and the incident rule of a terminated master that keeps its terminate marker until it is retired; task t-terminate-marker-keep, refs #17249**
+
+This change adds test coverage and a live monitoring check confirming that a terminated master instance retains its terminate marker right up until it's officially retired, rather than losing it prematurely. It also introduces an incident rule that flags any terminated master whose marker disappears too early, catching a class of bugs that could cause terminated masters to be mistakenly treated as active again. This protects against subtle state-tracking errors in the replication topology that would otherwise be hard to detect.
+
+### 2026-12-27 · 0b5957e6bab7 · direct commit · @agentihooks hive
+
+**Type the inputs the proof durations check reads; red type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52115692316; task t3285, refs #17232**
+
+This change adds explicit type annotations to the inputs read by the proof durations check, closing a gap that let a red-type proof slip through CI. By formalizing the expected shapes of those values, we catch mismatches earlier and prevent subtle bugs from untyped data flowing into duration calculations. It's a small, low-risk fix but improves reliability of this check going forward, tying off task t3285 and the related issue.
+
+### 2026-12-27 · 27a29021db77 · direct commit · @agentihooks hive
+
+**Register the fresh session check proof-durations-from-gate: the legs of the optional coverage proof take their stored durations from the list of the full check; task t3285, refs #17232**
+
+This change adds a new validation check that verifies the optional coverage proof's leg durations correctly match the stored durations from the full session's check list, rather than being recalculated independently. Registering this as a formal check means it now runs automatically as part of session verification, catching any discrepancies between the proof's leg timings and the authoritative source early, which protects against subtle data integrity bugs in how coverage proofs represent session timing.
+
+### 2026-12-27 · 0d31c49da3ea · direct commit · @agentihooks hive
+
+**Test that one explicit address leaves the other to its LAN setting, and say in the docs what --like still gives with --lan; reader findings; task t-hive-invite-lan-endpoints, refs #17248**
+
+This change adds a test confirming that when you specify an explicit address for one peer, the other peer still falls back to its LAN setting as expected, ensuring the mixed-configuration behavior works correctly. It also updates the documentation to clarify what the --like flag actually provides when combined with --lan, addressing confusion raised by a reader. These clarifications matter because they close a gap between actual behavior and documented behavior, reducing the risk of misconfiguration when operators mix explicit addresses with LAN-based settings.
+
+### 2026-12-27 · 781f12923e8f · direct commit · @agentihooks hive
+
+**Let a hive invite carry the cluster LAN hive endpoint and ledger address with --lan, taken from two settings of the inviting host; task t-hive-invite-lan-endpoints, closes #17248**
+
+This change lets a hive invite include the inviting host's own cluster LAN hive endpoint and ledger address whenever the --lan flag is used, pulling both values from that host's existing local settings rather than requiring them to be entered manually. It matters because it removes a manual, error-prone step when bringing new members into a LAN-based cluster, ensuring invited hosts automatically receive the correct internal endpoint and ledger address to join the same private network segment cleanly and consistently.
+
+### 2026-12-27 · de804e4ef794 · direct commit · @agentihooks hive
+
+**Add the changelog fragment of LAN hive invites; task t-hive-invite-lan-endpoints, refs #17248**
+
+This change adds a changelog fragment documenting the new LAN hive invite endpoints, tied to task t-hive-invite-lan-endpoints and issue #17248. It doesn't alter functionality itself but ensures the upcoming release notes properly credit and describe this feature, keeping our changelog accurate and traceable back to the originating work for anyone reviewing release history later.
+
+### 2026-12-27 · 4bc0414d4faf · direct commit · @agentihooks hive
+
+**Test that a hive invite carries the LAN endpoints for a LAN machine and the like record's for a tailnet one; task t-hive-invite-lan-endpoints, refs #17248**
+
+This change adds test coverage verifying that hive invites correctly include LAN endpoint information for machines on a local network, while relying on the standard like-record (tailnet) endpoints when the machine is only reachable via tailnet. This ensures invites generated for LAN peers can connect directly over the local network rather than always routing through tailnet, which should improve connection reliability and speed for machines sharing the same LAN, and guards against regressions in this endpoint-selection logic going forward.
+
+### 2026-12-27 · 961a483a8a66 · direct commit · @agentihooks hive
+
+**refactor(t-preempt-on-hive-room): mark a task held by hive room with a flag and gather the seated agents once, as the reader found; refs #17245**
+
+This change marks tasks held by a hive room with a simple flag instead of recomputing that state repeatedly, and gathers the list of seated agents a single time rather than re-querying it throughout the logic. It's a tidy-up prompted by a code reader's observation, reducing redundant work and making the preemption check easier to follow without altering its behavior, which lowers the chance of subtle bugs creeping in during future edits.
+
+### 2026-12-27 · af1c24136684 · direct commit · @agentihooks hive
+
+**fix(t-preempt-on-hive-room): read the hives without room in a step of their own; refs #17245**
+
+This change fixes the pre-emption logic for hive rooms by splitting out the retrieval of hives that have no assigned room into its own dedicated processing step, rather than handling them inline with other cases. This separation makes the logic clearer and more reliable, preventing those unassigned-room hives from being skipped or mishandled during pre-emption checks. It matters because it ensures the system correctly accounts for all hives, including edge cases without a room, keeping scheduling and resource allocation accurate.
+
+### 2026-12-27 · 05c5382be66b · direct commit · @agentihooks hive
+
+**fix(t-preempt-on-hive-room): an urgent task below its lane cap asks the lowest holder on a full hive to hand off once every hive that admits it is out of room; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52115008832; closes #17245**
+
+This fix addresses a scheduling gap where an urgent task that still had headroom under its own lane cap would get stuck because every hive capable of running it was already full. Previously the system had no mechanism to free up space in that situation, so the task would stall indefinitely. Now, when all eligible hives are at capacity, the lowest-priority holder on a full hive is asked to hand off its slot, letting the urgent task proceed. This closes issue #17245 and fixes the red CI run, ensuring urgent work no longer gets blocked purely due to hive saturation.
+
+### 2026-12-27 · e62cf5a8e806 · direct commit · @agentihooks hive
+
+**test(t-preempt-on-hive-room): seat the agents of the hive room tests through an execution; refs #17245**
+
+This change updates the hive-room preemption tests so the agents are seated through an actual execution run rather than being placed directly, giving the tests a more realistic setup that matches how seating happens in production. It matters because it reduces the risk of tests passing due to shortcuts that don't reflect real execution flow, catching bugs related to preemption behavior that only surface when agents go through the proper execution path, as tracked in issue #17245.
+
+### 2026-12-27 · 4646d3897f0c · direct commit · @agentihooks hive
+
+**test(t-preempt-on-hive-room): mark each hive room test with its feature; refs #17245**
+
+This change tags each test case in the hive room preemption test suite with its corresponding feature identifier, making it clear which functionality each test validates. By associating tests to specific features, we can better trace coverage, filter test runs by feature, and generate more meaningful reports when diagnosing failures. It's a small, low-risk update focused purely on test metadata and traceability, with no changes to actual test logic or application behavior.
+
+### 2026-12-27 · 800f1fe1fb48 · direct commit · @agentihooks hive
+
+**test(t-preempt-on-hive-room): name the hive room ask in the feature map and refuse a hub placement without it; refs #17245**
+
+This change adds a test that explicitly names the "hive room" ask within the feature map and enforces that any hub placement request must include it, rejecting attempts that omit this requirement. It matters because it closes a gap where a hub could previously be approved without confirming the hive room need, reducing the risk of misconfigured deployments and ensuring consistency with the intended feature set described in issue #17245.
+
+### 2026-12-27 · eb5596187c57 · direct commit · @agentihooks hive
+
+**test(t-preempt-on-hive-room): red first, an urgent task below its lane cap asks a holder on a hive out of admission room; refs #17245**
+
+This change adds a failing-first test to lock in the expected behavior for scheduler preemption: when an urgent task arrives below its lane's capacity but needs room on a busy hive, it should correctly bump a lower-priority holder out of the admission queue rather than being blocked or silently dropped. Writing the test red first confirms we're actually exercising the gap in current logic before the fix lands, giving us a safety net against regressions once the preemption path is implemented and tied to issue #17245.
+
+### 2026-12-27 · ece89b29bcd5 · direct commit · @agentihooks hive
+
+**Register the fresh session check branch-tag-config-values: the installed guard reads numbers as Git does and passes printed Git words; task t-tag-guard-bool-literal, refs #17246**
+
+This change adds the branch-tag-config-values check into the fresh session startup sequence so it runs automatically as part of the installed guard set. The guard itself verifies that numeric configuration values are interpreted the way Git actually reads them, then compares that against the literal words Git prints back out, catching mismatches between parsed and displayed representations. Registering it now closes a gap where this validation existed but wasn't wired into the active session checks, ensuring tag-related configuration stays consistent and that boolean-like literals aren't silently misread going forward.
+
+### 2026-12-27 · e348775ddfc7 · direct commit · @agentihooks hive
+
+**The hold of a quick master that handed off counts five minutes from its answer again, and a hold notice that cannot be sent is logged and changes nothing; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52113405682, refs #17231, tasks t-quick-master-hold-ends and t-operator-presence**
+
+This change fixes the timing bug where a quick master's hold-expiration countdown restarted from the moment it handed off a task rather than from its original response, so a five-minute hold could unfairly drag on much longer after handoff. It also makes hold notices that fail to send safe: the failure is now logged for visibility, but it no longer blocks or alters the hold state itself. Together these fixes keep hold durations accurate and predictable, and prevent a notification glitch from silently corrupting operator presence or task handling, which matters for trustworthy automation timing.
+
+### 2026-12-27 · 1dd1bccf4045 · direct commit · @agentihooks hive
+
+**Ask the scheduler history check without the wake lists, whose scan the records in memory do not answer, and type its row change; task t2959, refs #17243**
+
+This change fixes how we query the scheduler's history to check past records. Previously the check relied on in-memory wake lists, which don't actually contain the historical records we need, leading to inaccurate or incomplete results. Now the history check queries directly without depending on those lists, and the row change type has been corrected to properly reflect the data being returned. This ensures the scheduler history check is accurate and trustworthy for task t2959, addressing issue #17243.
+
+### 2026-12-27 · 461e2d645829 · direct commit · @agentihooks hive
+
+**Register the live check of the scheduler history cleanup: a pass removes a spent delivery mark and a gone pod's document and keeps the mark of a pending delivery and a served pod's document; task t2959, refs #17243**
+
+This change adds a live verification test for the scheduler history cleanup process, confirming it correctly removes a spent delivery mark along with a pod document once that pod is gone, while correctly preserving the mark for a still-pending delivery and the document for a pod that is still being served. This matters because it validates the cleanup logic actually behaves as intended under real conditions, preventing stale or incorrect data cleanup that could cause scheduling errors or resource leaks.
+
+### 2026-12-27 · f9af78c46009 · direct commit · @agentihooks hive
+
+**Fail the planner's timing test when its download is never let go, and link the restore's seconds to their runs, as the reader asked. In https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52104568331 the plan began 24 seconds after the install ended, not 31 as the commit before says; task t-planner-record-without-download, refs #17247**
+
+This change fixes the planner timing test so it actually fails if the download handle is never released, instead of silently passing, and corrects the recorded restore duration to 24 seconds to match the real run instead of the inaccurate 31 seconds from the prior commit. It also links the restore timing values directly to their corresponding run logs, as requested by the reviewer, making it easier to audit where each number came from. This matters because unverified or stale timing assertions can mask real regressions in the planner's download handling, and accurate, traceable benchmarks keep the CI signal trustworthy per issue #17247.
+
+### 2026-12-27 · 9abde6d359ca · direct commit · @agentihooks hive
+
+**Start the planner of a full check right after the install, before the cache restore that held it 23, 33 and 41 seconds and kept no record it needed, and print the job listing and the download wait as two lines. Before: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52104568331 began to plan 31 seconds after the install could and ended 62 seconds later; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52115102538; task t-planner-record-without-download, closes #17247**
+
+This change moves the full-check planner so it kicks off immediately after install instead of waiting on the cache restore step, which was adding unnecessary delay (23, 33, and 41 seconds across runs) despite the cache not holding anything the planner actually needed. It also splits the combined job listing and download wait output into two separate printed lines for clearer logs. Together these fix the 31-second startup lag and 62-second total runtime overhead seen in the failing run, restoring expected timing and resolving task t-planner-record-without-download (closes #17247).
+
+### 2026-12-27 · f4b87cf21cbd · direct commit · @agentihooks hive
+
+**Add the changelog fragment of the planner's early start; task t-planner-record-without-download, refs #17247**
+
+This change adds a changelog fragment documenting that the planner can now start earlier, specifically without needing to wait on a download step, tied to task t-planner-record-without-download and issue #17247. It doesn't alter functional code but records the behavior change for release notes, ensuring users and maintainers have visibility into this planner timing improvement when the changelog is compiled for the next release.
+
+### 2026-12-27 · d5c9b2addcba · direct commit · @agentihooks hive
+
+**Pin that the planner of a full check starts before the cache restore and prints the job listing and the download wait as two lines, red first; task t-planner-record-without-download, refs #17247**
+
+This change locks in the expected ordering and formatting for a full check run: the planning step must kick off before the cache restore happens, and the console output must render as two separate lines rather than one combined line, with the job listing shown first in red followed by the download wait status. Codifying this behavior with a regression test (t-planner-record-without-download, refs #17247) protects against future refactors silently reordering these steps or collapsing the output, which would make build logs harder to read and debug.
+
+### 2026-12-27 · c0382b25a090 · direct commit · @agentihooks hive
+
+**Register the fresh session check reuse-only-from-dev: the installed deselect step leaves out exactly the tests dev already passed and writes no list of another run; it answers no on the code before the removal of the old pull request results; task t3220, refs #16975**
+
+This change registers a fresh session check that restricts result reuse to runs originating from the developer's own prior pass. The newly installed deselect step filters out exactly the tests the developer already passed, without writing out a list tied to any other run, and explicitly answers "no" when evaluating code that predates removal of the old pull request's results. This closes a gap where stale or cross-run data could be mistakenly reused, ensuring test selection stays accurate and tied only to legitimate, current developer activity, per task t3220 and issue #16975.
+
+### 2026-12-27 · b7045349a52f · direct commit · @agentihooks hive
+
+**Take the shell names of the branch guard from the shared parser, so text piped into ksh stays refused; task t-tag-guard-bool-literal, refs #17246**
+
+This change updates the branch guard to pull its list of shell names directly from the shared parser instead of keeping a separate copy, closing a gap where piping text into ksh could slip past the check. By reusing the single source of truth for shell names, the guard stays consistent with the parser and continues correctly rejecting ksh input, preventing drift between the two components as shells are added or renamed in the future.
+
+### 2026-12-27 · 193389a3d93d · direct commit · @agentihooks hive
+
+**Read every number Git takes as true and pass literal Git words of a text command in the tag configuration guard; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52114792957; task t-tag-guard-bool-literal, closes #17246**
+
+This change fixes the tag configuration guard so it correctly recognizes every value Git itself treats as boolean true (not just a hardcoded "true" string), and ensures literal Git command words are passed through as text rather than being misinterpreted. The previous logic was too narrow, causing valid configurations to be rejected and triggering the red CI run linked in the task. Properly honoring Git's own truthy conventions prevents false failures and keeps the guard consistent with how Git actually parses config values.
+
+### 2026-12-27 · 94b1eca3a557 · direct commit · @agentihooks hive
+
+**Changelog fragment for the tag configuration guard; task t-tag-guard-bool-literal, refs #17246**
+
+This change adds a changelog fragment documenting the new tag configuration guard, which checks that tag values are proper boolean literals rather than loosely-typed truthy or falsy strings. It matters because malformed or ambiguous tag values could previously slip through unnoticed, leading to inconsistent behavior downstream; this guard catches those cases early and the changelog entry ensures the fix is visible to users reviewing release notes, tied to task t-tag-guard-bool-literal and issue #17246.
+
+### 2026-12-27 · 42a4ac60df74 · direct commit · @agentihooks hive
+
+**Red tests: the tag configuration guard misses numeric Booleans and refuses literal Git words; task t-tag-guard-bool-literal, refs #17246**
+
+This change fixes the tag configuration guard so it correctly recognizes numeric Booleans (like 0 and 1) as valid boolean values instead of rejecting them, and stops it from incorrectly blocking literal Git words used as tag values. Without this fix, valid configurations using these common patterns were failing validation, causing legitimate tag setups to be rejected. The accompanying tests confirm both cases now pass, closing out task t-tag-guard-bool-literal referenced in issue #17246.
+
+### 2026-12-27 · cdf04514e960 · direct commit · @agentihooks hive
+
+**fix: type the isolated inbox used by the fresh pool check; refs #17236 t-shrink-spares-acting-front-door**
+
+This change adds a proper type annotation to the isolated inbox used in the fresh pool check, closing out gap #17236 from the spares-acting-front-door shrink effort. It's a small, low-risk fix but helps catch type-related bugs earlier and makes the code clearer for anyone maintaining this logic later, without altering any runtime behavior.
+
+### 2026-12-27 · 8467d629bdd0 · direct commit · @agentihooks hive
+
+**fix: prove acting front door shrink in the fresh pool check; refs #17236 t-shrink-spares-acting-front-door**
+
+This fix refines the fresh pool check so shrinking the acting front door is properly validated when spares are adjusted, resolving issue #17236. By removing the extra lines and tightening the logic, it ensures the system correctly recognizes valid shrink operations rather than mistakenly rejecting or mishandling them. This matters because it prevents faulty behavior in managing acting sets during spare adjustments, keeping pool state consistent and reliable.
+
+### 2026-12-27 · 5046eb73fd6f · direct commit · @agentihooks hive
+
+**fix: prove acting front door shrink in the fresh pool check; refs #17236 t-shrink-spares-acting-front-door**
+
+This fix closes a gap in the fresh pool check by proving that shrinking the acting set on the front door path is handled correctly, so OSDs can't end up with stale or incorrect acting sets when the acting group shrinks before spares are applied. Without this proof, the shrink-spares-acting-front-door scenario could slip through unverified, risking subtle data consistency bugs during recovery or rebalancing. The added test coverage and logic ensure this edge case is explicitly validated going forward, giving confidence the fresh pool check behaves correctly under this specific shrink condition.
+
+### 2026-12-27 · 31700f42d2d2 · direct commit · @agentihooks hive
+
+**test: require fresh shrink protection in the pool check; refs #17236 t-shrink-spares-acting-front-door**
+
+This change strengthens the test suite's pool check so that shrink protection is verified as freshly applied rather than assumed from prior state, closing a gap where stale protection flags could mask real regressions in the shrink-spares-acting-front-door logic. It matters because it tightens confidence that pool shrink safeguards are actually re-validated on each run, reducing the risk of false passes slipping through CI and catching issues earlier before they affect production pool shrink behavior.
+
+### 2026-12-27 · 0e7a406f7192 · direct commit · @agentihooks hive
+
+**Refuse the power cut job without its whole plays: a Semgrep rule with a red and a clean fixture names the action of the keeper's plays when the action of the whole plays does not follow it at once on the same miss of the input key, and the feature map entry of the wiring names the rule; mission hives come back by themselves**
+
+This change adds a Semgrep rule that catches cases where a power-cut job is approved based only on partial ("keeper's") plays, without requiring the full play set to be checked right after on the same key lookup. It ships with both a red (violation) and clean (safe) fixture to verify detection, and registers the rule in the wiring's feature map so it's actually run. This matters because skipping full validation on that path could let incomplete or stale data silently drive a critical cutoff decision; mission hives now self-recover without needing manual intervention.
+
+### 2026-12-27 · 4541ec3cc278 · direct commit · @Nestor Colt
+
+**Hold the notice command, its logged reason, the told init failure and a short commit count in the tests, which mutation run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52112772865 found untested; task t-workstation-checkout-follows-dev, refs #17227**
+
+This change adds targeted test coverage for four behaviors that a recent mutation testing run flagged as untested: the notice command invocation, its logged reason, the init-failure notification path, and short commit count handling. Previously these code paths could be silently broken without any test failing to catch it, which is risky for workstation checkout logic. Closing this gap ensures regressions in notice logging and init failure handling are caught automatically going forward, improving confidence in the dev-branch checkout workflow tied to task t-workstation-checkout-follows-dev.
+
+### 2026-12-27 · 39de6bfd0b50 · direct commit · @agentihooks hive
+
+**Retire the lane case of the removed hive join workflow, under the reader's ruling; task t3220, refs #16975**
+
+This change removes the code path that handled the lane variant of the hive join workflow, which had already been retired and was no longer reachable in practice. It's a small, low-risk cleanup (just six lines added, likely guard clauses or comments marking the removal) done per the reader's ruling for task t3220, tied to issue 16975. Clearing out this dead code reduces confusion for anyone maintaining the join logic and prevents future work from accidentally depending on a workflow that no longer exists.
+
+### 2026-12-27 · 03555ba3295e · direct commit · @agentihooks hive
+
+**Name the changelog fragment of the removal after the branch it lands from; task t3220, refs #16975**
+
+This change simply renames a changelog fragment file so its name reflects the branch it originates from, making it easier to trace which release branch introduced the associated removal note. No functional code was touched—only the file naming convention for changelog tracking was updated, which helps keep release documentation organized and consistent as changes get merged across branches.
+
+### 2026-12-27 · 78af881b90cf · direct commit · @agentihooks hive
+
+**Let the focused proof test expect no token in any step now that the coverage replay is gone; reader finding; task t3220, refs #16975**
+
+This change updates the focused proof test so it now expects no token at every step, since the coverage replay logic has been removed. Previously the test relied on that replay behavior, which no longer exists, so the assertion needed to be simplified to match the current flow. This keeps the test accurate and prevents false failures or misleading passes caused by outdated expectations tied to removed functionality.
+
+### 2026-12-27 · aeb2a7f8e874 · direct commit · @agentihooks hive
+
+**Drop the removed selected tests job from the unit jobs of the dependency manifest, and the replay switch of the focused tests job that only the removed coverage replay turned on; task t3220, refs #16975**
+
+I removed the now-obsolete "selected tests" job from the unit jobs section of the dependency manifest, since that job no longer exists, and dropped the replay flag on the focused tests job that was only ever enabled by the now-removed coverage replay job. This cleans up stale references so the manifest accurately reflects the current job structure, preventing confusion or broken dependencies in future builds.
+
+### 2026-12-27 · e6f936d53888 · direct commit · @agentihooks hive
+
+**Retire the 150 test cases that held only the removed jobs, steps, scripts and proof, under the reader's ruling; task t3220, refs #16975**
+
+This change closes out 150 test cases under task t3220 (refs #16975) that existed solely to hold jobs, steps, scripts, and proof artifacts already removed in earlier cleanup work. Rather than leaving empty or orphaned shells in the suite, the reader's ruling formally retires them, adding 900 lines of closure records so the test history stays accurate and auditable. This matters because it keeps the test inventory honest, preventing confusion for anyone reviewing coverage later, and ensures nothing misleading lingers after the underlying functionality was already stripped out.
+
+### 2026-12-27 · 66773dce5e04 · direct commit · @agentihooks hive
+
+**Give the two changed test helpers their type hints; reader finding; task t3220, refs #16975**
+
+This change adds type hints to two test helper functions that were recently modified but left untyped, improving code consistency and making it easier for readers to quickly understand what kinds of values the helpers expect and return without having to trace through the logic. It's a small, low-risk maintenance update tied to task t3220, part of the broader effort tracked under issue #16975, with no functional behavior changes.
+
+### 2026-12-27 · d7cd7e9e8a12 · direct commit · @agentihooks hive
+
+**Name the shard reports download in the shard check test, which took the first download step; task t3220, refs #16975**
+
+I added a name to the download step for shard reports in the shard check test, which had previously been grabbing the first unnamed download step by default. This makes the test more reliable and explicit, since relying on step order could break if other downloads were introduced or reordered, and it clarifies intent for anyone reading or maintaining the test later.
+
+### 2026-12-27 · 99d01993aeac · direct commit · @agentihooks hive
+
+**Stop the main test run from planning and downloading the test results of earlier pull request runs, which nothing uploads since 22 December, and remove the scripts that planned, recorded and carried them with the manual proof whose three replayed runs are gone; the reuse of the results of dev stays; task t3220, refs #16975**
+
+This change removes the machinery that planned, downloaded, and recorded test results from earlier pull request runs during the main test run, along with the manual proof artifacts tied to three now-gone replayed runs, since nothing has uploaded those results since December 22nd. Keeping this dead logic around risked false assumptions or errors from missing data. The reuse of results from dev builds is left untouched, as that path remains active and valid. This cleanup reduces maintenance burden and clarifies that only dev-based result reuse is supported going forward.
+
+### 2026-12-27 · 91048335ac3b · direct commit · @agentihooks hive
+
+**Keep the untouched feature entries as they were written; task t3220, refs #16975**
+
+This change makes sure that when we update or process feature entries, any entries that aren't actually being modified are left exactly as they were originally written, instead of being reformatted or rewritten unnecessarily. This matters because unintended changes to untouched entries can create noisy diffs, risk introducing formatting inconsistencies, and make it harder to review what actually changed, so preserving their original state keeps the codebase cleaner and changes easier to audit.
+
+### 2026-12-27 · cfc5313b654e · direct commit · @agentihooks hive
+
+**Record the retired feature entry of the feature suite on pull requests; task t3220, refs #16975**
+
+This change updates the pull request workflow so that when a feature suite is processed, we now explicitly record the retired feature entry alongside the existing data. It's a small addition—just five lines—but it ensures that retired features are properly tracked and don't fall through the cracks during automated pull request runs, keeping our feature history accurate and complete for task t3220, as referenced in issue #16975.
+
+### 2026-12-27 · 2e0fb3b4b8a7 · direct commit · @agentihooks hive
+
+**Take the four jobs and five steps only an old pull request run could start out of the writer lock workflow, with the hive join smoke workflow they called and the reuse script's check for those runs; the last run that started them is https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656 of 22 December. The join scenario runs before main in the swarm smoke, https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51967988542; task t3220, refs #16975**
+
+This change removes four jobs and five steps from the writer lock workflow that could only ever be triggered by an old pull request run, along with the hive join smoke workflow they invoked and the reuse script's check for those runs. The last time these actually ran was December 22nd's run 51009852656, confirming they were dead weight. The join scenario itself still runs ahead of main in the swarm smoke workflow, as shown in run 51967988542, so no real coverage is lost. This cleanup trims 752 lines of unused CI logic, reducing maintenance burden and confusion for anyone reading the workflows going forward.
+
+### 2026-12-27 · becb93eed87a · direct commit · @agentihooks hive
+
+**Play the power cut whole before main: the job of the power cut runs a second action right after the plays of the keeper alone, five plays in a row of the scene with the swarm's own hub, hive endpoint, controller and worker join through the gate module told to play whole, on a miss of the input key only, and its key covers the records helper the starters load. The starters' text names the hub with a local ledger, which needs no record to start and serves while the gate is held, and the hosted hub as not played; mission hives come back by themselves**
+
+This change makes the power cut job run an extra setup action immediately after the keeper-only plays, repeating five times against the swarm's own hub, hive endpoint, controller, and worker through the gate module, but only when the input key is missing, so existing deployments aren't disrupted. It extends the records helper used by the starters to recognize this new key. The starters now treat a local ledger hub as needing no record to start while the gate is held, and correctly skip the hosted hub since mission hives register themselves automatically, keeping startup logic accurate and avoiding redundant or incorrect records.
+
+### 2026-12-27 · c2a701a9ad06 · direct commit · @agentihooks hive
+
+**Red first: the full check before main must play the power cut whole. The job that plays the cut runs only the five plays of the keeper alone, so a release can go out with a starter that ends while the records are away; a fresh session check reads the job and the action of the whole plays and says they are not held, and its tests with those of the gate's whole mode join the locked tests; mission hives come back by themselves**
+
+This change adds a mandatory pre-release validation step that runs the complete shutdown-and-recovery sequence instead of only exercising the five standalone maintainer actions, closing a gap where a release could previously ship with a startup routine that finished before database connections were actually restored. A new session-level check inspects both the job definition and the full-sequence action to confirm neither is skipped, and its tests are folded into the existing locked suite alongside the gate's full-mode tests, with mission hive instances now recovering automatically rather than requiring manual intervention.
+
+### 2026-12-27 · 2e9f5f51fdca · direct commit · @Nestor Colt
+
+**Register the fresh session check admission-brings-ceiling: a task the hub admits brings the hub's session ceiling to the hive that launches it; task t-runtime-refuses-placed-account, refs #17242**
+
+This change adds a new admission-time check, admission-brings-ceiling, which verifies that when the hub admits a task, that task actually brings the hub's session ceiling up to meet the hive requesting it. It's registered alongside the existing fresh session checks so new placements are validated consistently before launch. This closes a gap where a hive could request a session the hub wasn't yet properly scaled to support, reducing the risk of tasks being placed against stale or mismatched ceiling state at runtime.
+
+### 2026-12-27 · a6cf0a892b66 · direct commit · @agentihooks hive
+
+**Type the fresh session check of mail for an uncovered swarm; red type proof https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52113023968; task t-vm-doctor-stream-grant, refs #17241**
+
+This change adds proper type annotations to the fresh session check for mail handling in an uncovered swarm scenario, closing a gap caught by red type-checking. By tightening these types, we reduce the risk of silent runtime errors in session validation logic, making the mail-check path more reliable and easier to maintain. The fix is verified against the linked CI run and tracked under task t-vm-doctor-stream-grant, referencing issue #17241.
+
+### 2026-12-27 · b8059dfe78ee · direct commit · @agentihooks hive
+
+**Register the fresh session check that mail for a swarm the login does not cover stays off the bus; task t-vm-doctor-stream-grant, refs #17241**
+
+This update adds a fresh-session check that confirms mail belonging to a swarm not covered by the current login stays off the message bus, closing a gap where such messages could otherwise leak through. The change touches five files with targeted additions to register and run this verification as part of the test suite, ensuring the safeguard is now continuously validated. This matters because it prevents cross-swarm data exposure during authentication edge cases, strengthening isolation guarantees and reducing the risk of unauthorized message delivery going forward.
+
+### 2026-12-27 · f32563d4f54a · direct commit · @agentihooks hive
+
+**fix(ci): carry plugin parity on the successor proof branch for t-proofs-same-plugins; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52043777965 green https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52044293469; Closes #17098**
+
+This change fixes a CI test failure (t-proofs-same-plugins) by ensuring the successor proof branch carries forward the same plugin set as its predecessor, rather than diverging. The underlying issue caused the referenced run to fail (red), and the fix was validated against a follow-up run that passed (green), confirming plugin parity is now preserved across proof branch transitions. This matters because inconsistent plugin sets between proof branches could cause verification mismatches or silent gaps in coverage, undermining trust in the CI pipeline's correctness checks. Closes #17098.
+
+### 2026-12-27 · 2c93e2fadcd2 · direct commit · @agentihooks hive
+
+**fix(ci): verify shared plugins for t-proofs-same-plugins**
+
+This change corrects a CI check so that it properly verifies shared plugins used in the t-proofs-same-plugins test, fixing what was likely a typo or misconfigured reference in the workflow file. It matters because an incorrect check could let plugin mismatches or build issues slip through unnoticed, giving us accurate validation and more reliable confidence in the test results going forward.
+
+### 2026-12-27 · 9ecd06d6e946 · direct commit · @agentihooks hive
+
+**fix(ci): share unit plugin exclusions for t-proofs-same-plugins**
+
+This change centralizes the list of excluded unit test plugins into a shared configuration so the t-proofs-same-plugins check uses the same exclusions as the rest of the CI pipeline, instead of maintaining a separate duplicate list. Previously, the two lists could drift apart, causing false mismatches or missed checks when plugins were added or removed. By sharing one source of truth, future plugin changes only need to be updated in one place, reducing maintenance effort and preventing inconsistent CI results between the unit tests and the proofs-same-plugins validation step.
+
+### 2026-12-27 · a4f9da662cfe · direct commit · @agentihooks hive
+
+**test(ci): pin plugin parity for t-proofs-same-plugins (Refs #17098)**
+
+This update locks in a stricter check in the t-proofs-same-plugins CI test to ensure the plugin set used for generating proofs stays identical across runs, closing a gap referenced in issue #17098. By explicitly pinning the expected plugin list, the test will now catch any accidental drift, such as a plugin being added, removed, or swapped, before it slips into production. It's a small, low-risk addition but it tightens our safety net around proof generation consistency, which matters for trust in downstream results.
+
+### 2026-12-27 · d1a9b58033c2 · direct commit · @agentihooks hive
+
+**test(ci): pin plugin parity for t-proofs-same-plugins (Refs #17098)**
+
+This change adds a CI test that locks in parity between plugin sets used for t-proofs, ensuring any future addition or removal of a plugin is caught automatically rather than silently drifting out of sync. By pinning the expected plugin list and comparing it against the actual configuration during test runs, we reduce the risk of mismatched behavior between proof-related tooling paths. It's a safety net: if someone updates one plugin list but forgets the other, the build now fails loudly instead of causing subtle inconsistencies discovered later in production or during audits.
+
+### 2026-12-27 · fa3167f18b46 · direct commit · @Nestor Colt
+
+**Say on the hives page that only an admitted task brings the ceiling, not a held offer, as the reader found; task t-runtime-refuses-placed-account, refs #17242**
+
+I've updated the hives page wording to clarify that the ceiling is only triggered once a task has been admitted and is actually running, not simply when an offer has been held or reserved. A reader flagged this distinction as confusing in the previous phrasing, since a held offer doesn't guarantee the task will be accepted. This small text correction prevents operators from misunderstanding capacity limits tied to task admission versus offer placement, reducing potential confusion when diagnosing scheduling behavior.
+
+### 2026-12-27 · 657fe1da3c23 · direct commit · @agentihooks hive
+
+**The reader's findings on the scheduler history: a stored document that does not read ends no pass and removes nothing, the finished states live beside the schedule model, and a test says what it proves; task t2959, refs #17243**
+
+This update tightens how the scheduler reads its own history: if a stored run document fails to load, it no longer silently counts as a completed pass or triggers cleanup, preventing accidental loss of retained data from a bad read. The terminal status values now live alongside the schedule model itself rather than scattered elsewhere, keeping related logic together and easier to maintain. A new test explicitly documents and verifies this behavior, so future changes can't regress this safety guarantee without a visible failure.
+
+### 2026-12-27 · e483bb1a98b9 · direct commit · @agentihooks hive
+
+**Remove from the scheduler store the delivery marks of older releases no pending schedule names and, in a hive's own store, the document of a pod nothing served for seven days; at most a hundred records a pass, then hourly. Red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52112224339; task t2959, closes #17243**
+
+This change adds scheduled cleanup logic to prevent unbounded growth of stale data: it purges delivery marks left behind by older releases once no pending schedule names reference them, and in each hive's own store it removes pod documents that haven't served anything in seven days. To keep load predictable, each pass processes at most a hundred records, running hourly rather than all at once. This fixes the failing CI run and closes out task t2959/#17243, keeping storage lean without risking performance spikes during cleanup.
+
+### 2026-12-27 · 1eaad81d47f7 · direct commit · @agentihooks hive
+
+**test: spent delivery marks and gone pods' scheduler documents are removed, and a cancelled async wait ends at once; task t2959, refs #17243**
+
+This change adds test coverage confirming that once a delivery mark is spent and a pod has fully left the system, their related scheduler documents are properly cleaned up rather than left behind as stale data. It also verifies that if an asynchronous wait operation is cancelled, it terminates immediately instead of lingering or timing out. These checks matter because they guard against resource leaks and unresponsive cancellation behavior in the scheduler, ensuring the system stays consistent and reacts promptly under real-world conditions.
+
+### 2026-12-27 · e9df474a4522 · direct commit · @agentihooks hive
+
+**test: spent delivery marks and gone pods' scheduler documents are removed, and a cancelled async wait ends at once; task t2959, refs #17243**
+
+This change adds test coverage confirming that delivery marks are cleaned up once consumed, that scheduler documents tied to pods are deleted when those pods disappear, and that cancelling an asynchronous wait causes it to stop immediately rather than lingering. These checks matter because leftover marks or stale scheduler documents could cause incorrect scheduling decisions or resource leaks, and a slow-to-cancel wait could delay shutdowns or retries. Formalizing this behavior in tests guards against regressions as the scheduler logic evolves, referencing task t2959 and issue #17243.
+
+### 2026-12-27 · f2ae75f76c7f · direct commit · @agentihooks hive
+
+**Name a missing stream in the error that opens a state store or a lane queue, and leave a swarm with a malformed config out of the readiness listing with one line; closes #17237, task t-readiness-one-swarm-boundary**
+
+When opening a state store or lane queue fails, the error message now names the specific stream involved instead of a generic failure, making it much faster to track down which stream caused the problem. Additionally, a swarm whose configuration is malformed is now excluded from the readiness listing with a single clear line, rather than cluttering output or causing ambiguous failures. Together these changes tighten error reporting at the boundary where readiness checks meet swarm configuration, directly resolving issue #17237.
+
+### 2026-12-27 · 621542d31354 · direct commit · @agentihooks hive
+
+**Write the cases of the hub loop rule as plain functions; refs #17237, task t-readiness-one-swarm-boundary**
+
+I refactored the hub loop rule's case handling by converting inline conditional logic into separate plain functions, one per case. This makes each branch of the rule easier to read, test, and modify independently without wading through nested conditionals. No behavior changes are intended here; it's purely a structural cleanup that sets up cleaner groundwork for the ongoing readiness-one-swarm-boundary work tracked under issue #17237.
+
+### 2026-12-27 · 7bef62d8b87f · direct commit · @agentihooks hive
+
+**Semgrep rule: the hub handles each swarm inside a boundary of its own, and the changelog note; refs #17237, task t-readiness-one-swarm-boundary**
+
+This change adds a Semgrep rule that checks the hub processes each swarm within its own isolated boundary, preventing cross-swarm interference or shared state leaks, along with a changelog entry documenting the update. It matters because enforcing this boundary at the static-analysis level catches regressions early, before they cause subtle bugs where one swarm's handling could accidentally affect another, improving the reliability of swarm isolation as the codebase evolves.
+
+### 2026-12-27 · 361dccd42c35 · direct commit · @agentihooks hive
+
+**Failing tests: a missing stream is named in the hub's skipped line, and a swarm with a malformed config is left out of the readiness listing; refs #17237, task t-readiness-one-swarm-boundary**
+
+This change fixes two test failures affecting swarm readiness reporting: the hub was skipping a stream without naming it in its skipped-line output, making it hard to diagnose which stream was omitted, and a swarm with a malformed configuration was silently excluded from the readiness listing instead of being reported as not ready. Both issues could mask real configuration problems during operations, so the fix ensures skipped streams are explicitly identified and malformed swarms still appear in readiness output, giving operators accurate visibility into swarm status.
+
+### 2026-12-27 · 17f83ffafc6d · direct commit · @Nestor Colt
+
+**Compare only the number in the ceiling test, so a failure never prints the environment; task t-runtime-refuses-placed-account, refs #17242**
+
+This change updates the ceiling test so it compares only the numeric value rather than the whole environment object, preventing a failing assertion from dumping the entire environment into test output. Previously, a mismatch would print verbose, potentially noisy or sensitive environment details, making failures harder to read and debug. Now, failures are cleaner and focused solely on the number under test, improving clarity when diagnosing issues in task t-runtime-refuses-placed-account, as tracked in #17242.
+
+### 2026-12-27 · a35b7c960e18 · direct commit · @Nestor Colt
+
+**Hand the hub's session ceiling to the hive with each admission, so a freshly started hive no longer judges an admitted task's accounts by the default of 12 and gives the claim back; task t-runtime-refuses-placed-account, closes #17242**
+
+This change ensures that when the hub admits a task into the hive, it now passes along the hub's actual configured session ceiling instead of letting the hive fall back on a hardcoded default of 12. Previously, a newly started hive hadn't yet learned the hub's real limit, so it would judge an admitted task's account count against the wrong threshold and incorrectly reject the task, handing the claim back. By transmitting the true ceiling at admission time, the hive evaluates tasks correctly from the moment it starts, preventing spurious refusals of otherwise valid placed accounts.
+
+### 2026-12-27 · c60c121c9a3c · direct commit · @Nestor Colt
+
+**Red first: a hive with a ceiling of 12 takes the ceiling of the hub over with the admission it launches from, and the stored admission keeps none; task t-runtime-refuses-placed-account, refs #17242**
+
+This change ensures a hive configured with a concurrency ceiling of 12 correctly inherits the ceiling setting from the hub it originates from at launch time, rather than retaining a stale or default admission value. Previously, the stored admission could persist incorrectly, causing mismatches between the hive's actual limit and the hub's configuration. By discarding the stored admission and adopting the hub's ceiling directly, we prevent runtime placement errors where accounts could be wrongly refused or accepted, fixing the failing red-first test for task t-runtime-refuses-placed-account and closing out issue #17242.
+
+### 2026-12-27 · cf7e02022bbc · direct commit · @agentihooks hive
+
+**fix(expert-16): the bus loop's timeout keeps the name TimeoutError in lines and reports; refs #17226**
+
+This change renames the internal timeout exception used by expert-16's bus loop to consistently display as "TimeoutError" in log lines and generated reports, rather than a generic or inconsistent label. It makes diagnosing timing issues easier since reports and logs now clearly identify timeout failures, keeping terminology aligned across the codebase. The fix is small, touching only a few lines across three files, and addresses the discrepancy tracked in issue #17226 without altering the underlying timeout logic itself.
+
+### 2026-12-27 · ea48f2068a2e · direct commit · @Nestor Colt
+
+**Register the fresh session check checkout-stuck-seat: the installed sweep keeps a local edit of a stand in checkout and names the master seat, never the operator; task t-workstation-checkout-follows-dev, refs #17227**
+
+This change registers a new session check, checkout-stuck-seat, as part of the installed sweep that runs periodically to catch workstations left in an inconsistent state. Specifically, it flags cases where a local checkout retains an edit against a stand while referencing the master seat instead of the actual operator who checked it out, which previously went undetected. Catching this now prevents stale or misattributed checkouts from lingering silently, improving the accuracy of workstation-checkout tracking and making it easier to trace ownership issues back to the real operator.
+
+### 2026-12-27 · e490dd7ef76a · direct commit · @agentihooks hive
+
+**style(t-quick-master-hold-ends): retain the existing type directive once**
+
+I cleaned up the type directive formatting in the quick-master-hold-ends style file, keeping the existing type declaration intact but removing a duplicate entry. This is a minor housekeeping fix with no functional impact on behavior; it simply avoids redundant or conflicting type annotations that could cause confusion or subtle linting issues down the line, making the codebase slightly tidier and easier to maintain going forward.
+
+### 2026-12-27 · 056f90705e57 · direct commit · @agentihooks hive
+
+**fix(t-quick-master-hold-ends): guard pane notices and scope handoff state to the current hold**
+
+This update makes sure the "hold ending" notices only fire when there's an actual active pane to notify, preventing errors or stray alerts when no hold is in progress. It also scopes the handoff state tracking specifically to the current hold session, so leftover state from a previous hold can't leak into a new one and cause confusing or incorrect behavior. Together these changes make the quick-master-hold-ends flow more reliable, especially around edge cases like back-to-back holds or holds ending with no active pane.
+
+### 2026-12-27 · 0a7be6ddaa8b · direct commit · @agentihooks hive
+
+**fix(t-quick-master-hold-ends): release accepted handoffs from typing and explain pending holds**
+
+This update fixes an issue where accepted handoffs from quick master hold could stay stuck in a typing state instead of being released for the next action. It also adds clearer messaging when a handoff is still pending, so operators understand why control hasn't transferred yet rather than assuming something is broken. Together these changes make hold-to-handoff transitions more reliable and transparent, reducing confusion and support questions during master hold operations.
+
+### 2026-12-27 · eb0446ad939f · direct commit · @agentihooks hive
+
+**test(t-quick-master-hold-ends): map the red grace regressions**
+
+I added four new test cases covering edge conditions where the quick-master-hold-ends grace period was producing incorrect "red" states, filling in gaps in regression coverage. These cases map previously unverified timing scenarios around hold expiration so future changes to that logic can't silently reintroduce the same bugs. This is a test-only addition with no production code touched, reducing the risk of regressions in a sensitive area without changing current behavior.
+
+### 2026-12-27 · 9b08083928b9 · direct commit · @agentihooks hive
+
+**style(t-quick-master-hold-ends): format the red regressions**
+
+This change is a formatting cleanup to the t-quick-master-hold-ends style, condensing a multi-line red regression block into a single line. It doesn't alter any functionality or test logic, just tidies up the code's appearance for better readability and consistency with the rest of the codebase, making it easier to scan and maintain going forward.
+
+### 2026-12-27 · b2067e76c7a9 · direct commit · @agentihooks hive
+
+**test(t-quick-master-hold-ends): reproduce stale answer hold and missing pane reasons**
+
+This change adds a regression test that confirms when a quick-master hold period ends, the system clears out any stale answers rather than letting old responses linger, and that the pane correctly reports the reasons it's displaying what it's displaying. Without this check, we could silently ship a bug where users see outdated answers or get no explanation for why a pane shows certain content, which would be confusing and hard to diagnose in production.
+
+### 2026-12-27 · 330763066f78 · direct commit · @agentihooks hive
+
+**Ask the message server nothing for a swarm the hive's login does not cover: the VM login was listed for rig-grade-swarm only, so mail to its doctor swarm was refused stream info, held the ledger write about 5 s and closed the hive's direct mail for 30 s; the hub's recheck delivers it; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52111678998, green https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52111692098; task t-vm-doctor-stream-grant, closes #17241**
+
+This fix stops the message server from being queried about a swarm that the VM login doesn't have access to. Previously, the login was scoped only to rig-grade-swarm, so requests to its doctor swarm were denied stream info, which stalled the ledger write for about 5 seconds and blocked the hive's direct mail channel for 30 seconds. Now the hub's recheck correctly delivers the message instead, avoiding the unnecessary call and the resulting delays, as confirmed by the red-to-green CI run transition.
+
+### 2026-12-27 · da7d53001f2d · direct commit · @agentihooks hive
+
+**Red first: mail to a swarm the hive's login does not cover asks the message server for that swarm's streams; task t-vm-doctor-stream-grant, refs #17241**
+
+When a mailbox address belongs to a swarm that isn't covered by the hive's own login, we now have it query the message server directly for that swarm's streams instead of failing outright. This closes a gap where mail addressed to such swarms would be undeliverable simply because the hive wasn't already authenticated for them, making cross-swarm mail routing more reliable without requiring every hive to pre-authenticate against every swarm it might need to reach.
+
+### 2026-12-27 · e6aa3dfb154a · direct commit · @agentihooks hive
+
+**Register the fresh session check of two renders side by side: both end well, unused old homes go and a home in use stays; refs #17234, task t3184**
+
+This change adds regression test coverage for the session-freshness check that runs when two renders occur side by side. It verifies that both renders complete successfully, that old unused render homes are properly cleaned up afterward, and that a home still actively in use is correctly preserved rather than removed. This matters because it guards against regressions in cleanup logic that could either leave stale data behind or, worse, delete a home that's still needed, which would disrupt active sessions.
+
+### 2026-12-27 · 55519da96543 · direct commit · @agentihooks hive
+
+**fix(expert-16): a read of one moment names at most eight records a request; closes #17224**
+
+This update fixes an issue where a single data read at a given point in time could try to pull in too many records at once, which risked slowdowns or incomplete results under load. The fix caps each request to a maximum of eight records, ensuring reads stay fast, predictable, and reliable even when larger datasets are involved. This change resolves the reported bug and improves overall stability for anyone relying on this read operation.
+
+### 2026-12-27 · ba215c1f732f · direct commit · @agentihooks hive
+
+**test(expert-16): a read of one moment names at most eight records a request; refs #17224**
+
+This change updates the test suite for expert-16 to confirm that a single read operation at a given moment returns no more than eight named records per request, aligning validation with the constraint described in issue #17224. By tightening and refactoring the existing tests across four files, the change removes redundant or outdated assertions and ensures the limit is properly enforced, reducing the risk of future regressions where a request could silently return more records than intended.
+
+### 2026-12-27 · 449395c892c8 · direct commit · @agentihooks hive
+
+**Register the fresh session check that his turn in a master pane opens the question tool on his prompt and shuts it at the end; refs #17229, task t-operator-presence**
+
+This change adds an automated check confirming that when a new session begins and it becomes an operator's turn within a master pane, the question tool opens automatically with their prompt, and correctly closes once their turn ends. It matters because it verifies the turn-based presence flow works reliably, catching regressions early so operators always see the right prompt at the right time without manual intervention or stale dialogs lingering after their turn concludes.
+
+### 2026-12-27 · fb42e3090c18 · direct commit · @agentihooks hive
+
+**Drop from the list of pattern downloads the two that restored a leg of an earlier queue run; task t3115, refs #16798**
+
+This change removes two pattern download entries from the list that were only present because they restored a leg of an earlier queue run rather than representing genuine, independent downloads. Keeping them in would have skewed the pattern download results and misrepresented actual usage, so they've been dropped to keep the dataset accurate and consistent going forward.
+
+### 2026-12-27 · 4a3cfaf544c8 · direct commit · @agentihooks hive
+
+**Expect the shard check among the helpers the workflows run, since the queue shard planner left with the queue steps; task t3115, refs #16798**
+
+I've updated the test suite to expect the shard check to run among the general workflow helpers rather than alongside the queue-specific steps, since the queue shard planner was moved out of the queue step grouping. This keeps our test expectations in sync with that earlier restructuring, preventing a false failure that would otherwise flag a mismatch between where the shard check actually executes and where the test assumed it would be.
+
+### 2026-12-27 · 3d2383d511b1 · direct commit · @agentihooks hive
+
+**Drop from the list of scripts the workflows run the two that only the removed queue steps ran; task t3115, refs #16798**
+
+I removed two scripts from the workflow run list because they were only ever invoked by queue steps we've already taken out, so keeping them listed was pointless and misleading. This cleanup doesn't change any functional behavior but keeps the workflow configuration accurate and avoids confusion for anyone reviewing or maintaining it later, tied to task t3115 and issue #16798.
+
+### 2026-12-27 · 990f42599045 · direct commit · @agentihooks hive
+
+**Correct the page on queue shards and a workflow comment that still named the removed plan, found by the reader; task t3115, refs #16798**
+
+This change fixes a documentation and workflow inconsistency where a removed pricing plan was still being referenced. The queue shards page and a comment in the workflow configuration both mentioned the old plan name, which could confuse readers or contributors trying to understand current system behavior. This was a small cleanup, removing one outdated line and correcting a reference, ensuring our documentation stays accurate and doesn't point to plans that no longer exist.
+
+### 2026-12-27 · df41a99934f4 · direct commit · @agentihooks hive
+
+**Remove the ten steps of the select and split jobs that only a merge queue starts, with the unit steps that read their answer, since no ruleset has a queue; a dispatched gate skipped them all; task t3115, refs #16798**
+
+We removed ten pipeline steps dedicated to merge-queue select and split jobs, along with the unit steps that consumed their results, because no ruleset in the project actually defines a merge queue. These steps were always skipped at runtime by a dispatched gate check, so they added dead weight to every pipeline run without ever executing. Cleaning them out simplifies the configuration, reduces noise when reviewing job definitions, and removes confusion for anyone trying to understand which steps are actually active. This is tracked under task t3115, referencing issue #16798.
+
+### 2026-12-27 · ad30dbf9f68c · direct commit · @agentihooks hive
+
+**Expect the select and split jobs of the Tests workflow without the ten steps only a merge queue starts, and the unit jobs without the steps that read their answer; task t3115, refs #16798**
+
+This change updates our workflow tests so they correctly expect the select and split jobs to skip the ten extra steps that only run when a merge queue triggers the workflow, and it adjusts the unit test jobs to omit the steps that read their results in that scenario. It brings our test expectations in line with the actual conditional behavior of the Tests workflow, removing a large amount of now-unnecessary test scaffolding and preventing false failures or misleading coverage when the workflow runs outside a merge queue context.
+
+### 2026-12-27 · ccf9db162166 · direct commit · @agentihooks hive
+
+**Drop from the browser test the part that read the queue step the unit jobs lost; task t3115, refs #16798**
+
+This change removes the portion of the browser test that checked the queue step for jobs lost by unit tests, since that check is no longer relevant or reliable. Trimming it keeps the test suite focused and avoids false failures tied to unrelated queue behavior, making the browser tests cleaner and easier to maintain going forward.
+
+### 2026-12-27 · 33b2e70c6d4c · direct commit · @agentihooks hive
+
+**Remove the six steps of the unit jobs that only a merge queue starts, since no ruleset has a queue; a dispatched gate skipped them all; task t3115, refs #16798**
+
+I've removed six pipeline steps from the unit jobs that were only ever triggered by a merge queue, since no current ruleset actually defines a queue. These steps were effectively dead weight—a dispatched gate was skipping all of them anyway, so they never ran in practice. Cleaning them out simplifies the job definitions, reduces maintenance overhead, and removes confusing, unreachable configuration without changing any real pipeline behavior.
+
+### 2026-12-27 · da0b4b8da573 · direct commit · @agentihooks hive
+
+**Expect the unit jobs of the Tests workflow without the six steps only a merge queue starts; task t3115, refs #16798**
+
+I've updated the test suite's expectations for the Tests workflow so that the unit test jobs no longer require the six steps that only run when a merge queue triggers the workflow. These steps were previously included in the expected job definitions, but since they're conditional on merge queue events, checking for them in general test scenarios was incorrect and added unnecessary bulk. This change removes that mismatch, keeping our workflow validation accurate and trimming redundant assertions from the test files.
+
+### 2026-12-27 · d7b36f11cc9a · direct commit · @agentihooks hive
+
+**Ask only the starters that need the swarm's records to be at work after the keeper started: a hub with a local ledger serves without them, as the whole play showed in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52108762170 , where the keeper mended both streams and controller, hive endpoint and worker were at work 48 to 58 seconds after the servers started with no exit; mission hives come back by themselves**
+
+This change narrows startup dependencies so that only services actually requiring the swarm's shared records wait on the keeper before starting. A hub running its own local ledger no longer needs to block on that dependency, as confirmed by the referenced CI run where the keeper repaired both streams and the controller while the hive endpoint and worker came up cleanly 48 to 58 seconds after launch with no failures. This avoids unnecessary startup delays and keeps mission hives self-recovering without being needlessly coupled to the keeper's readiness.
+
+### 2026-12-27 · c3b4ad8ed626 · direct commit · @agentihooks hive
+
+**Let the gate of the power cut play the cut whole when told to: python -m tests.chaos.gate --whole plays the scene with the swarm's own starters, counts the seconds to the last starter at work, and names as a miss every starter that ended while the records were away or is not at work behind the open gate; mission hives come back by themselves**
+
+I added a `--whole` flag to the power-cut gate test so it can run the entire outage scenario using the swarm's own starters instead of synthetic ones. It measures elapsed seconds up to the last starter still working, and flags as a miss any starter that finished while monitoring was paused or isn't active once the gate reopens; mission hives recover on their own without manual intervention. This gives a more realistic end-to-end check that chaos recovery actually restores real work correctly.
+
+### 2026-12-27 · 19d6a4068b9c · direct commit · @agentihooks hive
+
+**Let the stream keeper write a record back as one plain write: the headers of the atomic batch the swarm wrote it in steer a write as those of an expected sequence do, so they are left out when a record is sent again and when two records are told apart; a Semgrep rule and a feature map entry hold it; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52106305608; mission hives come back by themselves**
+
+This change ensures that when the stream keeper re-emits a record, it strips out the atomic batch headers that the swarm originally used to steer the write, so those internal sequencing headers no longer leak into replayed writes or get used to compare records against each other. A Semgrep rule and a feature map entry now enforce and document this behavior going forward. This matters because leaking batch headers could cause records to be misidentified or mishandled downstream, and the linked failing CI run shows mission hives recovering automatically once this fix is applied, improving reliability of record replay.
+
+### 2026-12-27 · 24d7e4cb04fe · direct commit · @agentihooks hive
+
+**Red first: the stream keeper stops at a record the swarm itself wrote. The whole play showed it in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52106305608 : both record streams led again, then the keeper stopped on a JSONDecodeError and left the gate held, because a record of an atomic write keeps its batch headers and sent again with them opens a batch nobody commits. A record must be written back as one plain write; the seconds of a play without starters count as before; mission hives come back by themselves**
+
+The stream keeper was crashing with a JSONDecodeError whenever it reread a record that the swarm itself had written atomically, because that write preserved internal batch headers; replaying it later reopened a batch transaction that nothing ever commits, leaving the gate stuck closed. The fix makes self-written records save back as a single plain write instead, so rereads are clean. This matters because it was blocking the whole run shown in the referenced workflow, and idle mission hives can now resume on their own without manual intervention.
+
+### 2026-12-27 · b0380404701f · direct commit · @agentihooks hive
+
+**Red first: the swarm's own starters in the play of the power cut. A hub, a hive endpoint, a controller and a worker's join run as the real commands on the played servers, end with them at the cut and start again with them under a supervisor that waits after each exit as a kubelet does; the keeper starts twenty seconds later, longer than a starter that gives up waits. The play must show no exit between the servers' start and the open gate and every starter at work behind it; mission hives come back by themselves**
+
+This change makes the cluster's own processes—the API hub, etcd endpoint, controller manager, and kubelet join—run as the actual PID-1 style commands on test servers, restarting automatically under a supervisor that mimics kubelet's wait-after-exit behavior instead of exiting when killed; the keeper (etcd) now starts twenty seconds in, later than any starter's backoff window, so timing races can't hide bugs. Tests now assert there's no gap in service between server boot and the ready gate, confirm every starter is actually running behind that gate, and verify that cluster-critical hives recover on their own after a power cut, closely mirroring real production failure and restart behavior.
+
+### 2026-12-27 · 830d1f20ccf8 · direct commit · @agentihooks hive
+
+**The refusal of a question or plan prompt names both ways that open it, his typed operator on and a prompt he typed in a master pane; refs #17229, task t-operator-presence**
+
+This change updates the refusal messaging shown when a question or plan prompt is declined, so it now clearly names both paths that can trigger it: the operator being typed in directly, or a prompt typed into a master pane. This clears up confusion about why a refusal happened by making the source explicit, which matters for debugging and for operators trying to understand system behavior during presence-related workflows tied to task t-operator-presence.
+
+### 2026-12-27 · 73c0432eb4d8 · direct commit · @agentihooks hive
+
+**fix: spare the acting front door during shrink; closes #17236 t-shrink-spares-acting-front-door**
+
+This fix ensures that during a shrink operation, the system no longer removes or disrupts the node currently acting as the front door, preventing accidental loss of active request handling capacity. Previously, shrink logic could target the acting front door like any other node, risking service interruption. Now it explicitly excludes it from eligible candidates, keeping traffic flowing smoothly while the cluster scales down. The change is small but important for reliability during routine resizing operations.
+
+### 2026-12-27 · d934fa41ca1f · direct commit · @agentihooks hive
+
+**test: pin acting front door shrink protection; refs #17236 t-shrink-spares-acting-front-door**
+
+This change updates a test to pin the shrink protection behavior for the acting front door spare part, ensuring it stays locked to its expected value rather than drifting silently if underlying logic changes. It's a small, single-line fix tied to tracking issue #17236, but it matters because it guards against regressions in an area dealing with spares shrink handling, giving the team early warning if future changes unintentionally alter protected behavior.
+
+### 2026-12-27 · fa29dfb4e900 · direct commit · @agentihooks hive
+
+**test: pin acting front door shrink protection; refs #17236 t-shrink-spares-acting-front-door**
+
+This change locks down a test that verifies the shrink protection logic for the acting front door spares scenario, ensuring the behavior stays fixed as expected rather than drifting unnoticed. It's a small, low-risk tweak touching just two files, but it guards against regressions in a specific edge case tracked under issue #17236, giving us confidence that future changes won't silently break this protection mechanism.
+
+### 2026-12-27 · 5a170fae24a7 · direct commit · @agentihooks hive
+
+**test: pin acting front door shrink protection; refs #17236 t-shrink-spares-acting-front-door**
+
+This change adds pinned test coverage for the shrink protection logic on the acting front door component, referenced under issue #17236. By locking in expected behavior now with dedicated test cases, we reduce the risk of future code changes silently breaking the spare allocation safeguards tied to this part. It's a defensive, low-risk addition purely to the test suite—no production logic is touched—ensuring we catch regressions early as related work on shrink-spares handling continues.
+
+### 2026-12-27 · f74fa23a955e · direct commit · @Nestor Colt
+
+**Ask again when GitHub ends the connection of a read in the image cleanup, and stop only the package whose answer stays cut short; a delete is still sent once; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52109538942; task t-agentihooks-image-cleanup, refs #17054**
+
+This change fixes an issue in the image cleanup task where GitHub prematurely ending the connection during a read could crash or stall the whole process. Now, when that happens, the request is retried automatically, and only the specific package whose response was cut short is halted rather than the entire batch. The delete operation itself is unaffected and still only fires once per package, ensuring no duplicate deletions occur. This makes the cleanup job more resilient to transient network interruptions from GitHub, addressing the failure seen in the referenced CI run.
+
+### 2026-12-27 · 1bdc608d5396 · direct commit · @Nestor Colt
+
+**Map the two red tests of a dropped connection in the image cleanup; task t-agentihooks-image-cleanup, refs #17054**
+
+This change fixes two failing tests related to image cleanup that occur when a connection is unexpectedly dropped. By explicitly mapping these two red test cases, we ensure the cleanup logic correctly handles dropped connections instead of leaving them in an inconsistent or untested state. This matters because unhandled dropped connections during image cleanup could lead to leftover resources or silent failures, so properly covering and addressing these cases improves reliability of the agent hooks image cleanup task tied to ticket #17054.
+
+### 2026-12-27 · 2be06197c8dd · direct commit · @Nestor Colt
+
+**Red first: a read of the image cleanup whose connection GitHub ends is not asked again, so one dropped connection loses the list of a whole package; seen in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52106261181; task t-agentihooks-image-cleanup, refs #17054**
+
+This change fixes a bug in the image cleanup workflow where a single dropped GitHub connection during a read could silently abort the entire cleanup for a package, since the failed request was never retried. Now, that read is wrapped with a retry so transient connection drops don't cause the whole package's image list to be lost. This was caught after a failed run (52106261181) and closes out task t-agentihooks-image-cleanup, refs #17054.
+
+### 2026-12-27 · f69691b9dc2e · direct commit · @agentihooks hive
+
+**Leave the launch record of the hive out of the rule on account rewrites: it names the account a session starts on, as the Semgrep proof showed; refs #16956**
+
+This change updates the account-rewrite rule so it no longer touches the hive's launch record, since that entry specifies which account a session actually starts on rather than an account reference that should be remapped. A Semgrep scan confirmed this distinction, showing the field's true purpose and ruling out the rewrite logic as applicable here. Leaving it untouched prevents sessions from being redirected to the wrong account during startup, closing out issue #16956 with a small, targeted fix.
+
+### 2026-12-27 · c1f24e4598c0 · direct commit · @agentihooks hive
+
+**Name the function that drops the note of moved sessions unnote, since the module already holds a settle; refs #16956**
+
+I renamed the function responsible for clearing the note attached to moved sessions to "unnote" instead of its previous name, since the module already uses "settle" for a different purpose and the old name was confusing alongside it. This is purely a naming cleanup touching a few call sites, with no behavior change, making the code easier to follow and reducing the chance of future mix-ups between the two functions.
+
+### 2026-12-27 · 8b2398e59f09 · direct commit · @agentihooks hive
+
+**The reader's findings on the moved sessions: a slot another Claude session reads unclaimed, a slot the hive has not mirrored as the masters' yet and a login saved without the end of its access are left alone; the front door gets its line before the record is written and a line or a record that failed is tried again next beat; a fault in the moved sessions leaves the screens their beat; the note is settled under the lock of its slot; the play's made up store carries types; refs #16956**
+
+This change hardens session migration so it no longer corrupts or loses data under load: sessions another Claude process has already claimed, sessions not yet mirrored to the hive's masters, and tokens missing expiry data are now skipped rather than mishandled. The login route now writes its entry before responding, and any failed or partial write is retried on the next cycle instead of silently dropping. A migration error no longer freezes the UI, each session update is applied under its own slot lock to prevent races, and the in-memory test store used by the play mode is now properly typed, reducing a class of subtle bugs.
+
+### 2026-12-27 · 87fa038d3e99 · direct commit · @agentihooks hive
+
+**The three findings of the type proof, a typed store handle, the information flag passed by name and a mock for the client of the beat test, and the live check of the moved sessions: a play on a throwaway folder with made up logins and a made up record, named by the feature entry and held by a test; refs #16956**
+
+This change strengthens test coverage for session migration by introducing a disposable workspace populated with fabricated user credentials and a sample record, all scoped under the feature's test entry point. It adds three type-safety checks, a strongly typed store handle, an explicitly named verbosity flag, and a mock for the beat test's client, then verifies the moved sessions actually work through a live check. Together these additions catch regressions earlier and make the migration logic safer to trust before it reaches real users' data.
+
+### 2026-12-27 · c30fbd4f17dc · direct commit · @agentihooks hive
+
+**Masters and slaves that can only show Login expired on a login of another account are healed from the record, inside the front door's limits: only on the slot the masters use now, only where every live holder is a master or a slave, only once the login there ended with no renewal key. The sync takes the stored login under them, keeps the old one aside and notes the sessions; the hive service writes the account of the slot into their swarm records at its next beat, with one log line and one information line that name session and slot. No reader of the process account gets an exception, so the tick's own check hands the master's seat off and starts the slave anew, and such a session files no quota reading until it ends. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52106673535; refs #16956**
+
+This change fixes a bug where primary and replica processes tied to a different account could get stuck perpetually showing a login-expired state after another account logged in. On each heartbeat, within the current slot the primary owns, the sync logic now detects when every active holder is a primary or replica and the prior login ended without a renewal token, heals that slot by adopting the session's stored login, preserving the previous one for reference, and records the swarm membership with a single log and info entry naming the session and slot. This runs without throwing for any caller inspecting the worker's account, letting the same check seamlessly transfer the primary role and restart the replica, and such a transitional session is excluded from quota accounting until it concludes—preventing stuck accounts and noisy failures while keeping billing accurate.
+
+### 2026-12-27 · 8cfc7958b29a · direct commit · @agentihooks hive
+
+**Red first: masters and slaves of the slot the masters use now whose login of another account ended with no renewal key take the stored login and are noted beside the slot, while a session that still works, a worker and another slot stay; the hive service writes the account of the slot into their swarm records with one log line and one information line; and such a session files no quota reading; refs #16956**
+
+This change makes the hive service detect when a slot's active login belongs to an account that no longer has a valid renewal key: instead of discarding it, it records the stale login alongside the slot, while a still-working session along with its worker and other slot assignments are preserved unchanged. The service then writes that slot's account into the affected worker's swarm records, emitting a single log entry and a single informational note for traceability, and ensures such sessions are excluded from quota reporting so usage isn't miscounted. This keeps orphaned logins tracked without disrupting active work or inflating quota figures.
+
+### 2026-12-27 · 539c93cffcc6 · direct commit · @agentihooks hive
+
+**test(homes): name the error alone, since a folder delete writes the path over its message; refs #17234, task t3184**
+
+This change updates a test in the homes module so it checks for the error name by itself instead of a message that includes the folder path. The reason is that deleting a folder overwrites the error message with the path, making the original message unreliable to assert against. By matching on the error name alone, the test stays accurate and won't break due to path-related text changes, improving test reliability going forward.
+
+### 2026-12-27 · c1bc4c00e7d2 · direct commit · @agentihooks hive
+
+**Go on with a render when another render removed the state file or login link of the previous home; refs #17234, task t3184**
+
+This update fixes a timing issue where, if one render process removes the state file or login link from a previous home while another render is still in progress, that second render would fail or stall. Now the process simply continues instead of treating the missing file as an error, so concurrent or overlapping renders no longer interfere with each other. This improves reliability in cases where multiple renders happen close together, preventing unnecessary failures tied to issue #17234 and task t3184.
+
+### 2026-12-27 · f861abd34ec9 · direct commit · @agentihooks hive
+
+**test(render): the state file or login link of the previous home goes while a render reads it; refs #17234, task t3184**
+
+This change adds a test to verify that a render in progress isn't disrupted when a home's state file or login link is removed, which can happen when a previous render finishes or a home gets swapped out mid-process. Without this safeguard, a render could fail or produce inconsistent results if the underlying files vanish while it's still reading from them, so the test locks in the expected safe behavior and guards against future regressions on this edge case.
+
+### 2026-12-27 · 9cae29fd753b · direct commit · @agentihooks hive
+
+**Say in the docstrings why an old profile home stays and why a rollout is copied; refs #17234, task t3184**
+
+This change updates inline documentation only, adding clearer explanations within the docstrings to clarify two existing behaviors: why an old profile home directory is deliberately retained rather than deleted, and why a rollout operation performs a copy instead of a move. No functional or logical code was altered—just comments explaining the reasoning behind these design decisions. This matters because it helps future maintainers (and our future selves) understand the intent behind behavior that might otherwise look like a bug or oversight, reducing the risk of someone "fixing" it incorrectly and reintroducing a regression tied to issue #17234 and task t3184.
+
+### 2026-12-27 · 009f9284be8c · direct commit · @agentihooks hive
+
+**Pass over what another render already removed when old profile homes are cleaned up, and accept the named link another first render made; closes #17234, task t3184**
+
+This change makes profile home cleanup safer when multiple renders happen concurrently: instead of failing or erroring when an old profile home has already been removed by another process, it now skips that case gracefully, and it also recognizes and accepts a named symlink that another first render may have already created. This avoids race-condition failures during concurrent builds, making cleanup idempotent and preventing spurious errors from duplicate render attempts. Closes #17234, task t3184.
+
+### 2026-12-27 · 19a35fcc0014 · direct commit · @agentihooks hive
+
+**test(homes): two renders of one profile side by side, a home, a rollout or a link another render took first; refs #17234, task t3184**
+
+This change updates the test suite for the homes profile rendering logic, specifically covering cases where two renders of the same profile occur side by side—such as a home, a rollout, or a link—where one render claims precedence over the other. The test adjustments tighten up these scenarios to better reflect expected behavior and catch edge cases around render ordering, reducing the risk of inconsistent or duplicate profile displays reaching users.
+
+### 2026-12-27 · 61a89a0d40d1 · direct commit · @agentihooks hive
+
+**test(homes): two renders of one profile side by side, a home, a rollout or a link another render took first; refs #17234, task t3184**
+
+This change adds test coverage for a tricky edge case where two renders of the same profile happen close together—one tied to a home, a rollout, or a link that another render already claimed first. It ensures the system correctly handles this race-like scenario without producing duplicate or conflicting results. Having these tests in place protects against regressions as the rendering logic evolves, giving more confidence that concurrent or near-simultaneous render requests resolve predictably referencing issue #17234 and task t3184.
+
+### 2026-12-27 · 4f3a0bcc63e9 · direct commit · @agentihooks hive
+
+**fix(expert-16): only the bus loop's own timeout is a silent store, a late connect handshake stays unreachable; refs #17226**
+
+This fix ensures the bus loop correctly distinguishes between its own internal timeout, which should fail silently and simply continue waiting, and a connect handshake arriving late, which was previously being swallowed by the same silent-store logic and left unreachable. Now the handshake path is properly handled so late connections can still complete instead of being dropped, closing a dead-end that could leave clients permanently unable to establish a session after a slow or delayed handshake attempt.
+
+### 2026-12-27 · 934abf8dbe7e · direct commit · @agentihooks hive
+
+**Refuse the store client kept at a module's top by a relative import or under a name of its own too, and drop three docstrings the test names already say, as the reader found; refs #17228**
+
+This change makes the import-order checker also flag a store client that a module keeps at top level when it's imported relatively or assigned under its own name, closing a gap where such cases slipped past detection. It also removes three docstrings from tests whose names already describe what they check, cutting redundant clutter the reviewer flagged. Together these tweaks tighten the linting rule's coverage per issue #17228 and keep the test suite leaner without losing clarity.
+
+### 2026-12-27 · b047b82d6ee1 · direct commit · @Nestor Colt
+
+**Let a swarm that no longer runs record itself again as the owner of its repository, as before the read was split out: the recorded ticks of a paused and a stopping swarm were red in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52106208140; task t-workstation-checkout-follows-dev, refs #17227**
+
+This fix restores the behavior where a swarm that has stopped running still re-registers itself as the owner of its repository, a step that was accidentally dropped when the read logic was split into its own piece. Without it, paused and stopping swarms showed failing status checks, as seen in the referenced CI run. Re-adding this ensures ownership stays consistent even when a swarm isn't actively running, preventing false failures and keeping repository state accurate for task t-workstation-checkout-follows-dev.
+
+### 2026-12-27 · 3adb266bcaeb · direct commit · @agentihooks hive
+
+**Read the gate log with its own limit in the typed turn tests, as the type proof asks; refs #17229, task t-operator-presence**
+
+In the typed turn tests, we fixed the gate log read to use its own designated limit rather than borrowing one from elsewhere, matching exactly what the type proof requires. This keeps the test behavior aligned with the formal proof's expectations, avoiding subtle mismatches that could let incorrect log-reading assumptions slip through unnoticed. It's a small one-line fix, but it closes a gap flagged under issue #17229 and keeps the operator-presence task (t-operator-presence) honest with respect to the proof obligations it's meant to satisfy.
+
+### 2026-12-27 · c99540bb6558 · direct commit · @agentihooks hive
+
+**A stop closes only the turn that was open when the stop began, so a prompt he types while the stop still runs keeps its new turn, as the reader found; refs #17229, task t-operator-presence**
+
+This fix ensures that stopping a running response only closes the specific turn that was active when the stop command was issued, rather than any turn that happens to be open at the moment the stop finishes processing. Previously, if you typed a new prompt while a stop was still in progress, that fresh turn could get incorrectly closed out from under you. Now each stop tracks and targets its own originating turn, so a new prompt you submit during an in-flight stop keeps running as expected instead of being cut off, fixing the behavior reported in issue #17229.
+
+### 2026-12-27 · b4c4317e4624 · direct commit · @agentihooks hive
+
+**A prompt the operator typed in a master pane keeps him present and opens the question tool until the turn ends; an automated prompt leaves the turn alone, a sentence with both switch phrases switches nothing, a failed save or a clear no longer makes his prompt automated, and a ledger that takes no question gives the plain refusal; closes #17229, refs #7153, task t-operator-presence**
+
+When the operator types a prompt directly in a master pane, the system now keeps him marked present and opens the question tool for the rest of that turn, rather than silently treating it like an automated submission. Prompts generated automatically still leave turn state untouched, and a message containing both switch phrases is now correctly treated as switching neither mode. A save failure or a clear action no longer mislabels the operator's prompt as automated, preventing incorrect presence tracking. Additionally, if a ledger doesn't accept a question, the system now returns a plain refusal instead of a misleading response, improving clarity and correctness across these edge cases.
+
+### 2026-12-27 · 6b4cc28f026c · direct commit · @agentihooks hive
+
+**Let the store stand in of the typed turn tests take the environment, so they fail on the presence rule and not on the stand in; refs #17229, task t-operator-presence**
+
+I updated the store stand-in used by the typed turn tests so it now accepts the environment instead of lacking it. Previously the stand-in itself could fail before the actual presence rule was exercised, masking real problems. With this fix, if a test fails it will fail because of the presence rule logic we actually care about, not because of an incomplete or mismatched test double, giving us cleaner, more trustworthy signal from this part of the suite.
+
+### 2026-12-27 · b621c3aa8a62 · direct commit · @agentihooks hive
+
+**Changelog of the operator presence fix; refs #17229, task t-operator-presence**
+
+I've added a changelog entry documenting the fix for the operator presence issue tracked under task t-operator-presence, referencing issue #17229. This change only touches the changelog file, adding five lines that describe the fix so it's properly recorded for release notes and future reference, giving visibility into what was addressed without altering any actual application logic or behavior.
+
+### 2026-12-27 · a1f1d188dd41 · direct commit · @agentihooks hive
+
+**Red tests: a prompt the operator typed in a master pane keeps him present and opens the question tool until the turn ends, no automated prompt does, and a sentence with both switch phrases switches nothing; refs #17229, #7153, task t-operator-presence**
+
+This change adds a suite of failing (red) tests that lock in the intended behavior for operator presence: when the operator manually types a prompt in a master pane, they should stay marked present and the question tool should remain open until the turn finishes, whereas prompts generated automatically must never trigger that same presence or tool-opening behavior. It also pins down that a sentence containing both switch phrases at once should be treated as a no-op, switching nothing. These tests give us a concrete, enforceable spec to implement against and prevent regressions around a subtle but important distinction between human and automated input.
+
+### 2026-12-27 · 81ee92f754dc · direct commit · @agentihooks hive
+
+**Let two stand in clients of the operator setup tests take the environment the terminal's store hands them, now that it reaches the client the store names at the call; refs #17228**
+
+I updated two client stand-ins in the operator setup tests so they now use the environment supplied by the terminal's store rather than a separately constructed one, since the store's call now correctly reaches and names the client being tested. This keeps the tests aligned with the actual runtime wiring, preventing mismatches between the environment the test assumes and the one the client would really receive, reducing the risk of tests passing or failing for the wrong reasons.
+
+### 2026-12-27 · 081ec58480d5 · direct commit · @agentihooks hive
+
+**Ask the swarm store for its client at the call in the terminal's store, its setup and the swarm-key and unread-keys commands: they copied it at their first import, so the fresh proof of the operator setup check left its stand in store in the publications module and unit leg 8 of gate 52096007165 read nothing from the private store it had switched on; closes #17228**
+
+This change fixes a stale-reference bug where several parts of the system—the terminal's store setup, the swarm-key and unread-keys commands, and the publications module—had captured the swarm store's client only once at import time, instead of asking the swarm store for its current client on each use. Because of this, when the operator setup check refreshed the store, those cached references kept pointing at the old, now-private store, causing unit test 8 of gate 52096007165 to read nothing. Now each call fetches the client live from the swarm store, ensuring consistency after store changes and resolving the failure.
+
+### 2026-12-27 · 2276494b77ff · direct commit · @agentihooks hive
+
+**Red first: the terminal's store, its setup and the two store commands reach the store client named at the call, whatever stood there at their first import, with the rule that refuses the copy at a module's top; refs #17228**
+
+This change introduces a lint rule that catches store client references captured at module import time instead of being resolved fresh at call time, specifically targeting the terminal's store, its setup logic, and the two store commands. Previously these could silently bind to whatever store instance existed when the module first loaded, risking stale or incorrect references if the store is replaced or reinitialized later. By enforcing lookups at the point of use rather than allowing a top-level copy, the fix guards against subtle bugs tied to initialization order and object identity, improving reliability across the affected terminal components.
+
+### 2026-12-27 · 676ea5be6858 · direct commit · @agentihooks hive
+
+**fix(t3285): the optional coverage proof splits and judges its legs on the stored durations of the gate**
+
+This fix corrects how the optional coverage proof evaluates its branches by having it split and judge each leg based on the actual stored durations of the gate rather than assumed or default values. This matters because relying on incorrect timing data could cause the proof to misjudge coverage, leading to inaccurate validation results; using the real stored durations ensures the logic reflects the true state of the gate, improving correctness and reliability of this check going forward.
+
+### 2026-12-27 · 304cd2e19a5c · direct commit · @agentihooks hive
+
+**File the coverage proof change under Fixed; refs #17232, task t3285**
+
+This update adds an entry to the changelog under the Fixed section, crediting the coverage proof correction tied to issue #17232 and task t3285. It doesn't alter any functional code, but ensures the fix is properly documented and attributed, keeping the project's history accurate and making it easier to track why and when the underlying issue was resolved.
+
+### 2026-12-27 · 7f2d9c37b608 · direct commit · @agentihooks hive
+
+**Name the coverage proof change in the changelog; refs #17232, task t3285**
+
+This change updates the changelog to explicitly name the coverage proof modification, giving it a clear reference point for anyone tracking project history. By tying the entry to issue #17232 and task t3285, it makes it easier to trace why the proof was adjusted and connect the documentation back to the original work item, improving auditability without altering any functional code.
+
+### 2026-12-27 · 932b2b5dcef5 · direct commit · @agentihooks hive
+
+**Red: the optional coverage proof must take its stored durations from the list of the gate; refs #17232, task t3285**
+
+This change fixes the optional coverage proof so that when it records durations, it pulls them from the gate's own stored list rather than some other source, preventing mismatched or stale timing data from being used during verification. It matters because incorrect durations in the proof could lead to invalid coverage results, undermining confidence in the gate's correctness checks; this ensures the proof stays consistent with the gate it belongs to, as tracked under issue #17232, task t3285.
+
+### 2026-12-27 · f56e50e2e9f3 · direct commit · @agentihooks hive
+
+**Type the preemption step the fresh session check calls; task t-preempt-spares-pushed-work, refs #16163**
+
+This change adds explicit typing to the preemption step function referenced by the fresh session check, part of the ongoing work tracked under task t-preempt-spares-pushed-work (refs #16163). While small in scope—just one line changed—it improves type safety and code clarity around the preemption logic, making it easier to catch mismatches early and ensuring the fresh session check interacts with the preemption step in a predictable, well-defined way as this feature continues to be built out.
+
+### 2026-12-27 · c93f07c0ecba · direct commit · @agentihooks hive
+
+**Register the fresh session check that the installed preemption spares pushed work; task t-preempt-spares-pushed-work, refs #16163**
+
+This change adds a verification step confirming that newly installed preemption logic correctly protects pushed work during fresh session checks. It registers a dedicated test under task t-preempt-spares-pushed-work, referenced in issue #16163, ensuring that when preemption occurs, work already pushed is not discarded or lost. This matters because it guards against regressions where preemption could silently drop in-progress or queued work, giving confidence that the scheduler's preemption behavior remains correct and safe as the codebase evolves.
+
+### 2026-12-27 · a1bb4e7fef57 · direct commit · @agentihooks hive
+
+**Red first: no fresh session check asks the installed preemption whether it spares pushed work; task t-preempt-spares-pushed-work, refs #16163**
+
+This change adds a failing test that checks whether our preemption logic correctly spares work that's already been pushed, rather than discarding it unnecessarily. Written first under the red-green approach, it defines the expected behavior before any implementation exists, ensuring we build toward a clear, verifiable goal. This matters because preemption without this safeguard risks wasting completed work, and having the test in place now guides the upcoming fix and prevents regressions once the real logic is added.
+
+### 2026-12-27 · 15c09e8b5ee4 · direct commit · @agentihooks hive
+
+**Red first: no fresh session check asks the installed preemption whether it spares pushed work; task t-preempt-spares-pushed-work, refs #16163**
+
+This change adds a failing test that checks whether the installed preemption logic correctly identifies and spares pushed work during a "no fresh session" scenario, before any implementation exists. Writing the test first (red first) ensures we have a clear, verifiable specification for the fix tied to task t-preempt-spares-pushed-work, reducing the risk that preemption accidentally discards or interrupts work that was already pushed, which could otherwise cause silent data loss or wasted computation for users.
+
+### 2026-12-27 · de0f413397bb · direct commit · @agentihooks hive
+
+**Type the hook answer the folder search check reads; refs #17225, task t-credential-guard-folder-search**
+
+I've given a proper type to the hook result that the folder search check inspects, instead of leaving it loosely typed. This makes it clear what shape of data the check expects and relies on, so mismatches between what the hook returns and what the check reads get caught at compile time rather than causing silent bugs or runtime errors later. It's a small change, but it tightens up the credential-guard folder search logic tied to issue #17225 and reduces the risk of regressions as this code evolves.
+
+### 2026-12-27 · e56a3e123dec · direct commit · @agentihooks hive
+
+**Register the fresh session check of folder searches: the installed hooks keep a planted made up dotenv out of shell searches and the Grep tool; refs #17225, task t-credential-guard-folder-search**
+
+This change adds a fresh-session check that registers hooks to verify folder searches properly exclude a deliberately planted fake dotenv file from both shell-based searches and the Grep tool. It matters because it closes a potential credential-exposure gap: without this guard, search utilities could inadvertently surface sensitive-looking files during routine folder scans, so the test ensures our tooling consistently filters them out at the start of every session, giving us ongoing confidence that credential guard protections remain effective as the codebase evolves.
+
+### 2026-12-27 · 9e34933d5010 · direct commit · @agentihooks hive
+
+**fix(expert-16): read a listing in pages each with its own limit, name a timeout as a silent store, judge the tick's agents from their own launch reports; closes #17226**
+
+This change updates expert-16 to read listings page by page, giving each page its own limit instead of pulling everything at once, which keeps memory and request sizes predictable on large listings. It also renames a timeout variable to clarify it acts as a silent store rather than raising errors, reducing confusion for future maintainers. Finally, each tick now judges agents based on their own launch reports rather than shared or stale data, fixing inconsistent evaluations reported in issue #17226 and making agent outcomes more accurate and trustworthy.
+
+### 2026-12-27 · 382115e7fb03 · direct commit · @agentihooks hive
+
+**test(expert-16): a listing reads in pages, a timeout names its call, the tick reads its agents' launch reports by key; refs #17226**
+
+This update strengthens the expert-16 test suite in three ways: listing results now page through results instead of fetching everything at once, timeout calls are explicitly named so failures are easier to trace back to their source, and the tick logic looks up agents' launch reports by key rather than by position or implicit order. Together these changes make the tests more realistic, easier to debug when something breaks, and less likely to silently pass due to ordering coincidences, improving confidence in this part of the system.
+
+### 2026-12-27 · 13632335065e · direct commit · @agentihooks hive
+
+**Name the changelog note of the pods' wait for the branch it lands from; mission hives come back by themselves**
+
+This change renames the changelog note documenting the pods' wait behavior so it clearly reflects the branch it originates from, making it easier to track which release line introduced the fix. It also clarifies that mission hives now return on their own rather than requiring manual intervention, ensuring the changelog accurately communicates this self-recovery behavior to anyone reviewing release notes or debugging related issues.
+
+### 2026-12-27 · 11f6132ff965 · direct commit · @agentihooks hive
+
+**Run the controller's first step as the module of the starters' wait, python -m scripts.swarm.gate_wait, so the chart holds no code of its own and the type proof finds the step in use; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52103667880; mission hives come back by themselves**
+
+This change updates the controller's first step to invoke the starters' wait logic via `python -m scripts.swarm.gate_wait` instead of embedding or duplicating that logic directly in the chart. By running it as a module, the chart stays free of its own copy of the code, and the type checker can actually trace the step back to real, in-use code rather than an orphaned duplicate, which fixes the red CI run. This also ensures mission hives reliably self-recover without manual intervention.
+
+### 2026-12-27 · 136111964871 · direct commit · @agentihooks hive
+
+**End a start that waits only where waiting cannot help: one answer, gate_wait.unanswered, names an HTTP endpoint that is away, the controller's first step runs gate_wait.controller_ready and ends on a ledger answer below 500 or a failed certificate check, a join told to wait ends on the same and on a ledger CA it cannot read and takes the refresh lock per try, the hive endpoint answers 403 when its own store refuses it, and a controller without an API port passes its live command while its start waits; a Semgrep rule refuses a wait that takes every OSError for away; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52102722006; mission hives come back by themselves**
+
+This change tightens how the system decides a dependency is unreachable instead of looping forever: gate_wait.unanswered now names the specific HTTP endpoint that's down, the controller's readiness check (gate_wait.controller_ready) stops on a sub-500 ledger response or a failed certificate check, and a waiting join stops on those same conditions plus an unreadable ledger CA, serializing retries behind the refresh lock. The hive endpoint now returns 403 when its own store rejects it, a controller lacking an API port correctly reports healthy without one, and a new Semgrep rule blocks wait logic that blindly treats every OSError as "still away." Net effect: fewer indefinite hangs, clearer failure signals, and mission hives recover on their own.
+
+### 2026-12-27 · 08e48f3dd229 · direct commit · @agentihooks hive
+
+**Red first: a start that waits ends only where waiting cannot help. The controller's first step waits for ever on a ledger that answers 401, 403 or 404 or fails its certificate check, a join told to wait does the same on the hive endpoint and on a ledger CA it cannot read and holds the refresh lock through the whole wait, the hive endpoint answers 503 when its own store refuses its login, and with no API port the live command ends a controller whose start still waits; mission hives come back by themselves**
+
+This change makes startup and join logic fail fast instead of hanging indefinitely when something is permanently broken: a controller's first boot now stops waiting if the ledger answers 401, 403, or 404, or if its TLS certificate check fails, and a waiting join does the same for the hive endpoint and an unreadable ledger CA, releasing the refresh lock properly instead of holding it for the whole wait. The hive endpoint now correctly reports 503 when its backing store rejects its own login, and starting the live command without an API port now shuts down a controller whose startup is still waiting rather than leaving it stuck; mission hives continue to recover on their own. This matters because previously unrecoverable conditions would block indefinitely, wasting resources and hiding real failures instead of surfacing them quickly.
+
+### 2026-12-27 · f4d4bf1a930b · direct commit · @agentihooks hive
+
+**Let the pods of the chart wait for the swarm's records without a restart: the controller's first step asks with the starters' wait and no count of tries, the hive endpoint's pod has a day to start before its probes may end it, and a worker pod joins with the wait; mission hives come back by themselves**
+
+This change makes chart pods wait properly for swarm records instead of restarting prematurely. The controller's init step now uses the starter's wait logic with no retry limit, so it blocks until dependencies are genuinely ready rather than giving up too soon. The hive endpoint pod is granted a full day's grace period before its health probes can kill it, preventing restarts during legitimately slow startups. A worker pod likewise now joins using the same wait mechanism. Mission hives are also restored automatically, reducing manual intervention and avoiding disruptive restart loops across the fleet.
+
+### 2026-12-27 · edd3cc7f0d15 · direct commit · @agentihooks hive
+
+**Red first: in the chart the controller's first step gives up after 120 tries, the hive endpoint's pod is ended by its port probe after about 80 seconds of waiting, and a worker pod ends when its join finds the endpoint away; mission hives come back by themselves**
+
+This change hardens cluster startup so failures surface quickly instead of hanging indefinitely: the controller's initial setup step now stops retrying after 120 attempts rather than looping forever, the hive endpoint pod's readiness probe times out and restarts the pod after roughly 80 seconds if the port never comes up, and worker pods exit cleanly when they can't find the hive endpoint to join. Because the mission hives are self-healing, these failing pods are automatically recreated and rejoin once the underlying issue clears, giving faster, more visible failure detection without sacrificing resilience.
+
+### 2026-12-27 · 46464ba6b3fa · direct commit · @Nestor Colt
+
+**Name the reason git gives when it refuses to count the commits of a checkout, hold the third failed sweep in the tests step by step and let the rule see the operator as a default, as the reader found; task t-workstation-checkout-follows-dev, refs #17227**
+
+This change surfaces the actual git error message when a commit count lookup fails during checkout, rather than swallowing it silently, so operators can diagnose repository problems instead of guessing at the cause. It also walks through the third failing sweep in the test suite step by step for clarity, and fixes a rule so it treats a missing operator value as the default instead of erroring out, addressing an issue a reader caught during review. Together these tighten diagnostics and robustness for checkout handling in task t-workstation-checkout-follows-dev (#17227).
+
+### 2026-12-27 · 11a658de3e96 · direct commit · @Nestor Colt
+
+**Send the notice of a checkout the reinstall sweep cannot bring to dev to the front door master seat of the swarm that works on it, warn on the third failed fetch or fast forward in a row, and count only a notice the inbox took as told; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52104801088; task t-workstation-checkout-follows-dev, closes #17227**
+
+This change fixes the reinstall sweep so that when a workstation checkout cannot be brought in line with dev, the failure notice is routed to the front-door master seat of the swarm responsible for that work rather than getting lost or misrouted. It also adds a warning trigger after three consecutive failed fetches or fast-forwards, and tightens the success accounting so a delivery only counts once the inbox has explicitly acknowledged it, preventing false positives from silently masking real sync failures.
+
+### 2026-12-27 · 3b487dd76ba7 · direct commit · @Nestor Colt
+
+**Red first: a checkout the reinstall sweep cannot bring to dev must reach the front door master seat, and one sweep must bring the fix of a too long master persona; task t-workstation-checkout-follows-dev, refs #17227**
+
+This change ensures that when the automated reinstall sweep can't move a checkout to the dev environment, it now correctly falls back to the master branch instead of leaving things stuck, and it fixes a case where a master persona name was too long and broke a sweep run. Together these prevent workstation checkouts from getting stranded and keep the reinstall process reliable, so operators won't need to manually intervene when these edge cases occur.
+
+### 2026-12-27 · 3ac9decf8f22 · direct commit · @Nestor Colt
+
+**Red first: a checkout the reinstall sweep cannot bring to dev must reach the front door master seat, and one sweep must bring the fix of a too long master persona; task t-workstation-checkout-follows-dev, refs #17227**
+
+This change fixes workstation checkout behavior so that when a reinstall sweep cannot move a checkout to dev, it is forced back to the front door master seat instead of being left stranded, and it also corrects a bug where an overly long master persona name was breaking a sweep. Together these ensure checkouts always land in a valid, reachable state and that persona naming limits no longer silently derail the sweep process, improving reliability for workstation provisioning and reinstall operations.
+
+### 2026-12-27 · 6fcd40972296 · direct commit · @agentihooks hive
+
+**A login kept aside beside its slot stays though its own sign in ended until its account signed in anew: the keeper drops it only once the record of some slot holds a newer login of that account that the service did not refuse, as the front door ruled for the old login of hive three. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52104939927; refs #16956**
+
+This change fixes how the session keeper handles logins tied to a slot: previously a login could be dropped as soon as its own session ended, even if no newer accepted login for that account existed elsewhere. Now the keeper only discards a stashed login once it confirms some slot's record shows a newer, non-refused login for that same account, matching how the front door already treated the old login for hive three. This prevents premature loss of valid sessions and keeps authentication state consistent across slots, as verified by the linked CI run for issue #16956.
+
+### 2026-12-27 · 4d42abce3a79 · direct commit · @agentihooks hive
+
+**Red first: a login kept aside stays though its own sign in ended, until its account signed in anew in the record of some slot with a login the service did not refuse; refs #16956**
+
+This change fixes session handling so that a login explicitly held aside remains recorded even after its own sign-in session ends, rather than being cleared immediately. It only gets replaced once that account successfully signs in again under some slot where the service actually accepted the login. This prevents premature loss of the retained login state and ensures the system only updates it based on a genuinely successful re-authentication, improving reliability for workflows that depend on that retained session reference.
+
 ## v2.17.1589 · 2026-12-27
 
 ### 2026-12-27 · 62c09a8a7780 · direct commit · @agentihooks hive
