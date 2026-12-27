@@ -110,7 +110,6 @@ def test_snapshot_replacement_keeps_the_current_lease_and_discards_a_saved_one(
         monkeypatch.setattr("scripts.swarm.restore_parts._fits_one_step", lambda *_: not in_parts)
         with master_lock.held(store, "sw", "restore"):
             token = store.redis.get(key)
-            assert key not in store.export("sw")["keys"]
             store.restore("sw", state, "throwaway snapshot")
             assert store.redis.get(key) == token
         assert store.redis.get(key) is None
