@@ -1758,6 +1758,7 @@ agentihooks mcp start
 agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
+agentihooks mcp export                    # print the server's entry for another MCP client
 ```
 
 ### The daemon subcommands
@@ -1775,6 +1776,39 @@ no supervisor behind it.
 level the failed requests, the median and slowest answer and the resident memory. It exits 1 when a request went
 unanswered, when the server holds more than 256 MB, or when its memory cannot be read, as on a machine without `/proc`.
 A fresh server held 108 MB after both levels on 25 December 2026.
+
+### `export`
+
+`agentihooks init` registers the server in Claude Code, Codex and Copilot. `export` prints the same entry for any other
+MCP client on this machine and writes nothing:
+
+```json
+{
+  "mcpServers": {
+    "agentihooks": {
+      "type": "http",
+      "url": "http://localhost:8642/mcp",
+      "headers": {
+        "x-agentihooks-target": "other"
+      }
+    }
+  }
+}
+```
+
+The address follows the server's own settings. Put the entry in the client's configuration file; some clients name the
+keys differently:
+
+| Client | Change |
+|--------|--------|
+| Cursor, Windsurf, a FastMCP client | None |
+| VS Code, `mcp.json` | `servers` in place of `mcpServers` |
+| Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
+
+The entry needs no token, because the server listens on loopback only. It names no session, so a tool that depends on
+the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
+its rendered home in the header `x-agentihooks-claude-config-dir`, or `x-agentihooks-codex-home` for a Codex home.
+[Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
 
 ### `status` and its exit codes
 

@@ -162,8 +162,28 @@ the direct one where searches are counted and where a trigger or an enforcement 
 `mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and `brain_refresh` are the
 shared server's own tools and stay outside.
 
-## The example
+### Homes still on the adapter
+
+The adapter and its alert check serve every home whose profile names no `brain` connector, and every home where that
+connector is missing or does not load. The swarm seats are among them: a seat's brain is bound at launch with its own
+login, and its profile names no connector. The adapter can go when all of these hold:
+
+- the profiles of the swarm seats name the brain connector;
+- the profiles that ship with AgentiHooks declare `disclosure`, without which no connector can be named;
+- Copilot homes are certified with the connector;
+- the brain's own instructions call `connector_status` and `connector_refresh` in place of `brain_status` and
+  `brain_refresh`;
+- the Stop hook that writes to the brain, the project memory and the project cache no longer import from the adapter's
+  file.
+
+## The examples
 
 `project-rules` ships with AgentiHooks, turned off. Where the harness does not read `.claude/rules` itself, it gives a
 session the rules of its repository; in Claude Code it says nothing. Its tool `project_rules_read` reads one rule file by
 name.
+
+[agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel/tree/dev) is the second reference, on its
+`dev` branch. `agentibrain/connector` is a connector in a package of its own, with context, a refresh, an alert check
+and a proxy. `services/mcp/app/server.py` is the second server built to the
+[FastMCP manifesto](https://github.com/The-Cloud-Clockwork/agentihooks/blob/dev/profiles/package/manifestos/FASTMCP-MANIFESTO.md),
+after the shared server of AgentiHooks.

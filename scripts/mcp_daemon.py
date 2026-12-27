@@ -845,6 +845,12 @@ def main(action: str, python: str, cwd: str) -> int:
         path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
         return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
 
+    if action == "export":
+        from scripts.targets._common import _install_module
+
+        print(json.dumps(_install_module()._build_mcp_config("other"), indent=2))
+        return 0
+
     if action in ("start", "restart"):
         state = ensure_running(transport, python, cwd, restart=(action == "restart"))
         if state.running:
