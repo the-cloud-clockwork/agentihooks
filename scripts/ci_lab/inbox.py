@@ -100,8 +100,14 @@ class BusInbox:
         self.unconfirmed = []
         self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
-        while time.monotonic() < deadline and self.recording.room():
+        fetched = 0
+        reason = "intake deadline"
+        while time.monotonic() < deadline:
+            if not self.recording.room():
+                reason = "recording backlog full"
+                break
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
+            fetched += len(deliveries)
             for delivery in deliveries:
                 data = cast(Mapping[str, Any], delivery.event.data)  # pragma: no mutate
                 if delivery.event.type == CHECKS:
@@ -124,7 +130,14 @@ class BusInbox:
                 heads.append(Head(event, lane, str(data.get("ref") or "")))
                 self.unconfirmed.append(delivery)
             if len(deliveries) < self.batch:
+                reason = "short fetch"
                 break
+        pending = sum(not task.done() for task in self.recording.waiting)
+        print(
+            f"intake fetched {fetched} events, returned {len(heads)} heads; "
+            f"{pending} finished checks waiting to be recorded; stopped: {reason}",
+            flush=True,
+        )
         return heads
 
     @step("inbox confirm")

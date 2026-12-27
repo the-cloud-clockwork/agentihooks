@@ -963,7 +963,7 @@ class Scheduler:
         raw = stored_grade(self.client, GRADES + run)
         return None if raw is None else _parse(raw)
 
-    def load(self, now_ms: int) -> Load:
+    def load(self, now_ms: int, *, prune_offers: bool = True) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
         leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
@@ -993,7 +993,8 @@ class Scheduler:
                 running_slots[name] += slots
         ready = now_ms - READY_MS
         with pass_times.part("offers"):
-            self.queue.prune(ready)
+            if prune_offers:
+                self.queue.prune(ready)
             offers = self.queue.offers(ready)
         return Load(
             pending,
@@ -1356,7 +1357,7 @@ class Scheduler:
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
             if control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
-            quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
+            quiet = 0 if request.gate or request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if waits or now_ms - held["since"] < quiet:
                 ahead.append(request)
                 if not waits:
@@ -1819,10 +1820,20 @@ class Scheduler:
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
         if not held:
             return actions
-        load = self.load(now_ms)
-        room = load.slots_free - sum(load.pending_slots.values())
-        admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
-        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
+        with pass_times.part("offers"):
+            self.queue.prune(now_ms - READY_MS)
+        room = 0
+        loaded = False
+        for tier, run in held:
+            if CLASSES[tier] == "backfill" and not loaded:
+                load = self.load(now_ms, prune_offers=False)
+                room = load.slots_free - sum(load.pending_slots.values())
+                loaded = True
+            if CLASSES[tier] == "backfill" and room < DEFAULT.slots:
+                continue
+            state = pass_times.step("held grades")(self.grade)(run)
+            if state is None:
+                continue
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
                 if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
@@ -1830,7 +1841,8 @@ class Scheduler:
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    room -= DEFAULT.slots
+                    if loaded:
+                        room -= DEFAULT.slots
             if admitted:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
