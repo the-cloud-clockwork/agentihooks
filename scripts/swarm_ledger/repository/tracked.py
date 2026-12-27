@@ -127,14 +127,14 @@ def bound(fragment: "Fragment") -> object:
     return made(fragment.value, Mark(fragment), True)
 
 
-def copied(fragment: "Fragment", left: object = None) -> object:
-    """A private copy of the value fragment stores, keeping each leaf of left, an earlier copy, that no write changed."""
+def copied(fragment: "Fragment", earlier: object = None) -> object:
+    """A private copy of the value fragment stores, keeping each leaf of an earlier copy that no write changed."""
     parts = cast("dict[str, Fragment] | tuple[Fragment, ...] | None", fragment.parts)
     if parts is None:
-        return left if held(left) is fragment else bound(fragment)
+        return earlier if held(earlier) is fragment else bound(fragment)
     if isinstance(parts, tuple):
-        items = cast(list[object], left) if isinstance(left, list) else []
+        items = cast(list[object], earlier) if isinstance(earlier, list) else []
         kept = {id(held(item)): item for item in items}
         return [copied(part, kept.pop(id(part), None)) for part in parts]
-    known = cast(dict[str, object], left) if isinstance(left, dict) else {}
+    known = cast(dict[str, object], earlier) if isinstance(earlier, dict) else {}
     return {key: copied(part, known.get(key)) for key, part in parts.items()}
