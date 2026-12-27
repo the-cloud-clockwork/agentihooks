@@ -22,7 +22,7 @@ On the hub:
 
 ```bash
 agentihooks hive invite hive-jr63 \
-  --url https://swarm.example.internal:8770/hive/refresh \
+  --url https://swarm.example.internal:8770 \
   --bus-url nats://swarm-bus.example.internal:4222
 ```
 
