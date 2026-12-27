@@ -11,7 +11,15 @@ from scripts.swarm_ledger import request_metrics
 from . import mutation, outbox, refresh
 from .entry import thawed
 from .events import append_events, read_events, trim_events  # pyright: ignore[reportUnknownVariableType]
-from .rows import FIELDS, RESOURCES, TABLES, assemble, diff, encode, write_rows  # pyright: ignore[reportUnknownVariableType]
+from .rows import (  # pyright: ignore[reportUnknownVariableType]
+    FIELDS,
+    RESOURCES,
+    TABLES,
+    assemble,
+    diff,
+    encode,
+    write_rows,
+)
 from .sqlite import (
     CHANGES_KEPT,
     GENERATION,

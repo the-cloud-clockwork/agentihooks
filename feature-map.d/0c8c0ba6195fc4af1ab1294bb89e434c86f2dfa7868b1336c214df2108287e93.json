@@ -7,6 +7,9 @@
   "tests": [
     "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_assembles_every_read_row_twice_whatever_its_parents",
     "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_fetches_no_more_rows_for_a_parents_comments_or_for_other_stamps",
-    "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_under_a_discussed_parent_stores_what_the_whole_write_stores"
+    "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_under_a_discussed_parent_stores_what_the_whole_write_stores",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_registered_check_passes_on_the_claim_write_as_it_is",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_reads_its_phases_comments",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_fetches_every_stamp_to_count_them"
   ]
 }

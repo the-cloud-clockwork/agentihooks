@@ -1,11 +1,12 @@
 """The rows a hub claim fetches and assembles while it holds its ledger's lock."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts.feature_checks.claim_write_rows import Counted
 from scripts.swarm_ledger.repository import task_write
 from scripts.swarm_ledger.repository.rows import assemble, encode
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
@@ -15,39 +16,6 @@ SLUG = "claimed"
 MANY = 300
 ALERTS = encode(["alerts"])
 Prepare = Callable[[dict[str, Any]], None]
-
-
-class Answer:
-    """One statement's fetched rows, answering what the ledger repository asks of a cursor."""
-
-    def __init__(self, cursor: Any) -> None:
-        self.rows: list[Any] = cursor.fetchall()
-        self.rowcount: int = cursor.rowcount
-
-    def __iter__(self) -> Iterator[Any]:
-        return iter(self.rows)
-
-    def fetchone(self) -> Any:
-        return self.rows[0] if self.rows else None
-
-    def fetchall(self) -> list[Any]:
-        return self.rows
-
-
-class Counted:
-    """A connection that counts the rows its statements hand over."""
-
-    def __init__(self, connection: Any) -> None:
-        self.connection = connection
-        self.fetched = 0
-
-    def execute(self, sql: str, parameters: Any = ()) -> Answer:
-        answer = Answer(self.connection.execute(sql, parameters))
-        self.fetched += len(answer.rows)
-        return answer
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.connection, name)
 
 
 def comments(count: int) -> list[dict[str, Any]]:
