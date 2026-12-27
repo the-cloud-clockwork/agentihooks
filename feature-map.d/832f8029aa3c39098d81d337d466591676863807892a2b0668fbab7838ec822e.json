@@ -9,6 +9,9 @@
     "tests/swarm_ledger/test_heap_snapshot.py::test_a_deeper_setting_names_the_callers_with_the_allocating_line_last",
     "tests/swarm_ledger/test_heap_snapshot.py::test_without_the_setting_nothing_is_traced_and_the_read_says_so",
     "tests/swarm_ledger/test_heap_snapshot.py::test_a_read_without_a_sign_in_is_refused",
-    "tests/swarm_ledger/test_heap_snapshot.py::test_a_second_read_is_refused_while_one_copies_the_heap"
+    "tests/swarm_ledger/test_heap_snapshot.py::test_a_second_read_is_refused_while_one_copies_the_heap",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_registered_check_holds_on_the_read_as_it_is",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_check_fails_once_the_setting_no_longer_decides",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_check_fails_once_the_read_needs_no_sign_in"
   ]
 }
