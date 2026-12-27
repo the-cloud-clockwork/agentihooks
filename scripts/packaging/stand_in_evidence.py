@@ -68,12 +68,17 @@ def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
 
 
 def _mail(store: RedisStore, slug: str) -> dict[str, Any] | None:
-    """When the status mail last left and when the next is due; None while the swarm has none."""
+    """When the status mail last left, who sent it and when the next is due; None while the swarm has none. The sender is
+    None for a mail recorded without one, and its hive empty for a session the swarm does not know."""
     kept = progress_email.read(store, Path(store.config(slug).repo).name, Path.home())
     if kept is None:
         return None
-    sent, due = progress_email.sent_at(kept), progress_email.due_at(kept)
-    return {"sent_at": sent and int(sent * 1000), "due_at": due and int(due * 1000)}
+    sent, due, by = progress_email.sent_at(kept), progress_email.due_at(kept), progress_email.sent_by(kept)
+    sender = None
+    if by is not None:
+        hives = {agent.name: host(agent) for agent in store.execution_registry.records(slug)}
+        sender = {"seat": by["seat"], "name": by["agent"], "hive": hives.get(by["agent"], "")}
+    return {"sent_at": sent and int(sent * 1000), "due_at": due and int(due * 1000), "sender": sender}
 
 
 def _phone(store: RedisStore, slug: str, acting: list[AgentRecord], receipt: str, now_ms: int) -> dict[str, Any] | None:

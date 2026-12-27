@@ -35,6 +35,14 @@ class Lock(TypedDict):
     at: float
 
 
+class Sender(TypedDict):
+    """The seat and agent of a sent email, the seat empty outside one; at is the last_sent it belongs to."""
+
+    seat: str
+    agent: str
+    at: str
+
+
 class Record(TypedDict):
     """One repository's progress email; set_at is when its settings were last written, from which an email never sent
     is due."""
@@ -159,14 +167,23 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
     record["set_at"] = now
 
 
-def sent(record: Record, report: dict[str, Any], now: float) -> None:
-    """Record a sent email: its time, the tasks left it gave and the commits it named, and end the send lock."""
+def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
+    """Record a sent email: its time, the seat and agent that sent it, the tasks left it gave and the commits it named,
+    and end the send lock."""
     history = record["history"]
     commits: set[str] = {*(history.get("reported_commits") or []), *report["commits"]}
     history["last_sent"] = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    history["sender"] = None if by is None else Sender(seat=by[0], agent=by[1], at=history["last_sent"])
     history["left"] = report["left"]
     history["reported_commits"] = sorted(commits)
     record["lock"] = None
+
+
+def sent_by(record: Record) -> Sender | None:
+    """Who sent the last email; None for one recorded without its sender. An older install leaves the name of an earlier
+    send in place, whose time is not that of the last."""
+    sender: Sender | None = record["history"].get("sender")
+    return sender if sender and sender["at"] == record["history"].get("last_sent") else None
 
 
 def save_copy(store: RedisStore, repo: str, copy: dict[str, Any]) -> None:
@@ -192,17 +209,27 @@ def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
     return None if entry is None else json.loads(entry.value)
 
 
+def _session(store: RedisStore) -> tuple[str, str, str] | None:
+    """The swarm of this session with the seat and name of its agent, both empty when it holds no seat; None outside a
+    swarm."""
+    from scripts.seat_brief import sources
+
+    if (session := sources.swarm_seat(os.environ)) is None:
+        return None
+    agent = session.agent(store)
+    return (session.slug, agent.seat, agent.name) if agent else (session.slug, "", "")
+
+
 def may_send(store: RedisStore) -> bool:
     """Whether this session may send the email: a session outside a swarm, or the agent in the seat that acts as front
     door or in its slave seat. An agent that holds no seat may not."""
-    from scripts.seat_brief import sources
     from scripts.swarm_v2 import slave_seats, stand_in
 
-    if (seat := sources.swarm_seat(os.environ)) is None:
+    if (session := _session(store)) is None:
         return True
-    acting = stand_in.acting_seat(store.redis, seat.slug)
-    agent = seat.agent(store)
-    return agent is not None and agent.seat in (acting, slave_seats.slave_seat_address(seat.slug, acting))
+    slug, seat, _ = session
+    acting = stand_in.acting_seat(store.redis, slug)
+    return seat in (acting, slave_seats.slave_seat_address(slug, acting))
 
 
 def main(argv: list[str]) -> int:
@@ -232,7 +259,8 @@ def main(argv: list[str]) -> int:
                 settings(record, given, now)
                 return 0, "saved"
             case "sent":
-                sent(record, given, now)
+                _, seat, name = _session(store) or ("", "", "")
+                sent(record, given, now, (seat, name or by))
                 return 0, "recorded"
             case _:
                 hidden = () if args.address else ("recipient",)
