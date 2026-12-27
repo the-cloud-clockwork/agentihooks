@@ -207,11 +207,15 @@ def test_records_that_end_before_the_server_sent_them_end_the_list_with_every_re
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The headers of the records fill what the server sends before the reader answers, so it holds the rest back
-    after it counted them as still to come with the last record it sent."""
+    after it counted them as still to come with the last record it sent. A held back server sends again with its
+    next heartbeat, so a record that ended after it was sent may be listed too."""
     sent = lapse(monkeypatch, RECORDS, read=1)
 
     with running(tmp_path / "store", on_disk=True) as url:
         found = asyncio.run(listed_after(url, RECORDS, HELD_BACK))
 
+    written = {f"$KV.kept.{number}": number for number in range(1, RECORDS + 1)}
+    left = {f"$KV.kept.{number}": number for number in range(1, sent[0] + 1)}
     assert 1 < sent[0] < RECORDS
-    assert found == alone.Held(1, RECORDS, {f"$KV.kept.{number}": number for number in range(1, sent[0] + 1)})
+    assert (found.first, found.last) == (1, RECORDS)
+    assert left.items() <= found.subjects.items() <= written.items()
