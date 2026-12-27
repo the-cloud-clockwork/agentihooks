@@ -30,19 +30,26 @@ def played() -> tuple[str, dict[str, int]]:
         placed = SimpleNamespace(pane_id="pane", harness="claude", account="slot", launched_at=1)
         return Outcome("spawn", Status.OK, "local", placed)
 
-    tasks: Any = SimpleNamespace(
-        request=lambda event: SpawnRequest(swarm, "eng", "probe-agent", {"id": event.key, **ids}),
-        launched=lambda _, placed: reported.append(placed),
-    )
+    def request(event: Envelope) -> SpawnRequest:
+        return SpawnRequest(swarm, "eng", "probe-agent", {"id": event.key, **ids})
+
+    def launched(_: Envelope, placed: Any) -> None:
+        reported.append(placed)
+
+    def unread() -> Any:
+        return None
+
+    tasks: Any = SimpleNamespace(request=request, launched=launched)
     runtime: Any = SimpleNamespace(spawn=spawn)
     free = {"cpus": 32, "load5": 0, "available_mb": 60_000, "total_mb": 64_000}
-    data = {"lane": "eng", "generation": 1, "quota": {}}
-    bus, output = open_bus(BusConfig()), io.StringIO()
+    data: dict[str, Any] = {"lane": "eng", "generation": 1, "quota": {}}
+    bus: Any = open_bus(BusConfig())
+    output = io.StringIO()
     try:
         bus.queue(readiness.queue_name(SLUG, "eng"), QueuePolicy()).offer(
             Envelope("probe-offer", "task.ready", SLUG, "task", TASK, 1, 1, "readiness", data)
         )
-        spoke = Spoke(SpokeConfig(swarm, "eng", "probe-hive"), bus, runtime, tasks, lambda: free, view=lambda: None)
+        spoke = Spoke(SpokeConfig(swarm, "eng", "probe-hive"), bus, runtime, tasks, lambda: free, view=unread)
         with contextlib.redirect_stderr(output):
             spoke.poll()
     finally:

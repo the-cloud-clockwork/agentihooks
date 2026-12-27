@@ -154,9 +154,9 @@ def test_launches_side_by_side_never_share_their_steps(capsys: pytest.CaptureFix
     found = sorted(lines(capsys))
     assert len(found) == 3
     for name, line in zip(("a", "b", "c"), found, strict=True):
-        assert re.findall(r"(\S+)=\d+", line.partition(" ms ")[2]) == [f"{name}-one", f"{name}-two", f"{name}-login"]
-        total = int(re.findall(r"launched after (\d+) ms", line)[0])
-        assert sum(map(int, re.findall(r"=(\d+)", line.partition(" ms ")[2]))) == total
+        [(total, steps)] = re.findall(r"launched after (\d+) ms (.*) then ", line)
+        assert re.findall(r"(\S+)=\d+", steps) == [f"{name}-one", f"{name}-two", f"{name}-login"]
+        assert sum(map(int, re.findall(r"=(\d+)", steps))) == int(total)
 
 
 @pytest.mark.feature("hive-launch-step-timing")
