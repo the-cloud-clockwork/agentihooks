@@ -43,7 +43,9 @@ def test_what_the_copies_hold_newer_is_written_back_and_a_write_after_the_return
         live = await written(live_url, *early, (K2, b"after the return", None))
         try:
             floor = mend.Floor(2)
-            wanted = mend.newest({"old": alone.Held(1, 2, {K1: 1, K2: 2}), "new": await alone.held(copy, STREAM)})
+            wanted = dict[str, tuple[int, str]]()
+            mend.take(wanted, "new", (await alone.held(copy, STREAM)).subjects)
+            mend.take(wanted, "old", {K1: 1, K2: 2})
             assert wanted == {K1: (3, "new"), K2: (2, "new"), K3: (4, "new")}
 
             lack = mend.lacking(wanted, await alone.held(live, STREAM), floor, frozenset())

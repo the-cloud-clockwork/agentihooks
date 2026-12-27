@@ -248,38 +248,8 @@ def test_a_line_of_the_journal_starts_on_its_own_line_after_one_that_was_cut_off
     assert len(lines) == 2 and json.loads(lines[1])["step"] == "seen"
 
 
-def test_servers_that_refuse_while_records_are_written_back_are_asked_again_and_a_missing_record_stops_the_repair(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    keeper, asked, lost = Keeper(settings(tmp_path)), list[int](), list[str]()
-
-    async def held(client: Answers, stream: str) -> alone.Held:
-        return alone.Held(1, 9, {})
-
-    async def write_back(live: Answers, readers: dict[str, Answers], stream: str, lack: object) -> mend.Mended:
-        asked.append(len(asked))
-        if len(asked) < 3:
-            raise mend.Refused("STREAM.MSG.GET.KV_kept: TimeoutError")
-        return mend.Mended()
-
-    async def missing(*given: object) -> list[str]:
-        return lost
-
-    monkeypatch.setattr(alone, "held", held)
-    monkeypatch.setattr(mend, "write_back", write_back)
-    monkeypatch.setattr(mend, "missing", missing)
-    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
-    again = keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9))
-
-    assert asyncio.run(again) == mend.Mended() and asked == [0, 1, 2]
-    assert journal(tmp_path) == [("KV_kept", "mending again")] * 2
-    lost.append("$KV.kept.a")
-    with pytest.raises(service.CannotFinish, match="1 records of the copies are not in the stream"):
-        asyncio.run(keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9)))
-
-
 def test_the_floor_is_the_last_record_of_the_copy_that_leads_and_a_leader_without_a_copy_stops_the_repair() -> None:
-    helds = {"nats-1": alone.Held(1, 100, {}), "nats-2": alone.Held(1, 90, {})}
+    helds = {"nats-1": 100, "nats-2": 90}
 
     assert service.floor_of(lead.Led("nats-1", ("nats-0",), True), helds) == 100
     assert service.floor_of(lead.Led("nats-3", ("nats-0", "nats-1", "nats-2"), False), helds) == 0

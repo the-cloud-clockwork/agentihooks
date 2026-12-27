@@ -1,0 +1,113 @@
+"""What a repair needs of the keeper's memory, measured on real servers for two sizes of a stream of one record a
+key: the keeper's own lists and the one lone server it runs at a time. The slope is the need of every further key."""
+
+import asyncio
+import subprocess
+import tracemalloc
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import nats
+import pytest
+
+from scripts.stream_keeper import alone, mend, service, watch
+from scripts.stream_keeper.service import Keeper
+from tests.events.nats_server import binary, running
+from tests.stream_keeper.test_service import settings
+
+STREAM = "KV_kept"
+KEPT = watch.Stream(STREAM, "$G", 3, ())
+CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1, "storage": "file"}
+SIZES = (20_000, 120_000)
+AT_ONCE = 500
+
+
+def key(number: int) -> str:
+    return f"$KV.kept.tasks.t-{number:09d}.claim-and-state-of-a-task"
+
+
+async def fill(url: str, keys: int) -> None:
+    """Make the stream and write the first `keys` keys, each at the sequence of its number."""
+    client = await nats.connect(url)
+    try:
+        js = client.jetstream()
+        await js.add_stream(config=None, **CONFIG)
+        for start in range(0, keys, AT_ONCE):
+            await asyncio.gather(
+                *(js.publish(key(number), b"x" * 200) for number in range(start, min(keys, start + AT_ONCE)))
+            )
+    finally:
+        await client.close()
+
+
+def most_resident(pid: int) -> int:
+    """The most memory the process has held, in bytes."""
+    for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+        if line.startswith("VmHWM:"):
+            return int(line.split()[1]) * 1024
+    return 0
+
+
+async def repaired(keeper: Keeper, url: str, copies: dict[str, Path], keys: int) -> tuple[int, int]:
+    """Read the copies and write back what the live stream lacks, as a repair does; the most memory the keeper's
+    own objects took and how many records it wrote."""
+    live = await nats.connect(url)
+    try:
+        tracemalloc.start()
+        wanted, _ = await keeper.read(KEPT, copies, service.Outcome(STREAM, "measured"))
+        done = await keeper.written_back(live, KEPT, copies, wanted, mend.Floor(keys // 2))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        return peak, len(done.written)
+    finally:
+        await live.close()
+
+
+def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    store = tmp_path / f"store-{keys}"
+    with running(store, on_disk=True) as url:
+        asyncio.run(fill(url, keys))
+    copies = {
+        f"nats-{number}": alone.secure(store, tmp_path / f"copy-{keys}-{number}", "$G", STREAM) for number in range(3)
+    }
+    keeper = Keeper(replace(settings(tmp_path), binary=binary()))
+    lone, peaks, at_once, start = list[subprocess.Popen[bytes]](), list[int](), [0], subprocess.Popen
+
+    def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
+        process = start(*command, **options)
+        lone.append(process)
+        at_once[0] = max(at_once[0], sum(1 for one in lone if one.poll() is None))
+        end = process.terminate
+
+        def ended() -> None:
+            peaks.append(most_resident(process.pid))
+            end()
+
+        monkeypatch.setattr(process, "terminate", ended)
+        return process
+
+    with running(tmp_path / f"live-{keys}", on_disk=True) as url:
+        asyncio.run(fill(url, keys // 2))
+        with monkeypatch.context() as patch:
+            patch.setattr(subprocess, "Popen", started)
+            python, written = asyncio.run(repaired(keeper, url, copies, keys))
+    return {"keys": keys, "python": python, "lone": max(peaks), "at_once": at_once[0], "written": written}
+
+
+@pytest.mark.timeout(1500)
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_runs_one_lone_server_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small, large = (measured(tmp_path, keys, monkeypatch) for keys in SIZES)
+    needs = [one["python"] + one["lone"] for one in (small, large)]
+    per_key = (needs[1] - needs[0]) / (large["keys"] - small["keys"])
+    base = needs[0] - per_key * small["keys"]
+    said = f"{per_key:.0f} bytes a key above {base / (1 << 20):.0f} MiB, from {small} and {large}"
+
+    assert (small["at_once"], large["at_once"]) == (1, 1), said
+    assert (small["written"], large["written"]) == (small["keys"] // 2, large["keys"] // 2), said
+    assert per_key <= service.ROOM_PER_KEY, said
+    assert base <= service.ROOM_BASE, said
+    assert per_key >= service.ROOM_PER_KEY / 2, said
