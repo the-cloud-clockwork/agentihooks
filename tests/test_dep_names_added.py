@@ -90,6 +90,7 @@ def test_class_inspection_keeps_the_tests_that_executed_it(reader: str) -> None:
     ("imports", "reader"),
     [
         ("from builtins import getattr as get", "return get(box, 'key', None)"),
+        ("get = getattr", "return get(box, 'key', None)"),
         ("from inspect import getattr_static as get", "return get(box, 'key', None)"),
         ("from inspect import getmembers as members", "return members(box)"),
     ],
