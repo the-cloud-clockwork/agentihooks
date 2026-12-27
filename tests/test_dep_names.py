@@ -2,7 +2,9 @@
 
 import ast
 import json
+import os
 import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -740,3 +742,54 @@ def test_reading_a_file_asks_each_statement_for_its_parts_once(monkeypatch: pyte
     statements = [ast.unparse(node) for node in asked if isinstance(node, ast.stmt)]
     assert len(statements) == 10
     assert sorted(statements) == sorted(set(statements))
+
+
+HELD_IN_MANY = """
+from scripts import dep_names
+
+COUNT = 40
+dep_names.HANDS = 5
+hands = "".join(f"box.hand_{index} = limits\\n" for index in range(COUNT))
+tree = {"scripts/limits.py": "LIMIT = 4\\n", "scripts/box.py": f"from scripts import limits\\n\\nbox = object()\\n{hands}"}
+for index in range(COUNT):
+    tree[f"tests/test_{index}.py"] = f"def test_one(box):\\n    assert box.hand_{index}.LIMIT\\n"
+tests = {f"tests/test_{index}.py::test_one": {"units": [], "files": [], "escapes": False} for index in range(COUNT)}
+found = dep_names.readers({"units": [], "tests": tests}, [("scripts/limits.py", "LIMIT = 3\\n", "LIMIT = 4\\n")], tree)
+print(len(found), *sorted(found))
+"""
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_wide_change_names_the_same_tests_under_every_hash_seed() -> None:
+    def planned(seed: str) -> str:
+        return subprocess.run(
+            [sys.executable, "-c", HELD_IN_MANY],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    first = planned("1")
+    assert first == planned("2")
+    assert first.split()[0] == "40"
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first() -> None:
+    circle = [f"scripts/one_{index}.py" for index in range(20)]
+    taken = "".join(f"from scripts.one_{index} import VALUE\n" for index in range(20))
+    tree = {
+        "scripts/limits.py": "LIMIT = 3\n",
+        "scripts/three.py": "from scripts.limits import LIMIT as VALUE\n",
+        "scripts/two.py": f"{taken}from scripts.three import VALUE\n",
+        "scripts/alone.py": "from scripts.other import VALUE\n",
+        "scripts/other.py": "from scripts.alone import VALUE\n",
+        **dict.fromkeys(circle, "from scripts.two import VALUE\n"),
+    }
+    names = dep_names.Names(tree, set())
+    asked = ["scripts.two.VALUE", *(f"scripts.one_{index}.VALUE" for index in range(20))]
+    assert [target for target in asked if not names.leads(target, "scripts/limits.py")] == []
+    assert not names.leads("scripts.alone.VALUE", "scripts/limits.py")
+    assert not names.leads("scripts.other.VALUE", "scripts/limits.py")
