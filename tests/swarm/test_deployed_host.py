@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -503,11 +504,11 @@ def metrics_spool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_DEPLOYMENT", raising=False)
 
 
-def _metrics_host_row(store: RedisStore, environ: dict[str, str]) -> dict[str, Any]:
-    """The one host row a whole metrics pass under environ writes to the outbox."""
+def _metrics_host_row(store: RedisStore) -> dict[str, Any]:
+    """The one host row a whole metrics pass writes to the outbox."""
     sink = {"AGENTIHOOKS_METRICS_URL": "http://ch:8123", "AGENTIHOOKS_METRICS_USER": "writer"}
     swarm = metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
-    assert metrics.record_pass("sw", 1_800_000_000_000, 0, {**sink, **environ}, swarm) == []
+    assert metrics.record_pass("sw", 1_800_000_000_000, 0, {**os.environ, **sink}, swarm) == []
     rows = metrics_outbox.read_recent("host_samples", 1_800_000_000_000)
     assert rows is not None and len(rows) == 1
     return rows[0]
@@ -549,7 +550,8 @@ def test_the_deployed_metrics_host_row_reports_the_room_of_the_host_room_line(
     store = _metrics_store()
     monkeypatch.setattr(deployed, "readable_hives", readable)
     host = _decide(store, monkeypatch, deployed.worker_host(DEPLOYED, "sw", store))
-    row = _metrics_host_row(store, DEPLOYED)
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    row = _metrics_host_row(store)
     shown = row["room"] if row["room_known"] else "unknown"
     assert f"host room {shown}: {row['room_reason']}" == quota_view.host_line(host)
     assert (row["room"], row["room_known"]) == (room, known)
@@ -559,9 +561,10 @@ def test_the_deployed_metrics_host_row_reports_the_room_of_the_host_room_line(
 
 @pytest.mark.feature("metrics-host-row-deployed-room")
 def test_the_deployed_metrics_host_row_names_the_off_reason_before_any_decision(
-    no_node: None, metrics_spool: None
+    no_node: None, metrics_spool: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    row = _metrics_host_row(_metrics_store(), DEPLOYED)
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
+    row = _metrics_host_row(_metrics_store())
     assert (row["room"], row["room_known"], row["room_reason"]) == (-1, 0, NODE_OFF)
 
 
@@ -573,7 +576,7 @@ def test_the_local_metrics_host_row_samples_its_node_and_carries_the_granted_roo
     monkeypatch.setattr(host_budget, "read_host", lambda: sample)
     store = _metrics_store()
     host = _decide(store, monkeypatch, lambda: sample)
-    row = _metrics_host_row(store, {})
+    row = _metrics_host_row(store)
     assert (row["available_mb"], row["load_per_cpu"]) == (7_000, 0.5)
     assert (row["room"], row["room_known"], row["room_reason"]) == (10, 1, host["reason"])
 
@@ -583,6 +586,6 @@ def test_an_unreadable_local_node_still_writes_the_metrics_host_row(
     metrics_spool: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(host_budget, "read_host", lambda: None)
-    row = _metrics_host_row(_metrics_store(), {})
+    row = _metrics_host_row(_metrics_store())
     assert (row["available_mb"], row["load_per_cpu"]) == (0, 0.0)
     assert (row["room"], row["room_known"], row["room_reason"]) == (-1, 0, "")

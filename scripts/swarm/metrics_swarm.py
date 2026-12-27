@@ -3,7 +3,7 @@ import json
 import os
 import socket
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -534,14 +534,7 @@ def hive_wait(store: RedisStore, slug: str, held: dict) -> str:
 
 
 def record_pass(
-    box: metrics_outbox.Outbox,
-    slug: str,
-    now_ms: int,
-    store: RedisStore,
-    doc: dict,
-    found: list,
-    pulls: dict,
-    environ: Mapping[str, str] = os.environ,
+    box: metrics_outbox.Outbox, slug: str, now_ms: int, store: RedisStore, doc: dict, found: list, pulls: dict
 ) -> None:
     agents = [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), 0, -1)]
     agents += [asdict(agent) for agent in store.agents(slug)]
@@ -572,7 +565,7 @@ def record_pass(
             DELIVERY,
             delivery_rows(slug, review_doc, agents, pulls) + reruns + queue_rows(slug, doc, agents, pulls, now_ms),
         ),
-        (HOST, [host_row(slug, now_ms, host_budget.controller_host(environ), quota)]),
+        (HOST, [host_row(slug, now_ms, host_budget.controller_host(os.environ), quota)]),
         (QUOTA, quota_rows(slug, now_ms, quota)),
         (LIVE, live_rows(slug, now_ms, live)),
         (CLASSIFIERS, classifier_rows(classifiers.rows, socket.gethostname())),
