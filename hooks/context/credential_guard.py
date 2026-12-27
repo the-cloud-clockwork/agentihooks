@@ -1939,15 +1939,25 @@ def started_command(stage_text: str) -> Started | None:
     return None
 
 
+def takes_next_word(option: str, switches: str) -> bool:
+    """Whether the word after an option is its value, given the letters that take none."""
+    if option.startswith("--"):
+        return "=" not in option and option not in LONG_SWITCHES
+    return option.startswith("-") and len(option[1:].lstrip(switches)) == 1
+
+
 def past_options(words: tuple[str, ...], i: int, switches: str) -> int:
     """The index of the first word at or after i that is no option, no value of one and no closing double dash."""
     while i < len(words) and words[i].startswith("-") and words[i] != "--":
-        if words[i].startswith("--"):
-            valued = "=" not in words[i] and words[i] not in LONG_SWITCHES
-        else:
-            valued = len(words[i][1:].lstrip(switches)) == 1
-        i += 2 if valued else 1
+        i += 2 if takes_next_word(words[i], switches) else 1
     return i + (words[i : i + 1] == ("--",))
+
+
+def subcommand_index(words: tuple[str, ...]) -> int | None:
+    """Where a runner's exec or run stands; one right behind an option that takes a value counts only when alone."""
+    found = [i for i, word in enumerate(words) if word in REMOTE_SUBCOMMANDS]
+    plain = [i for i in found if not takes_next_word(words[i - 1], CONTAINER_SWITCHES)]
+    return next(iter(plain or found), None)
 
 
 def remote_command(words: tuple[str, ...]) -> str | None:
@@ -1956,7 +1966,7 @@ def remote_command(words: tuple[str, ...]) -> str | None:
     if name == "ssh":
         host = past_options(words, 1, SSH_SWITCHES)
         return " ".join(words[past_options(words, host + 1, SSH_SWITCHES) :])
-    at = next((i for i, word in enumerate(words) if word in REMOTE_SUBCOMMANDS), None)
+    at = subcommand_index(words)
     if name not in REMOTE_RUNNERS or at is None:
         return None
     target = past_options(words, at + 1, CONTAINER_SWITCHES)
