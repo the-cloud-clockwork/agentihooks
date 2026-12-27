@@ -1,0 +1,10 @@
+{
+  "id": "long-record-read-lets-others-in",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-first-minute-admissions",
+  "behaviour": "One long read of the records client keeps at most as many of its pages under way or in line as the connection has places, so a read that comes later is sent after a few pages and not after all of them. The sweep of unused records names up to ten thousand records in one read in the first round of every hub that takes the loops, and with all its pages in line at once the reads of the first claims waited behind over a thousand of them: 22 to 39 seconds a claim on 26 December 2026.",
+  "seam": "scripts.inbox.records.Records._last_all beside a second read on the same connection to a real message server",
+  "tests": [
+    "tests/inbox/test_records_nats.py::test_a_read_that_comes_during_a_long_one_is_sent_after_few_of_its_pages"
+  ]
+}
