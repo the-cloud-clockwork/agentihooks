@@ -731,8 +731,10 @@ def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset
                     asks.update(BEHIND_DOT.findall(argument.value))
         handles |= called in {"raises", "suppress"}
         shape |= called in {"signature", "getfullargspec", "getargspec"}
-        if called in {"getmembers", "getmembers_static", "getattr_static", "vars", "dir"}:
-            asks.add("*")
+        if called in {"getmembers", "getmembers_static", "getattr_static", "vars", "dir"} and node.args:
+            held = _base(node.args[0], imported)
+            if UNKNOWN in held or held.startswith(".") or held.split(".")[0] in TREES:
+                asks.add("*")
         named, observed = _attribute_names(node, called)
         reads.update(named)
         asks.update(observed)
