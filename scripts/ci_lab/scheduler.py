@@ -128,7 +128,7 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
+from scripts.ci_lab.queue import RETENTION_MS, Job, Places, Queue, charged
 from scripts.ci_lab.queue_steps import place
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
