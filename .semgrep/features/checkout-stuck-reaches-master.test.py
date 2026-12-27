@@ -31,6 +31,14 @@ def named_choice(address: str, given: bool) -> str:
     return address if given else OPERATOR
 
 
+def default_address() -> list[str]:
+    # ruleid: feature-checkout-stuck-reaches-master
+    typed = os.environ.get("NOTIFY", "operator")
+    # ruleid: feature-checkout-stuck-reaches-master
+    named = os.environ.get("NOTIFY", OPERATOR)
+    return [typed, named]
+
+
 def direct(text: str) -> None:
     # ruleid: feature-checkout-stuck-reaches-master
     send_notice("operator", text)

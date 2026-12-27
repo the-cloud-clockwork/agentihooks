@@ -16,6 +16,7 @@
     "tests/lifecycle/test_checkout_stuck.py::test_a_refused_notice_is_sent_again_and_only_a_sent_one_is_stored_as_told",
     "tests/lifecycle/test_checkout_stuck.py::test_a_changed_state_whose_notice_is_refused_forgets_the_older_one",
     "tests/lifecycle/test_checkout_stuck.py::test_the_third_failed_fetch_in_a_row_is_told_once_with_its_reason",
+    "tests/lifecycle/test_checkout_stuck.py::test_a_count_git_refuses_is_told_with_the_reason_git_gave",
     "tests/lifecycle/test_checkout_stuck.py::test_the_third_failed_fast_forward_in_a_row_is_told_once_and_a_recovery_starts_the_count_again",
     "tests/lifecycle/test_checkout_stuck.py::test_a_refused_notice_of_a_stuck_checkout_is_sent_by_the_next_sweep",
     "tests/lifecycle/test_checkout_stuck.py::test_a_count_git_does_not_give_is_told_without_the_reason_of_another_clone",

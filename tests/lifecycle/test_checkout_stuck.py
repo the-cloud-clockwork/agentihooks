@@ -210,12 +210,11 @@ def test_the_third_failed_fetch_in_a_row_is_told_once_with_its_reason(
 ) -> None:
     _works_on(swarms, checkout)
     _git(checkout, "remote", "set-url", "origin", str(tmp_path / "gone"))
-    for _ in range(2):
+    told: list[int] = []
+    for _ in range(5):
         assert _sweep(checkout).decision is reinstall.Decision.FETCH_FAILED
-    sent.assert_not_called()
-    for _ in range(3):
-        _sweep(checkout)
-    sent.assert_called_once()
+        told.append(sent.call_count)
+    assert told == [0, 0, 1, 1, 1]
     address, text = sent.call_args.args
     assert address == SEAT
     assert text.startswith(
@@ -225,15 +224,35 @@ def test_the_third_failed_fetch_in_a_row_is_told_once_with_its_reason(
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
+def test_a_count_git_refuses_is_told_with_the_reason_git_gave(
+    checkout: Path, home: Path, swarms: RedisStore, sent: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _works_on(swarms, checkout)
+    real = reinstall._git  # pyright: ignore[reportPrivateUsage]
+
+    def refused(cwd: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        if args[0] == "rev-list":
+            return subprocess.CompletedProcess(["git", *args], 128, "", "fatal: bad object HEAD")
+        return real(cwd, *args, timeout=timeout)
+
+    monkeypatch.setattr(reinstall, "_git", refused)
+    for _ in range(3):
+        assert _sweep(checkout).decision is reinstall.Decision.FETCH_FAILED
+    assert sent.call_args.args[1].endswith(f"in a row: {checkout}: git rev-list: fatal: bad object HEAD")
+
+
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_the_third_failed_fast_forward_in_a_row_is_told_once_and_a_recovery_starts_the_count_again(
     origin: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
     _works_on(swarms, checkout)
     _commit(origin, "new.txt", "from dev\n")
     (checkout / "new.txt").write_text("local and untracked\n")
+    told: list[int] = []
     for _ in range(4):
         assert _sweep(checkout) == reinstall.Outcome(checkout, reinstall.Decision.REINSTALL, False)
-    sent.assert_called_once()
+        told.append(sent.call_count)
+    assert told == [0, 0, 1, 1]
     assert f"{checkout}: git merge: " in sent.call_args.args[1]
     assert (checkout / "new.txt").read_text() == "local and untracked\n"
     (checkout / "new.txt").rename(checkout / "kept.txt")

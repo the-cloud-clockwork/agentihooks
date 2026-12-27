@@ -116,7 +116,7 @@ def fetch_dev(cwd: Path) -> bool:
 def ahead_behind(cwd: Path) -> tuple[int, int] | None:
     """(commits only on HEAD, commits only on origin/dev); None when it cannot be computed."""
     result = _git(cwd, "rev-list", "--left-right", "--count", f"HEAD...origin/{TARGET_BRANCH}")
-    if result.returncode != 0 or len(result.stdout.split()) != 2:
+    if not _succeeded(f"{cwd}: git rev-list", result) or len(result.stdout.split()) != 2:
         return None
     ahead, behind = result.stdout.split()
     return int(ahead), int(behind)

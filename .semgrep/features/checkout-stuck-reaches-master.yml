@@ -11,6 +11,8 @@ rules:
       - pattern: $ADDRESS or OPERATOR
       - pattern: '$ADDRESS if $GIVEN else "operator"'
       - pattern: $ADDRESS if $GIVEN else OPERATOR
+      - pattern: $FROM.get($NAME, "operator")
+      - pattern: $FROM.get($NAME, OPERATOR)
       - pattern: send_notice("operator", ...)
       - pattern: send_notice(OPERATOR, ...)
     paths:

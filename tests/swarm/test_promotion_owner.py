@@ -336,6 +336,9 @@ def test_the_running_swarm_of_a_repository_is_read_without_a_write(linked: tuple
     assert promotion_owner.owner("/repo", store) == WATCHED
     assert promotion_owner.owner("/other", store) == ""
     assert store.redis.hgetall(record) == {}
+    for _ in range(2):
+        assert promotion_owner.select(DOCTOR, "/repo", store) == WATCHED
+        assert store.redis.hget(record, "previous") == ""
     store.redis.hset(record, "owner", DOCTOR)
     assert promotion_owner.owner("/repo", store) == DOCTOR
     for slug in (WATCHED, DOCTOR):
