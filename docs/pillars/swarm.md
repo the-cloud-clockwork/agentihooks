@@ -9073,6 +9073,9 @@ Every task carries a queue rank: `urgent`, `high`, `normal` or `low`. A task wit
 before ranks existed included, counts as `normal`. `next` is accepted as an alias and stores `urgent`, the top
 rank; it puts a task first in the queue until someone changes its rank again.
 
+A rank acts inside a swarm lane (see [Swarm lanes](#swarm-lanes)): it orders the tasks of the lane and moves none to
+another. Only `urgent` tasks go ahead of the lane shares.
+
 The tick orders claimable tasks highest rank first. Within a rank, a task with a longer critical path goes first:
 the longest chain of open tasks waiting on it. One exception: an S task that unblocks another open task (one whose
 other dependencies are all done), or is the last task of its phase not yet done, goes ahead of the rest of its rank.
@@ -9102,7 +9105,13 @@ engineer or CI agent is refused, and so is a phase the ledger does not hold. The
 `task moved` event. Each intent verdict records the phase it was judged under, and a verdict from another phase is
 judged again on the next tick against the task's current phase.
 
-## Swarm lane
+## Swarm lanes
+
+A swarm runs up to three numbered swarm lanes side by side. Lane 1 holds the main order; lanes 2 and 3 keep other work
+moving beside it. Each lane runs its own queue and is owed a share of the worker agents, `60,20,20` by default. A lane
+with nothing ready lends its share, and no agent is stopped for a share (see [Offer order](hives.md#offer-order)).
+
+### The lane of a task
 
 A task and a phase can carry a swarm lane, `swarm_lane`, one of `1`, `2` and `3`. It is a separate field from `lane`,
 the role lane that says which kind of agent claims the task. The first of these that has a value is the lane of a task:
@@ -9114,12 +9123,38 @@ the role lane that says which kind of agent claims the task. The first of these 
 
 A follow up task is filed with no value of its own.
 
-Set it with `agentihooks api task add ... --swarm-lane N`, `phase add ... --swarm-lane N`, `task set ID swarm_lane=N` or
-`phase set ID swarm_lane=N`. Only the operator and a master may set it; any other author is refused and proposes the
+Set it with `swarm_lane=N` on `task set` and `phase set`, with `--swarm-lane N` on `task add` and `phase add`, or with
+the lane pick on a task row of the ledger page. Only the operator and a master may set it; any other author is refused and proposes the
 change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
 
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).
+
+### When a master opens a lane
+
+A master opens lane 2 or 3 for one of two reasons:
+
+- work parallel to the main order and different in scope;
+- work the main order holds that unblocks others.
+
+Everything else stays in lane 1, and there are never more than three lanes. A master never moves work out of a lane to
+get around a focus of the operator unless the operator says so.
+
+The intent line comes first, so every agent of the lane reads what it is for, then the phase moves:
+
+```bash
+agentihooks swarm my-swarm set "lane-2-intent=Repair the CI runners while the release goes on"
+agentihooks api --slug my-swarm --as master@my-swarm phase set p-runners swarm_lane=2
+agentihooks api --slug my-swarm --as master@my-swarm task set t42 swarm_lane=2   # one task alone
+agentihooks swarm my-swarm set lane-weights=50,30,20                             # other shares
+agentihooks swarm my-swarm status --json | jq .swarm_lanes                       # tasks, agents, share and intent
+agentihooks swarm my-swarm set lane-2-intent=                                    # clear it once the work is done
+```
+
+An agent on lane 2 or 3 work reads the intent line in its opening prompt. A master reads one line for each open lane,
+with its weight, unfinished tasks and intent, in its opening prompt, its handoff and its refocus block.
+
+### Lane figures on the ledger page
 
 The metrics column of the ledger page shows a row for each lane, such as `14 tasks · 5 of 6 agents`, with the intent line
 of the lane as its hover text:
@@ -9135,7 +9170,7 @@ by the lane they carry and names no agents.
 
 ## Focus
 
-**Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task of the [swarm lanes](#swarm-lane) where it covers open work, and the other lanes keep running; any other focus only orders claims. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.
+**Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task of the [swarm lanes](#swarm-lanes) where it covers open work, and the other lanes keep running; any other focus only orders claims. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.
 
 - **Focus** appends the target to the focus queue; `--top` puts it first and `--bottom` appends it. Focusing a target already in the queue with `--top` or `--bottom` moves it to that end; without either it keeps its place. `--only` drops every other focus, so the target and everything under it are the whole queue. Without the operator's words a focus may not name a follow up task itself; one on a wider target takes the follow ups under it along, and the claim order keeps those last. A focus on a plan lane task is stored on its phase, so it keeps covering the tasks its planner adds once the plan task is done: masters focus the phase. `unfreeze` on the plan task still clears that focus.
 - A task's place in the focus queue is the position of the first focus record that covers it, by node address in its ancestry or by a `lane:` or `kind:` selector; a task no focus covers comes after every focused one. The hub reads these places on each readiness pass and offers focused tasks first, by rank band and then by place (see [Offer order](hives.md#offer-order) and [Focus ranks in offer order](../reference/tick-adapters.md#focus-ranks-in-offer-order)).

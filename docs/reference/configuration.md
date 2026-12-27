@@ -505,6 +505,20 @@ AGENTIHOOKS_TICK_CADENCE=2 ~/dev/tcc-ecosystem/.venv/bin/python -c 'from scripts
 
 ---
 
+## Swarm Lane Settings
+
+These are stored with the swarm, not read from the environment. The operator or a master sets them with
+`agentihooks swarm <slug> set lane-weights=60,20,20`; see [Swarm lanes](../pillars/swarm.md#swarm-lanes).
+
+| Setting | Default | Description |
+|----------|---------|-------------|
+| `lane-weights` | `60,20,20` | The shares of swarm lanes 1, 2 and 3 in the worker agents: three whole numbers from 0 to 100 that add up to 100, with lane 1 above 0. Read on every pass; a change stops no agent |
+| `lane-1-intent`, `lane-2-intent`, `lane-3-intent` | unset | One line of text saying what the lane is for. An empty value clears it |
+
+A task or a phase carries its lane as `swarm_lane`, `1`, `2` or `3`; without a value it is lane 1.
+
+---
+
 ## Swarm Grafana Alerts
 
 See [Grafana bottleneck alerts](grafana-bottleneck-alerts.md). The swarm tick reads alert state through the gateway with these; no listener, token or secret path of its own.
