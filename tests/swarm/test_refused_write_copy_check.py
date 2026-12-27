@@ -10,14 +10,16 @@ from scripts.feature_checks import refused_write_copy
 from scripts.swarm import fresh_proof
 from scripts.swarm_ledger.repository.entry import Entry, writing
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-refused-write-keeps-copy")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_the_registered_check_passes_on_the_write_as_it_is() -> None:
     assert fresh_proof.CHECKS["refused-write-keeps-copy"] is refused_write_copy.keeps_copy
     assert refused_write_copy.keeps_copy() is True
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 @pytest.mark.parametrize("fault", ["dropped", "changed", "copied"])
 def test_the_check_fails_once_the_copy_is_dropped_given_back_changed_or_made_whole_again(
     monkeypatch: pytest.MonkeyPatch, fault: str
