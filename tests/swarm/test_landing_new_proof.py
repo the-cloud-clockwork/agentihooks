@@ -183,6 +183,22 @@ def test_a_landing_whose_code_nothing_touched_lands_at_once(
     assert bench.land()["head"] == bench.dev()
 
 
+@pytest.mark.feature("fresh-checks-own-files")
+def test_two_landings_that_each_add_a_fresh_session_check_need_no_second_proof(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = Path("scripts/feature_checks/registered")
+    for name in ("scripts/swarm/fresh_proof.py", "scripts/feature_checks/register.py", f"{folder}/__init__.py"):
+        for root in (bench.root, bench.other):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+        bench.move(name, (fresh_proof.SOURCE / name).read_text())
+    registration = "from scripts.feature_checks import {0}\n\ncheck = {0}.holds\n"
+    _written(bench, monkeypatch, f"{folder}/mine.py", registration.format("mine")).clear()
+    bench.move(f"{folder}/theirs.py", registration.format("theirs"))
+
+    assert bench.land()["head"] == bench.dev()
+
+
 @pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize("answers", [True, False], ids=["no-proofs-workflow", "no-answer"])
 def test_a_landing_github_cannot_be_asked_about_lands(
