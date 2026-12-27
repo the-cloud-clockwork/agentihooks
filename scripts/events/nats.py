@@ -712,7 +712,7 @@ class NatsWorkQueue:
         if config.provision:
             loop.run(provision_queue(js, names, config, swarm is not None))
         elif swarm is not None:
-            found = loop.run(js.stream_info(self._stream))
+            found = loop.run(nats_replicas.found(js, self._stream))
             require_migrated(loop.run(nats_replicas.heard(js, found)))
         subscription, _ = loop.run(
             _pull(js, self._stream, names.durable, self._filter, policy, config.provision, legacy_durable)
