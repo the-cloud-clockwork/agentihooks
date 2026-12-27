@@ -138,17 +138,6 @@ def _reachable(scheduler: Scheduler, slot: Slot) -> None:
         raise CommandError(str(exc)) from None
 
 
-def _arm(entry: Entry, slot: Slot, now: float) -> dict[str, Any]:
-    signal = entry.limit_reached if entry.record["kind"] == "stopwatch" else entry.timeout
-    try:
-        signal.connect(slot)
-        entry.start(now=now)
-    except Exception:
-        entry.cancel()
-        raise
-    return describe(entry.record)
-
-
 @contextmanager
 def _refusal() -> Iterator[None]:
     try:
@@ -170,8 +159,8 @@ def add_timer(
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
-        entry = scheduler.timer(owner=owner, payload=message, delay=delay, at=at)
-    return _arm(entry, slot, now)
+        entry = scheduler.timer(owner=owner, payload=message, delay=delay, at=at, now=now, slot=slot)
+    return describe(entry.record)
 
 
 def start_stopwatch(
@@ -180,8 +169,8 @@ def start_stopwatch(
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
-        entry = scheduler.stopwatch(owner=owner, payload=message, limit=limit)
-    return _arm(entry, slot, now)
+        entry = scheduler.stopwatch(owner=owner, payload=message, limit=limit, now=now, slot=slot)
+    return describe(entry.record)
 
 
 def add_cron(
