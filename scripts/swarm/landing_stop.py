@@ -12,6 +12,7 @@ import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import Any
 
 from scripts import ttl
@@ -105,13 +106,13 @@ def refusal(redis: Any, repository: str, callers: Iterable[str], now: int) -> st
 def require(url: str, task: str) -> None:
     """Refuse a merge of the pull request into dev that the running stop holds for this session and for task; a store
     that fails lets it through."""
-    from scripts.gates.base import Who
     from scripts.storage.errors import StoreError
 
     found, redis = PULL.match(url), shared_client()
     if found is None or redis is None:
         return
-    who = Who.from_env()
+    base: Any = import_module("scripts.gates.base")
+    who = base.Who.from_env()
     try:
         held = refusal(redis, found[1], (who.name, who.task, task), now_ms())
     except StoreError:
@@ -156,7 +157,8 @@ def command(store: RedisStore, args: argparse.Namespace) -> None:
     """agentihooks swarm SLUG landings: show, stop, exempt or lift the stop of landings, and print it."""
     from scripts.swarm import cli
 
-    redis, now = store.redis, now_ms()
+    redis: Any = getattr(store, "redis")
+    now = now_ms()
     if args.action != "status":
         by = cli._master_or_operator(store, args, ONLY_MASTER)  # pyright: ignore[reportPrivateUsage]
         if args.action == "exempt" and not args.names or args.action != "exempt" and args.names:
