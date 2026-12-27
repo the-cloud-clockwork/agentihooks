@@ -55,14 +55,17 @@ class Rig:
     def says(self, by: str, text: str, at: int, **fields: Any) -> None:
         self.comments.append({"id": f"c{len(self.comments)}", "by": by, "text": text, "at": at, **fields})
 
-    def trace(self, where: str = WORKSTATION, at: int = NOW, plan: str = "h1") -> dict[str, Any]:
-        from scripts.gates import intent_judge
-
+    def check(self, where: str = WORKSTATION, at: int = NOW, plan: str = "h1") -> tuple[dict[str, Any], Any]:
+        """The ledger document and the verdict of the plan before the judge step reads it."""
         self.acting = where
         row = {"id": TASK, "title": "Close", "description": "Close it.", "claimed_by": ME, "comments": self.comments}
         doc = {"overview": "Swarm tooling.", "phases": [], "tasks": [{**row, "contract": self.contract}]}
-        traced = {"plan_hash": plan, "pieces": [PIECE]}
-        checked = intent.plan_check(SLUG, doc, TASK, traced, "coach", at)
+        return doc, intent.plan_check(SLUG, doc, TASK, {"plan_hash": plan, "pieces": [PIECE]}, "coach", at)
+
+    def trace(self, where: str = WORKSTATION, at: int = NOW, plan: str = "h1") -> dict[str, Any]:
+        from scripts.gates import intent_judge
+
+        doc, checked = self.check(where, at, plan)
         store = SimpleNamespace(redis=MagicMock(), agents_named=self.agents_named)
         settled = intent_judge.settle(store, doc, Who(name=ME, swarm=SLUG, task=TASK), checked, at)
         assert settled is not None
@@ -106,7 +109,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureF
 
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig) -> None:
-    rig.trace()
+    rig.check()
     assert "Run fix round 2 of 2" in rig.done(FIRST)[1]
     assert "Run fix round 2 of 2" in rig.done(FIRST)[1]
     passed, told = rig.done(SECOND)
@@ -117,7 +120,7 @@ def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig)
 
 @pytest.mark.feature("direct-landing-intent-judge")
 def test_rounds_never_pass_the_task_by_themselves(rig: Rig) -> None:
-    rig.trace()
+    rig.check()
     assert not any(rig.done(commit)[0] for commit in (FIRST, SECOND, THIRD, FOURTH))
     assert rig.trace(at=NOW + 1)["verdict"] == "fail"
 
