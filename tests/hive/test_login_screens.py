@@ -284,6 +284,30 @@ def test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot
 
 
 @pytest.mark.feature("master-login-dead-sessions-move")
+def test_a_line_that_was_not_delivered_and_a_record_that_was_not_written_are_tried_again_next_beat(
+    item: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _slot(LIVE)
+    (login.root(1) / login.MOVED).write_text(json.dumps({"sessions": [MASTER.name, SLAVE.name]}))
+    written: list[str] = []
+    delivered = iter([True, False, True, True])
+
+    def put(slug: str, agent: AgentRecord) -> None:
+        written.append(agent.name if written else "refused")
+        if written == ["refused"]:
+            raise OSError("fenced")
+
+    def tell(slug: str, name: str, number: int, account: str, text: str) -> bool:
+        return next(delivered)
+
+    login_screens.moves(BEFORE, put, tell)
+    assert written == ["refused"]
+    assert "fenced" in capsys.readouterr().err
+    login_screens.moves(BEFORE, put, tell)
+    assert written == ["refused", MASTER.name, SLAVE.name]
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
 def test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens(monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
     monkeypatch.setattr(login_screens, "sessions", lambda redis, herdr: BEFORE)
@@ -292,6 +316,9 @@ def test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens(monkeypat
     monkeypatch.setattr(login_screens, "step", lambda hosted, herdr, now: order.append(f"step {len(hosted)}"))
     login_screens.beat(Mock(), Mock(), NOW)
     assert order == ["moves 2 put", "step 2"]
+    monkeypatch.setattr(login_screens, "moves", Mock(side_effect=OSError("store away")))
+    login_screens.beat(Mock(), Mock(), NOW)
+    assert order[2:] == ["step 2"]
 
 
 @pytest.mark.feature("master-login-dead-sessions-move")
