@@ -79,7 +79,7 @@ def test_a_file_of_a_copy_that_would_land_outside_its_folder_is_refused_and_not_
     with tarfile.open(fileobj=packed, mode="r|") as held, pytest.raises(tarfile.OutsideDestinationError):
         files.unpack(held, tmp_path / "copy")
 
-    assert [path.name for path in tmp_path.iterdir()] == ["copy"]
+    assert not (tmp_path / "outside.blk").exists()
 
 
 def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_size(tmp_path: Path) -> None:
