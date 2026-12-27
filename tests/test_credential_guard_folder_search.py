@@ -8,7 +8,7 @@ import pytest
 
 from hooks.context import credential_guard as guard
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("credential-guard-folder-search")]
+pytestmark = pytest.mark.unit
 
 PLANTED = "NEEDLE=made-up-value"
 CREDENTIAL_NAMES = (".env", ".env.local", "conf/stack.env", "sub/.env", "sub/.netrc", "a/b/c/d/e/f/g/h/.env")
@@ -86,6 +86,7 @@ def _guarded(command: str, cwd: Path) -> str:
 
 
 @pytest.mark.parametrize("command", SHELL_SEARCHES)
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_shell_search_over_a_folder_prints_code_and_no_credential_line(tree: Path, command: str) -> None:
     assert PLANTED in _run(command, tree)
     printed = _run(_guarded(command, tree), tree)
@@ -94,6 +95,7 @@ def test_a_shell_search_over_a_folder_prints_code_and_no_credential_line(tree: P
 
 
 @pytest.mark.parametrize("command", SHELL_SEARCHES)
+@pytest.mark.feature("credential-guard-folder-search")
 def test_without_a_rewrite_the_search_is_refused_and_no_value_is_named(tree: Path, command: str) -> None:
     refusal = guard.evaluate(_bash(command, tree)).block
     assert refusal
@@ -114,10 +116,12 @@ def test_without_a_rewrite_the_search_is_refused_and_no_value_is_named(tree: Pat
         "git grep -n NEEDLE -- '*.py'",
     ],
 )
+@pytest.mark.feature("credential-guard-folder-search")
 def test_the_way_the_refusal_names_passes_without_a_rewrite(tree: Path, command: str) -> None:
     assert guard.evaluate(_bash(command, tree)) == guard.ALLOW
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_startup_file_the_refusal_names_can_be_left_out_by_name(tmp_path: Path) -> None:
     (tmp_path / ".bashrc").write_text(PLANTED + "\n")
     refusal = guard.evaluate(_bash("grep -rn NEEDLE .", tmp_path)).block
@@ -135,6 +139,7 @@ def test_a_startup_file_the_refusal_names_can_be_left_out_by_name(tmp_path: Path
         ("rg --glob='.env' NEEDLE .", "rg --glob='.env' {} NEEDLE ."),
     ],
 )
+@pytest.mark.feature("credential-guard-folder-search")
 def test_rg_leaves_credential_files_out_after_the_globs_of_the_caller(tree: Path, command: str, expected: str) -> None:
     rewritten = _guarded(command, tree)
     assert rewritten == expected.format(guard.RG_EXCLUDES)
@@ -142,6 +147,7 @@ def test_rg_leaves_credential_files_out_after_the_globs_of_the_caller(tree: Path
         assert PLANTED not in _run(rewritten, tree)
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_rg_case_blind_globs_do_not_bring_a_credential_file_back(tree: Path) -> None:
     rewritten = _guarded("rg --hidden --iglob '.*' NEEDLE .", tree)
     assert "--iglob '.*' --iglob '!.env'" in rewritten
@@ -152,11 +158,13 @@ def test_rg_case_blind_globs_do_not_bring_a_credential_file_back(tree: Path) -> 
 @pytest.mark.parametrize(
     "command", ["rg NEEDLE conf/*", "find . -type f | xargs rg NEEDLE", "ag NEEDLE", "ag NEEDLE conf", "ack NEEDLE ."]
 )
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_search_no_exclude_can_narrow_is_refused(tree: Path, command: str) -> None:
     refusal = guard.evaluate(_bash(command, tree), allow_rewrite=True).block
     assert refusal and "--exclude=.env" in refusal
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_find_roots_are_scanned_when_xargs_feeds_the_search(
     tree: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
@@ -185,12 +193,14 @@ def test_find_roots_are_scanned_when_xargs_feeds_the_search(
         "grep -n NEEDLE .env.example",
     ],
 )
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_search_that_opens_no_credential_file_is_left_alone(tree: Path, command: str) -> None:
     (tree / ".env.example").write_text("NEEDLE=\n")
     assert guard.evaluate(_bash(command, tree), allow_rewrite=True) == guard.ALLOW
 
 
 @pytest.mark.parametrize("glob", ["", "*.py", "*", ".*", "*.{py,env}", "!.env"])
+@pytest.mark.feature("credential-guard-folder-search")
 def test_the_grep_tool_over_a_folder_leaves_credential_files_out(tree: Path, glob: str) -> None:
     verdict = guard.evaluate(_grep(tree, path=str(tree), glob=glob), allow_rewrite=True)
     assert verdict.block is None
@@ -202,12 +212,14 @@ def test_the_grep_tool_over_a_folder_leaves_credential_files_out(tree: Path, glo
         assert PLANTED not in printed.stdout
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_the_grep_tool_without_a_path_searches_the_working_folder(tree: Path) -> None:
     assert guard.evaluate(_grep(tree), allow_rewrite=True).rewrite == {"glob": guard.GREP_TOOL_EXCLUDES}
     assert guard.evaluate(_grep(tree)).block
 
 
 @pytest.mark.parametrize("glob", ["", "*", ".*", "**/*", "*.{py,env}", "!.env", "conf/**"])
+@pytest.mark.feature("credential-guard-folder-search")
 def test_the_grep_tool_is_refused_where_the_call_can_not_be_rewritten(tree: Path, glob: str) -> None:
     refusal = guard.evaluate(_grep(tree, path=".", glob=glob)).block
     assert refusal and guard.GREP_TOOL_EXCLUDES in refusal
@@ -227,16 +239,19 @@ def test_the_grep_tool_is_refused_where_the_call_can_not_be_rewritten(tree: Path
         {"path": ".env.example"},
     ],
 )
+@pytest.mark.feature("credential-guard-folder-search")
 def test_the_grep_tool_passes_when_no_credential_file_can_print(tree: Path, fields: dict[str, str]) -> None:
     (tree / ".env.example").write_text("NEEDLE=\n")
     assert guard.evaluate(_grep(tree, **fields)) == guard.ALLOW
 
 
 @pytest.mark.parametrize("glob", [".env", "*.py,.env", "*.py stack.env"])
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_grep_tool_glob_that_names_a_credential_file_stays_refused(tree: Path, glob: str) -> None:
     assert guard.evaluate(_grep(tree, glob=glob), allow_rewrite=True).block
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_glob_lists_names_and_read_opens_no_folder(tree: Path) -> None:
     listing = {"tool_name": "Glob", "tool_input": {"pattern": "**/*", "path": str(tree)}, "cwd": str(tree)}
     assert guard.evaluate(listing, allow_rewrite=True) == guard.ALLOW
@@ -244,6 +259,7 @@ def test_glob_lists_names_and_read_opens_no_folder(tree: Path) -> None:
     assert guard.evaluate(read, allow_rewrite=True).block
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_folder_too_large_to_scan_is_refused_until_the_search_leaves_credentials_out(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -254,6 +270,7 @@ def test_a_folder_too_large_to_scan_is_refused_until_the_search_leaves_credentia
     assert guard.evaluate(_bash(f"grep {guard.GREP_EXCLUDES} -rn NEEDLE .", tmp_path)) == guard.ALLOW
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_normal_search_over_this_repository_prints_the_same_lines() -> None:
     command = "grep -rn --include='*.py' 'def decide_grep' hooks"
     expected = _run(command, REPOSITORY)
@@ -261,6 +278,7 @@ def test_a_normal_search_over_this_repository_prints_the_same_lines() -> None:
     assert _run(_guarded(command, REPOSITORY), REPOSITORY) == expected
 
 
+@pytest.mark.feature("credential-guard-folder-search")
 def test_a_normal_grep_tool_search_over_this_repository_is_not_refused() -> None:
     assert guard.evaluate(_grep(REPOSITORY, path=str(REPOSITORY / "hooks")), allow_rewrite=True).block is None
     assert guard.evaluate(_grep(REPOSITORY, path=str(REPOSITORY / "hooks"))) == guard.ALLOW
