@@ -136,7 +136,7 @@ def test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch(
     launched = succeeds(play, play.front, "starting")
     play.on["root"].append(launched)
     play.after(master_start.DEADLINE_MS)
-    play.store.redis.delete(idle.key("sw", launched.name))
+    play.store.redis.delete(idle.key("sw", "heartbeat", launched.name))
     play.store.put_agent("sw", replace(launched, state="working"))
     play.fail_over()
     assert play.acting() == SECOND
