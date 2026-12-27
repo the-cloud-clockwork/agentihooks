@@ -666,16 +666,20 @@ def _catches(node: ast.ExceptHandler) -> bool:
     )
 
 
-@cache
-def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
+def _method_tree(text: str) -> ast.Module | None:
     held = f"if True:\n{text}" if text[:1].isspace() else text
     for source in (held, f"{held} pass"):
         try:
-            tree = ast.parse(source)
+            return ast.parse(source)
         except SyntaxError:
             continue
-        break
-    else:
+    return None
+
+
+@cache
+def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
+    tree = _method_tree(text)
+    if tree is None:
         return frozenset({"*"}), frozenset({"*"}), True
     reads: set[str] = set()
     asks: set[str] = set()
