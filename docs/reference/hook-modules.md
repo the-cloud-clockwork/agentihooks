@@ -49,7 +49,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | Played on 26 December: with the switch on it moved a clean checkout from main to dev, and with it off the checkout stayed on main | works |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | Seen on 26 December, 01:22 UTC: a session received the last 50 of 124 lines; 82 such outputs on that hive | works |
 | `hooks/context/blocker_window.py` | Refuses pushes and reruns while panic mode holds a swarm; adds a blocker notice | 8 live refusals, last on 5 December | works |
-| `hooks/context/brain_adapter.py` | Injects only: the brain's hits for the swarm task at start; it also reads the brain feed that the project memory pack is built from, and hands the feed to no session | Seen on 27 December, 22:45 UTC, on a swarm hive: the hits for its task reached a new session. Kept by verdict 22 of 27 December, which takes out the feed and keeps every other injection; agents read the feed with the `brain_feed` tool | works |
+| `hooks/context/brain_adapter.py` | Injects only: the brain's hits for the swarm task at start; it also reads the brain feed that the project memory pack is built from, and hands the feed to no session | Seen on 27 December, 22:45 UTC, on a swarm hive: the hits for its task reached a new session. Kept by verdict 22 of 27 December, which takes out the feed and keeps these hits; agents read the feed with the `brain_feed` tool | works |
 | `hooks/context/brain_routes.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | Played on 26 December: at a stop it sent the marker of the transcript to a stand-in brain, and sent nothing for a transcript without one | works |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
@@ -218,6 +218,7 @@ These scripts live in the operator's bundle repository.
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Feed publish of `hooks/context/brain_adapter.py` | The brain feed at session start and on a count of tool calls; agents read it with the `brain_feed` tool | [`3c2872bcb`](https://github.com/the-cloud-clockwork/agentihooks/commit/3c2872bcbe0d3a13a117a227e4fd8c4f6796756f) |
+| `hooks/context/amygdala_hook.py` | The brain's emergency signal at a prompt; an emergency reaches a swarm through the inbox, panic mode refuses its pushes, and agents read the brain's own incident text with the `brain_feed` tool | [`5b4d4593e`](https://github.com/the-cloud-clockwork/agentihooks/commit/5b4d4593e03916303486ae7eb8d6cf27176b0981) |
 
 ## Add a module or a condition
 
