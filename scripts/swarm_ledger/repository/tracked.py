@@ -127,6 +127,21 @@ def bound(fragment: "Fragment") -> object:
     return made(fragment.value, Mark(fragment), True)
 
 
+Kept = tuple[object, "Fragment | None"]
+
+
+def kept(leaf: object) -> Kept:
+    """leaf with the stored fragment it stands for, or a copy of a leaf that stands for none."""
+    fragment = held(leaf)
+    return (copy.deepcopy(leaf) if fragment is None else leaf), fragment
+
+
+def restored(leaf: Kept) -> object:
+    """What kept was given: the same object while no write changed it, else made again from its fragment."""
+    value, fragment = leaf
+    return value if fragment is None or held(value) is fragment else bound(fragment)
+
+
 def copied(fragment: "Fragment", earlier: object = None) -> object:
     """A private copy of the value fragment stores, keeping each leaf of an earlier copy that no write changed."""
     parts = cast("dict[str, Fragment] | tuple[Fragment, ...] | None", fragment.parts)

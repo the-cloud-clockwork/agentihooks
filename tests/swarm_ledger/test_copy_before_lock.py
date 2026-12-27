@@ -56,7 +56,7 @@ class Held:
 
         return counted
 
-    def __str__(self) -> str:
+    def __repr__(self) -> str:
         return f"{self.copied} containers copied under the ledger lock, held {self.seconds:.2f} s"
 
 

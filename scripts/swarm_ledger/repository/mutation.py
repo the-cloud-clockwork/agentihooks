@@ -1,4 +1,3 @@
-import copy
 from typing import Any
 
 import ledger_alerts
@@ -8,6 +7,9 @@ import ledger_priorities
 
 from .events import keep_events
 from .stamp_retention import keep_stamps
+from .tracked import Kept, kept, restored
+
+Snapshot = tuple[dict[str, Kept | list[Kept]], dict[str, Any], int, bool, int]
 
 
 def apply(
@@ -101,14 +103,19 @@ def narrow(slug: str, state: dict[str, Any], core: Any, op: dict[str, Any], gate
     return rejected, ctx
 
 
-def snapshot(doc, ctx):
-    return copy.deepcopy(doc), dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped)
+def snapshot(doc: dict[str, Any], ctx: Any) -> Snapshot:
+    """What roll_back needs to undo the operations of a batch, copying only what no stored fragment stands for."""
+    parts = {key: [kept(leaf) for leaf in value] if type(value) is list else kept(value) for key, value in doc.items()}
+    return parts, dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped)
 
 
-def roll_back(doc, ctx, held, ops, raised):
-    before, stamps, events, dirty, dropped = held
+def roll_back(
+    doc: dict[str, Any], ctx: Any, held: Snapshot, ops: list[dict[str, Any]], raised: list[tuple[Any, ...]]
+) -> list[str]:
+    parts, stamps, events, dirty, dropped = held
     doc.clear()
-    doc.update(before)
+    for key, part in parts.items():
+        doc[key] = [restored(leaf) for leaf in part] if isinstance(part, list) else restored(part)
     ctx.stamps.clear()
     ctx.stamps.update(stamps)
     del ctx.events[events:]

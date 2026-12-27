@@ -59,8 +59,8 @@ def timed_lines(timing: Path) -> list[dict[str, Any]]:
 def figures(child: Child, lines: list[dict[str, Any]]) -> dict[str, float]:
     """One write's figures: its process, its requests, its operations request and each substep, wall and CPU.
 
-    Substeps nest: apply_locked holds the four write substeps and, on a cold copy, the copy substeps, which otherwise
-    run inside guard_read."""
+    Substeps nest: apply_locked holds the four write substeps and, once another process wrote after this one read, the
+    copy substeps, which otherwise run inside guard_read or before the lock."""
     writes = [line for line in lines if line["method"] == "POST"]
     row: dict[str, float] = {
         "process_wall": child.wall,
