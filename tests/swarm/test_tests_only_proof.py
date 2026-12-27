@@ -7,8 +7,6 @@ import pytest
 
 from scripts.swarm import fresh_proof, merge_queue
 
-pytestmark = pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
-
 SHA = "a" * 40
 LATER = "b" * 40
 OLD = "c" * 40
@@ -80,6 +78,7 @@ def close() -> str:
     )
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_tests_only_landing_closes_on_its_executed_green_dev_tests(proof: dict[str, Any]) -> None:
     proof["files"] += [
         {"filename": path} for path in ("changelog.d/fix.fixed.md", "feature-map.d/entry.json", "feature-map.json")
@@ -89,6 +88,7 @@ def test_tests_only_landing_closes_on_its_executed_green_dev_tests(proof: dict[s
     assert proof["downloads"] == [f"{ROOT}actions/artifacts/9/zip"]
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_later_dev_descendant_can_prove_the_landing(proof: dict[str, Any]) -> None:
     proof["run"]["head_sha"] = LATER
     assert close() == ""
@@ -99,18 +99,21 @@ def test_later_dev_descendant_can_prove_the_landing(proof: dict[str, Any]) -> No
     "path",
     ["scripts/product.py", "profiles/engineer/CLAUDE.md", "hooks/context/guard.py", ".github/workflows/test.yml"],
 )
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_one_product_file_keeps_the_registered_check_requirement(proof: dict[str, Any], path: str) -> None:
     proof["files"].append({"filename": path})
     assert "registered fresh session check" in close()
     assert not proof["downloads"]
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_earlier_task_product_commit_keeps_the_check(proof: dict[str, Any]) -> None:
     proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t1"}}]
     assert "registered fresh session check" in close()
     assert not proof["downloads"]
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
     proof["files"][0]["previous_filename"] = "scripts/product.py"
     assert "registered fresh session check" in close()
@@ -128,6 +131,7 @@ def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
         {"attempt": 1},
     ],
 )
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_green_run_without_execution_of_changed_tests_stays_refused(
     proof: dict[str, Any], record: dict[str, Any]
 ) -> None:
@@ -145,23 +149,27 @@ def test_green_run_without_execution_of_changed_tests_stays_refused(
         {"run_attempt": 3},
     ],
 )
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_wrong_or_incomplete_run_stays_refused(proof: dict[str, Any], run: dict[str, Any]) -> None:
     proof["run"].update(run)
     assert close()
 
 
 @pytest.mark.parametrize("status", ["behind", "diverged"])
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_a_stale_or_unrelated_commit_cannot_prove_the_landing(proof: dict[str, Any], status: str) -> None:
     proof["run"]["head_sha"] = LATER
     proof["comparison"] = status
     assert close()
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_an_expired_record_cannot_prove_execution(proof: dict[str, Any]) -> None:
     proof["expired"] = True
     assert close()
 
 
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_a_green_leg_must_cover_every_changed_test_file(proof: dict[str, Any]) -> None:
     proof["files"].append({"filename": "tests/swarm/test_second.py"})
     assert close()
