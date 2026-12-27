@@ -16,7 +16,7 @@ from typing import Any
 
 from scripts import ttl
 from scripts.swarm import naming, panic
-from scripts.swarm.store import PREFIX, RedisStore, SwarmError
+from scripts.swarm.store import PREFIX, RedisStore, SwarmError, shared_client
 
 KEY = f"{PREFIX}:{panic.FLEET}:landing-stop"
 LONGEST_MS = 4 * 60 * 60 * 1000
@@ -100,6 +100,24 @@ def refusal(redis: Any, repository: str, callers: Iterable[str], now: int) -> st
         by=stop.by,
         reason=stop.reason,
     )
+
+
+def require(url: str, task: str) -> None:
+    """Refuse a merge of the pull request into dev that the running stop holds for this session and for task; a store
+    that fails lets it through."""
+    from scripts.gates.base import Who
+    from scripts.storage.errors import StoreError
+
+    found, redis = PULL.match(url), shared_client()
+    if found is None or redis is None:
+        return
+    who = Who.from_env()
+    try:
+        held = refusal(redis, found[1], (who.name, who.task, task), now_ms())
+    except StoreError:
+        return
+    if held:
+        raise SwarmError(held)
 
 
 def line(redis: Any, now: int) -> str:
