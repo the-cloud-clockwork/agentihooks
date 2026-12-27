@@ -87,7 +87,8 @@ def _held(process: Path) -> tuple[int, _Memory]:
 def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     """Return the bytes held together by the live processes that descend from root or whose session it leads, root
     included. A page several processes share counts once, the memory a child borrows from its parent until its exec
-    included, and what a process held between two readings still counts."""
+    included, and what a process held between two readings still counts. A parent may change that memory meanwhile, so
+    a child borrows it when the parent's figures lie between two readings of the child."""
     rows: dict[int, tuple[int, int]] = {}
     for folder in proc.iterdir():
         if folder.name.isdigit():
@@ -98,14 +99,19 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
         members |= found
     read = {pid: _held(proc / str(pid)) for pid in members}
+    borrowed: set[int] = set()
     for pid in members:
         parent = rows[pid][0]
-        if parent in read and read[pid][1].private and read[pid][1] != read[parent][1]:
-            for member in (pid, parent):
-                held, named = _held(proc / str(member))
-                read[member] = max(read[member][0], held), named
-    memory = {pid: named for pid, (_, named) in read.items()}
-    borrowed = {pid for pid in members if memory[pid].private and memory[pid] == memory.get(rows[pid][0])}
+        if parent not in read or not read[pid][1].private:
+            continue
+        if read[pid][1] == read[parent][1]:
+            borrowed.add(pid)
+            continue
+        before, lent, after = (_held(proc / str(member)) for member in (pid, parent, pid))
+        read[parent] = max(read[parent][0], lent[0]), lent[1]
+        read[pid] = max(read[pid][0], before[0], after[0]), after[1]
+        if all(min(pair) <= size <= max(pair) for size, *pair in zip(lent[1], before[1], after[1], strict=True)):
+            borrowed.add(pid)
     return sum(held for pid, (held, _) in read.items() if pid not in borrowed)
 
 
