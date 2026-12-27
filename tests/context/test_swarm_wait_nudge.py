@@ -380,6 +380,11 @@ REFUSED_PASS = (
         "while read r; do for f in status jobs; do gh run view $r --json $f; done; done < runs",
         "while read r; do echo \"$(gh run view $r --json status --jq '(.status)')\"; gh pr checks $r; done < runs",
         "bash -lc 'while read p; do gh pr checks $p; done < prs'",
+        f"{JOB_IDS} | {JOB_PASS}; sleep 6; echo read",
+        f"sleep 20; {JOB_IDS} | {JOB_PASS}",
+        f"{JOB_IDS} | while IFS=$'\\t' read j n; do (echo \"$n | $(gh api repos/o/r/check-runs/$j/annotations "
+        '--jq \'[.[]|select(.annotation_level=="failure")|.message]|join(" / ")\')") & done; sleep 6; '
+        f"gh run view 8 --json jobs | {JOB_PASS}; sleep 9",
     ],
 )
 @pytest.mark.parametrize("name", [NAME, "expert@abc123-0001"])
@@ -397,6 +402,7 @@ def test_a_worker_keeps_a_pass_that_reads_each_item_once_and_never_waits(
         "while read r; do gh run view $r --json status; sleep 5; done < runs",
         "while read -t 30 r; do gh run view $r --json status; done < runs",
         "while sleep 30; do echo 7; done | while read r; do gh run view $r --json status; done",
+        f"for i in 1 2 3; do sleep 30; {JOB_IDS}; done | {JOB_PASS}",
         "while read r; do gh run view 7 --json status; done < runs",
         "while read r; do gh run view $r --json status; gh run view $r --json status; done < runs",
         "while read r; do gh pr checks $r; echo \"$(gh run view 7 --json status --jq '(.status)')\"; done < runs",
