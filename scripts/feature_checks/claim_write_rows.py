@@ -78,10 +78,10 @@ def stamped(document: dict[str, Any]) -> None:
 
 def fetched(folder: Path, grow: Callable[[dict[str, Any]], None]) -> int | None:
     """How many rows a claim fetches from a ledger that grow changed, None when the claim is not stored."""
+    from scripts.swarm_ledger import storage
     from scripts.swarm_ledger.repository import task_write
-    from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 
-    repository = cast(Any, SQLiteLedgerRepository(folder / grow.__name__ / "ledger.sqlite3"))
+    repository = cast(Any, storage.build(folder / grow.__name__ / "ledger.sqlite3"))
     repository.create(SLUG, CONTENT, size="swarm")
     document = repository.export_document(SLUG)
     grow(document)
