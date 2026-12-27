@@ -194,7 +194,7 @@ prompt does not count as told, so the next automated prompt carries it.
 | Master | Refused, with an instruction to hold the question until the operator writes. When he has not typed in the master pane for ten minutes, the questions move to his Priorities as ledger questions instead (see the swarm pillar's event routing table). A ledger that takes no question from an agent leaves the plain refusal, and the gate log names its answer |
 
 Permission prompts for `AskUserQuestion` and `ExitPlanMode` are denied with
-`Denied <tool>: the operator is not present in this pane, and only his typed operator on opens this prompt. Keep working without it.`
+`Denied <tool>: the operator is not present in this pane. Only his typed operator on opens this prompt, or in a master pane a prompt he typed. Keep working without it.`
 
 ## Configuration
 
