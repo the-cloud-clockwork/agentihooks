@@ -83,17 +83,29 @@ def processes(redis: Any, hive: str) -> tuple[dict[str, Any] | None, bool]:
     that cannot counts as full, and one line names it."""
     from scripts.hive import registry
 
-    about = f"hive {hive}"
     try:
         raw: str | None = redis.get(f"{registry.key(hive)}:sessions")
+    except BROKEN as exc:
+        return _unreadable(hive, exc)
+    return parsed(hive, raw)
+
+
+def parsed(hive: str, raw: str | None) -> tuple[dict[str, Any] | None, bool]:
+    """What ``processes`` answers, for a report already read."""
+    try:
         report = None if raw is None else _checked(json.loads(raw))
     except BROKEN as exc:
-        if isinstance(exc, WHOLE_STORE):
-            raise
-        _once(about, "", f"agents: {about} process report unreadable, counted as full: {type(exc).__name__}: {exc}")
-        return None, False
-    _SAID.pop(about, None)
+        return _unreadable(hive, exc)
+    _SAID.pop(f"hive {hive}", None)
     return report, True
+
+
+def _unreadable(hive: str, exc: Exception) -> tuple[None, bool]:
+    if isinstance(exc, WHOLE_STORE):
+        raise exc
+    error = f"{type(exc).__name__}: {exc}"
+    _once(f"hive {hive}", "", f"agents: hive {hive} process report unreadable, counted as full: {error}")
+    return None, False
 
 
 def _checked(report: Any) -> dict[str, Any]:

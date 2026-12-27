@@ -27,6 +27,7 @@ def name(slot: str) -> str:
 
 def _scan(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     from scripts.routing.reservation import LaunchSlots
+    from scripts.swarm import agent_lists
 
     rows: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
@@ -36,7 +37,7 @@ def _scan(redis: "StoreClient", now: float) -> dict[str, dict[str, Any]]:
     for hive, raw, quota_raw in zip(hives, reports[::2], reports[1::2], strict=True):
         if raw is None:
             continue
-        counts = json.loads(raw)
+        counts = agent_lists.parsed(hive["id"], raw)[0] or {}
         seen.update(execution for ids in counts.get("_executions", {}).values() for execution in ids)
         quotas = json.loads(quota_raw or "{}")
         for slot in hive["slots"]:

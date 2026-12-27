@@ -1,5 +1,5 @@
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -179,7 +179,7 @@ class _Launch:
         self.store(commands, {"slot": self.slot, **held, "state": "live"}, self.ttl_ms)
         return 1
 
-    def glanced(self, commands: "Commands") -> tuple[list[str | None], dict[str, str | None]]:
+    def glanced(self, commands: "Commands") -> tuple[dict[str, str | None], dict[str, str | None]]:
         """The session reports of the hives with a fresh heartbeat and the row of every listed execution, of one moment.
         Heartbeats write both all the time, so the commit checks only the rows a reservation may drop: the expired ones
         and the one it replaces."""
@@ -189,16 +189,19 @@ class _Launch:
         found = commands.glance([*reports, *(self.row_key(other) for other in others)])
         rows = dict(zip(others, found[len(reports) :]))
         dropped = [other for other, raw in rows.items() if not raw or other == self.previous]
-        return found[: len(reports)], rows | {other: commands.get(self.row_key(other)) for other in dropped}
+        return dict(zip(fresh, found)), rows | {other: commands.get(self.row_key(other)) for other in dropped}
 
-    def reported(self, reports: Iterable[str | None]) -> tuple[int, set[str]]:
-        """The sessions the reports name on the slot, in any spelling, and their executions."""
+    def reported(self, reports: Mapping[str, str | None]) -> tuple[int, set[str]]:
+        """The sessions the reports of the hives name on the slot, in any spelling, and their executions. A report that
+        cannot be read names none, so the rows of its executions count."""
+        from scripts.swarm import agent_lists
+
         used, seen = 0, set[str]()
         spellings = dict.fromkeys((self.slot, self.slot.replace("-", "_"), self.slot.replace("_", "-")))
-        for report in (json.loads(raw) for raw in reports if raw):
+        for report in (agent_lists.parsed(hive, raw)[0] or {} for hive, raw in reports.items()):
             for name in spellings:
-                used += report.get(name) or 0
-                seen.update((report.get("_executions") or {}).get(name) or ())
+                used += report.get(name, 0)
+                seen.update(report.get("_executions", {}).get(name, ()))
         return used, seen
 
     def reserve(self, commands: "Commands") -> list[int]:
