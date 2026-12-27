@@ -23,12 +23,15 @@ rules:
               - pattern: scripts.ci_lab.lease_api.serve_control(...)
               - pattern: scripts.ci_lab.metrics.serve(...)
               - pattern: scripts.ci_lab.metrics.serve_registry(...)
+              - pattern: scripts.ci_lab.scheduler.listen(...)
               - pattern: scripts.ci_lab.service.serve(...)
               - pattern: scripts.hive.server.make_server(...)
               - pattern: scripts.lifecycle.html_server.make_server(...)
+              - pattern: scripts.stream_keeper.files.server(...)
               - pattern: scripts.swarm_v2.api.server.serve(...)
               - pattern: scripts.swarm_v2.api.server.serve_tls(...)
           - pattern-not-inside: tests.joined_server.joined(...)
+          - pattern-not-inside: "[tests.joined_server.joined($EACH) for $EACH in $MADE]"
           - pattern-not-inside: |
               $SERVER = $MAKE(...)
               $SERVER.daemon_threads = False

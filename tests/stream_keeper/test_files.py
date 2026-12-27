@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.stream_keeper import files
+from tests.joined_server import joined
 
 
 @pytest.fixture
@@ -19,7 +20,7 @@ def served(tmp_path: Path) -> Iterator[str]:
     (stream / "meta.inf").write_text('{"name":"KV_kept"}')
     (stream / "msgs" / "1.blk").write_bytes(b"\x00records\xff" * 1000)
     (tmp_path / "store" / "secret").write_text("not a stream")
-    held = files.server(tmp_path / "store", "127.0.0.1", 0, "the token", tmp_path / "before")
+    held = joined(files.server(tmp_path / "store", "127.0.0.1", 0, "the token", tmp_path / "before"))
     threading.Thread(target=held.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{held.server_address[1]}"
