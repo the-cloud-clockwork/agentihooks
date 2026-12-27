@@ -71,6 +71,46 @@ def test_gates_sit_five_per_row_with_choices_in_fixed_columns_at_1920(open_page:
     assert grid["x"] + grid["width"] <= page.box("capacity-box")["x"] + page.box("capacity-box")["width"]
 
 
+@pytest.mark.feature("ledger-gates-line-width")
+@pytest.mark.browser
+def test_the_gates_line_keeps_its_released_width_at_1920(open_page: Callable[..., Any]) -> None:
+    page = open_page(status(gate_modes=defaults()), width=1920)
+    width, released = page.tab.locator("#swarm-gates").evaluate(
+        """grid => {
+          const ruler = document.createElement('div');
+          ruler.style.cssText = 'position: absolute; width: calc(152.5ch + 184px)';
+          grid.append(ruler);
+          const sizes = [grid, ruler].map(el => el.getBoundingClientRect().width);
+          ruler.remove();
+          return sizes;
+        }"""
+    )
+    assert width == pytest.approx(released, abs=0.1)
+
+
+@pytest.mark.feature("ledger-gates-line-width")
+@pytest.mark.browser
+def test_every_gate_name_stays_whole_beside_its_choices_at_the_narrowest_width(open_page: Callable[..., Any]) -> None:
+    page = open_page(status(gate_modes=defaults()), width=390)
+    rows = page.tab.eval_on_selector_all(
+        ".sw-gate",
+        """rows => rows.map(row => {
+          const name = row.querySelector('.sw-cap-name');
+          const text = document.createRange();
+          text.selectNodeContents(name);
+          return {
+            name: name.textContent,
+            text: [text.getBoundingClientRect().left, text.getBoundingClientRect().right],
+            row: row.getBoundingClientRect().left,
+            choice: row.querySelector('button').getBoundingClientRect().left,
+          };
+        })""",
+    )
+    assert [row["name"] for row in rows] == ORDER
+    for row in rows:
+        assert row["row"] - 0.1 <= row["text"][0] and row["text"][1] <= row["choice"], row["name"]
+
+
 @pytest.mark.browser
 def test_every_gate_name_has_a_short_shared_tooltip(open_page):
     page = open_page(status(gate_modes=defaults()))
