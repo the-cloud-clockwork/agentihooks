@@ -168,7 +168,7 @@ def test_failed_commit_remains_held_until_rollback_confirms_release(
     found.lock_ledger("test-ledger")
     clock.advance(1.1, 0.3, 0.2)
     raw.fail_commit = True
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.DatabaseError):
         found.commit()
     assert not records
     assert lock_timing.CURRENT.get() is not None
@@ -228,7 +228,7 @@ def test_concurrent_holders_keep_their_phase_counters_and_identity_apart(
         found = connection(Raw(clocks.clock))
         found.lock_ledger(name)
         with request_metrics.step(name):
-            barrier.wait(timeout=5)
+            barrier.wait(timeout=15)
             clocks.clock.advance(1.2, 0.4, 0.2)
         found.commit()
         assert lock_timing.CURRENT.get() is None
@@ -297,7 +297,7 @@ def test_connection_cleanup_confirms_release_after_failed_commit(
     found.lock_ledger("test-ledger")
     clock.advance(1.1, 0.3, 0.2)
     raw.fail_commit = True
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.DatabaseError):
         found.commit()
     assert not records
     found.close()

@@ -101,7 +101,7 @@ def test_capacity_tail_edit_is_sent_back(shipped_filters, stub):
     assert effect is not None and effect.block
     assert "; Claude has" in effect.block
     assert len(fake.calls) == 1
-    assert fake.calls[0]["state"]["intent"] == INTENT
+    assert fake.calls[0]["state"]["intent"] == schema.load(PROJECT).intent
 
 
 def test_changed_age_edit_passes(shipped_filters, stub):
