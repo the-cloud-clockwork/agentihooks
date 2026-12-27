@@ -1244,8 +1244,7 @@ def _order_limits(payload: dict, typed: bool) -> None:
     try:
         from hooks.common import inject_context
 
-        text = master_checkpoints.limits(payload, typed)
-        if text:
+        if text := master_checkpoints.limits(payload, typed):
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
     except (ImportError, OSError, ValueError, TypeError, LookupError) as e:
         log("order limits failed", {"error": str(e)})
@@ -1432,8 +1431,7 @@ def _plan_read_guard(payload: dict, tool_name: str) -> None:
     try:
         from hooks.context.plan_read_guard import check as _plan_read_check
 
-        _plan_refusal = _plan_read_check(payload)
-        if _plan_refusal:
+        if _plan_refusal := _plan_read_check(payload):
             otel.emit_event(
                 "agentihooks.guardrail.plan_read_blocked",
                 {"session.id": payload.get("session_id", ""), "tool_name": tool_name},
@@ -1458,16 +1456,18 @@ def _shell_guard(name: str) -> Iterator[None]:
 
 def _check_shell_guards(payload: dict[str, Any]) -> None:
     from hooks.context.approval_guard import check_approval
+    from hooks.context.blocker_window import checked as _blocker_checked
     from hooks.context.local_test_guard import check_local_tests
+    from hooks.context.session_cron_guard import refusal as _session_cron_refusal
     from hooks.context.swarm_wait_nudge import check_github_watch
 
     check_local_tests(payload)
     check_github_watch(payload)
     check_approval(payload)
-    from hooks.context import blocker_window, session_cron_guard
-
-    if _refusal := session_cron_guard.refusal(payload) or blocker_window.checked(payload):
-        raise BlockAction(_refusal)
+    if _cron_refusal := _session_cron_refusal(payload):
+        raise BlockAction(_cron_refusal)
+    if _blocker_block := _blocker_checked(payload):
+        raise BlockAction(_blocker_block)
     if payload.get("tool_name") != "Bash":
         return
     with _shell_guard("branch_guard"):
