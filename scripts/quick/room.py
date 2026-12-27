@@ -13,7 +13,9 @@ Line = dict[str, Any]
 
 def post(folder: Path, sender: str, to: str, text: str, now: int, *, fired: bool = False) -> Line:
     """Append one line from ``sender`` to ``to`` under the room's lock, marked when a schedule ``fired`` it."""
-    line: Line = {"at": now, "from": sender, "to": to, "text": text, **({"fired": True} if fired else {})}
+    line: Line = {"at": now, "from": sender, "to": to, "text": text}
+    if fired:
+        line["fired"] = True
     target = paths.room(folder)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a") as handle:

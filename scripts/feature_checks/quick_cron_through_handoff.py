@@ -3,7 +3,7 @@ answer, told once, and handed to its successor, asked over a quick folder of its
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 TEXT = "probe check"
 
@@ -30,7 +30,9 @@ def holds() -> bool:
         missed = herdr.prompt.call_count == 0
         herdr.status.return_value = "idle"
         rounds = [tick.round_for(folder, herdr, Mock(), 1.0, Mock())[0]["outcome"] for _ in range(2)]
+        woken = herdr.prompt.call_args_list == [call(seat.pane_id, tick.ROOM.format(count=1))]
         found = member.Member(folder, swarm, seat)
         handed = TEXT in launch.opening(found)
         room.unread(folder, seat.seat)
-        return missed and rounds == ["room", "pending"] and handed and TEXT not in launch.opening(found)
+        told = missed and woken and rounds == ["room", "pending"]
+        return told and handed and TEXT not in launch.opening(found)
