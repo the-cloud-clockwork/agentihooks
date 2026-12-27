@@ -114,7 +114,23 @@ def deny_reason(payload: dict[str, Any]) -> str:
     if expert:
         for key in keys:
             limits.staff(key, *expert_order(payload), now)
-    return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in keys)))
+    reason = "\n".join(filter(None, (limits.refusal(key, now, expert) for key in keys)))
+    if (
+        not expert
+        and slug
+        and not reason
+        and any(datetime.fromisoformat(limit.due) <= now for limit in limits.opened(slug))
+    ):
+        from scripts.gates.base import Who
+        from scripts.gates.enforcement import ORDER_EXPERT
+        from scripts.swarm.store import connect
+
+        store = connect()
+        stricter = limits.live_refusal(store, slug, now)
+        who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), swarm=slug, task="master")
+        if stricter and ORDER_EXPERT.allows(store, who, str(payload.get("tool_name") or ""), stricter):
+            return stricter
+    return reason
 
 
 def main() -> int:

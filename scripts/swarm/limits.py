@@ -10,6 +10,7 @@ from pathlib import Path
 from subprocess import DEVNULL, Popen, run
 
 from scripts.swarm import checkpoints, order_limits
+from scripts.swarm.store import RedisStore
 
 OPEN, CLOSED, DROPPED = "open", "closed", "dropped"
 DEV = "origin/dev"
@@ -215,6 +216,39 @@ def refusal(slug: str, now: datetime, expert: bool = False) -> str:
         return ""
     head = QUICK_REFUSAL.format(folder=slug) if quick(slug) else REFUSAL.format(slug=slug)
     return "\n".join((head, *(line(limit, now) for limit in found))) if found else ""
+
+
+def live_refusal(store: RedisStore, slug: str, now: datetime) -> str:
+    from scripts.swarm import check, expert_lineage, expert_mission
+
+    found = [limit for limit in opened(slug) if datetime.fromisoformat(limit.due) <= now]
+    active = [row for row in expert_lineage.running(store, slug) if row.state == expert_lineage.RUNNING]
+    orders = {
+        row.id: check.section(expert_lineage.mission(store, slug, row), expert_mission.HEADINGS[0]) for row in active
+    }
+    refused: list[Kept] = []
+    for limit in found:
+        matching = [
+            row
+            for row in active
+            if row.started_at >= int(datetime.fromisoformat(limit.set_at).timestamp() * 1000)
+            and quotes(orders[row.id], limit)
+        ]
+        named = next((row for row in matching if row.id == limit.who), None)
+        if named is None and not any(row.id == limit.who for row in active):
+            named = next(iter(matching), None)
+            if named is not None:
+                save(
+                    slug,
+                    replace(
+                        limit,
+                        who=named.id,
+                        expert=datetime.fromtimestamp(named.started_at / 1000, UTC).isoformat(timespec="seconds"),
+                    ),
+                )
+        if named is None:
+            refused.append(limit)
+    return "\n".join((REFUSAL.format(slug=slug), *(line(limit, now) for limit in refused))) if refused else ""
 
 
 def status(slug: str, now: datetime) -> str:

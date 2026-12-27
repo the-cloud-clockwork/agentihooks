@@ -25,6 +25,12 @@ SEATED = {"AGENTIHOOKS_SWARM": "sw"}
 
 @pytest.fixture(autouse=True)
 def timers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    found = RedisStore(StoreDouble())
+    found.create(SwarmConfig("sw", "/repo"))
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: found)
     started: list[list[str]] = []
     monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path / "swarm")
     monkeypatch.setattr(limits, "Popen", lambda command, **_: started.append(command))

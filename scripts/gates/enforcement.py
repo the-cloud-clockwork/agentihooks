@@ -20,4 +20,5 @@ class Enforcement:
 
 
 NIGHT_WATCH = Enforcement("nightwatch", "enforce")
-ENFORCEMENTS = {NIGHT_WATCH.name: NIGHT_WATCH}
+ORDER_EXPERT = Enforcement("order-expert")
+ENFORCEMENTS = {gate.name: gate for gate in (NIGHT_WATCH, ORDER_EXPERT)}

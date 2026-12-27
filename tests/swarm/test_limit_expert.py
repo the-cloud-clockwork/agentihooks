@@ -1,5 +1,8 @@
 """An expert started on an order of the operator is named on the order's time limit, before and after the deadline."""
 
+import io
+import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -211,3 +214,45 @@ def test_a_plain_expert_subagent_is_not_a_running_lineage(monkeypatch: pytest.Mo
     limits.hold("sw", ORDER, DUE, SET)
     assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "doc-expert", "prompt": ORDER}}) == ""
     assert ORDER in guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
+
+
+@pytest.mark.feature("order-time-limits")
+def test_the_added_deadline_restriction_observes_before_the_master_switches_it(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    from scripts.gates import log
+
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    limits.hold("sw", ORDER, DUE, SET)
+    assert (
+        guard.deny_reason({"tool_name": "Bash", "tool_input": {"command": "agentihooks swarm sw expert start m.md"}})
+        == ""
+    )
+    assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}}) == ""
+    rows = [row for row in log.recent("sw") if row.gate == "order-expert"]
+    assert len(rows) == 1 and rows[0].kind == "observe" and ORDER in rows[0].reason
+    store.update("sw", gates={"order-expert": "enforce"})
+    assert ORDER in guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
+
+
+@pytest.mark.feature("order-time-limits")
+def test_a_deadline_store_failure_allows_builders_with_a_diagnostic(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = limits.hold("sw", ORDER, DUE, SET)
+    limits.save("sw", replace(held, expert=EARLY.isoformat(), who="expert-1"))
+    builder = {"tool_name": "Agent", "tool_input": {"name": "builder"}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(builder)))
+    with patch("scripts.swarm.store.connect", side_effect=RuntimeError("test store unavailable")):
+        assert guard.main() == 0
+    assert "test store unavailable" in capsys.readouterr().out
+
+
+@pytest.mark.feature("order-time-limits")
+def test_future_and_commit_closed_limits_do_not_read_the_expert_store() -> None:
+    now = datetime.now(UTC)
+    limits.hold("sw", "future order", now + timedelta(hours=1), now)
+    held = limits.hold("sw", ORDER, DUE, SET)
+    limits.save("sw", replace(held, state=limits.CLOSED, commit="landed-on-dev"))
+    with patch("scripts.swarm.store.connect", side_effect=AssertionError("store must not be read")):
+        assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}}) == ""
