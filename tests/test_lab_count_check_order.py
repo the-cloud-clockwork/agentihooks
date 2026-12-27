@@ -17,6 +17,7 @@ import sys
 
 from scripts.feature_checks import lab_shared_stats
 
+importlib.import_module("scripts.ci_lab")
 if sys.argv[1] == "True":
     importlib.import_module("scripts.ci_lab.queue")
 assert lab_shared_stats.taken()
