@@ -24,7 +24,6 @@ OCCUPY_ATTEMPTS = 5
 LEARNED_WRITE_ATTEMPTS = 5
 DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
-LEARNED_RESCAN_S = 3600  # pragma: no mutate
 LEARNED_CLAIM_S = 60  # pragma: no mutate
 EXITS_RELIST_S = 900  # pragma: no mutate
 MEMORY_KINDS = ("history", "recaps", "learned")
@@ -428,10 +427,10 @@ class SeatMemory:
         """The set of the swarm's seat addresses that hold a learned list."""
         return f"{PREFIX}-learned:{slug}"
 
-    def learned_listed(self, slug: str) -> str:
-        """The key marking that a keyspace scan added the swarm's learned seats to its index; without it the next
-        scoped read claims that scan again."""
-        return f"{self.learned_index(slug)}:listed"
+    def learned_seats(self, slug: str, keys: Iterable[str]) -> set[str]:
+        """The swarm's seat addresses whose learned list is among the keys."""
+        start, end = f"{PREFIX}:", ":learned"
+        return {key[len(start) : -len(end)] for key in keys if key.startswith(start) and key.endswith(f"@{slug}{end}")}
 
     def learned(self, address: str) -> list[dict[str, Any]]:
         """The seat's notes in number order; a canon note past its end reads as retired by its time to live even
@@ -447,9 +446,21 @@ class SeatMemory:
         return [(address, [_entry(raw) for raw in raws]) for address, raws in zip(addresses, lists)]
 
     def reindex(self, slug: str, embedder: Embedder | None = None) -> dict[str, tuple[Outcome, ...]]:
+        """Embed the notes of every seat in the swarm's learned index again; one caller at a time first scans for
+        learned lists without an index entry and adds their seats."""
         from scripts.instruction_register.swarm import reindex_notes
 
-        return {address: reindex_notes(self, address, embedder) for address in sorted(self._learned_seats(slug))}
+        index = self.learned_index(slug)
+        claim = f"{index}:claim"
+        if self.redis.set(claim, 1, nx=True, ex=LEARNED_CLAIM_S):
+            try:
+                pattern = f"{PREFIX}:*@{slug}:learned"
+                found: list[str] = list(self.redis.scan_iter(match=pattern, count=SCAN_PAGE))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+                if seats := self.learned_seats(slug, found):
+                    self.redis.sadd(index, *seats)
+            finally:
+                self.redis.delete(claim)
+        return {address: reindex_notes(self, address, embedder) for address in sorted(self.redis.smembers(index))}
 
     def scoped(
         self, slug: str, address: str, *, all_seats: bool = False, retired: bool = False
@@ -458,7 +469,7 @@ class SeatMemory:
         ones instead."""
         selected: list[dict[str, Any]] = []
         learned = re.compile(rf"{re.escape(PREFIX)}:([^:@]+@{re.escape(slug)}):learned")
-        keys = [self.key(seat, "learned") for seat in self._learned_seats(slug)]
+        keys = [self.key(seat, "learned") for seat in self.redis.smembers(self.learned_index(slug))]
         seats = {match.group(1) for key in keys if (match := learned.fullmatch(key))}
         at = _now_ms()
         for seat, notes in self._learned_lists(sorted(seats)):
@@ -467,27 +478,6 @@ class SeatMemory:
                 if ("retired" in note) == retired and shared:
                     selected.append({**note, "seat": seat, "number": number})
         return selected
-
-    def _learned_seats(self, slug: str) -> set[str]:
-        """The addresses learn recorded for the swarm, with the seats a keyspace scan finds; one caller per rescan
-        window claims that scan, marks the index listed and releases the claim only once its seats are added, so a
-        failed scan is retried after the claim lapses and notes a writer of an older release adds without the index
-        still load."""
-        index = self.learned_index(slug)
-        listed = self.learned_listed(slug)
-        claim = f"{index}:claim"
-        if not self.redis.exists(listed) and self.redis.set(claim, 1, nx=True, ex=LEARNED_CLAIM_S):
-            pattern = f"{PREFIX}:*@{slug}:learned"
-            found: list[str] = list(self.redis.scan_iter(match=pattern, count=SCAN_PAGE))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-            seats = [key[len(PREFIX) + 1 : -len(":learned")] for key in found]
-            if seats:
-                self.redis.sadd(index, *seats)
-            with self.redis.pipeline() as pipe:
-                pipe.set(listed, 1, ex=LEARNED_RESCAN_S)
-                pipe.delete(claim)
-                pipe.execute()
-        members: set[str] = self.redis.smembers(index)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-        return members
 
     def promote(
         self, address: str, number: int, maturity: str, by: str, reason: str, at: int, warrant: str = ""

@@ -156,6 +156,19 @@ def test_a_restore_indexes_the_learned_notes_a_snapshot_left_out_of_the_index(
     assert texts == ["read the red run first", "run the gates twice"]
 
 
+@pytest.mark.feature("swarm-learned-index")
+@pytest.mark.parametrize("fillers", [0, ONE_STEP], ids=["one-step", "in-parts"])
+def test_a_restore_keeps_the_notes_of_a_seat_newer_than_the_snapshot_readable(store: RedisStore, fillers: int) -> None:
+    seed(store, "sw")
+    if fillers:
+        store.redis.mset({store.key("sw", "filler", str(number)): number for number in range(fillers)})
+    state = store.export("sw")
+    store.memory.learn("ci-1@sw", "later occupant", "learned after the snapshot", 22, "canon")
+    store.restore("sw", json.loads(json.dumps(state)))
+    texts = [row["text"] for row in store.memory.scoped("sw", "eng-1@sw")]
+    assert texts == ["learned after the snapshot", "run the gates twice"]
+
+
 def test_export_leaves_out_another_swarms_seats_and_inbox(store):
     seed(store, "sw")
     seed(store, "sw-b")
