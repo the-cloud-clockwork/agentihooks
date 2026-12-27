@@ -27,15 +27,15 @@ if log := os.environ.get("PLANT_LOG"):
             self._sync()
             super().commit()
 
-        def __exit__(self, *failure):
+        def __exit__(self, *failure: object) -> bool:
             if failure[0] is None:
                 self._sync()
             return super().__exit__(*failure)
 
-    def connect(database, *args, **kwargs):
+    def _connect(database: str, *args: object, **kwargs: object) -> sqlite3.Connection:
         kwargs.setdefault("factory", Planted)
         connection = real(database, *args, **kwargs)
         connection.where = str(database)
         return connection
 
-    sqlite3.connect = connect
+    sqlite3.connect = _connect
