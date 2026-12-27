@@ -55,6 +55,14 @@ def test_other_targets_keep_hook_paths_as_written(layers):
     assert doc["hooks"]["command"] == "bash hooks/stop.sh"
 
 
+def test_a_layer_creates_the_tables_a_target_lacks(layers):
+    layer = '[env]\nLAYER = "role"\n\n[permissions]\ndeny = ["Bash(rm:*)"]\n'
+    _write(layers["role"] / ".codex" / "config.overrides.toml", layer)
+    doc = ns.native_settings("codex", [("ns-role", layers["role"])], None, say=lambda *_: None)
+    assert doc["env"] == {"LAYER": "role"}
+    assert doc["permissions"] == {"deny": ["Bash(rm:*)"]}
+
+
 def test_the_base_layer_carries_the_detected_python(layers, tmp_path):
     doc = ns.native_settings("claude", [("ns-role", layers["role"])], None, say=lambda *_: None)
     assert str(tmp_path / "venv" / "bin" / "python") in json.dumps(doc)

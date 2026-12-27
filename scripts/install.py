@@ -1285,8 +1285,8 @@ def _drop_old_connectors() -> None:
     _save_state(state)
     for name, info in entries.items():
         _cprint(
-            f"  [WARN] Connector '{name}' ({info.get('path')}) left the install record and nothing of it applies any "
-            "more. Move its deny rules and env values into a profile of your bundle, see docs/connectors.md."
+            f"  [WARN] Connector '{name}' ({info.get('path')}) left the install record and no install applies it any more. "
+            "Move its deny rules and env values into a profile of your bundle, see docs/connectors.md."
         )
 
 
