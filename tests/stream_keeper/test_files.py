@@ -1,9 +1,11 @@
 import io
+import shutil
 import tarfile
 import threading
 import urllib.error
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -70,6 +72,48 @@ def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_si
     (tmp_path / "stream" / "msgs" / files.STATE_FILE).write_bytes(b"state")
 
     assert [(name, size) for name, size, _ in files.listing(tmp_path / "stream")] == [("msgs/1.blk", 5)]
+
+
+def store(tmp_path: Path) -> Path:
+    stream = tmp_path / "store" / "jetstream" / "ACME" / "streams" / "KV_kept"
+    (stream / "msgs").mkdir(parents=True)
+    (stream / "msgs" / "1.blk").write_bytes(b"records")
+    return tmp_path / "store"
+
+
+def test_the_streams_of_a_store_are_copied_whole_before_its_server_starts_and_a_half_copy_never_counts(
+    tmp_path: Path,
+) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept"), ("ACME", "KV_none")]
+    (into / f"20261227T035900Z{files.PART}" / "jetstream").mkdir(parents=True)
+
+    first = files.keep(store(tmp_path), into, names, "20261227T040000Z")
+
+    assert first == into / "20261227T040000Z" and files.kept(into) == [first]
+    assert (first / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk").read_bytes() == b"records"
+    assert files.keep(tmp_path / "empty", into, names, "20261227T040100Z") is None and files.kept(into) == [first]
+
+
+def test_a_copy_before_the_start_is_left_out_when_its_folder_has_no_room_and_the_older_ones_stay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    first = files.keep(store(tmp_path), into, names, "20261227T040000Z")
+    monkeypatch.setattr(shutil, "disk_usage", lambda folder: SimpleNamespace(free=7))
+
+    assert files.keep(tmp_path / "store", into, names, "20261227T040100Z") is None
+
+    assert files.kept(into) == [first]
+
+
+def test_only_the_newest_copy_from_before_a_start_stays_once_every_stream_leads(tmp_path: Path) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    for stamp in ("20261227T040000Z", "20261227T040100Z", "20261227T040200Z"):
+        files.keep(store(tmp_path) if stamp.endswith("0000Z") else tmp_path / "store", into, names, stamp)
+
+    files.prune(into)
+
+    assert files.kept(into) == [into / "20261227T040200Z"]
 
 
 @pytest.mark.parametrize(
