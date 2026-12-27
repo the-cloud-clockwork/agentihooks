@@ -1,7 +1,9 @@
 """A changed module level name runs the tests that can see it, though they ran no line of its file."""
 
+import ast
 import json
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -718,3 +720,23 @@ def test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_
     assert ci_test_plan.main(arguments) == 0
     assert json.loads(out.read_text())["tests"] == sorted([TESTS["loaded"], TESTS["plain"]])
     assert "4 of 6 tests invalidated, 2 reused" in capsys.readouterr().out
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_reading_a_file_asks_each_statement_for_its_parts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[ast.AST] = []
+    listed = ast.iter_child_nodes
+
+    def children(node: ast.AST) -> Iterator[ast.AST]:
+        asked.append(node)
+        return listed(node)
+
+    monkeypatch.setattr(ast, "iter_child_nodes", children)
+    dep_names.read(
+        "import pytest\nfrom scripts import limits\n\nHELD = [limits]\n\n\n@pytest.fixture\ndef walked_once():\n"
+        "    kept = limits\n    return kept\n\n\nclass Holder:\n    size: int = 3\n\n    def method(self, given=limits):\n"
+        "        self.kept = given\n"
+    )
+    statements = [ast.unparse(node) for node in asked if isinstance(node, ast.stmt)]
+    assert len(statements) == 10
+    assert sorted(statements) == sorted(set(statements))
