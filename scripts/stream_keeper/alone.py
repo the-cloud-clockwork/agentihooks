@@ -6,6 +6,7 @@ blocks brings deleted records back, and without one the server reads every block
 The live folders of a server are never opened here, only copies.
 """
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -20,9 +21,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nats.aio.client import Client
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext
 from nats.js.api import DeliverPolicy
+from nats.js.errors import NotFoundError
 
 from scripts.stream_keeper.files import STATE_FILE, listing
 
@@ -32,6 +35,7 @@ START = (
     (0x3BD39E10CB0EF593, 0xC0ACF169B5F18A8C, 0xBE5466CF34E90C6C, 0x452821E638D01377),
 )
 LISTENS_S, QUIET_S = 30.0, 5.0
+LIST_TRIES, LIST_AGAIN_S = 4, 1.0
 MOST_WAITING = 8 << 20
 
 
@@ -110,6 +114,10 @@ def checksum(name: str, data: bytes) -> str:
 
 class NotACopy(Exception):
     """The folder does not hold what a server wrote: nothing in it was changed."""
+
+
+class Short(NatsError):
+    """A list ended before a record the stream itself holds, every time it was read."""
 
 
 def stand_alone(store: Path) -> list[str]:
@@ -191,7 +199,7 @@ async def held(client: Client, stream: str) -> Held:
     """The record of every subject the stream holds, read without their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
-    last = await listed(js, stream, DeliverPolicy.LAST_PER_SUBJECT) if state.messages else []
+    last = await whole(js, stream, DeliverPolicy.LAST_PER_SUBJECT, state.last_seq) if state.messages else []
     return Held(state.first_seq, state.last_seq, {subject: sequence for sequence, subject in last}, state.messages)
 
 
@@ -199,9 +207,35 @@ async def rows(client: Client, stream: str) -> list[tuple[int, str]]:
     """Every record the stream holds, its sequence and its subject, in the order of the sequences, read without
     their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
-    if not (await js.stream_info(stream)).state.messages:
-        return []
-    return await listed(js, stream, DeliverPolicy.ALL)
+    state = (await js.stream_info(stream)).state
+    return await whole(js, stream, DeliverPolicy.ALL, state.last_seq) if state.messages else []
+
+
+async def whole(js: JetStreamContext, stream: str, policy: DeliverPolicy, last: int) -> list[tuple[int, str]]:
+    """The list of `listed`, read again while it ends before a record the stream held when it counted `last` as its
+    last one. The servers put a reader on any copy of the stream, and a copy that has not taken the last writes ends
+    the list early and counts nothing left. A short list is dropped before the next one is read, since one list can
+    take most of the keeper's memory; a list that stays short is an error, never a shorter list."""
+    reached = above = 0
+    for tries_left in range(LIST_TRIES - 1, -1, -1):
+        found = await listed(js, stream, policy)
+        reached = found[-1][0] if found else 0
+        above = 0 if reached >= last else await beyond(js, stream, reached)
+        if not 0 < above <= last:
+            return found
+        del found
+        if tries_left:
+            await asyncio.sleep(LIST_AGAIN_S)
+    raise Short(f"the list of {stream} ends at record {reached} and the stream holds record {above}")
+
+
+async def beyond(js: JetStreamContext, stream: str, reached: int) -> int:
+    """The sequence of the first record the stream itself holds above `reached`, 0 when it holds none: the server
+    that leads the stream answers, whatever copy a reader was put on."""
+    try:
+        return (await js.get_msg(stream, seq=reached + 1, subject=">", next=True)).seq or 0
+    except NotFoundError:
+        return 0
 
 
 async def listed(js: JetStreamContext, stream: str, policy: DeliverPolicy) -> list[tuple[int, str]]:
