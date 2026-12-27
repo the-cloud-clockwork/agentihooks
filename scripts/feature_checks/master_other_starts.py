@@ -46,7 +46,7 @@ def _play(path: str, refusal: str) -> list[str]:
     return events
 
 
-def locked(_store: Any, _slug: str, _name: str) -> bool:
+def locked() -> bool:
     return all(
         _play(path, "") == ["locked", "started", "released"]
         and _play(path, REFUSED) in (["locked", "refused"], ["locked", "released", "refused"])
