@@ -1242,18 +1242,38 @@ def test_a_tick_spawn_keeps_its_swarm_identity_without_the_mark(monkeypatch, tmp
     assert "AGENTIHOOKS_SWARM_SPAWN" not in text
 
 
-def test_a_claimed_launch_exports_the_pinned_claim_from_its_option(monkeypatch, tmp_path):
-    fence = json.dumps({"key": "claim-a", "revision": 7})
+def test_a_claimed_launch_exports_the_pinned_claim_from_its_option_with_its_agent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fence = {"key": "claim-a", "revision": 7}
     text = _dry_launcher(
         monkeypatch,
         tmp_path,
         "engineer@abcdef-0002",
         {**AGENT_ENV, "AGENTIHOOKS_SWARM_SPAWN": "1"},
         "--claim-fence",
-        fence,
+        json.dumps(fence),
     )
-    assert "export AGENTIHOOKS_CLAIM_FENCE=" in text
-    assert fence in text
+    [exported] = [line for line in text.splitlines() if line.startswith("export AGENTIHOOKS_CLAIM_FENCE=")]
+    held = shlex.split(exported)[1].partition("=")[2]
+    assert json.loads(held) == {**fence, "name": "engineer@abcdef-0002"}
+    assert "unset AGENTIHOOKS_CLAIM_FENCE" not in text
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+def test_a_spawn_without_a_claim_clears_the_one_its_spawner_or_its_pane_holds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawner = {**AGENT_ENV, "AGENTIHOOKS_SWARM_SPAWN": "1", "AGENTIHOOKS_CLAIM_FENCE": '{"key": "claim-a"}'}
+    text = _dry_launcher(monkeypatch, tmp_path, "expert@abcdef-0002", spawner)
+    assert "unset AGENTIHOOKS_CLAIM_FENCE\n" in text
+    assert "claim-a" not in text
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+def test_a_swarm_launcher_exports_the_folder_its_agent_works_in(tmp_path: Path) -> None:
+    text = _launcher_text(tmp_path, {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_SWARM_REPO": "/work/repo"})
+    assert "export AGENTIHOOKS_SWARM_REPO=/work/repo\n" in text
 
 
 def test_the_claim_fence_option_documents_its_identity_and_defaults_to_no_claim():
