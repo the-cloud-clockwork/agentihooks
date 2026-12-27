@@ -21,9 +21,8 @@ KILLS_ITS_WORKER_ONCE = f"""import os
 from pathlib import Path
 
 mark = Path(os.environ["BREAK_MARK"])
-if len(mark.read_text()) < 5:
-    with mark.open("a") as seen:
-        seen.write("x")
+if not mark.read_text():
+    mark.write_text("x")
     os._exit(1)
 
 
@@ -57,7 +56,7 @@ def test_plain():
 def _run(tmp_path: Path, files: dict[str, str], batch: tuple[str, ...], slots: int = 1) -> run_tests.Verdict:
     mark = tmp_path / "mark"
     mark.write_text("")
-    lab = _lab(tmp_path, _manifest({}), {"BREAK_MARK": str(mark)})
+    lab = _lab(tmp_path, _manifest({}), {"BREAK_MARK": str(mark), "PYTEST_ADDOPTS": "--max-worker-restart=0"})
     return run_tests.run(batch, _tree(tmp_path / "tree", files), VENV, slots, lab)
 
 
