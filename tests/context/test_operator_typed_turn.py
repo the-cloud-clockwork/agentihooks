@@ -350,7 +350,7 @@ def test_a_ledger_that_takes_no_question_gives_the_plain_refusal(
     }
     Path(payload["transcript_path"]).write_text(json.dumps(record) + "\n")
     assert refusal(payload) == operator_mode.MASTER_ASK_REFUSAL
-    [row] = [row for row in log.recent("demo", None) if row["gate"] == "question"]
+    [row] = [row for row in log.recent("demo") if row["gate"] == "question"]
     assert row["kind"] == "deny"
     assert row["reason"] == (
         "not moved: the operator typed never since his last turn ended, and the ledger took no question: "
