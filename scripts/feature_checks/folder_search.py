@@ -33,7 +33,7 @@ REMOTE_READS = (
     "docker exec web sh -c 'cat /srv/app/.env'",
 )
 PLAIN_READS = ("ssh host 'cat /srv/app/main.py'", "ssh host 'cat /srv/app/.env.example'")
-READ_REFUSAL = "reading /srv/app/.env via shell"
+READ_REFUSAL = "/srv/app/.env via shell"
 
 
 def asked(place: Path, tool: str, given: dict[str, str], mode: str) -> tuple[dict[str, str], str]:
