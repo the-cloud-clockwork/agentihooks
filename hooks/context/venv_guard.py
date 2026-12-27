@@ -156,7 +156,9 @@ def check_venv_guard(payload: dict[str, Any]) -> None:
 
     roots = [
         _project_root(after_cds(cwd, folders).resolve())
-        for tokens, folders in located_readings(_ACTIVE_SYNC_RE.sub("uv-active-sync", command))
+        for tokens, folders in located_readings(
+            _ACTIVE_SYNC_RE.sub(lambda active: f"uv-active-sync{active[0][2:]}", command)
+        )
         if Path(tokens[0]).name == "uv-active-sync"
     ]
     for root in roots or [_project_root(cwd.resolve())]:
