@@ -208,7 +208,7 @@ class HiveCount:
     def places(self, slug: str, lane: str) -> lane_places.Places:
         """The places of the swarm's lane, counted as the hub claim counts them."""
         rows = partial(self.history, slug)
-        return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms(), rows=rows)
+        return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms(), "", rows)
 
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
         """The slots the hive has left, None with no max agents. The root hive leaves the slots the hub keeps for the
