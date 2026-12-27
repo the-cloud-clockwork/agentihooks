@@ -2,6 +2,7 @@
 file that was seen to list the folder, played over a made up repository."""
 
 import subprocess
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -27,8 +28,7 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 def holds() -> bool:
     """Whether an added file collects the lister alone again and a changed file every test file that ran it."""
-    from scripts.ci_mutation.stats_cache import collect_cached_stats
-
+    cache: Any = import_module("scripts.ci_mutation.stats_cache")
     collected: list[str] = []
 
     def collect(chosen: list[str]) -> list[dict[str, Any]]:
@@ -52,6 +52,6 @@ def holds() -> bool:
         for files in (FILES, {f"{FOLDER}two.py": "value = 2\n"}, {f"{FOLDER}one.py": "value = 3\n"}):
             _write(root, files)
             collected.clear()
-            collect_cached_stats(root, Path(name) / "cache", {}, list(READS), [], collect)
+            cache.collect_cached_stats(root, Path(name) / "cache", {}, list(READS), [], collect)
             again.append(list(collected))
     return again == [list(READS), ["tests/test_lists.py"], list(READS)]
