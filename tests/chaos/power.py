@@ -51,6 +51,7 @@ GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
 WARM = 100
+EVIDENCE, MOST_KEPT = "PROOF_REPORT_DIR", 1 << 20
 COPIED = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -411,14 +412,18 @@ async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Writte
 
 
 async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[str]:
-    """The keys whose owed write the stream no longer holds."""
+    """The keys whose owed write the stream no longer holds; a stream that gives no answer is not asked for the
+    rest."""
     js, lost = client.jetstream(timeout=5), []
     for key, count in sorted(owed.items()):
         try:
             held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
-        except (NatsError, OSError) as error:
-            lost.append(f"{key}: {type(error).__name__}")
+        except NotFoundError:
+            lost.append(f"{key}: NotFoundError")
             continue
+        except (NatsError, OSError) as error:
+            lost.append(f"{key}: {type(error).__name__}, the rest was not read")
+            break
         kept = int((held.data or b"0:").split(b":")[0])
         if kept < count:
             lost.append(f"{key}: holds write {kept}, write {count} was acknowledged")
@@ -435,7 +440,8 @@ async def gate(client: Client) -> str:
 
 
 async def revived(client: Client, bucket: str) -> list[str]:
-    """The keys deleted long before the cut that hold a value again."""
+    """The keys deleted long before the cut that hold a value again; a stream that gives no answer is not asked for
+    the rest."""
     js, back = client.jetstream(timeout=5), list[str]()
     for number in range(GONE):
         try:
@@ -443,8 +449,8 @@ async def revived(client: Client, bucket: str) -> list[str]:
         except NotFoundError:
             continue
         except (NatsError, OSError) as error:
-            back.append(f"gone.{number}: {type(error).__name__}")
-            continue
+            back.append(f"gone.{number}: {type(error).__name__}, the rest was not read")
+            break
         if DELETED not in (held.headers or {}):
             back.append(f"gone.{number}")
     return back
@@ -464,17 +470,19 @@ async def takes(client: Client, bucket: str) -> bool:
 async def came_back(
     client: Client, owed: Mapping[str, Mapping[str, Mapping[str, int]]], within_s: float
 ) -> dict[str, Any]:
-    """Whether each record stream leads again within the time with the gate open, which of its owed records it does
-    not hold, by the name of each list of them, which deleted keys it holds again and whether it takes a record."""
+    """Whether each record stream leads again within the time with the gate open, after how many seconds it led and
+    the gate was open, which of its owed records it does not hold, by the name of each list of them, which deleted
+    keys it holds again and whether it takes a record."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in BUCKETS:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
-        found[stream(bucket)] = {"leader": leader}
+        found[stream(bucket)] = {"leader": leader, "led_after_s": since(began)}
     while (said := await gate(client)).split()[:1] != [OPEN.decode()] and time.monotonic() - began < within_s:
         await asyncio.sleep(0.25)
+    opened = since(began)
     for bucket in BUCKETS:
         one = found[stream(bucket)]
-        one["after_s"] = round(time.monotonic() - began, 1)
+        one["after_s"] = opened
         if one["leader"]:
             for kind, wanted in owed[bucket].items():
                 one[kind] = await missing(client, bucket, wanted)
@@ -597,16 +605,25 @@ async def cost(
 
 
 async def play(folder: Path, scene: Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
-    """One power cut on one scene; the report says for every record stream whether it came back."""
+    """One power cut on one scene; the report says for every record stream whether it came back, and after how many
+    seconds the play had reached each of its stages. However the play ends, the report is written and kept."""
     found = shutil.which("nats-server") if binary is None else binary
     if found is None:
         raise RuntimeError("nats-server is not on PATH")
     cluster = Cluster(folder, scene, found)
-    cluster.start()
+    began, stages = time.monotonic(), dict[str, float]()
+    report: dict[str, Any] = {
+        "scene": scene.name,
+        "sync": scene.sync or "the server's default",
+        "back": False,
+        "stages": stages,
+    }
     writers, keeping = list[asyncio.Task[None]](), None
     try:
+        cluster.start()
         client = await connect(cluster.urls)
         written = await provision(client, scene)
+        stages["streams made"] = since(began)
         js = client.jetstream()
         writers += [
             asyncio.create_task(write(js, bucket, number, written[bucket]))
@@ -614,23 +631,24 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for number in range(WRITERS)
         ]
         await fill(js, cluster, written)
+        stages["written"] = since(began)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
         cut_at, lost = time.monotonic(), cluster.cut()
         for writer in writers:
             writer.cancel()
         cluster.start()
+        stages["started again"] = since(began)
         keeping = keeper(cluster, folder) if scene.keeper else None
         owed = {
             bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": {f"warm.{number}": 1 for number in range(WARM)}}
             for bucket, one in written.items()
         }
         streams = await came_back(client, owed, within_s)
+        stages["read back"] = since(began)
         said = streams.pop("gate")
         await client.close()
-        report = {
-            "scene": scene.name,
-            "sync": scene.sync or "the server's default",
+        report |= {
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
             "refused": {stream(bucket): one.refused for bucket, one in written.items()},
             "led_before_the_cut": before,
@@ -650,21 +668,54 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             one["leader"] and not one.get("lost") and not one.get("revived") and one.get("takes")
             for one in streams.values()
         )
+    except BaseException as error:
+        report |= {"ended_by": repr(error), "keeper": journal(folder)}
+        report["servers"] = {one.name: one.holds() for one in cluster.servers}
+        raise
     finally:
         for writer in writers:
             writer.cancel()
         if keeping is not None:
-            keeping.terminate()
-            keeping.wait(30)
+            ended(keeping)
         cluster.end()
-    (folder / "report.json").write_text(json.dumps(report, indent=2))
+        (folder / "report.json").write_text(json.dumps(report, indent=2))
+        keep(folder)
     return report
+
+
+def since(began: float) -> float:
+    return round(time.monotonic() - began, 1)
+
+
+def ended(process: subprocess.Popen[bytes]) -> None:
+    """End the process, by force when it does not end by itself, so nothing after it is left undone."""
+    process.terminate()
+    try:
+        process.wait(30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(10)
+
+
+def keep(folder: Path) -> None:
+    """Copy the report, the keeper's log and journal and every server's log, of each at most the last megabyte, to
+    where a CI run keeps its evidence; nothing when no such place is named."""
+    into = os.environ.get(EVIDENCE)
+    if not into:
+        return
+    target = Path(into) / "power" / f"{folder.parent.name}-{folder.name}"
+    kept = [folder / "report.json", folder / "keeper.log", folder / "rescue" / "journal.jsonl"]
+    for found in [*kept, *folder.glob("*/server.log")]:
+        if found.is_file():
+            copy = target / found.relative_to(folder)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            copy.write_bytes(found.read_bytes()[-MOST_KEPT:])
 
 
 def told(report: dict[str, Any]) -> str:
     lines = [f"{report['scene']}, sync {report['sync']}: {'BACK' if report['back'] else 'NOT BACK'}"]
     steps = [f"{line['step']}: {line['why']}" if "why" in line else line["step"] for line in report["keeper"]]
-    lines.append(f"  the gate says {report['gate']!r}; the keeper: {steps}")
+    lines.append(f"  the gate says {report['gate']!r}; the keeper: {steps}; seconds to each stage: {report['stages']}")
     for name, one in report["streams"].items():
         state = (
             f"led by {one['leader']} after {one['after_s']} s"
@@ -676,8 +727,8 @@ def told(report: dict[str, Any]) -> str:
             f" led then by {report['led_before_the_cut'][name] or 'nobody'}"
         )
         kept = (
-            f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('unheld', []))} keys older than its"
-            f" copies held them, {len(one.get('revived', []))} deleted keys back,"
+            f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('unheld', []))} warm keys without"
+            f" the record that reached a disk, {len(one.get('revived', []))} deleted keys back,"
             f" a new record {'taken' if one.get('takes') else 'not taken'}"
         )
         lines.append(f"  {name}: {state}, {one['way']}, {kept}, {took}")
