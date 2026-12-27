@@ -2,14 +2,17 @@
   "id": "fresh-checks-own-files",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3207",
-  "behaviour": "Each fresh session check registers in a file of its own under scripts/feature_checks/registered, named after the check, and the list of names is read from those files. Two landings that each add a check change no shared file, so neither asks for a second type proof. Naming the checks imports none of them; a look up imports the file of that one check and gives the registered function itself; an unknown name is a missing key and stays refused. A changed registration selects the test of all checks and asks for its run before the landing. The fresh session check fresh-checks-own-files fails once a name has no file or the list imports a check.",
-  "seam": "scripts.feature_checks.register.Register, scripts.swarm.fresh_proof.CHECKS, scripts.ci_select.decide, scripts.swarm.landing.onto_dev on a temporary repository, and the fresh session check fresh-checks-own-files",
+  "behaviour": "Each fresh session check registers in a file of its own under scripts/feature_checks/registered, named after the check, and the list of names is read from those files. Two landings that each add a check change no shared file, so neither asks for a second type proof. Naming the checks imports none of them; a look up imports the file of that one check and gives the registered function itself; an unknown name is a missing key and stays refused. A changed registration selects the test of all checks and asks for its run before the landing. The fresh session check fresh-checks-own-files fails once a name has no file or the list imports a check. A check that lends stand ins to the loaded modules leaves no module it loaded behind, neither among the loaded modules nor on its package, so no check changes the answer of the next.",
+  "seam": "scripts.feature_checks.register.Register, scripts.swarm.fresh_proof.CHECKS, scripts.feature_checks.loaded_modules.lent, scripts.ci_select.decide, scripts.swarm.landing.onto_dev on a temporary repository, and the fresh session check fresh-checks-own-files",
   "tests": [
     "tests/test_register.py::test_naming_the_checks_imports_none_and_a_look_up_imports_its_own",
     "tests/test_register.py::test_a_check_set_for_a_name_is_the_one_found",
     "tests/test_register.py::test_a_changed_registration_asks_for_the_test_of_all_checks",
     "tests/test_register.py::test_the_registered_check_passes_and_fails_once_a_file_is_missing_or_the_list_imports_a_check",
     "tests/test_ci_select.py::test_a_changed_registration_of_a_fresh_session_check_selects_the_test_of_all_checks",
-    "tests/swarm/test_landing_new_proof.py::test_two_landings_that_each_add_a_fresh_session_check_need_no_second_proof"
+    "tests/swarm/test_landing_new_proof.py::test_two_landings_that_each_add_a_fresh_session_check_need_no_second_proof",
+    "tests/test_loaded_modules.py::test_a_module_first_loaded_among_stand_ins_leaves_its_package_too",
+    "tests/test_loaded_modules.py::test_a_module_loaded_before_stays",
+    "tests/test_loaded_modules.py::test_no_check_patches_the_loaded_modules_itself"
   ]
 }

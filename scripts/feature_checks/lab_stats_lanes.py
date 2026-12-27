@@ -13,6 +13,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from scripts.feature_checks import loaded_modules
+
 FILES = ("tests/test_one.py", "tests/test_two.py", "tests/test_three.py")
 FUNCTION = "scripts.probe.x_probe"
 TEST_ONLY = {
@@ -49,7 +51,7 @@ def _records(runner: Any, folder: Path, lanes: int) -> tuple[list[Any], dict[str
 def played() -> bool:
     """Whether batches run at once at the installed number of lanes and leave what batches in turn leave."""
     missing = {name: MagicMock() for root, names in TEST_ONLY.items() if not find_spec(root) for name in names}
-    with TemporaryDirectory() as name, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as name, loaded_modules.lent(missing):
         runner: Any = importlib.import_module("scripts.ci_lab.run_mutation")
         folder = Path(name)
         for path in FILES:

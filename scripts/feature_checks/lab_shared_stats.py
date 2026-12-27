@@ -4,7 +4,6 @@ and lease API with a made up runner and store, no port and no network."""
 import importlib
 import json
 import subprocess
-import sys
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager, suppress
 from importlib.util import find_spec
@@ -14,6 +13,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
 from urllib.error import URLError
+
+from scripts.feature_checks import loaded_modules
 
 TEST = "tests/test_probe.py"
 NODE = f"{TEST}::test_probe"
@@ -97,7 +98,7 @@ class _Lab:
 def _opened() -> Generator[_Lab]:
     """Open the played lab on the installed worker, with stand ins for what only a test environment holds."""
     missing: dict[str, Any] = {} if find_spec("pytest") else {name: Mock() for name in TEST_ONLY}
-    with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
         executors = importlib.import_module("scripts.ci_lab.executors")
         shared_stats = importlib.import_module("scripts.ci_lab.shared_stats")
         stored = importlib.import_module("scripts.ci_mutation.stats_dependencies").StoredStats

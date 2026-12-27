@@ -8,7 +8,9 @@ from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
+
+from scripts.feature_checks import loaded_modules
 
 TREE = ("scripts/__init__.py", "scripts/graded.py", "scripts/lab/__init__.py", "scripts/lab/nested.py")
 COPY = ("scripts/__init__.py", "scripts/lab/__init__.py")
@@ -24,7 +26,7 @@ def _found(python: Path, cwd: Path) -> str:
 
 def as_an_editable_install() -> bool:
     missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with TemporaryDirectory() as made, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as made, loaded_modules.lent(missing):
         venvs = importlib.import_module("scripts.ci_lab.venvs")
         root = Path(made).resolve()
         for folder, files in (("tree", TREE), ("copy", COPY), ("elsewhere", ()), ("unit", ())):

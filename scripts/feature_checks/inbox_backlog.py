@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, Mock, patch
 
+from scripts.feature_checks import loaded_modules
+
 SEAT, STOP = "eng-1@probe", "stop the release"
 SLOW = {"confirm_inbox", "swarm_ledger", "quota_policy", "refocus"}
 BEFORE_THE_STEPS = ("_keep_typed_time", "_quick_grace", "_prompt_secrets", "_operator_words", "_order_limits")
@@ -41,7 +43,7 @@ def _pushed(passes: int) -> list[dict[str, Any]]:
         "mcp.shared": package.shared,
         "mcp.shared.message": message,
     }
-    with patch.dict("sys.modules", modules), patch.object(channel, "claim", claim):
+    with loaded_modules.lent(modules), patch.object(channel, "claim", claim):
         asyncio.run(run())
     return sent
 

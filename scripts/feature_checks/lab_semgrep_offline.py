@@ -9,6 +9,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest.mock import patch
 
+from scripts.feature_checks import loaded_modules
+
 SECONDS = 30.0
 RUNNER = "scripts.ci_mutation.runner"
 
@@ -23,7 +25,7 @@ def kept() -> bool:
     """Whether a step run through the installed lab runner, outside bubblewrap, reads the version check switched off."""
     launcher = ModuleType(RUNNER)
     launcher.__dict__["measure_process"] = _run
-    with patch.dict(sys.modules):
+    with loaded_modules.lent({}):
         sys.modules.setdefault(RUNNER, launcher)
         run_static = importlib.import_module("scripts.ci_lab.run_static")
         sandbox = importlib.import_module("scripts.ci_lab.sandbox")
