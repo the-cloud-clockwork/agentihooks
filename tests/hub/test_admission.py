@@ -95,7 +95,7 @@ def test_the_hub_admits_an_offer_by_claiming_starting_seating_and_marking_it_cla
     assert tick.LEASE_MS - 5_000 < rig.store.redis.pttl(rig.store.key(SLUG, "claim", "t1")) <= tick.LEASE_MS
     held = rig.store.key(SLUG, "spoke-admission", "t1", "0")
     assert admission.ADMITTED_MS - 5_000 < rig.store.redis.pttl(held) <= admission.ADMITTED_MS
-    assert json.loads(rig.store.redis.get(held)) == admitted
+    assert {**json.loads(rig.store.redis.get(held)), "AGENTIHOOKS_HIVE_SESSION_CEILING": 12} == admitted
     assert rig.store.seats.seat_of(name) == "eng-1@sw"
     assert (rig.rows["t1"]["state"], rig.rows["t1"]["claimed_by"]) == ("claimed", name)
     from scripts.swarm_ledger import ledger_workspace

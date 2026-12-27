@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any
 
-from scripts import mcp_daemon, serena_router_daemon
+from scripts import mcp_daemon, serena_router_daemon, session_bands
 from scripts.events import nkey
 from scripts.events.bus import calls_within
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
@@ -76,6 +76,7 @@ class LaneTasks:
         if admission.HELD in admitted:
             raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
         launch_steps.mark("admit")
+        session_bands.adopt_ceiling(os.environ, admitted)
         config = self.configs(event.swarm)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)

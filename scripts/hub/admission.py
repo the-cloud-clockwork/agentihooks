@@ -18,7 +18,7 @@ from typing import Any, cast
 
 from packaging.version import InvalidVersion, Version
 
-from scripts import updater
+from scripts import session_bands, updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
@@ -314,10 +314,13 @@ class Admission:
             return {hive_admission.HELD: older}
         timer.mark("release")
         try:
-            return self._admitted(slug, request, started, timer)
+            answer = self._admitted(slug, request, started, timer)
         except Moved:
             refused(slug, request, SWARM_BUSY)
             return {hive_admission.HELD: SWARM_BUSY}
+        if answer is None or hive_admission.HELD in answer:
+            return answer
+        return {**answer, **session_bands.ceiling_answer(os.environ)}
 
     def _admitted(self, slug: str, request: dict[str, Any], started: int, timer: _StepTimer) -> dict[str, Any] | None:
         offer, redis = self._key(slug, request), self.store.redis
