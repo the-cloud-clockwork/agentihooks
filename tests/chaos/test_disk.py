@@ -96,3 +96,31 @@ def test_the_watch_ends_as_its_program_ends_and_hands_it_a_signal(tmp_path: Path
     wait_for(folder / "written", told)
     told.terminate()
     assert told.wait(20) == 128 + signal.SIGTERM
+
+
+REUSES = """
+import os, sys, time
+folder = sys.argv[1]
+for number in range(200):
+    whole = os.open(f"{folder}/whole", os.O_WRONLY | os.O_CREAT | os.O_SYNC)
+    os.write(whole, b"a" * 10)
+    os.close(whole)
+    os.unlink(f"{folder}/whole")
+    loose = os.open(f"{folder}/loose{number}", os.O_WRONLY | os.O_CREAT)
+    os.write(loose, b"b" * 10)
+    os.close(loose)
+os.mkdir(f"{folder}/written")
+time.sleep(60)
+"""
+
+
+def test_a_new_file_never_passes_for_a_deleted_one_that_was_synced(tmp_path: Path) -> None:
+    process, folder, journal = watched(tmp_path, REUSES)
+    wait_for(folder / "written", process)
+
+    os.kill(disk.synced(journal)[0], signal.SIGKILL)
+    process.wait(20)
+    disk.cut(folder, journal)
+
+    assert set(sizes(folder).values()) == {0}
+    assert len(sizes(folder)) == 200
