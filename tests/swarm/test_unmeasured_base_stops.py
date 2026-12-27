@@ -8,21 +8,24 @@ import pytest
 from scripts.feature_checks import unmeasured_base_stops as played
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("branch-check-stops-without-measured-base")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 def test_a_base_with_a_measured_run_is_taken_as_it_is() -> None:
     assert played.looked_up(ROOT, (played.LATER, played.BASE, played.NEAR))[0] == played.BASE
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 @pytest.mark.parametrize("measured", [(played.NEAR, played.FAR), (played.LATER, played.FAR, played.NEAR)])
 def test_a_base_without_one_gives_way_to_its_newest_measured_ancestor(measured: tuple[str, ...]) -> None:
     taken, said = played.looked_up(ROOT, measured)
     assert taken == played.NEAR, said
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 @pytest.mark.parametrize("measured", [(), (played.LATER,)], ids=["nothing", "only-a-later-commit"])
 def test_a_base_without_a_measured_ancestor_ends_red_with_the_reason(measured: tuple[str, ...]) -> None:
     taken, said = played.looked_up(ROOT, measured)
@@ -31,12 +34,14 @@ def test_a_base_without_a_measured_ancestor_ends_red_with_the_reason(measured: t
     assert played.REASON in said
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 def test_the_gate_on_dev_takes_no_ancestor() -> None:
     taken, said = played.looked_up(ROOT, (played.NEAR,), "dev")
     assert taken == ""
     assert played.REASON not in said
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 @pytest.mark.parametrize(
     ("event", "ref", "selection", "starts"),
     [
@@ -54,11 +59,13 @@ def test_only_a_branch_check_whose_selection_failed_starts_no_shard(
     assert played.shards_start(ROOT, event, ref, selection) is starts
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 def test_the_fresh_session_check_is_registered_and_passes() -> None:
     assert fresh_proof.CHECKS["branch-check-stops-without-base"] is played.stops
     assert played.stops()
 
 
+@pytest.mark.feature("branch-check-stops-without-measured-base")
 @pytest.mark.parametrize(
     ("old", "new"),
     [
