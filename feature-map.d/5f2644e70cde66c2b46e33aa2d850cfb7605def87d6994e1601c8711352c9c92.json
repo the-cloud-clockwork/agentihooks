@@ -1,0 +1,11 @@
+{
+  "id": "keeper-writes-a-record-back-plain",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The stream keeper writes a record back to a stream that leads again as one plain write: without the headers that steer a write, those of an expected sequence and those of the atomic batch the swarm wrote the record in. A stored record keeps its batch headers, and sent again with them it opens a batch nobody commits, so the servers answer with an empty body and store nothing. Two records that differ only in such headers count as the same record when the keeper reads back what it wrote.",
+  "seam": "scripts.stream_keeper.mend.put and Record.digest over mend.STEERS, used by mend.write_back and by the gate's return in scripts.stream_keeper.service",
+  "semgrep_rule": "keeper-writes-a-record-back-plain",
+  "tests": [
+    "tests/stream_keeper/test_mend.py::test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write"
+  ]
+}

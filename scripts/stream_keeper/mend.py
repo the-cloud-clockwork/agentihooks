@@ -23,7 +23,7 @@ from scripts.stream_keeper.alone import Held
 API_S = 10.0
 EXPECTED = "Nats-Expected-Last-Subject-Sequence"
 TTL = "Nats-TTL"
-STEERS = "Nats-Expected-"
+STEERS = ("Nats-Expected-", "Nats-Batch-")
 WRONG_SEQUENCE = 10071
 NOT_FOUND = 10037
 AT_ONCE = 64

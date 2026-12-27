@@ -97,6 +97,7 @@ def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
     assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
 
 
+@pytest.mark.feature("keeper-writes-a-record-back-plain")
 def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> None:
     """The swarm writes its records in atomic batches, and a stored record keeps the batch headers. Sent again they
     open a batch nobody commits: the servers answer with an empty body and store nothing."""
