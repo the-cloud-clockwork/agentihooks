@@ -175,6 +175,7 @@ def test_the_unit_command_uses_the_computed_queue_partition(tmp_path: Path) -> N
             "QUEUE_SHARDS": "48",
             "PYTEST_ADDOPTS": "",
             "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
         },
         capture_output=True,
         text=True,
