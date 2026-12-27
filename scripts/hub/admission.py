@@ -755,18 +755,24 @@ class Admission:
 
         task_id, now, offer = request["task"], self.clock(), self._key(slug, request)
         row, names, redis = rows[task_id], list[str](), cast(Any, self.store).redis
+        committed = False
         try:
             taken = as_one(
                 redis,
                 partial(self._taken, slug, request, now, swarm, timer, names),
                 admission_keys.claimed(self.store, slug, task_id, offer),
             )
+            committed = True
             if taken is None or isinstance(taken, dict):
                 return taken
             if not swarm.leave():
                 raise SwarmError(SWARM_LAPSED)
         except Exception:
-            if names and cast(Any, self.store).claimant(slug, task_id) == names[-1]:
+            if (
+                names
+                and (committed or not callable(getattr(redis, "run_as_one", None)))
+                and cast(Any, self.store).claimant(slug, task_id) == names[-1]
+            ):
                 self._unclaim(slug, task_id, names[-1])
             raise
         agent, name = taken, taken.name

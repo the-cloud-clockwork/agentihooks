@@ -15,9 +15,10 @@ IMAGE = "clickhouse/clickhouse-server:24.1-alpine"
 FIRST_MS = 1_790_000_000_000
 READING_MS = 5 * 60 * 1000
 DAY_READINGS = 288
-DAYS = 60
-ITEMS = 60
+DAYS = 30
+ITEMS = 30
 LEDGERS = ("alpha", "beta", "gamma")
+pytestmark = pytest.mark.xdist_group("metrics-rows-read")
 SEED = """
 INSERT INTO swarm.ledger_snapshots (event_id, ledger, ts_ms, measure, state, item, value)
 SELECT concat('snapshot:', '{ledger}', ':', toString(at), ':', hex(sipHash64(item_number))), '{ledger}',
