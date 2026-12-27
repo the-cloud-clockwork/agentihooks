@@ -89,7 +89,7 @@ def stamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-async def reader(url: str) -> Client:
+async def to_copy(url: str) -> Client:
     """A connection to the lone server of a secured copy."""
     client = Client()
     await client.connect(url, connect_timeout=5)
@@ -194,7 +194,7 @@ class Keeper:
             try:
                 for server, copy in copies.items():
                     url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
-                    readers[server] = await reader(url)
+                    readers[server] = await to_copy(url)
                     helds[server] = await alone.held(readers[server], stream.name)
                     outcome.copies[server] = {
                         "first": helds[server].first,
