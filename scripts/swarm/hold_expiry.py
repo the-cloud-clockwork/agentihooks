@@ -51,6 +51,7 @@ HOLDS: dict[str, HoldSpec] = {
     "_dead_names_step": HoldSpec("_dead_names_step", RED_PER_LANDING, DOWN, GITHUB),
     "_released_map_step": HoldSpec("_released_map_step", RED_PER_LANDING, DOWN, GITHUB),
     "_docs_words_step": HoldSpec("_docs_words_step", RED_PER_LANDING, DOWN, GITHUB),
+    "order-expert": HoldSpec("order-expert", RED_PER_LANDING, DOWN, GITHUB),
 }
 Measure = Callable[[str, int, int], float | None]
 

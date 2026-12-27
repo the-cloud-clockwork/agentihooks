@@ -46,6 +46,7 @@
     ['[data-gate-name="trace-plan"]', "Checks plan pieces against task, phase and project intent and the size of one pull request."],
     ['[data-gate-name="expert-stop"]', "Unfinished expert missions."],
     ['[data-gate-name="nightwatch"]', "Watches the front door master seat, ready work without a launch and dev merges every tick."],
+    ['[data-gate-name="order-expert"]', "Checks that the expert named on a late operator order still runs before a master starts a builder."],
     ["#quota-refresh", "Probe every Claude and Codex account now and redraw the quota table."],
     ['[data-scaling="auto"]', "Auto scaling. The swarm sets each lane ceiling from live quota and host room."],
     ['[data-scaling="manual"]', "Manual scaling. Lane ceilings stay at the values you set."],

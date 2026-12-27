@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from profiles.package.roles._guards import order_limit as guard
-from scripts.swarm import checkpoints, expert_commands, expert_lineage, fresh_proof, limits
+from scripts.swarm import checkpoints, expert_commands, expert_lineage, fresh_proof, hold_expiry, limits
 from scripts.swarm.store import RedisStore
 from tests.swarm.expert_fixture import MASTER, acting, mission_file, run, store
 from tests.swarm.test_expert_mission import GOOD
@@ -233,6 +233,23 @@ def test_the_added_deadline_restriction_observes_before_the_master_switches_it(
     assert len(rows) == 1 and rows[0]["kind"] == "observe" and ORDER in rows[0]["reason"]
     store.update("sw", gates={"order-expert": "enforce"})
     assert ORDER in guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
+
+
+@pytest.mark.feature("order-time-limits")
+def test_the_added_deadline_restriction_ends_once_its_number_did_not_move(
+    monkeypatch: pytest.MonkeyPatch, mission_file: Path, store: RedisStore
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    store.update("sw", gates={"order-expert": "enforce"})
+    limits.hold("sw", ORDER, DUE, SET)
+    start(monkeypatch, mission_file, ON_ORDER, EARLY)
+    expert_lineage.stop(store, "sw", "expert-1", MASTER, "order work ended", int(LATE.timestamp() * 1000))
+    builder = {"tool_name": "Agent", "tool_input": {"name": "builder"}}
+    assert ORDER in guard.deny_reason(builder)
+    spec = {"order-expert": hold_expiry.HOLDS["order-expert"]}
+    for now_ms in (hold_expiry.WINDOW_MS, 2 * hold_expiry.WINDOW_MS):
+        hold_expiry.evaluate(store.redis, now_ms, lambda *_: 1.0, spec)
+    assert guard.deny_reason(builder) == ""
 
 
 @pytest.mark.feature("order-time-limits")

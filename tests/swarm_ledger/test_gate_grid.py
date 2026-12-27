@@ -24,6 +24,7 @@ ORDER = [
     "one-push",
     "trace-plan",
     "nightwatch",
+    "order-expert",
 ]
 
 
