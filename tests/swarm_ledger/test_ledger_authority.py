@@ -5,6 +5,7 @@ import sys
 import threading
 import uuid
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -501,13 +502,13 @@ def test_domain_validation_receives_operations_without_controller_metadata():
     assert seen == [({"ops": [{"op": "add", "id": "one", "thread": "chat", "text": "Write"}]}, ())]
 
 
-def _epoch_mutation_server(rejected):
+def _epoch_mutation_server(rejected: bool) -> tuple[Any, dict[str, Any], list[tuple[str, int]]]:
     from types import SimpleNamespace
 
     from scripts.swarm_ledger.api import resources
 
     doc = {"chat": [], "tasks": [], "_meta": {"rev": 1, "warnings": []}}
-    ctx = SimpleNamespace(meta={}, dirty=False)
+    ctx = SimpleNamespace(meta={}, dirty=False, refused=[])
     seen = []
 
     def fence(slug, epoch):
