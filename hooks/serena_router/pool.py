@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import shutil
 import sys
 import time
 import weakref
@@ -16,6 +18,9 @@ from hooks.serena_router.binding import Binding
 from scripts import mcp_client
 
 SESSION_IDLE_SECONDS = 4 * 3600
+MAX_CACHE_BYTES = 128 * 1024 * 1024
+
+log = logging.getLogger(__name__)
 
 
 class BackendError(RuntimeError):
@@ -101,6 +106,22 @@ class Backend:
         return self.session is not None
 
 
+def clear_oversized_cache(root: Path) -> None:
+    """Serena loads a project's whole symbol cache at start, 5 MB of memory per MB on disk, with every old tree in it."""
+    cache = root.resolve() / ".serena" / "cache"
+    try:
+        if cache.resolve() != cache:
+            return
+        size = sum(file.lstat().st_size for file in cache.rglob("*") if file.is_file())
+        if size <= MAX_CACHE_BYTES:
+            return
+        shutil.rmtree(cache)
+    except OSError:
+        log.exception("Serena symbol cache %s could not be cleared", cache)
+        return
+    log.warning("Serena symbol cache %s cleared at %d MB", cache, size // 2**20)
+
+
 class Pool:
     def __init__(self, config: BackendConfig) -> None:
         self.config = config
@@ -124,6 +145,7 @@ class Pool:
             if backend is not None and backend.alive:
                 return backend
             await self._make_room()
+            await asyncio.to_thread(clear_oversized_cache, root)
             backend = Backend(root, self.config)
             await backend.start()
             self._backends[root] = backend
