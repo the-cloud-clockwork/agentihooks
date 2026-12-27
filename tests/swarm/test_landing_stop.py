@@ -16,7 +16,7 @@ from scripts.storage.errors import StoreRefused, StoreSilent
 from scripts.swarm import cli, landing, landing_stop, merge_queue, panic, ready
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("landing-stop")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 MASTER, SLAVE, LATE = "master@a1b2c3-0001", "slave@a1b2c3-0002", "engineer@a1b2c3-0009"
@@ -84,6 +84,7 @@ def typed(root: Path, command: str = "git push origin HEAD:dev") -> str | None:
     )
 
 
+@pytest.mark.feature("landing-stop")
 def test_an_agent_started_after_the_stop_is_refused_with_the_reason_and_the_end(
     store: RedisStore, late: None, tree: Path
 ) -> None:
@@ -92,6 +93,7 @@ def test_an_agent_started_after_the_stop_is_refused_with_the_reason_and_the_end(
     assert all(word in held for word in (landing_stop.STOPPED, OWN, REASON, END, SLAVE))
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize(
     "command",
     [
@@ -109,6 +111,7 @@ def test_every_way_to_land_on_dev_is_held(store: RedisStore, late: None, tree: P
     assert landing_stop.STOPPED in (typed(tree, command) or "")
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize(
     "command",
     [
@@ -124,11 +127,13 @@ def test_a_command_that_lands_nothing_there_goes_on(store: RedisStore, late: Non
     assert typed(tree, command) is None
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_repository_the_stop_does_not_name_lands(store: RedisStore, late: None, tree: Path) -> None:
     stop(store, repositories=(CORE,))
     assert typed(tree) is None
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize("name", [LATE, "engineer-a1b2c3-0009", TASK])
 def test_an_exempt_agent_or_task_lands(store: RedisStore, late: None, tree: Path, name: str) -> None:
     stop(store, name)
@@ -136,6 +141,7 @@ def test_an_exempt_agent_or_task_lands(store: RedisStore, late: None, tree: Path
     landing_stop.require(PULL, TASK)
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_stop_ends_by_itself(store: RedisStore, late: None, tree: Path, clock: SimpleNamespace) -> None:
     stop(store)
     clock.now += 5 * MINUTE - 1
@@ -145,11 +151,13 @@ def test_a_stop_ends_by_itself(store: RedisStore, late: None, tree: Path, clock:
     landing_stop.require(PULL, TASK)
 
 
+@pytest.mark.feature("landing-stop")
 def test_the_key_of_a_stop_lives_no_longer_than_the_stop(store: RedisStore) -> None:
     stop(store)
     assert 0 < store.redis.pttl(landing_stop.KEY) <= 5 * MINUTE
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_session_with_no_agent_name_is_never_held(store: RedisStore, unnamed: None, tree: Path) -> None:
     stop(store)
     assert typed(tree) is None
@@ -165,6 +173,7 @@ class Silent:
         raise StoreSilent("no answer")
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_silent_store_lets_the_landing_through_after_one_wait(
     late: None, tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,6 +184,7 @@ def test_a_silent_store_lets_the_landing_through_after_one_wait(
     landing_stop.require(PULL, TASK)
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_store_that_refuses_the_read_of_the_stop_leaves_panic_in_force(
     store: RedisStore, late: None, tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -190,12 +200,14 @@ def test_a_store_that_refuses_the_read_of_the_stop_leaves_panic_in_force(
     assert "panic mode holds" in (typed(tree) or "")
 
 
+@pytest.mark.feature("landing-stop")
 def test_the_land_command_is_refused_before_its_push(store: RedisStore, late: None, tree: Path) -> None:
     stop(store)
     with pytest.raises(SwarmError, match=landing_stop.STOPPED):
         landing.judge(tree, SLUG)
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_typed_merge_into_dev_is_held(store: RedisStore, late: None, monkeypatch: pytest.MonkeyPatch) -> None:
     def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         if argv[1:3] == ["api", "graphql"]:
@@ -214,6 +226,7 @@ def test_a_typed_merge_into_dev_is_held(store: RedisStore, late: None, monkeypat
     merge("gh pr merge 3401 --disable-auto")
 
 
+@pytest.mark.feature("landing-stop")
 def test_the_swarm_merge_is_held_also_for_the_merge_pass_that_has_no_agent_name(
     store: RedisStore, unnamed: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -251,6 +264,7 @@ def test_the_swarm_merge_is_held_also_for_the_merge_pass_that_has_no_agent_name(
     assert landed == ["abc"]
 
 
+@pytest.mark.feature("landing-stop")
 def test_the_brief_of_a_new_agent_names_a_running_stop(store: RedisStore, clock: SimpleNamespace) -> None:
     def shown() -> str:
         brief = sources.RedisSeat(SLUG, LATE, lambda: store).brief()
@@ -270,6 +284,7 @@ def command(*argv: str, by: str = SLAVE) -> int:
     return cli.main([SLUG, "--as", by, "landings", *argv])
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize("by", [MASTER, SLAVE])
 def test_a_master_or_slave_seat_sets_exempts_and_lifts(
     store: RedisStore, capsys: pytest.CaptureFixture[str], by: str
@@ -290,6 +305,7 @@ def test_a_master_or_slave_seat_sets_exempts_and_lifts(
     assert json.loads(capsys.readouterr().out) == {"landings": "open"}
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize("argv", [["stop", "--for", "5m", "--reason", REASON], ["exempt", TASK], ["lift"]])
 def test_an_engineer_changes_no_stop_and_reads_it(
     store: RedisStore, capsys: pytest.CaptureFixture[str], argv: list[str]
@@ -301,6 +317,7 @@ def test_an_engineer_changes_no_stop_and_reads_it(
     assert json.loads(capsys.readouterr().out)["exempt"] == ["t1"]
 
 
+@pytest.mark.feature("landing-stop")
 @pytest.mark.parametrize(
     ("argv", "says"),
     [
@@ -322,6 +339,7 @@ def test_a_malformed_stop_is_refused_and_records_nothing(
     assert store.redis.get(landing_stop.KEY) is None
 
 
+@pytest.mark.feature("landing-stop")
 def test_a_second_stop_leaves_the_running_one(store: RedisStore, capsys: pytest.CaptureFixture[str]) -> None:
     stop(store)
     assert command("stop", "--for", "1m", "--reason", "another") == 1
@@ -331,6 +349,7 @@ def test_a_second_stop_leaves_the_running_one(store: RedisStore, capsys: pytest.
     assert running.reason == REASON
 
 
+@pytest.mark.feature("landing-stop")
 def test_the_live_check_plays_a_stop_and_fails_once_one_holds_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import landing_stop_held
 
