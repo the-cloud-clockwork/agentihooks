@@ -157,7 +157,7 @@ def test_the_same_block_again_finishes_what_a_silent_server_left(
 
 
 @pytest.mark.feature("block-survives-silent-store")
-def test_a_second_block_repeats_nothing(held: Any) -> None:
+def test_a_second_block_settles_nothing_twice(held: Any) -> None:
     def traces() -> tuple[Any, ...]:
         histories = [held.inbox.history(entry.id) for entry in (held.item, held.notice)]
         record = held.store.redis.hget(prerequisite_wait.key(SLUG), "t1")

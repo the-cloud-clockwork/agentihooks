@@ -61,9 +61,9 @@ def block_agent(
 ) -> dict[str, str]:
     """Save the task of ``agent`` as blocked by ``note``, then end the agent and record what reopens the task. A block
     on the dev Tests run ``red_run`` gives its claim back uncounted. Returns ``run``'s answer."""
-    dev_red.hold(store.redis, slug, agent.task, red_run)
-    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)
-    ledger.comment(slug, agent.task, note, by=agent.name)
+    dev_red.hold(store.redis, slug, agent.task, red_run)  # pyright: ignore[reportUnknownMemberType]
+    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
+    ledger.comment(slug, agent.task, note, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
     steps = _leaving(store, slug, agent, "a block", "blocked its task and exited", red_run is not None)
     if after.named or waits.PULL_URL.search(note):
         steps.insert(0, (REOPENING, lambda: prerequisite_wait.hold(store, slug, agent, note, after.named)))
