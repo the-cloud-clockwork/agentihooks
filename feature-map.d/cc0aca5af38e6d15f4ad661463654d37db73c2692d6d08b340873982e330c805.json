@@ -1,0 +1,18 @@
+{
+  "id": "prepush-dead-code-list",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-dead-code-list",
+  "behaviour": "The prepush check refuses a push that removes or renames a function or class the list of allowed dead code still counts, names it and the one command that writes the list anew. A name counts as listed when its file has an entry and nothing under hooks or scripts used it, by the name rule of the measurement. It passes a removed used name, an unused name renamed to another unused one, an override, and a branch that wrote the list anew after the removal. The step is left out of a push that touches no listed file, and it measures nothing.",
+  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.dead_names.main on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush_dead_names.py::test_a_removed_name_the_list_counts_is_refused_with_the_command_that_writes_the_list",
+    "tests/test_ci_prepush_dead_names.py::test_a_deleted_file_the_list_counts_is_refused",
+    "tests/test_ci_prepush_dead_names.py::test_a_push_that_leaves_the_list_right_passes",
+    "tests/test_ci_prepush_dead_names.py::test_a_removed_name_another_file_used_passes",
+    "tests/test_ci_prepush_dead_names.py::test_the_list_written_anew_passes_until_the_branch_removes_another_name",
+    "tests/test_ci_prepush_dead_names.py::test_the_step_is_left_out_of_a_push_that_touches_no_listed_file",
+    "tests/test_ci_prepush_dead_names.py::test_the_step_is_left_out_of_a_repository_without_the_check_or_the_list",
+    "tests/test_ci_prepush_dead_names.py::test_the_step_is_left_out_once_its_hold_is_retired",
+    "tests/test_ci_prepush_dead_names.py::test_the_measurement_calls_every_refused_name_unused_and_the_named_command_writes_its_list"
+  ]
+}
