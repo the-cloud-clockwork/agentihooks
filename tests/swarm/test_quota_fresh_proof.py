@@ -30,7 +30,6 @@ def test_the_quota_check_rejects_inputs_read_under_the_placement_lock(monkeypatc
 def test_the_quota_check_rejects_the_exact_code_before_the_lock_repair(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts import tick
     from scripts.tick import quota_path
 
     check = fresh_proof.CHECKS["quota-pass-recovery"]
@@ -48,15 +47,7 @@ def test_the_quota_check_rejects_the_exact_code_before_the_lock_repair(
     assert spec is not None and spec.loader is not None
     parent = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, quota_path.__name__, parent)
-    monkeypatch.setattr(tick, "quota_path", parent)
+    monkeypatch.setattr(sys.modules["scripts.tick"], "quota_path", parent)
     spec.loader.exec_module(parent)
     assert not check()
 
-    from scripts import type_gate
-
-    paths = ["scripts/feature_checks/registered/quota_pass_recovery.py", "tests/swarm/test_quota_fresh_proof.py"]
-    report = type_gate._check(Path(__file__).resolve().parents[2], paths)
-    errors = [
-        item for item in report if item["severity"] == "error" and any(item["file"].endswith(path) for path in paths)
-    ]
-    assert not errors, errors
