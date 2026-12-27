@@ -13,7 +13,8 @@ CLIENTS = ("redis", "fakeredis")
 PLANTS_IMPORTS = {ROOT / "tests" / name for name in (Path(__file__).name, "test_hive_members_without_redis_check.py")}
 IN_A_SCRIPT = re.compile(rf"(?m)(?:^|[;\n]|-c\s*['\"]?)\s*(?:import|from)\s+(?:{'|'.join(CLIENTS)})\b")
 MAY_LOAD = re.compile(
-    r"(?:import|from)(?:[\w\s.,\\()'\"]|#[^\n]*\n)*?(?:(?<![\w.])|(?<=\\[ntrfv]))" + rf"(?:{'|'.join(CLIENTS)})(?!\w)"
+    r"(?:import|from)(?:[\w\s.,\\()'\"]|#[^\n]*\n)*?(?:(?<![\w.])|(?<=\\[ntrfv])|(?<=\\x\w\w))"
+    + rf"(?:{'|'.join(CLIENTS)})(?!\w)"
 )
 PINNED = re.compile(rf"(?mi)^\W*(?:{'|'.join(CLIENTS)})(?:\[[\w,]+\])?\s*(?:[=<>~!]=|[<>]|\\?$|[\"'],?$)")
 INSTALLS = ("pyproject.toml", "*requirements*.lock", "*requirements*.txt", "*constraints*.txt", "uv.lock")
@@ -87,6 +88,7 @@ def test_no_dependency_and_no_lock_names_the_redis_client() -> None:
         "__import__(name='x') or __import__('fakeredis')\n",
         "SCRIPT = 'import ' 'redis'\n",
         "SCRIPT = 'pass\\nimport\\tredis'\n",
+        "SCRIPT = 'import\\x20redis'\n",
     ],
 )
 def test_a_planted_import_is_found(source: str) -> None:
