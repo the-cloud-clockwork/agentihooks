@@ -79,7 +79,6 @@ def _environ(home: Path, **more: str) -> dict[str, str]:
         "HERDR_PANE_ID": PANE,
         "HERDR_SOCKET_PATH": _socket(home),
         "AGENTIHOOKS_HOME": str(home),
-        "AGENTIHOOKS_PANE_RESTORE": "true",
         "AGENTIHOOKS_PANE_SHELL": f"{_socket(home)}|{PANE}|{LIFE}",
         "SHELL": "/bin/bash",
         **more,
@@ -180,19 +179,21 @@ def _main(args: list[str], environ: Mapping[str, str], status: int = 0) -> tuple
 @pytest.mark.parametrize(
     ("value", "on"),
     [
+        ("", True),
         ("true", True),
         ("1", True),
-        ("yes", True),
         ("on", True),
-        ("TRUE", True),
-        ("", False),
         ("false", False),
         ("0", False),
+        ("no", False),
+        ("off", False),
+        ("FALSE", False),
+        (" off ", False),
     ],
 )
-def test_the_switch_reads_the_usual_words(value: str, on: bool) -> None:
+def test_pane_restore_is_on_unless_the_switch_says_off(value: str, on: bool) -> None:
     assert pane_restore.enabled({"AGENTIHOOKS_PANE_RESTORE": value}) is on
-    assert pane_restore.enabled({}) is False
+    assert pane_restore.enabled({}) is True
 
 
 @pytest.mark.feature("pane-restore")
@@ -673,7 +674,7 @@ def test_after_a_restart_nothing_runs_that_was_not_typed_and_still_running(
 @pytest.mark.feature("pane-restore")
 def test_with_the_switch_off_nothing_runs_by_itself(tmp_path: Path) -> None:
     _journal(tmp_path, _start("ssh box"))
-    status, launch = _main(["restore", "--auto"], _environ(tmp_path, AGENTIHOOKS_PANE_RESTORE=""))
+    status, launch = _main(["restore", "--auto"], _environ(tmp_path, AGENTIHOOKS_PANE_RESTORE="off"))
     assert (status, launch.ran) == (0, [])
 
 
@@ -803,7 +804,7 @@ def test_a_session_start_adds_its_agent_line_to_the_run_of_its_own_shell(tmp_pat
 @pytest.mark.parametrize(
     "change",
     [
-        {"AGENTIHOOKS_PANE_RESTORE": ""},
+        {"AGENTIHOOKS_PANE_RESTORE": "off"},
         {"AGENTIHOOKS_PANE_SHELL": ""},
         {"AGENTIHOOKS_PANE_SHELL": f"{{socket}}|w9:p9|{LIFE}"},
         {"AGENTIHOOKS_PANE_SHELL": f"{{socket}}|{PANE}|1.1"},

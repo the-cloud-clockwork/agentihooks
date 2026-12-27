@@ -1036,13 +1036,13 @@ agentihooks herdr configure    # herdr integration install claude|codex; agent r
 ## `agentihooks pane`
 
 Pane restore brings back what a herdr pane was running after the herdr server
-stopped, crashed or the machine restarted. It is off until
-`AGENTIHOOKS_PANE_RESTORE=true` is set in an agentihooks env file, and a pane
-picks the switch up when its next shell starts.
+stopped, crashed or the machine restarted. It is on by default, from the first
+shell a pane starts after `agentihooks init`. `AGENTIHOOKS_PANE_RESTORE=false`
+in an agentihooks env file switches it off, and a pane picks that up when its
+next shell starts.
 
-With the switch on, the first interactive bash of a herdr pane keeps the pane's
-last typed command in a private journal under
-`~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
+The first interactive bash of a herdr pane keeps the pane's last typed command
+in a private journal under `~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
 each herdr server. The journal holds the command line, its folder, whether it
 is still running and its exit status. A Claude or Codex session started in the
 pane adds its conversation id at every session start. Only the agent the pane

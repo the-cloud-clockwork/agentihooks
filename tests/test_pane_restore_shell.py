@@ -31,7 +31,7 @@ class Shell:
     """An interactive bash on a pseudo terminal, as a herdr pane runs one, with the hook file sourced from its rc."""
 
     def __init__(
-        self, folder: Path, before: str = "", switch: str = "true", pane: str = PANE, typed_ahead: str = ""
+        self, folder: Path, before: str = "", switch: str = "", pane: str = PANE, typed_ahead: str = ""
     ) -> None:
         self.folder = folder
         self.calls = folder / "calls"
@@ -333,8 +333,8 @@ def test_the_status_of_the_last_command_reaches_the_rest_of_the_prompt_command(
 
 
 @pytest.mark.feature("pane-restore")
-@pytest.mark.parametrize("options", [{"switch": ""}, {"switch": "false"}, {"pane": ""}])
-def test_without_the_switch_or_outside_a_pane_the_hook_installs_nothing(
+@pytest.mark.parametrize("options", [{"switch": "false"}, {"switch": "OFF"}, {"switch": " 0 "}, {"pane": ""}])
+def test_switched_off_or_outside_a_pane_the_hook_installs_nothing(
     shell, tmp_path: Path, options: dict[str, str]
 ) -> None:
     _seed(tmp_path, RUNNING)

@@ -271,7 +271,7 @@ Read by the pane shell and by [`agentihooks pane`](cli-commands.md#agentihooks-p
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_PANE_RESTORE` | unset (off) | `true`, `1`, `yes` or `on` makes the first interactive bash of each herdr pane record its typed commands and bring back, after a herdr restart, a command that was still running. |
+| `AGENTIHOOKS_PANE_RESTORE` | unset (on) | The first interactive bash of each herdr pane records its typed commands and brings back, after a herdr restart, a command that was still running. `false`, `0`, `no` or `off` switches that off. |
 | `AGENTIHOOKS_PANE_RESTORE_AUTO` | `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s` | Comma separated command starts that come back without a question after a restart. An entry may hold several words (`kubectl logs`); `*` approves every command; an empty value approves none. Agent launches always come back. |
 
 ---

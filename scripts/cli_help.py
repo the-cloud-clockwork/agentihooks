@@ -61,7 +61,7 @@ Commands:
     agentihooks pane restore [--pane ID] [--route SLUG] [--dry-run] [-- extra flags]
         Run that command again in this pane. An agent launch comes back as it was typed,
         on its conversation; --route SLUG brings it back on another account.
-        Panes record their commands only with AGENTIHOOKS_PANE_RESTORE=true.
+        On by default; AGENTIHOOKS_PANE_RESTORE=false switches pane restore off.
 
     agentihooks quota [--json] [--refresh]
         One table for every Claude and Codex account: harness, state, sessions, cap,

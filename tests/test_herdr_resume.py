@@ -510,7 +510,6 @@ def _typed(home: Path, **more: str) -> dict[str, str]:
         **PANE,
         "HERDR_SOCKET_PATH": SOCKET,
         "AGENTIHOOKS_HOME": str(home),
-        "AGENTIHOOKS_PANE_RESTORE": "true",
         "AGENTIHOOKS_PANE_SHELL": f"{SOCKET}|{PANE['HERDR_PANE_ID']}|{LIFE}",
         **more,
     }
@@ -573,7 +572,7 @@ def test_a_swarm_a_launcher_and_a_pane_without_the_hook_report_what_they_reporte
 
 @pytest.mark.feature("pane-restore")
 def test_a_typed_pane_without_a_route_and_without_the_hook_still_reports_nothing(tmp_path: Path) -> None:
-    assert herdr_resume.resume_argv(_typed(tmp_path, AGENTIHOOKS_PANE_RESTORE=""), SESSION, "claude") is None
+    assert herdr_resume.resume_argv(_typed(tmp_path, AGENTIHOOKS_PANE_RESTORE="off"), SESSION, "claude") is None
     assert herdr_resume.resume_argv(_typed(tmp_path, AGENTIHOOKS_HERDR_RESUME="off"), SESSION, "claude") is None
 
 

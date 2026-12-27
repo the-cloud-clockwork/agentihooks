@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Pane restore, sourced by the managed shell block in an interactive bash of a herdr pane. With
-# AGENTIHOOKS_PANE_RESTORE on, the first shell of the pane keeps its last typed command in a journal and asks
+# Pane restore, sourced by the managed shell block in an interactive bash of a herdr pane. Unless
+# AGENTIHOOKS_PANE_RESTORE says off, the first shell of the pane keeps its last typed command in a journal and asks
 # `agentihooks pane restore --auto` on its first prompt to run again a command that was still running.
 
 __ahp_histcontrol() {
@@ -139,7 +139,8 @@ __ahp_install() {
   [[ $- == *i* ]] || return 0
   ((BASH_VERSINFO[0] >= 5)) || return 0
   local switch=${AGENTIHOOKS_PANE_RESTORE-}
-  case ${switch,,} in true | 1 | yes | on) ;; *) return 0 ;; esac
+  switch=${switch//[[:space:]]/}
+  case ${switch,,} in false | 0 | no | off) return 0 ;; esac
   [[ ${HERDR_ENV-} == 1 && -n ${HERDR_PANE_ID-} && -n ${HERDR_SOCKET_PATH-} ]] || return 0
   local pane="$HERDR_SOCKET_PATH|$HERDR_PANE_ID" folder="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}/herdr/pane-commands"
   local successor=''

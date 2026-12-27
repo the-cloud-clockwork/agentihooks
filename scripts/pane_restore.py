@@ -20,7 +20,7 @@ MARKER = "AGENTIHOOKS_PANE_SHELL"
 LAUNCHED = "AGENTIHOOKS_TERMINAL_LAUNCH"
 HOOK = Path(__file__).parent / "shell" / "pane_restore.bash"
 DEFAULT_APPROVED = "ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s"
-ON = frozenset({"true", "1", "yes", "on"})
+OFF = frozenset({"false", "0", "no", "off"})
 RESUME = {"claude": ("--resume",), "codex": ("resume",)}
 DROPPED = {
     "claude": frozenset(
@@ -144,8 +144,8 @@ class Ask:
 
 
 def enabled(environ: Mapping[str, str]) -> bool:
-    """Whether pane restore is switched on."""
-    return environ.get(ENABLED, "").strip().lower() in ON
+    """Whether pane restore runs: always, unless the switch says off."""
+    return environ.get(ENABLED, "").strip().lower() not in OFF
 
 
 def shell_line() -> str:
