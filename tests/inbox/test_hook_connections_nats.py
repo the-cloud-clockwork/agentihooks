@@ -296,7 +296,7 @@ def test_a_failed_command_on_a_tls_store_ends_with_its_own_error(tls_url: str, t
     done = subprocess.run(
         [sys.executable, "-m", "scripts.entry", "msg", "read", "no-such-item"],
         cwd=CHECKOUT,
-        env={**kept, **settings(tls_url, tmp_path)},
+        env={**kept, **settings(tls_url, tmp_path), **WORKER},
         capture_output=True,
         text=True,
         timeout=50,
