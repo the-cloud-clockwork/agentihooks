@@ -58,7 +58,9 @@ async def gone(monitors: Mapping[str, str], name: str, server: str, before: watc
 async def lead(client: Client, monitors: Mapping[str, str], stream: watch.Stream) -> Led:
     """Take the waiting copies out until the stream leads; every waiting copy goes, the stream led or not."""
     out, kept = order(stream)
-    taken, found = list[str](), stream
+    taken, found = list[str](), await seen(monitors, stream.name) or stream
+    if found.leader:
+        return Led(found.leader, (), True)
     for server in out:
         before = next((one for one in found.copies if one.server == server), None)
         answer = await ask(client, f"STREAM.PEER.REMOVE.{stream.name}", {"peer": server})

@@ -13,6 +13,7 @@ it stopped, and nothing is tried again for that stream until `stopped.json` is r
 """
 
 import asyncio
+import base64
 import json
 import shutil
 import tarfile
@@ -33,10 +34,14 @@ from scripts.stream_keeper import alone, files, lead, mend, watch
 HELD = b"held by the stream keeper"
 OPEN = "records"
 SETTLE_S = 2.0
+AGAIN_S = 1.0
 MOST_FILL = 200_000
 KEPT_RUNS = 2
 FILLER = "_keeper_fill"
 STOPPED = "stopped.json"
+GATE = "gate.json"
+REPAIR_STEPS = ("seen", "secured", "read", "led", "mended", "stopped")
+ENDS = ("mended", "stopped")
 
 
 @dataclass(frozen=True)
@@ -97,12 +102,61 @@ async def to_copy(url: str) -> Client:
     return client
 
 
+def floor_of(led: lead.Led, helds: Mapping[str, alone.Held]) -> int:
+    """The last sequence the copy that leads held when it was secured, 0 for a stream the servers made anew. A leader
+    whose copy was not secured has no floor, and the repair can not go on."""
+    if not led.kept:
+        return 0
+    if led.leader not in helds:
+        raise CannotFinish(f"{led.leader} leads and no copy of it was secured")
+    return helds[led.leader].last
+
+
 class Keeper:
     def __init__(self, settings: Settings, tell: Callable[[dict[str, Any]], None] = lambda _: None) -> None:
         self.settings, self.tell = settings, tell
         self.since = dict[str, float]()
-        self.held_gate: mend.Record | None = None
+        self.failed = ""
         settings.rescue.mkdir(parents=True, exist_ok=True)
+        self.held_gate = self.remembered()
+        for name, step in self.unfinished().items():
+            self.stop(name, f"the keeper ended in the middle of a repair, after the step {step}")
+
+    def remembered(self) -> mend.Record | None:
+        """The gate as it stood before a hold that no opening followed, kept in the rescue folder."""
+        try:
+            kept = json.loads((self.settings.rescue / GATE).read_text())
+        except FileNotFoundError:
+            return None
+        return mend.Record(kept["subject"], kept["headers"], base64.b64decode(kept["data"]))
+
+    def remember(self, gate: mend.Record) -> None:
+        self.held_gate = gate
+        kept = {"subject": gate.subject, "headers": gate.headers, "data": base64.b64encode(gate.data).decode()}
+        (self.settings.rescue / GATE).write_text(json.dumps(kept))
+
+    def unfinished(self) -> dict[str, str]:
+        """The step the journal ends on for every kept stream whose last repair neither ended well nor stopped."""
+        last = dict[str, str]()
+        try:
+            lines = (self.settings.rescue / "journal.jsonl").read_text().splitlines()
+        except FileNotFoundError:
+            return {}
+        for line in lines:
+            said = json.loads(line)
+            if said["step"] in REPAIR_STEPS:
+                last[said["stream"]] = said["step"]
+        return {
+            name: step
+            for name, step in last.items()
+            if name in self.settings.streams and step not in ENDS and not self.stopped(name)
+        }
+
+    def stop(self, name: str, why: str) -> None:
+        """Stop for this stream: everything stays as it is, and nothing is tried again until the marker is removed."""
+        (self.settings.rescue / name).mkdir(parents=True, exist_ok=True)
+        (self.settings.rescue / name / STOPPED).write_text(json.dumps({"at": stamp(), "why": why}))
+        self.note(name, "stopped", {"why": why, "alert": True})
 
     def note(self, stream: str, step: str, said: Mapping[str, Any] | None = None) -> None:
         """One line of the journal, also handed to `tell`."""
@@ -133,7 +187,7 @@ class Keeper:
         settings = self.settings
         found = await mend.last(client, settings.gate_stream, settings.gate_subject)
         if found is not None and not found.data.startswith(HELD):
-            self.held_gate = found
+            self.remember(found)
         answer = json.loads(
             (await client.request(settings.gate_subject, HELD + f" since {stamp()}".encode(), timeout=mend.API_S)).data
         )
@@ -142,20 +196,27 @@ class Keeper:
         await asyncio.sleep(SETTLE_S)
         return int(answer["seq"])
 
-    async def open(self, client: Client, gate: mend.Record | None) -> bool:
+    async def open(self, client: Client) -> bool:
         """Open the gate as it stood when it said the records are open; whether it is open now."""
-        settings, was = self.settings, gate or self.held_gate
+        settings, was = self.settings, self.held_gate
         now = await mend.last(client, settings.gate_stream, settings.gate_subject)
-        if now is not None and not now.data.startswith(HELD):
-            return now.data.decode().split()[:1] == [OPEN]
-        if was is None or was.data.decode().split()[:1] != [OPEN]:
+        if now is None or now.data.startswith(HELD):
+            if was is None or was.data.decode().split()[:1] != [OPEN]:
+                return False
+            answer = json.loads(
+                (
+                    await client.request(
+                        settings.gate_subject, was.data, timeout=mend.API_S, headers=was.headers or None
+                    )
+                ).data
+            )
+            if "error" in answer:
+                return False
+        elif now.data.decode().split()[:1] != [OPEN]:
             return False
-        answer = json.loads(
-            (
-                await client.request(settings.gate_subject, was.data, timeout=mend.API_S, headers=was.headers or None)
-            ).data
-        )
-        return "error" not in answer
+        self.held_gate = None
+        (settings.rescue / GATE).unlink(missing_ok=True)
+        return True
 
     async def fill(self, client: Client, name: str, upto: int) -> int:
         """Raise the stream's last sequence to `upto` with records that end by themselves after a second, so no record
@@ -173,12 +234,10 @@ class Keeper:
             await asyncio.gather(*sends)
         return gap
 
-    async def anew(self, client: Client, name: str, above: int, outcome: Outcome) -> None:
-        """A stream the servers made anew starts above every sequence a copy held, and holds nothing from before."""
-        try:
-            await mend.ask(client, f"STREAM.PURGE.{name}", {"seq": above + 1})
-        except mend.Refused as error:
-            outcome.notes.append(f"the sequences start again below {above}: {error}")
+    async def anew(self, client: Client, name: str, above: int) -> None:
+        """A stream the servers made anew starts above every sequence a copy held, and holds nothing from before; a
+        refusal stops the repair, since a new record would take the sequence of a lost one."""
+        await mend.ask(client, f"STREAM.PURGE.{name}", {"seq": above + 1})
 
     async def repair(self, client: Client, stream: watch.Stream) -> Outcome:
         settings, began = self.settings, time.monotonic()
@@ -208,15 +267,10 @@ class Keeper:
                 led = await lead.lead(client, settings.monitors, stream)
                 outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
                 self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
-                stands = [
-                    one.server
-                    for one in stream.copies
-                    if not one.waiting and one.server in helds and helds[one.server].last > 0
-                ]
-                outcome.floor = min((helds[server].last for server in stands), default=0) if led.kept else 0
+                outcome.floor = floor_of(led, helds)
                 void = 0
                 if not led.kept:
-                    await self.anew(client, stream.name, top, outcome)
+                    await self.anew(client, stream.name, top)
                 if stream.name == settings.gate_stream:
                     held_at = await self.hold(client)
                     void = 0 if led.kept else held_at
@@ -234,7 +288,9 @@ class Keeper:
                     raise CannotFinish(f"{len(lost)} records of the copies are not in the stream, the first {lost[:5]}")
                 if stream.name == settings.gate_stream and settings.gate_subject in wanted:
                     sequence, server = wanted[settings.gate_subject]
-                    self.held_gate = await mend.at(readers[server], stream.name, sequence)
+                    gate = await mend.at(readers[server], stream.name, sequence)
+                    if not gate.data.startswith(HELD):
+                        self.remember(gate)
             finally:
                 for reader in readers.values():
                     await reader.close()
@@ -256,14 +312,15 @@ class Keeper:
         return (self.settings.rescue / name / STOPPED).exists()
 
     async def tick(self, client: Client, now: float) -> list[Outcome]:
-        """One look at the servers and, when a kept stream has waited long enough without a leader, its repair."""
+        """One look at the servers and, when a kept stream has had no leader for long enough while every server
+        answered, its repair."""
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
         down = [
             view.streams[name] for name in settings.streams if name in view.streams and not view.streams[name].leader
         ]
-        self.since = {one.name: self.since.get(one.name, now) for one in down}
         whole = not view.silent and bool(view.meta_leader)
+        self.since = {one.name: self.since.get(one.name, now) for one in down} if whole else {}
         due = [
             one
             for one in down
@@ -276,13 +333,14 @@ class Keeper:
             try:
                 outcomes.append(await self.repair(client, stream))
                 self.prune(stream.name)
-            except (CannotFinish, mend.Refused, alone.NotACopy, NatsError, OSError) as error:
-                (settings.rescue / stream.name).mkdir(parents=True, exist_ok=True)
-                (settings.rescue / stream.name / STOPPED).write_text(json.dumps({"at": stamp(), "why": repr(error)}))
-                self.note(stream.name, "stopped", {"why": repr(error), "alert": True})
-        if due and len(outcomes) == len(due) and not any(self.stopped(name) for name in settings.streams):
-            opened = await self.open(client, None)
-            self.note(settings.gate_stream, "opened" if opened else "left held", {"alert": not opened})
+            except Exception as error:
+                self.stop(stream.name, repr(error))
+        stopped = any(self.stopped(name) for name in settings.streams)
+        if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
+            if await self.open(client):
+                self.note(settings.gate_stream, "opened")
+            else:
+                self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
         if not down and settings.lead_on:
             for name in settings.streams:
                 if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
@@ -291,13 +349,35 @@ class Keeper:
         return outcomes
 
 
+async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) -> Client:
+    """A connection to the servers, asked for again every second until one takes it."""
+    failed = ""
+    while True:
+        client = Client()
+        try:
+            await client.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **settings.connect)
+            return client
+        except (NatsError, OSError) as error:
+            if repr(error) != failed:
+                failed = repr(error)
+                tell({"step": "no server takes the keeper's connection", "why": failed, "alert": True})
+            await asyncio.sleep(AGAIN_S)
+
+
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
+    """Look for ever. A look that fails is written down once with its alert and the next one comes all the same: the
+    keeper has to be there when the servers come back."""
     keeper = Keeper(settings, tell)
-    client = Client()
-    await client.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **settings.connect)
+    client = await connected(settings, tell)
     try:
         while True:
-            await keeper.tick(client, time.monotonic())
+            try:
+                await keeper.tick(client, time.monotonic())
+                keeper.failed = ""
+            except Exception as error:
+                if repr(error) != keeper.failed:
+                    keeper.failed = repr(error)
+                    keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
             try:
                 await scheduled_wait(settings.tick_s)
             except (OSError, ValueError, RuntimeError) as error:

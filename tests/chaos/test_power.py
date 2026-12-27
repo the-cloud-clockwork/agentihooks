@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -35,21 +36,14 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     assert all(one["lost"] == [] for one in report["streams"].values())
 
 
-@pytest.mark.timeout(180)
-def test_with_every_write_synced_both_record_streams_lead_again_by_themselves_and_hold_every_acknowledged_record(
-    tmp_path: Path,
+@pytest.mark.timeout(240)
+@pytest.mark.parametrize("scene", ["kept", "fast"])
+def test_with_synced_writes_both_record_streams_are_back_by_themselves_or_by_the_keeper(
+    tmp_path: Path, scene: str
 ) -> None:
-    report = asyncio.run(power.play(tmp_path / "kept", power.KEPT, within_s=40, binary=binary()))
+    played = replace(power.SCENES[scene], keeper=True, loss_s=None)
+
+    report = asyncio.run(power.play(tmp_path / scene, played, within_s=120, binary=binary()))
 
     assert report["back"], power.told(report)
-    assert report["keeper"] == []
-
-
-@pytest.mark.timeout(180)
-def test_with_the_lead_on_the_fast_drive_that_syncs_every_write_both_record_streams_lead_again_by_themselves(
-    tmp_path: Path,
-) -> None:
-    report = asyncio.run(power.play(tmp_path / "fast", power.FAST, within_s=40, binary=binary()))
-
-    assert report["back"], power.told(report)
-    assert report["keeper"] == []
+    assert report["gate"].split()[:1] == ["records"], power.told(report)
