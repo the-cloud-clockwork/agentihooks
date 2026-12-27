@@ -231,6 +231,16 @@ def test_the_tests_proof_keeps_one_single_job_named_tests_as_its_verdict() -> No
     verdict = jobs["tests"]
     assert "inputs.proof == 'tests'" in verdict["if"]
     assert {"strategy", "continue-on-error"}.isdisjoint(verdict)
+    assert "tests-one" not in jobs
+    assert jobs["tests-plan"]["if"] == "inputs.proof == 'tests'"
+    assert "fromJSON(needs.tests-plan.outputs.matrix).include[1]" in jobs["tests-leg"]["if"]
+    single = next(step for step in verdict["steps"] if step.get("id") == "single")
+    assert single["uses"] == "./.github/jobs/proofs/focused-tests"
+    assert single["if"] == "${{ !fromJSON(needs.tests-plan.outputs.matrix).include[1] }}"
+    download = next(step for step in verdict["steps"] if step.get("uses") == "actions/download-artifact@v8.0.2")
+    assert download["if"] == "${{ fromJSON(needs.tests-plan.outputs.matrix).include[1] != null }}"
+    grade = next(step for step in verdict["steps"] if "ci_proof_legs verdict" in step.get("run", ""))
+    assert grade["if"] == "${{ !cancelled() }}"
 
 
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
