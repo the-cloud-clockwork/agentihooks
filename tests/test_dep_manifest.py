@@ -1517,7 +1517,7 @@ jobs:
             /.github/
       - uses: ./.github/actions/setup
       - run: bash .github/scripts/retry.sh -- uv pip install --constraint .github/pins.txt
-  unit-selected:
+  unit-rerun:
     steps:
       - run: bash scripts/ci/start.sh
       - run: cat .github/data/*.json
@@ -1692,7 +1692,6 @@ def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> No
         "unit",
         "unit-rerun",
         "unit-lost",
-        "unit-selected",
         "split",
         "collect",
         "select",
@@ -2475,12 +2474,12 @@ def test_workflow_execution_reads_env_every_producer_and_a_malformed_split_as_ch
     def changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
         return dep_manifest.workflow_execution_changed(yaml.safe_dump(before), yaml.safe_dump(after))
 
-    jobs = {"unit": {"needs": ["a"]}, "unit-selected": {"needs": ["split"]}, "split": {}, "a": {"x": 1}}
+    jobs = {"unit": {"needs": ["a"]}, "unit-rerun": {"needs": ["split"]}, "split": {}, "a": {"x": 1}}
     base = {"env": {"A": "1"}, "jobs": jobs}
     assert changed(base, base) is False
     assert changed(base, {**base, "env": {"A": "2"}}) is True
     assert changed(base, {**base, "jobs": {**jobs, "a": {"x": 2}}}) is True
-    assert changed(base, {**base, "jobs": {**jobs, "unit-selected": {"needs": ["split"], "y": 1}}}) is True
+    assert changed(base, {**base, "jobs": {**jobs, "unit-rerun": {"needs": ["split"], "y": 1}}}) is True
     malformed = {"jobs": {"unit": {}, "split": "x"}}
     assert changed(malformed, malformed) is True
 
