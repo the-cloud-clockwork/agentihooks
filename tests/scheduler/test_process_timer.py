@@ -1,3 +1,4 @@
+import asyncio
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -72,6 +73,21 @@ def test_the_ledger_serve_loop_waits_without_the_scheduler_store(
     ledger_server.scheduled_wait(0.25, timeout=0.25)
     assert clock.naps == [0.25]
     assert not ledger_server.SCHEDULER_UNAVAILABLE.is_set()
+
+
+@pytest.mark.feature("process-timer-local-wait")
+async def test_a_cancelled_async_wait_ends_at_once_and_opens_no_store(
+    monkeypatch: pytest.MonkeyPatch, ensure: Mock
+) -> None:
+    from scripts.events import scheduler_state
+
+    monkeypatch.setattr(scheduler_state, "open_scheduler_state", lambda bucket: pytest.fail("the wait opened a store"))
+    waiting = asyncio.create_task(process_timer.async_wait(3600))
+    await asyncio.sleep(0)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(waiting, timeout=5)
+    ensure.assert_not_called()
 
 
 @pytest.mark.feature("process-timer-normal-deadline")
