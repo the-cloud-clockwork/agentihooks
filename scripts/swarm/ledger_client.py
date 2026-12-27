@@ -4,8 +4,8 @@ code over the shared database."""
 import sys
 import urllib.error
 import uuid
-from collections.abc import Iterable, Sequence
-from contextlib import nullcontext
+from collections.abc import Generator, Iterable, Sequence
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -53,10 +53,21 @@ UNREACHABLE = (
 
 OFFLINE: ContextVar[bool] = ContextVar("tick_ledger_offline", default=False)
 SLOW: ContextVar[bool] = ContextVar("tick_ledger_slow", default=False)
+SENT_AS: ContextVar[str] = ContextVar("ledger_task_operation", default="")
 OFFLINE_READ = "the pass runs from its last good view while the server is slow or down, fresh reads wait"
 SNAPSHOT_TIMEOUT_S = 3.0
 EXPORT_TIMEOUT_S = 30.0
 OPS_LIMIT = 100
+
+
+@contextmanager
+def sent_as(operation: str) -> Generator[None]:
+    """Send the task update inside as ``operation``: one the ledger took already is answered with its saved outcome."""
+    token = SENT_AS.set(operation)
+    try:
+        yield
+    finally:
+        SENT_AS.reset(token)
 
 
 def offline() -> bool:
@@ -366,7 +377,10 @@ class LedgerClient:
         guard = {"if_state": list(if_state)} if if_state else {}
         if if_match is not None:
             guard["if_match"] = if_match
-        state = self._call(slug, [_op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)])
+        op = _op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)
+        if operation := SENT_AS.get():
+            op.update(id=operation, operation_id=operation)
+        state = self._call(slug, [op])
         return next((t for t in state.get("tasks", []) if t["id"] == task_id), {})
 
     def finish_tasks(

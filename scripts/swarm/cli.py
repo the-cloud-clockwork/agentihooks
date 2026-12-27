@@ -70,6 +70,7 @@ from scripts.swarm import (
     bottleneck_status,
     claim_lost,
     clearance,
+    close_outcome,
     control_notifications,
     default_models,
     delivery,
@@ -2324,7 +2325,7 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     link = args.pr or (commit if fresh_proof.marked(row) or ledger_kinds.kind(row) == "troubleshoot" else "")
     fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
     try:
-        closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
+        closed = close_outcome.close(ledger, args.slug, agent.task, fields, agent.name)
     except SwarmError as exc:
         if not ready.wait_fresh(ledger, args.slug, row, fields, agent.name, exc):
             raise
