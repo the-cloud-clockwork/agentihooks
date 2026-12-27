@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -209,7 +210,9 @@ def test_a_keeper_that_does_not_know_its_memory_says_nothing_of_a_large_stream(
 
 
 @pytest.mark.feature("keeper-repairs-within-its-memory")
-def test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group(tmp_path: Path) -> None:
+def test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     said = tmp_path / "memory.max"
     said.write_text("1073741824\n")
     assert service.room(said) == 1 << 30
@@ -218,6 +221,62 @@ def test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group(tmp_path
     assert service.room(said) == 0
     assert service.room(tmp_path / "none") == 0
 
-    settings(tmp_path)
-    loaded = service.Settings.load(tmp_path / "settings.json")
-    assert loaded.memory == service.room()
+    assert settings(tmp_path).memory == 0
+    held = json.loads((tmp_path / "settings.json").read_text())
+    (tmp_path / "bare.json").write_text(json.dumps({key: value for key, value in held.items() if key != "memory"}))
+    monkeypatch.setattr(service, "room", lambda: 1 << 20)
+    assert service.Settings.load(tmp_path / "bare.json").memory == 1 << 20
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repair that outgrows the keeper's memory ends in the middle of its writes, with the gate held."""
+    room = service.ROOM_BASE + 1000 * service.ROOM_PER_KEY
+    large = replace(stream("KV_swarm-records"), copies=tuple(watch.Copy(server, 1001, 1, 5000) for server in SERVERS))
+    fits = replace(stream("KV_fits"), copies=tuple(watch.Copy(server, 1000, 1, 5000) for server in SERVERS))
+    keeper, begun = Keeper(replace(settings(tmp_path), memory=room)), list[str]()
+
+    async def repair(client: Client, one: watch.Stream) -> service.Outcome:
+        begun.append(one.name)
+        return service.Outcome(one.name, "mended")
+
+    monkeypatch.setattr(keeper, "repair", repair)
+
+    for _ in range(2):
+        assert asyncio.run(keeper.tried(cast(Client, Answers()), large)) is None
+    assert asyncio.run(keeper.tried(cast(Client, Answers()), fits)) == service.Outcome("KV_fits", "mended")
+
+    assert begun == ["KV_fits"] and journal(tmp_path) == [("KV_swarm-records", "refused")]
+    assert (lines(tmp_path)[0]["why"], lines(tmp_path)[0]["alert"]) == (service.TOO_LARGE, True)
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_the_first_list_of_a_stream_with_a_history_that_stayed_short_is_read_again_as_after_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, lists = Keeper(settings(tmp_path)), list[int]()
+
+    async def rows(client: Client, name: str) -> list[tuple[int, str]]:
+        return [(4, "$KV.long.a")]
+
+    async def held(client: Client, name: str) -> alone.Held:
+        lists.append(len(lists))
+        if len(lists) < 3:
+            raise alone.Short("the list of KV_long ends at record 3 and the stream holds record 4")
+        return alone.Held(1, 4, {"$KV.long.a": 4}, 1)
+
+    async def counts(client: Client, name: str) -> dict[str, int]:
+        return {"$KV.long.a": 1}
+
+    monkeypatch.setattr(alone, "rows", rows)
+    monkeypatch.setattr(alone, "held", held)
+    monkeypatch.setattr(mend, "counts", counts)
+    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
+    live = copy = cast(Client, Answers())
+
+    done = asyncio.run(keeper.written_back_history(live, copy, "KV_long", mend.Floor(9), True))
+
+    assert (done.owed, done.written, lists) == (0, 0, [0, 1, 2])
+    assert journal(tmp_path) == [("KV_long", "mending again")] * 2

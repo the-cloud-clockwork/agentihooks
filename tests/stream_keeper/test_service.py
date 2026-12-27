@@ -22,6 +22,7 @@ def settings(tmp_path: Path) -> Settings:
         "rescue": str(tmp_path / "rescue"),
         "binary": "nats-server",
         "leaderless_s": 3,
+        "memory": 0,
     }
     (tmp_path / "settings.json").write_text(json.dumps(held))
     return Settings.load(tmp_path / "settings.json")

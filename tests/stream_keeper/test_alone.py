@@ -188,7 +188,13 @@ class Behind:
     in sight behind as `lagging` says next, none once it is used up, beside one copy out of sight that is behind."""
 
     def __init__(
-        self, monkeypatch: pytest.MonkeyPatch, ends: list[int], last: int, holds: set[int], lagging: Sequence[int] = ()
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        ends: list[int],
+        last: int,
+        holds: set[int],
+        lagging: Sequence[int] = (),
+        backwards: bool = False,
     ) -> None:
         self.ends, self.asked, self.did = ends, list[int](), list[tuple[str, int]]()
         servers, left = self, list(lagging)
@@ -201,8 +207,9 @@ class Behind:
                 if self.sent == self.end:
                     raise NatsTimeout
                 self.sent += 1
-                place = SimpleNamespace(sequence=SimpleNamespace(stream=self.sent), num_pending=self.end - self.sent)
-                return SimpleNamespace(subject=f"$KV.kept.{self.sent}", metadata=place)
+                at = self.end - self.sent + 1 if backwards else self.sent
+                place = SimpleNamespace(sequence=SimpleNamespace(stream=at), num_pending=self.end - self.sent)
+                return SimpleNamespace(subject=f"$KV.kept.{at}", metadata=place)
 
             async def unsubscribe(self) -> None:
                 return None
@@ -303,6 +310,18 @@ def test_a_copy_that_stays_behind_holds_a_short_list_up_no_longer_than_the_limit
 
     assert found == alone.Held(1, 5, records(5), 5)
     assert servers.did == [("counted", 0), ("listed", 3), ("looked", 1), ("listed", 5)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_reaches_its_highest_record_wherever_in_the_list_that_record_came(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers = Behind(monkeypatch, [5], last=5, holds={1, 2, 3, 4, 5}, backwards=True)
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.asked == []
 
 
 @pytest.mark.feature("keeper-lists-a-stream-whole")
