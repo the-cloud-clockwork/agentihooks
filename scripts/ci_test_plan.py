@@ -282,6 +282,26 @@ def _in_history(repo: Path, commit: str, head: str) -> bool:
     return done.returncode == 0
 
 
+class Early:
+    """The tree of the graded head, read in the background while the record of the tests is still downloaded."""
+
+    def __init__(self, repo: Path, head: str) -> None:
+        self.repo = repo
+        self.head = head
+        self.reading: dep_names.Reading | None = None
+
+    def judged(self, commit: str) -> str | None:
+        """Return what reruns every test since the commit of a record, and begin to read once nothing does."""
+        cause = dep_manifest.global_change(self.repo, commit, self.head)
+        if cause is None and self.reading is None:
+            self.reading = dep_names.begun(self.repo, commit, self.head)
+        return cause
+
+    def close(self) -> None:
+        if self.reading is not None:
+            self.reading.close()
+
+
 def main(argv: list[str] | None = None, gate: bool = False) -> int:
     """Plan the tests to leave out. A gate can start long after its run was created, so it takes every record there is
     now, of a commit in the history of the one it grades."""
@@ -292,13 +312,21 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--before", required=True)
     args = parser.parse_args(argv)
+    early = Early(args.repo, args.head)
+    try:
+        return _planned(args, gate, early)
+    finally:
+        early.close()
+
+
+def _planned(args: argparse.Namespace, gate: bool, early: Early) -> int:
     before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if gate else args.before
     found, steps = None, Steps()
     try:
         found = find_record(
             args.repository,
             before,
-            lambda commit: dep_manifest.global_change(args.repo, commit, args.head),
+            early.judged,
             lambda commit: not gate or _in_history(args.repo, commit, args.head),
             steps.ended,
         )
@@ -323,7 +351,7 @@ def main(argv: list[str] | None = None, gate: bool = False) -> int:
 
             def readers() -> set[str]:
                 steps.ended("choose the tests")
-                named = dep_names.readers_at(manifest, changed, args.repo, args.head)
+                named = dep_names.readers_at(manifest, changed, args.repo, args.head, early.reading)
                 steps.ended("read the sources and follow the changed names")
                 listed = dep_manifest.relisted(manifest, args.repo, args.head)
                 steps.ended("compare the folder listings")
