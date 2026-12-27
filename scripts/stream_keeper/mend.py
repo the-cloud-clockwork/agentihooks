@@ -174,7 +174,7 @@ async def missing(
     """Read back: the subjects of the copies that the live stream does not hold as a copy held them. A subject is
     held when it shows the copy's sequence, when the record written back is read with the same headers and body, or
     when a write after the stream came back replaced it. Subjects in `left` are not asked for."""
-    lost = []
+    lost = list[str]()
     for subject, (sequence, _) in sorted(wanted.items()):
         shown = now.subjects.get(subject, 0)
         if subject in left:

@@ -15,6 +15,7 @@ it stopped, and nothing is tried again for that stream until `stopped.json` is r
 import asyncio
 import json
 import shutil
+import tarfile
 import time
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
@@ -23,11 +24,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import nats
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
-from scripts.stream_keeper import alone, lead, mend, watch
+from scripts.stream_keeper import alone, files, lead, mend, watch
 
 HELD = b"held by the stream keeper"
 OPEN = "records"
@@ -40,8 +40,9 @@ STOPPED = "stopped.json"
 
 @dataclass(frozen=True)
 class Settings:
-    """`stores` names for every server the folder that holds its `jetstream`; `lead_on` the server that should lead
-    the kept streams, none when empty."""
+    """`stores` names for every server the folder that holds its `jetstream`, or the url of the file server beside it,
+    which then wants the token of `token_file`; `lead_on` the server that should lead the kept streams, none when
+    empty."""
 
     url: str
     monitors: Mapping[str, str]
@@ -54,12 +55,14 @@ class Settings:
     leaderless_s: float = 20.0
     tick_s: float = 5.0
     lead_on: str = ""
-    connect: Mapping[str, Any] = field(default_factory=dict)
+    token_file: str = ""
+    connect: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     @classmethod
     def load(cls, path: Path) -> "Settings":
-        held = json.loads(path.read_text())
-        return cls(**{**held, "rescue": Path(held["rescue"]), "streams": tuple(held["streams"])})
+        held: dict[str, Any] = json.loads(path.read_text())
+        rest: dict[str, Any] = {key: value for key, value in held.items() if key not in ("rescue", "streams")}
+        return cls(rescue=Path(held["rescue"]), streams=tuple(held["streams"]), **rest)
 
 
 class CannotFinish(Exception):
@@ -86,6 +89,12 @@ def stamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
+async def connected(url: str, options: Mapping[str, Any]) -> Client:
+    client = Client()
+    await client.connect(url, **options)
+    return client
+
+
 class Keeper:
     def __init__(self, settings: Settings, tell: Callable[[dict[str, Any]], None] = lambda _: None) -> None:
         self.settings, self.tell = settings, tell
@@ -102,13 +111,18 @@ class Keeper:
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything."""
-        copies = dict[str, Path]()
+        settings, copies = self.settings, dict[str, Path]()
         for server in stream.holders:
             try:
-                copies[server] = alone.secure(
-                    Path(self.settings.stores[server]), folder / server, stream.account, stream.name
-                )
-            except (OSError, KeyError, alone.NotACopy) as error:
+                store = settings.stores[server]
+                if store.startswith("http"):
+                    token = Path(settings.token_file).read_text().strip()
+                    files.fetch(store, token, stream.account, stream.name, folder / server)
+                    alone.stand_alone(folder / server / "jetstream")
+                    copies[server] = folder / server
+                else:
+                    copies[server] = alone.secure(Path(store), folder / server, stream.account, stream.name)
+            except (OSError, KeyError, tarfile.TarError, alone.NotACopy) as error:
                 raise CannotFinish(f"the copy of {server} was not secured: {error!r}") from error
         return copies
 
@@ -179,7 +193,7 @@ class Keeper:
             try:
                 for server, copy in copies.items():
                     url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
-                    readers[server] = await nats.connect(url, connect_timeout=5)
+                    readers[server] = await connected(url, {"connect_timeout": 5})
                     helds[server] = await alone.held(readers[server], stream.name)
                     outcome.copies[server] = {
                         "first": helds[server].first,
@@ -277,7 +291,7 @@ class Keeper:
 
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
     keeper = Keeper(settings, tell)
-    client = await nats.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **settings.connect)
+    client = await connected(settings.url, {"max_reconnect_attempts": -1, "reconnect_time_wait": 1, **settings.connect})
     try:
         while True:
             await keeper.tick(client, time.monotonic())
