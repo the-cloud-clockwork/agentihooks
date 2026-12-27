@@ -23,7 +23,7 @@ from tests.swarm.test_dead_resume import store as store
 from tests.swarm.test_lost_pane import MINUTE, Herdr
 from tests.swarm.test_reaper import plant as plant
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-retire-ends-resumed-process")]
+pytestmark = pytest.mark.unit
 HERE, THERE = "controller", "remote"
 PANE, REOPENED = "w1:p1", "w2:p1"
 CONVERSATION = "original-conversation"
@@ -124,6 +124,7 @@ def hives(store: RedisStore, plant: Callable[..., Child], monkeypatch: pytest.Mo
     return found
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_the_process_of_a_resumed_agent_is_gone_once_its_hive_answers_the_retire_order(hives: Hives) -> None:
     answered = hives.resume()
     assert answered is not None and answered.status == DONE
@@ -134,11 +135,13 @@ def test_the_process_of_a_resumed_agent_is_gone_once_its_hive_answers_the_retire
     assert not _runs(hives.children[1])
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_resume_records_the_process_it_started(hives: Hives) -> None:
     hives.resume()
     assert (hives.agent.pane_id, hives.agent.runtime_target) == (REOPENED, _target(hives.children[1].pid))
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_process_the_record_does_not_name_is_ended_by_the_conversation_of_the_agent(hives: Hives) -> None:
     hives.children[0].kill()
     hives.children[0].wait()
@@ -149,6 +152,7 @@ def test_a_process_the_record_does_not_name_is_ended_by_the_conversation_of_the_
     assert not _runs(unrecorded)
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_retire_order_is_not_done_while_a_process_of_the_agent_runs(hives: Hives) -> None:
     hives.children[0].kill()
     hives.children[0].wait()
@@ -160,6 +164,7 @@ def test_a_retire_order_is_not_done_while_a_process_of_the_agent_runs(hives: Hiv
     assert _runs(unnamed)
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_resume_whose_process_cannot_be_read_ends_it_and_is_refused(hives: Hives) -> None:
     before, hives.validated = hives.agent, False
     answered = hives.resume()
@@ -168,6 +173,7 @@ def test_a_resume_whose_process_cannot_be_read_ends_it_and_is_refused(hives: Hiv
     assert hives.agent == before
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_number_that_now_belongs_to_another_program_is_never_ended(hives: Hives) -> None:
     hives.resume()
     hives.children[1].kill()
@@ -182,12 +188,14 @@ def test_a_number_that_now_belongs_to_another_program_is_never_ended(hives: Hive
     assert _runs(other)
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_hive_that_does_not_answer_ends_nobody(hives: Hives) -> None:
     hives.resume()
     assert hives.retire(beats=False) is False
     assert _runs(hives.children[1])
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_copy_read_before_the_resume_keeps_the_process_that_runs_now(hives: Hives) -> None:
     copy = hives.agent
     hives.resume()
@@ -198,6 +206,7 @@ def test_a_copy_read_before_the_resume_keeps_the_process_that_runs_now(hives: Hi
     assert hives.agent == replace(resumed, idle_ticks=3)
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 @pytest.mark.parametrize("why", ["same launch", "another host", "no process named"])
 def test_only_a_later_launch_on_the_same_host_moves_the_recorded_process(hives: Hives, why: str) -> None:
     agent = hives.agent
@@ -212,6 +221,7 @@ def test_only_a_later_launch_on_the_same_host_moves_the_recorded_process(hives: 
     assert hives.agent.runtime_target == agent.runtime_target
 
 
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 @pytest.mark.parametrize("fault", ["", "old number kept", "older copy wins", "done unseen"])
 def test_the_registered_check_fails_once_a_retire_order_misses_the_resumed_process(
     monkeypatch: pytest.MonkeyPatch, fault: str
