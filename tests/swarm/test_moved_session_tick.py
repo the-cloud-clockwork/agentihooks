@@ -35,7 +35,11 @@ def swarm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Swarm:
         runtime,
         "bindings",
         lambda agents: {
-            a.name: {**live_binding.assignment(a), "hooks": True, "account": FORMER}
+            a.name: {
+                **live_binding.assignment(a),
+                "hooks": True,
+                **({"account": FORMER} if a.account == STORED else {}),
+            }
             for a in agents
             if a.name in runtime.live
         },
@@ -72,7 +76,7 @@ def test_a_master_whose_record_the_hive_moved_to_the_account_of_its_slot_is_aske
     assert account(store, master.name) == STORED
     actions = tick("sw", store, ledger, runtime, 300)
     assert f"asked {master.name} for a handoff before retiring it: mismatched account" in actions
-    assert master.name not in runtime.killed and len(asks(store, master.name)) == 1
+    assert runtime.killed == [] and len(asks(store, master.name)) == 1
 
 
 @pytest.mark.feature("master-login-dead-sessions-move")
