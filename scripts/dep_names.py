@@ -89,6 +89,9 @@ EVERY = "*"
 SHAPE = re.compile(r"\b(?:signature|getfullargspec|getargspec|__defaults__|__kwdefaults__|__code__|__get__)\b")
 
 
+MethodContext = tuple[tuple[tuple[str, str], ...], frozenset[str]]
+
+
 class Body(NamedTuple):
     reach: Reach
     loose: frozenset[str]
@@ -686,6 +689,12 @@ def _catches(node: ast.ExceptHandler, shadowed: frozenset[str]) -> bool:
     )
 
 
+def _module_context(module: Module, source: str) -> MethodContext:
+    return _method_context(
+        source, tuple(module.imported.items()), frozenset[str]().union(*(found.binds for found in module.statements))
+    )
+
+
 def _method_tree(text: str) -> ast.Module | None:
     text = text.expandtabs()
     indent = " " * (len(text) - len(text.lstrip(" ")) + 4)
@@ -699,11 +708,16 @@ def _method_tree(text: str) -> ast.Module | None:
 
 
 @cache
-def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
+def _method_context(
+    source: str, imported: tuple[tuple[str, str], ...] | None = None, shadowed: frozenset[str] | None = None
+) -> MethodContext:
     if not source:
-        return {}, frozenset()
-    module = read(source)
-    aliases = dict(module.imported)
+        return (), frozenset()
+    if imported is None or shadowed is None:
+        module = read(source)
+        imported = tuple(module.imported.items())
+        shadowed = frozenset[str]().union(*(found.binds for found in module.statements))
+    aliases = dict(imported)
     for name, origin in re.findall(r"(?m)^\s*(\w+)\s*=\s*([\w.]+)\s*$", source):
         first, _, tail = origin.partition(".")
         resolved = ".".join(filter(None, (aliases.get(first, first), tail)))
@@ -723,7 +737,7 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
         }:
             if not aliases.get(name):
                 aliases[name] = resolved
-    return aliases, frozenset[str]().union(*(found.binds for found in module.statements))
+    return tuple(aliases.items()), shadowed
 
 
 def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
@@ -740,11 +754,14 @@ def _walks_internal(node: ast.Call, called: str, imported: dict[str, str]) -> bo
 
 
 @cache
-def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset[str], bool, bool]:
+def method_facts(
+    text: str, source: str = "", context: MethodContext | None = None
+) -> tuple[frozenset[str], frozenset[str], bool, bool]:
     tree = _method_tree(text)
     if tree is None:
         return frozenset({"*"}), frozenset({"*"}), True, True
-    imported, shadowed = _method_context(source)
+    aliases, shadowed = context or _method_context(source)
+    imported = dict(aliases)
     shadowed |= frozenset(_bound(ast.walk(tree)))
     nodes = list(ast.walk(tree))
     reads, asks = _method_attributes(nodes)
@@ -1476,9 +1493,10 @@ class Names:
             ):
                 continue
             module = self.module(path)
+            context = _module_context(module, text)
             aliases = {
                 alias
-                for alias, origin in _method_context(text)[0].items()
+                for alias, origin in context[0]
                 if origin.rsplit(".", 1)[-1]
                 in {
                     "getattr",
@@ -1505,7 +1523,8 @@ class Names:
                     or SHAPE.search(found.text)
                 )
                 and (
-                    self.observes(module, found.text, self.gained, text) or self.accesses(found.text, self.gained, text)
+                    self.observes(module, found.text, self.gained, text, context)
+                    or self.accesses(found.text, self.gained, text, context)
                 )
             ]
             self.used(path, statements, set())
@@ -1529,23 +1548,25 @@ class Names:
                 ):
                     continue
                 unit = f"{path}::{name}"
-                if any(self.observes(module, part, self.gained, text) for part in found.texts):
+                if any(self.observes(module, part, self.gained, text, context) for part in found.texts):
                     self.inspections.add(unit)
-                if any(self.accesses(part, self.gained, text) for part in found.texts):
+                if any(self.accesses(part, self.gained, text, context) for part in found.texts):
                     self.lookups.add(unit)
-                if any(method_facts(part, text)[3] for part in found.texts):
+                if any(method_facts(part, text, context)[3] for part in found.texts):
                     self.metadata.add(unit)
                 if unit in self.loading and (unit in self.lookups or unit in self.inspections):
                     self.used(path, [], {name})
 
     @staticmethod
-    def accesses(text: str, methods: set[str], source: str = "") -> bool:
-        reads, _, _, _ = method_facts(text, source)
+    def accesses(text: str, methods: set[str], source: str = "", context: MethodContext | None = None) -> bool:
+        reads, _, _, _ = method_facts(text, source, context)
         return "*" in reads or not methods.isdisjoint(reads)
 
     @staticmethod
-    def observes(module: Module, text: str, methods: set[str], source: str = "") -> bool:
-        _, asks, _, _ = method_facts(text, source)
+    def observes(
+        module: Module, text: str, methods: set[str], source: str = "", context: MethodContext | None = None
+    ) -> bool:
+        _, asks, _, _ = method_facts(text, source, context)
         if "*" in asks or not methods.isdisjoint(asks):
             return True
         if WALKS.search(text):
@@ -1591,6 +1612,10 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         return set()
 
     @cache
+    def context(path: str) -> MethodContext:
+        return _module_context(names.module(path), names.tree[path])
+
+    @cache
     def flags(unit: str) -> tuple[bool, bool, bool, bool]:
         path, _, name = unit.partition("::")
         if path not in names.tree:
@@ -1606,7 +1631,7 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         reached = f"{path}::{name}"
         caught = name.rsplit(".", 1)[-1] in {"__exit__", "__aexit__"} or any(
             re.search(r"\b(?:except|raises|suppress|with|assertRaises|assertRaisesRegex|assert_raises)\b", text)
-            and method_facts(text, names.tree[path])[2]
+            and method_facts(text, names.tree[path], context(path))[2]
             for text in texts
         )
         return reached in names.lookups, reached in names.inspections, caught, reached in names.metadata
