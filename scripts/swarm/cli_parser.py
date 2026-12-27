@@ -7,6 +7,7 @@ def build_parser() -> argparse.ArgumentParser:
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
         instruction_cli,
+        landing_stop,
         launch_starts,
         master_drill,
         night_watch_drill,
@@ -140,6 +141,14 @@ def build_parser() -> argparse.ArgumentParser:
     panic_cmd.add_argument("action", nargs="?", default="status", choices=("on", "off", "status", "drop"))
     panic_cmd.add_argument("--fix", action="append", default=[])
     panic_cmd.set_defaults(handler=cmd_panic)
+    landings = sub.add_parser("landings")
+    landings.add_argument("action", nargs="?", default="status", choices=("status", "stop", "exempt", "lift"))
+    landings.add_argument("names", nargs="*", help="exempt: the agents or tasks to let through")
+    landings.add_argument("--for", dest="lasts", default="", help="stop: how long, such as 20m, at most 4h")
+    landings.add_argument("--reason", default="")
+    landings.add_argument("--repo", action="append", default=[], help="stop: OWNER/NAME, else the three swarm repos")
+    landings.add_argument("--exempt", action="append", default=[], help="stop: an agent or task let through")
+    landings.set_defaults(handler=landing_stop.command)
     sub.add_parser("prepare")
     publish = sub.add_parser("publish")
     publish.add_argument("--message", "-m", required=True)

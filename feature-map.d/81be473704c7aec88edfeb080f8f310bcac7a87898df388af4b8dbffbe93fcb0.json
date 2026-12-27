@@ -1,0 +1,33 @@
+{
+  "id": "landing-stop",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3222",
+  "behaviour": "One fleet record stops landings: its repositories, start, end, reason, the seat that set it and the agents or tasks it exempts. agentihooks swarm SLUG landings stop, exempt and lift change it from a live master or slave seat or by the operator, and landings shows it to anyone. It is read at the moment of a landing, so an agent started after it is held too: a push that writes dev of a named repository, the push of swarm land, a typed or raw merge of a pull request into its dev, the swarm merge command and the merge pass, which keeps the task claimed. The refusal gives the reason and the end time. An exempt agent or task lands, a session with no agent name is never held, and the record ends by itself at its end time. A store that does not answer lets the landing through and is waited on once. The seat brief of a new agent names a stop that runs.",
+  "seam": "scripts.swarm.landing_stop, blocker_window.checked, prod_lockdown.check_prod_lockdown, merge_queue.operate, the seat brief and agentihooks swarm SLUG landings",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.landing_stop_held"
+  ],
+  "tests": [
+    "tests/swarm/test_landing_stop.py::test_an_agent_started_after_the_stop_is_refused_with_the_reason_and_the_end",
+    "tests/swarm/test_landing_stop.py::test_every_way_to_land_on_dev_is_held",
+    "tests/swarm/test_landing_stop.py::test_a_command_that_lands_nothing_there_goes_on",
+    "tests/swarm/test_landing_stop.py::test_a_repository_the_stop_does_not_name_lands",
+    "tests/swarm/test_landing_stop.py::test_an_exempt_agent_or_task_lands",
+    "tests/swarm/test_landing_stop.py::test_a_stop_ends_by_itself",
+    "tests/swarm/test_landing_stop.py::test_the_key_of_a_stop_lives_no_longer_than_the_stop",
+    "tests/swarm/test_landing_stop.py::test_a_session_with_no_agent_name_is_never_held",
+    "tests/swarm/test_landing_stop.py::test_a_silent_store_lets_the_landing_through_after_one_wait",
+    "tests/swarm/test_landing_stop.py::test_a_store_that_refuses_the_read_of_the_stop_leaves_panic_in_force",
+    "tests/swarm/test_landing_stop.py::test_the_land_command_is_refused_before_its_push",
+    "tests/swarm/test_landing_stop.py::test_a_typed_merge_into_dev_is_held",
+    "tests/swarm/test_landing_stop.py::test_the_swarm_merge_is_held_also_for_the_merge_pass_that_has_no_agent_name",
+    "tests/swarm/test_landing_stop.py::test_the_brief_of_a_new_agent_names_a_running_stop",
+    "tests/swarm/test_landing_stop.py::test_a_master_or_slave_seat_sets_exempts_and_lifts",
+    "tests/swarm/test_landing_stop.py::test_an_engineer_changes_no_stop_and_reads_it",
+    "tests/swarm/test_landing_stop.py::test_a_malformed_stop_is_refused_and_records_nothing",
+    "tests/swarm/test_landing_stop.py::test_a_second_stop_leaves_the_running_one",
+    "tests/swarm/test_landing_stop.py::test_the_live_check_plays_a_stop_and_fails_once_one_holds_nobody"
+  ]
+}
