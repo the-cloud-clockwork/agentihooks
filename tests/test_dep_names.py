@@ -205,6 +205,37 @@ def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(l
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("lines", "used"),
+    [
+        ("    shrink = Box().size\n    assert shrink\n", False),
+        ("    assert Box().size, 'the box can shrink'\n", False),
+        ("    def inner(shrink):\n        return shrink\n\n    assert inner(Box().size)\n", False),
+        ("    assert Box().size, 'calls box.shrink here'\n", True),
+        ("    assert [getattr(Box(), one) for one in 'grow shrink'.split()]\n", True),
+        ("    assert [getattr(Box(), one) for one in ('grow', 'shrink')]\n", True),
+        ("    Double(shrink=1)\n", True),
+        ("    match Box():\n        case Box(shrink=found):\n            assert found\n", True),
+    ],
+    ids=["local", "prose", "parameter", "dotted-text", "split-text", "listed", "keyword", "pattern"],
+)
+def test_a_word_spelled_like_an_added_method_is_a_use_only_where_it_can_be_looked_up(lines: str, used: bool) -> None:
+    assert _reads_box(SHRINK, f"from scripts.box import Box\n\n\ndef test_direct():\n{lines}") is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_added_method_a_class_body_or_a_function_head_uses_reaches_what_it_binds() -> None:
+    old = "from scripts.box import Box\n\n\nclass Far(Box):\n    also = 1\n"
+    far = old.replace("also = 1", "also = Box.shrink")
+    head = "from scripts.box import Box\n\n\ndef far(given=Box.shrink):\n    return given\n"
+    reader = "from scripts.far import {0}\n\n\ndef test_direct():\n    assert {0}\n"
+    assert _reads_box(SHRINK, reader.format("Far"), far=far)
+    assert _reads_box(SHRINK, reader.format("far"), far=head)
+    assert not _reads_box(SHRINK, reader.format("Far"), far=old)
+    assert not _reads_box(SHRINK, reader.format("far"), far=head.replace("given=Box.shrink", "shrink=1"))
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_code_that_walks_what_it_is_handed_is_a_user_of_an_added_method() -> None:
     walk = "def listed(given):\n    return dir(given)\n"
     tree = {

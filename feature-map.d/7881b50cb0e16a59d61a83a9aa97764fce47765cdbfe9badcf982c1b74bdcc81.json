@@ -19,6 +19,8 @@
     "tests/test_dep_names.py::test_a_class_body_change_reaches_the_readers_of_the_class",
     "tests/test_dep_names.py::test_a_plain_method_nobody_names_reaches_no_reader_of_its_class",
     "tests/test_dep_names.py::test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one",
+    "tests/test_dep_names.py::test_a_word_spelled_like_an_added_method_is_a_use_only_where_it_can_be_looked_up",
+    "tests/test_dep_names.py::test_an_added_method_a_class_body_or_a_function_head_uses_reaches_what_it_binds",
     "tests/test_dep_names.py::test_code_that_walks_what_it_is_handed_is_a_user_of_an_added_method",
     "tests/test_dep_names.py::test_an_added_member_that_acts_without_its_name_reaches_every_reader_of_the_class",
     "tests/test_dep_names.py::test_a_method_added_to_a_class_another_one_shapes_reaches_every_reader",

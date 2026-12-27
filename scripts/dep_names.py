@@ -34,6 +34,7 @@ IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import
 COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
 LOADED = re.compile(r"\b(?:import_module|__import__|run_module)\(\s*[\"'](\w[\w.]*)[\"']\s*[,)]")
 WRITTEN = re.compile(rf"\bfrom\s+importlib\s+import\s+import_module\b|{LOADED.pattern}")
+BEHIND_DOT = re.compile(r"\.(\w+)")
 SPELLED = re.compile(r"[\w./]+")
 DERIVED = re.compile(r"\bclass \w+\(([^)]*)\)")
 REPLACED = re.compile(r"sys\.modules\[__name__\](?:\.__class__)?\s*=(?!=)")
@@ -581,6 +582,33 @@ def _made_here(text: str) -> bool:
     return isinstance(value, ast.Constant)
 
 
+def looked_up(text: str) -> set[str]:
+    """Return the words of a statement, a function or the head of one by which it can look something up on an object:
+    attributes, keywords, a text of one word, a word behind a dot of a longer one and every word of a text it splits.
+    Its other names and its prose look nothing up."""
+    held = f"if True:\n{text}" if text[:1].isspace() else text
+    for body in (held, f"{held} pass"):
+        try:
+            tree = ast.parse(body)
+        except SyntaxError:
+            continue
+        break
+    else:
+        return set(WORD.findall(text))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            found.add(node.attr)
+        elif isinstance(node, ast.keyword) and node.arg:
+            found.add(node.arg)
+        elif isinstance(node, ast.MatchClass):
+            found.update(node.kwd_attrs)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            said = words(node.value)
+            found |= said if len(said) == 1 or "split" in text else set(BEHIND_DOT.findall(node.value))
+    return found
+
+
 def sources(repo: Path, revision: str) -> dict[str, str]:
     """Return the text of every Python file under the followed trees of a revision, read without a checkout."""
 
@@ -1010,9 +1038,7 @@ class Names:
             if path not in named and not WALKS.search(text) and not BUILT.search(text):
                 continue
             module = read(text)
-            statements = [
-                found for found in module.statements if self.tells(module, DEFINED.sub("", found.text), methods)
-            ]
+            statements = [found for found in module.statements if self.tells(module, found.text, methods)]
             functions = {
                 name
                 for name, found in module.functions.items()
@@ -1024,7 +1050,7 @@ class Names:
     def tells(module: Module, text: str, methods: set[str]) -> bool:
         """Whether a text can tell that a class has one of the methods. A walk of what the file imports from outside
         the tree tells nothing."""
-        if not methods.isdisjoint(WORD.findall(text)):
+        if not methods.isdisjoint(WORD.findall(text)) and not methods.isdisjoint(looked_up(text)):
             return True
         for walk in WALKS.finditer(text):
             held = module.imported.get(walk[1] or walk[2] or "") or TREES[0]
