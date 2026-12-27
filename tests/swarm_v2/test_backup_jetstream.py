@@ -624,10 +624,12 @@ def test_a_stream_that_still_counts_a_message_that_went_is_asked_once_more(
     answers: list[api.StreamInfo] = []
 
     async def lagging(js: JetStreamContext, name: str) -> api.StreamInfo:
-        answers.append(answers[0] if len(answers) == 1 else await ask(js, name))
-        if len(answers) == 1:
+        before_the_read, right_after_it = not answers, len(answers) == 1
+        answer = answers[0] if right_after_it else await ask(js, name)
+        answers.append(answer)
+        if before_the_read:
             await js.delete_msg(EVENTS, 4)
-        return answers[-1]
+        return answer
 
     monkeypatch.setattr(JetStreamContext, "stream_info", lagging)
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])

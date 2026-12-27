@@ -326,7 +326,7 @@ async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> 
     raise Refused(f"{_name(info)} never stood still")
 
 
-async def _counted(js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int) -> int:
+async def _still_held(js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int) -> int:
     """How many messages the stream still holds of the range that ends with the sequence end, at least: each one after it
     is taken for held. All of them were there during the read, so fewer stored ones since the stream's first are a short
     copy, unless a second look says that they went: the server that sent them may drop an old one before the leader."""
@@ -365,7 +365,7 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
                 stored.append(record["seq"])
             first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])
             chunks.append(await asyncio.to_thread(store.put, _encoded(batch)))
-    held, count = await _counted(js, name, after.state, stored, last), len(stored)
+    held, count = await _still_held(js, name, after.state, stored, last), len(stored)
     tell(f"counted {name}: {count} messages stored, the stream holds {held} of them and {count - held} ended since")
     return {
         "config": info.config.as_dict(),

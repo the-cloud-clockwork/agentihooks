@@ -2250,8 +2250,9 @@ the stream itself reports for the range that was read:
 What ended by age, or was deleted or rewritten, after it was read is no failure, and neither is a stream that grew. A copy
 that is short of what the stream still holds is counted against it once more two seconds later. If it is still short, the
 run ends with `FAILED: <stream>: the copy holds <n> messages and the stream <n>`, both counted from the oldest message the
-stream still holds. A shortfall is not seen when at least as many of the messages that were read were deleted from the
-middle of the stream meanwhile.
+stream still holds. What the stream holds is its own message count less one for each number it gave out after the range,
+so it is exact when nothing was written after the range and otherwise the least it can be. A shortfall is not seen when at
+least as many messages went meanwhile, either read ones from the middle of the stream or ones written after the range.
 
 A read the live server does not answer in time is asked again, six times in
 all. It never prints content, a key or a login.
