@@ -239,11 +239,12 @@ def test_a_collected_text_file_is_recorded_as_read_and_never_parsed(tmp_path: Pa
         "tests/test_a.py": "def test_one():\n    pass\n",
     }
     rows = _rows(tmp_path, files)
-    assert {test: row["escapes"] for test, row in rows.items()} == {
-        "tests/test_a.py::test_one": False,
-        "tests/test_steps.txt::test_steps.txt": False,
+    steps = "tests/test_steps.txt::test_steps.txt"
+    assert {test: row.get("reasons") for test, row in rows.items()} == {
+        "tests/test_a.py::test_one": None,
+        steps: [["read.unparsed", "tests/test_steps.txt", False]],
     }
-    assert "tests/test_steps.txt" in rows["tests/test_steps.txt::test_steps.txt"]["files"]
+    assert "tests/test_steps.txt" in rows[steps]["files"]
 
 
 @pytest.mark.feature("recorder-survives-any-collected-file")

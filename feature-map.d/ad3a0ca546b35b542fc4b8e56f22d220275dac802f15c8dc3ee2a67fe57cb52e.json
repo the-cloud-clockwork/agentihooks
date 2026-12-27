@@ -1,7 +1,7 @@
 {
   "id": "recorder-survives-any-collected-file",
   "origin": "inventory",
-  "behaviour": "The recorder of what each test reads never stops a collection over a file it can not parse. It reads imports only from Python files. Any other collected file, such as a text file pytest takes for a doctest, is recorded as read by its own test and by no other. A Python file that can not be parsed gives every test that reaches it an escape mark, so those run again on any source change, and leaves the others unmarked.",
+  "behaviour": "The recorder of what each test reads never stops a collection over a file it can not parse. It reads imports only from Python files. Any other collected file, such as a text file pytest takes for a doctest, is recorded as read by its own test and marks it, since what it imports is unknown. A Python file that can not be parsed gives every test that reaches it the same escape mark, so those run again on any source change, and leaves the others unmarked.",
   "seam": "a nested pytest session under tests.dep_inputs",
   "tests": [
     "tests/ci/test_dep_outside.py::test_a_collected_text_file_is_recorded_as_read_and_never_parsed",
