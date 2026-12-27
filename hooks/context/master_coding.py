@@ -206,10 +206,12 @@ def read_calls(command: str) -> Located:
 
 
 def unread_change(command: str) -> bool:
-    """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository."""
+    """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository. The
+    command is read as written too, since a token variable inside an address is a part nobody can read."""
     return any(
         _unread_request(words)
-        for view in github_endpoint.views(github_endpoint.login_marked(command))
+        for text in {command, github_endpoint.login_marked(command)}
+        for view in github_endpoint.views(text)
         for words in _resolved([found for found, _ in read_calls(view)], view)
     )
 

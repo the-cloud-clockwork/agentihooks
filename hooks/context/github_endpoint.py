@@ -19,7 +19,7 @@ _UNREAD_WHOLE = re.compile(r"(?:https?://)?(?:[^/@]*@)?\0/?(?:[?#].*)?", re.IGNO
 LOGIN_MARK = "gho_login"
 _LOGIN = re.compile(r"(?<![A-Za-z0-9])(?:gh[oprsu]|github_pat)_\w")
 _TOKEN_READ = re.compile(
-    r"\$\(\s*gh\s+auth\s+token\b[^()]*\)|`\s*gh\s+auth\s+token\b[^`]*`"
+    r"\$\([^()]*\bgh\s+auth\s+token\b[^()]*\)|`[^`]*\bgh\s+auth\s+token\b[^`]*`"
     r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
     re.IGNORECASE,
 )
@@ -122,6 +122,8 @@ def hides_login_target(call: list[str]) -> bool:
         return False
     pairs = zip([("", ""), *options], options, strict=False)
     addresses = [
-        value for (_, before), (name, value) in pairs if name == "--url" or (not name and before[-1:] not in ("<", ">"))
+        value
+        for (option, before), (name, value) in pairs
+        if name == "--url" or (not name and (option or before[-1:] not in ("<", ">")))
     ]
     return any(_UNREAD_WHOLE.fullmatch(_UNREAD_PART.sub(UNREAD, address)) for address in addresses)
