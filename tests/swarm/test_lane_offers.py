@@ -33,10 +33,10 @@ class Clock:
 
 
 class Ledger:
-    """A ledger export whose revision moves with every document put in it."""
+    """A ledger export at one revision."""
 
     def __init__(self, document: dict[str, Any]) -> None:
-        self.document, self.comments = document, list[str]()
+        self.document = document
 
     def metadata(self, slug: str) -> dict[str, Any]:
         return {"_meta": {"rev": 1}}
@@ -44,12 +44,9 @@ class Ledger:
     def state(self, slug: str) -> dict[str, Any]:
         return self.document
 
-    def comment(self, slug: str, task_id: str, text: str, by: str) -> None:
-        self.comments.append(task_id)
 
-
-def task(task_id: str, lane: int = 1, **fields: Any) -> Task:
-    named = {"swarm_lane": lane} if lane != 1 else {}
+def task(task_id: str, number: int = 1, **fields: Any) -> Task:
+    named = {"swarm_lane": number} if number != 1 else {}
     return {"id": task_id, "title": task_id, "phase": "p1", "state": "open", "lane": "eng", **named, **fields}
 
 
@@ -214,7 +211,7 @@ def test_the_dispatcher_heads_and_the_capacity_order_agree_with_the_offers(store
 @pytest.mark.feature("swarm-lane-offer-split")
 def test_a_high_rank_in_one_lane_does_not_outrank_the_share_of_another(store: RedisStore) -> None:
     stamps = {"_meta": {"stamps": {"tasks/top/rank": {"by": "operator"}}}}
-    tasks = [*seated(store, 6), task("top", rank="high"), *lanes(one=1, two=1)]
+    tasks = [*seated(store, 6), task("top", rank="high"), task("one1", branch="resumed"), *lanes(two=1)]
     assert offered(view(store, tasks, **stamps)) == ["two1", "top", "one1"]
     ready = capacity.ready_work(SLUG, store, doc(tasks, **stamps))[1]["eng"]
     assert [row["id"] for row in ready] == ["two1", "top", "one1"]
@@ -256,9 +253,18 @@ def test_blocked_work_ahead_in_a_lane_does_not_push_its_ready_task_back(store: R
     assert [row["id"] for row in capacity.ready_work(SLUG, store, doc(tasks))[1]["eng"]] == expected
 
 
+@pytest.mark.feature("swarm-lane-offer-split")
+def test_a_lane_with_only_blocked_work_leaves_the_claim_bands_as_they_were(store: RedisStore) -> None:
+    tasks = [task("a"), task("hot", rank="urgent"), task("waiting", 2, depends_on=["held1-0"]), *seated(store, 1)]
+    found, held = doc(tasks), [row for row in tasks if row["state"] == "claimed"]
+    key = dispatcher.claim_key(store.config(SLUG), found, [row["id"] for row in held])
+    assert key is not None
+    assert [key(row)[0] for row in tasks[:2]] == [2, 0]
+
+
 def _heads(store: RedisStore, tasks: list[Task]) -> list[str]:
-    """The engineer heads one rank pass lands, computed from the copy the tick hands its worker."""
+    """The tasks one rank pass puts at the engineer head, computed from the copy the tick hands its worker."""
     config = store.config(SLUG)
     found = dispatcher.rank_gather(SLUG, config, store, doc(tasks), NOW, resolved=True)
     plan = dispatcher.rank_plan(dispatcher.rank_payload(found))
-    return plan["landed"]["eng"]
+    return [step[2] for step in plan["steps"] if step[:2] == (dispatcher.ENTERS, "eng")]

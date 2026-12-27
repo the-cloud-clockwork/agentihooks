@@ -2106,6 +2106,19 @@ The offers are sorted by three keys, in this order:
 Ties keep the order of the task rows in the ledger export. The rank band decides before the focus position, so an
 `urgent` task inside a later focus goes out ahead of a `normal` task inside an earlier one.
 
+These keys give the whole order while the claimable tasks sit in one numbered swarm lane. With claimable tasks in more
+than one, each swarm lane keeps that order inside itself and the lanes take turns:
+
+- `urgent` tasks go first, whatever their lane.
+- Each next task comes from the lane furthest under its share, by the swarm's `lane-weights`. The count is the live
+  engineer, CI, planner and review agents of the lane plus its tasks already placed in the list.
+- A lane with nothing claimable lends its share to the others by their weights.
+- A lane 1 task that a lane 2 or 3 task waits on counts as work of that lane.
+- A task of a Doctor swarm's fix phase keeps its place.
+
+The weights and the live agents are read on every pass. A waiting offer moves behind an offer of a lane now further
+under its share. A share never stops an agent or withdraws a claim.
+
 The sort applies to every task that passes the claim holds above. While a focus has open work, the tasks outside it are
 held and not offered, with two kinds of exception that are offered beside the focused tasks and go out after them,
 whatever their rank:
