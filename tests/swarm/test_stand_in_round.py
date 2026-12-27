@@ -16,7 +16,7 @@ from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import idle, master_move, master_start, progress_email, seat_crons, seat_fence
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm.tick import tick
-from scripts.swarm_v2 import lease_file, master_scale, masters, stand_in
+from scripts.swarm_v2 import lease_file, master_scale, masters, stand_in, takeover
 from tests.swarm.test_master_hive_failover import hive, seated
 from tests.swarm.test_master_recovery import patient_steps as patient_steps
 from tests.swarm.test_tick import FakeRuntime, store, tasks  # noqa: F401
@@ -417,9 +417,38 @@ def test_a_draining_home_hive_orders_the_front_door_nowhere_while_master_two_can
     assert said.startswith(f"withdrew the drain order of master {play.front.name}")
     assert not [item for item in play.open_mail(FRONT) if handoff_order.is_order(item)]
     assert master_move.drain_orders("sw", config, play.store, play.now.ms) == []
+    ready = [takeover.stands_ready(play.store, "sw", agent, play.now.ms) for agent in (play.front, play.second)]
+    assert ready == [True, False]
     gone(play)
     play.fail_over()
     assert play.acting() == SECOND
+
+
+@pytest.mark.feature("stand-in-takeover")
+@pytest.mark.parametrize("ready", [True, False])
+def test_a_stop_of_the_home_hive_leaves_the_front_door_with_a_recovery_handoff_and_no_order(
+    play: Round, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ready: bool
+) -> None:
+    from scripts.hive import remove
+    from tests.hive.test_remove import Clock, Run, _host
+
+    if not ready:
+        play.store.put_agent("sw", replace(play.second, state="finished"))
+    play.store.put_agent("sw", replace(play.slave, state="finished"))
+    sent = list[str]()
+    order = remove._order
+
+    def ordered(inbox: Any, held: Any, waiting: Any, text: str, on: str) -> None:
+        sent.extend(agent.name for _, agent in waiting)
+        order(inbox, held, waiting, text, on)
+
+    monkeypatch.setattr(remove, "_order", ordered)
+    monkeypatch.setattr(remove, "_running", lambda *_: True)
+    host = replace(_host(Clock(play.store, "root", 99), Run(), tmp_path), wall=lambda: play.now.ms / 1000)
+    said = remove.settle(play.store, "root", 30, host)
+    assert set(sent) == (set() if ready else {play.front.name})
+    assert ("stays, another master takes its duties" in said) is ready
+    assert play.front.name in play.store.handoff("sw", MASTER)
 
 
 @pytest.mark.feature("stand-in-takeover")

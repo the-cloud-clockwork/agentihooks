@@ -2,7 +2,7 @@
   "id": "front-door-lease",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-lease",
-  "behaviour": "The beat of the hive that runs a swarm's front door renews a lease in the store and, once the store confirmed it, writes a file on its own machine with the epoch, the acting seat and the boot clock read before the request. A renewal lasts the master move grace less 60 seconds, and swarm set refuses a grace under 150 seconds. Past it, after a reboot, or while another seat acts, the front door and its slave may not send mail or run the front door commands, with no store needed; with no file the stand in record decides. The front-lease gate ships in log mode. Text the operator types always passes, and once the gate enforces one line tells the master that it does not act. A failed renewal never stops the beat.",
+  "behaviour": "The beat of the hive that runs a swarm's front door renews a lease in the store and, once the store confirmed it, writes a file on its own machine with the epoch, the acting seat and the boot clock read before the request. A renewal lasts the master move grace less 60 seconds, and swarm set refuses a grace under 150 seconds. Past it, after a reboot, or while another seat acts, the front door and its slave may not send mail or run the front door commands, with no store needed; with no file the stand in record decides. The front-lease gate refuses by default. Text the operator types always passes, and one line tells the master that it does not act. A failed renewal never stops the beat.",
   "seam": "scripts.hive.front_beat.renew after registry.touch, scripts.swarm_v2.stand_in.may_act_here and the front-lease gate of hooks.context.swarm_gates",
   "live_check": [
     "python",
@@ -22,7 +22,7 @@
     "tests/hooks/test_front_door_lease.py::test_with_no_file_and_no_store_the_call_passes_and_the_log_says_so",
     "tests/hooks/test_front_door_lease.py::test_a_master_seated_by_hand_stops_too",
     "tests/hooks/test_front_door_lease.py::test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log",
-    "tests/hooks/test_front_door_lease.py::test_the_gate_ships_in_log_mode",
+    "tests/hooks/test_front_door_lease.py::test_the_gate_refuses_by_default",
     "tests/hooks/test_front_door_lease.py::test_his_text_passes_and_one_line_tells_the_master_it_does_not_act",
     "tests/hooks/test_front_door_lease.py::test_the_line_beside_his_text_and_the_refusal_follow_one_mode",
     "tests/hooks/test_front_door_lease.py::test_the_gate_entry_judges_the_same_call",

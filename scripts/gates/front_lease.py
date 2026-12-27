@@ -53,7 +53,7 @@ class FrontLease:
     mail_tool: str
     duties: Mapping[str, frozenset[str]]
     name = NAME
-    default_mode = "observe"
+    default_mode = "enforce"
 
     def matches(self, call: Call) -> bool:
         if call.tool.startswith("mcp__"):

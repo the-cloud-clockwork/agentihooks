@@ -23,7 +23,7 @@ from scripts.swarm_v2 import lease_file, masters
 if TYPE_CHECKING:
     from scripts.hive.placement import Home
     from scripts.inbox.record_store import Commands
-    from scripts.inbox.store import Item
+    from scripts.inbox.store import InboxStore, Item
 
 ACTING, RETURNING = "acting", "returning"
 WORKING = "working"
@@ -282,9 +282,10 @@ def may_act_here(slug: str) -> Here:
 
 def take_mail(store: RedisStore, slug: str) -> list[str]:
     """Move the open items of the front door seat, its slave seat and the sessions in them to the acting pair, pending
-    again, and return their ids. A note for the front door and a notice for one life stay. Nothing moves with no record,
-    once the duties are returning, and on a second run. A run that finds nothing writes nothing, except the open index
-    of a seat whose mail is older than that index, once."""
+    again, and return their ids. What a former stand in got for those seats follows the duties. A note for the front
+    door and a notice for one life stay. Nothing moves with no record, once the duties are returning, and on a second
+    run. A run that finds nothing writes nothing, except the open index of a seat whose mail is older than that index,
+    once."""
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import slave_seats
 
@@ -300,7 +301,29 @@ def take_mail(store: RedisStore, slug: str) -> list[str]:
             for item in (item for address in addresses if address not in empty for item in inbox.open_items(address)):
                 if not _stays(item) and inbox.redirect(item.id, TAKER, to, reason, expected_address=item.address):
                     moved.append(item.id)
+    acting = acting_seat(store.redis, slug)
+    for inbox, item, seat in _stood_in_for(store, slug, {seat_address(slug, MASTER), acting}):
+        to = slave_seats.mail_seat(store.redis, seat)
+        reason = STANDS_IN.format(acting=to, seat=seat)
+        if inbox.redirect(item.id, TAKER, to, reason, expected_address=item.address):
+            moved.append(item.id)
     return moved
+
+
+def _stood_in_for(store: RedisStore, slug: str, but: set[str]) -> "list[tuple[InboxStore, Item, str]]":
+    """The open items at each pair that ever stood in, but for the masters named, which came from a home seat, with
+    that seat."""
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm_v2 import slave_seats
+
+    acted = {line["seat"] for line in history(store.redis, slug)} - but
+    away = [seat for master in sorted(acted) for seat in (master, slave_seats.slave_seat_address(slug, master))]
+    found: list[tuple[InboxStore, Item, str]] = []
+    for inbox in InboxStore(store.redis).worlds() if away else ():
+        items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
+        entries = cast(Any, inbox).histories([item.id for item in items])
+        found += [(inbox, item, home_seat) for item in items if (home_seat := origin(entries[item.id], slug))]
+    return found
 
 
 def return_mail(store: RedisStore, slug: str) -> list[str] | None:
@@ -308,24 +331,15 @@ def return_mail(store: RedisStore, slug: str) -> list[str] | None:
     return their ids; None while a progress email is being sent, which holds the return for at most its lock time.
     Nothing moves while the stand in still acts, and on a second run. Until the close the acting pair gets new items,
     so a run after the close brings those back too."""
-    from scripts.inbox.store import InboxStore
-    from scripts.swarm_v2 import slave_seats
-
     record = current(store.redis, slug)
     if record.state == ACTING:
         return []
     if record.state and _mail_in_flight(store, slug, record):
         return None
-    acted = {line["seat"] for line in history(store.redis, slug)} - {seat_address(slug, MASTER)}
-    away = [seat for master in sorted(acted) for seat in (master, slave_seats.slave_seat_address(slug, master))]
     moved: list[str] = []
-    for inbox in InboxStore(store.redis).worlds():
-        items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
-        entries = cast(Any, inbox).histories([item.id for item in items])
-        for item in items:
-            to = origin(entries[item.id], slug)
-            if to and inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
-                moved.append(item.id)
+    for inbox, item, to in _stood_in_for(store, slug, {seat_address(slug, MASTER)}):
+        if inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
+            moved.append(item.id)
     return moved
 
 
