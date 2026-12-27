@@ -451,6 +451,8 @@ def test_the_start_script_tells_the_sessions_of_a_cluster_pod_that_they_run_in_o
 
     if cluster:
         monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
+    else:
+        monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
     result, _, home, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     saved = dotenv_values(home / "hive-container.env")

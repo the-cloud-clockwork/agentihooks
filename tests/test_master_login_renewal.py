@@ -19,6 +19,7 @@ from scripts import claude_login, master_login_browser, openbao_kv, openbao_step
 from scripts import master_claude_login as login
 from scripts import master_login_renewal as renewal
 from scripts.master_login_browser import Outcome
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 pytestmark = pytest.mark.unit
 

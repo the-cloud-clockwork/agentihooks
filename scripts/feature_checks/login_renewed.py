@@ -69,7 +69,7 @@ def renewed() -> bool:
             patch.object(login.hooks_config, "AGENTIHOOKS_HOME", home / "ah"),
             patch.object(openbao_kv, "from_env", return_value=store),
             patch.object(master_login_browser, "authorize", click),
-            patch.dict(os.environ, {"PATH": path}),
+            patch.dict(os.environ, {"PATH": path, **dict.fromkeys(login.POD_ENVS, "")}),
         ):
             login.home(1).mkdir(parents=True)
             (login.home(1) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: OLD}))
