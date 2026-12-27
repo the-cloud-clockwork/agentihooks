@@ -16,8 +16,18 @@ def archive(tmp_path: Path) -> Path:
         "commit": "a" * 40,
         "units": ["source.py::one", "source.py::two"],
         "tests": {
-            "tests/test_a.py::test_one": {"units": [0, 1], "escapes": [], "files": ["source.py"], "outside": ["outside.txt"]},
-            "tests/test_a.py::test_two": {"units": [1], "escapes": [], "files": ["source.py"], "reasons": [["escape", "detail"]]},
+            "tests/test_a.py::test_one": {
+                "units": [0, 1],
+                "escapes": [],
+                "files": ["source.py"],
+                "outside": ["outside.txt"],
+            },
+            "tests/test_a.py::test_two": {
+                "units": [1],
+                "escapes": [],
+                "files": ["source.py"],
+                "reasons": [["escape", "detail"]],
+            },
             "tests/test_b.py::test_three": {"units": [0], "escapes": [], "files": []},
         },
         "lines": {"tests/test_a.py::test_one": {"source.py": [1, 2]}},
@@ -40,7 +50,9 @@ def test_replay_preserves_every_batch_record_and_reports_its_retained_size(archi
 
 
 @pytest.mark.feature("lab-scheduler-archive-memory-replay")
-def test_replay_reports_each_stage_before_the_next_allocation(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_replay_reports_each_stage_before_the_next_allocation(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     result = memory_replay.replay(archive)
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [line["stage"] for line in reports] == ["archive", "parsed", "unpacked", "batches", "payloads", "encoded"]
