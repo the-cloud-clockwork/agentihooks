@@ -84,7 +84,8 @@ class Rig:
         for number in range(count):
             name, task = f"engineer@a1b2c3-1{number:03}", f"c{number}"
             self.rows[task] = {"id": task, "state": "claimed", "claimed_by": name, "phase": "p1"}
-            self.store.put_agent("sw", AgentRecord(name, "eng", task, hive=("", "m1", "m2")[number % 3]))
+            hive = ("", "m1", "m2")[number % 3]
+            self.store.put_agent("sw", AgentRecord(name, "eng", task, seat=f"eng-{number + 2}@sw", hive=hive))
             on = {"kind": "task", "target": "t2"} if number % 2 else CHECKS
             idle.declare_wait(self.store.redis, "sw", name, NOW + 720 * MINUTE, "", NOW, on)
 
@@ -363,7 +364,7 @@ def test_a_history_nobody_can_read_costs_only_its_agent(
 ) -> None:
     held = rig("")
     held.crew(1)
-    held.wait(720, CHECKS)
+    held.wait(720, CHECKS, NOW + 30 * MINUTE)
     held.store.redis.hset(idle.key("sw", "wait-history", ME), "1", "torn")
     assert held.run(NOW + 61 * MINUTE) == [
         f"would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on checks {URL}"
