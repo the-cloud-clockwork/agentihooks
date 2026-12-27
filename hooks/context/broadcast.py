@@ -936,6 +936,8 @@ def register_session(
             "account": account,
             "project": identity.attributes() if identity else None,
             "process_namespace": _local_namespace(),
+            "channels": list(BASE_CHANNELS),
+            "sub_agent": not supersede,
         }
         _save_sessions(sessions)
         _bring_back(session_id)
