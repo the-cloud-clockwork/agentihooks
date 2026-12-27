@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from scripts import dep_manifest
-from scripts.ci_lab import memory_replay
+from scripts.ci_lab import expand_tests, memory_replay
 
 
 @pytest.fixture
@@ -43,7 +43,11 @@ def archive(tmp_path: Path) -> Path:
 def test_replay_preserves_every_batch_record_and_reports_its_retained_size(archive: Path, join: bool) -> None:
     with zipfile.ZipFile(archive) as packed:
         manifest = dep_manifest.unpack(json.loads(packed.read("packed.json")))
-    payloads = memory_replay.batch_payloads(manifest, {test: 1.0 for test in manifest["tests"]}, join=join)
+    durations = {test: 1.0 for test in manifest["tests"]}
+    cut = expand_tests.batches(manifest, durations, expand_tests.BATCH_SECONDS)
+    if join:
+        cut = expand_tests.joined(cut, durations, expand_tests.BATCH_SECONDS)
+    payloads = memory_replay.batch_payloads(manifest, cut)
     restored = {test: record for payload in payloads for test, record in json.loads(payload)["tests"].items()}
     assert restored == manifest["tests"]
     assert len(payloads) == (1 if join else 2)
@@ -68,7 +72,7 @@ def test_replay_reports_each_stage_before_the_next_allocation(
     assert [line["max_rss_bytes"] for line in reports] == sorted(line["max_rss_bytes"] for line in reports)
     with zipfile.ZipFile(archive) as packed:
         manifest = dep_manifest.unpack(json.loads(packed.read("packed.json")))
-    payloads = memory_replay.batch_payloads(manifest)
+    payloads = memory_replay.batch_payloads(manifest, expand_tests.batches(manifest, {}, expand_tests.BATCH_SECONDS))
     assert result["payload_bytes"] == sum(len(payload.encode()) for payload in payloads)
     assert result["payload_sha256"] == hashlib.sha256("".join(payloads).encode()).hexdigest()
 

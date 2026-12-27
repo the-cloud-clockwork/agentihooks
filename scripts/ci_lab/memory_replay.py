@@ -17,14 +17,8 @@ def _batches(manifest: Mapping[str, Any], durations: Mapping[str, float], join: 
     return expand_tests.joined(cut, durations, expand_tests.BATCH_SECONDS) if join else cut
 
 
-def _payloads(manifest: Mapping[str, Any], batches: Sequence[tuple[str, ...]]) -> list[str]:
+def batch_payloads(manifest: Mapping[str, Any], batches: Sequence[tuple[str, ...]]) -> list[str]:
     return [json.dumps({"tests": {test: manifest["tests"][test] for test in batch}}) for batch in batches]
-
-
-def batch_payloads(
-    manifest: Mapping[str, Any], durations: Mapping[str, float] | None = None, *, join: bool = False
-) -> list[str]:
-    return _payloads(manifest, _batches(manifest, durations or {}, join))
 
 
 def _report(stage: str, started: float, counts: Mapping[str, Any]) -> dict[str, Any]:
@@ -53,7 +47,7 @@ def replay(archive: Path, *, join: bool = False) -> dict[str, Any]:
     batches = _batches(manifest, {}, join)
     counts.update(batches=len(batches), members=sum(map(len, batches)))
     _report("batches", started, counts)
-    payloads = _payloads(manifest, batches)
+    payloads = batch_payloads(manifest, batches)
     counts["payload_characters"] = sum(map(len, payloads))
     _report("payloads", started, counts)
     digest = hashlib.sha256()
