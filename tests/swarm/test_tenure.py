@@ -142,7 +142,7 @@ def test_the_lease_keeper_of_a_given_up_run_still_renews(run: Run, monkeypatch: 
 
 
 @pytest.mark.feature("given-up-step-frees-placement-lock")
-def test_a_write_outside_a_step_goes_through_and_the_step_around_a_block_is_back_after_it(run: Run) -> None:
+def test_a_write_outside_a_step_goes_through_and_a_failed_block_leaves_no_step_behind(run: Run) -> None:
     with tenure.write():
         pass
     with pytest.raises(ValueError), tenure.into(run.tenure):

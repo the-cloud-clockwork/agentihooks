@@ -23,6 +23,6 @@
     "tests/swarm/test_tenure.py::test_a_lock_the_run_left_is_freed_once_and_the_run_still_writes",
     "tests/swarm/test_tenure.py::test_a_given_up_run_that_leaves_its_lock_keeps_it_until_its_write_ends",
     "tests/swarm/test_tenure.py::test_the_lease_keeper_of_a_given_up_run_still_renews",
-    "tests/swarm/test_tenure.py::test_a_write_outside_a_step_goes_through_and_the_step_around_a_block_is_back_after_it"
+    "tests/swarm/test_tenure.py::test_a_write_outside_a_step_goes_through_and_a_failed_block_leaves_no_step_behind"
   ]
 }
