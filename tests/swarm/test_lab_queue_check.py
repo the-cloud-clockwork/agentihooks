@@ -180,3 +180,19 @@ def test_the_enqueue_check_fails_once_each_part_of_the_waiting_order_is_read_by_
 
     with patch.object(queue.Queue, "_in_steps", alone):
         assert not check()
+
+
+@pytest.mark.feature("lab-removal-reads-parts-together-check")
+@pytest.mark.parametrize("call", ["drop", "retire"])
+def test_the_removal_check_fails_once_one_way_out_reads_each_part_by_itself(call: str) -> None:
+    check = lab_enqueue_reads.removed
+    assert fresh_proof.CHECKS["lab-removal-reads-parts-together"] is check
+    assert check()
+    in_steps = cast(Any, queue.Queue)._in_steps
+
+    def alone(jobs: queue.Queue, name: str, *given: Any, ahead: object = (), **options: Any) -> list[str]:
+        kept = {} if name == call else {"ahead": ahead}
+        return in_steps(jobs, name, *given, **kept, **options)
+
+    with patch.object(queue.Queue, "_in_steps", alone):
+        assert not check()
