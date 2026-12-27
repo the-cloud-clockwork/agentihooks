@@ -47,7 +47,7 @@ CALLS = {
 }
 PEEK, POKE = 3, 6
 SYNCHRONOUS_FLAGS = 0o4010000
-SPARED = {"x86_64": (120, 39, {257: 96, 2: 104})}
+SPARED = {"x86_64": (120, 24, {257: 96, 2: 104})}
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
@@ -110,8 +110,8 @@ class Watch:
     def spared(self, tid: int, number: int) -> None:
         """Keep the stopped call from the drive the play runs on, whose speed is not the played drive's: a sync
         becomes a call that does nothing and an open loses its synchronous flags. `SPARED` names for a machine where
-        a stopped thread keeps its call's number, the number of a call that does nothing, and where each open keeps
-        its flags; on a machine it does not name the call goes on as it is."""
+        a stopped thread keeps its call's number, the number of a call that does nothing and answers 0 as a sync
+        does, and where each open keeps its flags; on a machine it does not name the call goes on as it is."""
         if self.spare is None:
             return
         at, nothing, flags = self.spare
