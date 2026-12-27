@@ -2,7 +2,7 @@
   "id": "words-outside-a-swarm-shared",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-words-all-stored",
-  "behaviour": "What the operator types or answers in a named session with no swarm reaches the shared store of his words, also his first words when the session was started with no prompt, words sent while the agent works and words typed while the store was away. The prompt an agent was launched with, a headless run, a crew seat of a quick swarm, a cron text, a delivery and entries kept before this rule are never shared. A credential is redacted before the shared write, the newest 1000 entries of a session name are kept, and a shared entry with no swarm backs no quote on another machine. The fresh session check words-outside-a-swarm-shared runs this over the installed code in stores of its own.",
+  "behaviour": "What the operator types or answers in a named session with no swarm reaches the shared store of his words, also his first words when the session was started with no prompt, words sent while the agent works and words typed while the store was away. A session with no bus settings of its own writes with the saved ones of the root hive; without those its words wait on the machine and never count as sent. The prompt an agent was launched with, a headless run, a crew seat of a quick swarm, a cron text, a delivery and entries kept before this rule are never shared. A credential is redacted before the shared write, the newest 1000 entries of a session name are kept, and a shared entry with no swarm backs no quote on another machine. The fresh session check words-outside-a-swarm-shared runs this over the installed code in stores of its own.",
   "seam": "hook_manager._operator_words read back through hooks.context.operator_words._shared_rows and matching, and the fresh session check words-outside-a-swarm-shared",
   "tests": [
     "tests/context/test_words_outside_a_swarm.py::test_his_prompts_reach_the_shared_store_and_the_launch_prompt_does_not",
@@ -19,10 +19,14 @@
     "tests/context/test_words_outside_a_swarm.py::test_shared_words_with_no_swarm_back_no_quote_on_another_machine",
     "tests/context/test_words_outside_a_swarm.py::test_the_shared_store_keeps_only_the_newest_words_of_a_session_with_no_swarm",
     "tests/context/test_words_outside_a_swarm.py::test_a_store_that_was_away_gets_his_words_later",
+    "tests/context/test_words_outside_a_swarm.py::test_a_session_with_no_bus_shares_through_the_saved_settings_of_the_root_hive",
+    "tests/context/test_words_outside_a_swarm.py::test_words_wait_on_the_machine_while_no_bus_is_known",
+    "tests/context/test_words_outside_a_swarm.py::test_words_a_session_with_no_bus_marked_as_sent_are_sent_once_more",
     "tests/context/test_words_outside_a_swarm.py::test_a_word_that_is_also_an_option_of_the_launch_is_still_his",
     "tests/context/test_words_outside_a_swarm.py::test_a_failure_to_tell_whose_words_they_are_keeps_them_on_this_machine",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_passes_on_the_code_a_session_runs",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_fails_when_nothing_is_published",
+    "tests/test_words_outside_a_swarm_check.py::test_the_check_fails_when_words_with_no_bus_count_as_sent",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_fails_when_the_launch_prompt_is_shared_too"
   ]
 }
