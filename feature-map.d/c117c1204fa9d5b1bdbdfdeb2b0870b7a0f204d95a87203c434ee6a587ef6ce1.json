@@ -6,6 +6,9 @@
   "seam": "scripts.ci_lab.run_tests.run and outside over a test tree with captured failed opens and real files",
   "tests": [
     "tests/ci_lab/test_run_tests.py::test_a_batch_keeps_its_verdict_and_real_file_when_a_test_handles_an_overlong_text",
-    "tests/ci_lab/test_run_tests.py::test_outside_surfaces_other_file_probe_errors"
+    "tests/ci_lab/test_run_tests.py::test_outside_surfaces_other_file_probe_errors",
+    "tests/ci_lab/test_long_text_check.py::test_the_registered_long_text_check_keeps_real_files",
+    "tests/ci_lab/test_long_text_check.py::test_the_long_text_check_exposes_the_original_file_name_crash",
+    "tests/ci_lab/test_long_text_check.py::test_the_long_text_check_rejects_lost_real_files"
   ]
 }
