@@ -506,6 +506,8 @@ def test_a_preparation_that_fails_still_names_its_seconds(
 ) -> None:
     seconds = iter([0.0, 10.0, 50.0, 60.0])
     monkeypatch.setattr(pass_times, "clock", lambda: next(seconds))
+    memory = pass_times.memory_trace
+    monkeypatch.setattr(memory, "TRACE", memory.Trace(lambda: memory.Reading(1024**2, 0, 1024**2)))
     builds = mutation_build.Builds(beside=True)
 
     def broken() -> mutation_build.Gates:
@@ -514,8 +516,10 @@ def test_a_preparation_that_fails_still_names_its_seconds(
 
     _begin(builds, _asked(), broken)
     _settled(builds)
-    line = f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1; 20.0 s in no step\n"
-    assert capsys.readouterr().out == line
+    line = f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1; 20.0 s in no step"
+    output = capsys.readouterr().out
+    assert output.startswith(line + "; sampled peak:")
+    assert "parent 1 MiB, children 0 MiB, tree 1 MiB" in output
 
 
 @pytest.mark.feature("lab-scheduler-kept-module-walk")

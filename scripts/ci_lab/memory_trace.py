@@ -74,7 +74,7 @@ class Work:
     name: str
     parent: Work | None = None
     peak: Reading | None = None
-    parts: dict[str, Reading] = field(default_factory=dict)
+    parts: dict[str, Reading | None] = field(default_factory=dict)
 
     def include(self, held: Reading) -> None:
         self.peak = held if self.peak is None else self.peak.highest(held)
@@ -119,8 +119,6 @@ class Trace:
         token = self.current.set(work)
         with self.lock:
             self.active[id(work)] = work
-            if self.held is not None and self.clock() - self.last < INTERVAL:
-                work.include(self.held)
         self.sample()
         try:
             yield work
@@ -129,12 +127,15 @@ class Trace:
             self.current.reset(token)
             with self.lock:
                 self.active.pop(id(work))
-                if work.parent is not None and work.peak is not None:
+                if work.parent is not None:
                     root = work.parent
                     while root.parent is not None:
                         root = root.parent
                     previous = root.parts.get(name)
-                    root.parts[name] = work.peak if previous is None else previous.highest(work.peak)
+                    if work.peak is not None:
+                        root.parts[name] = work.peak if previous is None else previous.highest(work.peak)
+                    else:
+                        root.parts.setdefault(name, None)
 
     @contextmanager
     def part(self, name: str) -> Generator[None]:
@@ -150,7 +151,10 @@ class Trace:
         with self.lock:
             if work is None or work.peak is None:
                 return ""
-            parts = "; ".join(f"{name}: {held.line()}" for name, held in sorted(work.parts.items()))
+            parts = "; ".join(
+                f"{name}: {held.line() if held is not None else 'not sampled'}"
+                for name, held in sorted(work.parts.items())
+            )
             return f"; sampled peak: {work.peak.line()}" + (f"; step peaks: {parts}" if parts else "")
 
 
