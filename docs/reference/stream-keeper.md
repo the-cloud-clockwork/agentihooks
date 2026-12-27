@@ -75,7 +75,7 @@ step.
 
 | Line | Meaning |
 |---|---|
-| `started` | The keeper began, with `look_only` and its streams |
+| `started` | The keeper began: `look_only`, its streams, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
 | `first look` | The leader of each kept stream and the servers that gave no page, once after each start |
 | `would repair` | Look only: the stream is due |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |

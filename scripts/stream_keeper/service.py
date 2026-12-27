@@ -46,6 +46,7 @@ GATE = "gate.json"
 REPAIR_STEPS = ("seen", "begun", "led", "mended", "stopped")
 CHANGING = ("begun", "led")
 MEND_TRIES, MEND_PAUSE_S = 5, 3.0
+MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
 
 
 @dataclass(frozen=True)
@@ -67,12 +68,14 @@ class Settings:
     lead_on: str = ""
     token_file: str = ""
     look_only: bool = False
+    machine: str = ""
     befores: Mapping[str, str] = field(default_factory=dict[str, str])
     connect: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     @classmethod
     def load(cls, path: Path, environ: Mapping[str, str] = os.environ) -> "Settings":
         held: dict[str, Any] = json.loads(path.read_text())
+        held.setdefault("machine", environ.get(MACHINE_ENV, ""))
         if "url" not in held:
             bus = BusConfig.from_environ(environ)
             if not bus.url:
@@ -489,8 +492,11 @@ async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) 
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
     """Look for ever. A look that fails is written down once with its alert and the next one comes all the same: the
     keeper has to be there when the servers come back."""
-    tell({"step": "started", "look_only": settings.look_only, "streams": list(settings.streams)})
     keeper = Keeper(settings, tell)
+    room = shutil.disk_usage(settings.rescue)
+    said: dict[str, Any] = {"look_only": settings.look_only, "streams": list(settings.streams)}
+    said |= {"machine": settings.machine, "rescue": str(settings.rescue)}
+    keeper.note("", "started", said | {"rescue_bytes": room.total, "rescue_free": room.free})
     client = await connected(settings, tell)
     try:
         while True:

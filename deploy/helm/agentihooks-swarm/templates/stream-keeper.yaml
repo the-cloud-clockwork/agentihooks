@@ -86,6 +86,10 @@ spec:
             - name: AGENTIHOOKS_BUS_URL
               value: {{ . | quote }}
             {{- end }}
+            - name: AGENTIHOOKS_KEEPER_MACHINE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             {{- include "swarm.extraEnv" $keeper.env | nindent 12 }}
             {{- include "swarm.secretKeyEnv" $keeper.secretEnv | nindent 12 }}
           resources:
