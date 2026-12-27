@@ -429,3 +429,74 @@ def test_a_hold_notice_omits_a_message_the_secret_scanner_refuses(seat: Seat, mo
     assert "[message omitted]" in notices[0]
     assert "private words" not in notices[0]
     assert "private words" not in (paths.seat_dir(seat.host.folder, "master") / "message.at").read_text()
+
+
+@pytest.mark.parametrize("withdrawal", ["adopt", "keep going"])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_withdrawn_handoff_never_shortens_a_later_answers_grace(seat: Seat, withdrawal: str) -> None:
+    from scripts.quick import grace
+    from scripts.swarm import idle
+
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    if withdrawal == "adopt":
+        registry.set_state(seat.host.folder, "master", registry.READY)
+    else:
+        grace.keep_word(seat.host.folder, idle.KEEP)
+    seat.clock.seconds = 200
+    seat.answers()
+    seat.clock.seconds = 320
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 500
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_each_new_hold_reports_the_same_unanswered_words_once(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    for start in (0, 1000):
+        seat.clock.seconds = start
+        seat.types()
+        seat.answers()
+        seat.clock.seconds += 10
+        assert seat.run("handoff") == 0
+        seat.clock.seconds += 10
+        seat.types("Explain the remaining work")
+        seat.clock.seconds += 300
+        seat.works()
+        assert grace.held(seat.host.folder)
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 2
+    assert notices[0] == notices[1]
+
+
+@pytest.mark.parametrize(
+    ("alive", "status", "typed"),
+    [(False, "idle", ""), (None, "idle", ""), (True, "working", ""), (True, "idle", "draft")],
+)
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_notice_never_types_into_a_bare_busy_or_typed_pane(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, alive: bool | None, status: str, typed: str
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 920
+    seat.works()
+    seat.host.alive = alive
+    monkeypatch.setattr(seat.host, "status", lambda pane: status)
+    monkeypatch.setattr(seat.host, "typed", lambda pane: typed)
+    assert grace.held(seat.host.folder)
+    assert not notices

@@ -118,9 +118,11 @@ def _open_stages(folder: Path, seat: str) -> bool:
     return done < total
 
 
-def _room_notice(folder: Path, seat: registry.Seat, herdr: Herdr) -> bool:
+def _room_notice(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> bool:
     """Tell the seat of its unread lines when one is newer than the line told last; the stamp holds that line's place,
     and one past every unread line is from a room that is gone or was read, so it starts again at zero."""
+    if text:
+        return herdr.prompt(seat.pane_id, text)
     places = room.places(folder, seat.seat)
     newest = places[-1] if places else 0
     told = _stamp(folder, seat.seat, "room.told")
@@ -153,12 +155,12 @@ def _busy(seat: registry.Seat, herdr: Herdr) -> str:
     return "skipped-typed" if herdr.typed(seat.pane_id) else ""
 
 
-def tell(folder: Path, seat: registry.Seat, herdr: Herdr) -> str:
+def tell(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> str:
     """Tell an idle seat, with nothing typed in its pane, that room lines wait for it; the outcome."""
     why = _busy(seat, herdr)
     if why:
         return why
-    return "room" if _room_notice(folder, seat, herdr) else "idle"
+    return "room" if _room_notice(folder, seat, herdr, text) else "idle"
 
 
 def _ready_seat(folder: Path, seat: registry.Seat, herdr: Herdr, now: float) -> str:

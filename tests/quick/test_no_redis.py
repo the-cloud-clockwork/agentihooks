@@ -54,6 +54,18 @@ class Host:
         self.shown.append(text_file.read_text())
         return True
 
+    def status(self, pane_id: str) -> str:
+        assert pane_id == self.pane
+        return "idle"
+
+    def typed(self, pane_id: str) -> str:
+        assert pane_id == self.pane
+        return ""
+
+    def prompt(self, pane_id: str, text: str) -> bool:
+        assert pane_id == self.pane
+        return herdr_host.prompt(pane_id, text, self.environ)
+
     def record(self) -> registry.Seat:
         swarm = registry.load(self.folder)
         seat = swarm.seat(self.seat) if swarm else None

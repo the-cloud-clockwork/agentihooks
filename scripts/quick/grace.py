@@ -31,7 +31,7 @@ def _now_ms() -> int:
 
 def keep(folder: Path, moment: str, words: str = "") -> None:
     from hooks.secrets import scan
-    from scripts.swarm_ledger.ledger_files import atomic_write
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     if moment == ANSWERED and (_at(folder, ANSWERED) or 0) >= (_at(folder, TYPED) or 1):
         return
@@ -44,18 +44,18 @@ def keep(folder: Path, moment: str, words: str = "") -> None:
 
 def keep_word(folder: Path, word: str) -> None:
     """Keep his last keep going or handoff word to the master, with its time."""
-    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]  # pyright: ignore[reportUnknownVariableType]
 
     atomic_write(_file(folder, WORD), f"{_now_ms()} {word}")
 
 
 def _notice(folder: Path, seat: registry.Seat, text: str) -> None:
-    from scripts import herdr_host
-    from scripts.swarm_ledger.ledger_files import atomic_write
+    from scripts.quick import tick
 
     target = paths.seat_dir(folder, MASTER) / "hold-notice.txt"
-    if paths.read_text(target) != text and herdr_host.prompt(seat.pane_id, text, dict(os.environ)):
-        atomic_write(target, text)
+    notice = f"{_at(folder, HANDED)}:{_at(folder, TYPED)}\n{text}"
+    if paths.read_text(target) != notice and tick.tell(folder, seat, tick.LiveHerdr(dict(os.environ)), text) == "room":
+        target.write_text(notice)
 
 
 def held(folder: Path) -> bool:
@@ -69,7 +69,8 @@ def held(folder: Path) -> bool:
     now = _now_ms()
     draft = now < operator_grace.unsent_until(_at(folder, UNSENT))
     typed = _at(folder, TYPED)
-    handed = _at(folder, HANDED) or 0
+    pending = seat is not None and seat.state == registry.PENDING and not withdrawn(folder)
+    handed = (_at(folder, HANDED) or 0) if pending else 0
     answered = _at(folder, ANSWERED) or 0
     until = 0
     if typed is not None:
@@ -81,7 +82,7 @@ def held(folder: Path) -> bool:
             else operator_grace.released_at(typed, answered, beat, word=word)
         )
     holding = draft or now < until
-    if holding and seat is not None and seat.state == registry.PENDING:
+    if holding and pending and seat is not None:
         unanswered = typed is not None and typed > max(handed, answered)
         reason = "unsent text or its five minute grace" if draft else "the five minute typing or answer grace"
         if unanswered:

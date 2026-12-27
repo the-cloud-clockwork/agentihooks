@@ -1397,7 +1397,7 @@ def quick_master_grace() -> bool:
 
     document = "\n".join([check.TITLE, *(f"## {name}\n{check.NONE}" for name in check.HEADINGS), check.MARKER])
 
-    def answers(age_ms: int) -> tuple[bool, int]:
+    def answers(age_ms: int, stale: bool) -> tuple[bool, int]:
         clock, said, herdr = Mock(return_value=1), StringIO(), Mock()
         herdr.bare.return_value = False
         with (
@@ -1414,13 +1414,20 @@ def quick_master_grace() -> bool:
             paths.create(folder, [seat.seat])
             paths.handoff(folder, seat.seat).write_text(document)
             environ = {"HOME": home, "AGENTIHOOKS_HOME": home, member.DIR_ENV: str(folder), member.SEAT_ENV: seat.seat}
-            grace.keep(folder, grace.TYPED)
             grace.keep(folder, grace.ANSWERED)
+            if stale:
+                clock.return_value += 1
+            grace.keep(folder, grace.TYPED)
             clock.return_value += age_ms
+            grace.keep(folder, grace.WORKED)
             handed = cli.main(["handoff"], environ) == 0 and operator_grace.HELD[1] in said.getvalue()
             return handed, cli.main(["stop"], environ)
 
-    return answers(10_000) == (True, 2) and answers(301_000) == (False, 0)
+    return all(
+        answers(age, stale) == expected
+        for stale in (False, True)
+        for age, expected in ((10_000, (True, 2)), (299_000, (True, 2)), (300_000, (False, 0)))
+    )
 
 
 def quick_room_after_read() -> bool:
