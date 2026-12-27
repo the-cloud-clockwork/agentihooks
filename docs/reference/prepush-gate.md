@@ -12,8 +12,9 @@ and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
 coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
-changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage) and, for a
-push that touches a public page, the [public page words stage](#public-page-words-stage). The strict type gate and the touched tests run only with
+changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a
+push that touches a public page, the [public page words stage](#public-page-words-stage) and, for a push that adds or
+changes a test file, the [wall clock markers stage](#wall-clock-markers-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -560,6 +561,29 @@ docs/gone.md: remove its entry, no held word is left
 
 The stage is a hold with an expiry, as the other stages for one cause: it is retired when red dev runs per landing do
 not fall within 48 hours.
+
+## Wall clock markers stage
+
+The lint job of the gate to `main` refuses a test that asserts elapsed seconds without `pytest.mark.wall_clock`. This
+stage runs the same check, `scripts/ci_wall_clock.py`, over the Python files under `tests` the branch adds, changes or
+renames, so such a test is refused before the push:
+
+```bash
+python -m scripts.ci_wall_clock --files <changed test files>
+```
+
+```text
+Wall clock markers: 1 files, 1 elapsed bounds, 1 problems
+::error::tests/new/test_speed.py:6: test_speed requires pytest.mark.wall_clock
+```
+
+Mark the test, commit and run the check again. One file takes under a second, the whole folder over a minute. A changed
+helper can make a test the push leaves alone need the mark; only the lint job, which still reads the whole folder, finds
+that. The stage is left out of a push that adds or changes no Python file under `tests` and of a repository without
+`scripts/ci_wall_clock.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
 
 ## Fresh session checks notice
 

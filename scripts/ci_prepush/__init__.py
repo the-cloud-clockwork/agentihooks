@@ -54,6 +54,8 @@ PUBLIC_PAGES = ("docs", "evidence", "changelog.d", "README.md")
 WORDS_GRADER = "scripts/docs_sanity.py"
 WORDS_BASELINE = "tests/DOCS_SANITY_BASELINE.json"
 DOCS_WORDS_HOLD = "_docs_words_step"
+WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
+WALL_CLOCK_HOLD = "_wall_clock_step"
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
 OWED = "ci_prepush.owed"
@@ -489,6 +491,18 @@ def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str
     return steps
 
 
+def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a changed test which asserts elapsed seconds without the wall clock mark, or none
+    when the branch adds or changes no Python file under tests, the repository holds no such check or the hold is
+    retired. The lint job of the gate still reads the whole folder. Its number is the red dev push runs per landing,
+    which can be red for any cause, not only a missing mark."""
+    tests = sorted(name for name in own if name.startswith("tests/") and name.endswith(".py"))
+    names = [name for name in tests if (root / name).is_file()]
+    if not names or not (root / WALL_CLOCK_GRADER).is_file() or not hold_expiry.live(_redis(), WALL_CLOCK_HOLD):
+        return []
+    return [("wall clock markers", [sys.executable, "-m", "scripts.ci_wall_clock", "--files", *names])]
+
+
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     """Return the command that asks GitHub for the green run of the changed fresh session checks, or nothing when the
     push changes none, dev holds HEAD already or the repository holds no such check or no GitHub origin. It only warns
@@ -557,6 +571,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_module_page_step(root, base))
     steps.extend(_dead_names_step(root, merge_base, own))
     steps.extend(_docs_words_step(root, merge_base, grade))
+    steps.extend(_wall_clock_step(root, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
