@@ -160,6 +160,36 @@ def test_agent_pid_skips_the_hook_shell(tmp_path):
     assert acc.agent_pid(999, root) == 999
 
 
+@pytest.mark.feature("pane-restore")
+def test_an_agent_is_started_by_a_shell_when_only_shells_sit_between_them(tmp_path: Path) -> None:
+    root = tmp_path / "proc"
+    pane_shell, restore_shell, own_agent, own_hook = 50, 60, 100, 105
+    tool_shell, inner_agent, inner_hook = 110, 120, 125
+    service_agent, service_hook = 200, 205
+    script, script_agent, script_hook = 70, 300, 305
+    _proc(root, pane_shell, "bash", 2, ["bash"], {})
+    _proc(root, restore_shell, "bash", pane_shell, ["bash", "-ic", "agenti"], {})
+    _proc(root, own_agent, "claude", restore_shell, ["claude"], {})
+    _proc(root, own_hook, "sh", own_agent, ["sh", "-c", "python -m hooks"], {})
+    _proc(root, tool_shell, "bash", own_agent, ["bash", "-c", "claude -p hi"], {})
+    _proc(root, inner_agent, "claude", tool_shell, ["claude", "-p", "hi"], {})
+    _proc(root, inner_hook, "sh", inner_agent, ["sh", "-c", "python -m hooks"], {})
+    _proc(root, service_agent, "claude", 1, ["claude"], {})
+    _proc(root, service_hook, "sh", service_agent, ["sh", "-c", "python -m hooks"], {})
+    _proc(root, script, "launch.sh", pane_shell, ["/bin/bash", "/tmp/launch.sh"], {})
+    (root / str(script) / "exe").symlink_to("/usr/bin/bash")
+    _proc(root, script_agent, "claude", script, ["claude"], {})
+    _proc(root, script_hook, "sh", script_agent, ["sh", "-c", "python -m hooks"], {})
+
+    assert acc.started_by(pane_shell, own_hook, root) is True
+    assert acc.started_by(restore_shell, own_hook, root) is True
+    assert acc.started_by(pane_shell, script_hook, root) is True
+    assert acc.started_by(pane_shell, inner_hook, root) is False
+    assert acc.started_by(pane_shell, service_hook, root) is False
+    assert acc.started_by(pane_shell + 1, own_hook, root) is False
+    assert acc.started_by(pane_shell, 999, root) is True
+
+
 def test_live_sessions_count_interactive_claude_only(tmp_path):
     root = _tree(tmp_path)
 
