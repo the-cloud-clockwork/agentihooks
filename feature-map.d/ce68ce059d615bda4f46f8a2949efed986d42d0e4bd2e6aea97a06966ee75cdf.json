@@ -9,6 +9,9 @@
     "tests/context/test_operator_words_relaunch.py::test_a_resume_without_a_launch_keeps_the_first_words_and_option_values",
     "tests/context/test_operator_words_relaunch.py::test_a_different_first_prompt_consumes_the_process_opening_before_a_typed_copy_of_the_launch",
     "tests/context/test_operator_words_relaunch.py::test_a_reused_pid_with_a_new_start_tick_has_a_new_launch",
-    "tests/context/test_operator_words_relaunch.py::test_seven_days_of_filed_events_drop_only_launches"
+    "tests/context/test_operator_words_relaunch.py::test_seven_days_of_filed_events_drop_only_launches",
+    "tests/test_launch_text_not_his_words_check.py::test_the_registered_check_preserves_typed_words_across_a_relaunch",
+    "tests/test_launch_text_not_his_words_check.py::test_the_check_fails_when_a_recovery_launch_is_filed",
+    "tests/test_launch_text_not_his_words_check.py::test_the_check_fails_when_filing_reports_success_without_keeping_words"
   ]
 }
