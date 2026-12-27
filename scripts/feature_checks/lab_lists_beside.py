@@ -10,7 +10,7 @@ WAIT_S = 5.0
 
 def lists_stored_together() -> bool:
     """Whether every list is on its way before the first is stored, and all are stored once the wait for them ends."""
-    from scripts.ci_lab.manifest_cache import Storing
+    from scripts.ci_lab.manifest_cache import keep_manifests
     from scripts.ci_lab.objects import LocalObjects, unit_path
     from scripts.ci_lab.units import Unit
 
@@ -27,10 +27,8 @@ def lists_stored_together() -> bool:
     units = [Unit("test", f"test-v1-{number:064x}", (f"tests/test_{number}.py",), "{}") for number in range(UNITS)]
     with TemporaryDirectory() as folder:
         objects = Met(Path(folder))
-        lists = Storing(objects)
-        lists.begin(units)
         try:
-            written = lists.keep(units)
+            written = keep_manifests(objects, units)
         except BrokenBarrierError:
             return False
         return written == UNITS and all(objects.exists(unit_path(each.kind, each.key, "manifest")) for each in units)
