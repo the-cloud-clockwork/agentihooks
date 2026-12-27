@@ -7617,8 +7617,7 @@
         "tests/inbox/test_hash_pages.py::test_hash_pages_bound_live_record_values_and_finish_after_empty_pages",
         "tests/inbox/test_hash_pages.py::test_hash_scan_iterator_follows_empty_pages_and_applies_match",
         "tests/inbox/test_hash_pages.py::test_hash_pages_preserve_long_fields_and_overflow_values",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_drains_the_backlog_in_pages_and_keeps_moving_past_live_tasks",
-        "tests/swarm/test_status_member_reads.py::test_one_plain_status_run_reads_each_heavy_hash_once"
+        "tests/swarm/test_launch_report_retention.py::test_cleanup_drains_the_backlog_in_pages_and_keeps_moving_past_live_tasks"
       ]
     },
     {
