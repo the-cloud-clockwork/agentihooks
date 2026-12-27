@@ -179,14 +179,9 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
     assert held.first_seq > 1
 
 
-@pytest.mark.feature("bus-backup-off-workstation")
-@pytest.mark.parametrize("gone", [7, 8], ids=["last but one", "last"])
-def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
-    filled: Any, monkeypatch: pytest.MonkeyPatch, gone: int
-) -> None:
+def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> None:
     """Flow control stops the server about 2 MiB into the 7 MB it holds, and then one it did not send yet goes."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
-    js = filled._js
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
@@ -196,12 +191,40 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
         await js.delete_msg("BIG", gone)
         return sub, info
 
+    monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("gone", [7, 8], ids=["last but one", "last"])
+def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
+    filled: Any, monkeypatch: pytest.MonkeyPatch, gone: int
+) -> None:
+    js = filled._js
     filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
     for number in range(8):
         filled._loop.run(js.publish(f"big.{number}", b"x" * 900_000))
-    monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
+    _one_goes_unsent(js, monkeypatch, gone)
     began = time.monotonic()
     assert filled._loop.run(_sequences(js, "BIG")) == [seq for seq in range(1, 9) if seq != gone]
+    assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
+
+
+@pytest.mark.feature("bus-state-batch")
+@pytest.mark.parametrize("others", [0, 1], ids=["alone", "another subject last"])
+@pytest.mark.parametrize("gone", [5, 7, 8], ids=["in the middle", "last but one", "last"])
+def test_a_listing_does_not_wait_for_a_message_that_went_before_it_was_sent(
+    filled: Any, monkeypatch: pytest.MonkeyPatch, gone: int, others: int
+) -> None:
+    js, names = filled._js, [f"big.{number}" for number in range(1, 9)]
+    filled._loop.run(js.add_stream(name="BIG", subjects=["big.>", "other"]))
+    for name in names:
+        filled._loop.run(js.publish(name, b"x" * 900_000))
+    for _ in range(others):
+        filled._loop.run(js.publish("other", b""))
+    _one_goes_unsent(js, monkeypatch, gone)
+    began = time.monotonic()
+    found = filled._loop.run(nats_batch.last_per_subject(js, "BIG", ["big.*"], paced=True))
+    assert list(found) == [name for name in names if name != f"big.{gone}"]
     assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
 
 
