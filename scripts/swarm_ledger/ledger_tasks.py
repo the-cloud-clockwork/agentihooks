@@ -870,8 +870,8 @@ def _done_refusal(doc, op, after, slug=""):
 
 def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
     """Why a fix may not be done yet: no receipt shows its check passing in a session started after its release. It
-    runs while the ledger is locked, so it reuses the answer ask_checks got however long the write waited. It
-    asks with the login of the closing machine, and a hive's may not register the check."""
+    runs while the ledger is locked, so it reuses the answers ask_checks got however long the write waited and never
+    asks GitHub. It asks with the login of the closing machine, and a hive's may not register the check."""
     from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
@@ -879,25 +879,27 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
         return ""
     try:
         proof = swarm.fresh_proof
-        return proof.require(swarm.store.connect().redis, slug, task, proof.SERVED_LOCKED_S)
+        return proof.require(swarm.store.connect().redis, slug, task, proof.SERVED_LOCKED_S, proof.kept_landing)
     except swarm.fresh_proof.Unregistered as exc:
         return str(exc)
     except (swarm.store.SwarmError, StoreError) as exc:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
-def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> None:
-    """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it. The
-    answer is kept for the write, so the ledger never waits for the service while it is locked."""
+def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]], slug: str = "") -> Any:
+    """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it, and
+    GitHub about its landing. The write gets the answers, so the ledger never waits for either while it is locked:
+    the service's are kept, GitHub's are returned for the block that holds the write, landings_kept."""
     proof = ports.swarm().fresh_proof
     closing = {
         op["item"].split("/")[1]: op["fields"]
         for op in ops
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
-    named = {{**task, **closing[task["id"]]}.get(proof.FIELD) for task in doc.get("tasks", []) if task["id"] in closing}
-    if any(check and check not in proof.CHECKS for check in named):
+    closed = [{**task, **closing[task["id"]]} for task in doc.get("tasks", []) if task["id"] in closing]
+    if any(check and check not in proof.CHECKS for check in {task.get(proof.FIELD) for task in closed}):
         proof.served()
+    return proof.ask_landings(slug, closed)
 
 
 def _apply_update(

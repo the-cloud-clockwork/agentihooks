@@ -125,12 +125,13 @@ def apply(services: Services, slug: str, principal: str, payload: Doc, worktree:
     )
     screen = ledger_task_duplicates.screen(doc, operations)
     with request_metrics.step("fresh_checks"):
-        ledger_tasks.ask_checks(doc, operations)
+        landings: Any = ledger_tasks.ask_checks(doc, operations, slug)
     with request_metrics.step("write_gate"):
         fence, gate = gated(services, slug, payload, screen)
     state: Doc
     rejected: list[str]
-    state, rejected = services.repository.apply_ops(slug, ops=operations, gate=gate, copy_state=False)
+    with ports.swarm().fresh_proof.landings_kept(landings):
+        state, rejected = services.repository.apply_ops(slug, ops=operations, gate=gate, copy_state=False)
     with request_metrics.step("publish"):
         published(services, slug, (fence, rejected), state)
     tasks = {op["item"].split("/")[1] for op in operations if op["op"] == "task_update"}

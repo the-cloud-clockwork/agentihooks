@@ -18,7 +18,8 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Generator, MutableMapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,7 +28,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import register
 from scripts.inbox.record_step import step
-from scripts.storage.errors import NotPermitted
+from scripts.storage.errors import NotPermitted, StoreError
 from scripts.swarm import hash_pages, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -55,6 +56,8 @@ UNANSWERED = (
 )
 SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
+Landings = dict[tuple[str, str, str], str | None]
+LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
 Runner = Callable[..., Any]
 
 
@@ -1111,10 +1114,59 @@ class Unregistered(SwarmError):
     """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
 
 
-def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
+def _landing_key(task: dict[str, Any]) -> tuple[str, str, str]:
+    """The fields of a task that decide what GitHub says of its landing."""
+    return task["id"], task.get("pr_url") or "", task.get("issue_url") or ""
+
+
+def _github_landing(task: dict[str, Any]) -> str | None:
+    from scripts.swarm import tests_only_proof
+
+    return tests_only_proof.require(task, _read)
+
+
+def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
+    """What GitHub says of the landing of each fix a write closes, asked before that write takes the ledger lock; a fix
+    without a landed commit, with a passed receipt or landed where no session loads it is asked about by nobody."""
+    from scripts.swarm import store
+
+    found: Landings = {}
+    for task in tasks:
+        url = task.get("pr_url") or ""
+        if not marked(task) or COMMIT_RE.match(url) is None:
+            continue
+        with contextlib.suppress(SwarmError, StoreError):
+            redis = store.connect().redis
+            if not _unloaded(redis, url) and not passed(redis, slug, task):
+                found[_landing_key(task)] = _github_landing(task)
+    return found
+
+
+@contextlib.contextmanager
+def landings_kept(found: Landings) -> Generator[None]:
+    """Give the write inside, and no other, the answers asked for it."""
+    token = LANDINGS.set(found)
+    try:
+        yield
+    finally:
+        LANDINGS.reset(token)
+
+
+def kept_landing(task: dict[str, Any]) -> str | None:
+    """The answer asked for the write that runs now; None, as when GitHub gave none, for a task nobody asked about."""
+    return (LANDINGS.get() or {}).get(_landing_key(task))
+
+
+def require(
+    redis: Any,
+    slug: str,
+    task: dict[str, Any],
+    kept_s: float = SERVED_TTL_S,
+    landing: Callable[[dict[str, Any]], str | None] = _github_landing,
+) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
-    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused. Raises
-    Unregistered when the login may not write the pending list.
+    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused, and landing
+    says whether tests alone landed and ran. Raises Unregistered when the login may not write the pending list.
     """
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
@@ -1122,9 +1174,7 @@ def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_
     names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
     if names is not None and check in names and passed(redis, slug, task):
         return ""
-    from scripts.swarm import tests_only_proof
-
-    if (tests_only := tests_only_proof.require(task, _read)) is not None:
+    if (tests_only := landing(task)) is not None:
         return tests_only
     if names is None:
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
