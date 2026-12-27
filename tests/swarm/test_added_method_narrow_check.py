@@ -17,14 +17,10 @@ def test_registered_added_method_check_observes_precise_selection() -> None:
 
 @pytest.mark.feature("gate-follows-changed-names")
 @pytest.mark.parametrize("fault", ["missing", "all", "local", "keyword", "inspection", "signature"])
-def test_added_method_check_rejects_missing_or_excessive_selection(
-    monkeypatch: pytest.MonkeyPatch, fault: str
-) -> None:
+def test_added_method_check_rejects_missing_or_excessive_selection(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     readers = dep_names.readers
 
-    def broken(
-        manifest: dict[str, Any], changes: list[tuple[str, str, str]], tree: dict[str, str]
-    ) -> set[str]:
+    def broken(manifest: dict[str, Any], changes: list[tuple[str, str, str]], tree: dict[str, str]) -> set[str]:
         found = readers(manifest, changes, tree)
         source = tree["scripts/use.py"]
         if fault == "missing":
