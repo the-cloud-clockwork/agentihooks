@@ -189,6 +189,24 @@ def test_a_brain_the_user_adds_to_copilot_after_ours_left_and_no_profile_ships_o
 
 
 @pytest.mark.feature("brain-server-installed-home")
+@pytest.mark.parametrize("later", ["on", "down"])
+def test_a_brain_the_user_adds_to_codex_after_ours_left_and_no_profile_ships_one_is_theirs(
+    machine: Any, brain: dict[str, Path], serve: Serve, later: str
+) -> None:
+    serve("on")
+    _install(machine, "codex")
+    assert "agentibrain" not in _servers("codex")
+    (brain["profiles"] / "dc-base" / ".claude" / ".mcp.json").unlink()
+    _commit(brain["bundle"], "ship no brain server")
+    mine = {"url": "https://mine.example.test/mcp"}
+    _put("codex", "agentibrain", mine)
+    serve(later)
+    _install(machine, "codex")
+
+    assert _servers("codex").get("agentibrain") == mine
+
+
+@pytest.mark.feature("brain-server-installed-home")
 @pytest.mark.parametrize(("url", "ours"), [("http://127.0.0.1:8104/mcp", True), ("http://127.0.0.1:8105/mcp", False)])
 def test_our_brain_with_this_machine_spelled_by_its_address_is_still_ours(
     machine: Any, brain: dict[str, Path], serve: Serve, url: str, ours: bool
