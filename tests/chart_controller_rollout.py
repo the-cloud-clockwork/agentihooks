@@ -5,6 +5,7 @@ import yaml
 
 CONTROLLER = "agentihooks-swarm-controller"
 REPLICA_ENV = "AGENTIHOOKS_CONTROLLER_REPLICA"
+WAIT = ["python", "-m", "scripts.swarm.gate_wait"]
 API = [
     "--set",
     "controller.api.enabled=true",
@@ -105,6 +106,9 @@ def problems(chart: str) -> list[str]:
         or env.get("AGENTIHOOKS_HOME") != "/run/agentihooks"
     ):
         found.append("the controller no longer keeps its existing memory home")
+    first = [step.get("command") for step in spec.get("initContainers", []) if step.get("name") == "wait"]
+    if first != [WAIT]:
+        found.append(f"the controller's first step does not wait with the starters' wait: {first}")
     if env.get("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES") != "0":
         found.append("the controller takes automatic swarm snapshots into its container layer")
     if docs["Deployment"]["spec"].get("strategy", {}).get("type") != "Recreate":

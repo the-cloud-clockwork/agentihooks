@@ -1,6 +1,8 @@
 import http.client
+import http.server
 import io
 import ssl
+import threading
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -34,7 +36,9 @@ def _unchecked() -> urllib.error.URLError:
 
 
 def _plain_port() -> urllib.error.URLError:
-    return urllib.error.URLError(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)"))
+    refused = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1010)")
+    refused.reason = "WRONG_VERSION_NUMBER"
+    return urllib.error.URLError(refused)
 
 
 def _no_port() -> http.client.InvalidURL:
@@ -78,10 +82,26 @@ def test_an_answer_that_waiting_cannot_change_is_not_away(failure: BaseException
     assert gate_wait.unanswered(failure) is False
 
 
+@pytest.mark.feature("starters-wait-for-the-record-gate")
 def test_an_address_whose_port_is_no_number_is_not_away_as_urllib_raises_it() -> None:
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with pytest.raises(http.client.InvalidURL) as raised:
         direct.open(f"{URL}:port/healthz", timeout=gate_wait.LEDGER_ANSWER_S)
+    assert gate_wait.unanswered(raised.value) is False
+
+
+@pytest.mark.feature("starters-wait-for-the-record-gate")
+def test_tls_spoken_to_a_plain_port_is_not_away_as_urllib_raises_it() -> None:
+    plain = http.server.HTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
+    threading.Thread(target=plain.serve_forever, daemon=True).start()
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with pytest.raises(urllib.error.URLError) as raised:
+            direct.open(f"https://127.0.0.1:{plain.server_address[1]}/healthz", timeout=gate_wait.LEDGER_ANSWER_S)
+    finally:
+        plain.shutdown()
+        plain.server_close()
+    assert isinstance(raised.value.reason, ssl.SSLError)
     assert gate_wait.unanswered(raised.value) is False
 
 
@@ -143,6 +163,7 @@ def test_the_controllers_first_step_ends_at_once_on_a_ledger_ca_that_holds_no_ce
     assert ended.value.code and "\n" not in str(ended.value.code)
 
 
+@pytest.mark.feature("starters-wait-for-the-record-gate")
 def test_the_controllers_first_step_ends_at_once_without_a_ledger_address(monkeypatch: pytest.MonkeyPatch) -> None:
     asked, slept = _first_step(monkeypatch, [], [])
     with pytest.raises(SystemExit) as ended:

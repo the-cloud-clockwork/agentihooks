@@ -28,6 +28,12 @@ def invite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+def _plain_port() -> urllib.error.URLError:
+    refused = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1010)")
+    refused.reason = "WRONG_VERSION_NUMBER"
+    return urllib.error.URLError(refused)
+
+
 def _slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     slept = list[float]()
     monkeypatch.setattr(gate_wait, "time", SimpleNamespace(monotonic=lambda: 0.0, sleep=slept.append))
@@ -113,7 +119,7 @@ def test_the_hive_endpoint_is_away_when_it_does_not_answer_or_its_store_does_not
     "failure",
     [
         urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
-        urllib.error.URLError(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)")),
+        _plain_port(),
         http.client.InvalidURL("nonnumeric port: 'port'"),
         urllib.error.URLError("unknown url type: htps"),
     ],

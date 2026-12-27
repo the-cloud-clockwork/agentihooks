@@ -17,8 +17,7 @@ def grace_seconds(environ: Mapping[str, str]) -> float:
 
 
 def marker(environ: Mapping[str, str], kept: Path = MARKER) -> Path:
-    """File that keeps the wall clock time of the first failed probe of the current outage; as START, the file that
-    stands for as long as a start of the controller waits."""
+    """File that keeps the wall clock time of the first failed probe of the current outage."""
     home = environ.get("AGENTIHOOKS_HOME") or str(Path.home() / ".agentihooks")
     return Path(home) / kept
 
