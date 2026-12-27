@@ -351,7 +351,8 @@ class Records:
         asked = time.monotonic()
         if asked - self._asked_at < self._believed_s:
             return self._needed
-        newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
+        with store_calls.part("last sequence"):
+            newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
         if not self._believed_s:
             return newest
         self._asked_at = asked
@@ -708,7 +709,8 @@ class Records:
             elif number > 1:
                 await nc.publish(subject, data, headers=batch)
                 continue
-            answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
+            with store_calls.part("commit" if number == len(messages) else "first answer"):
+                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
             stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
             if error := stored.get("error"):
                 raise APIError.from_error(error)
