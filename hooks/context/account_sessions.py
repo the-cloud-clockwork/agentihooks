@@ -274,11 +274,8 @@ def _codex_positionals(argv: list[str]) -> list[str]:
     return rest
 
 
-def _is_codex_session(pid: int, proc: Path) -> bool:
-    return _runs_codex_session(_codex_argv(pid, proc), pid, proc)
-
-
-def _runs_codex_session(argv: list[str], pid: int, proc: Path) -> bool:
+def _is_codex_session(pid: int, proc: Path, argv: list[str] | None = None) -> bool:
+    argv = _codex_argv(pid, proc) if argv is None else argv
     if not argv:
         return False
     if "app-server" in argv[0] or SERVERS.intersection(_codex_positionals(argv)[:1]):
@@ -297,11 +294,8 @@ def execution_key(endpoint: str) -> str:
     return path.parent.name if path.name == MANAGED_SOCKET and path.parent.parent.name == MANAGED_RUNTIME else ""
 
 
-def _managed_execution(pid: int, proc: Path) -> str:
-    return _served_execution(_codex_argv(pid, proc))
-
-
-def _served_execution(argv: list[str]) -> str:
+def _managed_execution(pid: int, proc: Path, argv: list[str] | None = None) -> str:
+    argv = _codex_argv(pid, proc) if argv is None else argv
     if _codex_positionals(argv)[:1] != ["app-server"] or LISTEN not in argv[:-1]:
         return ""
     return execution_key(argv[argv.index(LISTEN) + 1])
@@ -317,9 +311,9 @@ def _codex_processes(proc: Path) -> tuple[dict[int, str], dict[tuple[str, str], 
         return sessions, managed
     for pid in entries:
         argv = _codex_argv(pid, proc)
-        if _runs_codex_session(argv, pid, proc):
+        if _is_codex_session(pid, proc, argv):
             sessions[pid] = codex_account_from_names(_env_names(pid, proc))
-        elif key := _served_execution(argv):
+        elif key := _managed_execution(pid, proc, argv):
             managed.setdefault((key, codex_account_from_names(_env_names(pid, proc))), pid)
     return sessions, managed
 
