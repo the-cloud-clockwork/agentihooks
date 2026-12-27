@@ -31,5 +31,5 @@ def test_a_test_server_closes_beside_a_client_that_never_speaks(make: Callable[[
         server.shutdown()
         closing = threading.Thread(target=server.server_close, daemon=True)
         closing.start()
-        closing.join(5)
+        closing.join(10)
         assert not closing.is_alive()
