@@ -191,6 +191,37 @@ def test_items_held_by_the_hive_of_slave_two_go_back(swarm: RedisStore) -> None:
 
 
 @pytest.mark.feature("stand-in-return-mail")
+@pytest.mark.parametrize("relayed", ["acting", "closed"])
+def test_an_item_a_worker_of_another_hive_wrote_goes_back_too(
+    swarm: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    relayed: str,
+) -> None:
+    from scripts.hive import auth
+    from scripts.inbox import relay
+    from tests.hive.test_member_scope import as_member
+
+    swarm.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    swarm.redis.sadd(auth.INDEX, "m1")
+    name = swarm.next_name(SLUG, "eng")
+    swarm.start_execution(SLUG, AgentRecord(name, "eng", "t1", seat=f"eng-9@{SLUG}", hive="m1", state="working"))
+    opened(swarm)
+    with monkeypatch.context() as member:
+        as_member(member)
+        item = InboxStore(swarm.redis).send(name, FRONT, "done")
+    if relayed == "acting":
+        assert relay.relay(swarm.redis) == [item.id]
+        assert held(swarm) == {SECOND_SLAVE: [item.id]}
+        returning(swarm)
+        assert stand_in.return_mail(swarm, SLUG) == [item.id]
+        assert held(swarm) == {FRONT: [item.id]}
+    else:
+        close(swarm)
+        assert relay.relay(swarm.redis) == [item.id]
+        assert held(swarm) == {SLAVE: [item.id]}
+
+
+@pytest.mark.feature("stand-in-return-mail")
 @pytest.mark.parametrize("due", ["acting", "returning", "returned"])
 @pytest.mark.parametrize(("name", "expression", "owner", "seat", "receiver"), [*STANDING, *BY_HAND])
 def test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair(
@@ -333,3 +364,18 @@ def test_a_renewed_lock_does_not_hold_the_return_past_the_lock_time_and_no_secon
     assert (mail(SLAVE_TWO, "renew"), mail(HOME_SLAVE, "lock")) == ("refused", "refused")
     record_sent(swarm, clock, tmp_path)
     assert mail(HOME_SLAVE, "due") == "no"
+
+
+@pytest.mark.feature("stand-in-return-mail")
+def test_the_live_check_fails_once_the_return_leaves_mail_behind(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.feature_checks import stand_in_mail
+
+    def nothing(store: RedisStore, slug: str) -> list[str]:
+        return []
+
+    assert stand_in_mail.main() == 0
+    monkeypatch.setattr(stand_in, "return_mail", nothing)
+    assert stand_in_mail.main() == 1
+    assert "FAIL" in capsys.readouterr().out
