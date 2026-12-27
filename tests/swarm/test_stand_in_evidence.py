@@ -95,7 +95,9 @@ def next_front_door(play: Round, on: str) -> None:
     for seat, lane in ((FRONT, MASTER), (HOME_SLAVE, SLAVE)):
         name, now = play.store.next_name("sw", lane), play.now.ms
         record = AgentRecord(name, lane, lane, seat=seat, hive=on, started_at=now, launched_at=now)
-        play.on[on].append(play.store.start_execution("sw", replace(record, runtime_target={"host_id": on})))
+        last = play.store.execution_occupants("sw")[seat].execution_id
+        placed = replace(record, runtime_target={"host_id": on})
+        play.on[on].append(play.store.start_execution("sw", placed, last))
         play.store.seats.occupy(seat, name, now)
 
 
