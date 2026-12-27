@@ -88,7 +88,6 @@ def pod_problems(chart: str, text: str) -> list[str]:
 
 
 def settings_of(text: str) -> tuple[dict[str, Any], str]:
-    """The settings the keeper reads and the mark of them on its pod, which starts it again when they change."""
     held, pod = named(text, "ConfigMap", NAME), named(text, "StatefulSet", NAME)
     if held is None or pod is None:
         return {}, ""
@@ -101,8 +100,13 @@ def problems(chart: str) -> list[str]:
     if looking.returncode or acting.returncode:
         return [f"an enabled keeper fails to render: {looking.stderr.strip()} {acting.stderr.strip()}"]
     found = []
-    if keepers(render(chart).stdout):
-        found.append("the default release renders the stream keeper")
+    plain = render(chart)
+    if plain.returncode or keepers(plain.stdout):
+        found.append(f"the default release renders the stream keeper or fails: {plain.stderr.strip()}")
+    pinned = yaml.safe_load((Path(chart) / "Chart.yaml").read_text())["dependencies"][0]["version"]
+    kind = yaml.safe_load((Path(chart) / "ci/kind-values.yaml").read_text())["streamKeeper"]["server"]["image"]
+    if not kind.endswith(f"/nats:{pinned}-alpine"):
+        found.append(f"the kind proof takes the server binary from {kind}, expected release {pinned}")
     if keepers(looking.stdout) != ["ConfigMap", "StatefulSet"]:
         found.append(f"an enabled keeper renders {keepers(looking.stdout)}, expected its settings and its pod")
     (looks, mark), (acts, other) = settings_of(looking.stdout), settings_of(acting.stdout)

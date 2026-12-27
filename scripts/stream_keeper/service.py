@@ -72,7 +72,6 @@ class Settings:
 
     @classmethod
     def load(cls, path: Path, environ: Mapping[str, str] = os.environ) -> "Settings":
-        """A file that names no `url` takes the address and the login of the swarm from the environment."""
         held: dict[str, Any] = json.loads(path.read_text())
         if "url" not in held:
             bus = BusConfig.from_environ(environ)
