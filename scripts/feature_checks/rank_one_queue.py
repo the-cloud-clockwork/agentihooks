@@ -24,7 +24,7 @@ def _pass(unfocused: int) -> tuple[set[str], int]:
     known = {task["id"]: task for task in doc["tasks"]}
     graph: dict[str, Any] = cast(Any, hierarchy).project(doc)[0]
     with patch.object(freeze, "admitted", wraps=freeze.admitted) as read:
-        found = dispatcher._claimable(known, doc, graph, "", set(), SLUG)  # pyright: ignore[reportPrivateUsage]
+        found: set[str] = cast(Any, dispatcher)._claimable(known, doc, graph, "", set(), SLUG)
     return found, read.call_count
 
 
