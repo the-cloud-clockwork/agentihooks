@@ -326,7 +326,7 @@ class Builds:
             chosen = min(waiting, key=lambda each: (each.request.tier, each.order))
             chosen.begun = True
         try:
-            with pass_times.reported(f"preparation of {chosen.request.head}"):
+            with pass_times.reported(f"preparation of {chosen.request.head}", memory=True):
                 gates = chosen.build(self.apart)
             chosen.future.set_result(gates)
         except Exception as error:

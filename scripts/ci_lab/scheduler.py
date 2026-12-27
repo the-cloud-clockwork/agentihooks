@@ -2842,7 +2842,7 @@ def serve(
     done = 0
     while passes == 0 or done < passes:
         try:
-            with pass_times.reported():
+            with pass_times.reported(memory=True):
                 for tick in ticks:
                     actions = tick()
                     with pass_times.part("print"):

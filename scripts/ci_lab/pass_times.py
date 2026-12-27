@@ -7,9 +7,11 @@ the counts, and a thread started beside the pass has none. A child process count
 
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import wraps
+
+from scripts.ci_lab import memory_trace
 
 __all__ = ["SLOW_S", "add", "clock", "counted", "named", "part", "reported", "step"]
 
@@ -22,10 +24,11 @@ clock: Callable[[], float] = time.monotonic
 class _Counts(dict[str, list[float]]):
     """The seconds of each call by step, and of the outermost steps alone, which overlap no other."""
 
-    def __init__(self) -> None:
+    def __init__(self, memory: memory_trace.Work | None = None) -> None:
         super().__init__()
         self.depth = 0
         self.outermost = 0.0
+        self.memory = memory
 
 
 _steps: ContextVar[_Counts | None] = ContextVar("steps", default=None)
@@ -40,14 +43,15 @@ def part(name: str) -> Generator[None]:
         return
     steps.depth += 1
     began = clock()
-    try:
-        yield
-    finally:
-        took = clock() - began
-        steps.depth -= 1
-        steps.setdefault(name, []).append(took)
-        if not steps.depth:
-            steps.outermost += took
+    with memory_trace.part(name):
+        try:
+            yield
+        finally:
+            took = clock() - began
+            steps.depth -= 1
+            steps.setdefault(name, []).append(took)
+            if not steps.depth:
+                steps.outermost += took
 
 
 def step[**P, T](name: str) -> Callable[[Callable[P, T]], Callable[P, T]]:
@@ -73,14 +77,16 @@ def add(counts: Mapping[str, Sequence[float]]) -> None:
 
 
 @contextmanager
-def counted() -> Generator[_Counts]:
+def counted(memory: str | None = None) -> Generator[_Counts]:
     """Yield the seconds of each call of each step inside by its name, filled as they end."""
-    steps = _Counts()
-    token = _steps.set(steps)
-    try:
-        yield steps
-    finally:
-        _steps.reset(token)
+    observing = memory_trace.watching(memory) if memory is not None else nullcontext(memory_trace.TRACE.current.get())
+    with observing as held:
+        steps = _Counts(held)
+        token = _steps.set(steps)
+        try:
+            yield steps
+        finally:
+            _steps.reset(token)
 
 
 def named(steps: Mapping[str, Sequence[float]]) -> str:
@@ -91,15 +97,17 @@ def named(steps: Mapping[str, Sequence[float]]) -> str:
 
 
 @contextmanager
-def reported(work: str = "pass") -> Generator[None]:
+def reported(work: str = "pass", *, memory: bool = False) -> Generator[None]:
     """Count the steps called inside and print them after the name of the work, the longest first, then the seconds no
-    step holds, when the whole took `SLOW_S` or more."""
+    step holds, when the whole took `SLOW_S` or more.
+    """
     began = clock()
-    with counted() as steps:
+    with counted(work if memory else None) as steps:
         try:
             yield
         finally:
             if (whole := clock() - began) >= SLOW_S:
                 rest = whole - steps.outermost
                 unnamed = f"; {rest:.1f} s in no step" if rest >= NAMED_S else ""
-                print(f"{work} took {whole:.1f} s: {named(steps)}{unnamed}", flush=True)
+                held = memory_trace.line(steps.memory)
+                print(f"{work} took {whole:.1f} s: {named(steps)}{unnamed}{held}", flush=True)
